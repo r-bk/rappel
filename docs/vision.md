@@ -1,0 +1,980 @@
+# rappel -- vision and architecture
+
+Status: living document. Change it when the product direction or the
+architecture changes. Record each contested decision in `docs/adr/`.
+
+## 1. What rappel is
+
+rappel is a GPU-accelerated terminal emulator written in Rust. By default it
+is a drop-down terminal in the spirit of Guake and Yakuake: a hotkey shows it
+at the screen edge and hides it again. It can also run as an
+ordinary window. It talks to Wayland directly, with no GUI toolkit, yet fits
+the desktop it runs on, GNOME first (14). Two features set it apart:
+
+- text rendering at least as good as Ptyxis, the default terminal of Ubuntu
+- a built-in, GPU-drawn system monitor (CPU, memory, network, disk I/O) next
+  to the terminal
+
+The name: to rappel is to descend on a rope, which is how the window arrives.
+
+### 1.1 What makes rappel modern
+
+| Area              | What rappel does                                                                                                                                                                                                                            | Details     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| Rendering         | GPU through wgpu (Vulkan on Linux). Exact fractional scaling. Only changed rows go to the GPU, and nothing is drawn while hidden                                                                                                            | 7, 9        |
+| Text              | The Ptyxis baseline, plus optional contrast correction and LCD antialiasing. HarfBuzz shaping ported to Rust (harfrust). Color emoji. Unicode 17 widths and grapheme clusters (mode 2027). Box drawing, Powerline and braille drawn in code | 10          |
+| Keyboard          | The kitty keyboard protocol, so every key and modifier reaches programs unambiguously. Compose, dead keys, and input methods through text-input-v3                                                                                          | 11          |
+| Shell integration | Working directory (OSC 7), prompt marks (OSC 133), hyperlinks (OSC 8)                                                                                                                                                                       | 11, 12      |
+| Clipboard         | OSC 52 writes, primary selection, bracketed paste                                                                                                                                                                                           | 11, 18      |
+| Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress on the tab, the bell as a desktop notification while hidden                                                                                                                       | 5.5         |
+| Output            | True color, styled and colored underlines, synchronized output (mode 2026)                                                                                                                                                                  | 7, 11       |
+| Dark and light    | Follows the system live, and tells programs through OSC 10/11 and mode 2031                                                                                                                                                                 | 14.1        |
+| Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, presentation-time, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                               | 8.1         |
+| Desktop           | The Settings portal (theme, accent, contrast, reduced motion, fonts), the GlobalShortcuts portal, a systemd scope per tab                                                                                                                   | 8.5, 12, 14 |
+| Built in          | A GPU-drawn system monitor: CPU, memory, network, disk                                                                                                                                                                                      | 13          |
+| Safety            | Rust, with unsafe code confined to one small crate. Dependencies checked for licenses and security advisories                                                                                                                               | 6.3, 18     |
+
+Planned later: images through the kitty graphics protocol, screen reader
+support through AccessKit, and splits (21).
+
+## 2. Principles
+
+In priority order. When two of them conflict, the higher one wins.
+
+1. **Text quality.** Glyphs must look at least as good as in Ptyxis, at every
+   scale.
+2. **Latency, then throughput.** A key press reaches the screen as fast as
+   the compositor allows. Heavy output never makes the UI stutter.
+3. **No work of its own when hidden or idle.** A hidden rappel runs no
+   timers and draws nothing. Only PTY output, desktop events and its own
+   D-Bus commands wake it.
+4. **Fits the desktop, without a toolkit.** On each supported desktop rappel
+   takes colors, dark or light, the accent, fonts, cursor and window
+   controls from the desktop's settings (14). Like Google Chrome, it does
+   not imitate the desktop's toolkit in every detail: the tabs, for one,
+   follow Chrome's design (5.3).
+5. **Drop-down first.** The normal-window mode shares all the code, but
+   drop-down behaviour drives the design.
+6. **Testable headless.** Every layer below the compositor can be tested
+   without a display, so that agents and humans can verify their own changes.
+
+## 3. Non-goals for now
+
+- X11. rappel is Wayland only on Linux.
+- A GNOME Shell extension. Section 8.4 lists what this costs.
+- Plugins and scripting.
+- Multiplexer features: detaching, persistent sessions, remote attach.
+- Flatpak packaging.
+- A settings GUI. The config file comes first.
+
+## 4. Targets
+
+| Order | Platform                                                                                             | Mechanism                                       |
+| ----- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| 1     | GNOME 50 and newer on Wayland: Ubuntu 26.04 LTS (must), Ubuntu 26.10, Fedora releases with GNOME 50+ | xdg-shell, portals, best-effort drop-down (8.4) |
+| 2     | KDE Plasma, Sway, Hyprland, COSMIC, niri                                                             | wlr-layer-shell (8.6)                           |
+| 3     | macOS                                                                                                | native backend                                  |
+| 4     | Windows                                                                                              | native backend, ConPTY                          |
+
+GNOME 50 is the floor because it has everything rappel relies on:
+cursor-shape, fifo and commit-timing arrived in GNOME 48, and the
+GlobalShortcuts portal passes activation tokens since GNOME 50
+([Mutter NEWS](https://gitlab.gnome.org/GNOME/mutter/-/raw/main/NEWS),
+[xdg-desktop-portal-gnome NEWS](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/raw/main/NEWS)).
+Ubuntu 26.04 LTS ships GNOME 50
+([release notes](https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/)).
+
+## 5. Features
+
+### 5.1 Drop-down
+
+- A global hotkey toggles the band (8.5).
+- Placement comes from configurable defaults (8.3): attached to the top
+  edge, 80% wide, 80% high, centered.
+- `edge = bottom` makes it rise from the bottom edge instead.
+- A show and hide animation: fade (the default), slide, or none. It honors
+  `enable-animations` and reduced motion.
+- Optional hide on focus loss.
+
+### 5.2 Window mode
+
+`rappel --window` opens an ordinary window with a header bar that holds the
+tabs (8.7). The resident rappel opens it next to the band, and several such
+windows may be open at once (16).
+
+### 5.3 Tabs, like Guake
+
+Tabs behave like Guake's and look like Google Chrome's:
+
+- **Shape.**
+  - The active tab has the terminal's background and flows into the
+    terminal through curved corners at its base.
+  - Inactive tabs sit on the bar's color, separated by thin dividers. A
+    divider disappears next to the active or the hovered tab.
+  - The shape is mirrored with the bar: when the bar sits under the
+    terminal, the active tab flows upward into it.
+- **Width.** Tabs share the bar's width and shrink as more open, down to a
+  minimum width. Past that the bar scrolls.
+- **Controls.** The close button shows on the active tab and on hover. The
+  new-tab button follows the last tab.
+- **Motion.** Opening, closing and reordering a tab animate, unless
+  animations are off or reduced motion is on.
+- **Colors and fonts** come from the system theme, the accent color and
+  `font-name` (14), so the shape is Chrome's and the colors are the
+  desktop's.
+- The tab bar is always visible. It sits on the band's free edge: at the
+  bottom when rappel drops from the top, at the top when it rises from the
+  bottom.
+- A new-tab button, close buttons, middle-click to close.
+- Double-click a tab to rename it. Otherwise the title comes from the shell
+  (OSC 0/2).
+- Drag to reorder. Scroll over the bar to switch tabs.
+- Shortcuts: new, close, next, previous, Alt+1..9, move left, move right.
+- Closing a tab, or quitting, while a foreground process runs asks first.
+- Tabs come back after a restart, with their names and working directories.
+
+### 5.4 Terminal
+
+- Scrollback with a memory cap, and search in it.
+- Selection with the clipboard and the primary selection.
+- OSC 8 hyperlinks and URL detection.
+- The protocols listed in 11.
+
+### 5.5 Notifications
+
+- Bell: a visual bell, or a desktop notification through the portal when
+  rappel is hidden.
+- OSC 9 and OSC 777 notifications.
+- OSC 9;4 progress, shown on the tab.
+- A tab that changed while rappel was hidden is marked.
+
+### 5.6 Look
+
+- Themes follow the system: rappel detects dark or light, the accent color
+  and high contrast, and switches live when the system does (14.1).
+- Transparency, as in Guake (5.6.1).
+
+#### 5.6.1 Transparency
+
+- `opacity` sets how opaque the background is, from `0.0` to `1.0`. The
+  default is `1.0`, opaque as in Ptyxis; Guake-style translucency is one
+  setting away.
+- It applies to the terminal's default background, the tab bar and the
+  system monitor panel, in drop-down mode and in window mode, where the
+  header bar follows it too.
+- Text, the cursor and the selection always stay fully opaque.
+- Backgrounds that programs set (SGR colors) stay opaque by default, so
+  status lines and editor themes keep their contrast. A setting makes them
+  follow `opacity` as well.
+- Where the compositor offers background blur (8.1), rappel blurs what shows
+  through. `blur` turns it off.
+- While the background is translucent, text uses grayscale antialiasing
+  (10.3).
+- Changes apply live.
+
+### 5.7 System monitor
+
+A panel with live graphs for CPU, memory, network and disk I/O. It is drawn
+by the GPU and sits outside the terminal grid (13).
+
+### 5.8 Configuration
+
+A KDL file with live reload, including key bindings (15).
+
+## 6. Architecture
+
+### 6.1 Crates
+
+The workspace grows one crate at a time, when the milestone that needs it
+starts. The planned set:
+
+| Crate           | Role                                                                                                                                                                                                                                                                                                        |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rappel` (bin)  | Wires the crates together. CLI, lifecycle, session save and restore                                                                                                                                                                                                                                         |
+| `rappel-vt`     | Terminal state on top of the `vte` parser: dispatch of control sequences, grid, scrollback, modes. Also encodes keys and mouse events (legacy and kitty) from a neutral `KeyEvent`. No IO                                                                                                                   |
+| `rappel-pty`    | PTY and child process, through `pty-process`, which sets up the session and controlling terminal internally. ConPTY later                                                                                                                                                                                   |
+| `rappel-text`   | Font discovery, shaping, rasterization, glyph cache, procedurally drawn glyphs                                                                                                                                                                                                                              |
+| `rappel-ui`     | Layout and widgets: tab bar, header bar, system monitor panel, search, scrollbar. Hit testing. Owns the scene (draw list) types. No GPU                                                                                                                                                                     |
+| `rappel-render` | The wgpu renderer. Consumes the scene. Renders offscreen for tests                                                                                                                                                                                                                                          |
+| `rappel-sysmon` | Sampler trait, the Linux `/proc` sampler, history rings                                                                                                                                                                                                                                                     |
+| `rappel-config` | Finds, loads and watches `config.kdl`, and offers a small reader API over its nodes that reports errors with their place in the file. Each crate owns its options struct and reads it through this API, so the file format stays inside this crate                                                          |
+| `rappel-linux`  | The Wayland backend (smithay-client-toolkit, calloop): keyboard through xkbcommon with compose and dead keys, key repeat, clipboard, primary selection, drag and drop, text-input-v3, layer-shell. The freedesktop side (zbus, ashpd): portals, the D-Bus single instance, and a systemd scope per tab (12) |
+| `rappel-unsafe` | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its first item is a Wayland surface handle for wgpu (6.3)                                                                                                                                                                    |
+| `xtask`         | The local check pipeline and developer commands                                                                                                                                                                                                                                                             |
+
+A `rappel-platform` crate with shared platform traits is split out only when
+a second backend appears.
+
+### 6.2 Dependency rules
+
+```
+rappel (bin)
+  +-- rappel-linux --+-- rappel-unsafe
+  |                  +-- rappel-vt          KeyEvent
+  +-- rappel-render ---- rappel-ui --+-- rappel-text
+  |                                  +-- rappel-vt       row snapshots
+  |                                  +-- rappel-sysmon   history
+  +-- rappel-pty
+  +-- rappel-config      read by every crate that has options, except rappel-vt
+```
+
+- Only the binary wires crates together.
+- Library crates never depend on a platform backend.
+- `rappel-config` and `rappel-vt` depend on no other workspace crate. The
+  binary hands `rappel-vt` its few options as plain values.
+- `rappel-text`, `rappel-sysmon` and `rappel-pty` depend on no workspace
+  crate other than `rappel-config`.
+- A type that crosses crates lives in the crate that produces it: `KeyEvent`
+  and the row snapshot in `rappel-vt`, the history in `rappel-sysmon`. So
+  `rappel-linux` builds `KeyEvent`s directly, and `rappel-ui` reads snapshots
+  and history without a conversion step.
+- `rappel-render` depends on `rappel-ui` for the scene types; `rappel-ui`
+  never depends on the GPU.
+
+### 6.3 Unsafe code
+
+Every crate except `rappel-unsafe` forbids unsafe code through the workspace
+lints, and an attribute cannot relax `forbid`. `rappel-unsafe` exports only
+safe functions. Each item in it has a `// SAFETY:` comment and a test.
+
+The one known need today: wgpu's safe `create_surface` takes a type that
+implements raw-window-handle's `HasWindowHandle` and `HasDisplayHandle`.
+`wayland-backend` implements `HasDisplayHandle` behind its `rwh_06` feature,
+but no maintained crate implements `HasWindowHandle` for a client
+`wl_surface`, and building one takes an unsafe call. Contributing that
+implementation upstream to wayland-rs would empty the crate.
+
+Everything else has a safe crate API: `pty-process` for the PTY,
+smithay-client-toolkit for the keymap, rustix for `/proc` reads, and the safe
+wrappers of the font libraries.
+
+## 7. Threads and data flow
+
+```
+key press
+  -> rappel-linux (xkbcommon) -> KeyEvent
+  -> rappel-vt encodes it -> PTY write queue -> shell
+
+shell output
+  -> PTY -> tab IO thread: parse with rappel-vt, mark damage
+  -> wake the main loop (damage: only for a visible tab; events: always)
+
+frame
+  -> main loop snapshots damaged rows -> rappel-ui builds the scene
+  -> rappel-render draws with wgpu -> band subsurface -> compositor
+```
+
+- **Main thread.** One calloop event loop handles Wayland, input, timers and
+  rendering, for the band and for every normal window.
+- **One IO thread per tab.** It owns the PTY master in non-blocking mode and
+  polls it for reading and writing, together with a wake-up fd.
+  - It parses what it reads into the terminal state under a fair lock, in
+    capped batches, so that a flood cannot starve the UI.
+  - It writes the bytes the main loop queued for it, as fast as the child
+    takes them. A large paste into a program that is not reading waits in
+    the queue and never blocks the UI.
+- **Waking the main loop.**
+  - Damage wakes it at most once per batch, and only when the tab is
+    visible. A background tab, or any tab while rappel is hidden, only marks
+    damage.
+  - Events always wake it, visible or not: the bell, OSC 9 and OSC 777
+    notifications, title and progress changes, clipboard writes, and the
+    child exiting.
+  - No damage is lost on show: the IO thread publishes damage first and reads
+    the visibility after, under the same lock. Showing a tab sets the
+    visibility first and takes the snapshot after.
+- **The UI never parses.** It copies damaged rows under a short lock. A
+  scroll is a rotation of rows, not a full repaint.
+- **Key presses** are encoded and queued for the IO thread at once, without
+  waiting for a frame.
+- **Resize** reflows the grid first, then tells the PTY (`TIOCSWINSZ`).
+- **zbus** runs its own executor thread and talks to the main loop over
+  channels.
+- **Frame scheduling.**
+  - When damage arrives and no frame callback is pending, render at once.
+    Otherwise render when the callback fires.
+  - rappel requests `wl_surface.frame` itself before each present.
+  - Nothing is presented to a hidden or unmapped surface.
+  - Synchronized output (mode 2026) holds damage back until the update ends
+    or a timeout fires.
+
+### 7.1 Async code
+
+- Only D-Bus code is async: zbus is async first, and ashpd, the portal
+  library built on it, is async only.
+- That code runs on the D-Bus thread in `rappel-linux` and talks to the main
+  loop over channels. Everything else is synchronous: calloop runs
+  callbacks, and the tab IO threads use `poll`.
+- No tokio. ashpd defaults to it; `default-features = false` with the
+  `async-io` feature switches ashpd to zbus's own runtime.
+- ashpd 0.13 requires zbus 5, while zbus itself is at 6. M2, where the first
+  portal code lands, decides between ashpd and calling the few portal
+  methods rappel needs (Settings, GlobalShortcuts, Registry, Notification)
+  with zbus 6 directly.
+
+## 8. Platform layer: Wayland
+
+### 8.1 Protocols
+
+Used on Mutter 50 and 51, all listed as supported in
+[Mutter NEWS](https://gitlab.gnome.org/GNOME/mutter/-/raw/main/NEWS) and on
+[wayland.app](https://wayland.app/protocols/):
+
+- xdg-shell, subcompositor, viewporter, fractional-scale
+- single-pixel-buffer
+- xdg-activation, cursor-shape
+- presentation-time, fifo, commit-timing
+- text-input-v3, linux-dmabuf
+- [ext-background-effect](https://wayland.app/protocols/ext-background-effect-v1),
+  for blur. It arrived in Mutter 51 and KWin 6.7. KWin removed its older
+  `org_kde_kwin_blur`
+  ([commit](https://invent.kde.org/plasma/kwin/-/commit/7f9e0aa1cd2c2ab4fea1097800893b6f780089eb)),
+  so ext-background-effect is the only one rappel uses.
+- xdg-session-manager, from Mutter 51 on, is to be investigated (8.4).
+  Mutter 50 has only an experimental version behind a debug variable
+  ([gnome-50 source](https://gitlab.gnome.org/GNOME/mutter/-/raw/gnome-50/src/wayland/meta-wayland-xdg-session-manager.c)).
+- color-management is available for later HDR work; rappel renders sRGB.
+
+Mutter does not implement wlr-layer-shell
+([support table](https://wayland.app/protocols/wlr-layer-shell-unstable-v1))
+or xdg-decoration
+([support table](https://wayland.app/protocols/xdg-decoration-unstable-v1)).
+So on GNOME rappel cannot anchor itself to a screen edge, and it draws its
+own decorations.
+
+### 8.2 Surfaces
+
+In drop-down mode rappel uses two surfaces:
+
+- **The toplevel** shows a single transparent pixel
+  (`wp_single_pixel_buffer`), stretched over the whole window with
+  viewporter. Its input region is empty.
+- **The band** is a desynchronized `wl_subsurface`, sized to the band. wgpu
+  renders into it, and it carries the input and opaque regions.
+
+Why not let wgpu render the whole window? The window covers the whole work
+area. A full-size transparent swapchain would cost about 33 MB per image at
+4K, every cursor blink would repaint the whole surface, and hiding would
+happen behind the Vulkan WSI. With the split, damage stays inside the band,
+and show and hide happen on a parent surface that rappel fully controls.
+
+wgpu and smithay-client-toolkit must share one `wl_display`, which needs the
+`client_system` feature of `wayland-backend`.
+
+### 8.3 Placement
+
+rappel places itself from defaults that the config can override:
+
+| Setting     | Default  | Values                                                                                          |
+| ----------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `edge`      | `top`    | `top` drops down, `bottom` rises up                                                             |
+| `monitor`   | `auto`   | `auto` lets the compositor choose (on Mutter, the monitor under the pointer), or an output name |
+| `width`     | `80%`    | percent of the work area width                                                                  |
+| `height`    | `80%`    | percent of the work area height                                                                 |
+| `align`     | `center` | `left`, `center`, `right`                                                                       |
+| `gap`       | `0`      | distance from the anchored edge                                                                 |
+| `animation` | `fade`   | `fade`, `slide`, `none`                                                                         |
+| `panel`     | visible  | the system monitor strip and its height (default height set in M5)                              |
+
+The band is laid out from the anchored edge inward:
+
+```
+edge = top                                  edge = bottom
++--------- work area ----------+            +--------- work area ----------+
+|   +----------------------+   |            |                              |
+|   | system monitor strip |   |            |   +----------------------+   |
+|   +----------------------+   |            |   | [bash] [vim] [+]     |   |
+|   | terminal             |   |            |   +----------------------+   |
+|   |                      |   |            |   | terminal             |   |
+|   +----------------------+   |            |   |                      |   |
+|   | [bash] [vim] [+]     |   |            |   +----------------------+   |
+|   +----------------------+   |            |   | system monitor strip |   |
+|                              |            |   +----------------------+   |
++------------------------------+            +------------------------------+
+```
+
+With `edge = bottom` the layout, and the slide animation when chosen, are
+mirrored. On layer-shell compositors every setting applies exactly. On GNOME
+with `monitor = auto`, the geometry inside the work area applies exactly,
+because rappel draws the band itself. With an explicit monitor, GNOME gets a
+fullscreen window (8.4), so `width`, `height` and `gap` apply to the whole
+monitor instead of its work area.
+
+### 8.4 Drop-down on GNOME, best effort
+
+Without a GNOME Shell extension, a Wayland client cannot position its window,
+keep it above others, or hide it from the taskbar
+([Mutter #316](https://gitlab.gnome.org/GNOME/mutter/-/issues/316)). rappel
+gets close with standard protocols:
+
+- The toplevel asks to be maximized. Mutter then fits it to the work area of
+  a monitor, below the top panel.
+- The band is drawn at the configured place inside it. The rest of the window
+  is transparent, and the input region covers only the band, so clicks
+  elsewhere reach the windows underneath. Mutter picks input by the input
+  region
+  ([meta-surface-actor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/compositor/meta-surface-actor.c)).
+- Mutter places a new window on the monitor under the pointer
+  ([place.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/core/place.c),
+  [meta-backend-native.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/backends/native/meta-backend-native.c)).
+  That is `monitor = auto`.
+- An explicit monitor uses fullscreen on that output instead. GNOME then
+  hides its top bar on that monitor while rappel is shown.
+- Focus comes from the activation token that the GlobalShortcuts portal
+  passes with each activation (8.5), handed to xdg-activation after mapping
+  ([meta-wayland-activation.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/wayland/meta-wayland-activation.c)).
+
+Two show and hide strategies are prototyped in M2. The winner is recorded in
+an ADR.
+
+**A. Remap on every show.**
+- Hide: animate out, commit a transparent frame, then unmap by attaching a null
+  buffer.
+- Show:
+  1. Redo the initial commit without a buffer and wait for configure.
+  2. Map with a transparent first frame.
+  3. Activate with the token.
+  4. Wait out GNOME Shell's 150 ms map animation (none when animations are
+     off).
+  5. Animate in.
+- Placement and workspace are fresh on every show.
+- Mutter destroys and recreates its window object on remap
+  ([meta-wayland-xdg-shell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/wayland/meta-wayland-xdg-shell.c)),
+  and GNOME Shell animates every map and destroy
+  ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/main/js/ui/windowManager.js)).
+  The transparent frames make those animations invisible.
+
+**B. Stay mapped.**
+- Hide: animate out to fully transparent, then minimize.
+- Show: activate with the token, which unminimizes the window
+  ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/core/window.c)).
+  GNOME Shell then plays its 400 ms unminimize animation on the transparent
+  window ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/main/js/ui/windowManager.js)).
+  Then animate in.
+- The wait is longer than in A. The window keeps the monitor of its first
+  show, and activation switches to the workspace the window is on.
+- While hidden, the window stays in alt-tab and in the overview, which list
+  minimized windows. Picking it there activates rappel, which then shows
+  itself.
+
+Known limits on GNOME, with either strategy:
+
+- While shown, the window appears in the dash, in alt-tab and in the
+  overview, where its thumbnail is mostly empty.
+- It is not kept above other windows. Hide on focus loss covers most of that.
+- It does not follow workspace switches while shown.
+- Ubuntu Dock shrinks the work area, so `width = 100%` is narrower than the
+  screen.
+- A maximum size cannot shrink the window, because Mutter ignores maximum
+  size for maximized windows
+  ([constraints.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/core/constraints.c)).
+
+A GNOME Shell extension would lift these limits, as
+[ddterm](https://github.com/ddterm/gnome-shell-extension-ddterm) shows. It is
+a non-goal for now.
+
+M2 also checks whether xdg-session-manager, available from Mutter 51, can
+keep the window on the monitor the user last chose, without fullscreen.
+
+### 8.5 Hotkey
+
+- At start, rappel registers itself with
+  `org.freedesktop.host.portal.Registry.Register(app_id)`, which needs the
+  installed `.desktop` file
+  ([Registry](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.host.portal.Registry.html)).
+- It then binds its shortcuts with the GlobalShortcuts portal. GNOME asks the
+  user once to confirm
+  ([GlobalShortcuts](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html)).
+- Each `Activated` signal carries an activation token
+  (xdg-desktop-portal-gnome 50 and newer).
+- The shortcut works only while rappel runs. That is why rappel starts with
+  the session and stays resident, hidden.
+- Fallback: the user binds `rappel toggle` as a GNOME custom shortcut, the
+  way Guake and Tilda users do. GNOME starts the command through GTK's launch
+  context
+  ([gsd-media-keys-manager.c](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/raw/master/plugins/media-keys/gsd-media-keys-manager.c)),
+  which hands it an activation token in `XDG_ACTIVATION_TOKEN`.
+  `rappel toggle` forwards that token to the resident instance (16). Whether
+  Mutter grants focus with it is checked in M4.
+
+### 8.6 Layer-shell compositors (later)
+
+On KDE, Sway, Hyprland, COSMIC and niri, the band is a layer surface anchored
+to the chosen edge and to both sides, with keyboard interactivity on demand.
+Every placement setting applies exactly. KDE and Hyprland also implement
+GlobalShortcuts.
+
+### 8.7 Window mode
+
+- wgpu renders directly into the toplevel.
+- The header bar holds the tabs, as in Chrome, with the same tab look as in
+  the band (5.3).
+- The window buttons follow `button-layout`, and double-clicking the header
+  follows `action-double-click-titlebar`
+  ([wm.preferences schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/raw/master/schemas/org.gnome.desktop.wm.preferences.gschema.xml.in)).
+- Middle and right clicks on the header follow
+  `action-middle-click-titlebar` and `action-right-click-titlebar`, for
+  example by opening the compositor's window menu (`show_window_menu`).
+- rappel draws resize edges, shadows and rounded corners.
+- Where xdg-decoration is offered (KDE, wlroots), the compositor draws the
+  frame instead.
+
+## 9. Rendering
+
+wgpu: one renderer for Vulkan on Linux, and later Metal and DX12. Zed moved
+its Linux renderer to wgpu in 2026
+([zed#46758](https://github.com/zed-industries/zed/pull/46758)).
+
+Rio went the other way: its renderer now prefers native Vulkan and Metal
+backends, which "skip the wgpu translation"
+([sugarloaf Cargo.toml](https://github.com/raphamorim/rio/blob/main/sugarloaf/Cargo.toml)).
+rappel keeps that door open:
+
+- Only `rappel-render` touches the GPU. The scene, the text pipeline and
+  glyph preparation do not depend on wgpu, so a native backend would be a
+  second implementation inside this one crate.
+- M2 measures start-up time, frame time and key-to-photon latency against
+  foot and Alacritty. If wgpu costs noticeable latency, an ADR records a
+  native Vulkan backend.
+- Such a backend goes through [`vulkano`](https://crates.io/crates/vulkano),
+  a safe wrapper, or lives in `rappel-unsafe`, because raw Vulkan through
+  `ash` is unsafe on nearly every call (6.3).
+
+- **Passes**, in order:
+  1. cell backgrounds, with the selection and a block cursor already applied
+     as cell colors
+  2. glyphs, as instanced quads, in the colors those cells now have
+  3. decorations: underline styles, strikethrough
+  4. cursor shapes that do not fill the cell: a beam, an underline, and the
+     hollow box of an unfocused window
+  5. UI primitives: rounded rectangles and shadows from signed distance
+     fields, anti-aliased lines and filled areas for graphs, and window
+     button icons drawn in code
+- **Uploads:** only damaged rows go to the GPU.
+- **Glyph atlases:**
+  - R8 for coverage, RGBA8 for color emoji, plus an LCD atlas when LCD
+    antialiasing is on.
+  - One set per scale, so a monitor with another scale gets its own glyphs.
+  - Space is allocated with etagere, and the least recently used glyphs are
+    evicted.
+- **Surface format:**
+  - The target is non-sRGB `Bgra8Unorm`, so blending happens on sRGB values,
+    as in GTK. wgpu often lists an `*Srgb` format first, which would blend in
+    linear space and change the look.
+  - Alpha is premultiplied. Background opacity applies to backgrounds only,
+    and the opaque region is set when the band is fully opaque.
+  - If an adapter does not offer premultiplied alpha (to check on the NVIDIA
+    proprietary driver), rappel falls back to wgpu's GL backend.
+- **Present mode:** Mailbox when available, Fifo otherwise. Latency is
+  measured, not assumed.
+- **Device loss:** rappel recreates the GPU device after a loss, for example
+  after suspend and resume.
+
+## 10. Text
+
+### 10.1 The baseline: what Ptyxis does
+
+Ptyxis is the default terminal since Ubuntu 25.10
+([release notes](https://documentation.ubuntu.com/release-notes/25.10/)). It
+uses VTE on GTK 4. VTE draws text as GTK text nodes
+([drawing-gsk.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/master/src/drawing-gsk.cc)),
+which GTK rasterizes through cairo and FreeType into a glyph atlas
+([gskgpucachedglyph.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gsk/gpu/gskgpucachedglyph.c)).
+
+In GNOME's default `font-rendering = automatic` mode, the result is:
+
+- **Antialiasing:** grayscale. GTK ignores `font-antialiasing = rgba` in this
+  mode ([gtkwidget.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gtk/gtkwidget.c)).
+- **Hinting:** slight, which hints vertically only
+  ([GTK blog](https://blog.gtk.org/2024/03/07/on-fractional-scales-fonts-and-hinting/)).
+- **Metric hinting:** on. GTK turns it off, but VTE forces it on and rounds
+  glyph advances to whole cells
+  ([fonts-pangocairo.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/master/src/fonts-pangocairo.cc)).
+- **Blending:** on sRGB values, with no gamma or contrast correction
+  ([gskgpucolorize.glsl](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gsk/gpu/shaders/gskgpucolorize.glsl)).
+- **Box drawing and block elements:** VTE draws them itself
+  ([minifont.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/master/src/minifont.cc)).
+
+rappel reproduces this first, and matches VTE's cell size rounding and Pango's
+conversion from points to pixels. Ubuntu 26.04 ships GTK 4.22 and VTE 0.84
+([gtk4](https://launchpad.net/ubuntu/+source/gtk4),
+[vte2.91](https://launchpad.net/ubuntu/+source/vte2.91)).
+
+These facts come from reading the GTK and VTE sources to learn how they
+behave. rappel takes no code from them (AGENTS.md), and M1 checks the match
+against screenshots of Ptyxis.
+
+### 10.2 The stack
+
+- **Discovery and fallback:** fontconfig is the authority on Linux, as for
+  GTK and Chrome. M1 decides between calling it directly and going through
+  fontique ([parley](https://github.com/linebender/parley)), which also wraps
+  CoreText and DirectWrite for later.
+- **Shaping:** [harfrust](https://github.com/harfbuzz/harfrust), the HarfBuzz
+  project's own Rust port. rustybuzz is archived and points to it.
+- **Rasterization** sits behind a trait. M1 compares two candidates:
+  - FreeType, which is what GTK uses through cairo.
+  - skrifa, which does hinting, plus a Rust rasterizer. Chrome moved its font
+    loading to skrifa
+    ([Chrome blog](https://developer.chrome.com/blog/memory-safety-fonts)).
+
+### 10.3 Beyond the baseline
+
+These are settings, measured against the baseline in M1. The default is
+chosen from side-by-side comparison.
+
+- **Contrast and gamma correction** in the shader, as Windows Terminal does
+  ([dwrite_helpers.hlsl](https://github.com/microsoft/terminal/blob/main/src/renderer/atlas/dwrite_helpers.hlsl))
+  and Zed ported to Linux
+  ([zed#38862](https://github.com/zed-industries/zed/pull/38862)).
+- **LCD (subpixel) antialiasing**, honoring `font-antialiasing = rgba` as
+  Chrome does
+  ([font_render_params_linux.cc](https://chromium.googlesource.com/chromium/src/+/main/ui/gfx/font_render_params_linux.cc)).
+  Only over an opaque background: LCD coverage cannot be blended correctly
+  onto a translucent one, which is why Windows Terminal drops to grayscale
+  there
+  ([AtlasEngine.api.cpp](https://github.com/microsoft/terminal/blob/main/src/renderer/atlas/AtlasEngine.api.cpp)).
+  It needs dual-source blending, which wgpu supports on Vulkan
+  ([wgpu Features](https://docs.rs/wgpu/latest/wgpu/struct.Features.html)).
+- **Stem darkening**, only together with linear blending, as FreeType
+  advises
+  ([FreeType properties](https://freetype.org/freetype2/docs/reference/ft2-properties.html)).
+
+### 10.4 Cells and glyphs
+
+- Cell metrics are computed in device pixels at any fractional scale, so
+  cells always cover whole pixels.
+- Drawn in code, not taken from the font, so that they join seamlessly:
+  box drawing, block elements, braille, Powerline symbols, legacy computing
+  symbols.
+- Fallback fonts for emoji and CJK.
+- Character widths follow Unicode 17 or newer. Grapheme clustering follows
+  mode 2027
+  ([terminal-unicode-core](https://github.com/contour-terminal/terminal-unicode-core)).
+- The default fonts come from `monospace-font-name` (terminal) and
+  `font-name` (UI), scaled by `text-scaling-factor`.
+
+## 11. Terminal core
+
+- **Parser.** The [`vte`](https://crates.io/crates/vte) crate, the DEC-style
+  state machine that Alacritty publishes separately under MIT or Apache-2.0.
+  - It already has a fast path for printable text: a SIMD search for ESC,
+    then bulk UTF-8 decoding. It hands characters to `Perform::print` one at
+    a time; an M3 benchmark shows whether that costs throughput.
+  - rappel uses the bare parser, not its optional `ansi` layer, and
+    dispatches control sequences itself. That keeps the kitty keyboard
+    protocol, mode 2027 and the other extensions under its own control.
+  - The dispatch and the terminal state never panic on any input, and are
+    fuzzed.
+  - `alacritty_terminal`, Alacritty's grid and state, is Apache-2.0 only and
+    not used (AGENTS.md).
+- **Supported:**
+  - xterm baseline, true color
+  - kitty keyboard protocol
+  - OSC 0, 2, 7, 8, 9, 52, 133, 777
+  - OSC 10 and 11 color queries, and mode 2031 dark and light notifications
+    (14.1)
+  - bracketed paste, focus events, SGR mouse reporting
+  - styled and colored underlines
+  - reflow on resize
+- **IME.** text-input-v3 preedit text is drawn at the cursor. While
+  composing, key events are not encoded for the kitty protocol.
+- **TERM.** `xterm-256color` at first; a terminfo entry for rappel later.
+
+## 12. PTY and processes
+
+- The shell is `$SHELL`, or the one from the passwd entry. As in Ptyxis it
+  is not a login shell by default
+  ([Ptyxis gschema](https://gitlab.gnome.org/chergert/ptyxis/-/raw/main/src/org.gnome.Ptyxis.gschema.xml.in)),
+  so tabs do not source `~/.profile` again. A setting makes it one.
+- A new tab opens in the working directory of the current tab:
+  - from OSC 7, when the shell sends it and it names the local host
+  - otherwise from `/proc/<shell pid>/cwd`
+
+  The fallback is what usually works: stock bash on Ubuntu and Fedora sends
+  OSC 7 only through VTE's `vte.sh`, which does nothing outside VTE
+  ([vte.sh.in](https://gitlab.gnome.org/GNOME/vte/-/raw/master/src/vte.sh.in)).
+  Shell integration scripts of rappel's own may come later.
+- `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` are removed from the
+  children's environment.
+- Each tab's shell runs in its own transient systemd scope, created with
+  `StartTransientUnit` over D-Bus, as VTE does
+  ([VTE commit](https://gitlab.gnome.org/GNOME/vte/-/commit/1d488966c70f97a86962e0f4a470451bf1cd223d)).
+  When the OOM killer picks one tab's processes, rappel and the other tabs
+  survive.
+- A crash of rappel itself still ends every shell in it. Restored tabs come
+  back with their names and directories, but not with their processes.
+
+## 13. System monitor
+
+- **Metrics:**
+  - CPU usage in total, with an optional per-core strip
+  - memory and swap
+  - network receive and send rates, over interfaces backed by a device
+    (`/sys/class/net/<if>/device` exists), so that bridges, veth pairs and
+    VPN tunnels do not count the same traffic twice
+  - disk read and write rates, over physical block devices
+- **Sources:** `/proc/stat`, `/proc/meminfo`, `/proc/net/dev`,
+  `/proc/diskstats`, and `/sys/block` to filter devices. The files stay open
+  and are reread with `pread`, without allocating.
+- **Sampling:**
+  - once per second by default
+  - only while both the panel and rappel are visible; sampling while hidden
+    is an option
+  - the history lives in ring buffers
+- **Drawing:**
+  - one card per metric, with a filled area under a line, the current value,
+    and units that scale automatically
+  - graphs use the accent color
+  - only the panel is redrawn after a sample
+- **Layout:** in drop-down mode, a strip on the anchored-edge side of the
+  band (8.3). In window mode, a configurable side or edge. A shortcut toggles
+  it.
+- macOS and Windows samplers come with those platforms.
+
+## 14. Look and feel
+
+rappel fits the desktop it runs on: GNOME first, KDE Plasma and others as
+they are supported (4). It does not imitate each desktop's toolkit in every
+detail. Like Google Chrome, it draws its own interface in its own style, the
+tabs most of all (5.3), and takes from the desktop what makes it feel at
+home: colors, dark or light, the accent, fonts, cursor, animation settings
+and window controls.
+
+Chrome gets these by loading the desktop's toolkit at run time: GTK on GNOME
+and similar desktops, Qt on KDE Plasma and similar ones
+([linux_ui_factory.cc](https://chromium.googlesource.com/chromium/src/+/HEAD/ui/linux/linux_ui_factory.cc)).
+It uses the toolkit to read colors and to draw its window frame
+([window_frame_provider_gtk.cc](https://chromium.googlesource.com/chromium/src/+/HEAD/ui/gtk/window_frame_provider_gtk.cc)).
+rappel loads no toolkit. It reads the same information the way GTK 4 itself
+does on Wayland: through the Settings portal, with `ReadAll` and the
+`SettingChanged` signal
+([Settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html),
+[gdksettings-wayland.c](https://gitlab.gnome.org/GNOME/gtk/-/raw/main/gdk/wayland/gdksettings-wayland.c)).
+
+- `org.freedesktop.appearance` is common to the desktops: the GNOME and KDE
+  portals both provide `color-scheme`, `accent-color` and `reduced-motion`
+  ([GNOME settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/raw/main/src/settings.c),
+  [KDE settings.cpp](https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/raw/master/src/settings.cpp)).
+- The rest is per desktop. GNOME's portal exposes these namespaces:
+
+| Namespace                             | Keys rappel uses                                                                                                                                                                                                                                                                 |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org.freedesktop.appearance`          | `color-scheme`, `accent-color`, `contrast`, `reduced-motion`                                                                                                                                                                                                                     |
+| `org.gnome.desktop.interface`         | `font-name`, `monospace-font-name`, `text-scaling-factor`, `font-hinting`, `font-antialiasing`, `font-rgba-order`, `font-rendering`, `cursor-theme`, `cursor-size`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-timeout`, `enable-animations`, `gtk-enable-primary-paste` |
+| `org.gnome.desktop.peripherals.mouse` | `double-click`                                                                                                                                                                                                                                                                   |
+| `org.gnome.desktop.wm.preferences`    | `button-layout`, `action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`                                                                                                                                                                   |
+
+- KDE's portal exposes `kdeglobals`, the Plasma settings file, under
+  `org.kde.kdeglobals`. Which of its keys give fonts, colors and click
+  settings is worked out together with the layer-shell backend (8.6).
+- The window frame follows the desktop too: on KDE the compositor draws it
+  (8.7), on GNOME rappel draws it in Adwaita's style.
+- The palette comes from the desktop's colors, Adwaita's on GNOME and the
+  Plasma color scheme on KDE, plus the accent color.
+- Every change applies live.
+- The pointer cursor comes from the compositor through cursor-shape, so it
+  always matches the system theme.
+- Monitor hotplug and scale changes are handled, also while rappel is hidden.
+
+### 14.1 Dark and light
+
+- rappel follows the system's dark or light preference: the portal's
+  `color-scheme` key, read at start and watched with `SettingChanged`.
+- `1` means dark and `2` light. `0`, no preference, which is GNOME's
+  "Default" style, means light, as in libadwaita
+  ([AdwColorScheme](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/enum.ColorScheme.html)).
+- A switch changes everything at once and live: the terminal palette
+  (background, foreground, the 16 ANSI colors, cursor, selection), the tab
+  bar, the header bar and the system monitor panel.
+- The config names one theme for each case, `theme light="..." dark="..."`,
+  or a single theme that ignores the system.
+- Programs inside the terminal learn about the switch too:
+  - they can query the current colors with OSC 10 and OSC 11
+  - after enabling mode 2031 (`CSI ? 2031 h`), they get `CSI ? 997 ; 1 n`
+    for dark or `CSI ? 997 ; 2 n` for light whenever the scheme changes, and
+    the same reply to the query `CSI ? 996 n`
+    ([color palette update notifications](https://contour-terminal.org/vt-extensions/color-palette-update-notifications/))
+
+## 15. Configuration
+
+- The file is `$XDG_CONFIG_HOME/rappel/config.kdl`, written in
+  [KDL](https://kdl.dev/) 2.0. rappel computes XDG paths itself.
+- It is read with the official [`kdl`](https://crates.io/crates/kdl) crate,
+  through its document model and without serde:
+  - `rappel-config` parses the file and offers a small reader API over the
+    nodes. Errors name the exact place in the file.
+  - Each crate keeps its own options struct and fills it through that API,
+    so the format stays inside `rappel-config`.
+  - KDL arguments, properties and children can all be used:
+
+    ```kdl
+    font "Ubuntu Sans Mono" size=11
+    placement edge="top" width="80%" height="80%"
+    bind "Ctrl+Shift+T" { new-tab }
+    ```
+
+  - The document model keeps comments and formatting. A future settings UI
+    can change one value without destroying the user's comments.
+- Why not serde: the `kdl` crate's own docs call its serde mapping best
+  effort, because serde cannot tell KDL arguments, properties and children
+  apart. serde stays in the build through zbus either way, so this is a
+  choice of fit, not of dependencies.
+- Why not YAML: its good Rust support is the serde-based
+  [serde-saphyr](https://crates.io/crates/serde-saphyr), which drops
+  comments when it writes a file. `serde_yaml` is deprecated, and
+  `serde_yml` is unsound and unmaintained
+  ([RUSTSEC-2025-0068](https://rustsec.org/advisories/RUSTSEC-2025-0068.html)).
+- Every setting defaults to following the system; the file only overrides.
+- Changes apply live.
+- Key bindings live in their own section.
+- `rappel config --defaults` prints every setting with its default, as KDL.
+
+## 16. Lifecycle and diagnostics
+
+- **App ID** `io.github.r_bk.Rappel`. It is also the D-Bus name and the
+  `.desktop` file name.
+- **Single instance.** rappel owns its name on the session bus and offers
+  `Toggle`, `Show`, `Hide`, `NewTab`, `NewWindow` and `Quit`. Each method
+  takes a `platform-data` dictionary, as `org.freedesktop.Application` does,
+  to carry an activation token. A second invocation forwards its command,
+  with the token from its environment, and exits.
+- **D-Bus activation** starts rappel when a command arrives and it is not
+  running. It also implements `org.freedesktop.Application`, through which
+  launchers pass activation tokens.
+- **Autostart.** rappel starts hidden with the session (`--hidden`), so the
+  first toggle is instant and the hotkey works.
+- **Session.** Tabs, their names and directories are written to
+  `$XDG_STATE_HOME/rappel/session.kdl` whenever they change, so that the
+  file survives a crash, and restored at start.
+- **CLI:**
+  - `rappel` starts rappel, or shows it when it already runs
+  - `rappel --hidden` starts it hidden; autostart uses it
+  - `rappel toggle` toggles the band
+  - `rappel --window` opens a normal window
+  - `rappel config --defaults` prints every setting with its default
+- **Development.** `cargo xtask install-dev` installs the `.desktop`, D-Bus
+  service and autostart files into the user's data directory.
+
+### 16.1 Logging and profiling
+
+- `tracing` for events and spans, `tracing-subscriber` to filter and print
+  them. zbus logs through `tracing` too, so D-Bus diagnostics join the same
+  stream.
+- Logs go to stderr. M4 checks whether that reaches the user journal when
+  GNOME starts rappel through autostart or D-Bus activation; if it does not,
+  rappel writes to journald directly.
+- `RAPPEL_LOG` sets the filter, for example `RAPPEL_LOG=rappel_render=debug`,
+  and a config setting does the same. The default level is `warn`.
+- Per-byte, per-glyph and per-frame code logs at `trace` at most. Release
+  builds compile `debug` and `trace` out with tracing's
+  `release_max_level_info` feature, so those statements cost nothing there.
+- Spans cover the frame phases (snapshot, scene, render, present) and each
+  parse batch. A development feature feeds them to the
+  [Tracy](https://github.com/wolfpld/tracy) profiler.
+
+## 17. Performance targets
+
+Initial targets. M1 to M3 refine them with measurements.
+
+| What          | Target                                                                                                  | Measured as                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Show          | as fast as the chosen strategy (8.4) allows                                                             | time from the portal `Activated` signal to the first presented frame, from presentation-time |
+| Typing        | on par with foot and Alacritty on the same machine                                                      | key-to-photon latency                                                                        |
+| Throughput    | on par with foot and Alacritty                                                                          | vtebench, run as an external tool                                                            |
+| Hidden        | no wakeups of its own: no timers, no drawing                                                            | wakeup count                                                                                 |
+| Idle, visible | wakeups only for the cursor blink, until `cursor-blink-timeout` stops it, and the system monitor sample | wakeup count                                                                                 |
+| Memory        | scrollback stays under its cap                                                                          | resident memory per tab                                                                      |
+
+## 18. Security
+
+- OSC 52 may write the clipboard but may not read it, by default.
+- No title reporting back to the application.
+- Pasted text is sanitized, and bracketed paste is honored.
+- OSC 8 links open only on Ctrl+click, and only for allowed schemes.
+- The D-Bus interface lives on the user's session bus only.
+- Dependencies are checked against the RustSec advisory database.
+
+## 19. Accessibility
+
+Screen readers cannot read the terminal until rappel exposes its content
+through AccessKit (AT-SPI on Linux). That work comes right after M6. Until
+then it is a known gap.
+
+## 20. Testing
+
+Headless first, so that a change can be verified without a desktop.
+
+| Layer           | How                                                                                                                                                                                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `rappel-vt`     | insta snapshots (bytes in, grid dump out), fuzzing of the dispatch and the state                                                                                                                                                                                               |
+| `rappel-text`   | golden images from the CPU rasterizer, with bundled OFL fonts                                                                                                                                                                                                                  |
+| `rappel-render` | offscreen rendering read back to PNG and compared with a tolerance, on lavapipe for determinism. `cargo xtask shot` writes PNGs that agents can look at                                                                                                                        |
+| `rappel-ui`     | snapshots of the scene                                                                                                                                                                                                                                                         |
+| `rappel-sysmon` | parsers run against captured `/proc` files                                                                                                                                                                                                                                     |
+| `rappel-linux`  | from M2, a headless GNOME session: `dbus-run-session gnome-shell --headless --wayland --no-x11 --virtual-monitor WxH`. These flags exist in GNOME Shell 50 and newer. It covers placement, click-through and focus. Taking screenshots inside that session is not verified yet |
+| Benchmarks      | divan for the parser and the grid                                                                                                                                                                                                                                              |
+
+Fuzzing needs a nightly toolchain, the one exception to the pinned
+toolchain.
+
+## 21. Roadmap
+
+| Milestone       | Scope                                                                                                                                                                                                                                                                                      | Done when                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| M0 Bootstrap    | this vision, the working rules, the local check pipeline                                                                                                                                                                                                                                   | merged                                                                                      |
+| M1 Text         | render Ubuntu Sans Mono (a variable font) and Adwaita Mono offscreen, through both rasterizer candidates and the wgpu blend path, at scales 1, 1.25 and 2. Compare side by side with Ptyxis. Measure glyph and wgpu start-up times                                                         | an ADR records the stack and the GTK, VTE, Pango, FreeType and fontconfig versions compared |
+| M2 Window       | the surface structure (8.2), wgpu, fractional scale, transparency, a static grid, a minimal GlobalShortcuts binding as the source of activation tokens, show and hide strategies A and B, the headless GNOME harness, start-up, frame time and latency measured against foot and Alacritty | ADRs record the show and hide strategy, and whether wgpu stays (9)                          |
+| M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, mouse, selection, clipboard, scrollback, minimal client-side decorations (move, resize, close)                                                                                                                                    | daily use as a shell in window mode; vttest basics pass                                     |
+| M4 Drop-down    | single instance, CLI, the full hotkey setup with its fallback, animation, hide on focus loss, autostart, `install-dev`                                                                                                                                                                     | toggles from the hotkey on Ubuntu 26.04                                                     |
+| M5 Look         | live settings, themes, tab bar and header bar, the system monitor panel                                                                                                                                                                                                                    | follows a theme or accent change live                                                       |
+| M6 Daily driver | search, OSC 8, IME, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measurements                                                                                                                                                      | replaces Ptyxis for daily work                                                              |
+| Later           | accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                 |                                                                                             |
+
+## 22. Risks
+
+- **The GNOME show and hide strategy** (8.4): animations, workspace changes,
+  monitor choice.
+- **GlobalShortcuts on GNOME:** users report the confirmation popup coming
+  back, and GNOME Settings has no page to manage portal shortcuts
+  ([GNOME Discourse](https://discourse.gnome.org/t/issue-with-global-shortcuts-setup-popup-in-gnome-48/27946)).
+- **Font fidelity** may differ across FreeType versions.
+- **wgpu:** memory and start-up cost, the alpha modes on the NVIDIA
+  proprietary driver, and latency compared with a native Vulkan backend
+  (9). M2 decides.
+
+## 23. References
+
+Specifications:
+
+- [ECMA-48](https://ecma-international.org/publications-and-standards/standards/ecma-48/)
+- [DEC terminal manuals](https://vt100.net/docs/)
+- [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+- [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)
+- [UAX #11, East Asian Width](https://www.unicode.org/reports/tr11/)
+- [UAX #29, Text Segmentation](https://www.unicode.org/reports/tr29/)
+- [Terminal Unicode core (mode 2027)](https://github.com/contour-terminal/terminal-unicode-core)
+- [xdg-shell](https://wayland.app/protocols/xdg-shell)
+- [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/docs/)
+
+MIT-licensed terminals whose code may be read for reference. AGENTS.md holds
+the rule, including what may be read of desktop components such as VTE:
+
+- [WezTerm](https://github.com/wezterm/wezterm/blob/main/LICENSE.md)
+- [Rio](https://github.com/raphamorim/rio/blob/main/LICENSE)
+- [Ghostty](https://github.com/ghostty-org/ghostty/blob/main/LICENSE)
+- [foot](https://codeberg.org/dnkl/foot/src/branch/master/LICENSE)
+
+## 24. Glossary
+
+| Term       | Meaning                                                                               |
+| ---------- | ------------------------------------------------------------------------------------- |
+| band       | the visible part of rappel in drop-down mode: system monitor strip, terminal, tab bar |
+| cell       | one character position in the grid                                                    |
+| grid       | the visible rows and columns of a terminal                                            |
+| scrollback | rows that scrolled off the top of the grid                                            |
+| damage     | the rows that changed since the last frame                                            |
+| atlas      | a GPU texture that holds rasterized glyphs                                            |
+| scene      | the list of things to draw in one frame, built by `rappel-ui`                         |
+| panel      | the system monitor area                                                               |
+| toggle     | show rappel if hidden, hide it if shown                                               |
