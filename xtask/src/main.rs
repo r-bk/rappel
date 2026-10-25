@@ -1,0 +1,366 @@
+use std::env;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+
+const UNSAFE_CRATE_MANIFEST: &str = "crates/rappel-unsafe/Cargo.toml";
+const EXEMPT_DIRS: [&str; 2] = ["fixtures", "snapshots"];
+const ASCII_EXEMPT_FILES: [&str; 1] = ["THIRD_PARTY_NOTICES.md"];
+const HOOK: &str = ".githooks/pre-push";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let result = match args.as_slice() {
+        [cmd] if cmd == "check" => check(),
+        [cmd] if cmd == "hooks" => hooks(),
+        _ => Err("usage: cargo xtask <check|hooks>".to_string()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("xtask: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn check() -> Result<(), String> {
+    let root = workspace_root();
+    let files = repo_files(&root)?;
+    step("hook", || check_hook(&root))?;
+    step(
+        "fmt",
+        || run(cargo(&root).args(["fmt", "--all", "--check"])),
+    )?;
+    step("ascii", || check_ascii(&root, &files))?;
+    step("lints", || check_lints(&root, &files))?;
+    step("deny", || run_deny(&root))?;
+    step("clippy", || {
+        run(cargo(&root).args([
+            "clippy",
+            "--locked",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ]))
+    })?;
+    step("test", || {
+        run(cargo(&root).args(["test", "--locked", "--workspace"]))
+    })?;
+    eprintln!("xtask: check passed");
+    Ok(())
+}
+
+fn hooks() -> Result<(), String> {
+    let root = workspace_root();
+    let hooks_path = git_output(&root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
+    if !hooks_path.is_empty() {
+        return Err(format!(
+            "core.hooksPath is set to `{hooks_path}`, so git would not run the installed hook"
+        ));
+    }
+    let dest = installed_hook(&root)?;
+    if let Some(dir) = dest.parent() {
+        fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    }
+    fs::copy(root.join(HOOK), &dest).map_err(|err| format!("{}: {err}", dest.display()))?;
+    eprintln!("xtask: installed {}", dest.display());
+    Ok(())
+}
+
+fn check_hook(root: &Path) -> Result<(), String> {
+    let tracked = fs::read(root.join(HOOK)).map_err(|err| format!("{HOOK}: {err}"))?;
+    let installed = installed_hook(root)?;
+    match fs::read(&installed) {
+        Ok(bytes) if bytes == tracked => Ok(()),
+        Ok(_) => Err(format!(
+            "{} is out of date; run `cargo xtask hooks`",
+            installed.display()
+        )),
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            Err("the pre-push hook is not installed; run `cargo xtask hooks`".to_string())
+        }
+        Err(err) => Err(format!("{}: {err}", installed.display())),
+    }
+}
+
+fn installed_hook(root: &Path) -> Result<PathBuf, String> {
+    let common_dir = git_output(
+        root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    Ok(Path::new(&common_dir).join("hooks").join("pre-push"))
+}
+
+fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|err| format!("cannot run git: {err}"))?;
+    if !output.status.success() {
+        return Err(format!("git {} failed: {}", args.join(" "), output.status));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn step(name: &str, f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    eprintln!("xtask: {name}");
+    f().map_err(|err| format!("{name}: {err}"))
+}
+
+fn workspace_root() -> PathBuf {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir.parent().unwrap_or(manifest_dir).to_path_buf()
+}
+
+fn cargo(root: &Path) -> Command {
+    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cmd.current_dir(root);
+    cmd
+}
+
+fn run(cmd: &mut Command) -> Result<(), String> {
+    let line = command_line(cmd);
+    let status = cmd
+        .status()
+        .map_err(|err| format!("cannot run `{line}`: {err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("`{line}` failed: {status}"))
+    }
+}
+
+fn command_line(cmd: &Command) -> String {
+    let program = Path::new(cmd.get_program())
+        .file_name()
+        .unwrap_or(cmd.get_program())
+        .to_string_lossy()
+        .into_owned();
+    cmd.get_args().fold(program, |mut line, arg| {
+        line.push(' ');
+        line.push_str(&arg.to_string_lossy());
+        line
+    })
+}
+
+fn repo_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|err| format!("cannot run git: {err}"))?;
+    if !output.status.success() {
+        return Err(format!("git ls-files failed: {}", output.status));
+    }
+    let mut files: Vec<PathBuf> = output
+        .stdout
+        .split(|&b| b == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| PathBuf::from(String::from_utf8_lossy(name).into_owned()))
+        .collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+fn is_exempt(file: &Path) -> bool {
+    file.components()
+        .any(|c| EXEMPT_DIRS.iter().any(|dir| c.as_os_str() == *dir))
+}
+
+fn is_ascii_exempt(file: &Path) -> bool {
+    is_exempt(file)
+        || ASCII_EXEMPT_FILES
+            .iter()
+            .any(|name| file == Path::new(name))
+}
+
+fn read_file(root: &Path, file: &Path) -> Result<Option<Vec<u8>>, String> {
+    let path = root.join(file);
+    if path.is_dir() {
+        return Ok(None);
+    }
+    match fs::read(&path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!("{}: {err}", file.display())),
+    }
+}
+
+fn check_ascii(root: &Path, files: &[PathBuf]) -> Result<(), String> {
+    let mut found = Vec::new();
+    for file in files.iter().filter(|file| !is_ascii_exempt(file)) {
+        let Some(bytes) = read_file(root, file)? else {
+            continue;
+        };
+        for (line, col) in non_ascii(&bytes) {
+            found.push(format!("{}:{line}:{col}", file.display()));
+        }
+    }
+    if found.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("non-ASCII bytes at\n  {}", found.join("\n  ")))
+    }
+}
+
+fn non_ascii(bytes: &[u8]) -> Vec<(usize, usize)> {
+    if bytes.contains(&0) {
+        return Vec::new();
+    }
+    bytes
+        .split(|&b| b == b'\n')
+        .enumerate()
+        .filter_map(|(n, line)| {
+            line.iter()
+                .position(|b| !b.is_ascii())
+                .map(|col| (n + 1, col + 1))
+        })
+        .collect()
+}
+
+fn check_lints(root: &Path, files: &[PathBuf]) -> Result<(), String> {
+    let mut found = Vec::new();
+    for file in files.iter().filter(|file| is_member_manifest(file)) {
+        let Some(bytes) = read_file(root, file)? else {
+            continue;
+        };
+        if !inherits_workspace_lints(&String::from_utf8_lossy(&bytes)) {
+            found.push(file.display().to_string());
+        }
+    }
+    if found.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "only {UNSAFE_CRATE_MANIFEST} may skip `[lints] workspace = true`; missing in\n  {}",
+            found.join("\n  ")
+        ))
+    }
+}
+
+fn is_member_manifest(file: &Path) -> bool {
+    file.file_name().is_some_and(|name| name == "Cargo.toml")
+        && file != Path::new("Cargo.toml")
+        && file != Path::new(UNSAFE_CRATE_MANIFEST)
+        && !is_exempt(file)
+}
+
+fn inherits_workspace_lints(manifest: &str) -> bool {
+    let mut in_lints = false;
+    for line in manifest.lines() {
+        let line: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        if line.starts_with('[') {
+            in_lints = line == "[lints]";
+        } else if in_lints && line == "workspace=true" {
+            return true;
+        }
+    }
+    false
+}
+
+fn run_deny(root: &Path) -> Result<(), String> {
+    let installed = cargo(root)
+        .args(["deny", "--version"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !installed {
+        return Err(
+            "cargo-deny is not installed; run `cargo install --locked cargo-deny`".to_string(),
+        );
+    }
+    run(cargo(root).args(["deny", "--locked", "check"]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A manifest with the standard `[lints]` table inherits the workspace lints.
+    #[test]
+    fn lints_table_with_workspace_inherits() {
+        let manifest = "[package]\nname = \"a\"\n\n[lints]\nworkspace = true\n";
+        assert!(inherits_workspace_lints(manifest));
+    }
+
+    // A manifest without a `[lints]` table does not inherit them.
+    #[test]
+    fn missing_lints_table_does_not_inherit() {
+        let manifest = "[package]\nname = \"a\"\n";
+        assert!(!inherits_workspace_lints(manifest));
+    }
+
+    // `workspace = true` under another table, such as a dependency, must not count.
+    #[test]
+    fn workspace_key_in_other_table_does_not_inherit() {
+        let manifest =
+            "[dependencies.foo]\nworkspace = true\n\n[lints.rust]\nunsafe_code = \"allow\"\n";
+        assert!(!inherits_workspace_lints(manifest));
+    }
+
+    // The lint check skips the root manifest, the unsafe crate at its exact
+    // path and manifests under fixtures; any other crate is checked, including
+    // a second directory that merely carries the unsafe crate's name.
+    #[test]
+    fn member_manifests_skip_root_unsafe_crate_and_fixtures() {
+        assert!(!is_member_manifest(Path::new("Cargo.toml")));
+        assert!(!is_member_manifest(Path::new(
+            "crates/rappel-unsafe/Cargo.toml"
+        )));
+        assert!(!is_member_manifest(Path::new(
+            "crates/a/tests/fixtures/Cargo.toml"
+        )));
+        assert!(is_member_manifest(Path::new("xtask/Cargo.toml")));
+        assert!(is_member_manifest(Path::new("crates/rappel-vt/Cargo.toml")));
+        assert!(is_member_manifest(Path::new(
+            "crates/other/rappel-unsafe/Cargo.toml"
+        )));
+    }
+
+    // Fixture and snapshot directories are exempt at any depth, and the
+    // third-party notices file is exempt from the ASCII scan only.
+    #[test]
+    fn exemptions_match_dirs_and_notices_file() {
+        assert!(is_exempt(Path::new("crates/a/tests/fixtures/x.txt")));
+        assert!(is_exempt(Path::new("crates/a/src/snapshots/b.snap")));
+        assert!(!is_exempt(Path::new("crates/a/src/lib.rs")));
+        assert!(is_ascii_exempt(Path::new("THIRD_PARTY_NOTICES.md")));
+        assert!(!is_ascii_exempt(Path::new("docs/THIRD_PARTY_NOTICES.md")));
+    }
+
+    // Plain ASCII text has no findings.
+    #[test]
+    fn ascii_text_is_clean() {
+        assert!(non_ascii(b"fn main() {}\n// ok\n").is_empty());
+    }
+
+    // A non-ASCII byte is reported with its 1-based line and byte column,
+    // once per line even when the line holds several.
+    #[test]
+    fn non_ascii_reports_line_and_column() {
+        let text = "first\nab\u{e9}\u{e9}\nok\nx\u{fc}\n";
+        assert_eq!(non_ascii(text.as_bytes()), vec![(2, 3), (4, 2)]);
+    }
+
+    // A file holding a NUL byte is treated as binary and skipped, even when it
+    // also holds bytes above 0x7f.
+    #[test]
+    fn binary_file_is_skipped() {
+        assert!(non_ascii(&[0x89, b'P', b'N', b'G', 0x00, 0xff]).is_empty());
+    }
+}
