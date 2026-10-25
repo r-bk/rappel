@@ -1,0 +1,48 @@
+[graph]
+all-features = true
+
+[advisories]
+ignore = []
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "FTL",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+deny = [
+    { crate = "gtk", reason = "rappel uses no GUI toolkit" },
+    { crate = "gtk4", reason = "rappel uses no GUI toolkit" },
+    { crate = "libadwaita", reason = "rappel uses no GUI toolkit" },
+    { crate = "gtk-sys", reason = "rappel uses no GUI toolkit" },
+    { crate = "gtk4-sys", reason = "rappel uses no GUI toolkit" },
+    { crate = "gdk-sys", reason = "rappel uses no GUI toolkit" },
+    { crate = "gdk4-sys", reason = "rappel uses no GUI toolkit" },
+    { crate = "libadwaita-sys", reason = "rappel uses no GUI toolkit" },
+    { crate = "qt_core", reason = "rappel uses no GUI toolkit" },
+    { crate = "qt_widgets", reason = "rappel uses no GUI toolkit" },
+    { crate = "cxx-qt", reason = "rappel uses no GUI toolkit" },
+    { crate = "winit", reason = "rappel talks to the platform directly" },
+    { crate = "tao", reason = "rappel talks to the platform directly" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

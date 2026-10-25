@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = []
+members = ["xtask"]
 
 [workspace.package]
 authors = ["Rafael Buchbinder <rafi@rbk.io>"]
