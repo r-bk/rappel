@@ -1,0 +1,287 @@
+# Working in this repository
+
+These rules apply to agents and humans alike. Where they cover a topic, they
+take precedence over user-level or global agent instructions on that topic.
+User-level rules about machine resources, file access and the location of
+worktrees still apply.
+
+## Project
+
+rappel is a GPU-accelerated modern drop-down terminal written in Rust.
+Read `docs/vision.md` before any change: it holds the vision, the
+architecture and the roadmap.
+
+| Path             | What                                           |
+| ---------------- | ---------------------------------------------- |
+| `docs/vision.md` | vision, architecture, roadmap                  |
+| `docs/adr/`      | architecture decision records                  |
+| `docs/plans/`    | work plans                                     |
+| `xtask/`         | the local check pipeline, run as `cargo xtask` |
+| `.githooks/`     | git hooks, enabled by `cargo xtask hooks`      |
+| `deny.toml`      | dependency policy, checked by cargo-deny       |
+
+The planned crates are listed in `docs/vision.md`, section 6. Each one lives
+in `crates/<name>/`. A crate gets its own `AGENTS.md` with its invariants
+when it is created, and a `CLAUDE.md` next to it that holds `@AGENTS.md`:
+with a root `CLAUDE.md` present, Claude Code reads nested `CLAUDE.md` files
+but not nested `AGENTS.md` files
+([memory docs](https://code.claude.com/docs/en/memory#when-claude-code-reads-agents-md)).
+
+## Commands
+
+- `cargo xtask check` is the gate. There is no CI, so run it before every
+  push. It runs, in order:
+  1. a check that the installed pre-push hook is current
+  2. rustfmt check
+  3. ASCII scan
+  4. lint inheritance check
+  5. cargo-deny
+  6. clippy, with warnings as errors
+  7. tests
+
+  Cargo runs with `--locked`, so a stale `Cargo.lock` fails the check rather
+  than being rewritten.
+- `cargo xtask hooks` copies `.githooks/pre-push` into the repository's git
+  hooks directory. Run it once per clone, and again whenever the hook
+  changes; the check fails until you do. It copies rather than pointing
+  `core.hooksPath` at `.githooks`, so that checking out a branch never runs
+  hooks that branch brings along.
+- The hook accepts a push only of `HEAD` or of commits below it, which covers
+  a stack pushed from its top layer. It refuses a dirty tree, runs the
+  check, and refuses again if the tree or `HEAD` changed while the check
+  ran.
+- Never push with `--no-verify`.
+- Run one build at a time. `.cargo/config.toml` caps builds at 8 jobs;
+  `CARGO_BUILD_JOBS` overrides it.
+- The toolchain is pinned to an exact release in `rust-toolchain.toml`.
+  Moving the pin is a commit of its own. Nightly is used only for fuzzing.
+
+## Definition of done
+
+- `cargo xtask check` passes.
+- A behaviour change comes with tests.
+- A change of direction or architecture updates `docs/vision.md` in the same
+  pull request. A contested decision gets an ADR.
+- The plan in `docs/plans/` matches what was done.
+
+## Workflow
+
+- Every change goes through a pull request. Nothing is pushed to `main`
+  directly.
+- Work on a branch named `<author>-<topic>`, for example `rbk-glyph-atlas`,
+  in a worktree of its own. Leave the primary checkout alone.
+- Open pull requests as drafts. One logical step per pull request, and every
+  code change in a commit of its own.
+- A step that needs an unmerged pull request is stacked on it with
+  `gh stack`.
+- Review your own pull request when you open it, and fold the fixes into the
+  commits before asking anyone else to review.
+- Only the maintainer decides when a pull request is merged. Agents never
+  merge on their own.
+
+## Linear history
+
+- Pull requests land by rebase only: `gh pr merge -r`, or
+  `gh stack merge --rebase` for a stack. Merge commits and squash merges are
+  disabled.
+- Before a merge, rebase the branch onto the current `main`, run the check
+  and push.
+- A fix belongs in the commit that introduced the problem. Fold it in with
+  `git commit --fixup=<commit>` and
+  `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>`, then bring that
+  commit's message up to date. Never add a repair commit on top.
+
+## Commit messages
+
+### Title
+
+The title is `topic: subject`.
+
+- **topic** is the crate or area the commit is mainly about, lowercase:
+
+  | Topic                                                                      | Covers                                                             |
+  | -------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+  | `vt`, `pty`, `text`, `unsafe`, `render`, `ui`, `sysmon`, `config`, `linux` | the `rappel-<topic>` crate                                         |
+  | `app`                                                                      | the `rappel` binary                                                |
+  | `xtask`                                                                    | the check pipeline                                                 |
+  | `cargo`                                                                    | workspace files: manifests, toolchain pin, editor and git settings |
+  | `deps`                                                                     | dependency updates                                                 |
+  | `docs`                                                                     | `docs/`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`               |
+
+- A commit that changes no behaviour adds `coding:` as a second topic:
+  `render: coding: extract atlas allocator`. Use it for extracting functions,
+  removing duplication, adding constants, reformatting, silencing a lint, and
+  never for a commit that changes what the code does.
+- A commit that only adds or changes tests starts its subject with `test`:
+  `vt: test reflow of wide characters`. Never mark it `coding:`.
+- The subject starts lowercase, is in the imperative mood, and is one plain
+  phrase with no commas and no final period. A comma means a detail crept
+  in; move it to the body.
+- Say what the edit does, in plain concrete terms, with the ordinary verb
+  for it: add, remove, rename, extract, replace, move, accept, reject. Avoid
+  verbs that describe the code rather than the edit, such as improve,
+  enhance, rework or refactor.
+- A phrase that is already true says nothing about the edit. A commit that
+  adds an enum for the hinting modes is `text: add an enum for hinting
+  modes`, not `text: name the hinting modes`.
+- Pick a verb a reader understands without the diff. `vt: accept OSC 52`
+  leaves them asking what accepting means; `vt: support clipboard writes
+  through OSC 52` tells them.
+- The verb is the change's own, not that of whoever runs rappel later. Ask
+  whether the change performs the action or only makes it possible:
+  `cargo: cap builds at 8 jobs` performs it, because the repository holds
+  that setting. In the crate that implements a setting, name what the change
+  makes possible: accept, expose, offer, support.
+- These verb rules apply to bodies, plans, PR titles and cover letters too.
+
+### Body
+
+- Keep the message minimal: write the shortest message that answers what
+  the diff leaves unanswered. Minimal is not cryptic; never trade clarity
+  for brevity.
+- Explain why the change is made, in as few words as possible. One sentence
+  usually does, and a one-sentence body is complete.
+- Explain how only when a reader would question the chosen way, and name
+  the constraint behind it, such as code that would be a commit of its own
+  but cannot be split out. Usually there is nothing to say.
+- Use the imperative mood for what the change does. A sentence that states a
+  reason may be indicative.
+- Do not repeat the title, and do not explain what the diff shows, such as
+  the variants of a new enum.
+- A comment left out of the code does not move into the message.
+- Do not guess reasons. If unsure, ask the maintainer.
+- Describe the earlier state in the past: "Until now the parser dropped
+  ...", never in the present tense, which reads as the state after the
+  commit.
+- When a paragraph is about specific code, start it with the file and the
+  function name.
+- Justify every new dependency.
+- Mention a commit hash only when it is on `main`. Branch hashes change on
+  rebase.
+- No volatile facts such as exact version floors.
+- No trailers that credit tools or agents, such as Co-Authored-By.
+
+### Checklist before every commit or amend
+
+- [ ] imperative mood in the title and the body
+- [ ] explains why, briefly
+- [ ] explains how only when the title leaves it unclear
+- [ ] minimal: no sentence the title or the diff already carries
+- [ ] simple, unambiguous language
+- [ ] subject is one phrase without commas or details
+- [ ] tests-only commits start the subject with `test`
+- [ ] ASCII only
+- [ ] no volatile facts, no hashes of unmerged commits
+- [ ] no attribution trailers
+
+### Reverts
+
+Create a revert with `git revert` and keep the lines it writes: they record
+what was undone. Append the reason below a line holding `---` alone:
+
+```text
+Revert "vt: drop the C1 control fast path"
+
+This reverts commit 0123456789abcdef0123456789abcdef01234567.
+
+---
+
+The fast path skipped C1 controls inside UTF-8 sequences.
+```
+
+## Pull requests
+
+- A single-commit pull request takes its title and description from the
+  commit: `gh pr create -f`.
+- Any other pull request has a title like a commit subject, without a
+  topic and starting with a capital letter, and a short cover letter: what
+  the pull request does and why, in the voice of a commit message. Leave
+  out how it was tested unless testing is its point.
+- No generated-by footers.
+- Reference a pull request in another repository as `owner/repo#N`.
+
+## Code
+
+- Rust edition 2024, the pinned toolchain, rustfmt defaults.
+- No comments and no doc comments, with two exceptions:
+  - Tests: every test case says what it exercises and what it simulates,
+    and the steps inside it say what each one does.
+  - `// SAFETY:` on every unsafe block.
+- ASCII only, in code, docs and commit messages. Write non-ASCII test data
+  as `\u{..}` escapes, or put it in files under a `fixtures/` directory.
+  insta snapshots under `snapshots/` are exempt too, and so is
+  `THIRD_PARTY_NOTICES.md`, which must quote copyright lines exactly.
+- Unsafe code:
+  - The workspace lints forbid it, and every crate inherits them with
+    `[lints] workspace = true`. The check enforces that.
+  - The only exception is `crates/rappel-unsafe`. It exports safe functions only,
+    never a `pub unsafe fn`. Every item in it has a `// SAFETY:` comment and
+    a test.
+  - Before adding an item, look for a safe API in an existing crate, or
+    upstream one. A new item needs the maintainer's approval.
+- Errors: `thiserror` in libraries, `anyhow` in the binary.
+- Logs and spans: `tracing`. Per-byte, per-glyph and per-frame code logs at
+  `trace` at most.
+- Async code only on the D-Bus thread in `rappel-linux`. No tokio.
+- Code that handles terminal input never panics, whatever bytes arrive.
+- No GUI toolkit crates: no GTK, libadwaita, Qt, winit or tao. `deny.toml`
+  bans them.
+
+## Dependencies
+
+- Licenses must be on the allowlist in `deny.toml`: permissive only, no GPL,
+  LGPL, AGPL or MPL.
+- Crates come from crates.io only.
+- Prefer the standard library, then small and maintained crates.
+
+## Reading other code
+
+- Specifications and documentation may always be read.
+- The code of other terminal emulators may be read for reference only when
+  it is MIT-licensed:
+  - [WezTerm](https://github.com/wezterm/wezterm/blob/main/LICENSE.md),
+    including termwiz
+  - [Rio](https://github.com/raphamorim/rio/blob/main/LICENSE), including
+    sugarloaf
+  - [Ghostty](https://github.com/ghostty-org/ghostty/blob/main/LICENSE)
+  - [foot](https://codeberg.org/dnkl/foot/src/branch/master/LICENSE)
+  - Warp's `warpui` and `warpui_core` crates
+    ([licensing](https://github.com/warpdotdev/warp#licensing))
+- Never use the code of terminals under other licenses:
+  - Alacritty and `alacritty_terminal`, Apache-2.0
+    ([alacritty](https://github.com/alacritty/alacritty/blob/master/alacritty/Cargo.toml),
+    [alacritty_terminal](https://github.com/alacritty/alacritty/blob/master/alacritty_terminal/Cargo.toml))
+  - [Contour](https://github.com/contour-terminal/contour/blob/master/LICENSE.txt),
+    Apache-2.0
+  - Zed's [`gpui`](https://github.com/zed-industries/zed/blob/main/crates/gpui/Cargo.toml),
+    Apache-2.0, and its
+    [`terminal`](https://github.com/zed-industries/zed/blob/main/crates/terminal/Cargo.toml)
+    crate, GPL-3.0
+  - [COSMIC Term](https://github.com/pop-os/cosmic-term/blob/master/LICENSE),
+    GPL-3.0
+  - the rest of Warp, AGPL-3.0
+    ([licensing](https://github.com/warpdotdev/warp#licensing))
+  - [kitty](https://github.com/kovidgoyal/kitty/blob/master/LICENSE), GPL-3.0
+- The [`vte`](https://crates.io/crates/vte) crate is the exception on the
+  Alacritty side: the project publishes it separately under MIT OR
+  Apache-2.0, and rappel uses it as its parser. It may be used and read.
+- Desktop components such as GTK, VTE, Mutter and GNOME Shell may be read to
+  find out how they behave, never to copy or adapt their code.
+- Code adapted from an MIT project is recorded in `THIRD_PARTY_NOTICES.md`:
+  the project, the URL, the commit, the files, and the copyright and license
+  text.
+
+## Docs
+
+- `docs/vision.md` is a living document.
+- An ADR goes to `docs/adr/NNNN-short-title.md`, starting from
+  `docs/adr/0000-template.md`. An accepted ADR is not edited, except for its
+  status line when a new ADR supersedes it.
+- A plan goes to `docs/plans/<topic>.md`. It says why and what, lists hidden
+  behaviour changes, and is kept in sync with the work.
+- Docs follow the commit language rules: ASCII, simple words, and a link to
+  the source of every external fact.
+- Markdown tables are aligned in the source too: pad every cell so that the
+  column separators line up, and fill the separator row with dashes to the
+  column width.
+- `CHANGELOG.md` starts with the first release, together with its rules.
