@@ -1,0 +1,13 @@
+module errors {
+    category Gpu {
+        error NO_ADAPTER display="no GPU adapter is available"
+        error NO_DEVICE display="the GPU device cannot be opened"
+        error READBACK_FAILED display="reading the frame back failed"
+    }
+    category Scene {
+        error NO_DUAL_SOURCE display="the GPU cannot draw subpixel text: it lacks dual-source blending"
+        error ATLAS_FULL display="the glyph atlas is full"
+        error EMPTY_SCENE display="the scene has no pixels"
+        error TOO_LARGE display="the scene is larger than the GPU allows"
+    }
+}
