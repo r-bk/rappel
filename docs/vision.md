@@ -11,7 +11,8 @@ at the screen edge and hides it again. It can also run as an
 ordinary window. It talks to Wayland directly, with no GUI toolkit, yet fits
 the desktop it runs on, GNOME first (14). Two features set it apart:
 
-- text rendering at least as good as Ptyxis, the default terminal of Ubuntu
+- text rendering at least as good as in Ptyxis, Ubuntu's default terminal,
+  and in Guake, with the same desktop settings
 - a built-in, GPU-drawn system monitor (CPU, memory, network, disk I/O) next
   to the terminal
 
@@ -19,20 +20,20 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 
 ### 1.1 What makes rappel modern
 
-| Area              | What rappel does                                                                                                                                                                                                                            | Details     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| Rendering         | GPU through wgpu (Vulkan on Linux). Exact fractional scaling. Only changed rows go to the GPU, and nothing is drawn while hidden                                                                                                            | 7, 9        |
-| Text              | The Ptyxis baseline, plus optional contrast correction and LCD antialiasing. HarfBuzz shaping ported to Rust (harfrust). Color emoji. Unicode 17 widths and grapheme clusters (mode 2027). Box drawing, Powerline and braille drawn in code | 10          |
-| Keyboard          | The kitty keyboard protocol, so every key and modifier reaches programs unambiguously. Compose, dead keys, and input methods through text-input-v3                                                                                          | 11          |
-| Shell integration | Working directory (OSC 7), prompt marks (OSC 133), hyperlinks (OSC 8)                                                                                                                                                                       | 11, 12      |
-| Clipboard         | OSC 52 writes, primary selection, bracketed paste                                                                                                                                                                                           | 11, 18      |
-| Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress on the tab, the bell as a desktop notification while hidden                                                                                                                       | 5.5         |
-| Output            | True color, styled and colored underlines, synchronized output (mode 2026)                                                                                                                                                                  | 7, 11       |
-| Dark and light    | Follows the system live, and tells programs through OSC 10/11 and mode 2031                                                                                                                                                                 | 14.1        |
-| Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, presentation-time, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                               | 8.1         |
-| Desktop           | The Settings portal (theme, accent, contrast, reduced motion, fonts), the GlobalShortcuts portal, a systemd scope per tab                                                                                                                   | 8.5, 12, 14 |
-| Built in          | A GPU-drawn system monitor: CPU, memory, network, disk                                                                                                                                                                                      | 13          |
-| Safety            | Rust, with unsafe code confined to one small crate. Dependencies checked for licenses and security advisories                                                                                                                               | 6.3, 18     |
+| Area              | What rappel does                                                                                                                                                                                                                                             | Details     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| Rendering         | GPU through wgpu (Vulkan on Linux). Exact fractional scaling. Only changed rows go to the GPU, and nothing is drawn while hidden                                                                                                                             | 7, 9        |
+| Text              | Subpixel or grayscale antialiasing as the desktop sets it, plus optional contrast correction. HarfBuzz shaping ported to Rust (harfrust). Color emoji. Unicode 17 widths and grapheme clusters (mode 2027). Box drawing, Powerline and braille drawn in code | 10          |
+| Keyboard          | The kitty keyboard protocol, so every key and modifier reaches programs unambiguously. Compose, dead keys, and input methods through text-input-v3                                                                                                           | 11          |
+| Shell integration | Working directory (OSC 7), prompt marks (OSC 133), hyperlinks (OSC 8)                                                                                                                                                                                        | 11, 12      |
+| Clipboard         | OSC 52 writes, primary selection, bracketed paste                                                                                                                                                                                                            | 11, 18      |
+| Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress on the tab, the bell as a desktop notification while hidden                                                                                                                                        | 5.5         |
+| Output            | True color, styled and colored underlines, synchronized output (mode 2026)                                                                                                                                                                                   | 7, 11       |
+| Dark and light    | Follows the system live, and tells programs through OSC 10/11 and mode 2031                                                                                                                                                                                  | 14.1        |
+| Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, presentation-time, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                                                | 8.1         |
+| Desktop           | The Settings portal (theme, accent, contrast, reduced motion, fonts), the GlobalShortcuts portal, a systemd scope per tab                                                                                                                                    | 8.5, 12, 14 |
+| Built in          | A GPU-drawn system monitor: CPU, memory, network, disk                                                                                                                                                                                                       | 13          |
+| Safety            | Rust, with unsafe code confined to one small crate. Dependencies checked for licenses and security advisories                                                                                                                                                | 6.3, 18     |
 
 Planned later: images through the kitty graphics protocol, screen reader
 support through AccessKit, and splits (21).
@@ -41,8 +42,8 @@ support through AccessKit, and splits (21).
 
 In priority order. When two of them conflict, the higher one wins.
 
-1. **Text quality.** Glyphs must look at least as good as in Ptyxis, at every
-   scale.
+1. **Text quality.** Glyphs must look at least as good as in Ptyxis and
+   Guake with the same desktop settings, at every scale.
 2. **Latency, then throughput.** A key press reaches the screen as fast as
    the compositor allows. Heavy output never makes the UI stutter.
 3. **No work of its own when hidden or idle.** A hidden rappel runs no
@@ -168,8 +169,8 @@ Tabs behave like Guake's and look like Google Chrome's:
   follow `opacity` as well.
 - Where the compositor offers background blur (8.1), rappel blurs what shows
   through. `blur` turns it off.
-- While the background is translucent, text uses grayscale antialiasing
-  (10.3).
+- Subpixel antialiasing stays on over a translucent background, as in Guake
+  (10.1).
 - Changes apply live.
 
 ### 5.7 System monitor
@@ -572,37 +573,68 @@ rappel keeps that door open:
 
 ## 10. Text
 
-### 10.1 The baseline: what Ptyxis does
+### 10.1 The baseline: the desktop's own settings
 
-Ptyxis is the default terminal since Ubuntu 25.10
-([release notes](https://documentation.ubuntu.com/release-notes/25.10/)). It
-uses VTE on GTK 4. VTE draws text as GTK text nodes
-([drawing-gsk.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/master/src/drawing-gsk.cc)),
-which GTK rasterizes through cairo and FreeType into a glyph atlas
-([gskgpucachedglyph.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gsk/gpu/gskgpucachedglyph.c)).
+rappel draws text the way VTE terminals on GNOME do with the same settings.
+Like Guake, it follows the desktop's font settings:
 
-In GNOME's default `font-rendering = automatic` mode, the result is:
+- `font-antialiasing`: `rgba` gives subpixel (LCD) antialiasing in the
+  `font-rgba-order`, `grayscale` gives grayscale, `none` gives none.
+- `font-hinting`: `slight`, GNOME's default, hints vertically only; `none`,
+  `medium` and `full` load glyphs as cairo does for them
+  ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c)).
 
-- **Antialiasing:** grayscale. GTK ignores `font-antialiasing = rgba` in this
-  mode ([gtkwidget.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gtk/gtkwidget.c)).
-- **Hinting:** slight, which hints vertically only
-  ([GTK blog](https://blog.gtk.org/2024/03/07/on-fractional-scales-fonts-and-hinting/)).
-- **Metric hinting:** on. GTK turns it off, but VTE forces it on and rounds
-  glyph advances to whole cells
+Guake uses VTE on GTK 3, which takes these settings from the desktop's
+XSETTINGS
+([gsd-xsettings-manager.c](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/51.0/plugins/xsettings/gsd-xsettings-manager.c),
+[gtksettings.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/3.24.52/gtk/gtksettings.c)).
+Ptyxis, the default terminal since Ubuntu 25.10
+([release notes](https://documentation.ubuntu.com/release-notes/25.10/)),
+uses VTE on GTK 4, which always draws grayscale: its default
+`font-rendering = automatic` mode ignores `rgba`
+([gtkwidget.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gtk/gtkwidget.c)),
+and its renderer keeps only the alpha of its glyph atlas
+([gskgpucolorize.glsl](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gsk/gpu/shaders/gskgpucolorize.glsl)).
+rappel ignores `font-rendering`, which only GTK 4 reads.
+
+With GNOME's default settings both draw the same way, apart from the
+antialiasing:
+
+- **Hinting:** cairo loads glyphs with `FT_LOAD_TARGET_LIGHT`
+  (cairo-ft-font.c), which sends TrueType fonts to FreeType's autohinter in
+  its light, vertical-only mode
+  ([ftobjs.c](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/src/base/ftobjs.c),
+  [GTK blog](https://blog.gtk.org/2024/03/07/on-fractional-scales-fonts-and-hinting/)).
+  GTK 4 rasterizes its glyphs through cairo too
+  ([gskgpucachedglyph.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gsk/gpu/gskgpucachedglyph.c)).
+- **LCD filter:** FreeType's default five-tap filter, from fontconfig's
+  `lcdfilter` setting (cairo-ft-font.c). FreeType offers it only when built
+  with subpixel rendering, as Debian and Ubuntu build it
+  ([ftoption.patch](https://salsa.debian.org/debian/freetype/-/blob/debian/latest/debian/patches/ftoption.patch)).
+- **Metric hinting:** on, so glyph advances round to whole cells. GTK 4 turns
+  it off, but VTE forces it back on
   ([fonts-pangocairo.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/master/src/fonts-pangocairo.cc)).
 - **Blending:** on sRGB values, with no gamma or contrast correction
-  ([gskgpucolorize.glsl](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gsk/gpu/shaders/gskgpucolorize.glsl)).
+  (gskgpucolorize.glsl).
 - **Box drawing and block elements:** VTE draws them itself
   ([minifont.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/master/src/minifont.cc)).
 
-rappel reproduces this first, and matches VTE's cell size rounding and Pango's
-conversion from points to pixels. Ubuntu 26.04 ships GTK 4.22 and VTE 0.84
+Over a translucent background Guake keeps subpixel antialiasing: VTE on GTK 3
+draws with cairo
+([drawing-cairo.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/drawing-cairo.cc)),
+which composites the subpixel coverage onto the translucent window as it is.
+rappel does the same (5.6.1). Subpixel text needs dual-source blending, which
+wgpu supports on Vulkan
+([wgpu Features](https://docs.rs/wgpu/latest/wgpu/struct.Features.html)).
+
+rappel also matches VTE's cell size rounding and Pango's conversion from
+points to pixels. Ubuntu 26.04 ships GTK 4.22 and VTE 0.84
 ([gtk4](https://launchpad.net/ubuntu/+source/gtk4),
 [vte2.91](https://launchpad.net/ubuntu/+source/vte2.91)).
 
-These facts come from reading the GTK and VTE sources to learn how they
-behave. rappel takes no code from them (AGENTS.md), and M1 checks the match
-against screenshots of Ptyxis.
+These facts come from reading the GTK, VTE, cairo and FreeType sources to
+learn how they behave. rappel takes no code from them (AGENTS.md), and M1
+checks the match against screenshots of Guake and Ptyxis.
 
 ### 10.2 The stack
 
@@ -620,22 +652,17 @@ against screenshots of Ptyxis.
 
 ### 10.3 Beyond the baseline
 
-These are settings, measured against the baseline in M1. The default is
-chosen from side-by-side comparison.
+These are settings beyond the baseline, off by default. M1 measures them
+against the baseline, and its ADR may turn one on.
 
 - **Contrast and gamma correction** in the shader, as Windows Terminal does
   ([dwrite_helpers.hlsl](https://github.com/microsoft/terminal/blob/main/src/renderer/atlas/dwrite_helpers.hlsl))
   and Zed ported to Linux
   ([zed#38862](https://github.com/zed-industries/zed/pull/38862)).
-- **LCD (subpixel) antialiasing**, honoring `font-antialiasing = rgba` as
-  Chrome does
-  ([font_render_params_linux.cc](https://chromium.googlesource.com/chromium/src/+/main/ui/gfx/font_render_params_linux.cc)).
-  Only over an opaque background: LCD coverage cannot be blended correctly
-  onto a translucent one, which is why Windows Terminal drops to grayscale
-  there
+- **Grayscale over a translucent background**, as Windows Terminal does,
+  because subpixel coverage cannot be blended exactly onto a translucent
+  window
   ([AtlasEngine.api.cpp](https://github.com/microsoft/terminal/blob/main/src/renderer/atlas/AtlasEngine.api.cpp)).
-  It needs dual-source blending, which wgpu supports on Vulkan
-  ([wgpu Features](https://docs.rs/wgpu/latest/wgpu/struct.Features.html)).
 - **Stem darkening**, only together with linear blending, as FreeType
   advises
   ([FreeType properties](https://freetype.org/freetype2/docs/reference/ft2-properties.html)).
@@ -758,12 +785,12 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   [KDE settings.cpp](https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/raw/master/src/settings.cpp)).
 - The rest is per desktop. GNOME's portal exposes these namespaces:
 
-| Namespace                             | Keys rappel uses                                                                                                                                                                                                                                                                 |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org.freedesktop.appearance`          | `color-scheme`, `accent-color`, `contrast`, `reduced-motion`                                                                                                                                                                                                                     |
-| `org.gnome.desktop.interface`         | `font-name`, `monospace-font-name`, `text-scaling-factor`, `font-hinting`, `font-antialiasing`, `font-rgba-order`, `font-rendering`, `cursor-theme`, `cursor-size`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-timeout`, `enable-animations`, `gtk-enable-primary-paste` |
-| `org.gnome.desktop.peripherals.mouse` | `double-click`                                                                                                                                                                                                                                                                   |
-| `org.gnome.desktop.wm.preferences`    | `button-layout`, `action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`                                                                                                                                                                   |
+| Namespace                             | Keys rappel uses                                                                                                                                                                                                                                               |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org.freedesktop.appearance`          | `color-scheme`, `accent-color`, `contrast`, `reduced-motion`                                                                                                                                                                                                   |
+| `org.gnome.desktop.interface`         | `font-name`, `monospace-font-name`, `text-scaling-factor`, `font-hinting`, `font-antialiasing`, `font-rgba-order`, `cursor-theme`, `cursor-size`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-timeout`, `enable-animations`, `gtk-enable-primary-paste` |
+| `org.gnome.desktop.peripherals.mouse` | `double-click`                                                                                                                                                                                                                                                 |
+| `org.gnome.desktop.wm.preferences`    | `button-layout`, `action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`                                                                                                                                                 |
 
 - KDE's portal exposes `kdeglobals`, the Plasma settings file, under
   `org.kde.kdeglobals`. Which of its keys give fonts, colors and click
@@ -920,16 +947,16 @@ toolchain.
 
 ## 21. Roadmap
 
-| Milestone       | Scope                                                                                                                                                                                                                                                                                      | Done when                                                                                   |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| M0 Bootstrap    | this vision, the working rules, the local check pipeline                                                                                                                                                                                                                                   | merged                                                                                      |
-| M1 Text         | render Ubuntu Sans Mono (a variable font) and Adwaita Mono offscreen, through both rasterizer candidates and the wgpu blend path, at scales 1, 1.25 and 2. Compare side by side with Ptyxis. Measure glyph and wgpu start-up times                                                         | an ADR records the stack and the GTK, VTE, Pango, FreeType and fontconfig versions compared |
-| M2 Window       | the surface structure (8.2), wgpu, fractional scale, transparency, a static grid, a minimal GlobalShortcuts binding as the source of activation tokens, show and hide strategies A and B, the headless GNOME harness, start-up, frame time and latency measured against foot and Alacritty | ADRs record the show and hide strategy, and whether wgpu stays (9)                          |
-| M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, mouse, selection, clipboard, scrollback, minimal client-side decorations (move, resize, close)                                                                                                                                    | daily use as a shell in window mode; vttest basics pass                                     |
-| M4 Drop-down    | single instance, CLI, the full hotkey setup with its fallback, animation, hide on focus loss, autostart, `install-dev`                                                                                                                                                                     | toggles from the hotkey on Ubuntu 26.04                                                     |
-| M5 Look         | live settings, themes, tab bar and header bar, the system monitor panel                                                                                                                                                                                                                    | follows a theme or accent change live                                                       |
-| M6 Daily driver | search, OSC 8, IME, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measurements                                                                                                                                                      | replaces Ptyxis for daily work                                                              |
-| Later           | accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                 |                                                                                             |
+| Milestone       | Scope                                                                                                                                                                                                                                                                                                                                                                  | Done when                                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| M0 Bootstrap    | this vision, the working rules, the local check pipeline                                                                                                                                                                                                                                                                                                               | merged                                                                                                        |
+| M1 Text         | render Ubuntu Mono, Ubuntu Sans Mono and Adwaita Mono offscreen, subpixel and grayscale, with Powerline and Nerd Font symbols from fallback fonts, through both rasterizer candidates and the wgpu blend path, at scales 1, 1.25 and 2. Compare side by side with Guake (subpixel, scale 1) and Ptyxis (grayscale, every scale). Measure glyph and wgpu start-up times | an ADR records the stack and the versions of GTK 3 and 4, VTE, Pango, cairo, FreeType and fontconfig compared |
+| M2 Window       | the surface structure (8.2), wgpu, fractional scale, transparency, a static grid, a minimal GlobalShortcuts binding as the source of activation tokens, show and hide strategies A and B, the headless GNOME harness, start-up, frame time and latency measured against foot and Alacritty                                                                             | ADRs record the show and hide strategy, and whether wgpu stays (9)                                            |
+| M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, mouse, selection, clipboard, scrollback, minimal client-side decorations (move, resize, close)                                                                                                                                                                                                                | daily use as a shell in window mode; vttest basics pass                                                       |
+| M4 Drop-down    | single instance, CLI, the full hotkey setup with its fallback, animation, hide on focus loss, autostart, `install-dev`                                                                                                                                                                                                                                                 | toggles from the hotkey on Ubuntu 26.04                                                                       |
+| M5 Look         | live settings, themes, tab bar and header bar, the system monitor panel                                                                                                                                                                                                                                                                                                | follows a theme or accent change live                                                                         |
+| M6 Daily driver | search, OSC 8, IME, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measurements                                                                                                                                                                                                                                  | replaces Ptyxis for daily work                                                                                |
+| Later           | accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                                                             |                                                                                                               |
 
 ## 22. Risks
 
@@ -938,7 +965,9 @@ toolchain.
 - **GlobalShortcuts on GNOME:** users report the confirmation popup coming
   back, and GNOME Settings has no page to manage portal shortcuts
   ([GNOME Discourse](https://discourse.gnome.org/t/issue-with-global-shortcuts-setup-popup-in-gnome-48/27946)).
-- **Font fidelity** may differ across FreeType versions.
+- **Font fidelity** may differ across FreeType versions. skrifa's autohinter
+  lacks FreeType 2.14's changes for accents and tildes
+  ([fontations#1465](https://github.com/googlefonts/fontations/issues/1465)).
 - **wgpu:** memory and start-up cost, the alpha modes on the NVIDIA
   proprietary driver, and latency compared with a native Vulkan backend
   (9). M2 decides.
