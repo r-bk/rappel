@@ -189,19 +189,20 @@ A KDL file with live reload, including key bindings (15).
 The workspace grows one crate at a time, when the milestone that needs it
 starts. The planned set:
 
-| Crate           | Role                                                                                                                                                                                                                                                                                                        |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rappel` (bin)  | Wires the crates together. CLI, lifecycle, session save and restore                                                                                                                                                                                                                                         |
-| `rappel-vt`     | Terminal state on top of the `vte` parser: dispatch of control sequences, grid, scrollback, modes. Also encodes keys and mouse events (legacy and kitty) from a neutral `KeyEvent`. No IO                                                                                                                   |
-| `rappel-pty`    | PTY and child process, through `pty-process`, which sets up the session and controlling terminal internally. ConPTY later                                                                                                                                                                                   |
-| `rappel-text`   | Font discovery, shaping, rasterization, glyph cache, procedurally drawn glyphs                                                                                                                                                                                                                              |
-| `rappel-ui`     | Layout and widgets: tab bar, header bar, system monitor panel, search, scrollbar. Hit testing. Owns the scene (draw list) types. No GPU                                                                                                                                                                     |
-| `rappel-render` | The wgpu renderer. Consumes the scene. Renders offscreen for tests                                                                                                                                                                                                                                          |
-| `rappel-sysmon` | Sampler trait, the Linux `/proc` sampler, history rings                                                                                                                                                                                                                                                     |
-| `rappel-config` | Finds, loads and watches `config.kdl`, and offers a small reader API over its nodes that reports errors with their place in the file. Each crate owns its options struct and reads it through this API, so the file format stays inside this crate                                                          |
-| `rappel-linux`  | The Wayland backend (smithay-client-toolkit, calloop): keyboard through xkbcommon with compose and dead keys, key repeat, clipboard, primary selection, drag and drop, text-input-v3, layer-shell. The freedesktop side (zbus, ashpd): portals, the D-Bus single instance, and a systemd scope per tab (12) |
-| `rappel-unsafe` | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its first item is a Wayland surface handle for wgpu (6.3)                                                                                                                                                                    |
-| `xtask`         | The local check pipeline and developer commands                                                                                                                                                                                                                                                             |
+| Crate            | Role                                                                                                                                                                                                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rappel` (bin)   | Wires the crates together. CLI, lifecycle, session save and restore                                                                                                                                                                                                                                         |
+| `rappel-vt`      | Terminal state on top of the `vte` parser: dispatch of control sequences, grid, scrollback, modes. Also encodes keys and mouse events (legacy and kitty) from a neutral `KeyEvent`. No IO                                                                                                                   |
+| `rappel-pty`     | PTY and child process, through `pty-process`, which sets up the session and controlling terminal internally. ConPTY later                                                                                                                                                                                   |
+| `rappel-text`    | Font discovery, shaping, rasterization, glyph cache, procedurally drawn glyphs                                                                                                                                                                                                                              |
+| `rappel-ui`      | Layout and widgets: tab bar, header bar, system monitor panel, search, scrollbar. Hit testing. Owns the scene (draw list) types. No GPU                                                                                                                                                                     |
+| `rappel-render`  | The wgpu renderer. Consumes the scene. Renders offscreen for tests                                                                                                                                                                                                                                          |
+| `rappel-sysmon`  | Sampler trait, the Linux `/proc` sampler, history rings                                                                                                                                                                                                                                                     |
+| `rappel-config`  | Finds, loads and watches `config.kdl`, and offers a small reader API over its nodes that reports errors with their place in the file. Each crate owns its options struct and reads it through this API, so the file format stays inside this crate                                                          |
+| `rappel-linux`   | The Wayland backend (smithay-client-toolkit, calloop): keyboard through xkbcommon with compose and dead keys, key repeat, clipboard, primary selection, drag and drop, text-input-v3, layer-shell. The freedesktop side (zbus, ashpd): portals, the D-Bus single instance, and a systemd scope per tab (12) |
+| `rappel-unsafe`  | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its first item is a Wayland surface handle for wgpu (6.3)                                                                                                                                                                    |
+| `xtask`          | The local check pipeline and developer commands                                                                                                                                                                                                                                                             |
+| `rappel-textlab` | A developer tool, not shipped: renders text through `rappel-text` and `rappel-render` to PNG, compares it with screenshots cell by cell, and times rasterization and wgpu start-up (M1)                                                                                                                     |
 
 A `rappel-platform` crate with shared platform traits is split out only when
 a second backend appears.
@@ -212,14 +213,20 @@ a second backend appears.
 rappel (bin)
   +-- rappel-linux --+-- rappel-unsafe
   |                  +-- rappel-vt          KeyEvent
-  +-- rappel-render ---- rappel-ui --+-- rappel-text
-  |                                  +-- rappel-vt       row snapshots
-  |                                  +-- rappel-sysmon   history
+  +-- rappel-render --+-- rappel-ui --+-- rappel-text
+  |                   |               +-- rappel-vt       row snapshots
+  |                   |               +-- rappel-sysmon   history
+  |                   +-- rappel-text   glyph bitmaps
   +-- rappel-pty
   +-- rappel-config      read by every crate that has options, except rappel-vt
+
+rappel-textlab (developer tool)
+  +-- rappel-render
+  +-- rappel-text
 ```
 
-- Only the binary wires crates together.
+- Only the binary, and the developer tool `rappel-textlab`, wire crates
+  together.
 - Library crates never depend on a platform backend.
 - `rappel-config` and `rappel-vt` depend on no other workspace crate. The
   binary hands `rappel-vt` its few options as plain values.
@@ -229,8 +236,8 @@ rappel (bin)
   and the row snapshot in `rappel-vt`, the history in `rappel-sysmon`. So
   `rappel-linux` builds `KeyEvent`s directly, and `rappel-ui` reads snapshots
   and history without a conversion step.
-- `rappel-render` depends on `rappel-ui` for the scene types; `rappel-ui`
-  never depends on the GPU.
+- `rappel-render` depends on `rappel-ui` for the scene types and on
+  `rappel-text` for glyph bitmaps; `rappel-ui` never depends on the GPU.
 
 ### 6.3 Unsafe code
 
@@ -936,7 +943,7 @@ Headless first, so that a change can be verified without a desktop.
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `rappel-vt`     | insta snapshots (bytes in, grid dump out), fuzzing of the dispatch and the state                                                                                                                                                                                               |
 | `rappel-text`   | golden images from the CPU rasterizer, with bundled OFL fonts                                                                                                                                                                                                                  |
-| `rappel-render` | offscreen rendering read back to PNG and compared with a tolerance, on lavapipe for determinism. `cargo xtask shot` writes PNGs that agents can look at                                                                                                                        |
+| `rappel-render` | offscreen rendering read back to PNG and compared with a tolerance, on lavapipe for determinism. `rappel-textlab shot` writes PNGs that agents can look at                                                                                                                     |
 | `rappel-ui`     | snapshots of the scene                                                                                                                                                                                                                                                         |
 | `rappel-sysmon` | parsers run against captured `/proc` files                                                                                                                                                                                                                                     |
 | `rappel-linux`  | from M2, a headless GNOME session: `dbus-run-session gnome-shell --headless --wayland --no-x11 --virtual-monitor WxH`. These flags exist in GNOME Shell 50 and newer. It covers placement, click-through and focus. Taking screenshots inside that session is not verified yet |
