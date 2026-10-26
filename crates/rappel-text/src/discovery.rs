@@ -1,0 +1,413 @@
+use std::ffi::{CStr, CString};
+use std::path::PathBuf;
+
+use fontconfig::{
+    CharSet, FC_DPI, FC_FAMILY, FC_FILE, FC_FONTFORMAT, FC_HINT_STYLE, FC_LCD_FILTER, FC_SIZE,
+    FC_SLANT, FC_STYLE, FC_WEIGHT, FontFormat, Fontconfig, FontconfigError, Pattern,
+};
+
+use crate::Error;
+use crate::errors::kind;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weight {
+    Light,
+    Regular,
+    Medium,
+    SemiBold,
+    Bold,
+}
+
+impl Weight {
+    fn fontconfig(self) -> i32 {
+        match self {
+            Weight::Light => 50,
+            Weight::Regular => 80,
+            Weight::Medium => 100,
+            Weight::SemiBold => 180,
+            Weight::Bold => 200,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slant {
+    Roman,
+    Italic,
+}
+
+impl Slant {
+    fn fontconfig(self) -> i32 {
+        match self {
+            Slant::Roman => 0,
+            Slant::Italic => 100,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HintStyle {
+    None,
+    Slight,
+    Medium,
+    Full,
+}
+
+impl HintStyle {
+    fn fontconfig(self) -> i32 {
+        match self {
+            HintStyle::None => 0,
+            HintStyle::Slight => 1,
+            HintStyle::Medium => 2,
+            HintStyle::Full => 3,
+        }
+    }
+
+    fn from_fontconfig(value: i32) -> Option<Self> {
+        match value {
+            0 => Some(HintStyle::None),
+            1 => Some(HintStyle::Slight),
+            2 => Some(HintStyle::Medium),
+            3 => Some(HintStyle::Full),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LcdFilter {
+    None,
+    Default,
+    Light,
+    Legacy,
+}
+
+impl LcdFilter {
+    fn from_fontconfig(value: i32) -> Option<Self> {
+        match value {
+            0 => Some(LcdFilter::None),
+            1 => Some(LcdFilter::Default),
+            2 => Some(LcdFilter::Light),
+            3 => Some(LcdFilter::Legacy),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FontQuery {
+    pub family: String,
+    pub weight: Weight,
+    pub slant: Slant,
+    pub points: f64,
+    pub dpi: f64,
+    pub hint_style: HintStyle,
+}
+
+impl FontQuery {
+    pub fn pixels(&self) -> f64 {
+        self.points * self.dpi / 72.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub family: String,
+    pub style: String,
+    pub path: PathBuf,
+    pub index: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Match {
+    pub candidate: Candidate,
+    pub hint_style: Option<HintStyle>,
+    pub lcd_filter: Option<LcdFilter>,
+}
+
+pub struct Discovery {
+    fc: Fontconfig,
+}
+
+impl Discovery {
+    pub fn new() -> Result<Self, Error> {
+        Fontconfig::new()
+            .map(|fc| Discovery { fc })
+            .ok_or(kind::FONTCONFIG_UNAVAILABLE.into())
+    }
+
+    pub fn best(&self, query: &FontQuery) -> Result<Match, Error> {
+        let mut pattern = self.pattern(query)?;
+        let found = pattern.font_match().map_err(fontconfig_failed)?;
+        if !is_supported(&found) {
+            tracing::warn!(
+                path = found.filename().unwrap_or_default(),
+                "unsupported font format"
+            );
+            return kind::UNSUPPORTED_FORMAT.into();
+        }
+        read_match(&found)
+    }
+
+    pub fn covering(&self, query: &FontQuery, ch: char) -> Result<Option<Candidate>, Error> {
+        let mut pattern = self.pattern(query)?;
+        let mut charset = CharSet::new(&self.fc).map_err(fontconfig_failed)?;
+        charset.add_char(ch).map_err(fontconfig_failed)?;
+        pattern.add_charset(charset).map_err(fontconfig_failed)?;
+        let found = pattern.font_match().map_err(fontconfig_failed)?;
+        if !is_supported(&found) {
+            return Ok(None);
+        }
+        read_candidate(&found).map(Some)
+    }
+
+    pub fn settle(&self, query: &FontQuery, candidate: &Candidate) -> Result<Match, Error> {
+        let mut pattern = self.pattern(query)?;
+        pattern
+            .add_string(FC_FILE, &c_string(&candidate.path.to_string_lossy())?)
+            .map_err(fontconfig_failed)?;
+        if !candidate.style.is_empty() {
+            pattern
+                .add_string(FC_STYLE, &c_string(&candidate.style)?)
+                .map_err(fontconfig_failed)?;
+        }
+        let found = read_match(&pattern.font_match().map_err(fontconfig_failed)?)?;
+        if found.candidate.path == candidate.path {
+            Ok(Match {
+                candidate: candidate.clone(),
+                ..found
+            })
+        } else {
+            Ok(Match {
+                candidate: candidate.clone(),
+                hint_style: None,
+                lcd_filter: None,
+            })
+        }
+    }
+
+    fn pattern(&self, query: &FontQuery) -> Result<Pattern<'_>, Error> {
+        let mut pattern = Pattern::new(&self.fc).map_err(fontconfig_failed)?;
+        pattern
+            .add_string(FC_FAMILY, &c_string(&query.family)?)
+            .map_err(fontconfig_failed)?;
+        pattern
+            .add_integer(FC_WEIGHT, query.weight.fontconfig())
+            .map_err(fontconfig_failed)?;
+        pattern
+            .add_integer(FC_SLANT, query.slant.fontconfig())
+            .map_err(fontconfig_failed)?;
+        pattern
+            .add_integer(FC_SIZE, query.points.round() as i32)
+            .map_err(fontconfig_failed)?;
+        pattern
+            .add_integer(FC_DPI, query.dpi.round() as i32)
+            .map_err(fontconfig_failed)?;
+        pattern
+            .add_integer(FC_HINT_STYLE, query.hint_style.fontconfig())
+            .map_err(fontconfig_failed)?;
+        pattern
+            .add_string(FC_FONTFORMAT, c"TrueType")
+            .map_err(fontconfig_failed)?;
+        pattern
+            .add_string(FC_FONTFORMAT, c"CFF")
+            .map_err(fontconfig_failed)?;
+        Ok(pattern)
+    }
+}
+
+fn is_supported(pattern: &Pattern) -> bool {
+    matches!(pattern.format(), Ok(FontFormat::TrueType | FontFormat::CFF))
+}
+
+fn c_string(text: &str) -> Result<CString, Error> {
+    CString::new(text).map_err(|_| kind::NUL_BYTE.into())
+}
+
+fn fontconfig_failed(error: FontconfigError) -> Error {
+    tracing::warn!(%error, "fontconfig failed");
+    kind::FONTCONFIG_FAILED.into()
+}
+
+fn text(pattern: &Pattern, name: &CStr) -> String {
+    pattern.get_string(name).unwrap_or_default().to_owned()
+}
+
+fn read_candidate(pattern: &Pattern) -> Result<Candidate, Error> {
+    Ok(Candidate {
+        family: text(pattern, FC_FAMILY),
+        style: text(pattern, FC_STYLE),
+        path: PathBuf::from(pattern.filename().map_err(fontconfig_failed)?),
+        index: pattern
+            .face_index()
+            .ok()
+            .and_then(|index| u32::try_from(index).ok())
+            .unwrap_or(0),
+    })
+}
+
+fn read_match(pattern: &Pattern) -> Result<Match, Error> {
+    Ok(Match {
+        candidate: read_candidate(pattern)?,
+        hint_style: pattern
+            .get_int(FC_HINT_STYLE)
+            .ok()
+            .and_then(HintStyle::from_fontconfig),
+        lcd_filter: pattern
+            .get_int(FC_LCD_FILTER)
+            .ok()
+            .and_then(LcdFilter::from_fontconfig),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ubuntu_mono(weight: Weight) -> FontQuery {
+        FontQuery {
+            family: "Ubuntu Mono".to_owned(),
+            weight,
+            slant: Slant::Roman,
+            points: 13.0,
+            dpi: 96.0,
+            hint_style: HintStyle::Slight,
+        }
+    }
+
+    fn discovery() -> Option<Discovery> {
+        let found = Discovery::new().ok();
+        if found.is_none() {
+            eprintln!("skipped: fontconfig is not available");
+        }
+        found
+    }
+
+    // Exercises the conversion from points to pixels.
+    // Simulates Guake's Ubuntu Mono 13 at GNOME's 96 dpi.
+    #[test]
+    fn converts_points_to_pixels() {
+        // 13 pt at 96 dpi is 17 1/3 px.
+        let pixels = ubuntu_mono(Weight::Regular).pixels();
+        assert!((pixels - 52.0 / 3.0).abs() < 1e-9);
+    }
+
+    // Exercises the fontconfig values of weights, slants and hint styles.
+    // Simulates the constants in fontconfig.h.
+    #[test]
+    fn maps_query_values_to_fontconfig() {
+        // Check each weight against FC_WEIGHT_*.
+        assert_eq!(Weight::Light.fontconfig(), 50);
+        assert_eq!(Weight::Regular.fontconfig(), 80);
+        assert_eq!(Weight::Medium.fontconfig(), 100);
+        assert_eq!(Weight::SemiBold.fontconfig(), 180);
+        assert_eq!(Weight::Bold.fontconfig(), 200);
+        // Check each slant against FC_SLANT_*.
+        assert_eq!(Slant::Roman.fontconfig(), 0);
+        assert_eq!(Slant::Italic.fontconfig(), 100);
+        // Check that each hint style survives the round trip.
+        for style in [
+            HintStyle::None,
+            HintStyle::Slight,
+            HintStyle::Medium,
+            HintStyle::Full,
+        ] {
+            assert_eq!(HintStyle::from_fontconfig(style.fontconfig()), Some(style));
+        }
+    }
+
+    // Exercises reading hint styles and LCD filters from fontconfig values.
+    // Simulates the four known values of each and an unknown one.
+    #[test]
+    fn reads_hint_styles_and_lcd_filters() {
+        // Check an unknown hint style.
+        assert_eq!(HintStyle::from_fontconfig(4), None);
+        // Check the known LCD filters and an unknown value.
+        assert_eq!(LcdFilter::from_fontconfig(0), Some(LcdFilter::None));
+        assert_eq!(LcdFilter::from_fontconfig(1), Some(LcdFilter::Default));
+        assert_eq!(LcdFilter::from_fontconfig(2), Some(LcdFilter::Light));
+        assert_eq!(LcdFilter::from_fontconfig(3), Some(LcdFilter::Legacy));
+        assert_eq!(LcdFilter::from_fontconfig(-1), None);
+    }
+
+    // Exercises text that cannot reach fontconfig.
+    // Simulates a configured family name with a NUL byte in it.
+    #[test]
+    fn rejects_text_with_a_nul_byte() {
+        // Convert a name with an embedded NUL.
+        let err = c_string("Ubuntu\0Mono").err().unwrap();
+        // Check that the error is the one for a NUL byte.
+        assert_eq!(err.kind(), kind::NUL_BYTE);
+    }
+
+    // Exercises matching against the system's fontconfig.
+    // Simulates Guake's font, Ubuntu Mono 13, in regular and bold; skipped
+    // when fontconfig or the font is missing.
+    #[test]
+    fn matches_ubuntu_mono_in_regular_and_bold() {
+        let Some(discovery) = discovery() else {
+            return;
+        };
+        // Match the regular weight, or skip when the family is missing.
+        let regular = discovery.best(&ubuntu_mono(Weight::Regular)).unwrap();
+        if regular.candidate.family != "Ubuntu Mono" {
+            eprintln!("skipped: Ubuntu Mono is not installed");
+            return;
+        }
+        // The bold weight matches a bold face of the same family.
+        let bold = discovery.best(&ubuntu_mono(Weight::Bold)).unwrap();
+        assert_eq!(bold.candidate.family, "Ubuntu Mono");
+        assert!(bold.candidate.style.contains("Bold"));
+        assert_ne!(bold.candidate, regular.candidate);
+    }
+
+    // Exercises settling the render settings of a font found earlier.
+    // Simulates settling the best match for Ubuntu Mono, which must give
+    // the settings the match itself carried; skipped when fontconfig or the
+    // font is missing.
+    #[test]
+    fn settles_the_same_render_settings_as_the_match() {
+        let Some(discovery) = discovery() else {
+            return;
+        };
+        // Match the font, or skip when the family is missing.
+        let query = ubuntu_mono(Weight::Regular);
+        let best = discovery.best(&query).unwrap();
+        if best.candidate.family != "Ubuntu Mono" {
+            eprintln!("skipped: Ubuntu Mono is not installed");
+            return;
+        }
+        // Settle the matched font again by its file.
+        let settled = discovery.settle(&query, &best.candidate).unwrap();
+        assert_eq!(settled, best);
+    }
+
+    // Exercises the match that requires a character.
+    // Simulates a letter the requested font covers and a Powerline
+    // separator that only a symbol font covers; skipped when fontconfig or
+    // the fonts are missing.
+    #[test]
+    fn finds_a_font_covering_a_character() {
+        let Some(discovery) = discovery() else {
+            return;
+        };
+        // A covered letter keeps the requested family.
+        let query = ubuntu_mono(Weight::Regular);
+        let letter = discovery.covering(&query, 'A').unwrap().unwrap();
+        if letter.family != "Ubuntu Mono" {
+            eprintln!("skipped: Ubuntu Mono is not installed");
+            return;
+        }
+        // A Powerline separator comes from another font, which covers it.
+        let Some(symbol) = discovery.covering(&query, '\u{e0b0}').unwrap() else {
+            eprintln!("skipped: no font covers U+E0B0");
+            return;
+        };
+        let face = crate::Face::load(&symbol.path, symbol.index).unwrap();
+        if !face.covers('\u{e0b0}') {
+            eprintln!("skipped: no font covers U+E0B0");
+            return;
+        }
+        assert_ne!(symbol.path, letter.path);
+    }
+}

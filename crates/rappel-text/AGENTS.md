@@ -1,0 +1,21 @@
+# rappel-text
+
+Fonts and glyphs: discovery and fallback, shaping, rasterization and cell
+metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
+
+- The only IO is reading font files and asking fontconfig. No GPU, no
+  windowing, no workspace crate other than `rappel-config`.
+- No panic on any font file, any text and any fontconfig answer: a font that
+  cannot be read or parsed is an `Error` or a skipped fallback.
+- fontconfig is loaded at run time (`dlopen`), so building needs nothing
+  from fontconfig, and a missing library is the `FONTCONFIG_UNAVAILABLE`
+  error at run time.
+- A fallback font is found per character, with a fontconfig match that
+  requires the character, and remembered. `FontChain` loads only the fonts
+  it uses.
+- A face index follows fontconfig and FreeType: the low 16 bits pick the face
+  in a collection, the high bits the named instance, counted from 1, with 0
+  for the default instance.
+- Tests that need system fonts skip, with a message on stderr, when fontconfig
+  or the font is missing. Tests that must always run use the fonts under
+  `fixtures/fonts/`, which are OFL only.
