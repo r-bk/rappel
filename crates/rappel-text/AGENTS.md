@@ -21,3 +21,7 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   `fixtures/fonts/`, which are OFL only.
 - A rasterizer holds one face at one size with one set of render options.
   `FreeType` is not `Send`: each thread that draws glyphs makes its own.
+- Golden images under `tests/snapshots/` come from the skrifa rasterizer,
+  which is pure Rust and draws the same on every machine. Regenerate them
+  with `RAPPEL_BLESS=1 cargo test -p rappel-text`, look at the images, and
+  commit them only when the change is understood.

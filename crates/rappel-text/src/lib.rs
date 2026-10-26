@@ -5,6 +5,7 @@ mod ft;
 mod metrics;
 mod raster;
 mod shape;
+mod skrifa_zeno;
 
 pub mod errors {
     tighterror::include_errors!(errors);
@@ -18,3 +19,4 @@ pub use ft::FreeType;
 pub use metrics::{CellMetrics, cell_metrics};
 pub use raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
 pub use shape::{ShapedGlyph, shape_cell};
+pub use skrifa_zeno::Skrifa;
