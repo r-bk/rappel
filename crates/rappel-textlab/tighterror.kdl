@@ -1,0 +1,30 @@
+module errors {
+    category Args {
+        error BAD_COMMAND display="the command line does not match the usage"
+        error NO_SUCH_OPTION display="the command has no such option"
+        error NO_VALUE display="an option has no value"
+        error BAD_VALUE display="an option has a wrong value"
+        error MISSING_OPTION display="a required option is missing"
+    }
+    category Files {
+        error READ_FAILED display="a file cannot be read"
+        error WRITE_FAILED display="a file cannot be written"
+        error BAD_PNG display="a PNG file cannot be decoded"
+    }
+    category Compare {
+        error NO_MARKS display="no full-block registration marks found"
+        error MARKS_MISPLACED display="the registration marks are not at opposite corners"
+    }
+    category Text {
+        spec {
+            wrap-error-type rappel_text::errors::Error
+            wrap-kind-type rappel_text::errors::ErrorKind
+        }
+    }
+    category Render {
+        spec {
+            wrap-error-type rappel_render::errors::Error
+            wrap-kind-type rappel_render::errors::ErrorKind
+        }
+    }
+}

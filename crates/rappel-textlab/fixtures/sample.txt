@@ -1,0 +1,11 @@
+█ rappel M1 text sample                █
+ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789
+abcdefghijklmnopqrstuvwxyz
+!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
+Hamburgefonstiv iIl1| oO0 rnm
+àáâãäåçèéêëìíîïñòóôõöùúûüýÿ ÀÉÎÕÜÑ
+@b Hamburgefonstiv bold 0123
+@i Hamburgefonstiv italic 0123
+rappel on  main took 4s
+✦ ❯ ✘ ⇡ ⇣ ⇕ » …    
+█                                      █
