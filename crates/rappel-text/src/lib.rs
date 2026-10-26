@@ -2,6 +2,7 @@ mod chain;
 mod discovery;
 mod face;
 mod ft;
+mod metrics;
 mod raster;
 mod shape;
 
@@ -14,5 +15,6 @@ pub use discovery::{Candidate, Discovery, FontQuery, HintStyle, LcdFilter, Match
 pub use errors::Error;
 pub use face::Face;
 pub use ft::FreeType;
+pub use metrics::{CellMetrics, cell_metrics};
 pub use raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
 pub use shape::{ShapedGlyph, shape_cell};
