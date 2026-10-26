@@ -8,6 +8,8 @@ agents alike.
 1. Install [rustup](https://rustup.rs/). The toolchain pinned in
    `rust-toolchain.toml` is installed on first use.
 2. Install cargo-deny: `cargo install --locked cargo-deny`.
-3. In your clone, run `cargo xtask hooks`, and again whenever
+3. Install pkg-config and the FreeType development files, which the build
+   finds and links against: `sudo apt install pkg-config libfreetype-dev`.
+4. In your clone, run `cargo xtask hooks`, and again whenever
    `.githooks/pre-push` changes.
-4. Run `cargo xtask check`. It must pass before you push.
+5. Run `cargo xtask check`. It must pass before you push.
