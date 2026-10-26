@@ -19,3 +19,5 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
 - Tests that need system fonts skip, with a message on stderr, when fontconfig
   or the font is missing. Tests that must always run use the fonts under
   `fixtures/fonts/`, which are OFL only.
+- A rasterizer holds one face at one size with one set of render options.
+  `FreeType` is not `Send`: each thread that draws glyphs makes its own.

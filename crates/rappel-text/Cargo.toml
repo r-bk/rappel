@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 fontconfig = { version = "0.11", features = ["dlopen"] }
+freetype-rs = "0.38"
 harfrust = "0.15"
 skrifa = "0.49"
 tighterror = "0.0.24"

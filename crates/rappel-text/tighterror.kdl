@@ -9,5 +9,8 @@ module errors {
     }
     category Glyphs {
         error SHAPE_FAILED display="shaping a cell failed"
+        error FREETYPE_FAILED display="FreeType failed"
+        error NO_SIZE display="FreeType set no size on the face"
+        error UNSUPPORTED_BITMAP display="the glyph bitmap is in a format rappel does not draw"
     }
 }

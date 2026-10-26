@@ -1,6 +1,8 @@
 mod chain;
 mod discovery;
 mod face;
+mod ft;
+mod raster;
 mod shape;
 
 pub mod errors {
@@ -11,4 +13,6 @@ pub use chain::FontChain;
 pub use discovery::{Candidate, Discovery, FontQuery, HintStyle, LcdFilter, Match, Slant, Weight};
 pub use errors::Error;
 pub use face::Face;
+pub use ft::FreeType;
+pub use raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
 pub use shape::{ShapedGlyph, shape_cell};
