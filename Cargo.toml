@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rappel-render", "crates/rappel-text", "xtask"]
+members = ["crates/rappel-render", "crates/rappel-text", "crates/rappel-textlab", "xtask"]
 
 [workspace.package]
 authors = ["Rafael Buchbinder <rafi@rbk.io>"]
