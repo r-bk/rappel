@@ -1,0 +1,10 @@
+module errors {
+    category Fonts {
+        error FONTCONFIG_UNAVAILABLE display="fontconfig is not available"
+        error FONTCONFIG_FAILED display="a fontconfig call failed"
+        error NUL_BYTE display="text for fontconfig holds a NUL byte"
+        error UNSUPPORTED_FORMAT display="the font is in a format rappel does not read"
+        error READ_FAILED display="a font file cannot be read"
+        error NO_FACE display="the font file holds no such face"
+    }
+}
