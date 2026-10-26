@@ -1,6 +1,6 @@
 # Bootstrap: vision, working rules, local checks
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -47,6 +47,6 @@ The repository allows rebase merges only.
 
 ## Progress
 
-- [ ] Vision pull request
-- [ ] Rules and tooling pull request
+- [x] Vision pull request
+- [x] Rules and tooling pull request
 - [x] Only rebase merging enabled on GitHub
