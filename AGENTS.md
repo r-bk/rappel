@@ -11,14 +11,15 @@ rappel is a GPU-accelerated modern drop-down terminal written in Rust.
 Read `docs/vision.md` before any change: it holds the vision, the
 architecture and the roadmap.
 
-| Path             | What                                           |
-| ---------------- | ---------------------------------------------- |
-| `docs/vision.md` | vision, architecture, roadmap                  |
-| `docs/adr/`      | architecture decision records                  |
-| `docs/plans/`    | work plans                                     |
-| `xtask/`         | the local check pipeline, run as `cargo xtask` |
-| `.githooks/`     | git hooks, enabled by `cargo xtask hooks`      |
-| `deny.toml`      | dependency policy, checked by cargo-deny       |
+| Path                 | What                                           |
+| -------------------- | ---------------------------------------------- |
+| `docs/vision.md`     | vision, architecture, roadmap                  |
+| `docs/adr/`          | architecture decision records                  |
+| `docs/plans/`        | work plans                                     |
+| `xtask/`             | the local check pipeline, run as `cargo xtask` |
+| `.githooks/`         | git hooks, enabled by `cargo xtask hooks`      |
+| `deny.toml`          | dependency policy, checked by cargo-deny       |
+| `.github/CODEOWNERS` | the default owner of every file                |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
 in `crates/<name>/`. A crate gets its own `AGENTS.md` with its invariants
@@ -107,6 +108,7 @@ The title is `topic: subject`.
   | `cargo`                                                                    | workspace files: manifests, toolchain pin, editor and git settings |
   | `deps`                                                                     | dependency updates                                                 |
   | `docs`                                                                     | `docs/`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`               |
+  | `github`                                                                   | GitHub settings in `.github/`                                      |
 
 - A commit that changes no behaviour adds `coding:` as a second topic:
   `render: coding: extract atlas allocator`. Use it for extracting functions,
