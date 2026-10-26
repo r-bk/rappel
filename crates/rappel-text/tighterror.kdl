@@ -7,4 +7,7 @@ module errors {
         error READ_FAILED display="a font file cannot be read"
         error NO_FACE display="the font file holds no such face"
     }
+    category Glyphs {
+        error SHAPE_FAILED display="shaping a cell failed"
+    }
 }
