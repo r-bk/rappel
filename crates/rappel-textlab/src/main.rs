@@ -16,7 +16,7 @@ mod errors {
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use rappel_render::Rgba;
+use rappel_render::{Correction, Rgba};
 use rappel_text::{Antialias, Discovery, Face, FontQuery, HintStyle, Slant, Weight};
 
 use crate::errors::{Error, category, failed, kind};
@@ -27,13 +27,15 @@ use crate::shot::{DPI, Layout, Raster, ShotOptions};
 const USAGE: &str = "usage:
   rappel-textlab shot --out FILE.png [--font NAME | --font-file PATH] [--size PT]
                  [--scale S] [--aa gray|subpixel] [--raster freetype|skrifa]
-                 [--layout device|gtk4] [--gpu] [--fg RRGGBB[AA]] [--bg RRGGBB[AA]]
-                 [--sample PATH]
+                 [--layout device|gtk4] [--gpu [--gamma G] [--contrast K]]
+                 [--fg RRGGBB[AA]] [--bg RRGGBB[AA]] [--sample PATH]
   rappel-textlab compare REFERENCE.png OURS.png --out DIR [--sample PATH]
   rappel-textlab bench [--font NAME | --font-file PATH] [--size PT]
                  [--adapter hardware|software] [--sample PATH]
---font-file draws every style with that one file. bench times one GPU
-adapter per run, so that each start-up is measured cold.";
+--font-file draws every style with that one file. --gamma, from 1.0 to
+2.2, and --contrast correct the text as DirectWrite does, on the GPU
+only. bench times one GPU adapter per run, so that each start-up is
+measured cold.";
 
 const SHOT: &[&str] = &[
     "out",
@@ -45,6 +47,8 @@ const SHOT: &[&str] = &[
     "raster",
     "layout",
     "gpu",
+    "gamma",
+    "contrast",
     "fg",
     "bg",
     "sample",
@@ -209,6 +213,17 @@ fn bad_choice(name: &str, value: &str, choices: &str) -> Error {
 }
 
 fn shot_options(args: &Args) -> Result<ShotOptions, Error> {
+    let correction = Correction {
+        gamma: args.number("gamma", 1.0, (1.0, 2.2))? as f32,
+        contrast: args.number("contrast", 0.0, (0.0, 10.0))? as f32,
+    };
+    let gpu = args.flag("gpu");
+    if correction != Correction::NONE && !gpu {
+        return Err(failed(
+            kind::BAD_COMMAND,
+            "--gamma and --contrast need --gpu",
+        ));
+    }
     Ok(ShotOptions {
         family: args.get("font").unwrap_or("Ubuntu Mono").to_owned(),
         font_file: args.get("font-file").map(PathBuf::from),
@@ -229,7 +244,8 @@ fn shot_options(args: &Args) -> Result<ShotOptions, Error> {
             "gtk4" => Layout::Gtk4,
             other => return Err(bad_choice("layout", other, "device or gtk4")),
         },
-        gpu: args.flag("gpu"),
+        gpu,
+        correction,
         foreground: color(args.get("fg").unwrap_or("ffffff"))?,
         background: color(args.get("bg").unwrap_or("000000"))?,
     })
@@ -404,6 +420,32 @@ mod tests {
             huge.number("scale", 1.0, (0.5, 4.0)).unwrap_err().kind(),
             kind::BAD_VALUE
         );
+    }
+
+    // Exercises the contrast and gamma options.
+    // Simulates DirectWrite's defaults on the GPU, the same without --gpu,
+    // and a gamma past DirectWrite's table.
+    #[test]
+    fn parses_the_correction() {
+        // On the GPU the options set the correction.
+        let args = fixture_args(&["--gpu", "--gamma", "1.8", "--contrast", "1"]);
+        let options = shot_options(&args).unwrap();
+        assert_eq!(
+            options.correction,
+            Correction {
+                gamma: 1.8,
+                contrast: 1.0
+            }
+        );
+        // Without them it is off.
+        let plain = shot_options(&fixture_args(&[])).unwrap();
+        assert_eq!(plain.correction, Correction::NONE);
+        // The CPU path cannot apply it.
+        let cpu = shot_options(&fixture_args(&["--gamma", "1.8"]));
+        assert_eq!(cpu.err().map(|e| e.kind()), Some(kind::BAD_COMMAND));
+        // A gamma past the table is refused.
+        let past = shot_options(&fixture_args(&["--gpu", "--gamma", "2.5"]));
+        assert_eq!(past.err().map(|e| e.kind()), Some(kind::BAD_VALUE));
     }
 
     // Exercises a whole shot and a comparison with itself.
