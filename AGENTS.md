@@ -263,6 +263,7 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   - [foot](https://codeberg.org/dnkl/foot/src/branch/master/LICENSE)
   - Warp's `warpui` and `warpui_core` crates
     ([licensing](https://github.com/warpdotdev/warp#licensing))
+  - [Windows Terminal](https://github.com/microsoft/terminal/blob/main/LICENSE)
 - [Ptyxis](https://gitlab.gnome.org/chergert/ptyxis/-/blob/main/COPYING),
   GPL-3.0, and [Guake](https://github.com/Guake/guake/blob/master/COPYING),
   GPL-2.0, may be read only to find out how they behave, because rappel's
