@@ -9,11 +9,12 @@ use rappel_text::{Bitmap, Format};
 
 use crate::atlas::Shelves;
 use crate::errors::kind;
-use crate::{Error, Scene};
+use crate::{Correction, Error, Scene};
 
 const ATLAS_SIZE: u32 = 1024;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const INSTANCE_FLOATS: usize = 10;
+const GLOBALS_FLOATS: usize = 8;
 const GRAY_SHADER: &str = concat!(
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/gray.wgsl")
@@ -36,9 +37,10 @@ const LCD_BLEND: wgpu::BlendState = wgpu::BlendState {
     },
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RendererOptions {
     pub software: bool,
+    pub correction: Correction,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +73,7 @@ pub struct Renderer {
     software: bool,
     max_size: u32,
     max_buffer: u64,
+    correction: Correction,
     globals: wgpu::Buffer,
     gray: Pass,
     lcd: Option<Pass>,
@@ -78,6 +81,7 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn new(options: RendererOptions) -> Result<Self, Error> {
+        let correction = options.correction.check()?;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN,
             flags: wgpu::InstanceFlags::empty(),
@@ -119,7 +123,7 @@ impl Renderer {
         let info = adapter.get_info();
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
-            size: 16,
+            size: (GLOBALS_FLOATS * 4) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -128,7 +132,7 @@ impl Renderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -173,6 +177,7 @@ impl Renderer {
             software: info.device_type == wgpu::DeviceType::Cpu,
             max_size: limits.max_texture_dimension_2d,
             max_buffer: limits.max_buffer_size,
+            correction,
             globals,
             gray,
             lcd,
@@ -234,9 +239,19 @@ impl Renderer {
                 _ => runs.push((kind, index..index + 1)),
             }
         }
-        let size = [scene.width as f32, scene.height as f32, 0.0, 0.0];
+        let ratios = self.correction.ratios();
+        let globals: [f32; GLOBALS_FLOATS] = [
+            scene.width as f32,
+            scene.height as f32,
+            self.correction.contrast,
+            0.0,
+            ratios[0],
+            ratios[1],
+            ratios[2],
+            ratios[3],
+        ];
         self.queue
-            .write_buffer(&self.globals, 0, &floats_to_bytes(&size));
+            .write_buffer(&self.globals, 0, &floats_to_bytes(&globals));
         let target = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("frame"),
             size: wgpu::Extent3d {

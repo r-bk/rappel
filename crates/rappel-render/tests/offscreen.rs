@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use rappel_render::errors::kind;
-use rappel_render::{Frame, Glyph, Renderer, RendererOptions, Rgba, Scene};
+use rappel_render::{Correction, Frame, Glyph, Renderer, RendererOptions, Rgba, Scene};
 use rappel_text::{
     Antialias, Bitmap, Face, Format, HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa,
     shape_cell,
@@ -15,9 +15,29 @@ const WIDTH: u32 = 64;
 const HEIGHT: u32 = 32;
 const DARK: Rgba = Rgba::opaque(0x30, 0x30, 0x30);
 const WHITE: Rgba = Rgba::opaque(255, 255, 255);
+const LIGHT: Rgba = Rgba::opaque(0xf0, 0xf0, 0xf0);
+const DIRECTWRITE_RATIOS: [f64; 4] = [0.148_054_421, -0.894_594_550, 1.475_908_04, -0.324_668_258];
+
+struct Blend {
+    contrast: f64,
+    ratios: [f64; 4],
+}
+
+const PLAIN: Blend = Blend {
+    contrast: 0.0,
+    ratios: [0.0; 4],
+};
 
 fn renderer() -> Renderer {
-    let renderer = Renderer::new(RendererOptions { software: true }).unwrap();
+    renderer_with(Correction::NONE)
+}
+
+fn renderer_with(correction: Correction) -> Renderer {
+    let renderer = Renderer::new(RendererOptions {
+        software: true,
+        correction,
+    })
+    .unwrap();
     assert!(renderer.is_software());
     renderer
 }
@@ -72,7 +92,22 @@ fn premultiplied(color: Rgba) -> [f64; 4] {
     ]
 }
 
-fn reference(scene: &Scene) -> Vec<u8> {
+fn corrected(coverage: [f64; 3], color: Rgba, format: Format, blend: &Blend) -> [f64; 3] {
+    let straight = [color.r, color.g, color.b].map(|v| f64::from(v) / 255.0);
+    let lightness = 0.30 * straight[0] + 0.59 * straight[1] + 0.11 * straight[2];
+    let contrast = blend.contrast * (3.0 - 4.0 * lightness).clamp(0.0, 1.0);
+    let intensity = match format {
+        Format::Gray => [0.25 * straight[0] + 0.5 * straight[1] + 0.25 * straight[2]; 3],
+        Format::Lcd => straight,
+    };
+    let [x, y, z, w] = blend.ratios;
+    [0, 1, 2].map(|c| {
+        let a = coverage[c] * (contrast + 1.0) / (coverage[c] * contrast + 1.0);
+        a + a * (1.0 - a) * ((x * intensity[c] + y) * a + (z * intensity[c] + w))
+    })
+}
+
+fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
     let background = premultiplied(scene.background);
     let mut pixels: Vec<u8> = (0..scene.width * scene.height)
         .flat_map(|_| background.map(|v| (v * 255.0).round() as u8))
@@ -88,10 +123,11 @@ fn reference(scene: &Scene) -> Vec<u8> {
                     continue;
                 }
                 let src = ((y * bitmap.width as i32 + x) as usize) * channels;
-                let coverage: [f64; 3] = match bitmap.format {
+                let raw: [f64; 3] = match bitmap.format {
                     Format::Gray => [f64::from(bitmap.data[src]) / 255.0; 3],
                     Format::Lcd => [0, 1, 2].map(|c| f64::from(bitmap.data[src + c]) / 255.0),
                 };
+                let coverage = corrected(raw, glyph.color, bitmap.format, blend);
                 let dst = ((ty as u32 * scene.width + tx as u32) * 4) as usize;
                 let mask = [coverage[0], coverage[1], coverage[2], coverage[1]];
                 for c in 0..4 {
@@ -106,7 +142,11 @@ fn reference(scene: &Scene) -> Vec<u8> {
 }
 
 fn assert_close(frame: &Frame, scene: &Scene) {
-    let expected = reference(scene);
+    assert_blended(frame, scene, &PLAIN);
+}
+
+fn assert_blended(frame: &Frame, scene: &Scene, blend: &Blend) {
+    let expected = reference(scene, blend);
     assert_eq!((frame.width, frame.height), (scene.width, scene.height));
     assert_eq!(frame.pixels.len(), expected.len());
     let worst = frame
@@ -187,6 +227,73 @@ fn keeps_subpixel_text_over_a_translucent_background() {
     // more opaque than the background.
     assert_close(&frame, &scene);
     assert!(frame.pixels.chunks(4).any(|p| p[3] > 186));
+}
+
+// Exercises contrast and gamma correction in both modes.
+// Simulates DirectWrite's defaults, gamma 1.8 with contrast 1.0 for
+// grayscale and 0.5 for subpixel text, on dark text over a light
+// background, where the contrast applies in full; on Guake's white text
+// over an opaque and a translucent dark background, where only the gamma
+// does; on mid-gray text, where the contrast applies in part; and on
+// translucent dark text; compared with Windows Terminal's formulas
+// computed on the CPU.
+#[test]
+fn corrects_contrast_and_gamma_like_the_reference() {
+    let dark_glass = Rgba {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 186,
+    };
+    let faded = Rgba {
+        r: 0x30,
+        g: 0x30,
+        b: 0x30,
+        a: 0x80,
+    };
+    let gray = Rgba::opaque(0xa0, 0xa0, 0xa0);
+    for (antialias, contrast) in [(Antialias::Gray, 1.0), (Antialias::Subpixel, 0.5)] {
+        let mut renderer = renderer_with(Correction {
+            gamma: 1.8,
+            contrast,
+        });
+        let blend = Blend {
+            contrast: f64::from(contrast),
+            ratios: DIRECTWRITE_RATIOS,
+        };
+        let bitmaps = bitmaps("Ag|", antialias);
+        for (foreground, background) in [
+            (DARK, LIGHT),
+            (WHITE, DARK),
+            (WHITE, dark_glass),
+            (gray, DARK),
+            (faded, LIGHT),
+        ] {
+            // Draw the letters with the correction on.
+            let scene = scene(line(&bitmaps, 4, foreground), background);
+            let frame = renderer.draw(&scene).unwrap();
+            // Every channel is within one step of the corrected reference,
+            // and the correction changed the text.
+            assert_blended(&frame, &scene, &blend);
+            assert_ne!(frame.pixels, reference(&scene, &PLAIN));
+        }
+    }
+}
+
+// Exercises a correction the renderer cannot apply.
+// Simulates a gamma past the end of DirectWrite's table.
+#[test]
+fn refuses_a_correction_out_of_range() {
+    // The renderer is not created.
+    let options = RendererOptions {
+        software: true,
+        correction: Correction {
+            gamma: 3.0,
+            contrast: 0.0,
+        },
+    };
+    let error = Renderer::new(options).err().unwrap();
+    assert_eq!(error.kind(), kind::BAD_CORRECTION);
 }
 
 // Exercises the order of a scene that mixes both formats.

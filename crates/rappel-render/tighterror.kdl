@@ -10,4 +10,7 @@ module errors {
         error EMPTY_SCENE display="the scene has no pixels"
         error TOO_LARGE display="the scene is larger than the GPU allows"
     }
+    category Options {
+        error BAD_CORRECTION display="the contrast or gamma correction is out of range"
+    }
 }

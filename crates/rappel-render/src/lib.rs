@@ -1,10 +1,12 @@
 mod atlas;
+mod correction;
 mod gpu;
 
 pub mod errors {
     tighterror::include_errors!(errors);
 }
 
+pub use correction::Correction;
 pub use errors::Error;
 pub use gpu::{Frame, Renderer, RendererOptions};
 

@@ -75,7 +75,10 @@ pub fn bench(
             .collect(),
     };
     let start = Instant::now();
-    let mut renderer = match Renderer::new(RendererOptions { software }) {
+    let mut renderer = match Renderer::new(RendererOptions {
+        software,
+        ..Default::default()
+    }) {
         Ok(renderer) => renderer,
         Err(e) => {
             out += &format!("gpu software={software}: {e}\n");
