@@ -14,7 +14,7 @@ the stack.
 
 ## What
 
-Seven stacked pull requests:
+Eight stacked pull requests:
 
 1. **Plan.** This file; the vision change that takes Guake as the text
    baseline; `rappel-textlab` in the architecture; the AGENTS.md rule that
@@ -50,10 +50,17 @@ Seven stacked pull requests:
    `compare` measures it against a screenshot cell by cell, `bench` times
    rasterization and wgpu start-up. A sample script and a capture checklist
    for the maintainer.
-7. **ADR.** The results, the versions compared, the timings and the chosen
+7. **`rappel-render`: contrast and gamma correction.** The correction that
+   vision 10.3 describes, off by default: the shader passes the coverage
+   through DirectWrite's contrast and gamma formulas, as Windows Terminal
+   writes them
+   ([dwrite_helpers.hlsl](https://github.com/microsoft/terminal/blob/703ef7f969d90d3f7e132b9a5f51a8815e77d586/src/renderer/atlas/dwrite_helpers.hlsl)),
+   before blending. `textlab shot --gamma --contrast` draws with it, so that
+   the ADR can measure it against the baseline.
+8. **ADR.** The results, the versions compared, the timings and the chosen
    rasterizer; vision 10.2 updated; this plan marked done.
 
-Between 6 and 7 the maintainer captures Guake at scale 1, opaque and
+Between 6 and 8 the maintainer captures Guake at scale 1, opaque and
 translucent, and Ptyxis at scales 1, 1.25 and 2.
 
 The sample holds ASCII, punctuation, accented letters, bold and italic
@@ -86,6 +93,9 @@ Vision 10.4 draws them in code instead; the comparison shows both.
 | The scene types live in `rappel-render` for now                                                    | `rappel-ui`, which vision 6.2 gives them to, does not exist yet; they move there with it                                                                                                                                                                  |
 | The glyph atlas is a shelf packer emptied every frame                                              | M1 draws single offscreen frames; a lasting atlas with eviction of the least recently used glyphs comes with the window in M2                                                                                                                             |
 | GPU tests compare with the same blend computed on the CPU, not with images                         | It checks the blend exactly, whatever rasterized the glyphs; image comparisons belong to `rappel-textlab`                                                                                                                                                 |
+| Contrast and gamma correction takes Windows Terminal's formulas and gamma table                    | They reproduce DirectWrite's blending in a shader, as vision 10.3 names it; with gamma 1.0 and contrast 0 they change nothing, so the baseline stays exact                                                                                                |
+| A gamma between two rows of the table is interpolated                                              | The table holds every tenth from 1.0 to 2.2, and Windows Terminal rounds to the nearest row; interpolating gives each gamma in range its own curve                                                                                                        |
+| textlab applies the correction on the GPU only                                                     | The correction lives in the shader; textlab's CPU path always draws the baseline                                                                                                                                                                          |
 
 ## Hidden behaviour changes
 
@@ -100,5 +110,6 @@ text stays on over a translucent background (5.6.1, 10.1, 10.3).
 - [ ] The skrifa rasterizer
 - [ ] Offscreen glyph pass
 - [ ] textlab
+- [ ] Contrast and gamma correction
 - [ ] Reference captures
 - [ ] ADR
