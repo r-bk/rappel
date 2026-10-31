@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::PathBuf;
 
-use rappel_render::{Glyph, Renderer, RendererOptions, Rgba, Scene};
+use rappel_render::{Correction, Glyph, Renderer, RendererOptions, Rgba, Scene};
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Face, FontChain, FontQuery, Format, FreeType,
     HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa, Slant, Weight, cell_metrics,
@@ -37,6 +37,7 @@ pub struct ShotOptions {
     pub raster: Raster,
     pub layout: Layout,
     pub gpu: bool,
+    pub correction: Correction,
     pub foreground: Rgba,
     pub background: Rgba,
 }
@@ -222,7 +223,10 @@ fn block(x: f64, top: f64, cell: CellMetrics, scale: f64) -> Placed {
 pub fn shot(sample: &Sample, options: &ShotOptions) -> Result<Image, Error> {
     let (width, height, placed) = layout(sample, options)?;
     if options.gpu {
-        let mut renderer = Renderer::new(RendererOptions::default())?;
+        let mut renderer = Renderer::new(RendererOptions {
+            correction: options.correction,
+            ..Default::default()
+        })?;
         let scene = Scene {
             width,
             height,

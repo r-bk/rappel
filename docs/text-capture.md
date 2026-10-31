@@ -77,8 +77,11 @@ cargo run --release -p rappel-textlab -- shot --font "Ubuntu Mono" --size 13 \
     --out ../rappel-refs/ours-ptyxis-x200.png
 ```
 
-Add `--raster skrifa` to measure the second rasterizer. `montage.png` in the
-output folder shows the reference, rappel's text and their difference,
+Add `--raster skrifa` to measure the second rasterizer. To measure contrast
+and gamma correction (vision 10.3), add DirectWrite's defaults:
+`--gpu --gamma 1.8 --contrast 1` with `--aa gray`, and
+`--gpu --gamma 1.8 --contrast 0.5` with `--aa subpixel`. `montage.png` in
+the output folder shows the reference, rappel's text and their difference,
 amplified four times.
 
 `bench` times one GPU adapter per run, so that each start-up is cold: run it

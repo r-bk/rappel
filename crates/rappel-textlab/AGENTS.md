@@ -16,6 +16,8 @@ applies; these invariants add to it.
   GTK 4 does for Ptyxis at any scale other than 1, 200% included.
 - `compare` checks the alpha channel too, so a translucent shot is compared
   with a translucent reference.
+- `--gamma` and `--contrast` need `--gpu`: the correction lives in the
+  shader, so the CPU path always draws the baseline.
 - Logs go to stderr. `RAPPEL_LOG` sets the filter, as in vision 16.1, and
   the default is `warn`.
 - Screenshots are not committed. `docs/text-capture.md` says how to take
