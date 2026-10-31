@@ -13,6 +13,9 @@ add to it.
   bitmap is the `NO_DUAL_SOURCE` error.
 - Subpixel coverage blends into the target as component alpha, the alpha
   channel included, so it stays subpixel over a translucent background.
+- Contrast and gamma correction (vision 10.3) is off by default: with gamma
+  1.0 and contrast 0 the blend stays GTK's. Its formulas and gamma table
+  come from Windows Terminal, as `THIRD_PARTY_NOTICES.md` records.
 - Tests run on lavapipe, Mesa's software Vulkan driver, so that their output
   does not depend on the machine's GPU. They compare the GPU's output with the
   same blend computed on the CPU.
