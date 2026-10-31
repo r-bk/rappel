@@ -221,9 +221,23 @@ The fast path skipped C1 controls inside UTF-8 sequences.
     a test.
   - Before adding an item, look for a safe API in an existing crate, or
     upstream one. A new item needs the maintainer's approval.
-- Errors: `thiserror` in libraries, `anyhow` in the binary.
+- Errors: `tighterror`, in libraries and binaries alike. A crate lists its
+  errors in `tighterror.kdl` and generates their code in its build script.
+  It passes up the errors of another rappel crate by wrapping them in a
+  category of its own, so that callers can still match their kinds. `xtask`
+  is the exception: it keeps plain string errors, because their text is the
+  report of the check.
 - Logs and spans: `tracing`. Per-byte, per-glyph and per-frame code logs at
   `trace` at most.
+- A tighterror kind carries no data. Where code creates one, it logs the
+  detail the kind drops, such as the inner error of another crate, a path
+  or a size, at `info` or above, which release builds keep (vision 16.1).
+  The cap on per-byte, per-glyph and per-frame code still applies.
+- An outcome that callers expect, such as no font covering a character, is
+  a value, for example `None`, not an error. Errors then mean failures
+  only, and their logs stay rare.
+- Never log the text that passes through the terminal: what the user types
+  or pastes, what programs print, and the clipboard.
 - Async code only on the D-Bus thread in `rappel-linux`. No tokio.
 - Code that handles terminal input never panics, whatever bytes arrive.
 - No GUI toolkit crates: no GTK, libadwaita, Qt, winit or tao. `deny.toml`
