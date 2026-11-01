@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::errors::{Error, kind};
+use crate::errors::{Error, kind::*};
 use crate::image::Image;
 use crate::sample::Sample;
 
@@ -111,10 +111,10 @@ pub fn find_grid(image: &Image, columns: usize, rows: usize) -> Result<Grid, Err
         .flat_map(|y| (0..image.width).rev().map(move |x| (x, y)))
         .find_map(|(x, y)| block_size(image, x, y, bg, -1, -1).map(|_| (x, y)));
     let (Some((left, top)), Some((right, bottom))) = (first, last) else {
-        return Err(kind::NO_MARKS.into());
+        return Err(NO_MARKS.into());
     };
     if right <= left || bottom <= top {
-        return Err(kind::MARKS_MISPLACED.into());
+        return Err(MARKS_MISPLACED.into());
     }
     Ok(Grid {
         left,
@@ -286,7 +286,7 @@ mod tests {
     fn refuses_a_screenshot_without_marks() {
         // A plain black image has no blocks to find.
         let image = Image::new(50, 50, [0, 0, 0, 255]);
-        assert_eq!(find_grid(&image, 4, 3).unwrap_err().kind(), kind::NO_MARKS);
+        assert_eq!(find_grid(&image, 4, 3).unwrap_err().kind(), NO_MARKS);
     }
 
     // Exercises comparing a screenshot with itself.
