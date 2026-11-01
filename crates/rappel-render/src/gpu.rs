@@ -61,20 +61,20 @@ struct Pass {
 type Uploads<'a> = HashMap<(Kind, u32, u32, &'a [u8]), (u32, u32)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Kind {
+pub(crate) enum Kind {
     Gray,
     Lcd,
 }
 
-type Runs = Vec<(Kind, Range<u32>)>;
+pub(crate) type Runs = Vec<(Kind, Range<u32>)>;
 
 pub struct Renderer {
     gpu: Gpu,
 }
 
-struct Gpu {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+pub(crate) struct Gpu {
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
     adapter_name: String,
     software: bool,
     max_size: u32,
@@ -88,27 +88,9 @@ struct Gpu {
 impl Renderer {
     pub fn new(options: RendererOptions) -> Result<Self, Error> {
         let correction = options.correction.check()?;
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
-            flags: wgpu::InstanceFlags::empty(),
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: if options.software {
-                wgpu::PowerPreference::None
-            } else {
-                wgpu::PowerPreference::HighPerformance
-            },
-            force_fallback_adapter: options.software,
-            compatible_surface: None,
-            ..Default::default()
-        }))
-        .map_err(|error| {
-            tracing::warn!(%error, "no GPU adapter");
-            NO_ADAPTER
-        })?;
+        let adapter = adapter(&instance(), options.software, None)?;
         Ok(Renderer {
-            gpu: Gpu::new(&adapter, correction)?,
+            gpu: Gpu::new(&adapter, correction, TARGET_FORMAT)?,
         })
     }
 
@@ -162,7 +144,11 @@ impl Renderer {
 }
 
 impl Gpu {
-    fn new(adapter: &wgpu::Adapter, correction: Correction) -> Result<Self, Error> {
+    pub(crate) fn new(
+        adapter: &wgpu::Adapter,
+        correction: Correction,
+        target: wgpu::TextureFormat,
+    ) -> Result<Self, Error> {
         let dual_source = adapter
             .features()
             .contains(wgpu::Features::DUAL_SOURCE_BLENDING);
@@ -221,6 +207,7 @@ impl Gpu {
             GRAY_SHADER,
             wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
             wgpu::TextureFormat::R8Unorm,
+            target,
         );
         let lcd = dual_source.then(|| {
             Pass::new(
@@ -230,6 +217,7 @@ impl Gpu {
                 LCD_SHADER,
                 LCD_BLEND,
                 wgpu::TextureFormat::Rgba8Unorm,
+                target,
             )
         });
         Ok(Gpu {
@@ -246,23 +234,23 @@ impl Gpu {
         })
     }
 
-    fn adapter_name(&self) -> &str {
+    pub(crate) fn adapter_name(&self) -> &str {
         &self.adapter_name
     }
 
-    fn is_software(&self) -> bool {
+    pub(crate) fn is_software(&self) -> bool {
         self.software
     }
 
-    fn max_size(&self) -> u32 {
+    pub(crate) fn max_size(&self) -> u32 {
         self.max_size
     }
 
-    fn draws_subpixel(&self) -> bool {
+    pub(crate) fn draws_subpixel(&self) -> bool {
         self.lcd.is_some()
     }
 
-    fn prepare(&mut self, scene: &Scene) -> Result<Runs, Error> {
+    pub(crate) fn prepare(&mut self, scene: &Scene) -> Result<Runs, Error> {
         self.gray.reset();
         if let Some(lcd) = self.lcd.as_mut() {
             lcd.reset();
@@ -309,7 +297,7 @@ impl Gpu {
         Ok(runs)
     }
 
-    fn encode(
+    pub(crate) fn encode(
         &self,
         runs: Runs,
         view: &wgpu::TextureView,
@@ -442,6 +430,7 @@ impl Pass {
         source: &str,
         blend: wgpu::BlendState,
         format: wgpu::TextureFormat,
+        target: wgpu::TextureFormat,
     ) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("atlas"),
@@ -510,7 +499,7 @@ impl Pass {
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format: TARGET_FORMAT,
+                    format: target,
                     blend: Some(blend),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -603,6 +592,35 @@ impl Pass {
     }
 }
 
+pub(crate) fn instance() -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        flags: wgpu::InstanceFlags::empty(),
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    })
+}
+
+pub(crate) fn adapter(
+    instance: &wgpu::Instance,
+    software: bool,
+    surface: Option<&wgpu::Surface<'_>>,
+) -> Result<wgpu::Adapter, Error> {
+    block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: if software {
+            wgpu::PowerPreference::None
+        } else {
+            wgpu::PowerPreference::HighPerformance
+        },
+        force_fallback_adapter: software,
+        compatible_surface: surface,
+        ..Default::default()
+    }))
+    .map_err(|error| {
+        tracing::warn!(%error, "no GPU adapter");
+        NO_ADAPTER.into()
+    })
+}
+
 fn readback_failed(error: impl std::fmt::Display) -> Error {
     tracing::trace!(%error, "reading the frame back failed");
     READBACK_FAILED.into()
@@ -616,7 +634,7 @@ fn floats_to_bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_ne_bytes()).collect()
 }
 
-fn block_on<F: Future>(future: F) -> F::Output {
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     let mut future = pin!(future);
     let mut context = Context::from_waker(Waker::noop());
     loop {

@@ -8,9 +8,15 @@ publish = false
 
 [dependencies]
 rappel-text = { path = "../rappel-text" }
+raw-window-handle = "0.6"
 tighterror = "0.0.24"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
+
+[dev-dependencies]
+rappel-unsafe = { path = "../rappel-unsafe" }
+wayland-client = "0.31"
+wayland-server = "0.31"
 
 [build-dependencies]
 tighterror-build = "0.0.24"

@@ -1,0 +1,245 @@
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+use crate::errors::kind::*;
+use crate::gpu::{self, Gpu};
+use crate::{Error, RendererOptions, Rgba, Scene};
+
+const WINDOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presented {
+    Shown,
+    Skipped,
+}
+
+pub struct WindowRenderer {
+    gpu: Gpu,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    configured: bool,
+}
+
+impl WindowRenderer {
+    pub fn new<W>(options: RendererOptions, window: W) -> Result<Self, Error>
+    where
+        W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
+    {
+        let correction = options.correction.check()?;
+        let instance = gpu::instance();
+        let surface = instance.create_surface(window).map_err(|error| {
+            tracing::warn!(%error, "cannot make a GPU surface for the window");
+            NO_SURFACE
+        })?;
+        let adapter = gpu::adapter(&instance, options.software, Some(&surface))?;
+        let caps = surface.get_capabilities(&adapter);
+        let Some((present_mode, alpha_mode)) =
+            choose(&caps.formats, &caps.present_modes, &caps.alpha_modes)
+        else {
+            tracing::warn!(
+                formats = ?caps.formats,
+                alpha_modes = ?caps.alpha_modes,
+                "the window surface lacks Bgra8Unorm or a known alpha mode"
+            );
+            return UNSUPPORTED_SURFACE.into();
+        };
+        Ok(WindowRenderer {
+            gpu: Gpu::new(&adapter, correction, WINDOW_FORMAT)?,
+            surface,
+            config: wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                format: WINDOW_FORMAT,
+                color_space: wgpu::SurfaceColorSpace::Auto,
+                width: 0,
+                height: 0,
+                present_mode,
+                desired_maximum_frame_latency: 2,
+                alpha_mode,
+                view_formats: Vec::new(),
+            },
+            configured: false,
+        })
+    }
+
+    pub fn adapter_name(&self) -> &str {
+        self.gpu.adapter_name()
+    }
+
+    pub fn is_software(&self) -> bool {
+        self.gpu.is_software()
+    }
+
+    pub fn max_size(&self) -> u32 {
+        self.gpu.max_size()
+    }
+
+    pub fn draws_subpixel(&self) -> bool {
+        self.gpu.draws_subpixel()
+    }
+
+    pub fn draws_translucent(&self) -> bool {
+        self.config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied
+    }
+
+    pub fn present(&mut self, scene: &Scene) -> Result<Presented, Error> {
+        if scene.width == 0 || scene.height == 0 {
+            return EMPTY_SCENE.into();
+        }
+        if scene.width > self.gpu.max_size() || scene.height > self.gpu.max_size() {
+            return TOO_LARGE.into();
+        }
+        let runs = self.gpu.prepare(scene)?;
+        if !self.configured
+            || self.config.width != scene.width
+            || self.config.height != scene.height
+        {
+            self.configure(scene.width, scene.height)?;
+        }
+        let Some(frame) = self.acquire()? else {
+            return Ok(Presented::Skipped);
+        };
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let background = background(scene.background, self.draws_translucent());
+        let encoder = self.gpu.encode(runs, &view, background);
+        self.gpu.queue.submit([encoder.finish()]);
+        self.gpu.queue.present(frame);
+        Ok(Presented::Shown)
+    }
+
+    fn configure(&mut self, width: u32, height: u32) -> Result<(), Error> {
+        self.config.width = width;
+        self.config.height = height;
+        let scope = self
+            .gpu
+            .device
+            .push_error_scope(wgpu::ErrorFilter::Validation);
+        self.surface.configure(&self.gpu.device, &self.config);
+        self.configured = gpu::block_on(scope.pop()).is_none();
+        if !self.configured {
+            tracing::trace!("the window surface cannot be configured");
+            return SURFACE_LOST.into();
+        }
+        Ok(())
+    }
+
+    fn acquire(&mut self) -> Result<Option<wgpu::SurfaceTexture>, Error> {
+        for _ in 0..2 {
+            match self.surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(frame) => return Ok(Some(frame)),
+                wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                    self.configured = false;
+                    return Ok(Some(frame));
+                }
+                wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                    return Ok(None);
+                }
+                wgpu::CurrentSurfaceTexture::Outdated => {
+                    self.configure(self.config.width, self.config.height)?;
+                }
+                status @ (wgpu::CurrentSurfaceTexture::Lost
+                | wgpu::CurrentSurfaceTexture::Validation) => {
+                    tracing::trace!(?status, "the window surface gives no frame");
+                    return SURFACE_LOST.into();
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn choose(
+    formats: &[wgpu::TextureFormat],
+    present_modes: &[wgpu::PresentMode],
+    alpha_modes: &[wgpu::CompositeAlphaMode],
+) -> Option<(wgpu::PresentMode, wgpu::CompositeAlphaMode)> {
+    if !formats.contains(&WINDOW_FORMAT) {
+        return None;
+    }
+    let present_mode = if present_modes.contains(&wgpu::PresentMode::Mailbox) {
+        wgpu::PresentMode::Mailbox
+    } else {
+        wgpu::PresentMode::Fifo
+    };
+    let alpha_mode = [
+        wgpu::CompositeAlphaMode::PreMultiplied,
+        wgpu::CompositeAlphaMode::Opaque,
+        wgpu::CompositeAlphaMode::Inherit,
+    ]
+    .into_iter()
+    .find(|mode| alpha_modes.contains(mode))?;
+    Some((present_mode, alpha_mode))
+}
+
+fn background(color: Rgba, translucent: bool) -> Rgba {
+    if translucent {
+        color
+    } else {
+        Rgba { a: 255, ..color }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wgpu::CompositeAlphaMode::{Inherit, Opaque, PostMultiplied, PreMultiplied};
+    use wgpu::PresentMode::{Fifo, Immediate, Mailbox};
+    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm};
+
+    use super::{background, choose};
+    use crate::Rgba;
+
+    // Exercises the choice of format, present mode and alpha mode.
+    // Simulates Mesa on Wayland, which lists an sRGB format first and offers
+    // Mailbox and premultiplied alpha.
+    #[test]
+    fn picks_unorm_mailbox_and_premultiplied_alpha() {
+        let chosen = choose(
+            &[Bgra8UnormSrgb, Bgra8Unorm],
+            &[Fifo, Mailbox, Immediate],
+            &[Opaque, PreMultiplied],
+        );
+        assert_eq!(chosen, Some((Mailbox, PreMultiplied)));
+    }
+
+    // Exercises the fallbacks of the present mode and the alpha mode.
+    // Simulates drivers that offer neither Mailbox nor premultiplied alpha,
+    // one of them not even opaque alpha.
+    #[test]
+    fn falls_back_to_fifo_and_opaque_alpha() {
+        let chosen = choose(&[Bgra8Unorm], &[Fifo], &[Inherit, Opaque]);
+        assert_eq!(chosen, Some((Fifo, Opaque)));
+        let chosen = choose(&[Bgra8Unorm], &[Fifo], &[PostMultiplied, Inherit]);
+        assert_eq!(chosen, Some((Fifo, Inherit)));
+    }
+
+    // Exercises a window that takes no Bgra8Unorm frames.
+    // Simulates a driver that offers only RGBA and sRGB formats.
+    #[test]
+    fn refuses_a_window_without_bgra8_unorm() {
+        let chosen = choose(&[Bgra8UnormSrgb, Rgba8Unorm], &[Fifo], &[Opaque]);
+        assert_eq!(chosen, None);
+    }
+
+    // Exercises a window that offers no alpha mode rappel draws for.
+    // Simulates a driver that offers only postmultiplied alpha.
+    #[test]
+    fn refuses_a_window_without_a_known_alpha_mode() {
+        let chosen = choose(&[Bgra8Unorm], &[Fifo], &[PostMultiplied]);
+        assert_eq!(chosen, None);
+    }
+
+    // Exercises the background of a window without premultiplied alpha.
+    // Simulates a band with opacity below 1 on such a window, which must
+    // be drawn opaque, and on one with premultiplied alpha.
+    #[test]
+    fn draws_the_background_opaque_without_premultiplied_alpha() {
+        let color = Rgba {
+            r: 0x30,
+            g: 0x40,
+            b: 0x50,
+            a: 0x80,
+        };
+        assert_eq!(background(color, false), Rgba::opaque(0x30, 0x40, 0x50));
+        assert_eq!(background(color, true), color);
+    }
+}
