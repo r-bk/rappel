@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 use rappel_text::{Bitmap, Format};
 
 use crate::atlas::Shelves;
-use crate::errors::kind;
+use crate::errors::kind::*;
 use crate::{Correction, Error, Scene};
 
 const ATLAS_SIZE: u32 = 1024;
@@ -99,7 +99,7 @@ impl Renderer {
         }))
         .map_err(|error| {
             tracing::warn!(%error, "no GPU adapter");
-            kind::NO_ADAPTER
+            NO_ADAPTER
         })?;
         let dual_source = adapter
             .features()
@@ -117,7 +117,7 @@ impl Renderer {
         }))
         .map_err(|error| {
             tracing::warn!(%error, "cannot open the GPU device");
-            kind::NO_DEVICE
+            NO_DEVICE
         })?;
         let limits = device.limits();
         let info = adapter.get_info();
@@ -202,12 +202,12 @@ impl Renderer {
 
     pub fn draw(&mut self, scene: &Scene) -> Result<Frame, Error> {
         if scene.width == 0 || scene.height == 0 {
-            return kind::EMPTY_SCENE.into();
+            return EMPTY_SCENE.into();
         }
         let readback = u64::from(padded_row(scene.width)) * u64::from(scene.height);
         if scene.width > self.max_size || scene.height > self.max_size || readback > self.max_buffer
         {
-            return kind::TOO_LARGE.into();
+            return TOO_LARGE.into();
         }
         self.gray.reset();
         if let Some(lcd) = self.lcd.as_mut() {
@@ -222,7 +222,7 @@ impl Renderer {
             }
             let (kind, pass) = match bitmap.format {
                 Format::Gray => (Kind::Gray, &mut self.gray),
-                Format::Lcd => (Kind::Lcd, self.lcd.as_mut().ok_or(kind::NO_DUAL_SOURCE)?),
+                Format::Lcd => (Kind::Lcd, self.lcd.as_mut().ok_or(NO_DUAL_SOURCE)?),
             };
             let key = (kind, bitmap.width, bitmap.height, bitmap.data.as_slice());
             let at = match uploaded.get(&key) {
@@ -488,7 +488,7 @@ impl Pass {
         let (u, v) = self
             .shelves
             .allocate(bitmap.width, bitmap.height)
-            .ok_or(kind::ATLAS_FULL)?;
+            .ok_or(ATLAS_FULL)?;
         let expanded: Vec<u8>;
         let (data, bytes_per_pixel) = match bitmap.format {
             Format::Gray => (bitmap.data.as_slice(), 1),
@@ -557,7 +557,7 @@ impl Pass {
 
 fn readback_failed(error: impl std::fmt::Display) -> Error {
     tracing::trace!(%error, "reading the frame back failed");
-    kind::READBACK_FAILED.into()
+    READBACK_FAILED.into()
 }
 
 fn padded_row(width: u32) -> u32 {

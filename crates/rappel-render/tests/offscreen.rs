@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rappel_render::errors::kind;
+use rappel_render::errors::kind::*;
 use rappel_render::{Correction, Frame, Glyph, Renderer, RendererOptions, Rgba, Scene};
 use rappel_text::{
     Antialias, Bitmap, Face, Format, HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa,
@@ -293,7 +293,7 @@ fn refuses_a_correction_out_of_range() {
         },
     };
     let error = Renderer::new(options).err().unwrap();
-    assert_eq!(error.kind(), kind::BAD_CORRECTION);
+    assert_eq!(error.kind(), BAD_CORRECTION);
 }
 
 // Exercises the order of a scene that mixes both formats.
@@ -364,7 +364,7 @@ fn reports_a_full_atlas() {
         .collect();
     let scene = scene(glyphs, DARK);
     let full = renderer().draw(&scene).err().unwrap();
-    assert_eq!(full.kind(), kind::ATLAS_FULL);
+    assert_eq!(full.kind(), ATLAS_FULL);
 }
 
 // Exercises scenes the GPU cannot hold.
@@ -381,7 +381,7 @@ fn refuses_scenes_it_cannot_draw() {
         glyphs: Vec::new(),
     };
     let error = renderer.draw(&empty).err().unwrap();
-    assert_eq!(error.kind(), kind::EMPTY_SCENE);
+    assert_eq!(error.kind(), EMPTY_SCENE);
     // So is one past the device's limit.
     let wide = Scene {
         width: renderer.max_size() + 1,
@@ -390,7 +390,7 @@ fn refuses_scenes_it_cannot_draw() {
         glyphs: Vec::new(),
     };
     let error = renderer.draw(&wide).err().unwrap();
-    assert_eq!(error.kind(), kind::TOO_LARGE);
+    assert_eq!(error.kind(), TOO_LARGE);
 }
 
 // Exercises a scene wider than wgpu's lowest default limit.
