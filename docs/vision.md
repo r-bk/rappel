@@ -340,7 +340,10 @@ Used on Mutter 50 and 51, all listed as supported in
 - xdg-shell, subcompositor, viewporter, fractional-scale
 - single-pixel-buffer
 - xdg-activation, cursor-shape
-- presentation-time, fifo, commit-timing
+- presentation-time, fifo, commit-timing. On the band, fifo and
+  commit-timing come only through Mesa's Vulkan drivers, which create both
+  for every surface they present to; a second one from rappel would be a
+  protocol error ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/vulkan/wsi/wsi_common_wayland.c)).
 - text-input-v3, linux-dmabuf
 - [ext-background-effect](https://wayland.app/protocols/ext-background-effect-v1),
   for blur. It arrived in Mutter 51 and KWin 6.7. KWin removed its older
@@ -628,8 +631,14 @@ rappel keeps that door open:
     linear space and change the look.
   - Alpha is premultiplied. Background opacity applies to backgrounds only,
     and the opaque region is set when the band is fully opaque.
-  - If an adapter does not offer premultiplied alpha (to check on the NVIDIA
-    proprietary driver), rappel falls back to wgpu's GL backend.
+  - Mesa's Vulkan drivers always offer premultiplied alpha on Wayland
+    ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/vulkan/wsi/wsi_common_wayland.c)). If an adapter does not (to check on the
+    NVIDIA proprietary driver), the band is drawn opaque: `opacity` stays
+    1, there is no fade, and rappel hides the band by destroying its
+    `wl_subsurface`, which unmaps it at once, and adds it back only after
+    GNOME Shell's map or unminimize animation. wgpu's GL backend cannot
+    serve as a fallback, because it offers only opaque alpha
+    ([adapter.rs](https://docs.rs/crate/wgpu-hal/30.0.1/source/src/gles/adapter.rs)).
 - **Present mode:** Mailbox when available, Fifo otherwise. Latency is
   measured, not assumed.
 - **Device loss:** rappel recreates the GPU device after a loss, for example
