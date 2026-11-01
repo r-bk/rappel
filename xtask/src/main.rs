@@ -14,7 +14,8 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [cmd] if cmd == "check" => check(),
         [cmd] if cmd == "hooks" => hooks(),
-        _ => Err("usage: cargo xtask <check|hooks>".to_string()),
+        [cmd, filters @ ..] if cmd == "harness" => harness(filters),
+        _ => Err("usage: cargo xtask <check|hooks|harness [filter...]>".to_string()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -52,6 +53,14 @@ fn check() -> Result<(), String> {
     })?;
     eprintln!("xtask: check passed");
     Ok(())
+}
+
+fn harness(filters: &[String]) -> Result<(), String> {
+    let root = workspace_root();
+    run(cargo(&root)
+        .args(["test", "--locked", "--package", "rappel-harness", "--"])
+        .args(filters)
+        .args(["--ignored", "--test-threads=1"]))
 }
 
 fn hooks() -> Result<(), String> {

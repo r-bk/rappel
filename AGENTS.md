@@ -47,6 +47,10 @@ but not nested `AGENTS.md` files
   changes; the check fails until you do. It copies rather than pointing
   `core.hooksPath` at `.githooks`, so that checking out a branch never runs
   hooks that branch brings along.
+- `cargo xtask harness [filter...]` runs the tests of `rappel-harness`,
+  which start an isolated headless GNOME Shell, one test at a time. They
+  are `#[ignore]`, so the check builds them but does not run them. Run it
+  when a change touches what they test.
 - The hook accepts a push only of `HEAD` or of commits below it, which covers
   a stack pushed from its top layer. It refuses a dirty tree, runs the
   check, and refuses again if the tree or `HEAD` changed while the check
