@@ -9,7 +9,7 @@ use rappel_text::{Bitmap, Format};
 
 use crate::atlas::Shelves;
 use crate::errors::kind::*;
-use crate::{Correction, Error, Scene};
+use crate::{Correction, Error, Rgba, Scene};
 
 const ATLAS_SIZE: u32 = 1024;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -66,7 +66,13 @@ enum Kind {
     Lcd,
 }
 
+type Runs = Vec<(Kind, Range<u32>)>;
+
 pub struct Renderer {
+    gpu: Gpu,
+}
+
+struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     adapter_name: String,
@@ -101,6 +107,62 @@ impl Renderer {
             tracing::warn!(%error, "no GPU adapter");
             NO_ADAPTER
         })?;
+        Ok(Renderer {
+            gpu: Gpu::new(&adapter, correction)?,
+        })
+    }
+
+    pub fn adapter_name(&self) -> &str {
+        self.gpu.adapter_name()
+    }
+
+    pub fn is_software(&self) -> bool {
+        self.gpu.is_software()
+    }
+
+    pub fn max_size(&self) -> u32 {
+        self.gpu.max_size()
+    }
+
+    pub fn draws_subpixel(&self) -> bool {
+        self.gpu.draws_subpixel()
+    }
+
+    pub fn draw(&mut self, scene: &Scene) -> Result<Frame, Error> {
+        if scene.width == 0 || scene.height == 0 {
+            return EMPTY_SCENE.into();
+        }
+        let readback = u64::from(padded_row(scene.width)) * u64::from(scene.height);
+        if scene.width > self.gpu.max_size
+            || scene.height > self.gpu.max_size
+            || readback > self.gpu.max_buffer
+        {
+            return TOO_LARGE.into();
+        }
+        let runs = self.gpu.prepare(scene)?;
+        let target = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("frame"),
+            size: wgpu::Extent3d {
+                width: scene.width,
+                height: scene.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: TARGET_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let encoder = self.gpu.encode(runs, &view, scene.background);
+        self.gpu
+            .read_back(encoder, &target, scene.width, scene.height)
+    }
+}
+
+impl Gpu {
+    fn new(adapter: &wgpu::Adapter, correction: Correction) -> Result<Self, Error> {
         let dual_source = adapter
             .features()
             .contains(wgpu::Features::DUAL_SOURCE_BLENDING);
@@ -170,7 +232,7 @@ impl Renderer {
                 wgpu::TextureFormat::Rgba8Unorm,
             )
         });
-        Ok(Renderer {
+        Ok(Gpu {
             device,
             queue,
             adapter_name: info.name,
@@ -184,37 +246,29 @@ impl Renderer {
         })
     }
 
-    pub fn adapter_name(&self) -> &str {
+    fn adapter_name(&self) -> &str {
         &self.adapter_name
     }
 
-    pub fn is_software(&self) -> bool {
+    fn is_software(&self) -> bool {
         self.software
     }
 
-    pub fn max_size(&self) -> u32 {
+    fn max_size(&self) -> u32 {
         self.max_size
     }
 
-    pub fn draws_subpixel(&self) -> bool {
+    fn draws_subpixel(&self) -> bool {
         self.lcd.is_some()
     }
 
-    pub fn draw(&mut self, scene: &Scene) -> Result<Frame, Error> {
-        if scene.width == 0 || scene.height == 0 {
-            return EMPTY_SCENE.into();
-        }
-        let readback = u64::from(padded_row(scene.width)) * u64::from(scene.height);
-        if scene.width > self.max_size || scene.height > self.max_size || readback > self.max_buffer
-        {
-            return TOO_LARGE.into();
-        }
+    fn prepare(&mut self, scene: &Scene) -> Result<Runs, Error> {
         self.gray.reset();
         if let Some(lcd) = self.lcd.as_mut() {
             lcd.reset();
         }
         let mut uploaded: Uploads = HashMap::new();
-        let mut runs: Vec<(Kind, Range<u32>)> = Vec::new();
+        let mut runs: Runs = Vec::new();
         for glyph in &scene.glyphs {
             let bitmap = glyph.bitmap;
             if bitmap.width == 0 || bitmap.height == 0 {
@@ -252,27 +306,21 @@ impl Renderer {
         ];
         self.queue
             .write_buffer(&self.globals, 0, &floats_to_bytes(&globals));
-        let target = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("frame"),
-            size: wgpu::Extent3d {
-                width: scene.width,
-                height: scene.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: TARGET_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        Ok(runs)
+    }
+
+    fn encode(
+        &self,
+        runs: Runs,
+        view: &wgpu::TextureView,
+        background: Rgba,
+    ) -> wgpu::CommandEncoder {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        let background = scene.background.premultiplied();
+        let background = background.premultiplied();
         let gray_buffer = self.gray.instance_buffer(&self.device, &self.queue);
         let lcd_buffer = self
             .lcd
@@ -282,7 +330,7 @@ impl Renderer {
             let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -311,7 +359,7 @@ impl Renderer {
                 render.draw(0..4, range);
             }
         }
-        self.read_back(encoder, &target, scene.width, scene.height)
+        encoder
     }
 
     fn read_back(
