@@ -1,0 +1,26 @@
+[package]
+name = "rappel-unsafe"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+raw-window-handle = "0.6"
+tighterror = "0.0.24"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen", "rwh_06"] }
+wayland-client = "0.31"
+
+[dev-dependencies]
+wayland-server = "0.31"
+
+[build-dependencies]
+tighterror-build = "0.0.24"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
