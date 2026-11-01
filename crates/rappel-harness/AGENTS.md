@@ -1,0 +1,20 @@
+# rappel-harness
+
+A developer tool, not shipped: it runs an isolated headless GNOME Shell for
+tests and measurements (vision 6.1, 20). The root `AGENTS.md` applies; these
+invariants add to it.
+
+- It depends on no workspace crate: it runs the binaries it tests.
+- A session never touches the desktop it runs on. It has its own session
+  and system buses, `HOME`, XDG directories and runtime directory, and
+  GSettings in a keyfile of its own.
+- Its session bus starts by activation only the services whose files the
+  harness puts in the session's own data directory.
+- Stopping a session ends every process whose `XDG_RUNTIME_DIR` is the
+  session's, so daemons that leave the process group stop too. A session
+  that fails to start, or whose test panics, keeps its directory and logs.
+- Every test that starts a session is `#[ignore]`, so that the check builds
+  it but does not run it.
+- Async code runs only inside `zbus::block_on`. No tokio.
+- `org.gnome.Shell.Eval` and `--unsafe-mode` are private to GNOME Shell.
+  Check them again on every GNOME update.

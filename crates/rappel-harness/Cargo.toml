@@ -1,0 +1,24 @@
+[package]
+name = "rappel-harness"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rustix = { version = "1", default-features = false, features = ["process", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tighterror = "0.0.24"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+zbus = { version = "6", default-features = false, features = ["default-rt"] }
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "std"] }
+
+[build-dependencies]
+tighterror-build = "0.0.24"
+
+[lints]
+workspace = true
