@@ -5,6 +5,12 @@ module errors {
         error EXITED display="a session process exited"
         error NOT_READY display="the session did not get ready in time"
     }
+    category Client {
+        error NO_COMPOSITOR display="the client cannot connect to the compositor"
+        error MISSING_GLOBAL display="the compositor lacks a global the client needs"
+        error BUFFER_FAILED display="the client cannot make a buffer"
+        error DISCONNECTED display="the connection to the compositor failed"
+    }
     category Bus {
         error BUS_FAILED display="a D-Bus call failed"
         error EVAL_FAILED display="GNOME Shell cannot evaluate the script"

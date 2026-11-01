@@ -1,6 +1,9 @@
+mod common;
+
 use std::fs;
 use std::path::Path;
 
+use common::logs;
 use rappel_harness::{Session, SessionOptions};
 
 fn processes_of(dir: &Path) -> usize {
@@ -13,15 +16,6 @@ fn processes_of(dir: &Path) -> usize {
                 .is_ok_and(|environ| environ.split(|&byte| byte == 0).any(|var| var == marker))
         })
         .count()
-}
-
-fn logs() {
-    let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_test_writer()
-        .try_init();
 }
 
 // Exercises the start and the stop of an isolated headless GNOME Shell.
