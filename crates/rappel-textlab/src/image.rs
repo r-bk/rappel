@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::Path;
 
-use crate::errors::{Error, failed, kind};
+use crate::errors::{Error, failed, kind::*};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
@@ -51,13 +51,13 @@ impl Image {
     pub fn read_png(path: &Path) -> Result<Image, Error> {
         let file = File::open(path).map_err(|error| {
             failed(
-                kind::READ_FAILED,
+                READ_FAILED,
                 format_args!("cannot open {}: {error}", path.display()),
             )
         })?;
         let bad = |error: &dyn Display| {
             failed(
-                kind::BAD_PNG,
+                BAD_PNG,
                 format_args!("cannot decode {}: {error}", path.display()),
             )
         };
@@ -97,7 +97,7 @@ impl Image {
     pub fn write_png(&self, path: &Path) -> Result<(), Error> {
         let unwritten = |error: &dyn Display| {
             failed(
-                kind::WRITE_FAILED,
+                WRITE_FAILED,
                 format_args!("cannot write {}: {error}", path.display()),
             )
         };

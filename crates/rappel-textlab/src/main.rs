@@ -19,7 +19,7 @@ use std::process::ExitCode;
 use rappel_render::{Correction, Rgba};
 use rappel_text::{Antialias, Discovery, Face, FontQuery, HintStyle, Slant, Weight};
 
-use crate::errors::{Error, category, failed, kind};
+use crate::errors::{Error, category, failed, kind::*};
 use crate::image::Image;
 use crate::sample::Sample;
 use crate::shot::{DPI, Layout, Raster, ShotOptions};
@@ -95,9 +95,9 @@ impl Args {
                 if name == "gpu" {
                     options.push((name.to_owned(), None));
                 } else {
-                    let value = args.get(i + 1).ok_or_else(|| {
-                        failed(kind::NO_VALUE, format_args!("--{name} needs a value"))
-                    })?;
+                    let value = args
+                        .get(i + 1)
+                        .ok_or_else(|| failed(NO_VALUE, format_args!("--{name} needs a value")))?;
                     options.push((name.to_owned(), Some(value.clone())));
                     i += 1;
                 }
@@ -119,7 +119,7 @@ impl Args {
             .find(|(n, _)| !names.contains(&n.as_str()))
         {
             Some((name, _)) => Err(failed(
-                kind::NO_SUCH_OPTION,
+                NO_SUCH_OPTION,
                 format_args!("--{name} is not an option of this command"),
             )),
             None => Ok(()),
@@ -140,17 +140,14 @@ impl Args {
 
     fn number(&self, name: &str, default: f64, range: (f64, f64)) -> Result<f64, Error> {
         let value = match self.get(name) {
-            Some(v) => v.parse().map_err(|_| {
-                failed(
-                    kind::BAD_VALUE,
-                    format_args!("--{name} {v} is not a number"),
-                )
-            })?,
+            Some(v) => v
+                .parse()
+                .map_err(|_| failed(BAD_VALUE, format_args!("--{name} {v} is not a number")))?,
             None => default,
         };
         if !(range.0..=range.1).contains(&value) {
             return Err(failed(
-                kind::BAD_VALUE,
+                BAD_VALUE,
                 format_args!("--{name} {value} is outside {} to {}", range.0, range.1),
             ));
         }
@@ -159,12 +156,7 @@ impl Args {
 }
 
 fn color(text: &str) -> Result<Rgba, Error> {
-    let malformed = || {
-        failed(
-            kind::BAD_VALUE,
-            format_args!("{text} is not RRGGBB or RRGGBBAA"),
-        )
-    };
+    let malformed = || failed(BAD_VALUE, format_args!("{text} is not RRGGBB or RRGGBBAA"));
     let byte = |i: usize| {
         text.get(i..i + 2)
             .and_then(|h| u8::from_str_radix(h, 16).ok())
@@ -198,7 +190,7 @@ fn sample(args: &Args) -> Result<Sample, Error> {
     };
     let text = std::fs::read_to_string(&path).map_err(|error| {
         failed(
-            kind::READ_FAILED,
+            READ_FAILED,
             format_args!("cannot read {}: {error}", path.display()),
         )
     })?;
@@ -206,10 +198,7 @@ fn sample(args: &Args) -> Result<Sample, Error> {
 }
 
 fn bad_choice(name: &str, value: &str, choices: &str) -> Error {
-    failed(
-        kind::BAD_VALUE,
-        format_args!("--{name} {value} is not {choices}"),
-    )
+    failed(BAD_VALUE, format_args!("--{name} {value} is not {choices}"))
 }
 
 fn shot_options(args: &Args) -> Result<ShotOptions, Error> {
@@ -219,10 +208,7 @@ fn shot_options(args: &Args) -> Result<ShotOptions, Error> {
     };
     let gpu = args.flag("gpu");
     if correction != Correction::NONE && !gpu {
-        return Err(failed(
-            kind::BAD_COMMAND,
-            "--gamma and --contrast need --gpu",
-        ));
+        return Err(failed(BAD_COMMAND, "--gamma and --contrast need --gpu"));
     }
     Ok(ShotOptions {
         family: args.get("font").unwrap_or("Ubuntu Mono").to_owned(),
@@ -268,17 +254,13 @@ fn regular_face(options: &ShotOptions) -> Result<Face, Error> {
 }
 
 fn required<'a>(args: &'a Args, command: &str, name: &str) -> Result<&'a str, Error> {
-    args.get(name).ok_or_else(|| {
-        failed(
-            kind::MISSING_OPTION,
-            format_args!("{command} needs --{name}"),
-        )
-    })
+    args.get(name)
+        .ok_or_else(|| failed(MISSING_OPTION, format_args!("{command} needs --{name}")))
 }
 
 fn run(args: &[String]) -> Result<String, Error> {
     let Some((command, rest)) = args.split_first() else {
-        return Err(kind::BAD_COMMAND.into());
+        return Err(BAD_COMMAND.into());
     };
     let args = Args::parse(rest)?;
     match command.as_str() {
@@ -293,14 +275,14 @@ fn run(args: &[String]) -> Result<String, Error> {
             args.allow(COMPARE)?;
             let [reference, ours] = args.positional.as_slice() else {
                 return Err(failed(
-                    kind::BAD_COMMAND,
+                    BAD_COMMAND,
                     "compare needs a reference and our shot",
                 ));
             };
             let out = PathBuf::from(required(&args, "compare", "out")?);
             std::fs::create_dir_all(&out).map_err(|error| {
                 failed(
-                    kind::WRITE_FAILED,
+                    WRITE_FAILED,
                     format_args!("cannot create {}: {error}", out.display()),
                 )
             })?;
@@ -329,7 +311,7 @@ fn run(args: &[String]) -> Result<String, Error> {
             )
         }
         other => Err(failed(
-            kind::BAD_COMMAND,
+            BAD_COMMAND,
             format_args!("{other} is not a command"),
         )),
     }
@@ -388,7 +370,7 @@ mod tests {
         );
         assert_eq!(hex([0, 0, 0, 186]), "000000ba");
         // A malformed one is an error.
-        assert_eq!(color("12345").unwrap_err().kind(), kind::BAD_VALUE);
+        assert_eq!(color("12345").unwrap_err().kind(), BAD_VALUE);
     }
 
     // Exercises the command line.
@@ -407,18 +389,15 @@ mod tests {
         assert_eq!(args.get("out"), Some("x"));
         // An option without its value is an error.
         let missing = Args::parse(&["--size".to_owned()]);
-        assert_eq!(missing.err().map(|e| e.kind()), Some(kind::NO_VALUE));
+        assert_eq!(missing.err().map(|e| e.kind()), Some(NO_VALUE));
         // So is an option the command does not have.
-        assert_eq!(
-            args.allow(COMPARE).unwrap_err().kind(),
-            kind::NO_SUCH_OPTION
-        );
+        assert_eq!(args.allow(COMPARE).unwrap_err().kind(), NO_SUCH_OPTION);
         assert!(args.allow(SHOT).is_ok());
         // And a number out of range.
         let huge = Args::parse(&["--scale".to_owned(), "1e9".to_owned()]).unwrap();
         assert_eq!(
             huge.number("scale", 1.0, (0.5, 4.0)).unwrap_err().kind(),
-            kind::BAD_VALUE
+            BAD_VALUE
         );
     }
 
@@ -442,10 +421,10 @@ mod tests {
         assert_eq!(plain.correction, Correction::NONE);
         // The CPU path cannot apply it.
         let cpu = shot_options(&fixture_args(&["--gamma", "1.8"]));
-        assert_eq!(cpu.err().map(|e| e.kind()), Some(kind::BAD_COMMAND));
+        assert_eq!(cpu.err().map(|e| e.kind()), Some(BAD_COMMAND));
         // A gamma past the table is refused.
         let past = shot_options(&fixture_args(&["--gpu", "--gamma", "2.5"]));
-        assert_eq!(past.err().map(|e| e.kind()), Some(kind::BAD_VALUE));
+        assert_eq!(past.err().map(|e| e.kind()), Some(BAD_VALUE));
     }
 
     // Exercises a whole shot and a comparison with itself.
