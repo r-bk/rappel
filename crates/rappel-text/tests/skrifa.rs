@@ -1,7 +1,7 @@
 mod common;
 
 use common::{Grid, Image, adwaita_mono, check_snapshot, options, pixels, sheet, system_face};
-use rappel_text::errors::kind;
+use rappel_text::errors::kind::*;
 use rappel_text::{
     Antialias, CellMetrics, Face, Format, FreeType, Rasterizer, Skrifa, cell_metrics,
 };
@@ -179,8 +179,8 @@ fn reports_a_glyph_the_font_lacks() {
     let mut sk = skrifa(&face, 13.0, 1.0, Antialias::Gray);
     // One past the last glyph.
     let glyph = face.font().num_glyphs();
-    assert_eq!(sk.render(glyph, 0).err().unwrap().kind(), kind::NO_GLYPH);
-    assert_eq!(sk.advance(glyph).err().unwrap().kind(), kind::NO_GLYPH);
+    assert_eq!(sk.render(glyph, 0).err().unwrap().kind(), NO_GLYPH);
+    assert_eq!(sk.advance(glyph).err().unwrap().kind(), NO_GLYPH);
 }
 
 // Exercises the LCD filter setting.
@@ -203,5 +203,5 @@ fn follows_the_lcd_filter_setting() {
     assert_ne!(default.data, none.data);
     // The legacy filter is refused rather than replaced.
     let legacy = render(rappel_text::LcdFilter::Legacy).err().unwrap();
-    assert_eq!(legacy.kind(), kind::UNSUPPORTED_LCD_FILTER);
+    assert_eq!(legacy.kind(), UNSUPPORTED_LCD_FILTER);
 }

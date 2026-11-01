@@ -4,7 +4,7 @@ use std::sync::Arc;
 use skrifa::Font;
 
 use crate::Error;
-use crate::errors::kind;
+use crate::errors::kind::*;
 
 const INSTANCE_SHIFT: u32 = 16;
 const FACE_MASK: u32 = 0xffff;
@@ -21,7 +21,7 @@ impl Face {
     pub fn load(path: &Path, index: u32) -> Result<Self, Error> {
         let bytes = std::fs::read(path).map_err(|error| {
             tracing::warn!(path = %path.display(), %error, "cannot read a font file");
-            kind::READ_FAILED
+            READ_FAILED
         })?;
         Self::from_bytes(path, index, Arc::new(bytes))
     }
@@ -29,7 +29,7 @@ impl Face {
     pub fn from_bytes(path: &Path, index: u32, bytes: Arc<Vec<u8>>) -> Result<Self, Error> {
         let no_face = || {
             tracing::warn!(path = %path.display(), index, "the font file holds no such face");
-            Error::from(kind::NO_FACE)
+            Error::from(NO_FACE)
         };
         let source: Arc<dyn AsRef<[u8]> + Send + Sync> = bytes.clone();
         let base = Font::new(source, index & FACE_MASK).ok_or_else(no_face)?;
@@ -102,7 +102,7 @@ mod tests {
         let path = Path::new("/nonexistent/rappel/font.ttf");
         let err = Face::load(path, 0).err().unwrap();
         // Check that the error is the one for an unreadable file.
-        assert_eq!(err.kind(), kind::READ_FAILED);
+        assert_eq!(err.kind(), READ_FAILED);
     }
 
     // Exercises the error for bytes that hold no font.
@@ -115,7 +115,7 @@ mod tests {
             .err()
             .unwrap();
         // Check that the error is the one for a missing face.
-        assert_eq!(err.kind(), kind::NO_FACE);
+        assert_eq!(err.kind(), NO_FACE);
     }
 
     // Exercises the named-instance bits of a fontconfig index.
@@ -127,7 +127,7 @@ mod tests {
         let index = 1 << INSTANCE_SHIFT;
         let err = Face::load(Path::new(ADWAITA_MONO), index).err().unwrap();
         // Check that the error is the one for a missing face.
-        assert_eq!(err.kind(), kind::NO_FACE);
+        assert_eq!(err.kind(), NO_FACE);
     }
 
     // Exercises the face bits of a fontconfig index.
@@ -138,6 +138,6 @@ mod tests {
         // Ask the single-face fixture for face 1.
         let err = Face::load(Path::new(ADWAITA_MONO), 1).err().unwrap();
         // Check that the error is the one for a missing face.
-        assert_eq!(err.kind(), kind::NO_FACE);
+        assert_eq!(err.kind(), NO_FACE);
     }
 }

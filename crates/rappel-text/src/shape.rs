@@ -1,6 +1,6 @@
 use harfrust::{Buffer, Direction, ShapeOptions, ShaperFont};
 
-use crate::errors::kind;
+use crate::errors::kind::*;
 use crate::{Error, Face};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub fn shape_cell(face: &Face, text: &str) -> Result<Vec<ShapedGlyph>, Error> {
     let shaper = ShaperFont::new(face.font());
     harfrust::shape(&shaper, &mut buffer, ShapeOptions::new()).map_err(|error| {
         tracing::trace!(%error, text, "shaping failed");
-        kind::SHAPE_FAILED
+        SHAPE_FAILED
     })?;
     Ok(buffer
         .glyph_infos()
