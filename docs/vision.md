@@ -189,20 +189,20 @@ A KDL file with live reload, including key bindings (15).
 The workspace grows one crate at a time, when the milestone that needs it
 starts. The planned set:
 
-| Crate            | Role                                                                                                                                                                                                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rappel` (bin)   | Wires the crates together. CLI, lifecycle, session save and restore                                                                                                                                                                                                                                         |
-| `rappel-vt`      | Terminal state on top of the `vte` parser: dispatch of control sequences, grid, scrollback, modes. Also encodes keys and mouse events (legacy and kitty) from a neutral `KeyEvent`. No IO                                                                                                                   |
-| `rappel-pty`     | PTY and child process, through `pty-process`, which sets up the session and controlling terminal internally. ConPTY later                                                                                                                                                                                   |
-| `rappel-text`    | Font discovery, shaping, rasterization, glyph cache, procedurally drawn glyphs                                                                                                                                                                                                                              |
-| `rappel-ui`      | Layout and widgets: tab bar, header bar, system monitor panel, search, scrollbar. Hit testing. Owns the scene (draw list) types. No GPU                                                                                                                                                                     |
-| `rappel-render`  | The wgpu renderer. Consumes the scene. Renders offscreen for tests                                                                                                                                                                                                                                          |
-| `rappel-sysmon`  | Sampler trait, the Linux `/proc` sampler, history rings                                                                                                                                                                                                                                                     |
-| `rappel-config`  | Finds, loads and watches `config.kdl`, and offers a small reader API over its nodes that reports errors with their place in the file. Each crate owns its options struct and reads it through this API, so the file format stays inside this crate                                                          |
-| `rappel-linux`   | The Wayland backend (smithay-client-toolkit, calloop): keyboard through xkbcommon with compose and dead keys, key repeat, clipboard, primary selection, drag and drop, text-input-v3, layer-shell. The freedesktop side (zbus, ashpd): portals, the D-Bus single instance, and a systemd scope per tab (12) |
-| `rappel-unsafe`  | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its first item is a Wayland surface handle for wgpu (6.3)                                                                                                                                                                    |
-| `xtask`          | The local check pipeline and developer commands                                                                                                                                                                                                                                                             |
-| `rappel-textlab` | A developer tool, not shipped: renders text through `rappel-text` and `rappel-render` to PNG, compares it with screenshots cell by cell, and times rasterization and wgpu start-up (M1)                                                                                                                     |
+| Crate            | Role                                                                                                                                                                                                                                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rappel` (bin)   | Wires the crates together. CLI, lifecycle, session save and restore                                                                                                                                                                                                                                  |
+| `rappel-vt`      | Terminal state on top of the `vte` parser: dispatch of control sequences, grid, scrollback, modes. Also encodes keys and mouse events (legacy and kitty) from a neutral `KeyEvent`. No IO                                                                                                            |
+| `rappel-pty`     | PTY and child process, through `pty-process`, which sets up the session and controlling terminal internally. ConPTY later                                                                                                                                                                            |
+| `rappel-text`    | Font discovery, shaping, rasterization, glyph cache, procedurally drawn glyphs                                                                                                                                                                                                                       |
+| `rappel-ui`      | Layout and widgets: tab bar, header bar, system monitor panel, search, scrollbar. Hit testing. Owns the scene (draw list) types. No GPU                                                                                                                                                              |
+| `rappel-render`  | The wgpu renderer. Consumes the scene. Renders offscreen for tests                                                                                                                                                                                                                                   |
+| `rappel-sysmon`  | Sampler trait, the Linux `/proc` sampler, history rings                                                                                                                                                                                                                                              |
+| `rappel-config`  | Finds, loads and watches `config.kdl`, and offers a small reader API over its nodes that reports errors with their place in the file. Each crate owns its options struct and reads it through this API, so the file format stays inside this crate                                                   |
+| `rappel-linux`   | The Wayland backend (smithay-client-toolkit, calloop): keyboard through xkbcommon with compose and dead keys, key repeat, clipboard, primary selection, drag and drop, text-input-v3, layer-shell. The freedesktop side (zbus): portals, the D-Bus single instance, and a systemd scope per tab (12) |
+| `rappel-unsafe`  | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its first item is a Wayland surface handle for wgpu (6.3)                                                                                                                                                             |
+| `xtask`          | The local check pipeline and developer commands                                                                                                                                                                                                                                                      |
+| `rappel-textlab` | A developer tool, not shipped: renders text through `rappel-text` and `rappel-render` to PNG, compares it with screenshots cell by cell, and times rasterization and wgpu start-up (M1)                                                                                                              |
 
 A `rappel-platform` crate with shared platform traits is split out only when
 a second backend appears.
@@ -296,8 +296,14 @@ frame
 - **Key presses** are encoded and queued for the IO thread at once, without
   waiting for a frame.
 - **Resize** reflows the grid first, then tells the PTY (`TIOCSWINSZ`).
-- **zbus** runs its own executor thread and talks to the main loop over
-  channels.
+- **D-Bus** code runs on a thread of its own, which stays inside one
+  `zbus::block_on` call for as long as its connection lives. zbus 6 runs the
+  connection's work on that thread, starting short-lived worker threads only
+  for a few blocking system calls, and a helper thread if `block_on` returns
+  while a connection is still alive
+  ([utils.rs](https://docs.rs/crate/zbus/6.2.0/source/src/utils.rs)). The
+  main loop talks to that thread over channels it can await, so that a
+  blocking receive never stalls D-Bus traffic.
 - **Frame scheduling.**
   - When damage arrives and no frame callback is pending, render at once.
     Otherwise render when the callback fires.
@@ -308,17 +314,20 @@ frame
 
 ### 7.1 Async code
 
-- Only D-Bus code is async: zbus is async first, and ashpd, the portal
-  library built on it, is async only.
+- Only D-Bus code is async, because zbus is async first.
 - That code runs on the D-Bus thread in `rappel-linux` and talks to the main
   loop over channels. Everything else is synchronous: calloop runs
   callbacks, and the tab IO threads use `poll`.
-- No tokio. ashpd defaults to it; `default-features = false` with the
-  `async-io` feature switches ashpd to zbus's own runtime.
-- ashpd 0.13 requires zbus 5, while zbus itself is at 6. M2, where the first
-  portal code lands, decides between ashpd and calling the few portal
-  methods rappel needs (Settings, GlobalShortcuts, Registry, Notification)
-  with zbus 6 directly.
+- No tokio.
+- rappel calls the few portal methods it needs (Settings, GlobalShortcuts,
+  Registry, later Notification) with zbus 6 directly, not through ashpd.
+  The latest ashpd release still depends on zbus 5
+  ([manifest](https://docs.rs/crate/ashpd/0.13.13/source/Cargo.toml.orig)),
+  whose connections start an executor thread of their own by default
+  ([builder](https://docs.rs/zbus/5.19.0/zbus/connection/struct.Builder.html#method.internal_executor)).
+  rappel writes its own D-Bus service (16) against zbus 6, the current major
+  version, and would carry zbus 5 next to it. ashpd is worth another look
+  once it releases on zbus 6.
 
 ## 8. Platform layer: Wayland
 
