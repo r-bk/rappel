@@ -1,0 +1,357 @@
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::Duration;
+
+use rappel_unsafe::WaylandSurfaceHandle;
+use smithay_client_toolkit::compositor::{
+    CompositorHandler, CompositorState, FrameCallbackData, Region,
+};
+use smithay_client_toolkit::dispatch2::Dispatch2;
+use smithay_client_toolkit::output::{OutputHandler, OutputState};
+use smithay_client_toolkit::reexports::calloop::EventLoop;
+use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
+use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
+use smithay_client_toolkit::shell::WaylandSurface;
+use smithay_client_toolkit::shell::xdg::XdgShell;
+use smithay_client_toolkit::shell::xdg::window::{
+    Window, WindowConfigure, WindowDecorations, WindowHandler,
+};
+use smithay_client_toolkit::subcompositor::SubcompositorState;
+use smithay_client_toolkit::{delegate_dispatch2, delegate_registry, registry_handlers};
+use wayland_client::globals::registry_queue_init;
+use wayland_client::protocol::wl_buffer::WlBuffer;
+use wayland_client::protocol::wl_output::{self, WlOutput};
+use wayland_client::protocol::wl_subsurface::WlSubsurface;
+use wayland_client::protocol::wl_surface::WlSurface;
+use wayland_client::{Connection, Proxy, QueueHandle};
+use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
+use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{
+    self, WpFractionalScaleV1,
+};
+use wayland_protocols::wp::single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1;
+use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
+use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
+
+use crate::Error;
+use crate::errors::kind::*;
+
+const FALLBACK_SIZE: (u32, u32) = (800, 600);
+const SCALE_DENOMINATOR: f64 = 120.0;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlatformOptions {
+    pub app_id: String,
+    pub title: String,
+    pub band_height: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Event {
+    Configure { width: u32, height: u32, scale: f64 },
+    Frame,
+    Close,
+}
+
+pub struct Platform {
+    connection: Connection,
+    event_loop: EventLoop<'static, State>,
+    state: State,
+}
+
+struct State {
+    registry: RegistryState,
+    outputs: OutputState,
+    compositor: CompositorState,
+    qh: QueueHandle<State>,
+    window: Window,
+    band: WlSurface,
+    _subsurface: WlSubsurface,
+    toplevel_viewport: WpViewport,
+    band_viewport: WpViewport,
+    pixel: WlBuffer,
+    fractional: Option<WpFractionalScaleV1>,
+    band_height: f64,
+    size: Option<(u32, u32)>,
+    scale: f64,
+    band_size: Option<(u32, u32, f64)>,
+    events: Vec<Event>,
+}
+
+impl Platform {
+    pub fn connect(options: &PlatformOptions) -> Result<Platform, Error> {
+        let connection = Connection::connect_to_env().map_err(|error| {
+            tracing::warn!(%error, "cannot connect to the Wayland compositor");
+            Error::from(NO_COMPOSITOR)
+        })?;
+        Self::with_connection(connection, options)
+    }
+
+    pub fn connect_to(socket: &Path, options: &PlatformOptions) -> Result<Platform, Error> {
+        let stream = UnixStream::connect(socket).map_err(|error| {
+            tracing::warn!(%error, socket = %socket.display(), "cannot connect to the Wayland compositor");
+            Error::from(NO_COMPOSITOR)
+        })?;
+        let connection = Connection::from_socket(stream).map_err(|error| {
+            tracing::warn!(%error, "cannot connect to the Wayland compositor");
+            Error::from(NO_COMPOSITOR)
+        })?;
+        Self::with_connection(connection, options)
+    }
+
+    pub fn band_handle(&self) -> Result<WaylandSurfaceHandle, Error> {
+        Ok(WaylandSurfaceHandle::new(self.state.band.clone())?)
+    }
+
+    pub fn request_frame(&self) {
+        self.state
+            .band
+            .frame(&self.state.qh, FrameCallbackData(self.state.band.clone()));
+    }
+
+    pub fn dispatch(&mut self, timeout: Option<Duration>) -> Result<Vec<Event>, Error> {
+        let _ = self.connection.flush();
+        self.event_loop
+            .dispatch(timeout, &mut self.state)
+            .map_err(|error| {
+                tracing::warn!(%error, "the connection to the compositor failed");
+                Error::from(DISCONNECTED)
+            })?;
+        Ok(std::mem::take(&mut self.state.events))
+    }
+
+    fn with_connection(
+        connection: Connection,
+        options: &PlatformOptions,
+    ) -> Result<Platform, Error> {
+        let (globals, queue) = registry_queue_init::<State>(&connection).map_err(|error| {
+            tracing::warn!(%error, "cannot list the globals of the compositor");
+            Error::from(NO_COMPOSITOR)
+        })?;
+        let qh = queue.handle();
+        let event_loop = EventLoop::try_new().map_err(|error| {
+            tracing::warn!(%error, "cannot make the event loop");
+            Error::from(NO_EVENT_LOOP)
+        })?;
+        WaylandSource::new(connection.clone(), queue)
+            .insert(event_loop.handle())
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot add the Wayland source to the event loop");
+                Error::from(NO_EVENT_LOOP)
+            })?;
+        let missing = |name: &str, error: &dyn std::fmt::Display| {
+            tracing::warn!(%error, name, "the compositor lacks a protocol rappel needs");
+            Error::from(MISSING_GLOBAL)
+        };
+        let compositor =
+            CompositorState::bind(&globals, &qh).map_err(|e| missing("wl_compositor", &e))?;
+        let subcompositor =
+            SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh)
+                .map_err(|e| missing("wl_subcompositor", &e))?;
+        let xdg_shell = XdgShell::bind(&globals, &qh).map_err(|e| missing("xdg_wm_base", &e))?;
+        let viewporter: WpViewporter = globals
+            .bind(&qh, 1..=1, Ignore)
+            .map_err(|e| missing("wp_viewporter", &e))?;
+        let pixels: WpSinglePixelBufferManagerV1 = globals
+            .bind(&qh, 1..=1, Ignore)
+            .map_err(|e| missing("wp_single_pixel_buffer_manager_v1", &e))?;
+        let fractional: Option<WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, Ignore).ok();
+
+        let surface = compositor.create_surface(&qh);
+        let toplevel_viewport = viewporter.get_viewport(&surface, &qh, Ignore);
+        let fractional = fractional
+            .as_ref()
+            .map(|manager| manager.get_fractional_scale(&surface, &qh, Scale));
+        if fractional.is_none() {
+            tracing::info!(
+                "the compositor lacks fractional scale; the band follows the integer scale"
+            );
+        }
+        let window = xdg_shell.create_window(surface, WindowDecorations::None, &qh);
+        window.set_app_id(options.app_id.clone());
+        window.set_title(options.title.clone());
+        window.set_maximized();
+        let (subsurface, band) = subcompositor.create_subsurface(window.wl_surface().clone(), &qh);
+        subsurface.set_desync();
+        subsurface.set_position(0, 0);
+        let band_viewport = viewporter.get_viewport(&band, &qh, Ignore);
+        let pixel = pixels.create_u32_rgba_buffer(0, 0, 0, 0, &qh, Ignore);
+        window.commit();
+
+        let state = State {
+            registry: RegistryState::new(&globals),
+            outputs: OutputState::new(&globals, &qh),
+            compositor,
+            qh,
+            window,
+            band,
+            _subsurface: subsurface,
+            toplevel_viewport,
+            band_viewport,
+            pixel,
+            fractional,
+            band_height: options.band_height.clamp(0.0, 1.0),
+            size: None,
+            scale: 1.0,
+            band_size: None,
+            events: Vec::new(),
+        };
+        Ok(Platform {
+            connection,
+            event_loop,
+            state,
+        })
+    }
+}
+
+impl State {
+    fn resize(&mut self, width: u32, height: u32) {
+        let first = self.size.is_none();
+        self.size = Some((width, height));
+        self.toplevel_viewport
+            .set_destination(width as i32, height as i32);
+        if first {
+            self.window.wl_surface().attach(Some(&self.pixel), 0, 0);
+            if let Ok(region) = Region::new(&self.compositor) {
+                self.window.set_input_region(Some(region.wl_region()));
+            }
+        }
+        self.window.wl_surface().damage_buffer(0, 0, 1, 1);
+        self.window.commit();
+        self.update_band();
+    }
+
+    fn update_band(&mut self) {
+        let Some((width, height)) = self.size else {
+            return;
+        };
+        let band_height = ((f64::from(height) * self.band_height).round() as u32).max(1);
+        let band = (width, band_height, self.scale);
+        if self.band_size == Some(band) {
+            return;
+        }
+        self.band_size = Some(band);
+        self.band_viewport
+            .set_destination(width as i32, band_height as i32);
+        self.events.push(Event::Configure {
+            width,
+            height: band_height,
+            scale: self.scale,
+        });
+    }
+}
+
+impl WindowHandler for State {
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
+        self.events.push(Event::Close);
+    }
+
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &Window,
+        configure: WindowConfigure,
+        _: u32,
+    ) {
+        let (width, height) = match configure.new_size {
+            (Some(width), Some(height)) => (width.get(), height.get()),
+            _ => self.size.unwrap_or(FALLBACK_SIZE),
+        };
+        self.resize(width, height);
+    }
+}
+
+impl CompositorHandler for State {
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        surface: &WlSurface,
+        factor: i32,
+    ) {
+        if self.fractional.is_none() && surface == self.window.wl_surface() {
+            self.scale = f64::from(factor);
+            self.update_band();
+        }
+    }
+
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
+
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &WlSurface, _: u32) {
+        if *surface == self.band {
+            self.events.push(Event::Frame);
+        }
+    }
+
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlSurface,
+        _: &WlOutput,
+    ) {
+    }
+
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlSurface,
+        _: &WlOutput,
+    ) {
+    }
+}
+
+impl OutputHandler for State {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.outputs
+    }
+
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlOutput) {}
+
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlOutput) {}
+
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlOutput) {}
+}
+
+impl ProvidesRegistryState for State {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registry
+    }
+
+    registry_handlers![OutputState];
+}
+
+struct Ignore;
+
+impl<I: Proxy> Dispatch2<I, State> for Ignore {
+    fn event(&self, _: &mut State, _: &I, _: I::Event, _: &Connection, _: &QueueHandle<State>) {}
+}
+
+struct Scale;
+
+impl Dispatch2<WpFractionalScaleV1, State> for Scale {
+    fn event(
+        &self,
+        state: &mut State,
+        _: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            state.scale = f64::from(scale) / SCALE_DENOMINATOR;
+            state.update_band();
+        }
+    }
+}
+
+delegate_registry!(State);
+delegate_dispatch2!(State);

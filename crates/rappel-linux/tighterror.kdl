@@ -1,0 +1,14 @@
+module errors {
+    category Wayland {
+        error NO_COMPOSITOR display="rappel cannot connect to the Wayland compositor"
+        error MISSING_GLOBAL display="the compositor lacks a protocol rappel needs"
+        error NO_EVENT_LOOP display="the event loop cannot be set up"
+        error DISCONNECTED display="the connection to the compositor failed"
+    }
+    category Unsafe {
+        spec {
+            wrap-error-type rappel_unsafe::errors::Error
+            wrap-kind-type rappel_unsafe::errors::ErrorKind
+        }
+    }
+}
