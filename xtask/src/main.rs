@@ -58,7 +58,7 @@ fn check() -> Result<(), String> {
 fn harness(filters: &[String]) -> Result<(), String> {
     let root = workspace_root();
     run(cargo(&root)
-        .args(["test", "--locked", "--package", "rappel-harness", "--"])
+        .args(["test", "--locked", "--workspace", "--"])
         .args(filters)
         .args(["--ignored", "--test-threads=1"]))
 }
