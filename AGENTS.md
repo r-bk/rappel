@@ -223,10 +223,11 @@ The fast path skipped C1 controls inside UTF-8 sequences.
     upstream one. A new item needs the maintainer's approval.
 - Errors: `tighterror`, in libraries and binaries alike. A crate lists its
   errors in `tighterror.kdl` and generates their code in its build script.
-  It passes up the errors of another rappel crate by wrapping them in a
-  category of its own, so that callers can still match their kinds. `xtask`
-  is the exception: it keeps plain string errors, because their text is the
-  report of the check.
+  Code imports the kinds with a glob, as in `use crate::errors::kind::*;`,
+  and names them without a prefix, such as `NO_VALUE`. A crate passes up the
+  errors of another rappel crate by wrapping them in a category of its own,
+  so that callers can still match their kinds. `xtask` is the exception: it
+  keeps plain string errors, because their text is the report of the check.
 - Logs and spans: `tracing`. Per-byte, per-glyph and per-frame code logs at
   `trace` at most.
 - A tighterror kind carries no data. Where code creates one, it logs the
