@@ -5,6 +5,8 @@ use rappel_harness::{Session, SessionOptions};
 
 const APP_ID: &str = "io.github.r_bk.Rappel.Reference";
 const FIRST_COLOR: [u8; 4] = [0x20, 0x60, 0xc0, 0xff];
+const SECOND_COLOR: [u8; 4] = [0xe0, 0xa0, 0x20, 0xff];
+const KEY_A: u32 = 30;
 
 // Exercises a client window in the session.
 // Simulates the reference client mapping its toplevel on an empty desktop.
@@ -66,4 +68,93 @@ fn captures_the_reference_client() {
         .unwrap();
     assert_eq!((frame.width, frame.height), (1280, 800));
     assert!(frame.pts > 0);
+}
+
+// Exercises keyboard input through RemoteDesktop.
+// Simulates a key typed into the focused reference client.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn types_into_the_reference_client() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start the reference client and wait until it has the focus.
+    let _client = session
+        .spawn("reference", env!("CARGO_BIN_EXE_reference"), [""; 0])
+        .unwrap();
+    let window = session
+        .wait_for("the reference client to get the focus", |session| {
+            Ok(session
+                .windows()?
+                .into_iter()
+                .find(|window| window.app_id == APP_ID && window.focused))
+        })
+        .unwrap();
+    let center = (
+        (window.x + window.width / 2) as u32,
+        (window.y + window.height / 2) as u32,
+    );
+    // Press the A key.
+    session.press_key(KEY_A).unwrap();
+    // The client switches to its second color.
+    session
+        .wait_for("the reference client to change its color", |session| {
+            let frame = session.frame()?;
+            Ok((frame.pixel(center.0, center.1) == SECOND_COLOR).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises pointer input through RemoteDesktop.
+// Simulates a click on a window that does not have the focus.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn focuses_a_window_on_click() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start two reference clients, one after the other, so that the second
+    // one has the focus.
+    let _first = session
+        .spawn("reference-1", env!("CARGO_BIN_EXE_reference"), [""; 0])
+        .unwrap();
+    let first = session
+        .wait_for("the first client to get the focus", |session| {
+            Ok(session.windows()?.into_iter().find(|window| window.focused))
+        })
+        .unwrap();
+    let _second = session
+        .spawn("reference-2", env!("CARGO_BIN_EXE_reference"), [""; 0])
+        .unwrap();
+    let second = session
+        .wait_for("the second client to get the focus", |session| {
+            Ok(session
+                .windows()?
+                .into_iter()
+                .find(|window| window.id != first.id && window.focused))
+        })
+        .unwrap();
+    // Click on a point of the first window that the second one does not
+    // cover.
+    let point = [(10, 10), (310, 10), (10, 230), (310, 230)]
+        .into_iter()
+        .map(|(x, y)| (first.x + x, first.y + y))
+        .find(|&(x, y)| {
+            x < second.x
+                || x >= second.x + second.width
+                || y < second.y
+                || y >= second.y + second.height
+        })
+        .expect("the second window covers the first");
+    session
+        .click(f64::from(point.0), f64::from(point.1))
+        .unwrap();
+    // The first window gets the focus.
+    session
+        .wait_for("the first client to get the focus back", |session| {
+            let windows = session.windows()?;
+            Ok(windows
+                .iter()
+                .any(|window| window.id == first.id && window.focused)
+                .then_some(()))
+        })
+        .unwrap();
 }

@@ -28,10 +28,15 @@ const POLL: Duration = Duration::from_millis(20);
 const WAYLAND_DISPLAY: &str = "wayland-harness";
 const SCREEN_CAST: &str = "org.gnome.Mutter.ScreenCast";
 const CAST_SESSION: &str = "org.gnome.Mutter.ScreenCast.Session";
+const REMOTE_DESKTOP: &str = "org.gnome.Mutter.RemoteDesktop";
+const REMOTE_SESSION: &str = "org.gnome.Mutter.RemoteDesktop.Session";
+const BUTTON_LEFT: i32 = 0x110;
+const KEY_LEFTSHIFT: u32 = 42;
 const SESSION_ID: &str = "1";
 const KEYFILE: &str = "\
 [org/gnome/desktop/interface]
 enable-animations=false
+enable-hot-corners=false
 
 [org/gnome/shell]
 welcome-dialog-last-shown-version='999'
@@ -87,7 +92,13 @@ pub struct Session {
     session_bus: String,
     system_bus: String,
     bus: Option<zbus::Connection>,
+    remote: Option<Remote>,
     keep: bool,
+}
+
+struct Remote {
+    session: zbus::OwnedObjectPath,
+    stream: zbus::OwnedObjectPath,
 }
 
 impl Session {
@@ -102,6 +113,7 @@ impl Session {
             session_bus: String::new(),
             system_bus: String::new(),
             bus: None,
+            remote: None,
             keep: false,
         };
         session.prepare().map_err(|error| {
@@ -172,6 +184,90 @@ impl Session {
         let result = self.record(bus, &cast);
         let _ = call(bus, SCREEN_CAST, cast.as_str(), CAST_SESSION, "Stop", &());
         result
+    }
+
+    pub fn press_key(&self, keycode: u32) -> Result<(), Error> {
+        for pressed in [true, false] {
+            self.input("NotifyKeyboardKeycode", &(keycode, pressed))?;
+        }
+        Ok(())
+    }
+
+    pub fn click(&self, x: f64, y: f64) -> Result<(), Error> {
+        let stream = self.remote()?.stream.to_string();
+        self.input("NotifyPointerMotionAbsolute", &(stream.as_str(), x, y))?;
+        for pressed in [true, false] {
+            self.input("NotifyPointerButton", &(BUTTON_LEFT, pressed))?;
+        }
+        Ok(())
+    }
+
+    fn input<B>(&self, method: &str, body: &B) -> Result<(), Error>
+    where
+        B: serde::Serialize + zbus::DynamicType,
+    {
+        let session = self.remote()?.session.to_string();
+        self.call(REMOTE_DESKTOP, &session, REMOTE_SESSION, method, body)?;
+        Ok(())
+    }
+
+    fn remote(&self) -> Result<&Remote, Error> {
+        self.remote.as_ref().ok_or(NOT_READY.into())
+    }
+
+    fn start_remote(&self) -> Result<Remote, Error> {
+        let reply = self.call(
+            REMOTE_DESKTOP,
+            "/org/gnome/Mutter/RemoteDesktop",
+            REMOTE_DESKTOP,
+            "CreateSession",
+            &(),
+        )?;
+        let session: zbus::OwnedObjectPath = reply.body().deserialize().map_err(bad_reply)?;
+        let reply = self.call(
+            REMOTE_DESKTOP,
+            session.as_str(),
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            &(REMOTE_SESSION, "SessionId"),
+        )?;
+        let body = reply.body();
+        let id = match body.deserialize::<zbus::Variant>().map_err(bad_reply)? {
+            zbus::Variant::Str(id) => id.to_string(),
+            other => {
+                tracing::info!(%other, "the remote desktop session has no string id");
+                return BAD_REPLY.into();
+            }
+        };
+        let properties = HashMap::from([(
+            "remote-desktop-session-id",
+            zbus::Variant::from(id.as_str()),
+        )]);
+        let reply = self.call(
+            SCREEN_CAST,
+            "/org/gnome/Mutter/ScreenCast",
+            SCREEN_CAST,
+            "CreateSession",
+            &(properties,),
+        )?;
+        let cast: zbus::OwnedObjectPath = reply.body().deserialize().map_err(bad_reply)?;
+        let properties = HashMap::from([("cursor-mode", zbus::Variant::U32(0))]);
+        let reply = self.call(
+            SCREEN_CAST,
+            cast.as_str(),
+            CAST_SESSION,
+            "RecordMonitor",
+            &("", properties),
+        )?;
+        let stream: zbus::OwnedObjectPath = reply.body().deserialize().map_err(bad_reply)?;
+        self.call(
+            REMOTE_DESKTOP,
+            session.as_str(),
+            REMOTE_SESSION,
+            "Start",
+            &(),
+        )?;
+        Ok(Remote { session, stream })
     }
 
     fn record(&self, bus: &zbus::Connection, cast: &zbus::OwnedObjectPath) -> Result<Frame, Error> {
@@ -300,7 +396,18 @@ impl Session {
         self.wait_for("the overview to hide", |session| {
             let visible: bool = session.eval("Main.overview.hide(); Main.overview.visible")?;
             Ok((!visible).then_some(()))
-        })
+        })?;
+        self.remote = Some(self.start_remote()?);
+        self.press_key(KEY_LEFTSHIFT)?;
+        let stream = self.remote()?.stream.to_string();
+        self.input(
+            "NotifyPointerMotionAbsolute",
+            &(
+                stream.as_str(),
+                f64::from(options.width) / 2.0,
+                f64::from(options.height) / 2.0,
+            ),
+        )
     }
 
     fn start_bus(&mut self, name: &'static str, config: &str) -> Result<String, Error> {
