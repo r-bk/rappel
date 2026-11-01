@@ -1,0 +1,574 @@
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, DirBuilder, File, Permissions};
+use std::io::{BufRead, BufReader, ErrorKind};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use rustix::process::{Pid, Signal, getuid, kill_process};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
+use crate::Error;
+use crate::errors::kind::*;
+
+const READY_TIMEOUT: Duration = Duration::from_secs(30);
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+const POLL: Duration = Duration::from_millis(20);
+const WAYLAND_DISPLAY: &str = "wayland-harness";
+const SESSION_ID: &str = "1";
+const KEYFILE: &str = "\
+[org/gnome/desktop/interface]
+enable-animations=false
+
+[org/gnome/shell]
+welcome-dialog-last-shown-version='999'
+";
+const WINDOWS_SCRIPT: &str = "\
+global.get_window_actors().map(actor => {
+    const window = actor.meta_window;
+    const rect = window.get_frame_rect();
+    return {
+        id: window.get_id(),
+        app_id: window.get_wm_class() ?? '',
+        title: window.get_title() ?? '',
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        focused: window.has_focus(),
+    };
+})";
+
+static SESSIONS: AtomicU32 = AtomicU32::new(0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionOptions {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Default for SessionOptions {
+    fn default() -> Self {
+        SessionOptions {
+            width: 1280,
+            height: 800,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Window {
+    pub id: u64,
+    pub app_id: String,
+    pub title: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub focused: bool,
+}
+
+pub struct Session {
+    dir: PathBuf,
+    processes: Vec<(&'static str, Child)>,
+    session_bus: String,
+    system_bus: String,
+    bus: Option<zbus::Connection>,
+    keep: bool,
+}
+
+impl Session {
+    pub fn start(options: SessionOptions) -> Result<Session, Error> {
+        let dir = make_dir().map_err(|error| {
+            tracing::warn!(%error, "cannot make the session directory");
+            DIR_FAILED
+        })?;
+        let mut session = Session {
+            dir,
+            processes: Vec::new(),
+            session_bus: String::new(),
+            system_bus: String::new(),
+            bus: None,
+            keep: false,
+        };
+        session.prepare().map_err(|error| {
+            tracing::warn!(%error, dir = %session.dir.display(), "cannot prepare the session directory");
+            DIR_FAILED
+        })?;
+        if let Err(error) = session.launch(options) {
+            session.keep = true;
+            return Err(error);
+        }
+        Ok(session)
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn spawn<I, S>(
+        &self,
+        name: &str,
+        program: impl AsRef<OsStr>,
+        args: I,
+    ) -> Result<Client, Error>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let mut command = Command::new(program);
+        command.args(args);
+        let child = self.run(name, command, self.client_env(), false)?;
+        Ok(Client { child })
+    }
+
+    pub fn eval<T: DeserializeOwned>(&self, script: &str) -> Result<T, Error> {
+        let reply = self.call(
+            "org.gnome.Shell",
+            "/org/gnome/Shell",
+            "org.gnome.Shell",
+            "Eval",
+            &(script,),
+        )?;
+        let (done, result): (bool, String) = reply.body().deserialize().map_err(bad_reply)?;
+        if !done {
+            tracing::info!(script, result, "GNOME Shell cannot evaluate the script");
+            return EVAL_FAILED.into();
+        }
+        serde_json::from_str(&result).map_err(|error| {
+            tracing::info!(%error, result, "the result of the script is not the expected JSON");
+            BAD_REPLY.into()
+        })
+    }
+
+    pub fn windows(&self) -> Result<Vec<Window>, Error> {
+        self.eval(WINDOWS_SCRIPT)
+    }
+
+    pub fn wait_for<T>(
+        &mut self,
+        what: &str,
+        mut check: impl FnMut(&Session) -> Result<Option<T>, Error>,
+    ) -> Result<T, Error> {
+        let deadline = Instant::now() + READY_TIMEOUT;
+        loop {
+            self.check_alive()?;
+            if let Some(value) = check(self)? {
+                return Ok(value);
+            }
+            if Instant::now() > deadline {
+                tracing::warn!(what, dir = %self.dir.display(), "timed out waiting");
+                return NOT_READY.into();
+            }
+            thread::sleep(POLL);
+        }
+    }
+
+    fn prepare(&self) -> std::io::Result<()> {
+        for sub in [
+            "home",
+            "config/glib-2.0/settings",
+            "data/dbus-1/services",
+            "cache",
+            "state",
+            "run",
+            "log",
+        ] {
+            fs::create_dir_all(self.dir.join(sub))?;
+        }
+        fs::set_permissions(self.dir.join("run"), Permissions::from_mode(0o700))?;
+        fs::write(self.dir.join("config/glib-2.0/settings/keyfile"), KEYFILE)?;
+        let services = self.dir.join("data/dbus-1/services");
+        fs::write(
+            self.dir.join("session.conf"),
+            bus_config("session", &self.dir.join("session_bus"), Some(&services)),
+        )?;
+        fs::write(
+            self.dir.join("system.conf"),
+            bus_config("system", &self.dir.join("system_bus"), None),
+        )?;
+        Ok(())
+    }
+
+    fn launch(&mut self, options: SessionOptions) -> Result<(), Error> {
+        self.session_bus = self.start_bus("session-bus", "session.conf")?;
+        self.system_bus = self.start_bus("system-bus", "system.conf")?;
+        self.start_logind()?;
+        let mut shell = Command::new("gnome-shell");
+        shell.args([
+            "--headless",
+            "--no-x11",
+            "--unsafe-mode",
+            "--mode=user",
+            &format!("--virtual-monitor={}x{}", options.width, options.height),
+            &format!("--wayland-display={WAYLAND_DISPLAY}"),
+        ]);
+        self.start_process("gnome-shell", shell)?;
+        let address = self.session_bus.clone();
+        let bus = connect(&address)?;
+        self.bus = Some(bus);
+        self.wait_for("GNOME Shell on the bus", |session| {
+            session
+                .has_owner("org.gnome.Shell")
+                .map(|owned| owned.then_some(()))
+        })?;
+        self.wait_for("GNOME Shell to start", |session| {
+            let bus = session.bus.as_ref().ok_or(NOT_READY)?;
+            let started = zbus::block_on(bus.call_method(
+                Some("org.gnome.Shell"),
+                "/org/gnome/Shell",
+                Some("org.gnome.Shell"),
+                "Eval",
+                &("Main.layoutManager._startingUp",),
+            ))
+            .ok()
+            .and_then(|reply| reply.body().deserialize::<(bool, String)>().ok())
+            .is_some_and(|reply| reply == (true, "false".to_owned()));
+            Ok(started.then_some(()))
+        })?;
+        self.wait_for("the overview to hide", |session| {
+            let visible: bool = session.eval("Main.overview.hide(); Main.overview.visible")?;
+            Ok((!visible).then_some(()))
+        })
+    }
+
+    fn start_bus(&mut self, name: &'static str, config: &str) -> Result<String, Error> {
+        let mut command = Command::new("dbus-daemon");
+        command.args([
+            "--nofork".into(),
+            "--nopidfile".into(),
+            "--print-address=1".into(),
+            flag("--config-file=", &self.dir.join(config)),
+        ]);
+        let mut child = self.run(name, command, self.env(), true)?;
+        let stdout = child.stdout.take();
+        self.processes.push((name, child));
+        let mut address = String::new();
+        if let Some(stdout) = stdout {
+            BufReader::new(stdout)
+                .read_line(&mut address)
+                .map_err(|error| {
+                    tracing::warn!(%error, name, "cannot read the bus address");
+                    NOT_READY
+                })?;
+        }
+        let address = address.trim().to_owned();
+        if address.is_empty() {
+            self.check_alive()?;
+            tracing::warn!(name, "the bus printed no address");
+            return NOT_READY.into();
+        }
+        Ok(address)
+    }
+
+    fn start_logind(&mut self) -> Result<(), Error> {
+        let mut command = Command::new("python3");
+        command.args(["-m", "dbusmock", "--system", "--template", "logind"]);
+        self.start_process("logind", command)?;
+        let system = connect(&self.system_bus)?;
+        self.wait_for("the logind mock", |_| {
+            has_owner(&system, "org.freedesktop.login1").map(|owned| owned.then_some(()))
+        })?;
+        let uid = getuid().as_raw();
+        call(
+            &system,
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1",
+            "org.freedesktop.DBus.Mock",
+            "AddSession",
+            &(SESSION_ID, "seat0", uid, "rappel", true),
+        )?;
+        call(
+            &system,
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1",
+            "org.freedesktop.DBus.Mock",
+            "AddMethod",
+            &(
+                "org.freedesktop.login1.Manager",
+                "GetUser",
+                "u",
+                "o",
+                "ret = dbus.ObjectPath('/org/freedesktop/login1/user/%u' % args[0])",
+            ),
+        )?;
+        Ok(())
+    }
+
+    fn start_process(&mut self, name: &'static str, command: Command) -> Result<(), Error> {
+        let child = self.run(name, command, self.env(), false)?;
+        self.processes.push((name, child));
+        Ok(())
+    }
+
+    fn run(
+        &self,
+        name: &str,
+        mut command: Command,
+        env: Vec<(&'static str, OsString)>,
+        pipe: bool,
+    ) -> Result<Child, Error> {
+        let log = |error: std::io::Error| {
+            tracing::warn!(%error, name, "cannot create the log file");
+            Error::from(DIR_FAILED)
+        };
+        let stderr = File::create(self.dir.join("log").join(name)).map_err(log)?;
+        let stdout = if pipe {
+            Stdio::piped()
+        } else {
+            stderr.try_clone().map_err(log)?.into()
+        };
+        command
+            .env_clear()
+            .envs(env)
+            .stdin(Stdio::null())
+            .stdout(stdout)
+            .stderr(stderr);
+        command.spawn().map_err(|error| {
+            tracing::warn!(%error, name, "cannot start a session process");
+            SPAWN_FAILED.into()
+        })
+    }
+
+    fn check_alive(&mut self) -> Result<(), Error> {
+        for (name, child) in &mut self.processes {
+            if let Ok(Some(status)) = child.try_wait() {
+                tracing::warn!(name, %status, dir = %self.dir.display(), "a session process exited");
+                return EXITED.into();
+            }
+        }
+        Ok(())
+    }
+
+    fn has_owner(&self, name: &str) -> Result<bool, Error> {
+        let bus = self.bus.as_ref().ok_or(NOT_READY)?;
+        has_owner(bus, name)
+    }
+
+    fn call<B>(
+        &self,
+        destination: &str,
+        path: &str,
+        interface: &str,
+        method: &str,
+        body: &B,
+    ) -> Result<zbus::Message, Error>
+    where
+        B: serde::Serialize + zbus::DynamicType,
+    {
+        let bus = self.bus.as_ref().ok_or(NOT_READY)?;
+        call(bus, destination, path, interface, method, body)
+    }
+
+    fn env(&self) -> Vec<(&'static str, OsString)> {
+        let dir = |sub: &str| self.dir.join(sub).into_os_string();
+        let mut data_dirs = dir("data");
+        data_dirs.push(":/usr/local/share:/usr/share");
+        vec![
+            (
+                "PATH",
+                std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into()),
+            ),
+            ("LANG", "C.UTF-8".into()),
+            ("HOME", dir("home")),
+            ("XDG_CONFIG_HOME", dir("config")),
+            ("XDG_DATA_HOME", dir("data")),
+            ("XDG_CACHE_HOME", dir("cache")),
+            ("XDG_STATE_HOME", dir("state")),
+            ("XDG_RUNTIME_DIR", dir("run")),
+            ("XDG_DATA_DIRS", data_dirs),
+            ("XDG_SESSION_TYPE", "wayland".into()),
+            ("XDG_SESSION_ID", SESSION_ID.into()),
+            ("XDG_CURRENT_DESKTOP", "GNOME".into()),
+            ("GSETTINGS_BACKEND", "keyfile".into()),
+            ("NO_AT_BRIDGE", "1".into()),
+            ("GTK_A11Y", "none".into()),
+            ("DBUS_SESSION_BUS_ADDRESS", self.session_bus.clone().into()),
+            ("DBUS_SYSTEM_BUS_ADDRESS", self.system_bus.clone().into()),
+        ]
+    }
+
+    fn client_env(&self) -> Vec<(&'static str, OsString)> {
+        let mut env = self.env();
+        env.push(("WAYLAND_DISPLAY", WAYLAND_DISPLAY.into()));
+        env
+    }
+
+    fn stop(&mut self) {
+        self.bus = None;
+        for (_, child) in self.processes.iter().rev() {
+            let _ = kill_process(Pid::from_child(child), Signal::TERM);
+        }
+        let strays = self.strays();
+        for &pid in &strays {
+            let _ = kill_process(pid, Signal::TERM);
+        }
+        let deadline = Instant::now() + STOP_TIMEOUT;
+        while Instant::now() < deadline {
+            let running = self
+                .processes
+                .iter_mut()
+                .any(|(_, child)| matches!(child.try_wait(), Ok(None)));
+            if !running && self.strays().is_empty() {
+                break;
+            }
+            thread::sleep(POLL);
+        }
+        for pid in self.strays() {
+            let _ = kill_process(pid, Signal::KILL);
+        }
+        for (_, child) in &mut self.processes {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn strays(&self) -> Vec<Pid> {
+        let mut marker = OsString::from("XDG_RUNTIME_DIR=");
+        marker.push(self.dir.join("run"));
+        let marker = marker.into_encoded_bytes();
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(|entry| {
+                let entry = entry.ok()?;
+                let pid = Pid::from_raw(entry.file_name().to_str()?.parse().ok()?)?;
+                let environ = fs::read(entry.path().join("environ")).ok()?;
+                let ours = environ.split(|&byte| byte == 0).any(|var| var == marker);
+                let child = self
+                    .processes
+                    .iter()
+                    .any(|(_, child)| Pid::from_child(child) == pid);
+                (ours && !child).then_some(pid)
+            })
+            .collect()
+    }
+}
+
+pub struct Client {
+    child: Child,
+}
+
+impl Client {
+    pub fn has_exited(&mut self) -> bool {
+        !matches!(self.child.try_wait(), Ok(None))
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.stop();
+        if self.keep || thread::panicking() {
+            eprintln!(
+                "rappel-harness: the session is kept in {}",
+                self.dir.display()
+            );
+        } else {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+fn make_dir() -> std::io::Result<PathBuf> {
+    loop {
+        let dir = std::env::temp_dir().join(format!(
+            "rappel-harness-{}-{}",
+            std::process::id(),
+            SESSIONS.fetch_add(1, Ordering::Relaxed)
+        ));
+        match DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn connect(address: &str) -> Result<zbus::Connection, Error> {
+    zbus::block_on(async {
+        zbus::connection::Builder::address(address)
+            .method_timeout(READY_TIMEOUT)
+            .build()
+            .await
+    })
+    .map_err(|error| {
+        tracing::warn!(%error, address, "cannot connect to the bus");
+        BUS_FAILED.into()
+    })
+}
+
+fn has_owner(bus: &zbus::Connection, name: &str) -> Result<bool, Error> {
+    let reply = call(
+        bus,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        &(name,),
+    )?;
+    reply.body().deserialize().map_err(bad_reply)
+}
+
+fn call<B>(
+    bus: &zbus::Connection,
+    destination: &str,
+    path: &str,
+    interface: &str,
+    method: &str,
+    body: &B,
+) -> Result<zbus::Message, Error>
+where
+    B: serde::Serialize + zbus::DynamicType,
+{
+    zbus::block_on(bus.call_method(Some(destination), path, Some(interface), method, body)).map_err(
+        |error| {
+            tracing::info!(%error, destination, method, "a D-Bus call failed");
+            BUS_FAILED.into()
+        },
+    )
+}
+
+fn bad_reply(error: zbus::Error) -> Error {
+    tracing::info!(%error, "a D-Bus reply cannot be read");
+    BAD_REPLY.into()
+}
+
+fn flag(name: &str, path: &Path) -> OsString {
+    let mut flag = OsString::from(name);
+    flag.push(path);
+    flag
+}
+
+fn bus_config(kind: &str, socket: &Path, services: Option<&Path>) -> String {
+    let services = services
+        .map(|dir| format!("  <servicedir>{}</servicedir>\n", dir.display()))
+        .unwrap_or_default();
+    format!(
+        r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>{kind}</type>
+  <listen>unix:path={socket}</listen>
+  <auth>EXTERNAL</auth>
+{services}  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+"#,
+        socket = socket.display(),
+    )
+}

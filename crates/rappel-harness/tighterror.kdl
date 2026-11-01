@@ -1,0 +1,13 @@
+module errors {
+    category Session {
+        error DIR_FAILED display="the session directory cannot be prepared"
+        error SPAWN_FAILED display="a session process cannot be started"
+        error EXITED display="a session process exited"
+        error NOT_READY display="the session did not get ready in time"
+    }
+    category Bus {
+        error BUS_FAILED display="a D-Bus call failed"
+        error EVAL_FAILED display="GNOME Shell cannot evaluate the script"
+        error BAD_REPLY display="a reply cannot be read"
+    }
+}
