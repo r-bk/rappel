@@ -1,5 +1,5 @@
 use crate::Error;
-use crate::errors::kind;
+use crate::errors::kind::*;
 
 const RATIOS: [[f32; 4]; 13] = [
     [0.0000, 0.0000, 0.0000, 0.0000],
@@ -44,7 +44,7 @@ impl Correction {
             contrast = self.contrast,
             "the text correction is out of range"
         );
-        Err(kind::BAD_CORRECTION.into())
+        Err(BAD_CORRECTION.into())
     }
 
     pub(crate) fn ratios(self) -> [f32; 4] {
@@ -137,7 +137,7 @@ mod tests {
             (1.8, f32::INFINITY),
         ] {
             let bad = Correction { gamma, contrast };
-            assert_eq!(bad.check().unwrap_err().kind(), kind::BAD_CORRECTION);
+            assert_eq!(bad.check().unwrap_err().kind(), BAD_CORRECTION);
         }
     }
 }
