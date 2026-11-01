@@ -1,8 +1,8 @@
-# Capturing reference screenshots for M1
+# Capturing reference screenshots
 
-M1 compares rappel's text with Guake and Ptyxis on the same desktop
-(`docs/plans/text.md`). This is how the maintainer takes the screenshots that
-`rappel-textlab compare` reads. Screenshots stay outside the repository.
+`rappel-textlab compare` measures rappel's text against a screenshot of
+Guake or Ptyxis on the same desktop. This is how to take the screenshots it
+reads. Screenshots stay outside the repository.
 
 ## Before the first shot
 

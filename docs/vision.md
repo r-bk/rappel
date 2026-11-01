@@ -640,27 +640,26 @@ points to pixels. Ubuntu 26.04 ships GTK 4.22 and VTE 0.84
 [vte2.91](https://launchpad.net/ubuntu/+source/vte2.91)).
 
 These facts come from reading the GTK, VTE, cairo and FreeType sources to
-learn how they behave. rappel takes no code from them (AGENTS.md), and M1
-checks the match against screenshots of Guake and Ptyxis.
+learn how they behave. rappel takes no code from them (AGENTS.md). In M1
+the maintainer judged rappel's text by eye, instead of measuring it against
+screenshots of Guake and Ptyxis (ADR 0001).
 
 ### 10.2 The stack
 
 - **Discovery and fallback:** fontconfig is the authority on Linux, as for
-  GTK and Chrome. M1 decides between calling it directly and going through
-  fontique ([parley](https://github.com/linebender/parley)), which also wraps
-  CoreText and DirectWrite for later.
+  GTK and Chrome. rappel calls it directly, with the steps Pango takes
+  (ADR 0001).
 - **Shaping:** [harfrust](https://github.com/harfbuzz/harfrust), the HarfBuzz
   project's own Rust port. rustybuzz is archived and points to it.
-- **Rasterization** sits behind a trait. M1 compares two candidates:
-  - FreeType, which is what GTK uses through cairo.
-  - skrifa, which does hinting, plus a Rust rasterizer. Chrome moved its font
-    loading to skrifa
-    ([Chrome blog](https://developer.chrome.com/blog/memory-safety-fonts)).
+- **Rasterization** sits behind a trait. rappel draws with FreeType through
+  `freetype-rs`, which is what GTK uses through cairo (ADR 0001). skrifa
+  with zeno implements the trait too, because the golden images come from
+  it.
 
 ### 10.3 Beyond the baseline
 
-These are settings beyond the baseline, off by default. M1 measures them
-against the baseline, and its ADR may turn one on.
+These are settings beyond the baseline, off by default. ADR 0001 records
+how much contrast and gamma correction changes the text, and keeps it off.
 
 - **Contrast and gamma correction** in the shader, as Windows Terminal does
   ([dwrite_helpers.hlsl](https://github.com/microsoft/terminal/blob/main/src/renderer/atlas/dwrite_helpers.hlsl))
@@ -942,7 +941,7 @@ Headless first, so that a change can be verified without a desktop.
 | Layer           | How                                                                                                                                                                                                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `rappel-vt`     | insta snapshots (bytes in, grid dump out), fuzzing of the dispatch and the state                                                                                                                                                                                               |
-| `rappel-text`   | golden images from the CPU rasterizer, with bundled OFL fonts                                                                                                                                                                                                                  |
+| `rappel-text`   | golden images from the skrifa rasterizer, with bundled OFL fonts                                                                                                                                                                                                               |
 | `rappel-render` | offscreen rendering read back to PNG and compared with a tolerance, on lavapipe for determinism. `rappel-textlab shot` writes PNGs that agents can look at                                                                                                                     |
 | `rappel-ui`     | snapshots of the scene                                                                                                                                                                                                                                                         |
 | `rappel-sysmon` | parsers run against captured `/proc` files                                                                                                                                                                                                                                     |
@@ -954,16 +953,16 @@ toolchain.
 
 ## 21. Roadmap
 
-| Milestone       | Scope                                                                                                                                                                                                                                                                                                                                                                  | Done when                                                                                                     |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| M0 Bootstrap    | this vision, the working rules, the local check pipeline                                                                                                                                                                                                                                                                                                               | merged                                                                                                        |
-| M1 Text         | render Ubuntu Mono, Ubuntu Sans Mono and Adwaita Mono offscreen, subpixel and grayscale, with Powerline and Nerd Font symbols from fallback fonts, through both rasterizer candidates and the wgpu blend path, at scales 1, 1.25 and 2. Compare side by side with Guake (subpixel, scale 1) and Ptyxis (grayscale, every scale). Measure glyph and wgpu start-up times | an ADR records the stack and the versions of GTK 3 and 4, VTE, Pango, cairo, FreeType and fontconfig compared |
-| M2 Window       | the surface structure (8.2), wgpu, fractional scale, transparency, a static grid, a minimal GlobalShortcuts binding as the source of activation tokens, show and hide strategies A and B, the headless GNOME harness, start-up, frame time and latency measured against foot and Alacritty                                                                             | ADRs record the show and hide strategy, and whether wgpu stays (9)                                            |
-| M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, mouse, selection, clipboard, scrollback, minimal client-side decorations (move, resize, close)                                                                                                                                                                                                                | daily use as a shell in window mode; vttest basics pass                                                       |
-| M4 Drop-down    | single instance, CLI, the full hotkey setup with its fallback, animation, hide on focus loss, autostart, `install-dev`                                                                                                                                                                                                                                                 | toggles from the hotkey on Ubuntu 26.04                                                                       |
-| M5 Look         | live settings, themes, tab bar and header bar, the system monitor panel                                                                                                                                                                                                                                                                                                | follows a theme or accent change live                                                                         |
-| M6 Daily driver | search, OSC 8, IME, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measurements                                                                                                                                                                                                                                  | replaces Ptyxis for daily work                                                                                |
-| Later           | accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                                                             |                                                                                                               |
+| Milestone       | Scope                                                                                                                                                                                                                                                                                                                | Done when                                                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| M0 Bootstrap    | this vision, the working rules, the local check pipeline                                                                                                                                                                                                                                                             | merged                                                                                                                |
+| M1 Text         | render Ubuntu Mono, Ubuntu Sans Mono and Adwaita Mono offscreen, subpixel and grayscale, with Powerline and Nerd Font symbols from fallback fonts, through both rasterizer candidates and the wgpu blend path, at scales 1, 1.25 and 2. The maintainer judges the text by eye. Measure glyph and wgpu start-up times | an ADR records the stack and the versions of GTK 3 and 4, VTE, Pango, cairo, FreeType and fontconfig it was judged on |
+| M2 Window       | the surface structure (8.2), wgpu, fractional scale, transparency, a static grid, a minimal GlobalShortcuts binding as the source of activation tokens, show and hide strategies A and B, the headless GNOME harness, start-up, frame time and latency measured against foot and Alacritty                           | ADRs record the show and hide strategy, and whether wgpu stays (9)                                                    |
+| M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, mouse, selection, clipboard, scrollback, minimal client-side decorations (move, resize, close)                                                                                                                                                              | daily use as a shell in window mode; vttest basics pass                                                               |
+| M4 Drop-down    | single instance, CLI, the full hotkey setup with its fallback, animation, hide on focus loss, autostart, `install-dev`                                                                                                                                                                                               | toggles from the hotkey on Ubuntu 26.04                                                                               |
+| M5 Look         | live settings, themes, tab bar and header bar, the system monitor panel                                                                                                                                                                                                                                              | follows a theme or accent change live                                                                                 |
+| M6 Daily driver | search, OSC 8, IME, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measurements                                                                                                                                                                                | replaces Ptyxis for daily work                                                                                        |
+| Later           | accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                           |                                                                                                                       |
 
 ## 22. Risks
 
@@ -972,9 +971,10 @@ toolchain.
 - **GlobalShortcuts on GNOME:** users report the confirmation popup coming
   back, and GNOME Settings has no page to manage portal shortcuts
   ([GNOME Discourse](https://discourse.gnome.org/t/issue-with-global-shortcuts-setup-popup-in-gnome-48/27946)).
-- **Font fidelity** may differ across FreeType versions. skrifa's autohinter
-  lacks FreeType 2.14's changes for accents and tildes
-  ([fontations#1465](https://github.com/googlefonts/fontations/issues/1465)).
+- **Font fidelity** may differ across FreeType versions.
+- **`freetype-rs`** has had no release since January 2025
+  ([versions](https://crates.io/crates/freetype-rs/versions)), so a feature
+  it lacks means a fork (ADR 0001).
 - **wgpu:** memory and start-up cost, the alpha modes on the NVIDIA
   proprietary driver, and latency compared with a native Vulkan backend
   (9). M2 decides.
