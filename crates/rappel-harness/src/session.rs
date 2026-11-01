@@ -1,10 +1,17 @@
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, Permissions};
+use std::future::{Future, poll_fn};
 use std::io::{BufRead, BufReader, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::task::Poll;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,13 +19,15 @@ use rustix::process::{Pid, Signal, getuid, kill_process};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::Error;
 use crate::errors::kind::*;
+use crate::{Error, Frame, capture};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(20);
 const WAYLAND_DISPLAY: &str = "wayland-harness";
+const SCREEN_CAST: &str = "org.gnome.Mutter.ScreenCast";
+const CAST_SESSION: &str = "org.gnome.Mutter.ScreenCast.Session";
 const SESSION_ID: &str = "1";
 const KEYFILE: &str = "\
 [org/gnome/desktop/interface]
@@ -149,6 +158,58 @@ impl Session {
         self.eval(WINDOWS_SCRIPT)
     }
 
+    pub fn frame(&self) -> Result<Frame, Error> {
+        let bus = self.bus.as_ref().ok_or(NOT_READY)?;
+        let reply = call(
+            bus,
+            SCREEN_CAST,
+            "/org/gnome/Mutter/ScreenCast",
+            SCREEN_CAST,
+            "CreateSession",
+            &(HashMap::<&str, zbus::Variant>::new(),),
+        )?;
+        let cast: zbus::OwnedObjectPath = reply.body().deserialize().map_err(bad_reply)?;
+        let result = self.record(bus, &cast);
+        let _ = call(bus, SCREEN_CAST, cast.as_str(), CAST_SESSION, "Stop", &());
+        result
+    }
+
+    fn record(&self, bus: &zbus::Connection, cast: &zbus::OwnedObjectPath) -> Result<Frame, Error> {
+        let properties = HashMap::from([("cursor-mode", zbus::Variant::U32(0))]);
+        let reply = call(
+            bus,
+            SCREEN_CAST,
+            cast.as_str(),
+            CAST_SESSION,
+            "RecordMonitor",
+            &("", properties),
+        )?;
+        let stream: zbus::OwnedObjectPath = reply.body().deserialize().map_err(bad_reply)?;
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender(SCREEN_CAST)
+            .path(stream.as_str())
+            .interface("org.gnome.Mutter.ScreenCast.Stream")
+            .member("PipeWireStreamAdded")
+            .build()
+            .map_err(bus_failed)?;
+        let mut signals = zbus::block_on(zbus::MessageStream::for_match_rule(rule, bus, None))
+            .map_err(bus_failed)?;
+        call(bus, SCREEN_CAST, cast.as_str(), CAST_SESSION, "Start", &())?;
+        let signal = block_on_timeout(
+            poll_fn(|cx| {
+                zbus::export::futures_core::Stream::poll_next(std::pin::Pin::new(&mut signals), cx)
+            }),
+            READY_TIMEOUT,
+        );
+        let Some(Some(Ok(signal))) = signal else {
+            tracing::warn!("the screen cast stream did not start");
+            return NOT_READY.into();
+        };
+        let node: u32 = signal.body().deserialize().map_err(bad_reply)?;
+        capture::capture(&self.dir.join("run/pipewire-0"), node, READY_TIMEOUT)
+    }
+
     pub fn wait_for<T>(
         &mut self,
         what: &str,
@@ -198,6 +259,12 @@ impl Session {
         self.session_bus = self.start_bus("session-bus", "session.conf")?;
         self.system_bus = self.start_bus("system-bus", "system.conf")?;
         self.start_logind()?;
+        self.start_process("pipewire", Command::new("pipewire"))?;
+        let socket = self.dir.join("run/pipewire-0");
+        self.wait_for("PipeWire", |_| Ok(socket.exists().then_some(())))?;
+        let mut wireplumber = Command::new("wireplumber");
+        wireplumber.arg("--profile=policy");
+        self.start_process("wireplumber", wireplumber)?;
         let mut shell = Command::new("gnome-shell");
         shell.args([
             "--headless",
@@ -538,6 +605,39 @@ where
             BUS_FAILED.into()
         },
     )
+}
+
+fn bus_failed(error: zbus::Error) -> Error {
+    tracing::info!(%error, "a D-Bus call failed");
+    BUS_FAILED.into()
+}
+
+fn block_on_timeout<F: Future>(future: F, timeout: Duration) -> Option<F::Output> {
+    let fired = Arc::new(AtomicBool::new(false));
+    let (done, wait) = mpsc::channel::<()>();
+    let mut wait = Some(wait);
+    let mut future = pin!(future);
+    let output = zbus::block_on(poll_fn(|cx| {
+        if let Poll::Ready(output) = future.as_mut().poll(cx) {
+            return Poll::Ready(Some(output));
+        }
+        if fired.load(Ordering::Acquire) {
+            return Poll::Ready(None);
+        }
+        if let Some(wait) = wait.take() {
+            let fired = fired.clone();
+            let waker = cx.waker().clone();
+            thread::spawn(move || {
+                if wait.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout) {
+                    fired.store(true, Ordering::Release);
+                    waker.wake();
+                }
+            });
+        }
+        Poll::Pending
+    }));
+    drop(done);
+    output
 }
 
 fn bad_reply(error: zbus::Error) -> Error {

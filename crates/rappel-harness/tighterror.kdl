@@ -11,6 +11,10 @@ module errors {
         error BUFFER_FAILED display="the client cannot make a buffer"
         error DISCONNECTED display="the connection to the compositor failed"
     }
+    category Capture {
+        error CAPTURE_FAILED display="the screen cast cannot be captured"
+        error NO_FRAME display="the screen cast sent no frame in time"
+    }
     category Bus {
         error BUS_FAILED display="a D-Bus call failed"
         error EVAL_FAILED display="GNOME Shell cannot evaluate the script"
