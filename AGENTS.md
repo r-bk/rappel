@@ -100,15 +100,15 @@ The title is `topic: subject`.
 
 - **topic** is the crate or area the commit is mainly about, lowercase:
 
-  | Topic                                                                                 | Covers                                                             |
-  | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-  | `vt`, `pty`, `text`, `unsafe`, `render`, `ui`, `sysmon`, `config`, `linux`, `textlab` | the `rappel-<topic>` crate                                         |
-  | `app`                                                                                 | the `rappel` binary                                                |
-  | `xtask`                                                                               | the check pipeline                                                 |
-  | `cargo`                                                                               | workspace files: manifests, toolchain pin, editor and git settings |
-  | `deps`                                                                                | dependency updates                                                 |
-  | `docs`                                                                                | `docs/`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`               |
-  | `github`                                                                              | GitHub settings in `.github/`                                      |
+  | Topic                                                                                            | Covers                                                             |
+  | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+  | `vt`, `pty`, `text`, `unsafe`, `render`, `ui`, `sysmon`, `config`, `linux`, `textlab`, `harness` | the `rappel-<topic>` crate                                         |
+  | `app`                                                                                            | the `rappel` binary                                                |
+  | `xtask`                                                                                          | the check pipeline                                                 |
+  | `cargo`                                                                                          | workspace files: manifests, toolchain pin, editor and git settings |
+  | `deps`                                                                                           | dependency updates                                                 |
+  | `docs`                                                                                           | `docs/`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`               |
+  | `github`                                                                                         | GitHub settings in `.github/`                                      |
 
 - A commit that changes no behaviour adds `coding:` as a second topic:
   `render: coding: extract atlas allocator`. Use it for extracting functions,
@@ -239,7 +239,9 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   only, and their logs stay rare.
 - Never log the text that passes through the terminal: what the user types
   or pastes, what programs print, and the clipboard.
-- Async code only on the D-Bus thread in `rappel-linux`. No tokio.
+- Async code only on the D-Bus thread in `rappel-linux`, and in the
+  developer tool `rappel-harness`, which drives GNOME Shell over D-Bus. No
+  tokio.
 - Code that handles terminal input never panics, whatever bytes arrive.
 - No GUI toolkit crates: no GTK, libadwaita, Qt, winit or tao. `deny.toml`
   bans them.
