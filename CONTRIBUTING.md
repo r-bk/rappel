@@ -15,3 +15,9 @@ agents alike.
 4. In your clone, run `cargo xtask hooks`, and again whenever
    `.githooks/pre-push` changes.
 5. Run `cargo xtask check`. It must pass before you push.
+
+## Harness
+
+`cargo xtask harness` runs the tests that start an isolated headless GNOME
+Shell. Besides GNOME Shell itself, they need python-dbusmock, which mocks
+logind: `sudo apt install python3-dbusmock`.
