@@ -347,8 +347,11 @@ Used on Mutter 50 and 51, all listed as supported in
   `org_kde_kwin_blur`
   ([commit](https://invent.kde.org/plasma/kwin/-/commit/7f9e0aa1cd2c2ab4fea1097800893b6f780089eb)),
   so ext-background-effect is the only one rappel uses.
-- xdg-session-manager, from Mutter 51 on, is to be investigated (8.4).
-  Mutter 50 has only an experimental version behind a debug variable
+- xdg-session-manager, which Mutter 51 offers by default in version 1
+  ([meta-wayland.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland.c#L1015)),
+  to bring the window back to the monitor it was saved on (8.4). Mutter 50
+  has only
+  an experimental version behind a debug variable
   ([gnome-50 source](https://gitlab.gnome.org/GNOME/mutter/-/raw/gnome-50/src/wayland/meta-wayland-xdg-session-manager.c)).
 - color-management is available for later HDR work; rappel renders sRGB.
 
@@ -412,10 +415,10 @@ edge = top                                  edge = bottom
 
 With `edge = bottom` the layout, and the slide animation when chosen, are
 mirrored. On layer-shell compositors every setting applies exactly. On GNOME
-with `monitor = auto`, the geometry inside the work area applies exactly,
-because rappel draws the band itself. With an explicit monitor, GNOME gets a
-fullscreen window (8.4), so `width`, `height` and `gap` apply to the whole
-monitor instead of its work area.
+the geometry inside the work area applies exactly, because rappel draws the
+band itself. An explicit monitor keeps the window maximized on that monitor
+when one of the ways that M2 tests works; otherwise rappel logs a warning and
+places the window as with `monitor = auto` (8.4).
 
 ### 8.4 Drop-down on GNOME, best effort
 
@@ -425,41 +428,71 @@ keep it above others, or hide it from the taskbar
 gets close with standard protocols:
 
 - The toplevel asks to be maximized. Mutter then fits it to the work area of
-  a monitor, below the top panel.
+  a monitor, below the top panel
+  ([constraints.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/constraints.c#L1298-L1368)).
 - The band is drawn at the configured place inside it. The rest of the window
   is transparent, and the input region covers only the band, so clicks
   elsewhere reach the windows underneath. Mutter picks input by the input
   region
   ([meta-surface-actor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/compositor/meta-surface-actor.c)).
-- Mutter places a new window on the monitor under the pointer
-  ([place.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/core/place.c),
-  [meta-backend-native.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/backends/native/meta-backend-native.c)).
+- Mutter puts a window on the monitor under the pointer, and on the active
+  workspace, when it creates its window object for the toplevel
+  ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L1253-L1267),
+  [meta-backend-native.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/native/meta-backend-native.c#L300-L310)).
   That is `monitor = auto`.
-- An explicit monitor uses fullscreen on that output instead. GNOME then
-  hides its top bar on that monitor while rappel is shown.
+- An explicit monitor cannot stay fullscreen: behind a fullscreen window
+  that is not opaque, Mutter draws a black background that also takes
+  clicks
+  ([meta-window-actor-wayland.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/meta-window-actor-wayland.c#L538-L626)).
+  M2 tests two other ways:
+  - Asking for fullscreen on the output, then for maximized, before the
+    first commit. Mutter sets the target monitor on the fullscreen request
+    ([meta-wayland-xdg-shell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-xdg-shell.c#L491-L515))
+    but keeps only the last state request
+    ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L8774-L8846)), so the window may end
+    up maximized on that output. This is the way that reaches a named
+    output, and the only one on Mutter 50.
+  - xdg-session-manager, which restores a maximized window to the monitor
+    it was saved on, and to its workspace
+    ([meta-wayland-xdg-session-state.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-xdg-session-state.c#L318-L489)).
+    It brings the window back where it was, never to a named output.
+
+  If neither works, rappel logs a warning and places the window as with
+  `monitor = auto`.
 - Focus comes from the activation token that the GlobalShortcuts portal
-  passes with each activation (8.5), handed to xdg-activation after mapping
-  ([meta-wayland-activation.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/wayland/meta-wayland-activation.c)).
+  passes with each activation (8.5), handed to xdg-activation. Mutter holds
+  a request made before mapping until the window maps. A token works once
+  and expires after 15 s, and it brings focus only if no key press, click or
+  touch reached a window after it was made; otherwise the window only
+  demands attention
+  ([meta-wayland-activation.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-activation.c#L314-L374),
+  [startup-notification.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/startup-notification.c#L480)).
 
 Two show and hide strategies are prototyped in M2. The winner is recorded in
 an ADR.
 
 **A. Remap on every show.**
-- Hide: animate out, commit a transparent frame, then unmap by attaching a null
-  buffer.
+- Hide: animate out, commit a transparent frame, then destroy the band's
+  `wl_subsurface` and the toplevel with its `wl_surface`. The band's own
+  `wl_surface`, and the wgpu surface made from it, stay.
 - Show:
-  1. Redo the initial commit without a buffer and wait for configure.
+  1. Create a new toplevel on a new `wl_surface`, with the title, the app
+     ID and maximized, give the band a new `wl_subsurface` on it, commit
+     without a buffer and wait for configure.
   2. Map with a transparent first frame.
   3. Activate with the token.
   4. Wait out GNOME Shell's 150 ms map animation (none when animations are
      off).
   5. Animate in.
-- Placement and workspace are fresh on every show.
-- Mutter destroys and recreates its window object on remap
-  ([meta-wayland-xdg-shell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/wayland/meta-wayland-xdg-shell.c)),
-  and GNOME Shell animates every map and destroy
-  ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/main/js/ui/windowManager.js)).
-  The transparent frames make those animations invisible.
+- Placement and workspace are fresh on every show, except that
+  xdg-session-manager also brings back the saved workspace.
+- A toplevel kept across the hide would not do: after a null buffer Mutter
+  creates its next window object at once, with the monitor and workspace of
+  the hide, and without the title and app ID
+  ([meta-wayland-xdg-shell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-xdg-shell.c#L1121-L1140)).
+- GNOME Shell animates every map and destroy
+  ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L28-L34)). The transparent
+  frames make those animations invisible.
 
 **B. Stay mapped.**
 - Hide: animate out to fully transparent, then minimize.
@@ -469,7 +502,14 @@ an ADR.
   window ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/main/js/ui/windowManager.js)).
   Then animate in.
 - The wait is longer than in A. The window keeps the monitor of its first
-  show, and activation switches to the workspace the window is on.
+  show. On the primary monitor, activation switches to the workspace the
+  window is on. On any other monitor the window is on every workspace,
+  because GNOME Shell sets `workspaces-only-on-primary`
+  ([override](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/data/00_org.gnome.shell.gschema.override#L5),
+  [window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L5301-L5319)).
+- Its window menu never offers "Always on Top", which GNOME Shell disables
+  for maximized windows. On the primary monitor it offers "Always on
+  Visible Workspace" ([windowMenu.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowMenu.js#L84-L112)).
 - While hidden, the window stays in alt-tab and in the overview, which list
   minimized windows. Picking it there activates rappel, which then shows
   itself.
@@ -479,7 +519,8 @@ Known limits on GNOME, with either strategy:
 - While shown, the window appears in the dash, in alt-tab and in the
   overview, where its thumbnail is mostly empty.
 - It is not kept above other windows. Hide on focus loss covers most of that.
-- It does not follow workspace switches while shown.
+- On the primary monitor it does not follow workspace switches while
+  shown.
 - Ubuntu Dock shrinks the work area, so `width = 100%` is narrower than the
   screen.
 - A maximum size cannot shrink the window, because Mutter ignores maximum
@@ -490,20 +531,27 @@ A GNOME Shell extension would lift these limits, as
 [ddterm](https://github.com/ddterm/gnome-shell-extension-ddterm) shows. It is
 a non-goal for now.
 
-M2 also checks whether xdg-session-manager, available from Mutter 51, can
-keep the window on the monitor the user last chose, without fullscreen.
-
 ### 8.5 Hotkey
 
 - At start, rappel registers itself with
   `org.freedesktop.host.portal.Registry.Register(app_id)`, which needs the
   installed `.desktop` file
   ([Registry](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.host.portal.Registry.html)).
-- It then binds its shortcuts with the GlobalShortcuts portal. GNOME asks the
-  user once to confirm
+  Since xdg-desktop-portal 1.21, GlobalShortcuts refuses a host app that has
+  no app ID, which an app started from a terminal does not have unless it
+  registers
+  ([global-shortcuts.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/global-shortcuts.c#L249),
+  [xdp-app-info-host.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/xdp-app-info-host.c#L165)).
+- It then binds its shortcuts with the GlobalShortcuts portal
   ([GlobalShortcuts](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html)).
+  GNOME asks the user to confirm each shortcut whose ID it has not stored
+  yet, and asks again after a Cancel
+  ([cc-global-shortcut-dialog.c](https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/51.0/global-shortcuts-provider/cc-global-shortcut-dialog.c#L335)).
+  The portal session ends with the D-Bus connection, so rappel binds its
+  shortcuts again on every start.
 - Each `Activated` signal carries an activation token
-  (xdg-desktop-portal-gnome 50 and newer).
+  (xdg-desktop-portal-gnome 50 and newer,
+  [globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L1085)).
 - The shortcut works only while rappel runs. That is why rappel starts with
   the session and stays resident, hidden.
 - Fallback: the user binds `rappel toggle` as a GNOME custom shortcut, the
