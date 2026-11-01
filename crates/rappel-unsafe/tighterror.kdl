@@ -1,0 +1,5 @@
+module errors {
+    category Wayland {
+        error WAYLAND_CONNECTION_CLOSED display="the Wayland connection of the surface is closed"
+    }
+}
