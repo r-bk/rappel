@@ -1,9 +1,9 @@
 mod common;
 
 use common::logs;
+use rappel_harness::reference::APP_ID;
 use rappel_harness::{Session, SessionOptions};
 
-const APP_ID: &str = "io.github.r_bk.Rappel.Reference";
 const FIRST_COLOR: [u8; 4] = [0x20, 0x60, 0xc0, 0xff];
 const SECOND_COLOR: [u8; 4] = [0xe0, 0xa0, 0x20, 0xff];
 const KEY_A: u32 = 30;

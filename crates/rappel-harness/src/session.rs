@@ -131,6 +131,10 @@ impl Session {
         &self.dir
     }
 
+    pub fn wayland_socket(&self) -> PathBuf {
+        self.dir.join("run").join(WAYLAND_DISPLAY)
+    }
+
     pub fn spawn<I, S>(
         &self,
         name: &str,
