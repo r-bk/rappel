@@ -230,7 +230,8 @@ rappel-harness (developer tool)
 ```
 
 - Only the binary, and the developer tool `rappel-textlab`, wire crates
-  together.
+  together. Tests may use any crate as a dev-dependency, as the harness
+  tests of `rappel-linux` draw the band with `rappel-render`.
 - Library crates never depend on a platform backend.
 - `rappel-config` and `rappel-vt` depend on no other workspace crate. The
   binary hands `rappel-vt` its few options as plain values.

@@ -43,17 +43,18 @@ Ten stacked pull requests:
 5. **`rappel-linux`: the Wayland client.** sctk and calloop. The toplevel
    shows one transparent pixel from `wp_single_pixel_buffer`, stretched by a
    viewport, with an empty input region, and asks to be maximized. The band
-   is a desynchronized subsurface that carries the input region, and the
-   opaque region when it is fully opaque. Fractional scale comes through
-   `wp_fractional_scale` and the viewport. rappel requests the band's frame
-   callbacks itself and leaves fifo and commit-timing to Mesa. Harness
-   tests check placement and click-through. Its `AGENTS.md` repeats the
-   surface rule of `rappel-unsafe`, because work in `rappel-linux` does not
-   load the other crate's file.
+   is a desynchronized subsurface that carries the input region. Fractional
+   scale comes through `wp_fractional_scale` and the viewport. rappel
+   requests the band's frame callbacks itself and leaves fifo and
+   commit-timing to Mesa. Harness tests in `rappel-linux` draw the band
+   with `rappel-render` on lavapipe, and check placement, click-through,
+   the band's input and the frame callback. Its `AGENTS.md` repeats the surface rule of
+   `rappel-unsafe`, because work in `rappel-linux` does not load the other
+   crate's file.
 6. **`rappel`: the binary.** It wires `rappel-linux`, `rappel-render` and
    `rappel-text` together and draws a static grid of the textlab sample in
-   the band, at the configured `opacity`. It brings
-   `io.github.r_bk.Rappel.desktop`.
+   the band, at the configured `opacity`, and gives the band its opaque
+   region when `opacity` is 1. It brings `io.github.r_bk.Rappel.desktop`.
 7. **`rappel-linux`: the hotkey.** A D-Bus thread with zbus 6 calls
    `Registry.Register`, then GlobalShortcuts `CreateSession` and
    `BindShortcuts`, and hands the activation token of each `Activated` to
