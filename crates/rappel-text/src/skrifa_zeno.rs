@@ -1,7 +1,7 @@
 use skrifa::{DrawMemory, GlyphId, HintOptions, OutlineSource, PathSink, RasterTarget, ScalerFont};
 use zeno::{Command, Mask};
 
-use crate::errors::kind;
+use crate::errors::kind::*;
 use crate::raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
 use crate::{Error, Face, HintStyle, LcdFilter};
 
@@ -24,7 +24,7 @@ impl Skrifa {
             LcdFilter::None => [0x00, 0x00, 0x100, 0x00, 0x00],
             LcdFilter::Default => [0x08, 0x4d, 0x56, 0x4d, 0x08],
             LcdFilter::Light => [0x00, 0x55, 0x56, 0x55, 0x00],
-            LcdFilter::Legacy => return kind::UNSUPPORTED_LCD_FILTER.into(),
+            LcdFilter::Legacy => return UNSUPPORTED_LCD_FILTER.into(),
         };
         let ppem = (options.pixels * 64.0).round() / 64.0;
         let extents = extents(face, ppem);
@@ -66,20 +66,20 @@ impl Skrifa {
 
     fn draw(&self, glyph: u32, x_scale: f32, x_shift: f32) -> Result<(Outline, f64), Error> {
         let glyph_id = GlyphId::new(glyph);
-        let outline = self.scaler.outline(glyph_id).ok_or(kind::NO_GLYPH)?;
+        let outline = self.scaler.outline(glyph_id).ok_or(NO_GLYPH)?;
         let mut sink = Outline::new(x_scale, x_shift);
         let metrics = outline
             .draw(DrawMemory::Scratch, &mut sink)
             .map_err(|error| {
                 tracing::trace!(%error, glyph, "skrifa failed to draw a glyph");
-                kind::SCALE_FAILED
+                SCALE_FAILED
             })?;
         let advance = metrics
             .h_advance
             .unwrap_or_else(|| self.scaler.linear_glyph_metrics().h_advance(glyph_id));
         if !sink.drawable() {
             tracing::trace!(glyph, "glyph outline too large to draw");
-            return kind::BAD_OUTLINE.into();
+            return BAD_OUTLINE.into();
         }
         Ok((sink, f64::from(advance)))
     }

@@ -7,7 +7,7 @@ use fontconfig::{
 };
 
 use crate::Error;
-use crate::errors::kind;
+use crate::errors::kind::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weight {
@@ -133,7 +133,7 @@ impl Discovery {
     pub fn new() -> Result<Self, Error> {
         Fontconfig::new()
             .map(|fc| Discovery { fc })
-            .ok_or(kind::FONTCONFIG_UNAVAILABLE.into())
+            .ok_or(FONTCONFIG_UNAVAILABLE.into())
     }
 
     pub fn best(&self, query: &FontQuery) -> Result<Match, Error> {
@@ -144,7 +144,7 @@ impl Discovery {
                 path = found.filename().unwrap_or_default(),
                 "unsupported font format"
             );
-            return kind::UNSUPPORTED_FORMAT.into();
+            return UNSUPPORTED_FORMAT.into();
         }
         read_match(&found)
     }
@@ -221,12 +221,12 @@ fn is_supported(pattern: &Pattern) -> bool {
 }
 
 fn c_string(text: &str) -> Result<CString, Error> {
-    CString::new(text).map_err(|_| kind::NUL_BYTE.into())
+    CString::new(text).map_err(|_| NUL_BYTE.into())
 }
 
 fn fontconfig_failed(error: FontconfigError) -> Error {
     tracing::warn!(%error, "fontconfig failed");
-    kind::FONTCONFIG_FAILED.into()
+    FONTCONFIG_FAILED.into()
 }
 
 fn text(pattern: &Pattern, name: &CStr) -> String {
@@ -337,7 +337,7 @@ mod tests {
         // Convert a name with an embedded NUL.
         let err = c_string("Ubuntu\0Mono").err().unwrap();
         // Check that the error is the one for a NUL byte.
-        assert_eq!(err.kind(), kind::NUL_BYTE);
+        assert_eq!(err.kind(), NUL_BYTE);
     }
 
     // Exercises matching against the system's fontconfig.

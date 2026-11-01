@@ -5,7 +5,7 @@ use freetype::bitmap::PixelMode;
 use freetype::face::LoadFlag;
 use freetype::{Library, Matrix, RenderMode, Vector};
 
-use crate::errors::kind;
+use crate::errors::kind::*;
 use crate::raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
 use crate::{Error, Face, HintStyle, LcdFilter};
 
@@ -40,7 +40,7 @@ impl FreeType {
         if options.antialias == Antialias::Subpixel {
             let _ = library.set_lcd_filter(lcd_filter(options.lcd_filter));
         }
-        let index = isize::try_from(face.index()).map_err(|_| kind::NO_FACE)?;
+        let index = isize::try_from(face.index()).map_err(|_| NO_FACE)?;
         let ft_face = library
             .new_memory_face2(FontBytes(face.bytes().clone()), index)
             .map_err(setup_failed)?;
@@ -48,7 +48,7 @@ impl FreeType {
         ft_face
             .set_char_size(size, size, 0, 0)
             .map_err(setup_failed)?;
-        let metrics = ft_face.size_metrics().ok_or(kind::NO_SIZE)?;
+        let metrics = ft_face.size_metrics().ok_or(NO_SIZE)?;
         let extents = Extents {
             ascent: metrics.ascender as f64 / 64.0,
             descent: -metrics.descender as f64 / 64.0,
@@ -117,12 +117,12 @@ impl Rasterizer for FreeType {
 
 fn setup_failed(error: freetype::Error) -> Error {
     tracing::warn!(%error, "FreeType failed to set up a face");
-    kind::FREETYPE_FAILED.into()
+    FREETYPE_FAILED.into()
 }
 
 fn glyph_failed(error: freetype::Error, glyph: u32) -> Error {
     tracing::trace!(%error, glyph, "FreeType failed on a glyph");
-    kind::FREETYPE_FAILED.into()
+    FREETYPE_FAILED.into()
 }
 
 fn load_flags(options: &RenderOptions) -> LoadFlag {
@@ -181,7 +181,7 @@ fn copy_bitmap(
         PixelMode::Mono => Source::Mono,
         PixelMode::Gray => Source::Gray,
         PixelMode::Lcd => Source::Lcd,
-        _ => return kind::UNSUPPORTED_BITMAP.into(),
+        _ => return UNSUPPORTED_BITMAP.into(),
     };
     let rows = usize::try_from(bitmap.rows()).unwrap_or(0);
     let raw_width = usize::try_from(bitmap.width()).unwrap_or(0);
@@ -198,7 +198,7 @@ fn copy_bitmap(
         let start = line * stride;
         let row = buffer
             .get(start..start + row_bytes)
-            .ok_or(kind::UNSUPPORTED_BITMAP)?;
+            .ok_or(UNSUPPORTED_BITMAP)?;
         for x in 0..width {
             let rgb = pixel(source, row, x);
             match format {
