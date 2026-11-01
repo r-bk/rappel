@@ -1,6 +1,7 @@
 mod atlas;
 mod correction;
 mod gpu;
+mod window;
 
 pub mod errors {
     tighterror::include_errors!(errors);
@@ -9,6 +10,7 @@ pub mod errors {
 pub use correction::Correction;
 pub use errors::Error;
 pub use gpu::{Frame, Renderer, RendererOptions};
+pub use window::{Presented, WindowRenderer};
 
 use rappel_text::Bitmap;
 

@@ -767,9 +767,13 @@ name = "rappel-render"
 version = "0.0.0"
 dependencies = [
  "rappel-text",
+ "rappel-unsafe",
+ "raw-window-handle",
  "tighterror",
  "tighterror-build",
  "tracing",
+ "wayland-client",
+ "wayland-server",
  "wgpu",
 ]
 

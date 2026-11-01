@@ -1,0 +1,460 @@
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use rappel_render::errors::kind::*;
+use rappel_render::{
+    Correction, Glyph, Presented, Renderer, RendererOptions, Rgba, Scene, WindowRenderer,
+};
+use rappel_text::{Bitmap, Format};
+use rappel_unsafe::WaylandSurfaceHandle;
+use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::protocol::wl_compositor::WlCompositor as ClientCompositor;
+use wayland_client::protocol::wl_registry::WlRegistry;
+use wayland_client::protocol::wl_surface::WlSurface as ClientSurface;
+use wayland_client::{Connection, EventQueue, QueueHandle, delegate_noop};
+use wayland_server::protocol::wl_buffer::{self, WlBuffer};
+use wayland_server::protocol::wl_callback::{self, WlCallback};
+use wayland_server::protocol::wl_compositor::{self, WlCompositor};
+use wayland_server::protocol::wl_shm::{self, WlShm};
+use wayland_server::protocol::wl_shm_pool::{self, WlShmPool};
+use wayland_server::protocol::wl_surface::{self, WlSurface};
+use wayland_server::{
+    Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource,
+};
+
+const TRANSLUCENT: Rgba = Rgba {
+    r: 0x30,
+    g: 0x30,
+    b: 0x30,
+    a: 0xc0,
+};
+
+struct Shot {
+    width: u32,
+    height: u32,
+    format: wl_shm::Format,
+    pixels: Vec<u8>,
+}
+
+struct ShmBuffer {
+    pool: Arc<File>,
+    offset: i32,
+    width: i32,
+    height: i32,
+    stride: i32,
+    format: wl_shm::Format,
+}
+
+impl ShmBuffer {
+    fn read(&self) -> Shot {
+        let width = self.width as usize;
+        let mut row = vec![0; width * 4];
+        let mut pixels = Vec::with_capacity(row.len() * self.height as usize);
+        for y in 0..self.height {
+            let at = i64::from(self.offset) + i64::from(y) * i64::from(self.stride);
+            self.pool.read_exact_at(&mut row, at as u64).unwrap();
+            for &[b, g, r, a] in row.as_chunks::<4>().0 {
+                pixels.extend_from_slice(&[r, g, b, a]);
+            }
+        }
+        Shot {
+            width: self.width as u32,
+            height: self.height as u32,
+            format: self.format,
+            pixels,
+        }
+    }
+}
+
+struct Server {
+    attached: Option<WlBuffer>,
+    callbacks: Vec<WlCallback>,
+    shots: Arc<Mutex<Vec<Shot>>>,
+}
+
+impl Server {
+    fn commit(&mut self) {
+        if let Some(buffer) = self.attached.take() {
+            let shm: &ShmBuffer = buffer.data().unwrap();
+            self.shots.lock().unwrap().push(shm.read());
+            buffer.release();
+        }
+        for callback in self.callbacks.drain(..) {
+            callback.done(0);
+        }
+    }
+}
+
+impl GlobalDispatch<WlCompositor, ()> for Server {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<WlCompositor>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl GlobalDispatch<WlShm, ()> for Server {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<WlShm>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let shm = data_init.init(resource, ());
+        shm.format(wl_shm::Format::Argb8888);
+        shm.format(wl_shm::Format::Xrgb8888);
+    }
+}
+
+impl Dispatch<WlCompositor, ()> for Server {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlCompositor,
+        request: wl_compositor::Request,
+        _: &(),
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_compositor::Request::CreateSurface { id } = request {
+            data_init.init(id, ());
+        }
+    }
+}
+
+impl Dispatch<WlShm, ()> for Server {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlShm,
+        request: wl_shm::Request,
+        _: &(),
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_shm::Request::CreatePool { id, fd, .. } = request {
+            data_init.init(id, Arc::new(File::from(fd)));
+        }
+    }
+}
+
+impl Dispatch<WlShmPool, Arc<File>> for Server {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlShmPool,
+        request: wl_shm_pool::Request,
+        pool: &Arc<File>,
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_shm_pool::Request::CreateBuffer {
+            id,
+            offset,
+            width,
+            height,
+            stride,
+            format,
+        } = request
+        {
+            let buffer = ShmBuffer {
+                pool: pool.clone(),
+                offset,
+                width,
+                height,
+                stride,
+                format: format.into_result().unwrap(),
+            };
+            data_init.init(id, buffer);
+        }
+    }
+}
+
+impl Dispatch<WlBuffer, ShmBuffer> for Server {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlBuffer,
+        _: wl_buffer::Request,
+        _: &ShmBuffer,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlSurface, ()> for Server {
+    fn request(
+        server: &mut Self,
+        _: &Client,
+        _: &WlSurface,
+        request: wl_surface::Request,
+        _: &(),
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_surface::Request::Attach { buffer, .. } => server.attached = buffer,
+            wl_surface::Request::Frame { callback } => {
+                server.callbacks.push(data_init.init(callback, ()));
+            }
+            wl_surface::Request::Commit => server.commit(),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlCallback, ()> for Server {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlCallback,
+        _: wl_callback::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+struct App;
+
+impl wayland_client::Dispatch<WlRegistry, GlobalListContents> for App {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: <WlRegistry as wayland_client::Proxy>::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+delegate_noop!(App: ignore ClientCompositor);
+delegate_noop!(App: ignore ClientSurface);
+
+struct Compositor {
+    shots: Arc<Mutex<Vec<Shot>>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl Compositor {
+    fn shot(&self, width: u32, height: u32) -> Shot {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            {
+                let mut shots = self.shots.lock().unwrap();
+                if let Some(at) = shots
+                    .iter()
+                    .position(|shot| shot.width == width && shot.height == height)
+                {
+                    return shots.swap_remove(at);
+                }
+            }
+            assert!(Instant::now() < deadline, "no {width}x{height} frame");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+impl Drop for Compositor {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+fn window() -> (Compositor, EventQueue<App>, WaylandSurfaceHandle) {
+    let (server_end, client_end) = UnixStream::pair().unwrap();
+    let mut display = Display::<Server>::new().unwrap();
+    let mut handle = display.handle();
+    handle.create_global::<Server, WlCompositor, ()>(6, ());
+    handle.create_global::<Server, WlShm, ()>(1, ());
+    handle.insert_client(server_end, Arc::new(())).unwrap();
+    let shots = Arc::new(Mutex::new(Vec::new()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut server = Server {
+        attached: None,
+        callbacks: Vec::new(),
+        shots: shots.clone(),
+    };
+    let running = stop.clone();
+    let thread = thread::spawn(move || {
+        while !running.load(Ordering::Relaxed) {
+            display.dispatch_clients(&mut server).unwrap();
+            display.flush_clients().unwrap();
+            thread::sleep(Duration::from_millis(1));
+        }
+    });
+    let compositor = Compositor {
+        shots,
+        stop,
+        thread: Some(thread),
+    };
+    let connection = Connection::from_socket(client_end).unwrap();
+    let (globals, queue) = registry_queue_init::<App>(&connection).unwrap();
+    let qh = queue.handle();
+    let wl_compositor: ClientCompositor = globals.bind(&qh, 1..=6, ()).unwrap();
+    let surface = wl_compositor.create_surface(&qh, ());
+    let window = WaylandSurfaceHandle::new(surface).unwrap();
+    (compositor, queue, window)
+}
+
+fn options() -> RendererOptions {
+    RendererOptions {
+        software: true,
+        correction: Correction::NONE,
+    }
+}
+
+fn bitmaps() -> [Bitmap; 2] {
+    let gray = Bitmap {
+        format: Format::Gray,
+        width: 6,
+        height: 8,
+        left: 0,
+        top: 0,
+        data: (0..48).map(|i| (i * 5) as u8).collect(),
+    };
+    let lcd = Bitmap {
+        format: Format::Lcd,
+        width: 4,
+        height: 8,
+        left: 0,
+        top: 0,
+        data: (0..96).map(|i| (40 + i * 2) as u8).collect(),
+    };
+    [gray, lcd]
+}
+
+fn scene(width: u32, height: u32, bitmaps: &[Bitmap; 2]) -> Scene<'_> {
+    let [gray, lcd] = bitmaps;
+    Scene {
+        width,
+        height,
+        background: TRANSLUCENT,
+        glyphs: vec![
+            Glyph {
+                x: 3,
+                y: 4,
+                bitmap: gray,
+                color: Rgba::opaque(255, 255, 255),
+            },
+            Glyph {
+                x: 12,
+                y: 4,
+                bitmap: lcd,
+                color: Rgba::opaque(0xf0, 0xc0, 0x40),
+            },
+            Glyph {
+                x: width as i32 - 4,
+                y: height as i32 - 6,
+                bitmap: gray,
+                color: Rgba {
+                    r: 0,
+                    g: 255,
+                    b: 0,
+                    a: 0x80,
+                },
+            },
+        ],
+    }
+}
+
+// Exercises a frame presented into a window.
+// Simulates a band of grayscale and subpixel text on a translucent
+// background, shown by a compositor that reads it from shared memory.
+#[test]
+fn presents_what_it_draws_offscreen() {
+    // Make a renderer for a window of the in-process compositor.
+    let (compositor, _queue, window) = window();
+    let mut renderer = WindowRenderer::new(options(), window).unwrap();
+    assert!(renderer.is_software());
+    assert!(renderer.draws_subpixel());
+    assert!(renderer.draws_translucent());
+    // Present a scene of glyphs on a translucent background.
+    let bitmaps = bitmaps();
+    let scene = scene(64, 32, &bitmaps);
+    assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+    // The compositor gets the frame the offscreen renderer draws, with its
+    // alpha.
+    let shot = compositor.shot(64, 32);
+    assert_eq!(shot.format, wl_shm::Format::Argb8888);
+    let frame = Renderer::new(options()).unwrap().draw(&scene).unwrap();
+    assert_eq!(shot.pixels, frame.pixels);
+}
+
+// Exercises a window whose size changes between frames.
+// Simulates the band moving to a monitor of another size.
+#[test]
+fn follows_the_size_of_the_scene() {
+    let (compositor, _queue, window) = window();
+    let mut renderer = WindowRenderer::new(options(), window).unwrap();
+    let mut offscreen = Renderer::new(options()).unwrap();
+    let bitmaps = bitmaps();
+    for (width, height) in [(64, 32), (40, 48), (64, 32)] {
+        // Present a scene of the next size.
+        let scene = scene(width, height, &bitmaps);
+        assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+        // The compositor gets a frame of that size, drawn in full.
+        let shot = compositor.shot(width, height);
+        assert_eq!(shot.pixels, offscreen.draw(&scene).unwrap().pixels);
+    }
+}
+
+// Exercises scenes the window cannot show.
+// Simulates a band without a size yet, and one wider than the GPU's
+// largest texture.
+#[test]
+fn refuses_scenes_it_cannot_present() {
+    let (_compositor, _queue, window) = window();
+    let mut renderer = WindowRenderer::new(options(), window).unwrap();
+    // A zero-sized scene is an error, not a crash.
+    let empty = Scene {
+        width: 0,
+        height: 10,
+        background: TRANSLUCENT,
+        glyphs: Vec::new(),
+    };
+    let error = renderer.present(&empty).err().unwrap();
+    assert_eq!(error.kind(), EMPTY_SCENE);
+    // So is one past the device's limit.
+    let wide = Scene {
+        width: renderer.max_size() + 1,
+        height: 10,
+        background: TRANSLUCENT,
+        glyphs: Vec::new(),
+    };
+    let error = renderer.present(&wide).err().unwrap();
+    assert_eq!(error.kind(), TOO_LARGE);
+}
+
+// Exercises a window whose compositor goes away before the first frame.
+// Simulates GNOME Shell restarting or crashing under the band.
+#[test]
+fn reports_a_lost_surface() {
+    let (compositor, _queue, window) = window();
+    let mut renderer = WindowRenderer::new(options(), window).unwrap();
+    // Close the compositor's end of the connection.
+    drop(compositor);
+    // Presenting is an error, not a crash.
+    let bitmaps = bitmaps();
+    let error = renderer.present(&scene(64, 32, &bitmaps)).err().unwrap();
+    assert_eq!(error.kind(), SURFACE_LOST);
+}
