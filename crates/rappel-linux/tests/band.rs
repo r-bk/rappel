@@ -1,0 +1,222 @@
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use rappel_harness::{Error, Session, SessionOptions, Window, reference};
+use rappel_linux::{Event, Platform, PlatformOptions};
+use rappel_render::{Correction, RendererOptions, Rgba, Scene, WindowRenderer};
+use wayland_client::Connection;
+
+const APP_ID: &str = "io.github.r_bk.Rappel";
+const BAND_COLOR: Rgba = Rgba::opaque(0x30, 0xa0, 0x50);
+const BAND_HEIGHT: f64 = 0.3;
+
+fn logs() {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_test_writer()
+        .try_init();
+}
+
+struct Band {
+    stop: Arc<AtomicBool>,
+    frames: Arc<AtomicU32>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Band {
+    fn start(socket: PathBuf) -> Band {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let frames = Arc::new(AtomicU32::new(0));
+        let counted = frames.clone();
+        let thread = thread::spawn(move || {
+            let options = PlatformOptions {
+                app_id: APP_ID.to_owned(),
+                title: "rappel".to_owned(),
+                band_height: BAND_HEIGHT,
+            };
+            let mut platform = Platform::connect_to(&socket, &options).unwrap();
+            let renderer_options = RendererOptions {
+                software: true,
+                correction: Correction::NONE,
+            };
+            let mut renderer =
+                WindowRenderer::new(renderer_options, platform.band_handle().unwrap()).unwrap();
+            while !stopped.load(Ordering::Relaxed) {
+                let events = platform.dispatch(Some(Duration::from_millis(10))).unwrap();
+                for event in events {
+                    match event {
+                        Event::Configure {
+                            width,
+                            height,
+                            scale,
+                        } => {
+                            let scene = Scene {
+                                width: (f64::from(width) * scale).round() as u32,
+                                height: (f64::from(height) * scale).round() as u32,
+                                background: BAND_COLOR,
+                                glyphs: Vec::new(),
+                            };
+                            platform.request_frame();
+                            renderer.present(&scene).unwrap();
+                        }
+                        Event::Frame => {
+                            counted.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Event::Close => {}
+                    }
+                }
+            }
+            drop(renderer);
+        });
+        Band {
+            stop,
+            frames,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Band {
+    fn check(&self) {
+        assert!(
+            self.thread
+                .as_ref()
+                .is_some_and(|thread| !thread.is_finished()),
+            "the band thread stopped"
+        );
+    }
+}
+
+impl Drop for Band {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+            && !thread::panicking()
+        {
+            panic!("the band thread panicked");
+        }
+    }
+}
+
+struct Reference {
+    thread: JoinHandle<Result<(), Error>>,
+}
+
+impl Reference {
+    fn start(socket: PathBuf) -> Reference {
+        let thread = thread::spawn(move || {
+            let stream = UnixStream::connect(socket).unwrap();
+            let connection = Connection::from_socket(stream).unwrap();
+            reference::run(&connection)
+        });
+        Reference { thread }
+    }
+
+    fn check(&self) {
+        assert!(!self.thread.is_finished(), "the reference client stopped");
+    }
+}
+
+fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error> {
+    Ok(session
+        .windows()?
+        .into_iter()
+        .find(|window| window.app_id == app_id && window.focused))
+}
+
+// Exercises the surfaces of the band on GNOME Shell.
+// Simulates rappel opening its band over another window: the toplevel
+// covers the work area, the band shows at its top, and the rest of the
+// toplevel lets both the picture and the clicks through, while the band
+// takes its clicks. The band's own frame callback reports when its frame
+// was shown.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn shows_the_band_over_a_click_through_toplevel() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start a reference client, which the band will cover in part, and
+    // note what the desktop shows below the band, beside that client.
+    let client = Reference::start(session.wayland_socket());
+    let below = session
+        .wait_for("the reference client", |session| {
+            client.check();
+            focused(session, reference::APP_ID)
+        })
+        .unwrap();
+    let desktop = (40, 700);
+    let before = session.frame().unwrap().pixel(desktop.0, desktop.1);
+    // Start rappel and wait until it has the focus.
+    let band = Band::start(session.wayland_socket());
+    let toplevel = session
+        .wait_for("rappel to get the focus", |session| {
+            band.check();
+            focused(session, APP_ID)
+        })
+        .unwrap();
+    // The toplevel covers the work area of the monitor.
+    let area: [i32; 4] = session
+        .eval(
+            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
+            [a.x, a.y, a.width, a.height]",
+        )
+        .unwrap();
+    assert_eq!(
+        [toplevel.x, toplevel.y, toplevel.width, toplevel.height],
+        area
+    );
+    // The band shows at the top of the toplevel, and the desktop shows
+    // through the rest of it.
+    let band_height = (f64::from(area[3]) * BAND_HEIGHT).round() as u32;
+    let in_band = (
+        (area[0] + area[2] / 2) as u32,
+        area[1] as u32 + band_height / 2,
+    );
+    let frame = session
+        .wait_for("the band on screen", |session| {
+            band.check();
+            let frame = session.frame()?;
+            let color = frame.pixel(in_band.0, in_band.1);
+            Ok((color == [BAND_COLOR.r, BAND_COLOR.g, BAND_COLOR.b, 255]).then_some(frame))
+        })
+        .unwrap();
+    assert_eq!(frame.pixel(desktop.0, desktop.1), before);
+    // The frame callback that rappel asked for with the band's frame came.
+    session
+        .wait_for("the frame callback of the band", |_| {
+            band.check();
+            Ok((band.frames.load(Ordering::Relaxed) > 0).then_some(()))
+        })
+        .unwrap();
+    // A click on the reference client below the band reaches it.
+    let target = (
+        f64::from(below.x + below.width / 2),
+        f64::from(below.y + below.height - 10),
+    );
+    assert!(target.1 > f64::from(area[1]) + f64::from(band_height));
+    session.click(target.0, target.1).unwrap();
+    session
+        .wait_for("the reference client to get the focus back", |session| {
+            client.check();
+            focused(session, reference::APP_ID)
+        })
+        .unwrap();
+    // A click in the band reaches rappel.
+    session
+        .click(f64::from(in_band.0), f64::from(in_band.1))
+        .unwrap();
+    session
+        .wait_for("rappel to get the focus back", |session| {
+            band.check();
+            focused(session, APP_ID)
+        })
+        .unwrap();
+}
