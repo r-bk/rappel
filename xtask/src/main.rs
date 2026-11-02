@@ -1,5 +1,7 @@
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     io::ErrorKind,
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
@@ -9,6 +11,7 @@ const UNSAFE_CRATE_MANIFEST: &str = "crates/rappel-unsafe/Cargo.toml";
 const EXEMPT_DIRS: [&str; 2] = ["fixtures", "snapshots"];
 const ASCII_EXEMPT_FILES: [&str; 1] = ["THIRD_PARTY_NOTICES.md"];
 const HOOK: &str = ".githooks/pre-push";
+const DESKTOP_FILE: &str = "crates/rappel/data/io.rbk.rappel.desktop";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -16,7 +19,8 @@ fn main() -> ExitCode {
         [cmd] if cmd == "check" => check(),
         [cmd] if cmd == "hooks" => hooks(),
         [cmd, filters @ ..] if cmd == "harness" => harness(filters),
-        _ => Err("usage: cargo xtask <check|hooks|harness [filter...]>".to_string()),
+        [cmd] if cmd == "install-dev" => install_dev(),
+        _ => Err("usage: cargo xtask <check|hooks|harness [filter...]|install-dev>".to_string()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -62,6 +66,62 @@ fn harness(filters: &[String]) -> Result<(), String> {
         .args(["test", "--locked", "--workspace", "--"])
         .args(filters)
         .args(["--ignored", "--test-threads=1"]))
+}
+
+fn install_dev() -> Result<(), String> {
+    let root = workspace_root();
+    run(cargo(&root).args(["build", "--locked", "--release", "-p", "rappel"]))?;
+    let xtask = env::current_exe().map_err(|err| format!("cannot find xtask's binary: {err}"))?;
+    let binary = release_binary(&xtask)
+        .filter(|binary| binary.is_absolute() && binary.is_file())
+        .ok_or_else(|| format!("no release build of rappel next to {}", xtask.display()))?;
+    let template = fs::read_to_string(root.join(DESKTOP_FILE))
+        .map_err(|err| format!("{DESKTOP_FILE}: {err}"))?;
+    let entry = with_exec(&template, &binary)?;
+    let dir = data_home(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))?.join("applications");
+    fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    let dest = dir.join(Path::new(DESKTOP_FILE).file_name().unwrap_or_default());
+    fs::write(&dest, entry).map_err(|err| format!("{}: {err}", dest.display()))?;
+    eprintln!("xtask: installed {}", dest.display());
+    Ok(())
+}
+
+fn release_binary(xtask: &Path) -> Option<PathBuf> {
+    Some(xtask.parent()?.parent()?.join("release").join("rappel"))
+}
+
+fn data_home(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Result<PathBuf, String> {
+    match (xdg_data_home, home) {
+        (Some(dir), _) if Path::new(&dir).is_absolute() => Ok(PathBuf::from(dir)),
+        (_, Some(home)) => Ok(Path::new(&home).join(".local").join("share")),
+        _ => Err("neither XDG_DATA_HOME nor HOME is set".to_string()),
+    }
+}
+
+fn with_exec(entry: &str, binary: &Path) -> Result<String, String> {
+    let path = binary
+        .to_str()
+        .filter(|path| {
+            path.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/._+-".contains(&b))
+        })
+        .ok_or_else(|| {
+            format!(
+                "{} would need quoting in a desktop file; build in a plainer path",
+                binary.display()
+            )
+        })?;
+    let lines: Vec<String> = entry
+        .lines()
+        .map(|line| {
+            if line.starts_with("Exec=") {
+                format!("Exec={path}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    Ok(lines.join("\n") + "\n")
 }
 
 fn hooks() -> Result<(), String> {
@@ -300,6 +360,59 @@ fn run_deny(root: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Exercises the directory that install-dev writes the desktop file to.
+    // Simulates the XDG base directory rules: XDG_DATA_HOME when it is an
+    // absolute path, ~/.local/share otherwise.
+    #[test]
+    fn finds_the_data_home() {
+        // An absolute XDG_DATA_HOME wins.
+        let found = data_home(Some("/data".into()), Some("/home/u".into())).unwrap();
+        assert_eq!(found, Path::new("/data"));
+        // A relative or missing one falls back to HOME.
+        let found = data_home(Some("data".into()), Some("/home/u".into())).unwrap();
+        assert_eq!(found, Path::new("/home/u/.local/share"));
+        let found = data_home(None, Some("/home/u".into())).unwrap();
+        assert_eq!(found, Path::new("/home/u/.local/share"));
+        // Without either there is nowhere to install.
+        assert!(data_home(None, None).is_err());
+    }
+
+    // Exercises finding the release build of rappel.
+    // Simulates xtask run by cargo from a target directory, with and
+    // without a target triple, which cargo uses for both builds alike.
+    #[test]
+    fn finds_the_release_build_beside_xtask() {
+        // The release profile sits beside xtask's debug one.
+        assert_eq!(
+            release_binary(Path::new("/w/target/debug/xtask")).unwrap(),
+            Path::new("/w/target/release/rappel")
+        );
+        // A target triple adds a level that both builds share.
+        assert_eq!(
+            release_binary(Path::new("/t/x86_64-unknown-linux-gnu/debug/xtask")).unwrap(),
+            Path::new("/t/x86_64-unknown-linux-gnu/release/rappel")
+        );
+        // A binary without two parents has no build beside it.
+        assert!(release_binary(Path::new("xtask")).is_none());
+    }
+
+    // Exercises the Exec line of the installed desktop file.
+    // Simulates the tracked file, whose Exec names the binary, installed for
+    // a binary in the workspace's target directory.
+    #[test]
+    fn points_exec_at_the_built_binary() {
+        let template = "[Desktop Entry]\nType=Application\nExec=rappel\nTerminal=false\n";
+        // The Exec line gets the absolute path; the other lines stay.
+        let entry = with_exec(template, Path::new("/w/rappel/target/release/rappel")).unwrap();
+        assert_eq!(
+            entry,
+            "[Desktop Entry]\nType=Application\nExec=/w/rappel/target/release/rappel\nTerminal=false\n"
+        );
+        // A path that the desktop entry format would need quoted is refused.
+        assert!(with_exec(template, Path::new("/my work/rappel")).is_err());
+        assert!(with_exec(template, Path::new("/w/%f/rappel")).is_err());
+    }
 
     // A manifest with the standard `[lints]` table inherits the workspace lints.
     #[test]

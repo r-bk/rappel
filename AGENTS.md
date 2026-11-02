@@ -52,6 +52,9 @@ but not nested `AGENTS.md` files
   a time. They are `#[ignore]`, so the check builds them but does not run
   them, and only they may be. Run it when a change touches what they
   test.
+- `cargo xtask install-dev` builds rappel in release and installs its
+  desktop file into the user's data directory, with `Exec` pointing at that
+  build. The portal Registry needs it for the hotkey (vision 8.5).
 - `cargo +nightly fmt -- --config imports_granularity=Crate` merges the
   imports from each crate. Run `cargo fmt` after it, because the check
   runs the pinned rustfmt.
