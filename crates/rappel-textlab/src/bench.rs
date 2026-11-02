@@ -5,9 +5,11 @@ use rappel_text::{
     Antialias, Face, FreeType, HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa,
 };
 
-use crate::errors::Error;
-use crate::sample::Sample;
-use crate::shot::{self, Layout, Raster, ShotOptions};
+use crate::{
+    errors::Error,
+    sample::Sample,
+    shot::{self, Layout, Raster, ShotOptions},
+};
 
 const ROUNDS: u32 = 20;
 

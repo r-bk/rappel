@@ -1,6 +1,7 @@
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
-use std::path::PathBuf;
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    path::PathBuf,
+};
 
 use rappel_render::{Correction, Glyph, Renderer, RendererOptions, Rgba, Scene};
 use rappel_text::{
@@ -9,9 +10,11 @@ use rappel_text::{
     shape_cell,
 };
 
-use crate::errors::Error;
-use crate::image::Image;
-use crate::sample::{FULL_BLOCK, Sample, Style};
+use crate::{
+    errors::Error,
+    image::Image,
+    sample::{FULL_BLOCK, Sample, Style},
+};
 
 pub const DPI: f64 = 96.0;
 

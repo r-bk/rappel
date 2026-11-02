@@ -13,16 +13,20 @@ mod errors {
     }
 }
 
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 use rappel_render::{Correction, Rgba};
 use rappel_text::{Antialias, Discovery, Face, FontQuery, HintStyle, Slant, Weight};
 
-use crate::errors::{Error, category, failed, kind::*};
-use crate::image::Image;
-use crate::sample::Sample;
-use crate::shot::{DPI, Layout, Raster, ShotOptions};
+use crate::{
+    errors::{Error, category, failed, kind::*},
+    image::Image,
+    sample::Sample,
+    shot::{DPI, Layout, Raster, ShotOptions},
+};
 
 const USAGE: &str = "usage:
   rappel-textlab shot --out FILE.png [--font NAME | --font-file PATH] [--size PT]
