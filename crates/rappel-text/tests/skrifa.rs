@@ -1,9 +1,9 @@
 mod common;
 
 use common::{Grid, Image, adwaita_mono, check_snapshot, options, pixels, sheet, system_face};
-use rappel_text::errors::kind::*;
 use rappel_text::{
     Antialias, CellMetrics, Face, Format, FreeType, Rasterizer, Skrifa, cell_metrics,
+    errors::kind::*,
 };
 
 const SAMPLE: &str = "Hamburgefonstiv 0123 {}[]|";

@@ -1,10 +1,11 @@
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use skrifa::Font;
 
-use crate::Error;
-use crate::errors::kind::*;
+use crate::{Error, errors::kind::*};
 
 const INSTANCE_SHIFT: u32 = 16;
 const FACE_MASK: u32 = 0xffff;

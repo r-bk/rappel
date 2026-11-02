@@ -1,7 +1,6 @@
 use harfrust::{Buffer, Direction, ShapeOptions, ShaperFont};
 
-use crate::errors::kind::*;
-use crate::{Error, Face};
+use crate::{Error, Face, errors::kind::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapedGlyph {
