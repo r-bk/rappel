@@ -10,15 +10,17 @@ agents alike.
 2. Install cargo-deny: `cargo install --locked cargo-deny`.
 3. Install taplo, which formats the TOML files:
    `cargo install --locked taplo-cli`.
-4. Install pkg-config and the FreeType and PipeWire development files, which
+4. Install nightly rustfmt, which merges imports:
+   `rustup toolchain install nightly --profile minimal --component rustfmt`.
+5. Install pkg-config and the FreeType and PipeWire development files, which
    the build finds and links against, libclang, with which the PipeWire
    bindings are generated, and Mesa's Vulkan drivers, whose software driver
    the GPU tests run on:
    `sudo apt install pkg-config libfreetype-dev libpipewire-0.3-dev
    libclang-dev mesa-vulkan-drivers`.
-5. In your clone, run `cargo xtask hooks`, and again whenever
+6. In your clone, run `cargo xtask hooks`, and again whenever
    `.githooks/pre-push` changes.
-6. Run `cargo xtask check`. It must pass before you push.
+7. Run `cargo xtask check`. It must pass before you push.
 
 ## Harness
 
