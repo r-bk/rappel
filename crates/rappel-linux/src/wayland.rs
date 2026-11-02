@@ -85,7 +85,7 @@ impl Platform {
     pub fn connect(options: &PlatformOptions) -> Result<Platform, Error> {
         let connection = Connection::connect_to_env().map_err(|error| {
             tracing::warn!(%error, "cannot connect to the Wayland compositor");
-            Error::from(NO_COMPOSITOR)
+            NO_COMPOSITOR
         })?;
         Self::with_connection(connection, options)
     }
@@ -93,11 +93,11 @@ impl Platform {
     pub fn connect_to(socket: &Path, options: &PlatformOptions) -> Result<Platform, Error> {
         let stream = UnixStream::connect(socket).map_err(|error| {
             tracing::warn!(%error, socket = %socket.display(), "cannot connect to the Wayland compositor");
-            Error::from(NO_COMPOSITOR)
+            NO_COMPOSITOR
         })?;
         let connection = Connection::from_socket(stream).map_err(|error| {
             tracing::warn!(%error, "cannot connect to the Wayland compositor");
-            Error::from(NO_COMPOSITOR)
+            NO_COMPOSITOR
         })?;
         Self::with_connection(connection, options)
     }
@@ -118,7 +118,7 @@ impl Platform {
             .dispatch(timeout, &mut self.state)
             .map_err(|error| {
                 tracing::warn!(%error, "the connection to the compositor failed");
-                Error::from(DISCONNECTED)
+                DISCONNECTED
             })?;
         Ok(std::mem::take(&mut self.state.events))
     }
@@ -129,22 +129,22 @@ impl Platform {
     ) -> Result<Platform, Error> {
         let (globals, queue) = registry_queue_init::<State>(&connection).map_err(|error| {
             tracing::warn!(%error, "cannot list the globals of the compositor");
-            Error::from(NO_COMPOSITOR)
+            NO_COMPOSITOR
         })?;
         let qh = queue.handle();
         let event_loop = EventLoop::try_new().map_err(|error| {
             tracing::warn!(%error, "cannot make the event loop");
-            Error::from(NO_EVENT_LOOP)
+            NO_EVENT_LOOP
         })?;
         WaylandSource::new(connection.clone(), queue)
             .insert(event_loop.handle())
             .map_err(|error| {
                 tracing::warn!(%error, "cannot add the Wayland source to the event loop");
-                Error::from(NO_EVENT_LOOP)
+                NO_EVENT_LOOP
             })?;
         let missing = |name: &str, error: &dyn std::fmt::Display| {
             tracing::warn!(%error, name, "the compositor lacks a protocol rappel needs");
-            Error::from(MISSING_GLOBAL)
+            MISSING_GLOBAL
         };
         let compositor =
             CompositorState::bind(&globals, &qh).map_err(|e| missing("wl_compositor", &e))?;
