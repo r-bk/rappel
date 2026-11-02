@@ -264,7 +264,7 @@ fn required<'a>(args: &'a Args, command: &str, name: &str) -> Result<&'a str, Er
 
 fn run(args: &[String]) -> Result<String, Error> {
     let Some((command, rest)) = args.split_first() else {
-        return Err(BAD_COMMAND.into());
+        return BAD_COMMAND.into();
     };
     let args = Args::parse(rest)?;
     match command.as_str() {
