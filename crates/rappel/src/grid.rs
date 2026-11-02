@@ -81,15 +81,22 @@ impl Grid {
         })
     }
 
-    pub fn scene(&mut self, width: u32, height: u32, scale: f64) -> Result<Scene<'_>, Error> {
+    pub fn scene(
+        &mut self,
+        width: u32,
+        height: u32,
+        scale: f64,
+        level: f64,
+    ) -> Result<Scene<'_>, Error> {
         if self.scale != Some(scale) {
             self.placed = self.layout(scale)?;
             self.scale = Some(scale);
         }
+        let color = faded(FOREGROUND, level);
         Ok(Scene {
             width: device(width, scale),
             height: device(height, scale),
-            background: self.background,
+            background: faded(self.background, level),
             glyphs: self
                 .placed
                 .iter()
@@ -97,7 +104,7 @@ impl Grid {
                     x: placed.x,
                     y: placed.y,
                     bitmap: &placed.bitmap,
-                    color: FOREGROUND,
+                    color,
                 })
                 .collect(),
         })
@@ -152,6 +159,13 @@ impl Grid {
 
 pub fn alpha(opacity: f64) -> u8 {
     (opacity * f64::from(u8::MAX)).round() as u8
+}
+
+fn faded(color: Rgba, level: f64) -> Rgba {
+    Rgba {
+        a: (f64::from(color.a) * level).round() as u8,
+        ..color
+    }
 }
 
 fn query(style: Style) -> FontQuery {
@@ -270,7 +284,7 @@ mod tests {
         let mut grid = Grid::new(alpha(0.8), false).unwrap();
         // At scale 1 the scene has the band's size and a translucent black
         // background; the first glyph is the top-left full block.
-        let scene = grid.scene(800, 300, 1.0).unwrap();
+        let scene = grid.scene(800, 300, 1.0, 1.0).unwrap();
         assert_eq!((scene.width, scene.height), (800, 300));
         assert_eq!(
             scene.background,
@@ -288,9 +302,44 @@ mod tests {
         // At scale 2 the scene takes twice the pixels, and the cells are
         // measured again at that size, where hinting rounds the font's
         // metrics anew.
-        let scene = grid.scene(800, 300, 2.0).unwrap();
+        let scene = grid.scene(800, 300, 2.0, 1.0).unwrap();
         assert_eq!((scene.width, scene.height), (1600, 600));
         let first = &scene.glyphs[0];
         assert!(first.bitmap.width > cell.0 && first.bitmap.height > cell.1);
+    }
+
+    // Exercises the scene of the grid during a fade.
+    // Simulates a band at 80 percent opacity drawn at half its level, and
+    // then fully faded out.
+    #[test]
+    fn fades_the_background_and_the_glyphs() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut grid = Grid::new(alpha(0.8), false).unwrap();
+        // At half the level, the background and the glyphs keep their
+        // colors at half their alpha.
+        let scene = grid.scene(800, 300, 1.0, 0.5).unwrap();
+        assert_eq!(
+            scene.background,
+            Rgba {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 102
+            }
+        );
+        assert_eq!(
+            scene.glyphs[0].color,
+            Rgba {
+                a: 128,
+                ..FOREGROUND
+            }
+        );
+        // At level 0, the whole band is transparent.
+        let scene = grid.scene(800, 300, 1.0, 0.0).unwrap();
+        assert_eq!(scene.background.a, 0);
+        assert!(scene.glyphs.iter().all(|glyph| glyph.color.a == 0));
     }
 }
