@@ -146,9 +146,25 @@ impl Session {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
+        self.spawn_with_env(name, program, args, std::iter::empty())
+    }
+
+    pub fn spawn_with_env<I, S>(
+        &self,
+        name: &str,
+        program: impl AsRef<OsStr>,
+        args: I,
+        env: impl IntoIterator<Item = (&'static str, OsString)>,
+    ) -> Result<Client, Error>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
         let mut command = Command::new(program);
         command.args(args);
-        let child = self.run(name, command, self.client_env(), false)?;
+        let mut vars = self.client_env();
+        vars.extend(env);
+        let child = self.run(name, command, vars, false)?;
         Ok(Client { child })
     }
 

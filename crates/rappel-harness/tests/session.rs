@@ -49,3 +49,39 @@ fn starts_and_stops_an_isolated_shell() {
     assert_eq!(processes_of(&dir), 0);
     assert!(!dir.exists());
 }
+
+// Exercises the environment of a client.
+// Simulates a test that runs a client with a variable of its own, next to
+// the variables of the session, as a test picks a GPU driver.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn passes_environment_variables_to_clients() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    let out = session.dir().join("env");
+    // Run a shell that writes the given variable and the session's Wayland
+    // display to a file.
+    let mut client = session
+        .spawn_with_env(
+            "env",
+            "/bin/sh",
+            [
+                "-c".as_ref(),
+                "printf '%s %s' \"$RAPPEL_TEST\" \"$WAYLAND_DISPLAY\" > \"$1\"".as_ref(),
+                "sh".as_ref(),
+                out.as_os_str(),
+            ],
+            [("RAPPEL_TEST", "given".into())],
+        )
+        .unwrap();
+    // The file holds both.
+    let written = session
+        .wait_for("the client to write the file", |_| {
+            Ok(client
+                .has_exited()
+                .then(|| fs::read_to_string(&out).ok())
+                .flatten())
+        })
+        .unwrap();
+    assert_eq!(written, "given wayland-harness");
+}
