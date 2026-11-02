@@ -25,6 +25,8 @@ agents alike.
 ## Harness
 
 `cargo xtask harness` runs the tests that start an isolated headless GNOME
-Shell. Besides GNOME Shell itself, they need PipeWire, WirePlumber and
-python-dbusmock, which mocks logind:
-`sudo apt install pipewire wireplumber python3-dbusmock`.
+Shell. Besides GNOME Shell itself, they need PipeWire, WirePlumber,
+python-dbusmock, which mocks logind, and the desktop portals with GNOME's
+shortcuts provider:
+`sudo apt install pipewire wireplumber python3-dbusmock xdg-desktop-portal
+xdg-desktop-portal-gnome gnome-control-center`.

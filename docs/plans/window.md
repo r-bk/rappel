@@ -60,16 +60,21 @@ Ten stacked pull requests:
 7. **`rappel-linux`: the hotkey.** A D-Bus thread with zbus 6 calls
    `Registry.Register`, then GlobalShortcuts `CreateSession` and
    `BindShortcuts`, and hands the activation token of each `Activated` to
-   the main loop over a calloop channel. `cargo xtask install-dev` installs
-   the `.desktop` file. In the harness, which installs its own `.desktop`
-   file and grants the shortcut beforehand, a test checks that the hotkey
-   brings focus.
+   the main loop over a calloop channel. The binary binds F12 and takes the
+   focus with the token through xdg-activation. `cargo xtask install-dev`
+   builds rappel in release and installs the `.desktop` file, with `Exec`
+   pointing at that build. In the harness, which starts the portals on
+   demand, installs its own `.desktop` file and grants the shortcut
+   beforehand, a test checks that the hotkey brings focus.
 8. **Show and hide.** Strategies A and B of vision 8.4 behind a command line
    flag, toggled by the hotkey. Strategy A recreates the toplevel on a new
    `wl_surface` and gives the band a new `wl_subsurface`. An explicit
    monitor tries fullscreen, then maximized, before the first commit, then
-   xdg-session-manager, and falls back to `auto` with a warning. Harness
-   tests cover both strategies.
+   xdg-session-manager, and falls back to `auto` with a warning. The
+   toggle ignores the `Activated` signals that key autorepeat sends while
+   the hotkey is held, until `Deactivated`
+   ([keybindings.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/keybindings.c#L1466-L1515)).
+   Harness tests cover both strategies.
 9. **Measurements.** Start-up time, frame pacing and key-to-photon latency
    of rappel, foot and Alacritty in the harness. A key goes in through
    RemoteDesktop, stamped with `CLOCK_MONOTONIC`, and its latency is the
@@ -127,6 +132,10 @@ session checks the headless numbers.
 | WirePlumber runs its `policy` profile in the harness                                                                               | Its default `main` profile brings up the sound cards, Bluetooth and cameras of the machine ([wireplumber.conf](https://gitlab.freedesktop.org/pipewire/wireplumber/-/blob/0.5.17/src/config/wireplumber.conf))                                                                                                                                                                                                                                                                                                                                  |
 | The session taps Shift and moves the pointer once at start, with the hot corner off                                                | Mutter adds the virtual keyboard and pointer to the seat only at their first event, so a client that starts earlier misses its first key; the first pointer event opened the overview through the hot corner                                                                                                                                                                                                                                                                                                                                    |
 | The harness installs its own `.desktop` file and grants the shortcuts in GSettings beforehand                                      | The isolated session cannot see the user's data directory, and nobody answers GNOME's confirmation there; GNOME keeps the grants in `org.gnome.settings-daemon.global-shortcuts` ([cc-keyboard-manager.c](https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/51.0/panels/keyboard/cc-keyboard-manager.c#L33-L35))                                                                                                                                                                                                                       |
+| F12 is the hotkey                                                                                                                  | It is the key that drops Guake down ([README](https://github.com/Guake/guake/blob/master/README.rst))                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `install-dev` points `Exec` at the absolute path of a release build                                                                | The portal Registry accepts an app only when the `Exec` of its `.desktop` file resolves ([registry.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/registry.c#L60-L144), [gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.90.0/gio/gdesktopappinfo.c#L1894-L2003)), and an absolute path resolves whatever the session's `PATH` holds                                                                                                                                                                          |
+| The harness copies the service files of xdg-desktop-portal, its GNOME backend and the shortcuts provider, and of no other portal   | Its session bus sees only its own service files. GlobalShortcuts needs no permission store or document portal, and xdg-desktop-portal quits when either fails to start ([xdp-context.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/xdp-context.c#L343-L347))                                                                                                                                                                                                                                                                 |
+| Hotkey tests run the binary in the harness                                                                                         | In the test process, the D-Bus thread would reach the developer's own session bus and portals                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | GSettings through the keyfile backend in the harness                                                                               | A test can then change a setting of the running shell with `gsettings set` ([gkeyfilesettingsbackend.c](https://gitlab.gnome.org/GNOME/glib/-/blob/main/gio/gkeyfilesettingsbackend.c))                                                                                                                                                                                                                                                                                                                                                         |
 | `--unsafe-mode` and `org.gnome.Shell.Eval`                                                                                         | Introspect returns no window positions ([introspect.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/introspect.js#L154-L165)), and Screenshot and Introspect refuse callers that are not on their list ([shellDBus.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/shellDBus.js#L71-L72)). Both are hidden interfaces, checked again on every GNOME update                                                                                                                                                  |
 | In M2, rappel draws a typed key into the grid itself, while foot and Alacritty run `cat > /dev/null`                               | rappel has no PTY before M3. The kernel echoes the key for foot and Alacritty, so their path holds a PTY round trip that rappel's does not; the ADR states that bias, and M3 measures again through the PTY                                                                                                                                                                                                                                                                                                                                     |
@@ -156,7 +165,7 @@ session checks the headless numbers.
 - [x] Harness
 - [x] Wayland client
 - [x] Static grid
-- [ ] Hotkey
+- [x] Hotkey
 - [ ] Show and hide
 - [ ] Measurements
 - [ ] ADRs
