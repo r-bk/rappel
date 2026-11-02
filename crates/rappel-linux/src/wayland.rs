@@ -144,6 +144,10 @@ impl Platform {
         Ok(())
     }
 
+    pub fn minimize(&self) {
+        self.state.window.set_minimized();
+    }
+
     pub fn activate(&self, token: String) {
         match &self.state.activation {
             Some(activation) => activation.activate(token, self.state.window.wl_surface()),
