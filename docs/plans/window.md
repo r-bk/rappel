@@ -13,7 +13,8 @@ without a desktop, and measures rappel against foot and Alacritty.
 
 ## What
 
-Ten stacked pull requests:
+Ten steps, one stacked pull request each, except step 8, which takes
+three:
 
 1. **Plan.** This file, and the vision corrections that reading Mutter,
    GNOME Shell and the portals at 51.0, and the current crates, brought.
@@ -66,15 +67,22 @@ Ten stacked pull requests:
    pointing at that build. In the harness, which starts the portals on
    demand, installs its own `.desktop` file and grants the shortcut
    beforehand, a test checks that the hotkey brings focus.
-8. **Show and hide.** Strategies A and B of vision 8.4 behind a command line
-   flag, toggled by the hotkey. Strategy A recreates the toplevel on a new
-   `wl_surface` and gives the band a new `wl_subsurface`. An explicit
-   monitor tries fullscreen, then maximized, before the first commit, then
-   xdg-session-manager, and falls back to `auto` with a warning. The
-   toggle ignores the `Activated` signals that key autorepeat sends while
-   the hotkey is held, until `Deactivated`
-   ([keybindings.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/keybindings.c#L1466-L1515)).
-   Harness tests cover both strategies.
+8. **Show and hide**, toggled by the hotkey:
+   - **8a. Strategy B** of vision 8.4. With the focus, the hotkey fades
+     the band out and minimizes the window; without it, the hotkey only
+     asks for the focus. While hidden, the hotkey activates the window
+     with its token, which unminimizes it, and the band fades in once
+     GNOME Shell's unminimize animation is over. The toggle ignores the
+     `Activated` signals that key autorepeat sends while the hotkey is
+     held, until `Deactivated`
+     ([keybindings.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/keybindings.c#L1466-L1515)).
+     A harness test hides and shows the band with F12.
+   - **8b. Strategy A** behind a command line flag. It recreates the
+     toplevel on a new `wl_surface` and gives the band a new
+     `wl_subsurface`. A harness test covers it as in 8a.
+   - **8c. An explicit monitor.** It tries fullscreen, then maximized,
+     before the first commit, then xdg-session-manager, and falls back to
+     `auto` with a warning.
 9. **Measurements.** Start-up time, frame pacing and key-to-photon latency
    of rappel, foot and Alacritty in the harness. A key goes in through
    RemoteDesktop, stamped with `CLOCK_MONOTONIC`, and its latency is the
@@ -136,6 +144,15 @@ session checks the headless numbers.
 | `install-dev` points `Exec` at the absolute path of a release build                                                                | The portal Registry accepts an app only when the `Exec` of its `.desktop` file resolves ([registry.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/registry.c#L60-L144), [gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.90.0/gio/gdesktopappinfo.c#L1894-L2003)), and an absolute path resolves whatever the session's `PATH` holds                                                                                                                                                                          |
 | The harness copies the service files of xdg-desktop-portal, its GNOME backend and the shortcuts provider, and of no other portal   | Its session bus sees only its own service files. GlobalShortcuts needs no permission store or document portal, and xdg-desktop-portal quits when either fails to start ([xdp-context.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/xdp-context.c#L343-L347))                                                                                                                                                                                                                                                                 |
 | Hotkey tests run the binary in the harness                                                                                         | In the test process, the D-Bus thread would reach the developer's own session bus and portals                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| A fade lasts 150 ms                                                                                                                | The length of GNOME Shell's own map animation ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L30))                                                                                                                                                                                                                                                                                                                                                                                           |
+| rappel minimizes the window only after the frame callback of its transparent frame                                                 | GNOME Shell animates the minimize with what the window shows ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1156-L1214)), so a transparent window hides the animation                                                                                                                                                                                                                                                                                                                       |
+| When the hidden window gets the focus back, rappel waits 400 ms before the fade in                                                 | GNOME Shell's unminimize animation takes 400 ms ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L28), [unminimize](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1227-L1286)), and the window stays transparent through it                                                                                                                                                                                                                                   |
+| The fade and the 400 ms wait run with animations off too                                                                           | rappel reads no GSettings yet, so it cannot see `enable-animations`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Without the focus, the hotkey only asks for it                                                                                     | A band behind another window then comes to the front instead of hiding                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| While hidden, the hotkey only asks for the activation, and the focus that follows shows the band                                   | A refused token then leaves the band hidden, and picking the window in alt-tab or the overview shows it too (vision 8.4)                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| rappel ignores a hotkey without an activation token                                                                                | Without a token it could hide the band but not show it again; xdg-desktop-portal-gnome sends one from 50 on (vision 8.5)                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| The band has no opaque region during a fade                                                                                        | Mutter paints the opaque region without blending (above)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| On a GPU without premultiplied alpha only the text fades                                                                           | The background of such a band is drawn opaque (step 3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | GSettings through the keyfile backend in the harness                                                                               | A test can then change a setting of the running shell with `gsettings set` ([gkeyfilesettingsbackend.c](https://gitlab.gnome.org/GNOME/glib/-/blob/main/gio/gkeyfilesettingsbackend.c))                                                                                                                                                                                                                                                                                                                                                         |
 | `--unsafe-mode` and `org.gnome.Shell.Eval`                                                                                         | Introspect returns no window positions ([introspect.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/introspect.js#L154-L165)), and Screenshot and Introspect refuse callers that are not on their list ([shellDBus.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/shellDBus.js#L71-L72)). Both are hidden interfaces, checked again on every GNOME update                                                                                                                                                  |
 | In M2, rappel draws a typed key into the grid itself, while foot and Alacritty run `cat > /dev/null`                               | rappel has no PTY before M3. The kernel echoes the key for foot and Alacritty, so their path holds a PTY round trip that rappel's does not; the ADR states that bias, and M3 measures again through the PTY                                                                                                                                                                                                                                                                                                                                     |
@@ -167,5 +184,8 @@ session checks the headless numbers.
 - [x] Static grid
 - [x] Hotkey
 - [ ] Show and hide
+  - [x] Strategy B
+  - [ ] Strategy A
+  - [ ] Explicit monitor
 - [ ] Measurements
 - [ ] ADRs
