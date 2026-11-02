@@ -203,12 +203,12 @@ delegate_noop!(Client: ignore WlShmPool);
 pub fn run(connection: &Connection) -> Result<(), Error> {
     let (globals, mut queue) = registry_queue_init::<Client>(connection).map_err(|error| {
         tracing::warn!(%error, "cannot list the globals");
-        Error::from(NO_COMPOSITOR)
+        NO_COMPOSITOR
     })?;
     let qh = queue.handle();
     let missing = |error| {
         tracing::warn!(%error, "the compositor lacks a global");
-        Error::from(MISSING_GLOBAL)
+        MISSING_GLOBAL
     };
     let compositor: WlCompositor = globals.bind(&qh, 4..=6, ()).map_err(missing)?;
     let shm: WlShm = globals.bind(&qh, 1..=1, ()).map_err(missing)?;
@@ -232,7 +232,7 @@ pub fn run(connection: &Connection) -> Result<(), Error> {
     while !client.closed {
         queue.blocking_dispatch(&mut client).map_err(|error| {
             tracing::warn!(%error, "the connection to the compositor failed");
-            Error::from(DISCONNECTED)
+            DISCONNECTED
         })?;
         if let Some(error) = client.error.take() {
             return Err(error);

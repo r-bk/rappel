@@ -493,7 +493,7 @@ impl Session {
     ) -> Result<Child, Error> {
         let log = |error: std::io::Error| {
             tracing::warn!(%error, name, "cannot create the log file");
-            Error::from(DIR_FAILED)
+            DIR_FAILED
         };
         let stderr = File::create(self.dir.join("log").join(name)).map_err(log)?;
         let stdout = if pipe {
