@@ -16,3 +16,7 @@ invariants add to it.
   protocol error, so this crate never creates them.
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`.
+- The hotkey runs on a D-Bus thread, the only async code here. Its tests
+  run rappel as a client of a `rappel-harness` session: in the test
+  process, the thread would reach the developer's own session bus and
+  portals.

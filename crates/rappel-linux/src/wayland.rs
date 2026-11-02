@@ -6,7 +6,10 @@ use smithay_client_toolkit::{
     delegate_dispatch2, delegate_registry,
     dispatch2::Dispatch2,
     output::{OutputHandler, OutputState},
-    reexports::{calloop::EventLoop, calloop_wayland_source::WaylandSource},
+    reexports::{
+        calloop::{EventLoop, channel},
+        calloop_wayland_source::WaylandSource,
+    },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     shell::{
@@ -28,16 +31,23 @@ use wayland_client::{
         wl_surface::WlSurface,
     },
 };
-use wayland_protocols::wp::{
-    fractional_scale::v1::client::{
-        wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
-        wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+use wayland_protocols::{
+    wp::{
+        fractional_scale::v1::client::{
+            wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+            wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+        },
+        single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
+        viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
-    single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
-    viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
+    xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1,
 };
 
-use crate::{Error, errors::kind::*};
+use crate::{
+    Error,
+    errors::kind::*,
+    portal::{self, Shortcut},
+};
 
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
 const SCALE_DENOMINATOR: f64 = 120.0;
@@ -49,17 +59,19 @@ pub struct PlatformOptions {
     pub band_height: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Configure { width: u32, height: u32, scale: f64 },
     Frame,
     Close,
+    Hotkey { token: Option<String> },
 }
 
 pub struct Platform {
     connection: Connection,
     event_loop: EventLoop<'static, State>,
     state: State,
+    app_id: String,
 }
 
 struct State {
@@ -74,6 +86,7 @@ struct State {
     band_viewport: WpViewport,
     pixel: WlBuffer,
     fractional: Option<WpFractionalScaleV1>,
+    activation: Option<XdgActivationV1>,
     band_height: f64,
     size: Option<(u32, u32)>,
     scale: f64,
@@ -110,6 +123,32 @@ impl Platform {
     pub fn set_opaque(&mut self, opaque: bool) {
         self.state.opaque = opaque;
         self.state.update_opaque_region();
+    }
+
+    pub fn bind_hotkey(&mut self, shortcut: Shortcut) -> Result<(), Error> {
+        let (sender, channel) = channel::channel();
+        self.event_loop
+            .handle()
+            .insert_source(channel, |event, _, state| {
+                if let channel::Event::Msg(token) = event {
+                    state.events.push(Event::Hotkey { token });
+                }
+            })
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot add the hotkey channel to the event loop");
+                NO_EVENT_LOOP
+            })?;
+        portal::spawn(self.app_id.clone(), shortcut, sender);
+        Ok(())
+    }
+
+    pub fn activate(&self, token: String) {
+        match &self.state.activation {
+            Some(activation) => activation.activate(token, self.state.window.wl_surface()),
+            None => tracing::info!(
+                "the compositor lacks xdg-activation, so rappel cannot take the focus"
+            ),
+        }
     }
 
     pub fn request_frame(&self) {
@@ -165,6 +204,7 @@ impl Platform {
             .bind(&qh, 1..=1, Ignore)
             .map_err(|e| missing("wp_single_pixel_buffer_manager_v1", &e))?;
         let fractional: Option<WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, Ignore).ok();
+        let activation: Option<XdgActivationV1> = globals.bind(&qh, 1..=1, Ignore).ok();
 
         let surface = compositor.create_surface(&qh);
         let toplevel_viewport = viewporter.get_viewport(&surface, &qh, Ignore);
@@ -199,6 +239,7 @@ impl Platform {
             band_viewport,
             pixel,
             fractional,
+            activation,
             band_height: options.band_height.clamp(0.0, 1.0),
             size: None,
             scale: 1.0,
@@ -210,6 +251,7 @@ impl Platform {
             connection,
             event_loop,
             state,
+            app_id: options.app_id.clone(),
         })
     }
 }

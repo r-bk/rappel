@@ -81,7 +81,7 @@ impl Band {
                         Event::Frame => {
                             counted.fetch_add(1, Ordering::Relaxed);
                         }
-                        Event::Close => {}
+                        Event::Close | Event::Hotkey { .. } => {}
                     }
                 }
             }
