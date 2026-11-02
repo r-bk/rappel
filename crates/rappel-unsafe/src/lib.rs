@@ -11,8 +11,7 @@ use raw_window_handle::{
     WaylandWindowHandle, WindowHandle,
 };
 use wayland_backend::client::Backend;
-use wayland_client::Proxy;
-use wayland_client::protocol::wl_surface::WlSurface;
+use wayland_client::{Proxy, protocol::wl_surface::WlSurface};
 
 use crate::errors::kind::*;
 
@@ -54,24 +53,30 @@ impl HasWindowHandle for WaylandSurfaceHandle {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::net::UnixStream;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::thread;
-    use std::time::Duration;
+    use std::{
+        os::unix::net::UnixStream,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        thread,
+        time::Duration,
+    };
 
     use raw_window_handle::{
         HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
     };
-    use wayland_client::globals::{GlobalListContents, registry_queue_init};
-    use wayland_client::protocol::wl_compositor::WlCompositor;
-    use wayland_client::protocol::wl_registry::WlRegistry;
-    use wayland_client::protocol::wl_surface::WlSurface;
-    use wayland_client::{Connection, Proxy, QueueHandle, delegate_noop};
-    use wayland_server::protocol::wl_compositor::{self, WlCompositor as ServerCompositor};
-    use wayland_server::protocol::wl_surface::WlSurface as ServerSurface;
+    use wayland_client::{
+        Connection, Proxy, QueueHandle, delegate_noop,
+        globals::{GlobalListContents, registry_queue_init},
+        protocol::{wl_compositor::WlCompositor, wl_registry::WlRegistry, wl_surface::WlSurface},
+    };
     use wayland_server::{
         Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource,
+        protocol::{
+            wl_compositor::{self, WlCompositor as ServerCompositor},
+            wl_surface::WlSurface as ServerSurface,
+        },
     };
 
     use super::WaylandSurfaceHandle;
