@@ -1,15 +1,15 @@
-use std::collections::HashMap;
-use std::future::Future;
-use std::ops::Range;
-use std::pin::pin;
-use std::sync::mpsc;
-use std::task::{Context, Poll, Waker};
+use std::{
+    collections::HashMap,
+    future::Future,
+    ops::Range,
+    pin::pin,
+    sync::mpsc,
+    task::{Context, Poll, Waker},
+};
 
 use rappel_text::{Bitmap, Format};
 
-use crate::atlas::Shelves;
-use crate::errors::kind::*;
-use crate::{Correction, Error, Rgba, Scene};
+use crate::{Correction, Error, Rgba, Scene, atlas::Shelves, errors::kind::*};
 
 const ATLAS_SIZE: u32 = 1024;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

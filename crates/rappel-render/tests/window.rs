@@ -1,30 +1,38 @@
-use std::fs::File;
-use std::os::unix::fs::FileExt;
-use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::{
+    fs::File,
+    os::unix::{fs::FileExt, net::UnixStream},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
-use rappel_render::errors::kind::*;
 use rappel_render::{
     Correction, Glyph, Presented, Renderer, RendererOptions, Rgba, Scene, WindowRenderer,
+    errors::kind::*,
 };
 use rappel_text::{Bitmap, Format};
 use rappel_unsafe::WaylandSurfaceHandle;
-use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::wl_compositor::WlCompositor as ClientCompositor;
-use wayland_client::protocol::wl_registry::WlRegistry;
-use wayland_client::protocol::wl_surface::WlSurface as ClientSurface;
-use wayland_client::{Connection, EventQueue, QueueHandle, delegate_noop};
-use wayland_server::protocol::wl_buffer::{self, WlBuffer};
-use wayland_server::protocol::wl_callback::{self, WlCallback};
-use wayland_server::protocol::wl_compositor::{self, WlCompositor};
-use wayland_server::protocol::wl_shm::{self, WlShm};
-use wayland_server::protocol::wl_shm_pool::{self, WlShmPool};
-use wayland_server::protocol::wl_surface::{self, WlSurface};
+use wayland_client::{
+    Connection, EventQueue, QueueHandle, delegate_noop,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::{
+        wl_compositor::WlCompositor as ClientCompositor, wl_registry::WlRegistry,
+        wl_surface::WlSurface as ClientSurface,
+    },
+};
 use wayland_server::{
     Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource,
+    protocol::{
+        wl_buffer::{self, WlBuffer},
+        wl_callback::{self, WlCallback},
+        wl_compositor::{self, WlCompositor},
+        wl_shm::{self, WlShm},
+        wl_shm_pool::{self, WlShmPool},
+        wl_surface::{self, WlSurface},
+    },
 };
 
 const TRANSLUCENT: Rgba = Rgba {
