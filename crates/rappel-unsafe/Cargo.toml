@@ -10,7 +10,11 @@ publish = false
 raw-window-handle = "0.6"
 tighterror = "0.0.24"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
-wayland-backend = { version = "0.3", features = ["client_system", "dlopen", "rwh_06"] }
+wayland-backend = { version = "0.3", features = [
+    "client_system",
+    "dlopen",
+    "rwh_06",
+] }
 wayland-client = "0.31"
 
 [dev-dependencies]

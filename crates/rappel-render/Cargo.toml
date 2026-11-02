@@ -11,7 +11,12 @@ rappel-text = { path = "../rappel-text" }
 raw-window-handle = "0.6"
 tighterror = "0.0.24"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
+wgpu = { version = "30", default-features = false, features = [
+    "std",
+    "parking_lot",
+    "vulkan",
+    "wgsl",
+] }
 
 [dev-dependencies]
 rappel-unsafe = { path = "../rappel-unsafe" }
