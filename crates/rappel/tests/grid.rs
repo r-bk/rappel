@@ -1,7 +1,7 @@
 mod common;
 
-use common::{logged, logs, start};
-use rappel_harness::{Client, Session, SessionOptions};
+use common::{logged, logs, session, start};
+use rappel_harness::{Client, Session};
 
 const BAND_HEIGHT: f64 = 0.5;
 const WHITE: [u8; 3] = [255, 255, 255];
@@ -52,7 +52,7 @@ fn wait_for_band(session: &mut Session, rappel: &mut Client, points: &Points, ba
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_sample_on_an_opaque_band() {
     logs();
-    let mut session = Session::start(SessionOptions::default()).unwrap();
+    let mut session = session();
     let points = points(&session);
     // Start rappel and wait until it has the focus.
     let mut rappel = start(&mut session, &[]);
@@ -71,7 +71,7 @@ fn shows_the_sample_on_an_opaque_band() {
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_sample_on_a_translucent_band() {
     logs();
-    let mut session = Session::start(SessionOptions::default()).unwrap();
+    let mut session = session();
     let points = points(&session);
     // Note the desktop where the band's background will be, and check that
     // it is bright enough to tell a translucent band from an opaque one.

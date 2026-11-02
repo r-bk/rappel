@@ -1,6 +1,6 @@
 use std::{ffi::OsString, fs, path::Path};
 
-use rappel_harness::{Client, Error, Session, Window};
+use rappel_harness::{App, Client, Error, Session, SessionOptions, Window};
 
 pub const APP_ID: &str = "io.rbk.rappel";
 const VULKAN_DRIVERS: &str = "/usr/share/vulkan/icd.d";
@@ -12,6 +12,18 @@ pub fn logs() {
         .with_env_filter(filter)
         .with_test_writer()
         .try_init();
+}
+
+pub fn session() -> Session {
+    Session::start(SessionOptions {
+        apps: vec![App {
+            id: APP_ID.to_owned(),
+            exec: env!("CARGO_BIN_EXE_rappel").into(),
+            shortcuts: vec![("toggle".to_owned(), "F12".to_owned())],
+        }],
+        ..SessionOptions::default()
+    })
+    .unwrap()
 }
 
 pub fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error> {

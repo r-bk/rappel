@@ -24,6 +24,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = [
 
 [dev-dependencies]
 rappel-harness = { path = "../rappel-harness" }
+wayland-client = "0.31"
 
 [build-dependencies]
 tighterror-build = "0.0.24"
