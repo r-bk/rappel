@@ -66,10 +66,11 @@ global.get_window_actors().map(actor => {
 
 static SESSIONS: AtomicU32 = AtomicU32::new(0);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionOptions {
     pub width: u32,
     pub height: u32,
+    pub apps: Vec<App>,
 }
 
 impl Default for SessionOptions {
@@ -77,8 +78,16 @@ impl Default for SessionOptions {
         SessionOptions {
             width: 1280,
             height: 800,
+            apps: Vec::new(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct App {
+    pub id: String,
+    pub exec: PathBuf,
+    pub shortcuts: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -123,7 +132,7 @@ impl Session {
             remote: None,
             keep: false,
         };
-        session.prepare().map_err(|error| {
+        session.prepare(&options.apps).map_err(|error| {
             tracing::warn!(%error, dir = %session.dir.display(), "cannot prepare the session directory");
             DIR_FAILED
         })?;
@@ -352,10 +361,11 @@ impl Session {
         }
     }
 
-    fn prepare(&self) -> std::io::Result<()> {
+    fn prepare(&self, apps: &[App]) -> std::io::Result<()> {
         for sub in [
             "home",
             "config/glib-2.0/settings",
+            "data/applications",
             "data/dbus-1/services",
             "cache",
             "state",
@@ -365,7 +375,23 @@ impl Session {
             fs::create_dir_all(self.dir.join(sub))?;
         }
         fs::set_permissions(self.dir.join("run"), Permissions::from_mode(0o700))?;
-        fs::write(self.dir.join("config/glib-2.0/settings/keyfile"), KEYFILE)?;
+        fs::write(
+            self.dir.join("config/glib-2.0/settings/keyfile"),
+            keyfile(apps),
+        )?;
+        for app in apps {
+            fs::write(
+                self.dir
+                    .join("data/applications")
+                    .join(format!("{}.desktop", app.id)),
+                desktop_entry(app).ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!("{} needs quoting in a desktop file", app.exec.display()),
+                    )
+                })?,
+            )?;
+        }
         let services = self.dir.join("data/dbus-1/services");
         for name in PORTAL_SERVICES {
             let file = format!("{name}.service");
@@ -792,6 +818,47 @@ fn flag(name: &str, path: &Path) -> OsString {
     flag
 }
 
+fn keyfile(apps: &[App]) -> String {
+    let granted: Vec<&App> = apps
+        .iter()
+        .filter(|app| !app.shortcuts.is_empty())
+        .collect();
+    if granted.is_empty() {
+        return KEYFILE.to_owned();
+    }
+    let ids: Vec<String> = granted.iter().map(|app| format!("'{}'", app.id)).collect();
+    let mut text = format!(
+        "{KEYFILE}\n[org/gnome/settings-daemon/global-shortcuts]\napplications=[{}]\n",
+        ids.join(", ")
+    );
+    for app in granted {
+        let shortcuts: Vec<String> = app
+            .shortcuts
+            .iter()
+            .map(|(id, trigger)| {
+                format!("('{id}', {{'shortcuts': <['{trigger}']>, 'description': <'{id}'>}})")
+            })
+            .collect();
+        text.push_str(&format!(
+            "\n[org/gnome/settings-daemon/global-shortcuts/{}]\nshortcuts=[{}]\n",
+            app.id,
+            shortcuts.join(", ")
+        ));
+    }
+    text
+}
+
+fn desktop_entry(app: &App) -> Option<String> {
+    let exec = app.exec.to_str().filter(|path| {
+        path.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._+-".contains(&b))
+    })?;
+    Some(format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec={exec}\n",
+        app.id
+    ))
+}
+
 fn bus_config(kind: &str, socket: &Path, services: Option<&Path>) -> String {
     let services = services
         .map(|dir| format!("  <servicedir>{}</servicedir>\n", dir.display()))
@@ -812,4 +879,45 @@ fn bus_config(kind: &str, socket: &Path, services: Option<&Path>) -> String {
 "#,
         socket = socket.display(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Exercises the GSettings keyfile of a session.
+    // Simulates a session without apps, and one with an app whose shortcut
+    // GNOME already approved, so that no dialog asks for it.
+    #[test]
+    fn grants_the_shortcuts_of_apps() {
+        // Without apps the keyfile holds the harness's own settings only.
+        assert_eq!(keyfile(&[]), KEYFILE);
+        // An app with a shortcut is listed, and its shortcut is stored at
+        // the app's path, in GNOME's accelerator format.
+        let app = App {
+            id: "io.rbk.rappel".to_owned(),
+            exec: PathBuf::from("/bin/rappel"),
+            shortcuts: vec![("toggle".to_owned(), "F12".to_owned())],
+        };
+        let text = keyfile(std::slice::from_ref(&app));
+        assert!(text.starts_with(KEYFILE));
+        assert!(text.contains(
+            "[org/gnome/settings-daemon/global-shortcuts]\napplications=['io.rbk.rappel']\n"
+        ));
+        assert!(text.contains(
+            "[org/gnome/settings-daemon/global-shortcuts/io.rbk.rappel]\n\
+             shortcuts=[('toggle', {'shortcuts': <['F12']>, 'description': <'toggle'>})]\n"
+        ));
+        // The app's desktop file runs the given program.
+        assert_eq!(
+            desktop_entry(&app).unwrap(),
+            "[Desktop Entry]\nType=Application\nName=io.rbk.rappel\nExec=/bin/rappel\n"
+        );
+        // A program whose path would need quoting there is refused.
+        let spaced = App {
+            exec: PathBuf::from("/my work/rappel"),
+            ..app
+        };
+        assert!(desktop_entry(&spaced).is_none());
+    }
 }

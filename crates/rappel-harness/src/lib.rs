@@ -8,4 +8,4 @@ pub mod errors {
 
 pub use capture::Frame;
 pub use errors::Error;
-pub use session::{Client, Session, SessionOptions, Window};
+pub use session::{App, Client, Session, SessionOptions, Window};
