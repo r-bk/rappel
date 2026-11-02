@@ -7,7 +7,7 @@ mod errors {
 
 use std::{process::ExitCode, time::Duration};
 
-use rappel_linux::{Event, Platform, PlatformOptions};
+use rappel_linux::{Event, Platform, PlatformOptions, Shortcut};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
 
 use crate::{
@@ -19,6 +19,8 @@ use crate::{
 const APP_ID: &str = "io.rbk.rappel";
 const BAND_HEIGHT: f64 = 0.5;
 const RETRY: Duration = Duration::from_millis(16);
+const HOTKEY: &str = "toggle";
+const HOTKEY_TRIGGER: &str = "F12";
 const USAGE: &str = "usage: rappel [--opacity <0 to 1>]";
 
 fn main() -> ExitCode {
@@ -69,6 +71,11 @@ fn run(options: &Options) -> Result<(), Error> {
     };
     platform.set_opaque(alpha == u8::MAX);
     let mut grid = Grid::new(alpha, renderer.draws_subpixel())?;
+    platform.bind_hotkey(Shortcut {
+        id: HOTKEY.to_owned(),
+        description: "Show and hide rappel".to_owned(),
+        trigger: HOTKEY_TRIGGER.to_owned(),
+    })?;
     let mut size = None;
     let mut pending = false;
     loop {
@@ -82,8 +89,12 @@ fn run(options: &Options) -> Result<(), Error> {
                     size = Some((width, height, scale));
                     pending = true;
                 }
-                Event::Frame | Event::Hotkey { .. } => {}
+                Event::Frame => {}
                 Event::Close => return Ok(()),
+                Event::Hotkey { token: Some(token) } => platform.activate(token),
+                Event::Hotkey { token: None } => {
+                    tracing::info!("the hotkey came without an activation token");
+                }
             }
         }
         if let (true, Some((width, height, scale))) = (pending, size) {

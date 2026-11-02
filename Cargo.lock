@@ -1077,6 +1077,7 @@ dependencies = [
  "tighterror-build",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
 ]
 
 [[package]]
