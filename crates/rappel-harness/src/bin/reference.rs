@@ -10,7 +10,7 @@ fn main() -> Result<(), Error> {
         .init();
     let connection = Connection::connect_to_env().map_err(|error| {
         tracing::warn!(%error, "cannot connect to the compositor");
-        Error::from(NO_COMPOSITOR)
+        NO_COMPOSITOR
     })?;
     reference::run(&connection)
 }
