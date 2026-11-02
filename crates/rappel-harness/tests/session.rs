@@ -85,3 +85,40 @@ fn passes_environment_variables_to_clients() {
         .unwrap();
     assert_eq!(written, "given wayland-harness");
 }
+
+// Exercises the desktop portals of a session.
+// Simulates a client that reads the GlobalShortcuts portal, which the
+// session bus starts on demand, and which GNOME's backend provides only
+// when it reaches the shell.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn starts_the_desktop_portals() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Read the version of the GlobalShortcuts portal with busctl.
+    let mut client = session
+        .spawn(
+            "busctl",
+            "busctl",
+            [
+                "--user",
+                "get-property",
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.GlobalShortcuts",
+                "version",
+            ],
+        )
+        .unwrap();
+    let out = session.dir().join("log").join("busctl");
+    let written = session
+        .wait_for("busctl to read the portal", |_| {
+            Ok(client
+                .has_exited()
+                .then(|| fs::read_to_string(&out).ok())
+                .flatten())
+        })
+        .unwrap();
+    // The portal answers with its version, an unsigned integer.
+    assert!(written.starts_with("u "), "{written}");
+}
