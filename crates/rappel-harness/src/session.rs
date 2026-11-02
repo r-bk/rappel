@@ -61,6 +61,7 @@ global.get_window_actors().map(actor => {
         width: rect.width,
         height: rect.height,
         focused: window.has_focus(),
+        minimized: window.minimized,
     };
 })";
 
@@ -100,6 +101,7 @@ pub struct Window {
     pub width: i32,
     pub height: i32,
     pub focused: bool,
+    pub minimized: bool,
 }
 
 pub struct Session {

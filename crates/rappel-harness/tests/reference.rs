@@ -157,3 +157,42 @@ fn focuses_a_window_on_click() {
         })
         .unwrap();
 }
+
+// Exercises the state of windows that the session reports.
+// Simulates a window that the shell minimizes, as a user does from the
+// window menu.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn reports_minimized_windows() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start the reference client; while shown, it is not minimized.
+    let mut client = session
+        .spawn("reference", env!("CARGO_BIN_EXE_reference"), [""; 0])
+        .unwrap();
+    let window = session
+        .wait_for("the reference client to get the focus", |session| {
+            assert!(!client.has_exited(), "the reference client exited");
+            let windows = session.windows()?;
+            Ok(windows
+                .into_iter()
+                .find(|window| window.app_id == APP_ID && window.focused))
+        })
+        .unwrap();
+    assert!(!window.minimized);
+    // Minimize it through the shell; the session reports it minimized.
+    session
+        .eval::<bool>(&format!(
+            "global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() == {}).minimize(); true",
+            window.id
+        ))
+        .unwrap();
+    session
+        .wait_for("the window to be minimized", |session| {
+            Ok(session
+                .windows()?
+                .into_iter()
+                .find(|found| found.id == window.id && found.minimized))
+        })
+        .unwrap();
+}
