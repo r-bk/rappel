@@ -1,0 +1,25 @@
+module errors {
+    category Args {
+        error NO_SUCH_OPTION display="the command line has an unknown option"
+        error NO_VALUE display="an option has no value"
+        error BAD_VALUE display="an option has a wrong value"
+    }
+    category Linux {
+        spec {
+            wrap-error-type rappel_linux::errors::Error
+            wrap-kind-type rappel_linux::errors::ErrorKind
+        }
+    }
+    category Render {
+        spec {
+            wrap-error-type rappel_render::errors::Error
+            wrap-kind-type rappel_render::errors::ErrorKind
+        }
+    }
+    category Text {
+        spec {
+            wrap-error-type rappel_text::errors::Error
+            wrap-kind-type rappel_text::errors::ErrorKind
+        }
+    }
+}

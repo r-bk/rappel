@@ -1,0 +1,32 @@
+[package]
+name = "rappel"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rappel-linux = { path = "../rappel-linux" }
+rappel-render = { path = "../rappel-render" }
+rappel-text = { path = "../rappel-text" }
+tighterror = "0.0.24"
+tracing = { version = "0.1", default-features = false, features = [
+    "std",
+    "release_max_level_info",
+] }
+tracing-subscriber = { version = "0.3", default-features = false, features = [
+    "env-filter",
+    "fmt",
+    "std",
+    "tracing-log",
+] }
+
+[dev-dependencies]
+rappel-harness = { path = "../rappel-harness" }
+
+[build-dependencies]
+tighterror-build = "0.0.24"
+
+[lints]
+workspace = true

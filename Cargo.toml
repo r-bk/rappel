@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/rappel",
     "crates/rappel-harness",
     "crates/rappel-linux",
     "crates/rappel-render",
