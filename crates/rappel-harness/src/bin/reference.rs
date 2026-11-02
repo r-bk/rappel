@@ -1,5 +1,4 @@
-use rappel_harness::errors::kind::*;
-use rappel_harness::{Error, reference};
+use rappel_harness::{Error, errors::kind::*, reference};
 use wayland_client::Connection;
 
 fn main() -> Result<(), Error> {
