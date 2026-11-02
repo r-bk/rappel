@@ -43,7 +43,7 @@ impl Correction {
             contrast = self.contrast,
             "the text correction is out of range"
         );
-        Err(BAD_CORRECTION.into())
+        BAD_CORRECTION.into()
     }
 
     pub(crate) fn ratios(self) -> [f32; 4] {
