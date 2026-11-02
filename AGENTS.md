@@ -52,6 +52,7 @@ but not nested `AGENTS.md` files
   a time. They are `#[ignore]`, so the check builds them but does not run
   them, and only they may be. Run it when a change touches what they
   test.
+- `taplo fmt` formats the TOML files with the settings in `.taplo.toml`.
 - The hook accepts a push only of `HEAD` or of commits below it, which covers
   a stack pushed from its top layer. It refuses a dirty tree, runs the
   check, and refuses again if the tree or `HEAD` changed while the check
@@ -210,6 +211,9 @@ The fast path skipped C1 controls inside UTF-8 sequences.
 ## Code
 
 - Rust edition 2024, the pinned toolchain, rustfmt defaults.
+- TOML files in taplo's layout, which wraps arrays at 80 columns
+  ([options](https://taplo.tamasfe.dev/configuration/formatter-options.html)),
+  with a 4-space indent.
 - No comments and no doc comments, with two exceptions:
   - Tests: every test case says what it exercises and what it simulates,
     and the steps inside it say what each one does.

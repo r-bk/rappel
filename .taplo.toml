@@ -1,0 +1,5 @@
+exclude = [".claude/**", "target/**"]
+
+[formatting]
+column_width = 80
+indent_string = "    "
