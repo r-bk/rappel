@@ -65,6 +65,7 @@ pub enum Event {
     Frame,
     Close,
     Hotkey { token: Option<String> },
+    Focus(bool),
 }
 
 pub struct Platform {
@@ -87,6 +88,7 @@ struct State {
     pixel: WlBuffer,
     fractional: Option<WpFractionalScaleV1>,
     activation: Option<XdgActivationV1>,
+    focused: bool,
     band_height: f64,
     size: Option<(u32, u32)>,
     scale: f64,
@@ -240,6 +242,7 @@ impl Platform {
             pixel,
             fractional,
             activation,
+            focused: false,
             band_height: options.band_height.clamp(0.0, 1.0),
             size: None,
             scale: 1.0,
@@ -323,6 +326,10 @@ impl WindowHandler for State {
             _ => self.size.unwrap_or(FALLBACK_SIZE),
         };
         self.resize(width, height);
+        if configure.is_activated() != self.focused {
+            self.focused = configure.is_activated();
+            self.events.push(Event::Focus(self.focused));
+        }
     }
 }
 

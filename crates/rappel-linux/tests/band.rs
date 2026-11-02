@@ -36,6 +36,7 @@ fn logs() {
 struct Band {
     stop: Arc<AtomicBool>,
     frames: Arc<AtomicU32>,
+    focused: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -45,6 +46,8 @@ impl Band {
         let stopped = stop.clone();
         let frames = Arc::new(AtomicU32::new(0));
         let counted = frames.clone();
+        let focused = Arc::new(AtomicBool::new(false));
+        let focus = focused.clone();
         let thread = thread::spawn(move || {
             let options = PlatformOptions {
                 app_id: APP_ID.to_owned(),
@@ -81,6 +84,7 @@ impl Band {
                         Event::Frame => {
                             counted.fetch_add(1, Ordering::Relaxed);
                         }
+                        Event::Focus(has) => focus.store(has, Ordering::Relaxed),
                         Event::Close | Event::Hotkey { .. } => {}
                     }
                 }
@@ -90,6 +94,7 @@ impl Band {
         Band {
             stop,
             frames,
+            focused,
             thread: Some(thread),
         }
     }
@@ -149,7 +154,7 @@ fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error> {
 // covers the work area, the band shows at its top, and the rest of the
 // toplevel lets both the picture and the clicks through, while the band
 // takes its clicks. The band's own frame callback reports when its frame
-// was shown.
+// was shown, and rappel learns when it loses and regains the focus.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_band_over_a_click_through_toplevel() {
@@ -172,6 +177,13 @@ fn shows_the_band_over_a_click_through_toplevel() {
         .wait_for("rappel to get the focus", |session| {
             band.check();
             focused(session, APP_ID)
+        })
+        .unwrap();
+    // rappel learns that it has the focus.
+    session
+        .wait_for("rappel to see the focus", |_| {
+            band.check();
+            Ok(band.focused.load(Ordering::Relaxed).then_some(()))
         })
         .unwrap();
     // The toplevel covers the work area of the monitor.
@@ -221,6 +233,13 @@ fn shows_the_band_over_a_click_through_toplevel() {
             focused(session, reference::APP_ID)
         })
         .unwrap();
+    // rappel learns that it lost the focus.
+    session
+        .wait_for("rappel to see the focus go", |_| {
+            band.check();
+            Ok((!band.focused.load(Ordering::Relaxed)).then_some(()))
+        })
+        .unwrap();
     // A click in the band reaches rappel.
     session
         .click(f64::from(in_band.0), f64::from(in_band.1))
@@ -229,6 +248,13 @@ fn shows_the_band_over_a_click_through_toplevel() {
         .wait_for("rappel to get the focus back", |session| {
             band.check();
             focused(session, APP_ID)
+        })
+        .unwrap();
+    // rappel learns that it has the focus again.
+    session
+        .wait_for("rappel to see the focus come", |_| {
+            band.check();
+            Ok(band.focused.load(Ordering::Relaxed).then_some(()))
         })
         .unwrap();
 }
