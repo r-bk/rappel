@@ -30,7 +30,7 @@ impl Face {
     pub fn from_bytes(path: &Path, index: u32, bytes: Arc<Vec<u8>>) -> Result<Self, Error> {
         let no_face = || {
             tracing::warn!(path = %path.display(), index, "the font file holds no such face");
-            Error::from(NO_FACE)
+            NO_FACE
         };
         let source: Arc<dyn AsRef<[u8]> + Send + Sync> = bytes.clone();
         let base = Font::new(source, index & FACE_MASK).ok_or_else(no_face)?;
@@ -39,7 +39,7 @@ impl Face {
             instance if instance <= base.named_instances().len() => {
                 base.instance_builder().named_instance(instance - 1).build()
             }
-            _ => return Err(no_face()),
+            _ => return no_face().into(),
         };
         Ok(Self {
             path: path.to_owned(),
