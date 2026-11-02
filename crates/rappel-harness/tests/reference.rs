@@ -1,8 +1,7 @@
 mod common;
 
 use common::logs;
-use rappel_harness::reference::APP_ID;
-use rappel_harness::{Session, SessionOptions};
+use rappel_harness::{Session, SessionOptions, reference::APP_ID};
 
 const FIRST_COLOR: [u8; 4] = [0x20, 0x60, 0xc0, 0xff];
 const SECOND_COLOR: [u8; 4] = [0xe0, 0xa0, 0x20, 0xff];

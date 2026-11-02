@@ -1,7 +1,6 @@
 mod common;
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
 use common::logs;
 use rappel_harness::{Session, SessionOptions};

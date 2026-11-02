@@ -1,26 +1,27 @@
-use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
-use std::fs::{self, DirBuilder, File, Permissions};
-use std::future::{Future, poll_fn};
-use std::io::{BufRead, BufReader, ErrorKind};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::{Path, PathBuf};
-use std::pin::pin;
-use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::task::Poll;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    ffi::{OsStr, OsString},
+    fs::{self, DirBuilder, File, Permissions},
+    future::{Future, poll_fn},
+    io::{BufRead, BufReader, ErrorKind},
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::{Path, PathBuf},
+    pin::pin,
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        mpsc::{self, RecvTimeoutError},
+    },
+    task::Poll,
+    thread,
+    time::{Duration, Instant},
+};
 
 use rustix::process::{Pid, Signal, getuid, kill_process};
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, de::DeserializeOwned};
 
-use crate::errors::kind::*;
-use crate::{Error, Frame, capture};
+use crate::{Error, Frame, capture, errors::kind::*};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);

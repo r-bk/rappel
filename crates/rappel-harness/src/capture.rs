@@ -1,17 +1,17 @@
-use std::cell::RefCell;
-use std::path::Path;
-use std::rc::Rc;
-use std::time::Duration;
+use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
 
 use pipewire as pw;
-use pw::properties::properties;
-use pw::spa;
-use pw::spa::buffer::meta::{MetaHeader, MetaHeaderFlags};
-use pw::spa::param::video::{VideoFormat, VideoInfoRaw};
-use pw::spa::pod::Pod;
+use pw::{
+    properties::properties,
+    spa,
+    spa::{
+        buffer::meta::{MetaHeader, MetaHeaderFlags},
+        param::video::{VideoFormat, VideoInfoRaw},
+        pod::Pod,
+    },
+};
 
-use crate::Error;
-use crate::errors::kind::*;
+use crate::{Error, errors::kind::*};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
@@ -280,8 +280,10 @@ fn pipewire_failed(error: pw::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use pipewire::spa::param::video::{VideoFormat, VideoInfoRaw};
-    use pipewire::spa::utils::Rectangle;
+    use pipewire::spa::{
+        param::video::{VideoFormat, VideoInfoRaw},
+        utils::Rectangle,
+    };
 
     use super::convert;
     use crate::errors::kind::*;
