@@ -1,13 +1,14 @@
-use std::ffi::{CStr, CString};
-use std::path::PathBuf;
+use std::{
+    ffi::{CStr, CString},
+    path::PathBuf,
+};
 
 use fontconfig::{
     CharSet, FC_DPI, FC_FAMILY, FC_FILE, FC_FONTFORMAT, FC_HINT_STYLE, FC_LCD_FILTER, FC_SIZE,
     FC_SLANT, FC_STYLE, FC_WEIGHT, FontFormat, Fontconfig, FontconfigError, Pattern,
 };
 
-use crate::Error;
-use crate::errors::kind::*;
+use crate::{Error, errors::kind::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weight {

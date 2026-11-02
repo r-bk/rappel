@@ -1,9 +1,11 @@
 use skrifa::{DrawMemory, GlyphId, HintOptions, OutlineSource, PathSink, RasterTarget, ScalerFont};
 use zeno::{Command, Mask};
 
-use crate::errors::kind::*;
-use crate::raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
-use crate::{Error, Face, HintStyle, LcdFilter};
+use crate::{
+    Error, Face, HintStyle, LcdFilter,
+    errors::kind::*,
+    raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions},
+};
 
 const SUBPIXELS: i32 = 3;
 const LIMIT: f32 = 8192.0;

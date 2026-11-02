@@ -1,13 +1,12 @@
-use std::borrow::Borrow;
-use std::sync::Arc;
+use std::{borrow::Borrow, sync::Arc};
 
-use freetype::bitmap::PixelMode;
-use freetype::face::LoadFlag;
-use freetype::{Library, Matrix, RenderMode, Vector};
+use freetype::{Library, Matrix, RenderMode, Vector, bitmap::PixelMode, face::LoadFlag};
 
-use crate::errors::kind::*;
-use crate::raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
-use crate::{Error, Face, HintStyle, LcdFilter};
+use crate::{
+    Error, Face, HintStyle, LcdFilter,
+    errors::kind::*,
+    raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions},
+};
 
 const IDENTITY: Matrix = Matrix {
     xx: 0x10000,
