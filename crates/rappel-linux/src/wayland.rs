@@ -78,6 +78,7 @@ struct State {
     size: Option<(u32, u32)>,
     scale: f64,
     band_size: Option<(u32, u32, f64)>,
+    opaque: bool,
     events: Vec<Event>,
 }
 
@@ -104,6 +105,11 @@ impl Platform {
 
     pub fn band_handle(&self) -> Result<WaylandSurfaceHandle, Error> {
         Ok(WaylandSurfaceHandle::new(self.state.band.clone())?)
+    }
+
+    pub fn set_opaque(&mut self, opaque: bool) {
+        self.state.opaque = opaque;
+        self.state.update_opaque_region();
     }
 
     pub fn request_frame(&self) {
@@ -197,6 +203,7 @@ impl Platform {
             size: None,
             scale: 1.0,
             band_size: None,
+            opaque: false,
             events: Vec::new(),
         };
         Ok(Platform {
@@ -236,11 +243,23 @@ impl State {
         self.band_size = Some(band);
         self.band_viewport
             .set_destination(width as i32, band_height as i32);
+        self.update_opaque_region();
         self.events.push(Event::Configure {
             width,
             height: band_height,
             scale: self.scale,
         });
+    }
+
+    fn update_opaque_region(&self) {
+        let region = match self.band_size {
+            Some((width, height, _)) if self.opaque => Region::new(&self.compositor)
+                .ok()
+                .inspect(|region| region.add(0, 0, width as i32, height as i32)),
+            _ => None,
+        };
+        self.band
+            .set_opaque_region(region.as_ref().map(Region::wl_region));
     }
 }
 
