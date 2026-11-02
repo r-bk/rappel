@@ -42,6 +42,12 @@ enable-hot-corners=false
 [org/gnome/shell]
 welcome-dialog-last-shown-version='999'
 ";
+const SYSTEM_SERVICES: &str = "/usr/share/dbus-1/services";
+const PORTAL_SERVICES: [&str; 3] = [
+    "org.freedesktop.portal.Desktop",
+    "org.freedesktop.impl.portal.desktop.gnome",
+    "org.gnome.Settings.GlobalShortcutsProvider",
+];
 const WINDOWS_SCRIPT: &str = "\
 global.get_window_actors().map(actor => {
     const window = actor.meta_window;
@@ -361,6 +367,13 @@ impl Session {
         fs::set_permissions(self.dir.join("run"), Permissions::from_mode(0o700))?;
         fs::write(self.dir.join("config/glib-2.0/settings/keyfile"), KEYFILE)?;
         let services = self.dir.join("data/dbus-1/services");
+        for name in PORTAL_SERVICES {
+            let file = format!("{name}.service");
+            let installed = Path::new(SYSTEM_SERVICES).join(&file);
+            if let Err(error) = fs::copy(&installed, services.join(&file)) {
+                tracing::info!(%error, file = %installed.display(), "a portal service is missing, so the portals may not start");
+            }
+        }
         fs::write(
             self.dir.join("session.conf"),
             bus_config("session", &self.dir.join("session_bus"), Some(&services)),
