@@ -61,9 +61,25 @@ async fn run(
     ]);
     let results = request(&bus, "CreateSession", "rappel_session", &(options,)).await?;
     let session = session_handle(&results)?;
-    let mut activations = signals(&bus, PORTAL, SHORTCUTS, "Activated", PORTAL_PATH, None).await?;
-    let mut closed = signals(&bus, PORTAL, SESSION, "Closed", session.as_str(), None).await?;
-    let mut gone = signals(&bus, BUS, BUS, "NameOwnerChanged", BUS_PATH, Some(PORTAL)).await?;
+    let mut shortcuts = signals(&bus, PORTAL, SHORTCUTS, None, PORTAL_PATH, None).await?;
+    let mut closed = signals(
+        &bus,
+        PORTAL,
+        SESSION,
+        Some("Closed"),
+        session.as_str(),
+        None,
+    )
+    .await?;
+    let mut gone = signals(
+        &bus,
+        BUS,
+        BUS,
+        Some("NameOwnerChanged"),
+        BUS_PATH,
+        Some(PORTAL),
+    )
+    .await?;
     let properties = HashMap::from([
         ("description", Variant::from(shortcut.description.as_str())),
         (
@@ -85,8 +101,10 @@ async fn run(
     )
     .await?;
     tracing::info!(id = shortcut.id, "the hotkey is bound");
+    let mut repeats = Repeats::default();
     loop {
-        let message = match next(&mut [&mut activations, &mut closed, &mut gone]).await? {
+        let streams = &mut [&mut shortcuts, &mut closed, &mut gone];
+        let message = match next(streams).await? {
             (0, message) => message,
             (1, _) => {
                 tracing::warn!("the portal closed the hotkey's session");
@@ -96,6 +114,12 @@ async fn run(
                 tracing::warn!("the desktop portal stopped, and the hotkey with it");
                 return Ok(());
             }
+        };
+        let header = message.header();
+        let pressed = match header.member().map(|member| member.as_str()) {
+            Some("Activated") => true,
+            Some("Deactivated") => false,
+            _ => continue,
         };
         let activation: Result<(OwnedObjectPath, String, u64, HashMap<String, OwnedVariant>), _> =
             message.body().deserialize();
@@ -107,12 +131,34 @@ async fn run(
         if handle != session || id != shortcut.id {
             continue;
         }
+        if !pressed {
+            repeats.release();
+            continue;
+        }
+        if !repeats.press() {
+            continue;
+        }
         let token = options
             .get("activation_token")
             .and_then(|token| String::try_from(token.clone()).ok());
         if sender.send(token).is_err() {
             return Ok(());
         }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Repeats {
+    held: bool,
+}
+
+impl Repeats {
+    fn press(&mut self) -> bool {
+        !std::mem::replace(&mut self.held, true)
+    }
+
+    fn release(&mut self) {
+        self.held = false;
     }
 }
 
@@ -147,7 +193,7 @@ where
         .map(|name| name.trim_start_matches(':').replace('.', "_"))
         .unwrap_or_default();
     let path = format!("{PORTAL_PATH}/request/{sender}/{token}");
-    let mut responses = signals(bus, PORTAL, REQUEST, "Response", &path, None).await?;
+    let mut responses = signals(bus, PORTAL, REQUEST, Some("Response"), &path, None).await?;
     call(bus, SHORTCUTS, method, body).await?;
     let (_, message) = next(&mut [&mut responses]).await?;
     let (response, results): (u32, HashMap<String, OwnedVariant>) =
@@ -181,7 +227,7 @@ async fn signals(
     bus: &Connection,
     sender: &str,
     interface: &str,
-    member: &str,
+    member: Option<&str>,
     path: &str,
     first: Option<&str>,
 ) -> Result<MessageStream, Error> {
@@ -189,8 +235,10 @@ async fn signals(
         .msg_type(Type::Signal)
         .sender(sender)
         .interface(interface)
-        .member(member)
         .path(path);
+    if let Some(member) = member {
+        rule = rule.member(member);
+    }
     if let Some(first) = first {
         rule = rule.arg(0, first);
     }
@@ -198,7 +246,7 @@ async fn signals(
     MessageStream::for_match_rule(rule, bus, None)
         .await
         .map_err(|error| {
-            tracing::warn!(%error, member, "cannot listen to a portal signal");
+            tracing::warn!(%error, interface, member, "cannot listen to a portal signal");
             PORTAL_FAILED.into()
         })
 }
@@ -229,4 +277,25 @@ async fn next(streams: &mut [&mut MessageStream]) -> Result<(usize, Message), Er
 fn bad_reply(error: zbus::Error) -> Error {
     tracing::warn!(%error, "the portal sent an unexpected message");
     PORTAL_FAILED.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Exercises telling a press of the hotkey from its autorepeat.
+    // Simulates the portal's Activated signals of a held key, however far
+    // apart they come, and its Deactivated on release.
+    #[test]
+    fn ignores_the_autorepeat_of_a_held_hotkey() {
+        let mut repeats = Repeats::default();
+        // The first activation is a press; those that repeat it are not.
+        assert!(repeats.press());
+        assert!(!repeats.press());
+        assert!(!repeats.press());
+        // After the release, the next activation is a press again.
+        repeats.release();
+        assert!(repeats.press());
+        assert!(!repeats.press());
+    }
 }
