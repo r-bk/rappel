@@ -26,7 +26,7 @@ use wayland_protocols::xdg::shell::client::{
 
 use crate::{Error, errors::kind::*};
 
-pub const APP_ID: &str = "io.github.r_bk.Rappel.Reference";
+pub const APP_ID: &str = "io.rbk.rappel.reference";
 const SIZE: (i32, i32) = (320, 240);
 const COLORS: [u32; 2] = [0xff20_60c0, 0xffe0_a020];
 
