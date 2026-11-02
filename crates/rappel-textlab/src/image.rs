@@ -1,7 +1,9 @@
-use std::fmt::Display;
-use std::fs::File;
-use std::io::{BufReader, BufWriter};
-use std::path::Path;
+use std::{
+    fmt::Display,
+    fs::File,
+    io::{BufReader, BufWriter},
+    path::Path,
+};
 
 use crate::errors::{Error, failed, kind::*};
 

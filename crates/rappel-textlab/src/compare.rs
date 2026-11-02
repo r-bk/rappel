@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
-use crate::errors::{Error, kind::*};
-use crate::image::Image;
-use crate::sample::Sample;
+use crate::{
+    errors::{Error, kind::*},
+    image::Image,
+    sample::Sample,
+};
 
 const FAR: u32 = 192;
 const NEAR: u32 = 24;
