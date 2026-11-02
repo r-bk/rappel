@@ -14,7 +14,7 @@ use rappel_linux::{Event, Platform, PlatformOptions};
 use rappel_render::{Correction, RendererOptions, Rgba, Scene, WindowRenderer};
 use wayland_client::Connection;
 
-const APP_ID: &str = "io.github.r_bk.Rappel";
+const APP_ID: &str = "io.rbk.rappel";
 const BAND_COLOR: Rgba = Rgba::opaque(0x30, 0xa0, 0x50);
 const BAND_HEIGHT: f64 = 0.3;
 
