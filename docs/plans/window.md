@@ -53,8 +53,10 @@ Ten stacked pull requests:
    crate's file.
 6. **`rappel`: the binary.** It wires `rappel-linux`, `rappel-render` and
    `rappel-text` together and draws a static grid of the textlab sample in
-   the band, at the configured `opacity`, and gives the band its opaque
-   region when `opacity` is 1. It brings `io.rbk.rappel.desktop`.
+   the band, at the opacity that `--opacity` sets, and gives the band its
+   opaque region when the opacity is 1. It brings `io.rbk.rappel.desktop`.
+   Harness tests check the sample on an opaque and on a translucent band,
+   and the band's opaque region.
 7. **`rappel-linux`: the hotkey.** A D-Bus thread with zbus 6 calls
    `Registry.Register`, then GlobalShortcuts `CreateSession` and
    `BindShortcuts`, and hands the activation token of each `Activated` to
@@ -111,6 +113,11 @@ session checks the headless numbers.
 | No fifo or commit-timing object of rappel's on the band                                                                            | Mesa creates both for the swapchain; a second one is a protocol error (vision 8.1)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Fractional scale with buffer scale 1 and a viewport in logical size                                                                | The protocol's own scheme ([fractional-scale-v1](https://wayland.app/protocols/fractional-scale-v1)), as foot does it ([wayland.c](https://codeberg.org/dnkl/foot/src/commit/152487e494993ad7fb5633a27c7d7ad0f8810ea5/wayland.c#L2038))                                                                                                                                                                                                                                                                                                         |
 | The static grid is the textlab sample, built in the binary                                                                         | M2 needs no terminal state; the scene types stay in `rappel-render` until `rappel-ui` exists (text plan)                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| The static grid uses textlab's defaults: Ubuntu Mono 13, white on black, subpixel when the GPU blends dual-source                  | Following the desktop's font settings (vision 10.1) needs GSettings, which rappel does not read yet                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `--opacity` stands in for the `opacity` setting                                                                                    | `rappel-config` does not exist yet (vision 15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| The band takes half of the work area                                                                                               | The eleven rows of the sample fit at 13 points on the 1280x800 monitor of the harness                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| The test of the opaque region draws a translucent band                                                                             | Mutter paints the opaque region of a surface without blending ([meta-shaped-texture.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/meta-shaped-texture.c#L839-L891)), which is how the region shows on screen                                                                                                                                                                                                                                                                                                              |
+| The harness tests of the binary run on lavapipe                                                                                    | Their output then does not depend on the GPU of the machine, as in `rappel-render`; the harness clears the environment of a client, so a test names lavapipe in `VK_DRIVER_FILES` and checks that rappel logged a software adapter                                                                                                                                                                                                                                                                                                              |
 | Strategy A recreates the toplevel with a new `wl_surface`, and gives the band a new `wl_subsurface`                                | Dropping an sctk `Window` destroys its `wl_surface` ([compositor.rs](https://docs.rs/crate/smithay-client-toolkit/0.21.1/source/src/compositor.rs)); the band's own `wl_surface` and its wgpu surface stay                                                                                                                                                                                                                                                                                                                                      |
 | Both strategies in one build, picked by a flag                                                                                     | The ADR compares them on the same code                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | An explicit monitor tries fullscreen, then maximized, before the first commit, then xdg-session-manager, then falls back to `auto` | Only the first way reaches a named output, and it is the only one on Mutter 50; session restore brings back the last monitor (vision 8.4)                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -137,15 +144,18 @@ session checks the headless numbers.
   fullscreen (8.3, 8.4), the GL fallback is gone (9), the portals use zbus
   6 directly (7.1), the `.desktop` part of `install-dev` moves from M4 to
   M2 (16), and `rappel-harness` may run async code (AGENTS.md).
+- A release build of the workspace compiles `debug` and `trace` logs out of
+  every crate, because the binary turns on tracing's
+  `release_max_level_info` and Cargo unifies features (vision 16.1).
 
 ## Progress
 
-- [ ] Plan
-- [ ] Wayland surface handle
-- [ ] Window surfaces
-- [ ] Harness
-- [ ] Wayland client
-- [ ] Static grid
+- [x] Plan
+- [x] Wayland surface handle
+- [x] Window surfaces
+- [x] Harness
+- [x] Wayland client
+- [x] Static grid
 - [ ] Hotkey
 - [ ] Show and hide
 - [ ] Measurements
