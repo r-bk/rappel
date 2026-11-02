@@ -27,6 +27,7 @@ fn starts_and_stops_an_isolated_shell() {
     let session = Session::start(SessionOptions {
         width: 1024,
         height: 768,
+        ..SessionOptions::default()
     })
     .unwrap();
     let dir = session.dir().to_owned();
