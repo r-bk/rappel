@@ -5,6 +5,11 @@ module errors {
         error NO_EVENT_LOOP display="the event loop cannot be set up"
         error DISCONNECTED display="the connection to the compositor failed"
     }
+    category Portal {
+        error NO_SESSION_BUS display="rappel cannot connect to the session bus"
+        error PORTAL_FAILED display="a call to the desktop portal failed"
+        error HOTKEY_REFUSED display="the desktop portal refused the hotkey"
+    }
     category Unsafe {
         spec {
             wrap-error-type rappel_unsafe::errors::Error
