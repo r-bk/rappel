@@ -89,7 +89,7 @@ fn run(options: &Options) -> Result<(), Error> {
                     size = Some((width, height, scale));
                     pending = true;
                 }
-                Event::Frame => {}
+                Event::Frame | Event::Focus(_) => {}
                 Event::Close => return Ok(()),
                 Event::Hotkey { token: Some(token) } => platform.activate(token),
                 Event::Hotkey { token: None } => {
