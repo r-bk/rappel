@@ -1,11 +1,15 @@
 mod args;
 mod grid;
+mod toggle;
 
 mod errors {
     tighterror::include_errors!(errors);
 }
 
-use std::{process::ExitCode, time::Duration};
+use std::{
+    process::ExitCode,
+    time::{Duration, Instant},
+};
 
 use rappel_linux::{Event, Platform, PlatformOptions, Shortcut};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
@@ -14,11 +18,13 @@ use crate::{
     args::Options,
     errors::{Error, category},
     grid::Grid,
+    toggle::{Step, Toggle},
 };
 
 const APP_ID: &str = "io.rbk.rappel";
 const BAND_HEIGHT: f64 = 0.5;
 const RETRY: Duration = Duration::from_millis(16);
+const FRAME_WAIT: Duration = Duration::from_millis(50);
 const HOTKEY: &str = "toggle";
 const HOTKEY_TRIGGER: &str = "F12";
 const USAGE: &str = "usage: rappel [--opacity <0 to 1>]";
@@ -69,17 +75,22 @@ fn run(options: &Options) -> Result<(), Error> {
         }
         u8::MAX
     };
-    platform.set_opaque(alpha == u8::MAX);
+    let mut opaque = alpha == u8::MAX;
+    platform.set_opaque(opaque);
     let mut grid = Grid::new(alpha, renderer.draws_subpixel())?;
     platform.bind_hotkey(Shortcut {
         id: HOTKEY.to_owned(),
         description: "Show and hide rappel".to_owned(),
         trigger: HOTKEY_TRIGGER.to_owned(),
     })?;
+    let mut toggle = Toggle::new();
+    let mut focused = false;
     let mut size = None;
     let mut pending = false;
+    let mut awaited: Option<Instant> = None;
     loop {
-        for event in platform.dispatch(pending.then_some(RETRY))? {
+        let timeout = timeout(Instant::now(), pending, awaited, toggle.deadline());
+        for event in platform.dispatch(timeout)? {
             match event {
                 Event::Configure {
                     width,
@@ -89,19 +100,71 @@ fn run(options: &Options) -> Result<(), Error> {
                     size = Some((width, height, scale));
                     pending = true;
                 }
-                Event::Frame | Event::Focus(_) => {}
+                Event::Frame => awaited = None,
+                Event::Focus(has) => {
+                    focused = has;
+                    toggle.focus(Instant::now(), has);
+                }
                 Event::Close => return Ok(()),
-                Event::Hotkey { token: Some(token) } => platform.activate(token),
+                Event::Hotkey { token: Some(token) } => {
+                    if toggle.hotkey(Instant::now(), focused) {
+                        platform.activate(token);
+                    }
+                }
                 Event::Hotkey { token: None } => {
-                    tracing::info!("the hotkey came without an activation token");
+                    tracing::info!(
+                        "the hotkey came without an activation token, so rappel ignores it"
+                    );
                 }
             }
         }
+        let now = Instant::now();
+        let mut animated = false;
+        if awaited.is_none_or(|at| now >= at + FRAME_WAIT) {
+            awaited = None;
+            match toggle.step(now) {
+                Step::Idle => {}
+                Step::Draw => {
+                    pending = true;
+                    animated = true;
+                }
+                Step::Minimize => platform.minimize(),
+            }
+        }
+        if toggle.is_hidden() {
+            pending = false;
+        }
         if let (true, Some((width, height, scale))) = (pending, size) {
-            let scene = grid.scene(width, height, scale)?;
+            let level = toggle.level(now);
+            let wanted = alpha == u8::MAX && level == 1.0;
+            if wanted != opaque {
+                platform.set_opaque(wanted);
+                opaque = wanted;
+            }
+            if animated {
+                platform.request_frame();
+                awaited = Some(now);
+            }
+            let scene = grid.scene(width, height, scale, level)?;
             pending = renderer.present(&scene)? == Presented::Skipped;
         }
     }
+}
+
+fn timeout(
+    now: Instant,
+    pending: bool,
+    awaited: Option<Instant>,
+    deadline: Option<Instant>,
+) -> Option<Duration> {
+    [
+        pending.then_some(RETRY),
+        awaited.map(|at| (at + FRAME_WAIT).saturating_duration_since(now)),
+        deadline.map(|at| at.saturating_duration_since(now)),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
 }
 
 #[cfg(test)]
