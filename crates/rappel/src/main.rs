@@ -92,3 +92,27 @@ fn run(options: &Options) -> Result<(), Error> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    // Exercises the desktop file that comes with rappel.
+    // Simulates GNOME matching the window's app ID with the file's name,
+    // and reading the file's keys.
+    #[test]
+    fn has_a_desktop_file_named_after_the_app_id() {
+        // The file is named after the app ID.
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("data")
+            .join(format!("{APP_ID}.desktop"));
+        let text = std::fs::read_to_string(path).unwrap();
+        // It describes an application that runs the rappel binary.
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "[Desktop Entry]");
+        assert!(lines.contains(&"Type=Application"));
+        assert!(lines.contains(&"Exec=rappel"));
+    }
+}
