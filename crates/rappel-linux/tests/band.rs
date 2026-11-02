@@ -16,6 +16,12 @@ use wayland_client::Connection;
 
 const APP_ID: &str = "io.rbk.rappel";
 const BAND_COLOR: Rgba = Rgba::opaque(0x30, 0xa0, 0x50);
+const TRANSLUCENT: Rgba = Rgba {
+    r: 0x30,
+    g: 0xa0,
+    b: 0x50,
+    a: 0x80,
+};
 const BAND_HEIGHT: f64 = 0.3;
 
 fn logs() {
@@ -34,7 +40,7 @@ struct Band {
 }
 
 impl Band {
-    fn start(socket: PathBuf) -> Band {
+    fn start(socket: PathBuf, color: Rgba, opaque: bool) -> Band {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         let frames = Arc::new(AtomicU32::new(0));
@@ -52,6 +58,8 @@ impl Band {
             };
             let mut renderer =
                 WindowRenderer::new(renderer_options, platform.band_handle().unwrap()).unwrap();
+            assert!(color.a == u8::MAX || renderer.draws_translucent());
+            platform.set_opaque(opaque);
             while !stopped.load(Ordering::Relaxed) {
                 let events = platform.dispatch(Some(Duration::from_millis(10))).unwrap();
                 for event in events {
@@ -64,7 +72,7 @@ impl Band {
                             let scene = Scene {
                                 width: (f64::from(width) * scale).round() as u32,
                                 height: (f64::from(height) * scale).round() as u32,
-                                background: BAND_COLOR,
+                                background: color,
                                 glyphs: Vec::new(),
                             };
                             platform.request_frame();
@@ -159,7 +167,7 @@ fn shows_the_band_over_a_click_through_toplevel() {
     let desktop = (40, 700);
     let before = session.frame().unwrap().pixel(desktop.0, desktop.1);
     // Start rappel and wait until it has the focus.
-    let band = Band::start(session.wayland_socket());
+    let band = Band::start(session.wayland_socket(), BAND_COLOR, false);
     let toplevel = session
         .wait_for("rappel to get the focus", |session| {
             band.check();
@@ -221,6 +229,69 @@ fn shows_the_band_over_a_click_through_toplevel() {
         .wait_for("rappel to get the focus back", |session| {
             band.check();
             focused(session, APP_ID)
+        })
+        .unwrap();
+}
+
+fn premultiplied(color: Rgba) -> [u8; 3] {
+    [color.r, color.g, color.b]
+        .map(|c| (f64::from(c) * f64::from(color.a) / f64::from(u8::MAX)).round() as u8)
+}
+
+fn over(top: [u8; 3], alpha: u8, below: [u8; 4]) -> [u8; 3] {
+    let rest = 1.0 - f64::from(alpha) / f64::from(u8::MAX);
+    [0, 1, 2].map(|c| (f64::from(top[c]) + f64::from(below[c]) * rest).round() as u8)
+}
+
+fn differs(a: [u8; 3], b: [u8; 3]) -> u8 {
+    (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0)
+}
+
+// Exercises the opaque region of the band on GNOME Shell.
+// Simulates a band that claims to be opaque while it draws a translucent
+// color. Mutter paints the opaque region of a surface without blending
+// (meta-shaped-texture.c), so wherever the region reaches, the screen shows
+// the band's premultiplied color instead of its blend with the desktop.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn paints_the_opaque_region_of_the_band_without_blending() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Pick the middle and the far corner of where the band will be, and
+    // check that blending would show there: the desktop below them is not
+    // too dark.
+    let area: [i32; 4] = session
+        .eval(
+            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
+            [a.x, a.y, a.width, a.height]",
+        )
+        .unwrap();
+    let band_height = (f64::from(area[3]) * BAND_HEIGHT).round() as i32;
+    let points = [
+        (area[0] + area[2] / 2, area[1] + band_height / 2),
+        (area[0] + area[2] - 2, area[1] + band_height - 2),
+    ]
+    .map(|(x, y)| (x as u32, y as u32));
+    let desktop = session.frame().unwrap();
+    let unblended = premultiplied(TRANSLUCENT);
+    for (x, y) in points {
+        let blended = over(unblended, TRANSLUCENT.a, desktop.pixel(x, y));
+        assert!(differs(blended, unblended) >= 16, "the desktop is too dark");
+    }
+    // Start rappel with a translucent band that has its opaque region.
+    let band = Band::start(session.wayland_socket(), TRANSLUCENT, true);
+    // Both points show the band's color as it is, without the desktop.
+    session
+        .wait_for("the band painted without blending", |session| {
+            band.check();
+            let frame = session.frame()?;
+            Ok(points
+                .iter()
+                .all(|&(x, y)| {
+                    let [r, g, b, _] = frame.pixel(x, y);
+                    differs([r, g, b], unblended) <= 2
+                })
+                .then_some(()))
         })
         .unwrap();
 }
