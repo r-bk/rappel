@@ -54,7 +54,7 @@ Ten stacked pull requests:
 6. **`rappel`: the binary.** It wires `rappel-linux`, `rappel-render` and
    `rappel-text` together and draws a static grid of the textlab sample in
    the band, at the configured `opacity`, and gives the band its opaque
-   region when `opacity` is 1. It brings `io.github.r_bk.Rappel.desktop`.
+   region when `opacity` is 1. It brings `io.rbk.rappel.desktop`.
 7. **`rappel-linux`: the hotkey.** A D-Bus thread with zbus 6 calls
    `Registry.Register`, then GlobalShortcuts `CreateSession` and
    `BindShortcuts`, and hands the activation token of each `Activated` to
