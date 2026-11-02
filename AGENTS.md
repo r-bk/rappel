@@ -52,6 +52,9 @@ but not nested `AGENTS.md` files
   a time. They are `#[ignore]`, so the check builds them but does not run
   them, and only they may be. Run it when a change touches what they
   test.
+- `cargo +nightly fmt -- --config imports_granularity=Crate` merges the
+  imports from each crate. Run `cargo fmt` after it, because the check
+  runs the pinned rustfmt.
 - `taplo fmt` formats the TOML files with the settings in `.taplo.toml`.
 - The hook accepts a push only of `HEAD` or of commits below it, which covers
   a stack pushed from its top layer. It refuses a dirty tree, runs the
@@ -61,7 +64,8 @@ but not nested `AGENTS.md` files
 - Run one build at a time. `.cargo/config.toml` caps builds at 8 jobs;
   `CARGO_BUILD_JOBS` overrides it.
 - The toolchain is pinned to an exact release in `rust-toolchain.toml`.
-  Moving the pin is a commit of its own. Nightly is used only for fuzzing.
+  Moving the pin is a commit of its own. Nightly is used only for fuzzing
+  and for merging imports.
 
 ## Definition of done
 
@@ -210,7 +214,12 @@ The fast path skipped C1 controls inside UTF-8 sequences.
 
 ## Code
 
-- Rust edition 2024, the pinned toolchain, rustfmt defaults.
+- Rust edition 2024, the pinned toolchain, rustfmt defaults except for
+  imports.
+- Imports from the same crate are merged into one `use` item, as rustfmt
+  merges them with `imports_granularity = "Crate"`
+  ([option](https://github.com/rust-lang/rustfmt/blob/main/Configurations.md#imports_granularity)).
+  The option is unstable, so only nightly rustfmt applies it.
 - TOML files in taplo's layout, which wraps arrays at 80 columns
   ([options](https://taplo.tamasfe.dev/configuration/formatter-options.html)),
   with a 4-space indent.

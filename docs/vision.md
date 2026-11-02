@@ -1021,8 +1021,7 @@ Headless first, so that a change can be verified without a desktop.
 | `rappel-linux`  | from M2, `rappel-harness` runs an isolated headless GNOME Shell (`gnome-shell --headless --no-x11 --unsafe-mode --mode=user --virtual-monitor WxH`) on private session and system buses, with a mocked logind and its own runtime, config and data directories, as Mutter's own test runner does ([mutter_dbusrunner.py](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/tests/mutter_dbusrunner.py)). It installs its own `.desktop` file and grants the shortcuts in GSettings beforehand, because nobody answers GNOME's confirmation there. It checks placement, click-through and focus through `org.gnome.Shell.Eval` and RemoteDesktop, and reads frames of the monitor through ScreenCast. `cargo xtask harness` runs these tests; the check builds them but skips them |
 | Benchmarks      | divan for the parser and the grid                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
-Fuzzing needs a nightly toolchain, the one exception to the pinned
-toolchain.
+Fuzzing needs a nightly toolchain.
 
 ## 21. Roadmap
 
