@@ -936,7 +936,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 
 ## 16. Lifecycle and diagnostics
 
-- **App ID** `io.github.r_bk.Rappel`. It is also the D-Bus name and the
+- **App ID** `io.rbk.rappel`. It is also the D-Bus name and the
   `.desktop` file name.
 - **Single instance.** rappel owns its name on the session bus and offers
   `Toggle`, `Show`, `Hide`, `NewTab`, `NewWindow` and `Quit`. Each method
