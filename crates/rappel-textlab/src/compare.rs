@@ -113,10 +113,10 @@ pub fn find_grid(image: &Image, columns: usize, rows: usize) -> Result<Grid, Err
         .flat_map(|y| (0..image.width).rev().map(move |x| (x, y)))
         .find_map(|(x, y)| block_size(image, x, y, bg, -1, -1).map(|_| (x, y)));
     let (Some((left, top)), Some((right, bottom))) = (first, last) else {
-        return Err(NO_MARKS.into());
+        return NO_MARKS.into();
     };
     if right <= left || bottom <= top {
-        return Err(MARKS_MISPLACED.into());
+        return MARKS_MISPLACED.into();
     }
     Ok(Grid {
         left,
