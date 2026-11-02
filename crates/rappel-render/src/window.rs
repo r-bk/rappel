@@ -1,8 +1,10 @@
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use crate::errors::kind::*;
-use crate::gpu::{self, Gpu};
-use crate::{Error, RendererOptions, Rgba, Scene};
+use crate::{
+    Error, RendererOptions, Rgba, Scene,
+    errors::kind::*,
+    gpu::{self, Gpu},
+};
 
 const WINDOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
@@ -181,9 +183,11 @@ fn background(color: Rgba, translucent: bool) -> Rgba {
 
 #[cfg(test)]
 mod tests {
-    use wgpu::CompositeAlphaMode::{Inherit, Opaque, PostMultiplied, PreMultiplied};
-    use wgpu::PresentMode::{Fifo, Immediate, Mailbox};
-    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm};
+    use wgpu::{
+        CompositeAlphaMode::{Inherit, Opaque, PostMultiplied, PreMultiplied},
+        PresentMode::{Fifo, Immediate, Mailbox},
+        TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm},
+    };
 
     use super::{background, choose};
     use crate::Rgba;

@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use rappel_render::errors::kind::*;
-use rappel_render::{Correction, Frame, Glyph, Renderer, RendererOptions, Rgba, Scene};
+use rappel_render::{
+    Correction, Frame, Glyph, Renderer, RendererOptions, Rgba, Scene, errors::kind::*,
+};
 use rappel_text::{
     Antialias, Bitmap, Face, Format, HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa,
     shape_cell,

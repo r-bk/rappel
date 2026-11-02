@@ -1,5 +1,4 @@
-use crate::Error;
-use crate::errors::kind::*;
+use crate::{Error, errors::kind::*};
 
 const RATIOS: [[f32; 4]; 13] = [
     [0.0000, 0.0000, 0.0000, 0.0000],
