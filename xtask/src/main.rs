@@ -1,8 +1,9 @@
-use std::env;
-use std::fs;
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::{
+    env, fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    process::{Command, ExitCode, Stdio},
+};
 
 const UNSAFE_CRATE_MANIFEST: &str = "crates/rappel-unsafe/Cargo.toml";
 const EXEMPT_DIRS: [&str; 2] = ["fixtures", "snapshots"];
