@@ -53,6 +53,7 @@ impl Band {
                 app_id: APP_ID.to_owned(),
                 title: "rappel".to_owned(),
                 band_height: BAND_HEIGHT,
+                monitor: None,
             };
             let mut platform = Platform::connect_to(&socket, &options).unwrap();
             let renderer_options = RendererOptions {

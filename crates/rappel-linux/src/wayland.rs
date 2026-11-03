@@ -57,6 +57,7 @@ pub struct PlatformOptions {
     pub app_id: String,
     pub title: String,
     pub band_height: f64,
+    pub monitor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +86,7 @@ struct State {
     qh: QueueHandle<State>,
     app_id: String,
     title: String,
+    monitor: Option<String>,
     toplevel: Option<Toplevel>,
     band: WlSurface,
     band_viewport: WpViewport,
@@ -105,6 +107,8 @@ struct Toplevel {
     viewport: WpViewport,
     fractional: Option<WpFractionalScaleV1>,
     attached: bool,
+    placed: bool,
+    target: Option<WlOutput>,
 }
 
 impl Drop for Toplevel {
@@ -215,7 +219,7 @@ impl Platform {
         connection: Connection,
         options: &PlatformOptions,
     ) -> Result<Platform, Error> {
-        let (globals, queue) = registry_queue_init::<State>(&connection).map_err(|error| {
+        let (globals, mut queue) = registry_queue_init::<State>(&connection).map_err(|error| {
             tracing::warn!(%error, "cannot list the globals of the compositor");
             NO_COMPOSITOR
         })?;
@@ -224,12 +228,6 @@ impl Platform {
             tracing::warn!(%error, "cannot make the event loop");
             NO_EVENT_LOOP
         })?;
-        WaylandSource::new(connection.clone(), queue)
-            .insert(event_loop.handle())
-            .map_err(|error| {
-                tracing::warn!(%error, "cannot add the Wayland source to the event loop");
-                NO_EVENT_LOOP
-            })?;
         let missing = |name: &str, error: &dyn std::fmt::Display| {
             tracing::warn!(%error, name, "the compositor lacks a protocol rappel needs");
             MISSING_GLOBAL
@@ -270,6 +268,7 @@ impl Platform {
             qh,
             app_id: options.app_id.clone(),
             title: options.title.clone(),
+            monitor: options.monitor.clone(),
             toplevel: None,
             band,
             band_viewport,
@@ -283,7 +282,19 @@ impl Platform {
             opaque: false,
             events: Vec::new(),
         };
+        if state.monitor.is_some() {
+            queue.roundtrip(&mut state).map_err(|error| {
+                tracing::warn!(%error, "the connection to the compositor failed");
+                DISCONNECTED
+            })?;
+        }
         state.map();
+        WaylandSource::new(connection.clone(), queue)
+            .insert(event_loop.handle())
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot add the Wayland source to the event loop");
+                NO_EVENT_LOOP
+            })?;
         Ok(Platform {
             connection,
             event_loop,
@@ -312,6 +323,17 @@ impl State {
             .create_window(surface, WindowDecorations::None, qh);
         window.set_app_id(self.app_id.clone());
         window.set_title(self.title.clone());
+        let target = self.monitor.as_deref().and_then(|name| {
+            let output = self.output_named(name);
+            match &output {
+                Some(output) => window.set_fullscreen(Some(output)),
+                None => tracing::warn!(
+                    monitor = name,
+                    "rappel finds no monitor with this name and places the window as with monitor = auto"
+                ),
+            }
+            output
+        });
         window.set_maximized();
         let subsurface =
             self.subcompositor
@@ -325,7 +347,18 @@ impl State {
             viewport,
             fractional,
             attached: false,
+            placed: false,
+            target,
         });
+    }
+
+    fn output_named(&self, name: &str) -> Option<WlOutput> {
+        self.outputs.outputs().find(|output| {
+            self.outputs
+                .info(output)
+                .and_then(|info| info.name)
+                .is_some_and(|output_name| output_name == name)
+        })
     }
 
     fn resize(&mut self, width: u32, height: u32) {
@@ -442,9 +475,29 @@ impl CompositorHandler for State {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &WlSurface,
-        _: &WlOutput,
+        surface: &WlSurface,
+        output: &WlOutput,
     ) {
+        let Some(toplevel) = &mut self.toplevel else {
+            return;
+        };
+        if toplevel.placed || toplevel.window.wl_surface() != surface {
+            return;
+        }
+        toplevel.placed = true;
+        let name = self.outputs.info(output).and_then(|info| info.name);
+        if toplevel
+            .target
+            .take()
+            .is_some_and(|target| &target != output)
+        {
+            tracing::warn!(
+                monitor = self.monitor,
+                on = name,
+                "the compositor put the window on another monitor than the one named"
+            );
+        }
+        tracing::info!(monitor = name, "the window is on a monitor");
     }
 
     fn surface_leave(
