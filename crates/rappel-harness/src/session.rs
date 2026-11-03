@@ -151,6 +151,10 @@ impl Session {
         Ok(session)
     }
 
+    pub fn keep(&mut self) {
+        self.keep = true;
+    }
+
     pub fn dir(&self) -> &Path {
         &self.dir
     }
