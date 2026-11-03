@@ -212,18 +212,15 @@ impl Session {
 
     pub fn frame(&self) -> Result<Frame, Error> {
         let bus = self.bus.as_ref().ok_or(NOT_READY)?;
-        let reply = call(
-            bus,
-            SCREEN_CAST,
-            "/org/gnome/Mutter/ScreenCast",
-            SCREEN_CAST,
-            "CreateSession",
-            &(HashMap::<&str, zbus::Variant>::new(),),
-        )?;
-        let cast: zbus::OwnedObjectPath = reply.body().deserialize().map_err(bad_reply)?;
-        let result = self.record(bus, &cast);
-        let _ = call(bus, SCREEN_CAST, cast.as_str(), CAST_SESSION, "Stop", &());
+        let cast = create_cast(bus)?;
+        let result = start_cast(bus, &cast)
+            .and_then(|node| capture::capture(&self.pipewire(), node, READY_TIMEOUT));
+        stop_cast(bus, &cast);
         result
+    }
+
+    fn pipewire(&self) -> PathBuf {
+        self.dir.join("run/pipewire-0")
     }
 
     pub fn press_key(&self, keycode: u32) -> Result<(), Error> {
@@ -314,42 +311,6 @@ impl Session {
             &(),
         )?;
         Ok(Remote { session, stream })
-    }
-
-    fn record(&self, bus: &zbus::Connection, cast: &zbus::OwnedObjectPath) -> Result<Frame, Error> {
-        let properties = HashMap::from([("cursor-mode", zbus::Variant::U32(0))]);
-        let reply = call(
-            bus,
-            SCREEN_CAST,
-            cast.as_str(),
-            CAST_SESSION,
-            "RecordMonitor",
-            &("", properties),
-        )?;
-        let stream: zbus::OwnedObjectPath = reply.body().deserialize().map_err(bad_reply)?;
-        let rule = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(SCREEN_CAST)
-            .path(stream.as_str())
-            .interface("org.gnome.Mutter.ScreenCast.Stream")
-            .member("PipeWireStreamAdded")
-            .build()
-            .map_err(bus_failed)?;
-        let mut signals = zbus::block_on(zbus::MessageStream::for_match_rule(rule, bus, None))
-            .map_err(bus_failed)?;
-        call(bus, SCREEN_CAST, cast.as_str(), CAST_SESSION, "Start", &())?;
-        let signal = block_on_timeout(
-            poll_fn(|cx| {
-                zbus::export::futures_core::Stream::poll_next(std::pin::Pin::new(&mut signals), cx)
-            }),
-            READY_TIMEOUT,
-        );
-        let Some(Some(Ok(signal))) = signal else {
-            tracing::warn!("the screen cast stream did not start");
-            return NOT_READY.into();
-        };
-        let node: u32 = signal.body().deserialize().map_err(bad_reply)?;
-        capture::capture(&self.dir.join("run/pipewire-0"), node, READY_TIMEOUT)
     }
 
     pub fn wait_for<T>(
@@ -768,6 +729,57 @@ fn has_owner(bus: &zbus::Connection, name: &str) -> Result<bool, Error> {
         &(name,),
     )?;
     reply.body().deserialize().map_err(bad_reply)
+}
+
+fn create_cast(bus: &zbus::Connection) -> Result<zbus::OwnedObjectPath, Error> {
+    let reply = call(
+        bus,
+        SCREEN_CAST,
+        "/org/gnome/Mutter/ScreenCast",
+        SCREEN_CAST,
+        "CreateSession",
+        &(HashMap::<&str, zbus::Variant>::new(),),
+    )?;
+    reply.body().deserialize().map_err(bad_reply)
+}
+
+fn stop_cast(bus: &zbus::Connection, cast: &zbus::OwnedObjectPath) {
+    let _ = call(bus, SCREEN_CAST, cast.as_str(), CAST_SESSION, "Stop", &());
+}
+
+fn start_cast(bus: &zbus::Connection, cast: &zbus::OwnedObjectPath) -> Result<u32, Error> {
+    let properties = HashMap::from([("cursor-mode", zbus::Variant::U32(0))]);
+    let reply = call(
+        bus,
+        SCREEN_CAST,
+        cast.as_str(),
+        CAST_SESSION,
+        "RecordMonitor",
+        &("", properties),
+    )?;
+    let stream: zbus::OwnedObjectPath = reply.body().deserialize().map_err(bad_reply)?;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(SCREEN_CAST)
+        .path(stream.as_str())
+        .interface("org.gnome.Mutter.ScreenCast.Stream")
+        .member("PipeWireStreamAdded")
+        .build()
+        .map_err(bus_failed)?;
+    let mut signals =
+        zbus::block_on(zbus::MessageStream::for_match_rule(rule, bus, None)).map_err(bus_failed)?;
+    call(bus, SCREEN_CAST, cast.as_str(), CAST_SESSION, "Start", &())?;
+    let signal = block_on_timeout(
+        poll_fn(|cx| {
+            zbus::export::futures_core::Stream::poll_next(std::pin::Pin::new(&mut signals), cx)
+        }),
+        READY_TIMEOUT,
+    );
+    let Some(Some(Ok(signal))) = signal else {
+        tracing::warn!("the screen cast stream did not start");
+        return NOT_READY.into();
+    };
+    signal.body().deserialize().map_err(bad_reply)
 }
 
 fn call<B>(
