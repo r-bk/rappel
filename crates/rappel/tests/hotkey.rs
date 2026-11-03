@@ -29,12 +29,13 @@ struct Band {
     window: Window,
     block: (u32, u32),
     desktop: [u8; 3],
+    remap: bool,
 }
 
 impl Band {
-    fn start(session: &mut Session) -> Band {
+    fn start(session: &mut Session, args: &[&str]) -> Band {
         let desktop = session.frame().unwrap();
-        let mut rappel = start(session, &[]);
+        let mut rappel = start(session, args);
         session
             .wait_for("the hotkey to be bound", |session| {
                 assert!(!rappel.has_exited(), "rappel exited");
@@ -50,6 +51,7 @@ impl Band {
             window,
             block,
             desktop,
+            remap: args.contains(&"--remap"),
         };
         band.wait_shown(session);
         band
@@ -70,9 +72,14 @@ impl Band {
         session
             .wait_for("the band to hide", |session| {
                 assert!(!self.rappel.has_exited(), "rappel exited");
-                let minimized = rappel_window(session)?.is_some_and(|window| window.minimized);
+                let window = rappel_window(session)?;
+                let gone = if self.remap {
+                    window.is_none()
+                } else {
+                    window.is_some_and(|window| window.minimized)
+                };
                 let shown = rgb(session.frame()?.pixel(self.block.0, self.block.1));
-                Ok((minimized && close(shown, self.desktop)).then_some(()))
+                Ok((gone && close(shown, self.desktop)).then_some(()))
             })
             .unwrap();
     }
@@ -131,7 +138,7 @@ fn hides_and_shows_the_band_on_the_hotkey() {
     logs();
     let mut session = session();
     // Start rappel and wait until the band is on screen.
-    let mut band = Band::start(&mut session);
+    let mut band = Band::start(&mut session, &[]);
     // F12 hides the band.
     session.press_key(KEY_F12).unwrap();
     band.wait_hidden(&mut session);
@@ -150,7 +157,7 @@ fn shows_the_band_when_picked_while_hidden() {
     let mut session = session();
     // Start rappel, wait until the band is on screen, and hide it with
     // F12.
-    let mut band = Band::start(&mut session);
+    let mut band = Band::start(&mut session, &[]);
     session.press_key(KEY_F12).unwrap();
     band.wait_hidden(&mut session);
     // Activate the minimized window, as alt-tab and the overview do; the
@@ -162,4 +169,65 @@ fn shows_the_band_when_picked_while_hidden() {
         ))
         .unwrap();
     band.wait_shown(&mut session);
+}
+
+// Exercises hiding and showing rappel with the hotkey when --remap makes it
+// recreate its window on every show.
+// Simulates a user who presses F12 while rappel has the focus, which
+// destroys rappel's window, and F12 again, which shows the band in a new
+// window. That window lets clicks through outside the band, as the first
+// one did, while the band takes its own.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn remaps_the_band_on_the_hotkey() {
+    logs();
+    let mut session = session();
+    // Start the reference client, which the band will cover in part.
+    let socket = session.wayland_socket();
+    let client = thread::spawn(move || {
+        let stream = UnixStream::connect(socket).unwrap();
+        let connection = Connection::from_socket(stream).unwrap();
+        reference::run(&connection)
+    });
+    let below = session
+        .wait_for("the reference client to get the focus", |session| {
+            assert!(!client.is_finished(), "the reference client stopped");
+            focused(session, reference::APP_ID)
+        })
+        .unwrap();
+    // Start rappel with --remap and wait until the band is on screen.
+    let mut band = Band::start(&mut session, &["--remap"]);
+    // F12 hides the band and destroys rappel's window.
+    session.press_key(KEY_F12).unwrap();
+    band.wait_hidden(&mut session);
+    // F12 again shows the band, with the focus, in a new window with the
+    // title of the first.
+    session.press_key(KEY_F12).unwrap();
+    band.wait_shown(&mut session);
+    let window = rappel_window(&session).unwrap().unwrap();
+    assert_ne!(window.id, band.window.id);
+    assert_eq!(window.title, band.window.title);
+    // A click on the reference client below the band reaches it.
+    let band_bottom = window.y + window.height / 2;
+    let target = (below.x + below.width / 2, below.y + below.height - 10);
+    assert!(target.1 > band_bottom);
+    session
+        .click(f64::from(target.0), f64::from(target.1))
+        .unwrap();
+    session
+        .wait_for("the reference client to get the focus back", |session| {
+            assert!(!client.is_finished(), "the reference client stopped");
+            focused(session, reference::APP_ID)
+        })
+        .unwrap();
+    // A click in the band reaches rappel.
+    session
+        .click(f64::from(band.block.0), f64::from(band.block.1))
+        .unwrap();
+    session
+        .wait_for("rappel to get the focus back", |session| {
+            assert!(!band.rappel.has_exited(), "rappel exited");
+            focused(session, APP_ID)
+        })
+        .unwrap();
 }

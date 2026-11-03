@@ -3,13 +3,21 @@ use crate::{Error, errors::kind::*};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
     pub opacity: f64,
+    pub remap: bool,
 }
 
 impl Options {
     pub fn parse(args: &[String]) -> Result<Options, Error> {
-        let mut options = Options { opacity: 1.0 };
+        let mut options = Options {
+            opacity: 1.0,
+            remap: false,
+        };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
+            if arg == "--remap" {
+                options.remap = true;
+                continue;
+            }
             if arg != "--opacity" {
                 tracing::warn!(arg, "rappel has no such option");
                 return NO_SUCH_OPTION.into();
@@ -49,6 +57,22 @@ mod tests {
         assert_eq!(parse(&["--opacity", "0.8"]).unwrap().opacity, 0.8);
         assert_eq!(parse(&["--opacity", "0"]).unwrap().opacity, 0.0);
         assert_eq!(parse(&["--opacity", "1"]).unwrap().opacity, 1.0);
+    }
+
+    // Exercises the choice of how rappel hides and shows the band.
+    // Simulates rappel started without options, and with --remap alone and
+    // beside an opacity.
+    #[test]
+    fn reads_the_remap_flag() {
+        // Without the flag rappel minimizes its window.
+        assert!(!parse(&[]).unwrap().remap);
+        // The flag makes rappel recreate its window, before or after an
+        // opacity.
+        assert!(parse(&["--remap"]).unwrap().remap);
+        let options = parse(&["--opacity", "0.5", "--remap"]).unwrap();
+        assert_eq!((options.opacity, options.remap), (0.5, true));
+        let options = parse(&["--remap", "--opacity", "0.5"]).unwrap();
+        assert_eq!((options.opacity, options.remap), (0.5, true));
     }
 
     // Exercises the rejection of a wrong command line.
