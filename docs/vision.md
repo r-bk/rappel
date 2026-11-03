@@ -486,12 +486,11 @@ an ADR.
 - Show:
   1. Create a new toplevel on a new `wl_surface`, with the title, the app
      ID and maximized, give the band a new `wl_subsurface` on it, commit
-     without a buffer and wait for configure.
-  2. Map with a transparent first frame.
-  3. Activate with the token.
-  4. Wait out GNOME Shell's 150 ms map animation (none when animations are
+     without a buffer and activate with the token.
+  2. On configure, map with a transparent first frame.
+  3. Wait out GNOME Shell's 150 ms map animation (none when animations are
      off).
-  5. Animate in.
+  4. Animate in.
 - Placement and workspace are fresh on every show, except that
   xdg-session-manager also brings back the saved workspace.
 - A toplevel kept across the hide would not do: after a null buffer Mutter
