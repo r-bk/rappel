@@ -606,11 +606,7 @@ pub(crate) fn adapter(
     surface: Option<&wgpu::Surface<'_>>,
 ) -> Result<wgpu::Adapter, Error> {
     block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: if software {
-            wgpu::PowerPreference::None
-        } else {
-            wgpu::PowerPreference::HighPerformance
-        },
+        power_preference: wgpu::PowerPreference::None,
         force_fallback_adapter: software,
         compatible_surface: surface,
         ..Default::default()

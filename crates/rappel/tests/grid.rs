@@ -1,6 +1,6 @@
 mod common;
 
-use common::{logged, logs, session, start};
+use common::{logged, logs, session, start, start_with};
 use rappel_harness::{Client, Error, Frame, Session};
 
 const BAND_HEIGHT: f64 = 0.5;
@@ -77,6 +77,25 @@ fn shows_the_sample_on_an_opaque_band() {
     // right of the sample is black.
     wait_for_band(&mut session, &mut rappel, &points, [0, 0, 0]);
     // rappel drew with lavapipe, as the test asked.
+    assert!(logged(session.dir(), "software=true"));
+}
+
+// Exercises the GPU that the rappel binary draws with on GNOME Shell.
+// Simulates Mesa's device-select layer listing lavapipe first among all
+// the Vulkan devices of the machine, as it lists first the GPU that GNOME
+// Shell composites on. On a machine with a GPU, wgpu would rank that GPU
+// above lavapipe if rappel asked it for a power preference.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn draws_with_the_gpu_that_mesa_lists_first() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    // Start rappel with every Vulkan driver, and lavapipe listed first.
+    let mut rappel = start_with(&mut session, &[], ("MESA_VK_DEVICE_SELECT", "cpu".into()));
+    // The band shows the sample.
+    wait_for_band(&mut session, &mut rappel, &points, [0, 0, 0]);
+    // rappel drew with lavapipe.
     assert!(logged(session.dir(), "software=true"));
 }
 
