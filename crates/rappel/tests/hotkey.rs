@@ -6,7 +6,7 @@ use common::{APP_ID, focused, logged, logs, session, start};
 use rappel_harness::{Client, Error, Session, Window, reference};
 use wayland_client::Connection;
 
-const KEY_F12: u32 = 88;
+const KEY_F11: u32 = 87;
 const WHITE: [u8; 3] = [255, 255, 255];
 
 fn rgb(pixel: [u8; 4]) -> [u8; 3] {
@@ -86,8 +86,8 @@ impl Band {
 }
 
 // Exercises the hotkey through the GlobalShortcuts portal on GNOME Shell.
-// Simulates a user who approved rappel's F12 shortcut before, moved to
-// another window, and presses F12: the portal hands rappel an activation
+// Simulates a user who approved rappel's F11 shortcut before, moved to
+// another window, and presses F11: the portal hands rappel an activation
 // token, with which it takes the focus back.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
@@ -117,9 +117,9 @@ fn takes_the_focus_on_the_hotkey() {
             focused(session, reference::APP_ID)
         })
         .unwrap();
-    // F12 gives rappel the focus back, while the reference client still
+    // F11 gives rappel the focus back, while the reference client still
     // runs and would keep the focus without the hotkey's token.
-    session.press_key(KEY_F12).unwrap();
+    session.press_key(KEY_F11).unwrap();
     session
         .wait_for("rappel to get the focus back", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -130,8 +130,8 @@ fn takes_the_focus_on_the_hotkey() {
 }
 
 // Exercises hiding and showing rappel with the hotkey on GNOME Shell.
-// Simulates a user who presses F12 while rappel has the focus, which
-// hides the band, and F12 again, which brings it back with the focus.
+// Simulates a user who presses F11 while rappel has the focus, which
+// hides the band, and F11 again, which brings it back with the focus.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn hides_and_shows_the_band_on_the_hotkey() {
@@ -139,16 +139,16 @@ fn hides_and_shows_the_band_on_the_hotkey() {
     let mut session = session();
     // Start rappel and wait until the band is on screen.
     let mut band = Band::start(&mut session, &[]);
-    // F12 hides the band.
-    session.press_key(KEY_F12).unwrap();
+    // F11 hides the band.
+    session.press_key(KEY_F11).unwrap();
     band.wait_hidden(&mut session);
-    // F12 again shows the band, with the focus.
-    session.press_key(KEY_F12).unwrap();
+    // F11 again shows the band, with the focus.
+    session.press_key(KEY_F11).unwrap();
     band.wait_shown(&mut session);
 }
 
 // Exercises showing rappel without the hotkey on GNOME Shell.
-// Simulates a user who hides rappel with F12, then picks its window in
+// Simulates a user who hides rappel with F11, then picks its window in
 // alt-tab or the overview, which activates it.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
@@ -156,9 +156,9 @@ fn shows_the_band_when_picked_while_hidden() {
     logs();
     let mut session = session();
     // Start rappel, wait until the band is on screen, and hide it with
-    // F12.
+    // F11.
     let mut band = Band::start(&mut session, &[]);
-    session.press_key(KEY_F12).unwrap();
+    session.press_key(KEY_F11).unwrap();
     band.wait_hidden(&mut session);
     // Activate the minimized window, as alt-tab and the overview do; the
     // band shows, with the focus.
@@ -173,8 +173,8 @@ fn shows_the_band_when_picked_while_hidden() {
 
 // Exercises hiding and showing rappel with the hotkey when --remap makes it
 // recreate its window on every show.
-// Simulates a user who presses F12 while rappel has the focus, which
-// destroys rappel's window, and F12 again, which shows the band in a new
+// Simulates a user who presses F11 while rappel has the focus, which
+// destroys rappel's window, and F11 again, which shows the band in a new
 // window. That window lets clicks through outside the band, as the first
 // one did, while the band takes its own.
 #[test]
@@ -197,12 +197,12 @@ fn remaps_the_band_on_the_hotkey() {
         .unwrap();
     // Start rappel with --remap and wait until the band is on screen.
     let mut band = Band::start(&mut session, &["--remap"]);
-    // F12 hides the band and destroys rappel's window.
-    session.press_key(KEY_F12).unwrap();
+    // F11 hides the band and destroys rappel's window.
+    session.press_key(KEY_F11).unwrap();
     band.wait_hidden(&mut session);
-    // F12 again shows the band, with the focus, in a new window with the
+    // F11 again shows the band, with the focus, in a new window with the
     // title of the first.
-    session.press_key(KEY_F12).unwrap();
+    session.press_key(KEY_F11).unwrap();
     band.wait_shown(&mut session);
     let window = rappel_window(&session).unwrap().unwrap();
     assert_ne!(window.id, band.window.id);
