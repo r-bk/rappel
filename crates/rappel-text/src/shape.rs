@@ -19,7 +19,7 @@ pub fn shape_cell(face: &Face, text: &str) -> Result<Vec<ShapedGlyph>, Error> {
     }
     let shaper = ShaperFont::new(face.font());
     harfrust::shape(&shaper, &mut buffer, ShapeOptions::new()).map_err(|error| {
-        tracing::trace!(%error, text, "shaping failed");
+        tracing::trace!(%error, "shaping failed");
         SHAPE_FAILED
     })?;
     Ok(buffer
