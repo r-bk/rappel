@@ -19,7 +19,6 @@ use smithay_client_toolkit::{
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
         },
     },
-    subcompositor::SubcompositorState,
 };
 use wayland_client::{
     Connection, Proxy, QueueHandle,
@@ -27,6 +26,7 @@ use wayland_client::{
     protocol::{
         wl_buffer::WlBuffer,
         wl_output::{self, WlOutput},
+        wl_subcompositor::WlSubcompositor,
         wl_subsurface::WlSubsurface,
         wl_surface::WlSurface,
     },
@@ -72,21 +72,23 @@ pub struct Platform {
     connection: Connection,
     event_loop: EventLoop<'static, State>,
     state: State,
-    app_id: String,
 }
 
 struct State {
     registry: RegistryState,
     outputs: OutputState,
     compositor: CompositorState,
+    subcompositor: WlSubcompositor,
+    xdg_shell: XdgShell,
+    viewporter: WpViewporter,
+    fractional_manager: Option<WpFractionalScaleManagerV1>,
     qh: QueueHandle<State>,
-    window: Window,
+    app_id: String,
+    title: String,
+    toplevel: Option<Toplevel>,
     band: WlSurface,
-    _subsurface: WlSubsurface,
-    toplevel_viewport: WpViewport,
     band_viewport: WpViewport,
     pixel: WlBuffer,
-    fractional: Option<WpFractionalScaleV1>,
     activation: Option<XdgActivationV1>,
     focused: bool,
     band_height: f64,
@@ -95,6 +97,14 @@ struct State {
     band_size: Option<(u32, u32, f64)>,
     opaque: bool,
     events: Vec<Event>,
+}
+
+struct Toplevel {
+    window: Window,
+    _subsurface: WlSubsurface,
+    viewport: WpViewport,
+    _fractional: Option<WpFractionalScaleV1>,
+    attached: bool,
 }
 
 impl Platform {
@@ -140,20 +150,25 @@ impl Platform {
                 tracing::warn!(%error, "cannot add the hotkey channel to the event loop");
                 NO_EVENT_LOOP
             })?;
-        portal::spawn(self.app_id.clone(), shortcut, sender);
+        portal::spawn(self.state.app_id.clone(), shortcut, sender);
         Ok(())
     }
 
     pub fn minimize(&self) {
-        self.state.window.set_minimized();
+        if let Some(toplevel) = &self.state.toplevel {
+            toplevel.window.set_minimized();
+        }
     }
 
     pub fn activate(&self, token: String) {
-        match &self.state.activation {
-            Some(activation) => activation.activate(token, self.state.window.wl_surface()),
-            None => tracing::info!(
+        match (&self.state.activation, &self.state.toplevel) {
+            (Some(activation), Some(toplevel)) => {
+                activation.activate(token, toplevel.window.wl_surface())
+            }
+            (None, _) => tracing::info!(
                 "the compositor lacks xdg-activation, so rappel cannot take the focus"
             ),
+            (_, None) => tracing::info!("rappel has no window to activate"),
         }
     }
 
@@ -199,9 +214,9 @@ impl Platform {
         };
         let compositor =
             CompositorState::bind(&globals, &qh).map_err(|e| missing("wl_compositor", &e))?;
-        let subcompositor =
-            SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh)
-                .map_err(|e| missing("wl_subcompositor", &e))?;
+        let subcompositor: WlSubcompositor = globals
+            .bind(&qh, 1..=1, Ignore)
+            .map_err(|e| missing("wl_subcompositor", &e))?;
         let xdg_shell = XdgShell::bind(&globals, &qh).map_err(|e| missing("xdg_wm_base", &e))?;
         let viewporter: WpViewporter = globals
             .bind(&qh, 1..=1, Ignore)
@@ -209,42 +224,34 @@ impl Platform {
         let pixels: WpSinglePixelBufferManagerV1 = globals
             .bind(&qh, 1..=1, Ignore)
             .map_err(|e| missing("wp_single_pixel_buffer_manager_v1", &e))?;
-        let fractional: Option<WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, Ignore).ok();
-        let activation: Option<XdgActivationV1> = globals.bind(&qh, 1..=1, Ignore).ok();
-
-        let surface = compositor.create_surface(&qh);
-        let toplevel_viewport = viewporter.get_viewport(&surface, &qh, Ignore);
-        let fractional = fractional
-            .as_ref()
-            .map(|manager| manager.get_fractional_scale(&surface, &qh, Scale));
-        if fractional.is_none() {
+        let fractional_manager: Option<WpFractionalScaleManagerV1> =
+            globals.bind(&qh, 1..=1, Ignore).ok();
+        if fractional_manager.is_none() {
             tracing::info!(
                 "the compositor lacks fractional scale; the band follows the integer scale"
             );
         }
-        let window = xdg_shell.create_window(surface, WindowDecorations::None, &qh);
-        window.set_app_id(options.app_id.clone());
-        window.set_title(options.title.clone());
-        window.set_maximized();
-        let (subsurface, band) = subcompositor.create_subsurface(window.wl_surface().clone(), &qh);
-        subsurface.set_desync();
-        subsurface.set_position(0, 0);
+        let activation: Option<XdgActivationV1> = globals.bind(&qh, 1..=1, Ignore).ok();
+
+        let band = compositor.create_surface(&qh);
         let band_viewport = viewporter.get_viewport(&band, &qh, Ignore);
         let pixel = pixels.create_u32_rgba_buffer(0, 0, 0, 0, &qh, Ignore);
-        window.commit();
 
-        let state = State {
+        let mut state = State {
             registry: RegistryState::new(&globals),
             outputs: OutputState::new(&globals, &qh),
             compositor,
+            subcompositor,
+            xdg_shell,
+            viewporter,
+            fractional_manager,
             qh,
-            window,
+            app_id: options.app_id.clone(),
+            title: options.title.clone(),
+            toplevel: None,
             band,
-            _subsurface: subsurface,
-            toplevel_viewport,
             band_viewport,
             pixel,
-            fractional,
             activation,
             focused: false,
             band_height: options.band_height.clamp(0.0, 1.0),
@@ -254,29 +261,65 @@ impl Platform {
             opaque: false,
             events: Vec::new(),
         };
+        state.map();
         Ok(Platform {
             connection,
             event_loop,
             state,
-            app_id: options.app_id.clone(),
         })
     }
 }
 
 impl State {
+    fn map(&mut self) {
+        if self.toplevel.is_some() {
+            return;
+        }
+        let qh = &self.qh;
+        let surface = self.compositor.create_surface(qh);
+        let viewport = self.viewporter.get_viewport(&surface, qh, Ignore);
+        let fractional = self
+            .fractional_manager
+            .as_ref()
+            .map(|manager| manager.get_fractional_scale(&surface, qh, Scale));
+        let window = self
+            .xdg_shell
+            .create_window(surface, WindowDecorations::None, qh);
+        window.set_app_id(self.app_id.clone());
+        window.set_title(self.title.clone());
+        window.set_maximized();
+        let subsurface =
+            self.subcompositor
+                .get_subsurface(&self.band, window.wl_surface(), qh, Ignore);
+        subsurface.set_desync();
+        subsurface.set_position(0, 0);
+        window.commit();
+        self.toplevel = Some(Toplevel {
+            window,
+            _subsurface: subsurface,
+            viewport,
+            _fractional: fractional,
+            attached: false,
+        });
+    }
+
     fn resize(&mut self, width: u32, height: u32) {
-        let first = self.size.is_none();
+        let Some(toplevel) = &mut self.toplevel else {
+            return;
+        };
         self.size = Some((width, height));
-        self.toplevel_viewport
+        toplevel
+            .viewport
             .set_destination(width as i32, height as i32);
-        if first {
-            self.window.wl_surface().attach(Some(&self.pixel), 0, 0);
+        if !toplevel.attached {
+            toplevel.attached = true;
+            toplevel.window.wl_surface().attach(Some(&self.pixel), 0, 0);
             if let Ok(region) = Region::new(&self.compositor) {
-                self.window.set_input_region(Some(region.wl_region()));
+                toplevel.window.set_input_region(Some(region.wl_region()));
             }
         }
-        self.window.wl_surface().damage_buffer(0, 0, 1, 1);
-        self.window.commit();
+        toplevel.window.wl_surface().damage_buffer(0, 0, 1, 1);
+        toplevel.window.commit();
         self.update_band();
     }
 
@@ -345,7 +388,11 @@ impl CompositorHandler for State {
         surface: &WlSurface,
         factor: i32,
     ) {
-        if self.fractional.is_none() && surface == self.window.wl_surface() {
+        let toplevel = self
+            .toplevel
+            .as_ref()
+            .map(|toplevel| toplevel.window.wl_surface());
+        if self.fractional_manager.is_none() && toplevel == Some(surface) {
             self.scale = f64::from(factor);
             self.update_band();
         }
