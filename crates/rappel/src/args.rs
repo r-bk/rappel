@@ -1,9 +1,10 @@
 use crate::{Error, errors::kind::*};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     pub opacity: f64,
     pub remap: bool,
+    pub monitor: Option<String>,
 }
 
 impl Options {
@@ -11,6 +12,7 @@ impl Options {
         let mut options = Options {
             opacity: 1.0,
             remap: false,
+            monitor: None,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -18,14 +20,18 @@ impl Options {
                 options.remap = true;
                 continue;
             }
-            if arg != "--opacity" {
+            if arg != "--opacity" && arg != "--monitor" {
                 tracing::warn!(arg, "rappel has no such option");
                 return NO_SUCH_OPTION.into();
             }
-            let Some(value) = args.next() else {
-                tracing::warn!("--opacity needs a value");
+            let Some(value) = args.next().filter(|value| !value.starts_with("--")) else {
+                tracing::warn!(arg, "the option needs a value");
                 return NO_VALUE.into();
             };
+            if arg == "--monitor" {
+                options.monitor = Some(value.clone());
+                continue;
+            }
             options.opacity = match value.parse::<f64>() {
                 Ok(opacity) if (0.0..=1.0).contains(&opacity) => opacity,
                 _ => {
@@ -75,13 +81,41 @@ mod tests {
         assert_eq!((options.opacity, options.remap), (0.5, true));
     }
 
+    // Exercises the choice of the monitor that shows the band.
+    // Simulates rappel started without options, and with a monitor named
+    // beside other options.
+    #[test]
+    fn reads_the_monitor() {
+        // Without the option the compositor picks the monitor.
+        assert_eq!(parse(&[]).unwrap().monitor, None);
+        // The option names the monitor by its connector, before or after
+        // other options.
+        let options = parse(&["--monitor", "DP-1", "--remap"]).unwrap();
+        assert_eq!(options.monitor.as_deref(), Some("DP-1"));
+        assert!(options.remap);
+        let options = parse(&["--opacity", "0.5", "--monitor", "HDMI-1"]).unwrap();
+        assert_eq!(options.monitor.as_deref(), Some("HDMI-1"));
+        assert_eq!(options.opacity, 0.5);
+    }
+
     // Exercises the rejection of a wrong command line.
-    // Simulates a missing value, values out of range or not numbers, and an
-    // unknown option.
+    // Simulates a missing value, an option in place of a value, values out
+    // of range or not numbers, and an unknown option.
     #[test]
     fn rejects_wrong_options() {
         // An option without its value.
         assert_eq!(parse(&["--opacity"]).unwrap_err().kind(), NO_VALUE);
+        assert_eq!(parse(&["--monitor"]).unwrap_err().kind(), NO_VALUE);
+        // An option where a value should be, which a value cannot start
+        // with.
+        assert_eq!(
+            parse(&["--monitor", "--remap"]).unwrap_err().kind(),
+            NO_VALUE
+        );
+        assert_eq!(
+            parse(&["--opacity", "--remap"]).unwrap_err().kind(),
+            NO_VALUE
+        );
         // Values outside 0 to 1, and values that are not numbers.
         for value in ["1.5", "-0.1", "NaN", "half"] {
             assert_eq!(parse(&["--opacity", value]).unwrap_err().kind(), BAD_VALUE);

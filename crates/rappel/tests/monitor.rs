@@ -1,0 +1,123 @@
+mod common;
+
+use common::{APP_ID, focused, logged, logs, session, start};
+use rappel_harness::{Session, Window};
+
+const KEY_F11: u32 = 87;
+const PLACED: &str = "the window is on a monitor";
+const NO_MONITOR: &str = "rappel finds no monitor with this name";
+const ELSEWHERE: &str = "the compositor put the window on another monitor";
+
+fn placement(session: &Session, window: &Window) -> (i32, bool, bool) {
+    session
+        .eval(&format!(
+            "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() == {});
+            [w.get_monitor(), w.is_maximized(), w.is_fullscreen()]",
+            window.id
+        ))
+        .unwrap()
+}
+
+// Exercises placing the band on a monitor that rappel names.
+// Simulates a desktop with two monitors and the pointer on the first one,
+// where rappel starts with --monitor naming the second one.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn shows_the_band_on_the_named_monitor() {
+    logs();
+    let mut session = session(2);
+    // Start rappel on the second monitor.
+    let mut rappel = start(&mut session, &["--monitor", "Meta-1"]);
+    let window = focused(&session, APP_ID).unwrap().unwrap();
+    // The window is maximized on that monitor, and not fullscreen.
+    assert_eq!(placement(&session, &window), (1, true, false));
+    // rappel sees which monitor its window is on, and warns of nothing.
+    session
+        .wait_for("rappel to see its monitor", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(logged(session.dir(), PLACED).then_some(()))
+        })
+        .unwrap();
+    assert!(!logged(session.dir(), NO_MONITOR));
+    assert!(!logged(session.dir(), ELSEWHERE));
+}
+
+// Exercises the monitor that the compositor picks without --monitor.
+// Simulates the same desktop and rappel started without the option, which
+// shows that the test above does not pass by chance.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn shows_the_band_on_the_monitor_under_the_pointer() {
+    logs();
+    let mut session = session(2);
+    // Start rappel without naming a monitor.
+    let _rappel = start(&mut session, &[]);
+    let window = focused(&session, APP_ID).unwrap().unwrap();
+    // The window is maximized on the first monitor, under the pointer.
+    assert_eq!(placement(&session, &window), (0, true, false));
+}
+
+// Exercises a monitor name that matches no monitor.
+// Simulates a monitor that is unplugged, or mistyped in --monitor.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn places_the_band_as_with_auto_without_the_named_monitor() {
+    logs();
+    let mut session = session(2);
+    // Start rappel with a monitor that the desktop does not have.
+    let mut rappel = start(&mut session, &["--monitor", "Meta-9"]);
+    let window = focused(&session, APP_ID).unwrap().unwrap();
+    // The window is maximized on the monitor under the pointer. Once rappel
+    // sees which monitor that is, it has warned that it found no monitor
+    // with the name, and of nothing else.
+    assert_eq!(placement(&session, &window), (0, true, false));
+    session
+        .wait_for("rappel to see its monitor", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(logged(session.dir(), PLACED).then_some(()))
+        })
+        .unwrap();
+    assert!(logged(session.dir(), NO_MONITOR));
+    assert!(!logged(session.dir(), ELSEWHERE));
+}
+
+// Exercises the named monitor when rappel recreates its window on every
+// show.
+// Simulates a user who hides and shows the band with F11 under --remap:
+// the new window goes to the named monitor again, and not to the one under
+// the pointer.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn remaps_the_band_on_the_named_monitor() {
+    logs();
+    let mut session = session(2);
+    // Start rappel on the second monitor, and wait until its hotkey is
+    // bound.
+    let mut rappel = start(&mut session, &["--remap", "--monitor", "Meta-1"]);
+    session
+        .wait_for("the hotkey to be bound", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(logged(session.dir(), "the hotkey is bound").then_some(()))
+        })
+        .unwrap();
+    let first = focused(&session, APP_ID).unwrap().unwrap();
+    // F11 hides the band and destroys the window.
+    session.press_key(KEY_F11).unwrap();
+    session
+        .wait_for("the window to go", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let windows = session.windows()?;
+            Ok((!windows.iter().any(|window| window.app_id == APP_ID)).then_some(()))
+        })
+        .unwrap();
+    // F11 again shows the band in a new window, maximized on the second
+    // monitor.
+    session.press_key(KEY_F11).unwrap();
+    let second = session
+        .wait_for("the new window to get the focus", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.filter(|window| window.id != first.id))
+        })
+        .unwrap();
+    assert_eq!(placement(&session, &second), (1, true, false));
+}

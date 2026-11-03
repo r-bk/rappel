@@ -95,7 +95,7 @@ fn takes_the_focus_on_the_hotkey() {
     logs();
     // Install rappel's desktop file in the session, with its shortcut
     // already approved, so that no dialog asks for it.
-    let mut session = session();
+    let mut session = session(1);
     // Start rappel and wait until its hotkey is bound.
     let mut rappel = start(&mut session, &[]);
     session
@@ -136,7 +136,7 @@ fn takes_the_focus_on_the_hotkey() {
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn hides_and_shows_the_band_on_the_hotkey() {
     logs();
-    let mut session = session();
+    let mut session = session(1);
     // Start rappel and wait until the band is on screen.
     let mut band = Band::start(&mut session, &[]);
     // F11 hides the band.
@@ -154,7 +154,7 @@ fn hides_and_shows_the_band_on_the_hotkey() {
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_band_when_picked_while_hidden() {
     logs();
-    let mut session = session();
+    let mut session = session(1);
     // Start rappel, wait until the band is on screen, and hide it with
     // F11.
     let mut band = Band::start(&mut session, &[]);
@@ -181,7 +181,7 @@ fn shows_the_band_when_picked_while_hidden() {
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn remaps_the_band_on_the_hotkey() {
     logs();
-    let mut session = session();
+    let mut session = session(1);
     // Start the reference client, which the band will cover in part.
     let socket = session.wayland_socket();
     let client = thread::spawn(move || {

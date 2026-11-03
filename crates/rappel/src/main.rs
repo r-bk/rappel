@@ -27,7 +27,7 @@ const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
 const HOTKEY: &str = "toggle";
 const HOTKEY_TRIGGER: &str = "F11";
-const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--remap]";
+const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--remap] [--monitor <connector>]";
 
 fn main() -> ExitCode {
     let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
@@ -57,7 +57,7 @@ fn run(options: &Options) -> Result<(), Error> {
         app_id: APP_ID.to_owned(),
         title: "rappel".to_owned(),
         band_height: BAND_HEIGHT,
-        monitor: None,
+        monitor: options.monitor.clone(),
     })?;
     let mut renderer = WindowRenderer::new(RendererOptions::default(), platform.band_handle()?)?;
     tracing::info!(
