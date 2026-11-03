@@ -51,6 +51,47 @@ fn starts_and_stops_an_isolated_shell() {
     assert!(!dir.exists());
 }
 
+// Exercises a session with more than one monitor.
+// Simulates a desktop with two monitors side by side, on which a test
+// places a window on a monitor that it names.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn starts_a_shell_with_two_monitors() {
+    logs();
+    // Start a session with two 1024x768 monitors.
+    let session = Session::start(SessionOptions {
+        width: 1024,
+        height: 768,
+        monitors: 2,
+        ..SessionOptions::default()
+    })
+    .unwrap();
+    // The shell lays them out side by side, the first one primary.
+    let monitors: Vec<[i32; 4]> = session
+        .eval(
+            "[...Array(global.display.get_n_monitors()).keys()].map(i => {
+                const r = global.display.get_monitor_geometry(i);
+                return [r.x, r.y, r.width, r.height];
+            })",
+        )
+        .unwrap();
+    assert_eq!(monitors, [[0, 0, 1024, 768], [1024, 0, 1024, 768]]);
+    assert_eq!(
+        session
+            .eval::<i32>("global.display.get_primary_monitor()")
+            .unwrap(),
+        0
+    );
+    // Their connectors are named Meta-0 and Meta-1, in that order.
+    let connectors: Vec<i32> = session
+        .eval(
+            "const m = global.backend.get_monitor_manager();
+            ['Meta-0', 'Meta-1'].map(c => m.get_monitor_for_connector(c))",
+        )
+        .unwrap();
+    assert_eq!(connectors, [0, 1]);
+}
+
 // Exercises the environment of a client.
 // Simulates a test that runs a client with a variable of its own, next to
 // the variables of the session, as a test picks a GPU driver.
