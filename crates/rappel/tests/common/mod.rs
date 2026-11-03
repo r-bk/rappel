@@ -14,8 +14,9 @@ pub fn logs() {
         .try_init();
 }
 
-pub fn session() -> Session {
+pub fn session(monitors: u32) -> Session {
     Session::start(SessionOptions {
+        monitors,
         apps: vec![App {
             id: APP_ID.to_owned(),
             exec: env!("CARGO_BIN_EXE_rappel").into(),
