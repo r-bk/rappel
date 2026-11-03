@@ -57,6 +57,7 @@ fn run(options: &Options) -> Result<(), Error> {
         app_id: APP_ID.to_owned(),
         title: "rappel".to_owned(),
         band_height: BAND_HEIGHT,
+        monitor: None,
     })?;
     let mut renderer = WindowRenderer::new(RendererOptions::default(), platform.band_handle()?)?;
     tracing::info!(
