@@ -452,20 +452,22 @@ gets close with standard protocols:
   that is not opaque, Mutter draws a black background that also takes
   clicks
   ([meta-window-actor-wayland.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/meta-window-actor-wayland.c#L538-L626)).
-  M2 tests two other ways:
+  M2 tests the first of two other ways:
   - Asking for fullscreen on the output, then for maximized, before the
     first commit. Mutter sets the target monitor on the fullscreen request
     ([meta-wayland-xdg-shell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-xdg-shell.c#L491-L515))
     but keeps only the last state request
-    ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L8774-L8846)), so the window may end
-    up maximized on that output. This is the way that reaches a named
-    output, and the only one on Mutter 50.
+    ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L8774-L8846)), so the window ends up
+    maximized on that output, as the harness shows on Mutter 51. This is
+    the way that reaches a named output, and the only one on Mutter 50.
   - xdg-session-manager, which restores a maximized window to the monitor
     it was saved on, and to its workspace
     ([meta-wayland-xdg-session-state.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-xdg-session-state.c#L318-L489)).
-    It brings the window back where it was, never to a named output.
+    It brings the window back where it was, never to a named output. It
+    waits until a crate generates the bindings of the protocol (window
+    plan).
 
-  If neither works, rappel logs a warning and places the window as with
+  If the first fails, rappel logs a warning and places the window as with
   `monitor = auto`.
 - Focus comes from the activation token that the GlobalShortcuts portal
   passes with each activation (8.5), handed to xdg-activation. Mutter holds
