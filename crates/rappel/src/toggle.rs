@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 pub const FADE: Duration = Duration::from_millis(150);
 pub const UNMINIMIZE: Duration = Duration::from_millis(400);
+pub const MAP: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Phase {
@@ -213,6 +214,28 @@ mod tests {
         assert_eq!(toggle.step(shown + FADE), Step::Draw);
         assert_level(&toggle, shown + FADE, 1.0);
         assert_eq!(toggle.step(shown + FADE + ms(16)), Step::Idle);
+    }
+
+    // Exercises the wait before the fade in when rappel recreates its window.
+    // Simulates the focus that the new window gets when it maps, and GNOME
+    // Shell's map animation, which is shorter than the unminimize one.
+    #[test]
+    fn waits_for_the_map_animation_when_remapping() {
+        let start = Instant::now();
+        let mut toggle = Toggle::new(MAP);
+        // The hotkey fades the band out, and the window goes.
+        toggle.hotkey(start, true);
+        assert_eq!(toggle.step(start + FADE), Step::Draw);
+        assert_eq!(toggle.step(start + FADE), Step::Hide);
+        // The focus of the new window starts the wait for the map
+        // animation.
+        let focused = start + ms(1000);
+        toggle.focus(focused, true);
+        assert_eq!(toggle.deadline(), Some(focused + MAP));
+        assert_eq!(toggle.step(focused + MAP - ms(1)), Step::Idle);
+        // Then the band fades in.
+        assert_eq!(toggle.step(focused + MAP), Step::Draw);
+        assert_level(&toggle, focused + MAP + ms(75), 0.5);
     }
 
     // Exercises the hotkey while hidden when the window does not come back.

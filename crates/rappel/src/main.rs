@@ -18,7 +18,7 @@ use crate::{
     args::Options,
     errors::{Error, category},
     grid::Grid,
-    toggle::{Step, Toggle, UNMINIMIZE},
+    toggle::{MAP, Step, Toggle, UNMINIMIZE},
 };
 
 const APP_ID: &str = "io.rbk.rappel";
@@ -27,7 +27,7 @@ const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
 const HOTKEY: &str = "toggle";
 const HOTKEY_TRIGGER: &str = "F12";
-const USAGE: &str = "usage: rappel [--opacity <0 to 1>]";
+const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--remap]";
 
 fn main() -> ExitCode {
     let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
@@ -83,7 +83,7 @@ fn run(options: &Options) -> Result<(), Error> {
         description: "Show and hide rappel".to_owned(),
         trigger: HOTKEY_TRIGGER.to_owned(),
     })?;
-    let mut toggle = Toggle::new(UNMINIMIZE);
+    let mut toggle = Toggle::new(if options.remap { MAP } else { UNMINIMIZE });
     let mut focused = false;
     let mut size = None;
     let mut pending = false;
@@ -108,6 +108,7 @@ fn run(options: &Options) -> Result<(), Error> {
                 Event::Close => return Ok(()),
                 Event::Hotkey { token: Some(token) } => {
                     if toggle.hotkey(Instant::now(), focused) {
+                        platform.map();
                         platform.activate(token);
                     }
                 }
@@ -128,6 +129,7 @@ fn run(options: &Options) -> Result<(), Error> {
                     pending = true;
                     animated = true;
                 }
+                Step::Hide if options.remap => platform.unmap(),
                 Step::Hide => platform.minimize(),
             }
         }
