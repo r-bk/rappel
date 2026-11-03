@@ -18,7 +18,7 @@ use crate::{
     args::Options,
     errors::{Error, category},
     grid::Grid,
-    toggle::{Step, Toggle},
+    toggle::{Step, Toggle, UNMINIMIZE},
 };
 
 const APP_ID: &str = "io.rbk.rappel";
@@ -83,7 +83,7 @@ fn run(options: &Options) -> Result<(), Error> {
         description: "Show and hide rappel".to_owned(),
         trigger: HOTKEY_TRIGGER.to_owned(),
     })?;
-    let mut toggle = Toggle::new();
+    let mut toggle = Toggle::new(UNMINIMIZE);
     let mut focused = false;
     let mut size = None;
     let mut pending = false;
@@ -128,7 +128,7 @@ fn run(options: &Options) -> Result<(), Error> {
                     pending = true;
                     animated = true;
                 }
-                Step::Minimize => platform.minimize(),
+                Step::Hide => platform.minimize(),
             }
         }
         if toggle.is_hidden() {

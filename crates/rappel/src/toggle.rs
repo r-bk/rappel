@@ -17,17 +17,19 @@ enum Phase {
 pub enum Step {
     Idle,
     Draw,
-    Minimize,
+    Hide,
 }
 
 pub struct Toggle {
     phase: Phase,
+    wait: Duration,
 }
 
 impl Toggle {
-    pub fn new() -> Toggle {
+    pub fn new(wait: Duration) -> Toggle {
         Toggle {
             phase: Phase::Shown,
+            wait,
         }
     }
 
@@ -59,7 +61,7 @@ impl Toggle {
     pub fn focus(&mut self, now: Instant, focused: bool) {
         if focused && self.phase == Phase::Hidden {
             self.phase = Phase::Waiting {
-                until: now + UNMINIMIZE,
+                until: now + self.wait,
             };
         }
     }
@@ -76,7 +78,7 @@ impl Toggle {
             }
             Phase::Cleared => {
                 self.phase = Phase::Hidden;
-                Step::Minimize
+                Step::Hide
             }
             Phase::Waiting { until } if now < until => Step::Idle,
             Phase::Waiting { .. } => {
@@ -137,7 +139,7 @@ mod tests {
     }
 
     fn hidden(start: Instant) -> Toggle {
-        let mut toggle = Toggle::new();
+        let mut toggle = Toggle::new(UNMINIMIZE);
         toggle.hotkey(start, true);
         toggle.step(start + FADE);
         toggle.step(start + FADE);
@@ -151,7 +153,7 @@ mod tests {
     #[test]
     fn fades_out_and_minimizes_when_focused() {
         let start = Instant::now();
-        let mut toggle = Toggle::new();
+        let mut toggle = Toggle::new(UNMINIMIZE);
         // The hotkey starts the fade without asking for the focus.
         assert!(!toggle.hotkey(start, true));
         assert_level(&toggle, start, 1.0);
@@ -162,7 +164,7 @@ mod tests {
         assert_eq!(toggle.step(start + FADE), Step::Draw);
         assert_level(&toggle, start + FADE, 0.0);
         // The window is minimized only at the next step, after that frame.
-        assert_eq!(toggle.step(start + FADE + ms(16)), Step::Minimize);
+        assert_eq!(toggle.step(start + FADE + ms(16)), Step::Hide);
         assert!(toggle.is_hidden());
         assert_eq!(toggle.step(start + ms(500)), Step::Idle);
         assert_level(&toggle, start + ms(500), 0.0);
@@ -173,7 +175,7 @@ mod tests {
     #[test]
     fn asks_for_the_focus_when_not_focused() {
         let start = Instant::now();
-        let mut toggle = Toggle::new();
+        let mut toggle = Toggle::new(UNMINIMIZE);
         // The hotkey asks for the focus and the band stays as it is.
         assert!(toggle.hotkey(start, false));
         assert_eq!(toggle.step(start + ms(75)), Step::Idle);
@@ -249,7 +251,7 @@ mod tests {
     #[test]
     fn turns_back_when_the_hotkey_comes_again() {
         let start = Instant::now();
-        let mut toggle = Toggle::new();
+        let mut toggle = Toggle::new(UNMINIMIZE);
         // Pressed during the fade out, the hotkey fades the band back in
         // from where it is.
         toggle.hotkey(start, true);
@@ -265,7 +267,7 @@ mod tests {
         toggle.hotkey(start + ms(1000), false);
         toggle.focus(start + ms(1010), true);
         assert!(!toggle.hotkey(start + ms(1100), true));
-        assert_eq!(toggle.step(start + ms(1100)), Step::Minimize);
+        assert_eq!(toggle.step(start + ms(1100)), Step::Hide);
         assert!(toggle.is_hidden());
     }
 }
