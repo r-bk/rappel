@@ -101,10 +101,20 @@ struct State {
 
 struct Toplevel {
     window: Window,
-    _subsurface: WlSubsurface,
+    subsurface: WlSubsurface,
     viewport: WpViewport,
-    _fractional: Option<WpFractionalScaleV1>,
+    fractional: Option<WpFractionalScaleV1>,
     attached: bool,
+}
+
+impl Drop for Toplevel {
+    fn drop(&mut self) {
+        self.subsurface.destroy();
+        self.viewport.destroy();
+        if let Some(fractional) = &self.fractional {
+            fractional.destroy();
+        }
+    }
 }
 
 impl Platform {
@@ -152,6 +162,18 @@ impl Platform {
             })?;
         portal::spawn(self.state.app_id.clone(), shortcut, sender);
         Ok(())
+    }
+
+    pub fn map(&mut self) {
+        self.state.map();
+    }
+
+    pub fn unmap(&mut self) {
+        self.state.toplevel = None;
+        if self.state.focused {
+            self.state.focused = false;
+            self.state.events.push(Event::Focus(false));
+        }
     }
 
     pub fn minimize(&self) {
@@ -275,6 +297,9 @@ impl State {
         if self.toplevel.is_some() {
             return;
         }
+        if self.fractional_manager.is_none() {
+            self.scale = 1.0;
+        }
         let qh = &self.qh;
         let surface = self.compositor.create_surface(qh);
         let viewport = self.viewporter.get_viewport(&surface, qh, Ignore);
@@ -296,9 +321,9 @@ impl State {
         window.commit();
         self.toplevel = Some(Toplevel {
             window,
-            _subsurface: subsurface,
+            subsurface,
             viewport,
-            _fractional: fractional,
+            fractional,
             attached: false,
         });
     }
