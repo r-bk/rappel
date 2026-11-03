@@ -21,7 +21,11 @@ use std::{
 use rustix::process::{Pid, Signal, getuid, kill_process};
 use serde::{Deserialize, de::DeserializeOwned};
 
-use crate::{Error, Frame, capture, errors::kind::*};
+use crate::{
+    Area, Error, Frame,
+    capture::{self, Recorder},
+    errors::kind::*,
+};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -217,6 +221,24 @@ impl Session {
             .and_then(|node| capture::capture(&self.pipewire(), node, READY_TIMEOUT));
         stop_cast(bus, &cast);
         result
+    }
+
+    pub fn record(&self, area: Area) -> Result<Recording, Error> {
+        let bus = self.bus.as_ref().ok_or(NOT_READY)?;
+        let cast = create_cast(bus)?;
+        match start_cast(bus, &cast)
+            .and_then(|node| Recorder::start(self.pipewire(), node, area, READY_TIMEOUT))
+        {
+            Ok(recorder) => Ok(Recording {
+                recorder,
+                bus: bus.clone(),
+                cast: Some(cast),
+            }),
+            Err(error) => {
+                stop_cast(bus, &cast);
+                Err(error)
+            }
+        }
     }
 
     fn pipewire(&self) -> PathBuf {
@@ -657,6 +679,43 @@ impl Session {
                 (ours && !child).then_some(pid)
             })
             .collect()
+    }
+}
+
+pub struct Recording {
+    recorder: Recorder,
+    bus: zbus::Connection,
+    cast: Option<zbus::OwnedObjectPath>,
+}
+
+impl Recording {
+    pub fn wait_for(&self, what: &str, mut check: impl FnMut(&Frame) -> bool) -> Result<(), Error> {
+        if self.recorder.wait(READY_TIMEOUT, |frames| {
+            frames.last().is_some_and(&mut check)
+        }) {
+            return Ok(());
+        }
+        tracing::warn!(what, "timed out waiting in the recording");
+        NOT_READY.into()
+    }
+
+    pub fn stop(mut self) -> Result<Vec<Frame>, Error> {
+        let frames = self.recorder.stop();
+        self.end();
+        frames
+    }
+
+    fn end(&mut self) {
+        if let Some(cast) = self.cast.take() {
+            stop_cast(&self.bus, &cast);
+        }
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        let _ = self.recorder.stop();
+        self.end();
     }
 }
 

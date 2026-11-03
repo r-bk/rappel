@@ -1,8 +1,11 @@
 use std::{
     cell::{Cell, RefCell},
-    path::Path,
+    mem,
+    path::{Path, PathBuf},
     rc::Rc,
-    time::Duration,
+    sync::{Arc, Condvar, Mutex, PoisonError},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 use pipewire as pw;
@@ -26,6 +29,117 @@ pub struct Frame {
     pub pixels: Vec<u8>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Area {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub(crate) struct Recorder {
+    stop: pw::channel::Sender<()>,
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<Result<(), Error>>>,
+}
+
+#[derive(Default)]
+struct Shared {
+    recorded: Mutex<Recorded>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Recorded {
+    frames: Vec<Frame>,
+    ended: bool,
+}
+
+impl Shared {
+    fn update(&self, change: impl FnOnce(&mut Recorded)) {
+        change(&mut self.recorded.lock().unwrap_or_else(PoisonError::into_inner));
+        self.changed.notify_all();
+    }
+}
+
+impl Recorder {
+    pub(crate) fn start(
+        socket: PathBuf,
+        node: u32,
+        area: Area,
+        timeout: Duration,
+    ) -> Result<Recorder, Error> {
+        let (stop, stopped) = pw::channel::channel();
+        let shared = Arc::new(Shared::default());
+        let recording = shared.clone();
+        let mut recorder = Recorder {
+            stop,
+            shared,
+            thread: Some(thread::spawn(move || {
+                let result = record(&socket, node, area, stopped, &recording);
+                recording.update(|recorded| recorded.ended = true);
+                result
+            })),
+        };
+        if recorder.wait(timeout, |frames| !frames.is_empty()) {
+            return Ok(recorder);
+        }
+        tracing::warn!(node, "no frame arrived from the screen cast");
+        recorder.stop().and(NO_FRAME.into())
+    }
+
+    pub(crate) fn wait(&self, timeout: Duration, mut check: impl FnMut(&[Frame]) -> bool) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut recorded = self
+            .shared
+            .recorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if check(&recorded.frames) {
+                return true;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if recorded.ended || left.is_zero() {
+                return false;
+            }
+            recorded = self
+                .shared
+                .changed
+                .wait_timeout(recorded, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    pub(crate) fn stop(&mut self) -> Result<Vec<Frame>, Error> {
+        if let Some(thread) = self.thread.take() {
+            let _ = self.stop.send(());
+            thread.join().unwrap_or_else(|_| {
+                tracing::warn!("the screen-cast recording panicked");
+                CAPTURE_FAILED.into()
+            })?;
+        }
+        let mut recorded = self
+            .shared
+            .recorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Ok(mem::take(&mut recorded.frames))
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+enum Until {
+    Timeout(Duration),
+    Stopped(pw::channel::Receiver<()>),
+}
+
 impl Frame {
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let at = ((y * self.width + x) * 4) as usize;
@@ -41,7 +155,7 @@ impl Frame {
 pub(crate) fn capture(socket: &Path, node: u32, timeout: Duration) -> Result<Frame, Error> {
     let captured = Rc::new(RefCell::new(None));
     let first = captured.clone();
-    stream(socket, node, timeout, move |frame| {
+    stream(socket, node, Until::Timeout(timeout), None, move |frame| {
         first.borrow_mut().get_or_insert(frame);
         true
     })?;
@@ -51,10 +165,40 @@ pub(crate) fn capture(socket: &Path, node: u32, timeout: Duration) -> Result<Fra
     })
 }
 
+fn record(
+    socket: &Path,
+    node: u32,
+    area: Area,
+    stop: pw::channel::Receiver<()>,
+    shared: &Arc<Shared>,
+) -> Result<(), Error> {
+    let failure = Rc::new(RefCell::new(None));
+    let failed = failure.clone();
+    let kept = shared.clone();
+    stream(
+        socket,
+        node,
+        Until::Stopped(stop),
+        Some(area),
+        move |frame| match frame {
+            Ok(frame) => {
+                kept.update(|recorded| recorded.frames.push(frame));
+                false
+            }
+            Err(error) => {
+                failed.borrow_mut().replace(error);
+                true
+            }
+        },
+    )?;
+    failure.take().map_or(Ok(()), Err)
+}
+
 fn stream(
     socket: &Path,
     node: u32,
-    timeout: Duration,
+    until: Until,
+    area: Option<Area>,
     mut on_frame: impl FnMut(Result<Frame, Error>) -> bool + 'static,
 ) -> Result<(), Error> {
     pw::init();
@@ -128,6 +272,7 @@ fn stream(
                 &bytes[offset..offset + size],
                 stride as usize,
                 pts,
+                area,
             );
             if on_frame(frame)
                 && let Some(mainloop) = quit.upgrade()
@@ -148,17 +293,32 @@ fn stream(
         )
         .map_err(pipewire_failed)?;
     let expire = mainloop.downgrade();
-    let timer = mainloop.loop_().add_timer(move |_| {
+    let quit = move || {
         if let Some(mainloop) = expire.upgrade() {
             mainloop.quit();
         }
-    });
-    let _ = timer.update_timer(Some(timeout), None);
+    };
+    let mut _timer = None;
+    let mut _stopped = None;
+    match until {
+        Until::Timeout(timeout) => {
+            let timer = mainloop.loop_().add_timer(move |_| quit());
+            let _ = timer.update_timer(Some(timeout), None);
+            _timer = Some(timer);
+        }
+        Until::Stopped(stop) => _stopped = Some(stop.attach(mainloop.loop_(), move |()| quit())),
+    }
     mainloop.run();
     Ok(())
 }
 
-fn convert(format: VideoInfoRaw, bytes: &[u8], stride: usize, pts: i64) -> Result<Frame, Error> {
+fn convert(
+    format: VideoInfoRaw,
+    bytes: &[u8],
+    stride: usize,
+    pts: i64,
+    area: Option<Area>,
+) -> Result<Frame, Error> {
     let size = format.size();
     let (width, height) = (size.width as usize, size.height as usize);
     let order: [usize; 4] = match format.format() {
@@ -178,9 +338,32 @@ fn convert(format: VideoInfoRaw, bytes: &[u8], stride: usize, pts: i64) -> Resul
         tracing::warn!(width, height, stride, "the screen cast frame is too small");
         return CAPTURE_FAILED.into();
     }
-    let mut pixels = Vec::with_capacity(width * height * 4);
-    for row in bytes.chunks(stride).take(height) {
-        for &[a, b, c, d] in row[..width * 4].as_chunks::<4>().0 {
+    let area = area.unwrap_or(Area {
+        x: 0,
+        y: 0,
+        width: size.width,
+        height: size.height,
+    });
+    let right = u64::from(area.x) + u64::from(area.width);
+    let bottom = u64::from(area.y) + u64::from(area.height);
+    if area.width == 0
+        || area.height == 0
+        || right > u64::from(size.width)
+        || bottom > u64::from(size.height)
+    {
+        tracing::warn!(
+            ?area,
+            width,
+            height,
+            "the area is not inside the screen cast"
+        );
+        return CAPTURE_FAILED.into();
+    }
+    let (left, columns) = (area.x as usize * 4, area.width as usize * 4);
+    let mut pixels = Vec::with_capacity(area.width as usize * area.height as usize * 4);
+    let rows = bytes.chunks(stride).skip(area.y as usize);
+    for row in rows.take(area.height as usize) {
+        for &[a, b, c, d] in row[left..left + columns].as_chunks::<4>().0 {
             let source = [a, b, c, d];
             pixels.extend_from_slice(&[
                 source[order[0]],
@@ -191,8 +374,8 @@ fn convert(format: VideoInfoRaw, bytes: &[u8], stride: usize, pts: i64) -> Resul
         }
     }
     Ok(Frame {
-        width: width as u32,
-        height: height as u32,
+        width: area.width,
+        height: area.height,
         pts,
         pixels,
     })
@@ -296,7 +479,7 @@ mod tests {
         utils::Rectangle,
     };
 
-    use super::convert;
+    use super::{Area, convert};
     use crate::errors::kind::*;
 
     fn info(format: VideoFormat, width: u32, height: u32) -> VideoInfoRaw {
@@ -315,7 +498,7 @@ mod tests {
             1, 2, 3, 0, 4, 5, 6, 0, 9, 9, 9, 9, //
             7, 8, 9, 0, 10, 11, 12, 0, 9, 9, 9, 9,
         ];
-        let frame = convert(info(VideoFormat::BGRx, 2, 2), &bytes, 12, 42).unwrap();
+        let frame = convert(info(VideoFormat::BGRx, 2, 2), &bytes, 12, 42, None).unwrap();
         assert_eq!((frame.width, frame.height, frame.pts), (2, 2, 42));
         assert_eq!(frame.pixel(0, 0), [3, 2, 1, 255]);
         assert_eq!(frame.pixel(1, 0), [6, 5, 4, 255]);
@@ -323,11 +506,40 @@ mod tests {
         assert_eq!(frame.pixel(1, 1), [12, 11, 10, 255]);
     }
 
+    // Exercises cropping a screen-cast frame to an area.
+    // Simulates the right column of a 2x2 BGRx frame whose rows are padded
+    // to 12 bytes, and areas that reach past the frame.
+    #[test]
+    fn crops_a_frame_to_an_area() {
+        let bytes = [
+            1, 2, 3, 0, 4, 5, 6, 0, 9, 9, 9, 9, //
+            7, 8, 9, 0, 10, 11, 12, 0, 9, 9, 9, 9,
+        ];
+        let format = info(VideoFormat::BGRx, 2, 2);
+        let column = |x, width| Area {
+            x,
+            y: 0,
+            width,
+            height: 2,
+        };
+        // The right column keeps its two pixels and the frame's pts.
+        let frame = convert(format, &bytes, 12, 42, Some(column(1, 1))).unwrap();
+        assert_eq!((frame.width, frame.height, frame.pts), (1, 2, 42));
+        assert_eq!(frame.pixel(0, 0), [6, 5, 4, 255]);
+        assert_eq!(frame.pixel(0, 1), [12, 11, 10, 255]);
+        // An area that reaches past the frame, or holds no pixel, is
+        // refused.
+        for area in [column(1, 2), column(2, 0), column(u32::MAX, 2)] {
+            let error = convert(format, &bytes, 12, 42, Some(area)).unwrap_err();
+            assert_eq!(error.kind(), CAPTURE_FAILED);
+        }
+    }
+
     // Exercises the alpha channel of formats that carry one.
     // Simulates a 1x1 RGBA frame of a translucent pixel.
     #[test]
     fn keeps_the_alpha_of_rgba() {
-        let frame = convert(info(VideoFormat::RGBA, 1, 1), &[1, 2, 3, 4], 4, 0).unwrap();
+        let frame = convert(info(VideoFormat::RGBA, 1, 1), &[1, 2, 3, 4], 4, 0, None).unwrap();
         assert_eq!(frame.pixel(0, 0), [1, 2, 3, 4]);
     }
 
@@ -336,11 +548,11 @@ mod tests {
     // rows and a buffer shorter than the frame.
     #[test]
     fn refuses_frames_it_cannot_read() {
-        let error = convert(info(VideoFormat::I420, 1, 1), &[0; 4], 4, 0).unwrap_err();
+        let error = convert(info(VideoFormat::I420, 1, 1), &[0; 4], 4, 0, None).unwrap_err();
         assert_eq!(error.kind(), CAPTURE_FAILED);
-        let error = convert(info(VideoFormat::BGRx, 1, 0), &[], 4, 0).unwrap_err();
+        let error = convert(info(VideoFormat::BGRx, 1, 0), &[], 4, 0, None).unwrap_err();
         assert_eq!(error.kind(), CAPTURE_FAILED);
-        let error = convert(info(VideoFormat::BGRx, 2, 2), &[0; 8], 8, 0).unwrap_err();
+        let error = convert(info(VideoFormat::BGRx, 2, 2), &[0; 8], 8, 0, None).unwrap_err();
         assert_eq!(error.kind(), CAPTURE_FAILED);
     }
 }

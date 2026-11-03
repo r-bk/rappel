@@ -1,7 +1,7 @@
 mod common;
 
 use common::logs;
-use rappel_harness::{Session, SessionOptions, reference::APP_ID};
+use rappel_harness::{Area, Session, SessionOptions, reference::APP_ID};
 
 const FIRST_COLOR: [u8; 4] = [0x20, 0x60, 0xc0, 0xff];
 const SECOND_COLOR: [u8; 4] = [0xe0, 0xa0, 0x20, 0xff];
@@ -101,6 +101,66 @@ fn types_into_the_reference_client() {
             Ok((frame.pixel(center.0, center.1) == SECOND_COLOR).then_some(()))
         })
         .unwrap();
+}
+
+// Exercises recording an area of the screen.
+// Simulates recording the middle of the reference client's window while a
+// key typed into it changes its color.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn records_the_reference_client() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start the reference client and wait until it shows its first color.
+    let _client = session
+        .spawn("reference", env!("CARGO_BIN_EXE_reference"), [""; 0])
+        .unwrap();
+    let window = session
+        .wait_for("the reference client to get the focus", |session| {
+            Ok(session
+                .windows()?
+                .into_iter()
+                .find(|window| window.app_id == APP_ID && window.focused))
+        })
+        .unwrap();
+    let center = (
+        (window.x + window.width / 2) as u32,
+        (window.y + window.height / 2) as u32,
+    );
+    session
+        .wait_for("the reference client on screen", |session| {
+            let frame = session.frame()?;
+            Ok((frame.pixel(center.0, center.1) == FIRST_COLOR).then_some(()))
+        })
+        .unwrap();
+    // Record 16x16 pixels around the middle of the window.
+    let area = Area {
+        x: center.0 - 8,
+        y: center.1 - 8,
+        width: 16,
+        height: 16,
+    };
+    let recording = session.record(area).unwrap();
+    // Press the A key, and wait until the recording shows the client's
+    // second color. No other screen cast starts meanwhile, because a new
+    // one makes Mutter paint the whole screen again.
+    session.press_key(KEY_A).unwrap();
+    recording
+        .wait_for("the reference client to change its color", |frame| {
+            frame.pixel(8, 8) == SECOND_COLOR
+        })
+        .unwrap();
+    // The recording holds frames of the area alone, in the order they were
+    // shown, from the first color to the second.
+    let frames = recording.stop().unwrap();
+    assert!(
+        frames
+            .iter()
+            .all(|frame| (frame.width, frame.height) == (16, 16))
+    );
+    assert!(frames.windows(2).all(|pair| pair[0].pts < pair[1].pts));
+    assert_eq!(frames.first().unwrap().pixel(8, 8), FIRST_COLOR);
+    assert_eq!(frames.last().unwrap().pixel(8, 8), SECOND_COLOR);
 }
 
 // Exercises pointer input through RemoteDesktop.
