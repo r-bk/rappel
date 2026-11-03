@@ -23,6 +23,7 @@ const TRANSLUCENT: Rgba = Rgba {
     a: 0x80,
 };
 const BAND_HEIGHT: f64 = 0.3;
+const KEY_A: u32 = 30;
 
 fn logs() {
     let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
@@ -37,6 +38,7 @@ struct Band {
     stop: Arc<AtomicBool>,
     frames: Arc<AtomicU32>,
     focused: Arc<AtomicBool>,
+    typed: Arc<AtomicU32>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -48,6 +50,8 @@ impl Band {
         let counted = frames.clone();
         let focused = Arc::new(AtomicBool::new(false));
         let focus = focused.clone();
+        let typed = Arc::new(AtomicU32::new(0));
+        let keys = typed.clone();
         let thread = thread::spawn(move || {
             let options = PlatformOptions {
                 app_id: APP_ID.to_owned(),
@@ -86,6 +90,11 @@ impl Band {
                             counted.fetch_add(1, Ordering::Relaxed);
                         }
                         Event::Focus(has) => focus.store(has, Ordering::Relaxed),
+                        Event::Key { text } => {
+                            if text.as_deref() == Some("a") {
+                                keys.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
                         Event::Close | Event::Hotkey { .. } => {}
                     }
                 }
@@ -96,6 +105,7 @@ impl Band {
             stop,
             frames,
             focused,
+            typed,
             thread: Some(thread),
         }
     }
@@ -155,7 +165,8 @@ fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error> {
 // covers the work area, the band shows at its top, and the rest of the
 // toplevel lets both the picture and the clicks through, while the band
 // takes its clicks. The band's own frame callback reports when its frame
-// was shown, and rappel learns when it loses and regains the focus.
+// was shown, rappel learns when it loses and regains the focus, and it
+// reads the text of a key typed into it, and of a key held down.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_band_over_a_click_through_toplevel() {
@@ -258,6 +269,24 @@ fn shows_the_band_over_a_click_through_toplevel() {
             Ok(band.focused.load(Ordering::Relaxed).then_some(()))
         })
         .unwrap();
+    // A key typed now reaches rappel with its text.
+    session.press_key(KEY_A).unwrap();
+    session
+        .wait_for("rappel to read the key", |_| {
+            band.check();
+            Ok((band.typed.load(Ordering::Relaxed) > 0).then_some(()))
+        })
+        .unwrap();
+    // A key held down reaches rappel with its text once more when it goes
+    // down, and again each time GNOME Shell repeats it.
+    session.hold_key(KEY_A).unwrap();
+    session
+        .wait_for("rappel to read the repeated key", |_| {
+            band.check();
+            Ok((band.typed.load(Ordering::Relaxed) > 2).then_some(()))
+        })
+        .unwrap();
+    session.release_key(KEY_A).unwrap();
 }
 
 fn premultiplied(color: Rgba) -> [u8; 3] {

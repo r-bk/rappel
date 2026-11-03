@@ -10,6 +10,7 @@ publish = false
 rappel-unsafe = { path = "../rappel-unsafe" }
 smithay-client-toolkit = { version = "0.21", default-features = false, features = [
     "calloop",
+    "xkbcommon",
 ] }
 tighterror = "0.0.24"
 tracing = { version = "0.1", default-features = false, features = ["std"] }

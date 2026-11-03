@@ -113,6 +113,7 @@ fn run(options: &Options) -> Result<(), Error> {
                         platform.activate(token);
                     }
                 }
+                Event::Key { .. } => {}
                 Event::Hotkey { token: None } => {
                     tracing::info!(
                         "the hotkey came without an activation token, so rappel ignores it"
