@@ -615,6 +615,15 @@ rappel keeps that door open:
   a safe wrapper, or lives in `rappel-unsafe`, because raw Vulkan through
   `ash` is unsafe on nearly every call (6.3).
 
+- **GPU:** the one GNOME Shell composites on, which Mutter announces
+  through `zwp_linux_dmabuf_v1`
+  ([meta-wayland-dma-buf.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-dma-buf.c)).
+  On Wayland, Mesa's device-select layer lists that GPU first
+  ([device_select.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/device-select-layer/device_select.c),
+  [device_select_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/device-select-layer/device_select_wayland.c)),
+  and wgpu keeps that order when rappel asks for no power preference
+  ([instance.rs](https://github.com/gfx-rs/wgpu/blob/v30.0.1/wgpu-core/src/instance.rs#L570-L620)).
+  `DRI_PRIME=1` or `MESA_VK_DEVICE_SELECT` picks another one.
 - **Passes**, in order:
   1. cell backgrounds, with the selection and a block cursor already applied
      as cell colors
