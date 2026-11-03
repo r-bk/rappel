@@ -45,10 +45,11 @@ fn lavapipe() -> OsString {
 }
 
 pub fn start(session: &mut Session, args: &[&str]) -> Client {
-    let env = [
-        ("VK_DRIVER_FILES", lavapipe()),
-        ("RAPPEL_LOG", "info".into()),
-    ];
+    start_with(session, args, ("VK_DRIVER_FILES", lavapipe()))
+}
+
+pub fn start_with(session: &mut Session, args: &[&str], var: (&'static str, OsString)) -> Client {
+    let env = [var, ("RAPPEL_LOG", "info".into())];
     let mut rappel = session
         .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), args, env)
         .unwrap();
