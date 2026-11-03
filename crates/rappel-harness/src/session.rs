@@ -227,10 +227,16 @@ impl Session {
     }
 
     pub fn press_key(&self, keycode: u32) -> Result<(), Error> {
-        for pressed in [true, false] {
-            self.input("NotifyKeyboardKeycode", &(keycode, pressed))?;
-        }
-        Ok(())
+        self.hold_key(keycode)?;
+        self.release_key(keycode)
+    }
+
+    pub fn hold_key(&self, keycode: u32) -> Result<(), Error> {
+        self.input("NotifyKeyboardKeycode", &(keycode, true))
+    }
+
+    pub fn release_key(&self, keycode: u32) -> Result<(), Error> {
+        self.input("NotifyKeyboardKeycode", &(keycode, false))
     }
 
     pub fn click(&self, x: f64, y: f64) -> Result<(), Error> {
