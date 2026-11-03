@@ -1042,8 +1042,13 @@ Fuzzing needs a nightly toolchain.
 - **The GNOME show and hide strategy** (8.4): animations, workspace changes,
   monitor choice.
 - **GlobalShortcuts on GNOME:** users report the confirmation popup coming
-  back, and GNOME Settings has no page to manage portal shortcuts
+  back
   ([GNOME Discourse](https://discourse.gnome.org/t/issue-with-global-shortcuts-setup-popup-in-gnome-48/27946)).
+  Since GNOME Settings 48, its Apps page lists the portal shortcuts of an
+  app, changes their keys, and removes them all, which brings the popup
+  back on the app's next start
+  ([cc-applications-panel.c](https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/48.0/panels/applications/cc-applications-panel.c#L1445-L1458),
+  [cc-application-shortcut-dialog.c](https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/48.0/panels/applications/cc-application-shortcut-dialog.c#L75-L194)).
 - **Font fidelity** may differ across FreeType versions.
 - **`freetype-rs`** has had no release since January 2025
   ([versions](https://crates.io/crates/freetype-rs/versions)), so a feature
