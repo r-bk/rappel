@@ -1,4 +1,9 @@
-use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    path::Path,
+    rc::Rc,
+    time::Duration,
+};
 
 use pipewire as pw;
 use pw::{
@@ -33,13 +38,25 @@ impl Frame {
     }
 }
 
-#[derive(Default)]
-struct State {
-    format: VideoInfoRaw,
-    frame: Option<Result<Frame, Error>>,
+pub(crate) fn capture(socket: &Path, node: u32, timeout: Duration) -> Result<Frame, Error> {
+    let captured = Rc::new(RefCell::new(None));
+    let first = captured.clone();
+    stream(socket, node, timeout, move |frame| {
+        first.borrow_mut().get_or_insert(frame);
+        true
+    })?;
+    captured.take().unwrap_or_else(|| {
+        tracing::warn!(node, "no frame arrived from the screen cast");
+        NO_FRAME.into()
+    })
 }
 
-pub(crate) fn capture(socket: &Path, node: u32, timeout: Duration) -> Result<Frame, Error> {
+fn stream(
+    socket: &Path,
+    node: u32,
+    timeout: Duration,
+    mut on_frame: impl FnMut(Result<Frame, Error>) -> bool + 'static,
+) -> Result<(), Error> {
     pw::init();
     let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(pipewire_failed)?;
     let context = pw::context::ContextRc::new(&mainloop, None).map_err(pipewire_failed)?;
@@ -58,9 +75,8 @@ pub(crate) fn capture(socket: &Path, node: u32, timeout: Duration) -> Result<Fra
         },
     )
     .map_err(pipewire_failed)?;
-    let state = Rc::new(RefCell::new(State::default()));
-    let on_format = state.clone();
-    let on_frame = state.clone();
+    let format = Rc::new(Cell::new(VideoInfoRaw::default()));
+    let on_format = format.clone();
     let quit = mainloop.downgrade();
     let header = header_meta();
     let _listener = stream
@@ -69,7 +85,9 @@ pub(crate) fn capture(socket: &Path, node: u32, timeout: Duration) -> Result<Fra
             if id == spa::param::ParamType::Format.as_raw()
                 && let Some(param) = param
             {
-                let _ = on_format.borrow_mut().format.parse(param);
+                let mut parsed = on_format.get();
+                let _ = parsed.parse(param);
+                on_format.set(parsed);
                 if let Some(header) = Pod::from_bytes(&header) {
                     let _ = stream.update_params(&mut [header]);
                 }
@@ -88,11 +106,6 @@ pub(crate) fn capture(socket: &Path, node: u32, timeout: Duration) -> Result<Fra
             let pts = buffer
                 .find_meta::<MetaHeader>()
                 .map_or(0, |header| header.pts());
-            let mut state = on_frame.borrow_mut();
-            if state.frame.is_some() {
-                return;
-            }
-            let format = state.format;
             let Some(data) = buffer.datas_mut().first_mut() else {
                 return;
             };
@@ -110,13 +123,15 @@ pub(crate) fn capture(socket: &Path, node: u32, timeout: Duration) -> Result<Fra
             if size == 0 || stride <= 0 || offset + size > bytes.len() {
                 return;
             }
-            state.frame = Some(convert(
-                format,
+            let frame = convert(
+                format.get(),
                 &bytes[offset..offset + size],
                 stride as usize,
                 pts,
-            ));
-            if let Some(mainloop) = quit.upgrade() {
+            );
+            if on_frame(frame)
+                && let Some(mainloop) = quit.upgrade()
+            {
                 mainloop.quit();
             }
         })
@@ -140,11 +155,7 @@ pub(crate) fn capture(socket: &Path, node: u32, timeout: Duration) -> Result<Fra
     });
     let _ = timer.update_timer(Some(timeout), None);
     mainloop.run();
-    let frame = state.borrow_mut().frame.take();
-    frame.unwrap_or_else(|| {
-        tracing::warn!(node, "no frame arrived from the screen cast");
-        NO_FRAME.into()
-    })
+    Ok(())
 }
 
 fn convert(format: VideoInfoRaw, bytes: &[u8], stride: usize, pts: i64) -> Result<Frame, Error> {
