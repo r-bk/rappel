@@ -1,7 +1,7 @@
 mod common;
 
 use common::logs;
-use rappel_harness::{Area, Session, SessionOptions, reference::APP_ID};
+use rappel_harness::{Area, Session, SessionOptions, first_change, monotonic, reference::APP_ID};
 
 const FIRST_COLOR: [u8; 4] = [0x20, 0x60, 0xc0, 0xff];
 const SECOND_COLOR: [u8; 4] = [0xe0, 0xa0, 0x20, 0xff];
@@ -161,6 +161,64 @@ fn records_the_reference_client() {
     assert!(frames.windows(2).all(|pair| pair[0].pts < pair[1].pts));
     assert_eq!(frames.first().unwrap().pixel(8, 8), FIRST_COLOR);
     assert_eq!(frames.last().unwrap().pixel(8, 8), SECOND_COLOR);
+}
+
+// Exercises the latency of a key, from RemoteDesktop to the screen.
+// Simulates a key typed into the reference client while the harness
+// records the middle of its window: Mutter copies the first frame that
+// shows the key after the key was sent, on the same clock, within a second.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn measures_the_latency_of_a_key() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start the reference client and wait until it shows its first color.
+    let _client = session
+        .spawn("reference", env!("CARGO_BIN_EXE_reference"), [""; 0])
+        .unwrap();
+    let window = session
+        .wait_for("the reference client to get the focus", |session| {
+            Ok(session
+                .windows()?
+                .into_iter()
+                .find(|window| window.app_id == APP_ID && window.focused))
+        })
+        .unwrap();
+    let center = (
+        (window.x + window.width / 2) as u32,
+        (window.y + window.height / 2) as u32,
+    );
+    session
+        .wait_for("the reference client on screen", |session| {
+            let frame = session.frame()?;
+            Ok((frame.pixel(center.0, center.1) == FIRST_COLOR).then_some(()))
+        })
+        .unwrap();
+    // Record 16x16 pixels around the middle of the window.
+    let recording = session
+        .record(Area {
+            x: center.0 - 8,
+            y: center.1 - 8,
+            width: 16,
+            height: 16,
+        })
+        .unwrap();
+    // Stamp the A key and send it, and wait until the recording shows the
+    // client's second color.
+    let sent = monotonic();
+    session.press_key(KEY_A).unwrap();
+    recording
+        .wait_for("the reference client to change its color", |frame| {
+            frame.pixel(8, 8) == SECOND_COLOR
+        })
+        .unwrap();
+    // The first frame that changed after the stamp shows the second color,
+    // and Mutter copied it less than a second after the stamp.
+    let frames = recording.stop().unwrap();
+    let shown = first_change(&frames, sent).unwrap();
+    assert_eq!(shown.pixel(8, 8), SECOND_COLOR);
+    let latency = shown.pts - sent;
+    assert!((0..1_000_000_000).contains(&latency), "{latency} ns");
 }
 
 // Exercises pointer input through RemoteDesktop.
