@@ -26,7 +26,7 @@ const BAND_HEIGHT: f64 = 0.5;
 const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
 const HOTKEY: &str = "toggle";
-const HOTKEY_TRIGGER: &str = "F12";
+const HOTKEY_TRIGGER: &str = "F11";
 const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--remap]";
 
 fn main() -> ExitCode {
