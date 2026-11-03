@@ -1,14 +1,18 @@
 mod common;
 
 use common::{logged, logs, session, start};
-use rappel_harness::{Client, Session};
+use rappel_harness::{Client, Error, Frame, Session};
 
 const BAND_HEIGHT: f64 = 0.5;
 const WHITE: [u8; 3] = [255, 255, 255];
+const KEY_A: u32 = 30;
+const KEY_B: u32 = 48;
+const EDGE_WIDTH: i32 = 40;
 
 struct Points {
     block: (u32, u32),
     background: (u32, u32),
+    edge: [u32; 4],
 }
 
 fn points(session: &Session) -> Points {
@@ -25,7 +29,20 @@ fn points(session: &Session) -> Points {
             (area[0] + area[2] - 20) as u32,
             (area[1] + band_height / 2) as u32,
         ),
+        edge: [
+            area[0] as u32,
+            area[1] as u32,
+            (area[0] + EDGE_WIDTH) as u32,
+            (area[1] + band_height) as u32,
+        ],
     }
+}
+
+fn crop(frame: &Frame, [left, top, right, bottom]: [u32; 4]) -> Vec<[u8; 3]> {
+    (top..bottom)
+        .flat_map(|y| (left..right).map(move |x| (x, y)))
+        .map(|(x, y)| rgb(frame.pixel(x, y)))
+        .collect()
 }
 
 fn rgb(pixel: [u8; 4]) -> [u8; 3] {
@@ -88,4 +105,40 @@ fn shows_the_sample_on_a_translucent_band() {
     wait_for_band(&mut session, &mut rappel, &points, through);
     // rappel drew with lavapipe, as the test asked.
     assert!(logged(session.dir(), "software=true"));
+}
+
+// Exercises drawing a typed key into the band on GNOME Shell.
+// Simulates a user who types a key while rappel has the focus, and then
+// another one: each shows at the band's left edge below the sample, in
+// place of the one before.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn draws_the_typed_key() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    // Start rappel and wait until the band shows the sample.
+    let mut rappel = start(&mut session, &[]);
+    wait_for_band(&mut session, &mut rappel, &points, [0, 0, 0]);
+    let mut edge = |session: &Session| -> Result<Vec<[u8; 3]>, Error> {
+        assert!(!rappel.has_exited(), "rappel exited");
+        Ok(crop(&session.frame()?, points.edge))
+    };
+    let before = edge(&session).unwrap();
+    // Typing a changes the band's left edge.
+    session.press_key(KEY_A).unwrap();
+    let typed = session
+        .wait_for("the a on screen", |session| {
+            let now = edge(session)?;
+            Ok((now != before).then_some(now))
+        })
+        .unwrap();
+    // Typing b changes it again.
+    session.press_key(KEY_B).unwrap();
+    session
+        .wait_for("the b on screen", |session| {
+            let now = edge(session)?;
+            Ok((now != typed && now != before).then_some(()))
+        })
+        .unwrap();
 }

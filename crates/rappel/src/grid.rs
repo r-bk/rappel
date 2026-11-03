@@ -33,13 +33,27 @@ struct Placed {
 
 pub struct Grid {
     rows: Vec<Vec<(char, Style)>>,
-    discovery: Discovery,
-    chains: [FontChain; 3],
+    fonts: Fonts,
     antialias: Antialias,
     lcd_filter: LcdFilter,
     background: Rgba,
+    layout: Option<Layout>,
     placed: Vec<Placed>,
-    scale: Option<f64>,
+    typed: Option<char>,
+    typed_placed: Vec<Placed>,
+}
+
+struct Fonts {
+    discovery: Discovery,
+    chains: [FontChain; 3],
+}
+
+struct Layout {
+    scale: f64,
+    pixels: f64,
+    render: RenderOptions,
+    cell: CellMetrics,
+    rasterizers: HashMap<(PathBuf, u32), FreeType>,
 }
 
 impl Grid {
@@ -62,8 +76,7 @@ impl Grid {
         ];
         Ok(Grid {
             rows: parse(SAMPLE),
-            discovery,
-            chains,
+            fonts: Fonts { discovery, chains },
             antialias: if subpixel {
                 Antialias::Subpixel
             } else {
@@ -76,9 +89,36 @@ impl Grid {
                 b: 0,
                 a: alpha,
             },
+            layout: None,
             placed: Vec::new(),
-            scale: None,
+            typed: None,
+            typed_placed: Vec::new(),
         })
+    }
+
+    pub fn type_text(&mut self, text: &str) -> bool {
+        let Some(ch) = text.chars().next().filter(|ch| !ch.is_control()) else {
+            return false;
+        };
+        self.typed = Some(ch);
+        self.typed_placed.clear();
+        if let Some(layout) = &mut self.layout
+            && let Err(error) = layout.place(
+                &mut self.fonts,
+                (self.rows.len(), 0),
+                (ch, Style::Regular),
+                &mut self.typed_placed,
+            )
+        {
+            self.leave_out_typed(error);
+        }
+        true
+    }
+
+    fn leave_out_typed(&mut self, error: Error) {
+        tracing::warn!(%error, "rappel cannot draw the typed character and leaves it out");
+        self.typed = None;
+        self.typed_placed.clear();
     }
 
     pub fn scene(
@@ -88,9 +128,12 @@ impl Grid {
         scale: f64,
         level: f64,
     ) -> Result<Scene<'_>, Error> {
-        if self.scale != Some(scale) {
-            self.placed = self.layout(scale)?;
-            self.scale = Some(scale);
+        if self
+            .layout
+            .as_ref()
+            .is_none_or(|layout| layout.scale != scale)
+        {
+            self.lay_out(scale)?;
         }
         let color = faded(FOREGROUND, level);
         Ok(Scene {
@@ -100,6 +143,7 @@ impl Grid {
             glyphs: self
                 .placed
                 .iter()
+                .chain(&self.typed_placed)
                 .map(|placed| Glyph {
                     x: placed.x,
                     y: placed.y,
@@ -110,7 +154,7 @@ impl Grid {
         })
     }
 
-    fn layout(&mut self, scale: f64) -> Result<Vec<Placed>, Error> {
+    fn lay_out(&mut self, scale: f64) -> Result<(), Error> {
         let pixels = POINTS * DPI / 72.0 * scale;
         let render = RenderOptions {
             pixels,
@@ -119,41 +163,75 @@ impl Grid {
             lcd_filter: self.lcd_filter,
         };
         let mut rasterizers = HashMap::new();
-        let regular = self.chains[0].primary().clone();
+        let regular = self.fonts.chains[0].primary().clone();
         let cell = cell_metrics(rasterizer(&mut rasterizers, &regular, &render)?)?;
+        let mut layout = Layout {
+            scale,
+            pixels,
+            render,
+            cell,
+            rasterizers,
+        };
         let mut placed = Vec::new();
         for (row, chars) in self.rows.iter().enumerate() {
-            let top = row as i32 * cell.height as i32;
-            let baseline = top + cell.ascent as i32;
-            for (column, &(ch, style)) in chars.iter().enumerate() {
-                let left = column as i32 * cell.width as i32;
-                if ch == FULL_BLOCK {
-                    placed.push(block(left, top, cell));
-                    continue;
-                }
-                if ch == ' ' {
-                    continue;
-                }
-                let chain = &mut self.chains[style as usize];
-                let face = chain.face_for(&self.discovery, ch).clone();
-                let units = pixels / f64::from(face.font().units_per_em());
-                let mut pen = 0.0;
-                for glyph in shape_cell(&face, &ch.to_string())? {
-                    let (x, phase) =
-                        phase_of(f64::from(left) + (pen + f64::from(glyph.x_offset)) * units);
-                    let bitmap =
-                        rasterizer(&mut rasterizers, &face, &render)?.render(glyph.glyph, phase)?;
-                    let lift = (f64::from(glyph.y_offset) * units).round() as i32;
-                    placed.push(Placed {
-                        x: x + bitmap.left,
-                        y: baseline - bitmap.top - lift,
-                        bitmap,
-                    });
-                    pen += f64::from(glyph.x_advance);
-                }
+            for (column, &cell) in chars.iter().enumerate() {
+                layout.place(&mut self.fonts, (row, column), cell, &mut placed)?;
             }
         }
-        Ok(placed)
+        let mut typed_placed = Vec::new();
+        if let Some(ch) = self.typed
+            && let Err(error) = layout.place(
+                &mut self.fonts,
+                (self.rows.len(), 0),
+                (ch, Style::Regular),
+                &mut typed_placed,
+            )
+        {
+            self.leave_out_typed(error);
+            typed_placed.clear();
+        }
+        self.placed = placed;
+        self.typed_placed = typed_placed;
+        self.layout = Some(layout);
+        Ok(())
+    }
+}
+
+impl Layout {
+    fn place(
+        &mut self,
+        fonts: &mut Fonts,
+        (row, column): (usize, usize),
+        (ch, style): (char, Style),
+        placed: &mut Vec<Placed>,
+    ) -> Result<(), Error> {
+        let left = column as i32 * self.cell.width as i32;
+        let top = row as i32 * self.cell.height as i32;
+        if ch == FULL_BLOCK {
+            placed.push(block(left, top, self.cell));
+            return Ok(());
+        }
+        if ch == ' ' {
+            return Ok(());
+        }
+        let baseline = top + self.cell.ascent as i32;
+        let chain = &mut fonts.chains[style as usize];
+        let face = chain.face_for(&fonts.discovery, ch).clone();
+        let units = self.pixels / f64::from(face.font().units_per_em());
+        let mut pen = 0.0;
+        for glyph in shape_cell(&face, &ch.to_string())? {
+            let (x, phase) = phase_of(f64::from(left) + (pen + f64::from(glyph.x_offset)) * units);
+            let bitmap = rasterizer(&mut self.rasterizers, &face, &self.render)?
+                .render(glyph.glyph, phase)?;
+            let lift = (f64::from(glyph.y_offset) * units).round() as i32;
+            placed.push(Placed {
+                x: x + bitmap.left,
+                y: baseline - bitmap.top - lift,
+                bitmap,
+            });
+            pen += f64::from(glyph.x_advance);
+        }
+        Ok(())
     }
 }
 
@@ -306,6 +384,98 @@ mod tests {
         assert_eq!((scene.width, scene.height), (1600, 600));
         let first = &scene.glyphs[0];
         assert!(first.bitmap.width > cell.0 && first.bitmap.height > cell.1);
+    }
+
+    // Exercises the character that the user typed last.
+    // Simulates a key typed before the first scene, and another one after
+    // it.
+    #[test]
+    fn draws_the_typed_character_below_the_sample() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut grid = Grid::new(u8::MAX, false).unwrap();
+        // A key typed before the first scene shows in it, in the first
+        // column of the row below the sample. The sample's top-left full
+        // block gives the size of a cell.
+        assert!(grid.type_text("a"));
+        let scene = grid.scene(800, 300, 1.0, 1.0).unwrap();
+        let cell = &scene.glyphs[0].bitmap;
+        let (width, height) = (cell.width as i32, cell.height as i32);
+        let typed = scene.glyphs.last().unwrap();
+        assert!((11 * height..12 * height).contains(&typed.y));
+        assert!((0..width).contains(&typed.x));
+        let (count, first) = (scene.glyphs.len(), typed.bitmap.data.clone());
+        // A key typed later takes its place, and the sample stays.
+        assert!(grid.type_text("b"));
+        let scene = grid.scene(800, 300, 1.0, 1.0).unwrap();
+        assert_eq!(scene.glyphs.len(), count);
+        assert_ne!(scene.glyphs.last().unwrap().bitmap.data, first);
+    }
+
+    // Exercises which text of a typed key the grid draws.
+    // Simulates keys that give no text or a control character, such as
+    // Enter, Tab, Backspace, Escape, Delete and Ctrl+C, and a key that
+    // gives two characters, as a compose sequence may.
+    #[test]
+    fn draws_the_first_printable_character_of_a_key() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        fn drawn(grid: &mut Grid) -> (usize, Vec<u8>) {
+            let scene = grid.scene(800, 300, 1.0, 1.0).unwrap();
+            let last = scene.glyphs.last().unwrap().bitmap.data.clone();
+            (scene.glyphs.len(), last)
+        }
+        let mut grid = Grid::new(u8::MAX, false).unwrap();
+        // Note what the grid draws for b, and then for a.
+        assert!(grid.type_text("b"));
+        let b = drawn(&mut grid);
+        assert!(grid.type_text("a"));
+        let a = drawn(&mut grid);
+        assert_ne!(a, b);
+        // Keys without a printable character leave the a in place.
+        for text in ["", "\r", "\t", "\u{8}", "\u{1b}", "\u{7f}", "\u{3}"] {
+            assert!(!grid.type_text(text));
+        }
+        assert_eq!(drawn(&mut grid), a);
+        // Of two characters, only the first one shows.
+        assert!(grid.type_text("ba"));
+        assert_eq!(drawn(&mut grid), b);
+    }
+
+    // Exercises a typed character that the grid fails to draw.
+    // Simulates U+1F4A9, which the default compose table offers, on a
+    // machine whose only font for it has bitmaps and no outlines, as Noto
+    // Color Emoji does: FreeType cannot size such a font to the band's.
+    #[test]
+    fn leaves_out_a_typed_character_it_fails_to_draw() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut grid = Grid::new(u8::MAX, false).unwrap();
+        let count = grid.scene(800, 300, 1.0, 1.0).unwrap().glyphs.len();
+        // Skip unless FreeType fails on the font that has the character.
+        let render = grid.layout.as_ref().unwrap().render;
+        let face = grid.fonts.chains[0]
+            .face_for(&grid.fonts.discovery, '\u{1f4a9}')
+            .clone();
+        if FreeType::new(&face, &render).is_ok() {
+            eprintln!("skipped: FreeType draws U+1F4A9 on this machine");
+            return;
+        }
+        // Typed after the first scene, the character draws nothing and
+        // the sample stays.
+        assert!(grid.type_text("\u{1f4a9}"));
+        assert_eq!(grid.scene(800, 300, 1.0, 1.0).unwrap().glyphs.len(), count);
+        // Typed before the first scene, it draws nothing either, and the
+        // grid still lays out the sample.
+        let mut grid = Grid::new(u8::MAX, false).unwrap();
+        assert!(grid.type_text("\u{1f4a9}"));
+        assert_eq!(grid.scene(800, 300, 1.0, 1.0).unwrap().glyphs.len(), count);
     }
 
     // Exercises the scene of the grid during a fade.

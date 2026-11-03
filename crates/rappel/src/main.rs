@@ -113,7 +113,11 @@ fn run(options: &Options) -> Result<(), Error> {
                         platform.activate(token);
                     }
                 }
-                Event::Key { .. } => {}
+                Event::Key { text } => {
+                    if text.is_some_and(|text| grid.type_text(&text)) {
+                        pending = true;
+                    }
+                }
                 Event::Hotkey { token: None } => {
                     tracing::info!(
                         "the hotkey came without an activation token, so rappel ignores it"
