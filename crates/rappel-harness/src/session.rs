@@ -71,6 +71,7 @@ static SESSIONS: AtomicU32 = AtomicU32::new(0);
 pub struct SessionOptions {
     pub width: u32,
     pub height: u32,
+    pub monitors: u32,
     pub apps: Vec<App>,
 }
 
@@ -79,6 +80,7 @@ impl Default for SessionOptions {
         SessionOptions {
             width: 1280,
             height: 800,
+            monitors: 1,
             apps: Vec::new(),
         }
     }
@@ -429,9 +431,14 @@ impl Session {
             "--no-x11",
             "--unsafe-mode",
             "--mode=user",
-            &format!("--virtual-monitor={}x{}", options.width, options.height),
             &format!("--wayland-display={WAYLAND_DISPLAY}"),
         ]);
+        for _ in 0..options.monitors {
+            shell.arg(format!(
+                "--virtual-monitor={}x{}",
+                options.width, options.height
+            ));
+        }
         self.start_process("gnome-shell", shell)?;
         let address = self.session_bus.clone();
         let bus = connect(&address)?;
