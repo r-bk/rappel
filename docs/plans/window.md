@@ -13,8 +13,8 @@ without a desktop, and measures rappel against foot and Alacritty.
 
 ## What
 
-Ten steps, one stacked pull request each, except step 8, which takes
-three:
+Ten steps, one stacked pull request each, except steps 8 and 9, which
+take three each:
 
 1. **Plan.** This file, and the vision corrections that reading Mutter,
    GNOME Shell and the portals at 51.0, and the current crates, brought.
@@ -99,6 +99,15 @@ three:
    through PipeWire, minus that stamp. rappel draws the key into its grid
    itself, while foot and Alacritty run `cat > /dev/null`. Each terminal is
    reported against the reference client.
+   - **9a. Keyboard.** `rappel-linux` reads keys and their text through
+     sctk with xkbcommon, the repeats of a held key included, and the
+     binary draws the last typed character below the sample. Harness tests
+     type a key into the band and into the binary, and hold one down in
+     the band.
+   - **9b. Measuring.** The harness stamps the keys it sends, and records
+     screen-cast frames with their presentation times.
+   - **9c. The runs.** rappel, foot, Alacritty and the reference client,
+     with numbers for the ADRs.
 10. **ADRs.** 0002 for the show and hide strategy, 0003 for whether wgpu
     stays.
 
@@ -112,6 +121,7 @@ session checks the headless numbers.
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Wayland client                     | `smithay-client-toolkit` 0.21 and `calloop` 0.14, MIT                                                       | Helpers for xdg-shell, subsurfaces, activation, regions and presentation time (vision 6.1)                                                                                                                                                                                                                                                                                        |
 | Protocols sctk has no helper for   | `wayland-protocols` 0.32, MIT                                                                               | Viewporter, fractional scale and single-pixel buffer bind safely through sctk's registry                                                                                                                                                                                                                                                                                          |
+| Keyboard                           | The `xkbcommon` feature of `smithay-client-toolkit`, which brings `xkbcommon` 0.8, MIT                      | Turns keys into text through the system's libxkbcommon, as vision 6.1 plans for `rappel-linux`                                                                                                                                                                                                                                                                                    |
 | One `wl_display` for sctk and wgpu | `wayland-client` 0.31 with `system`, `wayland-backend` 0.3 with `client_system`, `dlopen` and `rwh_06`, MIT | Vision 8.2; `Backend` then implements `HasDisplayHandle`, and `dlopen` loads libwayland-client at run time, so building needs nothing from it ([build.rs](https://docs.rs/crate/wayland-sys/0.31.11/source/build.rs))                                                                                                                                                             |
 | Window handle                      | `raw-window-handle` 0.6, MIT OR Apache-2.0 OR Zlib                                                          | What wgpu's safe `create_surface` takes                                                                                                                                                                                                                                                                                                                                           |
 | D-Bus                              | `zbus` 6, MIT                                                                                               | Vision 7.1                                                                                                                                                                                                                                                                                                                                                                        |
@@ -170,6 +180,7 @@ session checks the headless numbers.
 | `--unsafe-mode` and `org.gnome.Shell.Eval`                                                                                                  | Introspect returns no window positions ([introspect.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/introspect.js#L154-L165)), and Screenshot and Introspect refuse callers that are not on their list ([shellDBus.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/shellDBus.js#L71-L72)). Both are hidden interfaces, checked again on every GNOME update                                                                                                                                                                                                                                                                                   |
 | In M2, rappel draws a typed key into the grid itself, while foot and Alacritty run `cat > /dev/null`                                        | rappel has no PTY before M3. The kernel echoes the key for foot and Alacritty, so their path holds a PTY round trip that rappel's does not; the ADR states that bias, and M3 measures again through the PTY                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | The key is stamped with `CLOCK_MONOTONIC` when sent                                                                                         | The screen-cast timestamps use the same clock                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| rappel draws the last typed character below the sample, in place of the one before                                                          | A key then changes the band at one place, and renders one glyph: the layout of the sample stays, with its rasterizers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Latency is reported against a minimal reference client                                                                                      | The RemoteDesktop call and the screen-cast copy cost every client the same; the reference client measures that floor                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Headless numbers only compare the three terminals                                                                                           | A headless session has no display to scan out to; one run on the real session checks them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
@@ -183,6 +194,8 @@ session checks the headless numbers.
   fullscreen (8.3, 8.4), the GL fallback is gone (9), the portals use zbus
   6 directly (7.1), the `.desktop` part of `install-dev` moves from M4 to
   M2 (16), and `rappel-harness` may run async code (AGENTS.md).
+- Building rappel needs `libxkbcommon-dev` from step 9a on.
+  CONTRIBUTING.md lists it.
 - A release build of the workspace compiles `debug` and `trace` logs out of
   every crate, because the binary turns on tracing's
   `release_max_level_info` and Cargo unifies features (vision 16.1).
@@ -201,4 +214,7 @@ session checks the headless numbers.
   - [x] Strategy A
   - [x] Explicit monitor
 - [ ] Measurements
+  - [x] Keyboard
+  - [ ] Measuring
+  - [ ] The runs
 - [ ] ADRs
