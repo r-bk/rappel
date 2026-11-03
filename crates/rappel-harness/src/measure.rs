@@ -1,6 +1,186 @@
+use std::{ffi::OsString, path::PathBuf, thread, time::Duration};
+
 use rustix::time::{ClockId, clock_gettime};
 
-use crate::Frame;
+use crate::{Area, Client, Error, Frame, Session, Window, errors::kind::*};
+
+const KEYS: [u32; 2] = [30, 48];
+const SETTLE: Duration = Duration::from_secs(1);
+const QUIET: Duration = Duration::from_millis(300);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subject {
+    pub name: String,
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+    pub env: Vec<(&'static str, OsString)>,
+    pub app_id: String,
+    pub typed: Typed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typed {
+    Middle,
+    LeftEdge,
+    TopHalf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Runs {
+    pub starts: usize,
+    pub keys: usize,
+    pub gap: Duration,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub starts: Vec<i64>,
+    pub latencies: Vec<i64>,
+    pub missed: usize,
+    pub idle: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Summary {
+    pub min: i64,
+    pub median: i64,
+    pub p95: i64,
+    pub max: i64,
+}
+
+pub fn measure(session: &mut Session, subject: &Subject, runs: &Runs) -> Result<Report, Error> {
+    let mut report = Report::default();
+    let screen = session.frame()?;
+    let bounds = (screen.width, screen.height);
+    let mut client = spawn(session, subject)?;
+    let window = focused(session, &mut client, subject)?;
+    thread::sleep(SETTLE);
+    close(session, client, subject)?;
+    for _ in 0..runs.starts {
+        thread::sleep(QUIET);
+        let area = window_area(&window, bounds);
+        report.starts.push(start(session, subject, area)?);
+    }
+    let mut client = spawn(session, subject)?;
+    let window = focused(session, &mut client, subject)?;
+    thread::sleep(SETTLE);
+    let recording = session.record(typed_area(&window, subject.typed, bounds))?;
+    thread::sleep(QUIET);
+    let mut stamps = Vec::with_capacity(runs.keys);
+    for &key in KEYS.iter().cycle().take(runs.keys) {
+        stamps.push(monotonic());
+        session.press_key(key)?;
+        thread::sleep(runs.gap);
+    }
+    let frames = recording.stop()?;
+    close(session, client, subject)?;
+    let mut late = false;
+    for (index, &sent) in stamps.iter().enumerate() {
+        let next = stamps.get(index + 1).copied().unwrap_or(i64::MAX);
+        let shown = first_change(&frames, sent).filter(|frame| frame.pts < next);
+        match shown {
+            Some(frame) if !late => report.latencies.push(frame.pts - sent),
+            _ => report.missed += 1,
+        }
+        late = shown.is_none();
+    }
+    let before = stamps.first().copied().unwrap_or(i64::MAX);
+    report.idle = frames
+        .windows(2)
+        .filter(|pair| pair[1].pts < before && pair[0].pixels != pair[1].pixels)
+        .count();
+    Ok(report)
+}
+
+pub fn summary(values: &[i64]) -> Option<Summary> {
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable();
+    let last = sorted.len().checked_sub(1)?;
+    let at = |quantile: f64| sorted[(last as f64 * quantile).round() as usize];
+    Some(Summary {
+        min: sorted[0],
+        median: at(0.5),
+        p95: at(0.95),
+        max: sorted[last],
+    })
+}
+
+fn start(session: &mut Session, subject: &Subject, area: Area) -> Result<i64, Error> {
+    let recording = session.record(area)?;
+    thread::sleep(QUIET);
+    let mut first = None;
+    let sent = monotonic();
+    let mut client = spawn(session, subject)?;
+    recording.wait_for("the window to show", |frame| {
+        frame.pixels != *first.get_or_insert_with(|| frame.pixels.clone())
+    })?;
+    let frames = recording.stop()?;
+    let shown = first_change(&frames, sent).map(|frame| frame.pts - sent);
+    focused(session, &mut client, subject)?;
+    close(session, client, subject)?;
+    shown.ok_or_else(|| {
+        tracing::warn!(
+            name = subject.name,
+            "no frame after the spawn shows the window"
+        );
+        NO_FRAME.into()
+    })
+}
+
+fn spawn(session: &Session, subject: &Subject) -> Result<Client, Error> {
+    session.spawn_with_env(
+        &subject.name,
+        &subject.program,
+        &subject.args,
+        subject.env.clone(),
+    )
+}
+
+fn focused(session: &mut Session, client: &mut Client, subject: &Subject) -> Result<Window, Error> {
+    session.wait_for("the client to get the focus", |session| {
+        if client.has_exited() {
+            tracing::warn!(name = subject.name, "the client exited");
+            return EXITED.into();
+        }
+        Ok(session
+            .windows()?
+            .into_iter()
+            .find(|window| window.app_id == subject.app_id && window.focused))
+    })
+}
+
+fn close(session: &mut Session, client: Client, subject: &Subject) -> Result<(), Error> {
+    drop(client);
+    session.wait_for("the client to close", |session| {
+        let windows = session.windows()?;
+        Ok((!windows.iter().any(|window| window.app_id == subject.app_id)).then_some(()))
+    })
+}
+
+fn window_area(window: &Window, bounds: (u32, u32)) -> Area {
+    area((window.x, window.y, window.width, window.height), bounds)
+}
+
+fn typed_area(window: &Window, typed: Typed, bounds: (u32, u32)) -> Area {
+    let (x, y, width, height) = (window.x, window.y, window.width, window.height);
+    let rect = match typed {
+        Typed::Middle => (x + width / 2 - 8, y + height / 2 - 8, 16, 16),
+        Typed::LeftEdge => (x, y, width.min(64), height / 2),
+        Typed::TopHalf => (x, y, width, height / 2),
+    };
+    area(rect, bounds)
+}
+
+fn area((x, y, width, height): (i32, i32, i32, i32), (right, bottom): (u32, u32)) -> Area {
+    let clamp = |value: i32, limit: u32| value.clamp(0, limit as i32) as u32;
+    let (left, top) = (clamp(x, right - 1), clamp(y, bottom - 1));
+    Area {
+        x: left,
+        y: top,
+        width: (clamp(x + width, right) - left).max(1),
+        height: (clamp(y + height, bottom) - top).max(1),
+    }
+}
 
 pub fn monotonic() -> i64 {
     let now = clock_gettime(ClockId::Monotonic);
@@ -52,6 +232,59 @@ mod tests {
         // and one sent after the last frame shows in none.
         assert_eq!(first_change(&frames, 5), None);
         assert_eq!(first_change(&frames, 55), None);
+    }
+
+    // Exercises the summary of a measurement.
+    // Simulates twenty latencies, from 1 to 20 ns, given out of order, and
+    // a measurement without values.
+    #[test]
+    fn summarizes_values_by_their_rank() {
+        // The values sort before they are summarized.
+        let values: Vec<i64> = (1..=20).rev().collect();
+        // The median and the 95th percentile are the values at those ranks,
+        // rounded to the nearest one.
+        assert_eq!(
+            summary(&values),
+            Some(Summary {
+                min: 1,
+                median: 11,
+                p95: 19,
+                max: 20,
+            })
+        );
+        // No values give no summary.
+        assert_eq!(summary(&[]), None);
+    }
+
+    // Exercises the areas that a measurement records.
+    // Simulates a 320x240 window at (100, 50) on a 1280x800 monitor, and
+    // windows that reach past its top-left and bottom-right corners.
+    #[test]
+    fn records_where_the_window_shows_a_key() {
+        let window = |x, y| Window {
+            id: 1,
+            app_id: String::new(),
+            title: String::new(),
+            x,
+            y,
+            width: 320,
+            height: 240,
+            focused: true,
+            minimized: false,
+        };
+        let bounds = (1280, 800);
+        let rect = |area: Area| (area.x, area.y, area.width, area.height);
+        // The window, its middle, its left edge and its top half.
+        let inside = window(100, 50);
+        assert_eq!(rect(window_area(&inside, bounds)), (100, 50, 320, 240));
+        let typed = |typed| rect(typed_area(&inside, typed, bounds));
+        assert_eq!(typed(Typed::Middle), (252, 162, 16, 16));
+        assert_eq!(typed(Typed::LeftEdge), (100, 50, 64, 120));
+        assert_eq!(typed(Typed::TopHalf), (100, 50, 320, 120));
+        // The parts of a window beyond the monitor are left out.
+        let corner = |x, y| rect(window_area(&window(x, y), bounds));
+        assert_eq!(corner(-20, -10), (0, 0, 300, 230));
+        assert_eq!(corner(1000, 700), (1000, 700, 280, 100));
     }
 
     // Exercises the clock of the stamps.

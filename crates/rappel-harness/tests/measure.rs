@@ -1,0 +1,45 @@
+mod common;
+
+use std::time::Duration;
+
+use common::logs;
+use rappel_harness::{Runs, Session, SessionOptions, Subject, Typed, measure, reference::APP_ID};
+
+// Exercises measuring a client in the session.
+// Simulates two starts of the reference client and six keys typed into
+// it, the measurement that step 9 of the window plan runs for rappel, foot
+// and Alacritty.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn measures_the_reference_client() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Measure the reference client, whose middle changes color on a key.
+    let subject = Subject {
+        name: "reference".to_owned(),
+        program: env!("CARGO_BIN_EXE_reference").into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        app_id: APP_ID.to_owned(),
+        typed: Typed::Middle,
+    };
+    let runs = Runs {
+        starts: 2,
+        keys: 6,
+        gap: Duration::from_millis(157),
+    };
+    let report = measure(&mut session, &subject, &runs).unwrap();
+    // Every start and every key took between nothing and a second, no key
+    // was missed, and nothing changed before the first key.
+    assert_eq!(report.starts.len(), 2);
+    assert_eq!(report.latencies.len(), 6);
+    assert_eq!((report.missed, report.idle), (0, 0));
+    let second = 1_000_000_000;
+    assert!(report.starts.iter().all(|&time| 0 < time && time < second));
+    assert!(
+        report
+            .latencies
+            .iter()
+            .all(|&time| 0 < time && time < second)
+    );
+}
