@@ -109,13 +109,13 @@ take three each:
      finds the first frame that shows a key. A harness test measures a key
      typed into the reference client.
    - **9c. The runs.** rappel, foot, Alacritty and the reference client,
-     with numbers for the ADRs.
+     each in a session of its own, through the harness's `measure`
+     binary, with numbers for the ADRs (Measurements, below).
 10. **ADRs.** 0002 for the show and hide strategy, 0003 for whether wgpu
     stays.
 
 Before 4 the maintainer installs `libpipewire-0.3-dev`, `libclang-dev` and
-`python3-dbusmock`, and before 9 foot and Alacritty. One run on the real
-session checks the headless numbers.
+`python3-dbusmock`, and before 9 foot and Alacritty.
 
 ## Crates
 
@@ -185,7 +185,45 @@ session checks the headless numbers.
 | A recording keeps only an area of each frame                                                                                                | A full frame of the 1280x800 monitor takes 4 MB, and Mutter sends up to 60 a second, the refresh rate of the monitor ([meta-stream-source-monitor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-stream-source-monitor.c#L106-L126))                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | rappel draws the last typed character below the sample, in place of the one before                                                          | A key then changes the band at one place, and renders one glyph: the layout of the sample stays, with its rasterizers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Latency is reported against a minimal reference client                                                                                      | The RemoteDesktop call and the screen-cast copy cost every client the same; the reference client measures that floor                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Headless numbers only compare the three terminals                                                                                           | A headless session has no display to scan out to; one run on the real session checks them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Headless numbers only compare the three terminals                                                                                           | A headless session has no display to scan out to, so its numbers say how the terminals compare, not what a user sees                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| A start-up runs from the spawn to the first frame that changes where the window shows                                                       | A first start, not timed, learns where the window goes and fills the caches. A timed start waits 300 ms after the first frame of its recording, because Mutter holds back a frame that follows the one before by less than a refresh ([meta-stream-source.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-stream-source.c#L1617-L1636))                                                                                                                                                                                                                                                                                                                   |
+| The spread of the key latency, from its minimum to its 95th percentile, is reported as jitter                                               | In the headless session every spread stays under 3 ms, far below a 16.7 ms frame, so it shows how evenly a client answers keys, not frame pacing. Frame pacing needs output that moves on every frame                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+## Measurements
+
+Step 9c ran on 2026-11-03 on the maintainer's laptop, which has an Intel
+Arc GPU (Meteor Lake) and an NVIDIA RTX 500 Ada on NVK, in the harness's
+headless GNOME Shell 51 at 1280x800 and 60 Hz, with Mesa 26.2.4, foot
+1.27.0 and Alacritty 0.17.0. Each client started five times after a first
+start, and took 40 keys. Nothing changed in a recorded area in the 300 ms
+before the first key.
+
+```sh
+cargo build --release -p rappel -p rappel-harness --bins
+target/release/measure --rappel target/release/rappel \
+    --foot /usr/bin/foot --alacritty "$(command -v alacritty)"
+```
+
+| Client    | Start-up, median (min to max) | Latency min | Median | p95    | Max    | Jitter | Missed keys |
+| --------- | ----------------------------- | ----------- | ------ | ------ | ------ | ------ | ----------- |
+| Reference | 23.3 ms (18.9 to 24.5 ms)     | 2.3 ms      | 3.1 ms | 4.1 ms | 9.7 ms | 1.8 ms | 0           |
+| rappel    | 305 ms (297 to 318 ms)        | 6.0 ms      | 7.7 ms | 8.8 ms | 8.9 ms | 2.9 ms | 0           |
+| foot      | 41.5 ms (40.9 to 42.6 ms)     | 5.1 ms      | 6.3 ms | 7.1 ms | 7.5 ms | 2.1 ms | 0           |
+| Alacritty | 106 ms (96.1 to 152 ms)       | 5.3 ms      | 6.7 ms | 7.8 ms | 8.7 ms | 2.5 ms | 0           |
+
+- A latency ends when Mutter copies the frame that shows the key, right
+  after painting it, so it leaves out the wait for a scan-out (step 9).
+- The reference client is the floor that RemoteDesktop, the compositor and
+  the copy cost every client.
+- A start begins after 300 ms without a frame. Without that wait, the
+  reference client showed about 10 ms sooner.
+- rappel ran with the GPU choice of PR 36, and drew with the Intel GPU,
+  the one that Mesa lists first. With `HighPerformance`, wgpu put it on
+  NVK, where it started in 0.87 s with a median latency of 8.9 ms.
+- textlab starts on the Intel GPU in 21 ms with that driver alone (ADR
+  0001), and in 0.23 to 0.25 s with every driver of the machine installed
+  (PR 36). This suggests, without a measurement of its own, that most of
+  rappel's start is the Vulkan loader starting those drivers.
 
 ## Hidden behaviour changes
 
@@ -216,8 +254,8 @@ session checks the headless numbers.
   - [x] Strategy B
   - [x] Strategy A
   - [x] Explicit monitor
-- [ ] Measurements
+- [x] Measurements
   - [x] Keyboard
   - [x] Measuring
-  - [ ] The runs
+  - [x] The runs
 - [ ] ADRs
