@@ -1,0 +1,283 @@
+use std::{
+    env,
+    ffi::OsString,
+    fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Duration,
+};
+
+use rappel_harness::{
+    App, Error, Report, Runs, Session, SessionOptions, Subject, Typed, errors::kind::*, measure,
+    reference, summary,
+};
+
+const USAGE: &str = "usage: measure [--rappel PATH] [--foot PATH] [--alacritty PATH] \
+                     [--starts N] [--keys N]";
+const RAPPEL_ID: &str = "io.rbk.rappel";
+const CAT: [&str; 3] = ["sh", "-c", "cat > /dev/null"];
+const GAP: Duration = Duration::from_millis(157);
+const ADAPTER: &str = "the band is drawn by this GPU";
+
+#[derive(Debug, PartialEq, Eq)]
+struct Options {
+    rappel: Option<PathBuf>,
+    foot: Option<PathBuf>,
+    alacritty: Option<PathBuf>,
+    runs: Runs,
+}
+
+fn main() -> ExitCode {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
+    let Some(options) = parse(env::args_os().skip(1)) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    match run(&options) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("measure: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
+    let mut options = Options {
+        rappel: None,
+        foot: None,
+        alacritty: None,
+        runs: Runs {
+            starts: 5,
+            keys: 40,
+            gap: GAP,
+        },
+    };
+    while let Some(flag) = args.next() {
+        let value = args.next()?;
+        match flag.to_str()? {
+            "--rappel" => options.rappel = Some(value.into()),
+            "--foot" => options.foot = Some(value.into()),
+            "--alacritty" => options.alacritty = Some(value.into()),
+            "--starts" => options.runs.starts = value.to_str()?.parse().ok()?,
+            "--keys" => options.runs.keys = value.to_str()?.parse().ok()?,
+            _ => return None,
+        }
+    }
+    Some(options)
+}
+
+fn run(options: &Options) -> Result<(), Error> {
+    println!(
+        "| Client | Start-up, median (min to max) | Latency min | median | p95 | max | Jitter | Missed | Idle changes |"
+    );
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    let mut notes = Vec::new();
+    for (subject, apps) in subjects(options)? {
+        let mut session = Session::start(SessionOptions {
+            apps,
+            ..SessionOptions::default()
+        })?;
+        let report = match measure(&mut session, &subject, &options.runs) {
+            Ok(report) => report,
+            Err(error) => {
+                session.keep();
+                return Err(error);
+            }
+        };
+        println!("{}", row(&subject.name, &report));
+        let log = fs::read_to_string(session.dir().join("log").join("rappel"));
+        if let Some(adapter) = log.ok().as_deref().and_then(adapter) {
+            notes.push(format!("{}: {adapter}", subject.name));
+        }
+    }
+    for note in notes {
+        println!("\n{note}");
+    }
+    Ok(())
+}
+
+fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
+    let measure = env::current_exe().map_err(|error| {
+        tracing::warn!(%error, "cannot find the measure binary");
+        SPAWN_FAILED
+    })?;
+    let terminal = |name: &str, program: &Path, args: &[&str], app_id: &str| Subject {
+        name: name.to_owned(),
+        program: absolute(program),
+        args: args.iter().map(OsString::from).collect(),
+        env: Vec::new(),
+        app_id: app_id.to_owned(),
+        typed: Typed::TopHalf,
+    };
+    let mut subjects = vec![(
+        Subject {
+            typed: Typed::Middle,
+            ..terminal(
+                "reference",
+                &measure.with_file_name("reference"),
+                &[],
+                reference::APP_ID,
+            )
+        },
+        Vec::new(),
+    )];
+    if let Some(rappel) = &options.rappel {
+        subjects.push((
+            Subject {
+                env: vec![("RAPPEL_LOG", "info".into())],
+                typed: Typed::LeftEdge,
+                ..terminal("rappel", rappel, &[], RAPPEL_ID)
+            },
+            vec![App {
+                id: RAPPEL_ID.to_owned(),
+                exec: absolute(rappel),
+                shortcuts: vec![("toggle".to_owned(), "F11".to_owned())],
+            }],
+        ));
+    }
+    if let Some(foot) = &options.foot {
+        subjects.push((terminal("foot", foot, &CAT, "foot"), Vec::new()));
+    }
+    if let Some(alacritty) = &options.alacritty {
+        let args = [&["-e"][..], &CAT[..]].concat();
+        subjects.push((
+            terminal("alacritty", alacritty, &args, "Alacritty"),
+            Vec::new(),
+        ));
+    }
+    Ok(subjects)
+}
+
+fn row(name: &str, report: &Report) -> String {
+    let ms = |time: i64| format!("{:.1} ms", time as f64 / 1e6);
+    let starts = summary(&report.starts).map_or("-".to_owned(), |starts| {
+        format!(
+            "{} ({} to {})",
+            ms(starts.median),
+            ms(starts.min),
+            ms(starts.max)
+        )
+    });
+    let latency =
+        summary(&report.latencies).map_or(std::array::from_fn(|_| "-".to_owned()), |latency| {
+            [
+                ms(latency.min),
+                ms(latency.median),
+                ms(latency.p95),
+                ms(latency.max),
+                ms(latency.p95 - latency.min),
+            ]
+        });
+    format!(
+        "| {name} | {starts} | {} | {} | {} | {} | {} | {} | {} |",
+        latency[0], latency[1], latency[2], latency[3], latency[4], report.missed, report.idle
+    )
+}
+
+fn absolute(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
+}
+
+fn adapter(log: &str) -> Option<String> {
+    let line = log.lines().rev().find(|line| line.contains(ADAPTER))?;
+    let (_, fields) = line.split_once(ADAPTER)?;
+    Some(fields.trim().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> impl Iterator<Item = OsString> {
+        list.iter()
+            .map(OsString::from)
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    // Exercises the command line of the measure binary.
+    // Simulates a run without options, one that names every terminal and
+    // the counts, and lines with a flag that is unknown, lacks its value
+    // or has a count that is not a number.
+    #[test]
+    fn reads_the_terminals_and_the_counts() {
+        // Without options, only the reference client runs, with the
+        // default counts.
+        let options = parse(args(&[])).unwrap();
+        assert_eq!(
+            (options.rappel, options.foot, options.alacritty),
+            (None, None, None)
+        );
+        assert_eq!((options.runs.starts, options.runs.keys), (5, 40));
+        // Each flag sets its terminal or its count.
+        let options = parse(args(&[
+            "--rappel",
+            "/r",
+            "--foot",
+            "/f",
+            "--alacritty",
+            "/a",
+            "--starts",
+            "3",
+            "--keys",
+            "10",
+        ]))
+        .unwrap();
+        assert_eq!(options.rappel, Some(PathBuf::from("/r")));
+        assert_eq!(options.foot, Some(PathBuf::from("/f")));
+        assert_eq!(options.alacritty, Some(PathBuf::from("/a")));
+        assert_eq!((options.runs.starts, options.runs.keys), (3, 10));
+        // A wrong command line gives no options.
+        assert_eq!(parse(args(&["--terminal", "/t"])), None);
+        assert_eq!(parse(args(&["--foot"])), None);
+        assert_eq!(parse(args(&["--keys", "many"])), None);
+    }
+
+    // Exercises reading the GPU that rappel drew with from its log.
+    // Simulates a log whose adapter line comes between others, and a log
+    // without one.
+    #[test]
+    fn reads_the_adapter_from_the_log_of_rappel() {
+        // The fields after the message name the adapter.
+        let log = "2026-11-04T10:00:00Z  INFO rappel: start\n\
+                   2026-11-04T10:00:01Z  INFO rappel: the band is drawn by this GPU \
+                   adapter=\"Intel\" software=false\n\
+                   2026-11-04T10:00:02Z  INFO rappel: the hotkey is bound\n";
+        assert_eq!(
+            adapter(log),
+            Some("adapter=\"Intel\" software=false".to_owned())
+        );
+        // A log without that line names no adapter.
+        assert_eq!(adapter("2026-11-04T10:00:00Z  INFO rappel: start\n"), None);
+    }
+
+    // Exercises the row of the results table.
+    // Simulates a client measured with two starts and two keys, one of them
+    // missed, and a client that gave no times.
+    #[test]
+    fn writes_a_row_of_milliseconds() {
+        // Times in nanoseconds are written in milliseconds, with the
+        // spread of the latency as its jitter.
+        let report = Report {
+            starts: vec![120_000_000, 100_000_000],
+            latencies: vec![9_000_000, 25_500_000],
+            missed: 1,
+            idle: 0,
+        };
+        assert_eq!(
+            row("foot", &report),
+            "| foot | 120.0 ms (100.0 ms to 120.0 ms) | 9.0 ms | 25.5 ms | 25.5 ms | 25.5 ms | 16.5 ms | 1 | 0 |"
+        );
+        // Without times, the cells hold a dash.
+        assert_eq!(
+            row("rappel", &Report::default()),
+            "| rappel | - | - | - | - | - | - | 0 | 0 |"
+        );
+    }
+}
