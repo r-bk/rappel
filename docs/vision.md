@@ -773,6 +773,12 @@ how much contrast and gamma correction changes the text, and keeps it off.
     protocol, mode 2027 and the other extensions under its own control.
   - The dispatch and the terminal state never panic on any input, and are
     fuzzed.
+  - With its default `std` feature, vte keeps an OSC string in memory
+    without a limit
+    ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L63-L64)).
+    `rappel-vt` builds it without that feature, which bounds the buffer
+    ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L50-L91)),
+    and drops a string that fills it.
   - `alacritty_terminal`, Alacritty's grid and state, is Apache-2.0 only and
     not used (AGENTS.md).
 - **Supported:**
