@@ -478,10 +478,8 @@ gets close with standard protocols:
   ([meta-wayland-activation.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-activation.c#L314-L374),
   [startup-notification.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/startup-notification.c#L480)).
 
-Two show and hide strategies are prototyped in M2. The winner is recorded in
-an ADR.
+rappel remaps its window on every show (ADR 0002):
 
-**A. Remap on every show.**
 - Hide: animate out, commit a transparent frame, then destroy the band's
   `wl_subsurface` and the toplevel with its `wl_surface`. The band's own
   `wl_surface`, and the wgpu surface made from it, stay.
@@ -502,32 +500,21 @@ an ADR.
 - GNOME Shell animates every map and destroy
   ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L28-L34)). The transparent
   frames make those animations invisible.
+- While hidden, rappel has no window, so alt-tab and the overview do not
+  list it.
 
-**B. Stay mapped.**
-- Hide: animate out to fully transparent, then minimize.
-- Show: activate with the token, which unminimizes the window
-  ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/main/src/core/window.c)).
-  GNOME Shell then plays its 400 ms unminimize animation on the transparent
-  window ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/main/js/ui/windowManager.js)).
-  Then animate in.
-- The wait is longer than in A. The window keeps the monitor of its first
-  show. On the primary monitor, activation switches to the workspace the
-  window is on. On any other monitor the window is on every workspace,
-  because GNOME Shell sets `workspaces-only-on-primary`
-  ([override](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/data/00_org.gnome.shell.gschema.override#L5),
-  [window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L5301-L5319)).
-- Its window menu never offers "Always on Top", which GNOME Shell disables
-  for maximized windows. On the primary monitor it offers "Always on
-  Visible Workspace" ([windowMenu.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowMenu.js#L84-L112)).
-- While hidden, the window stays in alt-tab and in the overview, which list
-  minimized windows. Picking it there activates rappel, which then shows
-  itself.
+M2 also tried keeping the window mapped, minimized while hidden. Its show
+waits for GNOME Shell's 400 ms unminimize animation; ADR 0002 records why
+it lost.
 
-Known limits on GNOME, with either strategy:
+Known limits on GNOME:
 
 - While shown, the window appears in the dash, in alt-tab and in the
   overview, where its thumbnail is mostly empty.
-- It is not kept above other windows. Hide on focus loss covers most of that.
+- It is not kept above other windows, and its window menu never offers
+  "Always on Top", which GNOME Shell disables for maximized windows
+  ([windowMenu.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowMenu.js#L84-L112)).
+  Hide on focus loss covers most of that.
 - On the primary monitor it does not follow workspace switches while
   shown.
 - Ubuntu Dock shrinks the work area, so `width = 100%` is narrower than the
@@ -652,7 +639,7 @@ rappel keeps that door open:
     NVIDIA proprietary driver), the band is drawn opaque: `opacity` stays
     1, there is no fade, and rappel hides the band by destroying its
     `wl_subsurface`, which unmaps it at once, and adds it back only after
-    GNOME Shell's map or unminimize animation. wgpu's GL backend cannot
+    GNOME Shell's map animation. wgpu's GL backend cannot
     serve as a fallback, because it offers only opaque alpha
     ([adapter.rs](https://docs.rs/crate/wgpu-hal/30.0.1/source/src/gles/adapter.rs)).
 - **Present mode:** Mailbox when available, Fifo otherwise. Latency is
@@ -996,7 +983,7 @@ Initial targets. M1 to M3 refine them with measurements.
 
 | What          | Target                                                                                                  | Measured as                                                                                  |
 | ------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Show          | as fast as the chosen strategy (8.4) allows                                                             | time from the portal `Activated` signal to the first presented frame, from presentation-time |
+| Show          | as fast as remapping (8.4) allows                                                                       | time from the portal `Activated` signal to the first presented frame, from presentation-time |
 | Typing        | on par with foot and Alacritty on the same machine                                                      | key-to-photon latency                                                                        |
 | Throughput    | on par with foot and Alacritty                                                                          | vtebench, run as an external tool                                                            |
 | Hidden        | no wakeups of its own: no timers, no drawing                                                            | wakeup count                                                                                 |
@@ -1042,7 +1029,7 @@ Fuzzing needs a nightly toolchain.
 | M1 Text         | render Ubuntu Mono, Ubuntu Sans Mono and Adwaita Mono offscreen, subpixel and grayscale, with Powerline and Nerd Font symbols from fallback fonts, through both rasterizer candidates and the wgpu blend path, at scales 1, 1.25 and 2. The maintainer judges the text by eye. Measure glyph and wgpu start-up times      | an ADR records the stack and the versions of GTK 3 and 4, VTE, Pango, cairo, FreeType and fontconfig it was judged on |
 | M2 Window       | the surface structure (8.2), wgpu, fractional scale, transparency, a static grid, a minimal GlobalShortcuts binding as the source of activation tokens, the `.desktop` file through `install-dev`, show and hide strategies A and B, the headless GNOME harness, start-up and latency measured against foot and Alacritty | ADRs record the show and hide strategy, and whether wgpu stays (9)                                                    |
 | M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, mouse, selection, clipboard, scrollback, minimal client-side decorations (move, resize, close), frame pacing measured against foot and Alacritty                                                                                                                 | daily use as a shell in window mode; vttest basics pass                                                               |
-| M4 Drop-down    | single instance, CLI, the full hotkey setup with its fallback, animation, hide on focus loss, autostart, the rest of `install-dev`                                                                                                                                                                                        | toggles from the hotkey on Ubuntu 26.04                                                                               |
+| M4 Drop-down    | single instance, CLI, the full hotkey setup with its fallback, animation, hide on focus loss, autostart, the rest of `install-dev`, strategy A as the only show and hide (ADR 0002)                                                                                                                                       | toggles from the hotkey on Ubuntu 26.04                                                                               |
 | M5 Look         | live settings, themes, tab bar and header bar, the system monitor panel                                                                                                                                                                                                                                                   | follows a theme or accent change live                                                                                 |
 | M6 Daily driver | search, OSC 8, IME, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measurements                                                                                                                                                                                     | replaces Ptyxis for daily work                                                                                        |
 | Later           | accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                |                                                                                                                       |
