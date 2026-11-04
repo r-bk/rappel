@@ -92,8 +92,9 @@ take three each:
      compositor put it. Harness tests on two monitors check the named monitor, the one
      under the pointer without the flag, a missing monitor, and the named
      monitor again after a remap. xdg-session-manager waits (below).
-9. **Measurements.** Start-up time, frame pacing and key-to-photon latency
-   of rappel, foot and Alacritty in the harness. A key goes in through
+9. **Measurements.** Start-up time and key-to-photon latency of rappel,
+   foot and Alacritty in the harness. Frame pacing waits for M3 (vision 9,
+   21): rappel has no output that moves on every frame before then. A key goes in through
    RemoteDesktop, stamped with `CLOCK_MONOTONIC`, and its latency is the
    time Mutter copies the first screen-cast frame that shows it, read
    through PipeWire, minus that stamp. rappel draws the key into its grid
@@ -187,7 +188,7 @@ Before 4 the maintainer installs `libpipewire-0.3-dev`, `libclang-dev` and
 | Latency is reported against a minimal reference client                                                                                      | The RemoteDesktop call and the screen-cast copy cost every client the same; the reference client measures that floor                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Headless numbers only compare the three terminals                                                                                           | A headless session has no display to scan out to, so its numbers say how the terminals compare, not what a user sees                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | A start-up runs from the spawn to the first frame that changes where the window shows                                                       | A first start, not timed, learns where the window goes and fills the caches. A timed start waits 300 ms after the first frame of its recording, because Mutter holds back a frame that follows the one before by less than a refresh ([meta-stream-source.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-stream-source.c#L1617-L1636))                                                                                                                                                                                                                                                                                                                   |
-| The spread of the key latency, from its minimum to its 95th percentile, is reported as jitter                                               | In the headless session every spread stays under 3 ms, far below a 16.7 ms frame, so it shows how evenly a client answers keys, not frame pacing. Frame pacing needs output that moves on every frame                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| The spread of the key latency, from its minimum to its 95th percentile, is reported as jitter                                               | In the headless session every spread stays under 3 ms, far below a 16.7 ms frame, so it shows how evenly a client answers keys, not frame pacing. Frame pacing needs output that moves on every frame, which M3 brings                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## Measurements
 
@@ -234,7 +235,8 @@ target/release/measure --rappel target/release/rappel \
 - The vision changes direction: an explicit monitor no longer uses
   fullscreen (8.3, 8.4), the GL fallback is gone (9), the portals use zbus
   6 directly (7.1), the `.desktop` part of `install-dev` moves from M4 to
-  M2 (16), and `rappel-harness` may run async code (AGENTS.md).
+  M2 (16), `rappel-harness` may run async code (AGENTS.md), and frame
+  pacing is measured in M3 instead of M2 (9, 21).
 - Building rappel needs `libxkbcommon-dev` from step 9a on.
   CONTRIBUTING.md lists it.
 - A release build of the workspace compiles `debug` and `trace` logs out of
