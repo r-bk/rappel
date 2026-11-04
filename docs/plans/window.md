@@ -1,6 +1,6 @@
 # M2 window: the band on GNOME
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -224,8 +224,13 @@ target/release/measure --rappel target/release/rappel \
   NVK, where it started in 0.87 s with a median latency of 8.9 ms.
 - textlab starts on the Intel GPU in 21 ms with that driver alone (ADR
   0001), and in 0.23 to 0.25 s with every driver of the machine installed
-  (PR 36). This suggests, without a measurement of its own, that most of
-  rappel's start is the Vulkan loader starting those drivers.
+  (PR 36). On 2026-11-04 rappel started in 75 ms (73.9 to 75.2 ms) with
+  the Intel driver alone, against 329 ms (322 to 343 ms) with every driver
+  in a run on the same day, with median latencies of 7.8 and 7.4 ms. A
+  harness client gets a clean environment, so that run gave `--rappel` a
+  shell script that sets `VK_DRIVER_FILES` to the Intel driver's manifest
+  and runs rappel. Most of rappel's start thus goes to the drivers it does
+  not draw with (ADR 0003).
 
 ## Hidden behaviour changes
 
@@ -265,4 +270,4 @@ target/release/measure --rappel target/release/rappel \
   - [x] Keyboard
   - [x] Measuring
   - [x] The runs
-- [ ] ADRs
+- [x] ADRs

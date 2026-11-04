@@ -594,10 +594,12 @@ rappel keeps that door open:
 - Only `rappel-render` touches the GPU. The scene, the text pipeline and
   glyph preparation do not depend on wgpu, so a native backend would be a
   second implementation inside this one crate.
-- M2 measures start-up time and key-to-photon latency against foot and
-  Alacritty in the headless harness (20), and M3 their frame pacing, once
-  rappel has output that moves on every frame. If wgpu costs noticeable
-  latency, an ADR records a native Vulkan backend.
+- M2 measured start-up time and key-to-photon latency against foot and
+  Alacritty in the headless harness (20). No measurement put a cost on
+  wgpu, so it stays (ADR 0003). M3 measures the latency again through the PTY, and
+  frame pacing once rappel has output that moves on every frame. If wgpu
+  costs noticeable latency there, a new ADR records a native Vulkan
+  backend.
 - Such a backend goes through [`vulkano`](https://crates.io/crates/vulkano),
   a safe wrapper, or lives in `rappel-unsafe`, because raw Vulkan through
   `ash` is unsafe on nearly every call (6.3).
@@ -644,6 +646,9 @@ rappel keeps that door open:
     ([adapter.rs](https://docs.rs/crate/wgpu-hal/30.0.1/source/src/gles/adapter.rs)).
 - **Present mode:** Mailbox when available, Fifo otherwise. Latency is
   measured, not assumed.
+- **Damage and timing:** wgpu 30 passes neither damage regions nor present
+  timing to Vulkan, so every frame damages the whole band, and rappel
+  cannot ask for a frame at a given time (ADR 0003).
 - **Device loss:** rappel recreates the GPU device after a loss, for example
   after suspend and resume.
 
@@ -1028,7 +1033,7 @@ Fuzzing needs a nightly toolchain.
 | M0 Bootstrap    | this vision, the working rules, the local check pipeline                                                                                                                                                                                                                                                                  | merged                                                                                                                |
 | M1 Text         | render Ubuntu Mono, Ubuntu Sans Mono and Adwaita Mono offscreen, subpixel and grayscale, with Powerline and Nerd Font symbols from fallback fonts, through both rasterizer candidates and the wgpu blend path, at scales 1, 1.25 and 2. The maintainer judges the text by eye. Measure glyph and wgpu start-up times      | an ADR records the stack and the versions of GTK 3 and 4, VTE, Pango, cairo, FreeType and fontconfig it was judged on |
 | M2 Window       | the surface structure (8.2), wgpu, fractional scale, transparency, a static grid, a minimal GlobalShortcuts binding as the source of activation tokens, the `.desktop` file through `install-dev`, show and hide strategies A and B, the headless GNOME harness, start-up and latency measured against foot and Alacritty | ADRs record the show and hide strategy, and whether wgpu stays (9)                                                    |
-| M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, mouse, selection, clipboard, scrollback, minimal client-side decorations (move, resize, close), frame pacing measured against foot and Alacritty                                                                                                                 | daily use as a shell in window mode; vttest basics pass                                                               |
+| M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, mouse, selection, clipboard, scrollback, minimal client-side decorations (move, resize, close), key latency through the PTY and frame pacing measured against foot and Alacritty                                                                                 | daily use as a shell in window mode; vttest basics pass                                                               |
 | M4 Drop-down    | single instance, CLI, the full hotkey setup with its fallback, animation, hide on focus loss, autostart, the rest of `install-dev`, strategy A as the only show and hide (ADR 0002)                                                                                                                                       | toggles from the hotkey on Ubuntu 26.04                                                                               |
 | M5 Look         | live settings, themes, tab bar and header bar, the system monitor panel                                                                                                                                                                                                                                                   | follows a theme or accent change live                                                                                 |
 | M6 Daily driver | search, OSC 8, IME, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measurements                                                                                                                                                                                     | replaces Ptyxis for daily work                                                                                        |
@@ -1050,9 +1055,10 @@ Fuzzing needs a nightly toolchain.
 - **`freetype-rs`** has had no release since January 2025
   ([versions](https://crates.io/crates/freetype-rs/versions)), so a feature
   it lacks means a fork (ADR 0001).
-- **wgpu:** memory and start-up cost, the alpha modes on the NVIDIA
-  proprietary driver, and latency compared with a native Vulkan backend
-  (9). M2 decides.
+- **wgpu:** memory cost, the alpha modes on the NVIDIA proprietary driver,
+  latency and frame pacing compared with a native Vulkan backend (9), and
+  the damage regions and present timing that it does not expose (ADR
+  0003).
 
 ## 23. References
 
