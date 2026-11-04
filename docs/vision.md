@@ -258,8 +258,9 @@ but no maintained crate implements `HasWindowHandle` for a client
 implementation upstream to wayland-rs would empty the crate.
 
 Everything else has a safe crate API: `pty-process` for the PTY,
-smithay-client-toolkit for the keymap, rustix for `/proc` reads, and the safe
-wrappers of the font libraries.
+xkbcommon's `Keymap::new_from_string` for the keymap, read from its fd with
+safe calls, rustix for `/proc` reads, and the safe wrappers of the font
+libraries.
 
 ## 7. Threads and data flow
 
