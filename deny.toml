@@ -41,6 +41,9 @@ deny = [
     { crate = "winit", reason = "rappel talks to the platform directly" },
     { crate = "tao", reason = "rappel talks to the platform directly" },
 ]
+features = [
+    { crate = "vte", deny = ["std"], reason = "std drops the OSC size limit" },
+]
 
 [sources]
 unknown-registry = "deny"
