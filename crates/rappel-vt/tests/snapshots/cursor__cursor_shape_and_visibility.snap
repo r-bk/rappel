@@ -1,0 +1,7 @@
+---
+source: crates/rappel-vt/tests/cursor.rs
+expression: "run(5, 1, \"\\x1b[5 q\\x1b[?25l\")"
+---
+size 5x1
+cursor 0,0 hidden Bar
+ 0|     |

@@ -1,0 +1,851 @@
+use crate::{
+    cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
+    charset::Charset,
+    cluster::{self, MAX_CLUSTER_CHARS},
+    grid::{Grid, split_wide},
+    snapshot::{CursorShape, Snapshot, SnapshotCursor},
+};
+use vte::{Params, ParamsIter, Parser, Perform};
+
+const MIN_COLS: usize = 2;
+const TAB_WIDTH: usize = 8;
+const ALTERNATE_FIRST_ID: u64 = 1 << 63;
+
+pub struct Terminal {
+    parser: Parser,
+    state: State,
+}
+
+impl Terminal {
+    pub fn new(cols: u16, rows: u16) -> Terminal {
+        Terminal {
+            parser: Parser::new(),
+            state: State::new(usize::from(cols).max(MIN_COLS), usize::from(rows).max(1)),
+        }
+    }
+
+    pub fn cols(&self) -> u16 {
+        to_u16(self.state.cols)
+    }
+
+    pub fn rows(&self) -> u16 {
+        to_u16(self.state.rows)
+    }
+
+    pub fn advance(&mut self, bytes: &[u8]) {
+        self.parser.advance(&mut self.state, bytes);
+    }
+
+    pub fn snapshot(&mut self, snap: &mut Snapshot) {
+        self.state.snapshot(snap);
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Cursor {
+    row: usize,
+    col: usize,
+    wrap_next: bool,
+    pen: Style,
+    origin: bool,
+    charsets: [Charset; 2],
+    shifted: bool,
+}
+
+struct Modes {
+    insert: bool,
+    newline: bool,
+    autowrap: bool,
+    cursor_visible: bool,
+    reverse_video: bool,
+    grapheme: bool,
+}
+
+impl Default for Modes {
+    fn default() -> Self {
+        Modes {
+            insert: false,
+            newline: false,
+            autowrap: true,
+            cursor_visible: true,
+            reverse_video: false,
+            grapheme: true,
+        }
+    }
+}
+
+struct State {
+    cols: usize,
+    rows: usize,
+    primary: Grid,
+    alternate: Grid,
+    alternate_active: bool,
+    cursor: Cursor,
+    saved: [Option<Cursor>; 2],
+    top: usize,
+    bottom: usize,
+    tabs: Vec<bool>,
+    modes: Modes,
+    shape: CursorShape,
+    last_cell: Option<(usize, usize)>,
+    last_char: Option<(char, usize)>,
+    scratch: String,
+}
+
+impl State {
+    fn new(cols: usize, rows: usize) -> State {
+        State {
+            cols,
+            rows,
+            primary: Grid::new(cols, rows, 0),
+            alternate: Grid::new(cols, rows, ALTERNATE_FIRST_ID),
+            alternate_active: false,
+            cursor: Cursor::default(),
+            saved: [None; 2],
+            top: 0,
+            bottom: rows - 1,
+            tabs: default_tabs(cols),
+            modes: Modes::default(),
+            shape: CursorShape::default(),
+            last_cell: None,
+            last_char: None,
+            scratch: String::new(),
+        }
+    }
+
+    fn grid(&mut self) -> &mut Grid {
+        if self.alternate_active {
+            &mut self.alternate
+        } else {
+            &mut self.primary
+        }
+    }
+
+    fn erased(&self) -> Style {
+        self.cursor.pen.erased()
+    }
+
+    fn snapshot(&mut self, snap: &mut Snapshot) {
+        let cursor = SnapshotCursor {
+            row: to_u16(self.cursor.row),
+            col: to_u16(self.cursor.col),
+            visible: self.modes.cursor_visible,
+            shape: self.shape,
+        };
+        let reverse_video = self.modes.reverse_video;
+        snap.update(self.grid(), cursor, reverse_video);
+    }
+
+    fn print_char(&mut self, c: char) {
+        let c = self.cursor.charsets[usize::from(self.cursor.shifted)].map(c);
+        let Some(width) = cluster::width(c) else {
+            return;
+        };
+        if let Some((row, col)) = self.last_cell
+            && self.join(row, col, c, width)
+        {
+            return;
+        }
+        if width > 0 {
+            self.put_char(c, width);
+        }
+    }
+
+    fn join(&mut self, row: usize, col: usize, c: char, width: usize) -> bool {
+        let grapheme = self.modes.grapheme;
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let cell = &self.grid().rows[row].cells[col];
+        let joins = if grapheme {
+            cluster::joins(cell, c, &mut scratch)
+        } else {
+            width == 0
+        };
+        let push = joins && cell.chars() < MAX_CLUSTER_CHARS;
+        let widens = push
+            && grapheme
+            && cell.width() == CellWidth::Narrow
+            && cluster::widens(cell, c, &mut scratch);
+        self.scratch = scratch;
+        if push {
+            self.grid().row_mut(row).cells[col].push_char(c);
+        }
+        if widens {
+            self.widen(row, col);
+        }
+        joins
+    }
+
+    fn widen(&mut self, row: usize, col: usize) {
+        if col + 1 < self.cols {
+            if self.modes.insert {
+                let erased = self.erased();
+                self.grid().insert_cells(row, col + 1, 1, erased);
+            }
+            let cells = &mut self.grid().row_mut(row).cells;
+            split_wide(cells, col + 1, col + 2);
+            cells[col].set_width(CellWidth::Wide);
+            cells[col + 1] = Cell::new(' ', *cells[col].style(), CellWidth::WideTail);
+            self.cursor.col = col + 1;
+            self.advance_cursor(1);
+        } else if self.modes.autowrap {
+            let pad = Cell::new(' ', self.erased(), CellWidth::WrapPad);
+            let mut cell = std::mem::replace(&mut self.grid().row_mut(row).cells[col], pad);
+            self.wrap();
+            cell.set_width(CellWidth::Wide);
+            let style = *cell.style();
+            let (row, col) = (self.cursor.row, self.cursor.col);
+            let cells = &mut self.grid().row_mut(row).cells;
+            split_wide(cells, col, col + 2);
+            cells[col] = cell;
+            cells[col + 1] = Cell::new(' ', style, CellWidth::WideTail);
+            self.last_cell = Some((row, col));
+            self.advance_cursor(2);
+        }
+    }
+
+    fn put_char(&mut self, c: char, width: usize) {
+        if self.cursor.wrap_next {
+            self.wrap();
+        }
+        if width == 2 && self.cursor.col + 1 == self.cols {
+            if !self.modes.autowrap {
+                return;
+            }
+            let pad = Cell::new(' ', self.erased(), CellWidth::WrapPad);
+            let (row, col) = (self.cursor.row, self.cursor.col);
+            let cells = &mut self.grid().row_mut(row).cells;
+            split_wide(cells, col, col + 1);
+            cells[col] = pad;
+            self.wrap();
+        }
+        let (row, col) = (self.cursor.row, self.cursor.col);
+        let pen = self.cursor.pen;
+        if self.modes.insert {
+            let erased = self.erased();
+            self.grid().insert_cells(row, col, width, erased);
+        }
+        let cells = &mut self.grid().row_mut(row).cells;
+        split_wide(cells, col, col + width);
+        if width == 2 {
+            cells[col] = Cell::new(c, pen, CellWidth::Wide);
+            cells[col + 1] = Cell::new(' ', pen, CellWidth::WideTail);
+        } else {
+            cells[col] = Cell::new(c, pen, CellWidth::Narrow);
+        }
+        self.last_cell = Some((row, col));
+        self.last_char = Some((c, width));
+        self.advance_cursor(width);
+    }
+
+    fn advance_cursor(&mut self, width: usize) {
+        let col = self.cursor.col + width;
+        if col >= self.cols {
+            self.cursor.col = self.cols - 1;
+            self.cursor.wrap_next = self.modes.autowrap;
+        } else {
+            self.cursor.col = col;
+        }
+    }
+
+    fn wrap(&mut self) {
+        let row = self.cursor.row;
+        self.grid().rows[row].wrapped = true;
+        self.index();
+        self.cursor.col = 0;
+    }
+
+    fn repeat(&mut self, n: usize) {
+        if let Some((c, width)) = self.last_char {
+            for _ in 0..n.min(self.cols * self.rows) {
+                self.put_char(c, width);
+            }
+        }
+    }
+
+    fn index(&mut self) {
+        self.cursor.wrap_next = false;
+        if self.cursor.row == self.bottom {
+            self.scroll_up(1);
+        } else if self.cursor.row + 1 < self.rows {
+            self.cursor.row += 1;
+        }
+    }
+
+    fn reverse_index(&mut self) {
+        self.cursor.wrap_next = false;
+        if self.cursor.row == self.top {
+            self.scroll_down(1);
+        } else if self.cursor.row > 0 {
+            self.cursor.row -= 1;
+        }
+    }
+
+    fn scroll_up(&mut self, n: usize) {
+        let (top, bottom, erased) = (self.top, self.bottom, self.erased());
+        self.grid().scroll_up(top, bottom, n, erased);
+    }
+
+    fn scroll_down(&mut self, n: usize) {
+        let (top, bottom, erased) = (self.top, self.bottom, self.erased());
+        self.grid().scroll_down(top, bottom, n, erased);
+    }
+
+    fn carriage_return(&mut self) {
+        self.cursor.col = 0;
+        self.cursor.wrap_next = false;
+    }
+
+    fn cursor_up(&mut self, n: usize) {
+        let limit = if self.cursor.row >= self.top {
+            self.top
+        } else {
+            0
+        };
+        self.cursor.row = self.cursor.row.saturating_sub(n).max(limit);
+        self.cursor.wrap_next = false;
+    }
+
+    fn cursor_down(&mut self, n: usize) {
+        let limit = if self.cursor.row <= self.bottom {
+            self.bottom
+        } else {
+            self.rows - 1
+        };
+        self.cursor.row = self.cursor.row.saturating_add(n).min(limit);
+        self.cursor.wrap_next = false;
+    }
+
+    fn set_col(&mut self, col: usize) {
+        self.cursor.col = col.min(self.cols - 1);
+        self.cursor.wrap_next = false;
+    }
+
+    fn set_row(&mut self, row: usize) {
+        let (top, bottom) = self.origin_bounds();
+        self.cursor.row = top.saturating_add(row).min(bottom);
+        self.cursor.wrap_next = false;
+    }
+
+    fn goto(&mut self, row: usize, col: usize) {
+        self.set_row(row);
+        self.set_col(col);
+    }
+
+    fn origin_bounds(&self) -> (usize, usize) {
+        if self.cursor.origin {
+            (self.top, self.bottom)
+        } else {
+            (0, self.rows - 1)
+        }
+    }
+
+    fn tab_forward(&mut self, n: usize) {
+        for _ in 0..n {
+            let col = self.cursor.col;
+            if col + 1 >= self.cols {
+                break;
+            }
+            self.cursor.col = (col + 1..self.cols)
+                .find(|&c| self.tabs[c])
+                .unwrap_or(self.cols - 1);
+        }
+    }
+
+    fn tab_backward(&mut self, n: usize) {
+        self.cursor.wrap_next = false;
+        for _ in 0..n {
+            let col = self.cursor.col;
+            if col == 0 {
+                break;
+            }
+            self.cursor.col = (0..col).rev().find(|&c| self.tabs[c]).unwrap_or(0);
+        }
+    }
+
+    fn erase_display(&mut self, mode: u16) {
+        let (row, col, rows, cols, erased) = (
+            self.cursor.row,
+            self.cursor.col,
+            self.rows,
+            self.cols,
+            self.erased(),
+        );
+        self.cursor.wrap_next = false;
+        let grid = self.grid();
+        match mode {
+            0 => {
+                grid.erase(row, col, cols, erased);
+                grid.rows[row].wrapped = false;
+                grid.erase_rows(row + 1, rows, erased);
+            }
+            1 => {
+                grid.erase_rows(0, row, erased);
+                grid.erase(row, 0, col + 1, erased);
+            }
+            2 => grid.erase_rows(0, rows, erased),
+            _ => {}
+        }
+    }
+
+    fn erase_line(&mut self, mode: u16) {
+        let (row, col, cols, erased) = (self.cursor.row, self.cursor.col, self.cols, self.erased());
+        self.cursor.wrap_next = false;
+        let grid = self.grid();
+        match mode {
+            0 => {
+                grid.erase(row, col, cols, erased);
+                grid.rows[row].wrapped = false;
+            }
+            1 => grid.erase(row, 0, col + 1, erased),
+            2 => {
+                grid.erase(row, 0, cols, erased);
+                grid.rows[row].wrapped = false;
+            }
+            _ => {}
+        }
+    }
+
+    fn erase_chars(&mut self, n: usize) {
+        let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
+        self.cursor.wrap_next = false;
+        self.grid().erase(row, col, col.saturating_add(n), erased);
+    }
+
+    fn insert_cells(&mut self, n: usize) {
+        let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
+        self.cursor.wrap_next = false;
+        self.grid().insert_cells(row, col, n, erased);
+    }
+
+    fn delete_cells(&mut self, n: usize) {
+        let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
+        self.cursor.wrap_next = false;
+        self.grid().delete_cells(row, col, n, erased);
+    }
+
+    fn insert_lines(&mut self, n: usize) {
+        let (row, bottom, erased) = (self.cursor.row, self.bottom, self.erased());
+        if row < self.top || row > bottom {
+            return;
+        }
+        self.grid().scroll_down(row, bottom, n, erased);
+        self.carriage_return();
+    }
+
+    fn delete_lines(&mut self, n: usize) {
+        let (row, bottom, erased) = (self.cursor.row, self.bottom, self.erased());
+        if row < self.top || row > bottom {
+            return;
+        }
+        self.grid().scroll_up(row, bottom, n, erased);
+        self.carriage_return();
+    }
+
+    fn set_margins(&mut self, top: u16, bottom: u16) {
+        let top = usize::from(top.max(1)) - 1;
+        let bottom = match bottom {
+            0 => self.rows - 1,
+            b => usize::from(b).min(self.rows) - 1,
+        };
+        if top >= bottom {
+            return;
+        }
+        self.top = top;
+        self.bottom = bottom;
+        self.goto(0, 0);
+    }
+
+    fn save_cursor(&mut self) {
+        self.saved[usize::from(self.alternate_active)] = Some(self.cursor);
+    }
+
+    fn restore_cursor(&mut self) {
+        let saved = self.saved[usize::from(self.alternate_active)].unwrap_or_default();
+        self.cursor = Cursor {
+            row: saved.row.min(self.rows - 1),
+            col: saved.col.min(self.cols - 1),
+            wrap_next: saved.wrap_next && self.modes.autowrap,
+            ..saved
+        };
+    }
+
+    fn enter_alternate(&mut self, save: bool, clear: bool) {
+        if self.alternate_active {
+            return;
+        }
+        if save {
+            self.save_cursor();
+        }
+        self.alternate_active = true;
+        if clear {
+            let (rows, erased) = (self.rows, self.erased());
+            self.alternate.erase_rows(0, rows, erased);
+        }
+    }
+
+    fn leave_alternate(&mut self, clear: bool, restore: bool) {
+        if !self.alternate_active {
+            return;
+        }
+        if clear {
+            let (rows, erased) = (self.rows, self.erased());
+            self.alternate.erase_rows(0, rows, erased);
+        }
+        self.alternate_active = false;
+        if restore {
+            self.restore_cursor();
+        }
+    }
+
+    fn set_ansi_modes(&mut self, params: &Params, on: bool) {
+        for param in params.iter() {
+            match param.first() {
+                Some(4) => self.modes.insert = on,
+                Some(20) => self.modes.newline = on,
+                _ => {}
+            }
+        }
+    }
+
+    fn set_dec_modes(&mut self, params: &Params, on: bool) {
+        for param in params.iter() {
+            match param.first() {
+                Some(5) => self.modes.reverse_video = on,
+                Some(6) => {
+                    self.cursor.origin = on;
+                    self.goto(0, 0);
+                }
+                Some(7) => {
+                    self.modes.autowrap = on;
+                    self.cursor.wrap_next &= on;
+                }
+                Some(25) => self.modes.cursor_visible = on,
+                Some(47) if on => self.enter_alternate(false, false),
+                Some(47) => self.leave_alternate(false, false),
+                Some(1047) if on => self.enter_alternate(false, false),
+                Some(1047) => self.leave_alternate(true, false),
+                Some(1048) if on => self.save_cursor(),
+                Some(1048) => self.restore_cursor(),
+                Some(1049) if on => self.enter_alternate(true, true),
+                Some(1049) => self.leave_alternate(false, true),
+                Some(2027) => self.modes.grapheme = on,
+                _ => {}
+            }
+        }
+    }
+
+    fn set_cursor_shape(&mut self, style: u16) {
+        self.shape = match style {
+            0..=2 => CursorShape::Block,
+            3 | 4 => CursorShape::Underline,
+            5 | 6 => CursorShape::Bar,
+            _ => return,
+        };
+    }
+
+    fn clear_tabs(&mut self, mode: u16) {
+        match mode {
+            0 => self.tabs[self.cursor.col] = false,
+            3 => self.tabs.fill(false),
+            _ => {}
+        }
+    }
+
+    fn alignment_test(&mut self) {
+        self.top = 0;
+        self.bottom = self.rows - 1;
+        self.cursor.origin = false;
+        self.cursor.pen = Style {
+            fg: self.cursor.pen.fg,
+            bg: self.cursor.pen.bg,
+            ..Style::default()
+        };
+        let fill = Cell::new('E', self.cursor.pen, CellWidth::Narrow);
+        for row in 0..self.rows {
+            let row = self.grid().row_mut(row);
+            row.cells.fill(fill.clone());
+            row.wrapped = false;
+        }
+        self.goto(0, 0);
+    }
+
+    fn soft_reset(&mut self) {
+        self.modes.cursor_visible = true;
+        self.modes.insert = false;
+        self.modes.autowrap = true;
+        self.cursor.origin = false;
+        self.cursor.pen = Style::default();
+        self.cursor.charsets = [Charset::Ascii; 2];
+        self.cursor.shifted = false;
+        self.top = 0;
+        self.bottom = self.rows - 1;
+        self.saved[usize::from(self.alternate_active)] = None;
+        self.shape = CursorShape::default();
+    }
+
+    fn reset(&mut self) {
+        self.primary.reset();
+        self.alternate.reset();
+        self.alternate_active = false;
+        self.cursor = Cursor::default();
+        self.saved = [None; 2];
+        self.top = 0;
+        self.bottom = self.rows - 1;
+        self.tabs = default_tabs(self.cols);
+        self.modes = Modes::default();
+        self.shape = CursorShape::default();
+        self.last_char = None;
+    }
+
+    fn sgr(&mut self, params: &Params) {
+        let pen = &mut self.cursor.pen;
+        let mut iter = params.iter();
+        while let Some(param) = iter.next() {
+            let Some(&code) = param.first() else {
+                continue;
+            };
+            match code {
+                0 => *pen = Style::default(),
+                1 => pen.attrs.insert(Attrs::BOLD),
+                2 => pen.attrs.insert(Attrs::FAINT),
+                3 => pen.attrs.insert(Attrs::ITALIC),
+                4 => {
+                    if let Some(underline) = underline(param.get(1).copied()) {
+                        pen.underline = underline;
+                    }
+                }
+                5 | 6 => pen.attrs.insert(Attrs::BLINK),
+                7 => pen.attrs.insert(Attrs::INVERSE),
+                8 => pen.attrs.insert(Attrs::HIDDEN),
+                9 => pen.attrs.insert(Attrs::STRIKE),
+                21 => pen.underline = Underline::Double,
+                22 => {
+                    pen.attrs.remove(Attrs::BOLD);
+                    pen.attrs.remove(Attrs::FAINT);
+                }
+                23 => pen.attrs.remove(Attrs::ITALIC),
+                24 => pen.underline = Underline::None,
+                25 => pen.attrs.remove(Attrs::BLINK),
+                27 => pen.attrs.remove(Attrs::INVERSE),
+                28 => pen.attrs.remove(Attrs::HIDDEN),
+                29 => pen.attrs.remove(Attrs::STRIKE),
+                30..=37 => pen.fg = indexed(code - 30),
+                38 => {
+                    if let Some(color) = extended_color(param, &mut iter) {
+                        pen.fg = color;
+                    }
+                }
+                39 => pen.fg = Color::Default,
+                40..=47 => pen.bg = indexed(code - 40),
+                48 => {
+                    if let Some(color) = extended_color(param, &mut iter) {
+                        pen.bg = color;
+                    }
+                }
+                49 => pen.bg = Color::Default,
+                53 => pen.attrs.insert(Attrs::OVERLINE),
+                55 => pen.attrs.remove(Attrs::OVERLINE),
+                58 => {
+                    if let Some(color) = extended_color(param, &mut iter) {
+                        pen.underline_color = color;
+                    }
+                }
+                59 => pen.underline_color = Color::Default,
+                90..=97 => pen.fg = indexed(code - 90 + 8),
+                100..=107 => pen.bg = indexed(code - 100 + 8),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Perform for State {
+    fn print(&mut self, c: char) {
+        self.print_char(c);
+    }
+
+    fn execute(&mut self, byte: u8) {
+        self.last_cell = None;
+        match byte {
+            0x08 => {
+                self.cursor.col = self.cursor.col.saturating_sub(1);
+                self.cursor.wrap_next = false;
+            }
+            0x09 => self.tab_forward(1),
+            0x0a..=0x0c => {
+                self.index();
+                if self.modes.newline {
+                    self.carriage_return();
+                }
+            }
+            0x0d => self.carriage_return(),
+            0x0e => self.cursor.shifted = true,
+            0x0f => self.cursor.shifted = false,
+            _ => {}
+        }
+    }
+
+    fn hook(&mut self, _params: &Params, _intermediates: &[u8], _ignore: bool, _action: char) {
+        self.last_cell = None;
+    }
+
+    fn osc_dispatch(&mut self, _params: &[&[u8]], _bell_terminated: bool) {
+        self.last_cell = None;
+    }
+
+    fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
+        self.last_cell = None;
+        if ignore {
+            return;
+        }
+        let n = count(params, 0);
+        match (intermediates, action) {
+            ([], '@') => self.insert_cells(n),
+            ([], 'A') => self.cursor_up(n),
+            ([], 'B') => self.cursor_down(n),
+            ([], 'C') => self.set_col(self.cursor.col.saturating_add(n)),
+            ([], 'D') => self.set_col(self.cursor.col.saturating_sub(n)),
+            ([], 'E') => {
+                self.cursor_down(n);
+                self.carriage_return();
+            }
+            ([], 'F') => {
+                self.cursor_up(n);
+                self.carriage_return();
+            }
+            ([], 'G' | '`') => self.set_col(n - 1),
+            ([], 'H' | 'f') => self.goto(n - 1, count(params, 1) - 1),
+            ([], 'I') => self.tab_forward(n),
+            ([] | [b'?'], 'J') => self.erase_display(param(params, 0)),
+            ([] | [b'?'], 'K') => self.erase_line(param(params, 0)),
+            ([], 'L') => self.insert_lines(n),
+            ([], 'M') => self.delete_lines(n),
+            ([], 'P') => self.delete_cells(n),
+            ([], 'S') if params.len() == 1 => self.scroll_up(n),
+            ([], 'T') if params.len() == 1 => self.scroll_down(n),
+            ([], 'X') => self.erase_chars(n),
+            ([], 'Z') => self.tab_backward(n),
+            ([], 'a') => self.set_col(self.cursor.col.saturating_add(n)),
+            ([], 'b') => self.repeat(n),
+            ([], 'd') => self.set_row(n - 1),
+            ([], 'e') => {
+                let (top, _) = self.origin_bounds();
+                self.set_row(self.cursor.row.saturating_sub(top).saturating_add(n));
+            }
+            ([], 'g') => self.clear_tabs(param(params, 0)),
+            ([], 'h') => self.set_ansi_modes(params, true),
+            ([], 'l') => self.set_ansi_modes(params, false),
+            ([b'?'], 'h') => self.set_dec_modes(params, true),
+            ([b'?'], 'l') => self.set_dec_modes(params, false),
+            ([], 'm') => self.sgr(params),
+            ([], 'r') => self.set_margins(param(params, 0), param(params, 1)),
+            ([], 's') => self.save_cursor(),
+            ([], 'u') => self.restore_cursor(),
+            ([b' '], 'q') => self.set_cursor_shape(param(params, 0)),
+            ([b'!'], 'p') => self.soft_reset(),
+            ([b'?'], 'W') if param(params, 0) == 5 => self.tabs = default_tabs(self.cols),
+            _ => {}
+        }
+    }
+
+    fn esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
+        self.last_cell = None;
+        if ignore {
+            return;
+        }
+        match (intermediates, byte) {
+            ([], b'7') => self.save_cursor(),
+            ([], b'8') => self.restore_cursor(),
+            ([], b'D') => self.index(),
+            ([], b'E') => {
+                self.index();
+                self.carriage_return();
+            }
+            ([], b'H') => self.tabs[self.cursor.col] = true,
+            ([], b'M') => self.reverse_index(),
+            ([], b'c') => self.reset(),
+            ([b'#'], b'8') => self.alignment_test(),
+            ([b'('], byte) => {
+                if let Some(charset) = Charset::from_final(byte) {
+                    self.cursor.charsets[0] = charset;
+                }
+            }
+            ([b')'], byte) => {
+                if let Some(charset) = Charset::from_final(byte) {
+                    self.cursor.charsets[1] = charset;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn default_tabs(cols: usize) -> Vec<bool> {
+    (0..cols)
+        .map(|col| col > 0 && col.is_multiple_of(TAB_WIDTH))
+        .collect()
+}
+
+fn to_u16(value: usize) -> u16 {
+    u16::try_from(value).unwrap_or(u16::MAX)
+}
+
+fn param(params: &Params, i: usize) -> u16 {
+    params
+        .iter()
+        .nth(i)
+        .and_then(|p| p.first().copied())
+        .unwrap_or(0)
+}
+
+fn count(params: &Params, i: usize) -> usize {
+    usize::from(param(params, i).max(1))
+}
+
+fn indexed(index: u16) -> Color {
+    u8::try_from(index).map_or(Color::Default, Color::Indexed)
+}
+
+fn underline(style: Option<u16>) -> Option<Underline> {
+    match style {
+        None | Some(1) => Some(Underline::Single),
+        Some(0) => Some(Underline::None),
+        Some(2) => Some(Underline::Double),
+        Some(3) => Some(Underline::Curly),
+        Some(4) => Some(Underline::Dotted),
+        Some(5) => Some(Underline::Dashed),
+        Some(_) => None,
+    }
+}
+
+fn extended_color(param: &[u16], iter: &mut ParamsIter<'_>) -> Option<Color> {
+    if param.len() > 1 {
+        return match param[1] {
+            5 => Some(Color::Indexed(u8::try_from(*param.get(2)?).ok()?)),
+            2 if param.len() >= 6 => rgb(&param[3..6]),
+            2 => rgb(param.get(2..5)?),
+            _ => None,
+        };
+    }
+    match *iter.next()?.first()? {
+        5 => Some(Color::Indexed(u8::try_from(*iter.next()?.first()?).ok()?)),
+        2 => {
+            let r = *iter.next()?.first()?;
+            let g = *iter.next()?.first()?;
+            let b = *iter.next()?.first()?;
+            rgb(&[r, g, b])
+        }
+        _ => None,
+    }
+}
+
+fn rgb(values: &[u16]) -> Option<Color> {
+    let [r, g, b] = values else {
+        return None;
+    };
+    Some(Color::Rgb(
+        u8::try_from(*r).ok()?,
+        u8::try_from(*g).ok()?,
+        u8::try_from(*b).ok()?,
+    ))
+}

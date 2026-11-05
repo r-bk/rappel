@@ -1,0 +1,10 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(6, 1, \"e\\u{301}a\\u{308}!\")"
+---
+size 6x1
+cursor 0,3 visible Block
+ 0|éä!   |
+cells
+ 0:0 cluster "e\u{301}"
+ 0:1 cluster "a\u{308}"

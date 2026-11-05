@@ -1,0 +1,30 @@
+---
+source: crates/rappel-vt/tests/screen.rs
+expression: "steps(6, 3,\n&[\"shell\\r\\n$ ls\\x1b[1;31m\", \"\\x1b[?1049h\\x1b[Hvim\", \"\\x1b[?1049l\",\n\"\\x1b[?1049h\",])"
+---
+after "shell\r\n$ ls\u{1b}[1;31m"
+size 6x3
+cursor 1,4 visible Block
+ 0|shell |
+ 1|$ ls  |
+ 2|      |
+after "\u{1b}[?1049h\u{1b}[Hvim"
+size 6x3
+cursor 0,3 visible Block
+ 0|vim   |
+ 1|      |
+ 2|      |
+styles
+ 0:0-2 fg=1 bold
+after "\u{1b}[?1049l"
+size 6x3
+cursor 1,4 visible Block
+ 0|shell |
+ 1|$ ls  |
+ 2|      |
+after "\u{1b}[?1049h"
+size 6x3
+cursor 1,4 visible Block
+ 0|      |
+ 1|      |
+ 2|      |

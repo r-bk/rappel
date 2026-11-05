@@ -1,0 +1,11 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(10, 2, \"a\\u{4e2d}b\\u{6587}c\")"
+---
+size 10x2
+cursor 0,7 visible Block
+ 0|a中b文c   |
+ 1|          |
+cells
+ 0:1 wide "中"
+ 0:4 wide "文"

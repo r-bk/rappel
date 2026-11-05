@@ -8,6 +8,7 @@ members = [
     "crates/rappel-text",
     "crates/rappel-textlab",
     "crates/rappel-unsafe",
+    "crates/rappel-vt",
     "xtask",
 ]
 

@@ -1,0 +1,7 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "screen(6, 1, b\"a\\xffb\\x7fc\\xc3d\")"
+---
+size 6x1
+cursor 0,5 visible Block
+ 0|a�bc�d|

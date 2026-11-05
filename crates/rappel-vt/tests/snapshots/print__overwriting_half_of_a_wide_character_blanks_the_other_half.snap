@@ -1,0 +1,7 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(6, 1, \"\\u{4e2d}\\u{6587}\\x1b[1;2Hx\\x1b[1;3Hy\")"
+---
+size 6x1
+cursor 0,3 visible Block
+ 0| xy   |

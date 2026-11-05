@@ -1,0 +1,11 @@
+---
+source: crates/rappel-vt/tests/screen.rs
+expression: "run(12, 3,\n\"text\\x1b[?1049halt\\x1b[?5h\\x1b[?25l\\x1b[3g\\x1b[1;31m\\x1b[?2027l\\x1bc\\tx\\u{2764}\\u{fe0f}\")"
+---
+size 12x3
+cursor 0,11 visible Block
+ 0|        x❤️ |
+ 1|            |
+ 2|            |
+cells
+ 0:9 wide "❤\u{fe0f}"

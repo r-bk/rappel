@@ -1,0 +1,9 @@
+---
+source: crates/rappel-vt/tests/edit.rs
+expression: "run(5, 3, &format!(\"{FILLED}\\x1b[1;3H\\x1b[K\\x1b[2;3H\\x1b[1K\\x1b[3;3H\\x1b[2K\"))"
+---
+size 5x3
+cursor 2,2 visible Block
+ 0|EE   |
+ 1|   EE|
+ 2|     |

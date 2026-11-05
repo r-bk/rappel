@@ -1,0 +1,9 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(6, 1, \"abc\\r\\x1b[4h\\u{2764}\\u{fe0f}\")"
+---
+size 6x1
+cursor 0,2 visible Block
+ 0|❤️abc |
+cells
+ 0:0 wide "❤\u{fe0f}"

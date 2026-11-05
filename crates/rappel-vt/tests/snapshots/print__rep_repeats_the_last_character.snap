@@ -1,0 +1,12 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(10, 2, \"ab\\x1b[3b\\r\\n\\u{4e2d}\\x1b[2b\")"
+---
+size 10x2
+cursor 1,6 visible Block
+ 0|abbbb     |
+ 1|中中中    |
+cells
+ 1:0 wide "中"
+ 1:2 wide "中"
+ 1:4 wide "中"

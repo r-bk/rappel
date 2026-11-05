@@ -1,0 +1,8 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(3, 2, \"x\\x1b[65535b\")"
+---
+size 3x2
+cursor 1,1 visible Block
+ 0|xxx| wrapped
+ 1|x  |

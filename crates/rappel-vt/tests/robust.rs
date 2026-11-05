@@ -1,0 +1,158 @@
+use rappel_vt::{CellWidth, Snapshot, Terminal};
+
+const FRAGMENTS: &[&str] = &[
+    "\x1b[",
+    "\x1b",
+    "[",
+    "?",
+    ">",
+    "!",
+    " ",
+    "#",
+    "(",
+    ")",
+    ";",
+    ":",
+    "0",
+    "1",
+    "2",
+    "5",
+    "7",
+    "9",
+    "47",
+    "65535",
+    "1049",
+    "2027",
+    "h",
+    "l",
+    "m",
+    "H",
+    "J",
+    "K",
+    "L",
+    "M",
+    "P",
+    "@",
+    "X",
+    "b",
+    "r",
+    "s",
+    "u",
+    "q",
+    "p",
+    "c",
+    "D",
+    "E",
+    "M",
+    "7",
+    "8",
+    "\r",
+    "\n",
+    "\t",
+    "\x08",
+    "\x0e",
+    "\x0f",
+    "\x1b]0;t\x07",
+    "\x1bP1$q\x1b\\",
+    "a",
+    "Z",
+    "\u{4e2d}",
+    "\u{301}",
+    "\u{200d}",
+    "\u{fe0f}",
+    "\u{fe0e}",
+    "\u{1f1fa}",
+    "\u{1f468}",
+    "\u{2764}",
+    "\u{17d8}",
+];
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+}
+
+fn check(term: &mut Terminal, snap: &mut Snapshot) {
+    term.snapshot(snap);
+    let (cols, rows) = (usize::from(term.cols()), usize::from(term.rows()));
+    assert_eq!(snap.rows().len(), rows);
+    let cursor = snap.cursor();
+    assert!(usize::from(cursor.row) < rows && usize::from(cursor.col) < cols);
+    for row in snap.rows() {
+        let cells = row.cells();
+        assert_eq!(cells.len(), cols);
+        for (i, cell) in cells.iter().enumerate() {
+            match cell.width() {
+                CellWidth::Wide => {
+                    assert_eq!(
+                        cells.get(i + 1).map(|c| c.width()),
+                        Some(CellWidth::WideTail)
+                    );
+                }
+                CellWidth::WideTail => {
+                    assert!(i > 0 && cells[i - 1].width() == CellWidth::Wide);
+                }
+                _ => {}
+            }
+            assert!(cell.rest().chars().count() < 32);
+        }
+    }
+}
+
+// Exercises the dispatch and the state with random input: nothing panics,
+// and every snapshot keeps its invariants: whole rows, wide cells followed by
+// their tails, the cursor on the screen and clusters under their cap.
+// Simulates hostile or broken output on screens of several sizes, from the
+// smallest one rappel allows.
+#[test]
+fn random_input_keeps_the_invariants() {
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    let mut snap = Snapshot::default();
+    for (cols, rows) in [(0, 0), (2, 1), (3, 2), (7, 5), (80, 24)] {
+        let mut term = Terminal::new(cols, rows);
+        for _ in 0..300 {
+            // Build a chunk from known fragments and random bytes, and feed
+            // it in two parts so that sequences break across reads.
+            let mut chunk = Vec::new();
+            for _ in 0..64 {
+                let pick = rng.next();
+                if pick.is_multiple_of(5) {
+                    chunk.push((pick >> 8) as u8);
+                } else {
+                    let fragment = FRAGMENTS[(pick >> 8) as usize % FRAGMENTS.len()];
+                    chunk.extend_from_slice(fragment.as_bytes());
+                }
+            }
+            let split = rng.next() as usize % chunk.len();
+            term.advance(&chunk[..split]);
+            term.advance(&chunk[split..]);
+            check(&mut term, &mut snap);
+        }
+    }
+}
+
+// Exercises the largest parameters vte passes: counts and positions are
+// clamped to the screen and nothing overflows.
+// Simulates a program that sends 65535 as every parameter.
+#[test]
+fn huge_parameters_are_clamped() {
+    let mut snap = Snapshot::default();
+    for sequence in [
+        "@", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "P", "S", "T", "X",
+        "Z", "`", "a", "b", "d", "e", "f", "g", "r", " q",
+    ] {
+        let mut term = Terminal::new(5, 3);
+        // Print a character so that REP has one to repeat, then send the
+        // sequence with the largest parameters at the middle of the screen.
+        term.advance(b"x\x1b[2;3H");
+        term.advance(format!("\x1b[65535;65535{sequence}").as_bytes());
+        term.advance(format!("\x1b[65535{sequence}").as_bytes());
+        check(&mut term, &mut snap);
+    }
+}

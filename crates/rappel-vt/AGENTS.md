@@ -1,0 +1,26 @@
+# rappel-vt
+
+Terminal state on top of the `vte` parser: the dispatch of control
+sequences, the grids of both screens, the cursor, the modes and row
+snapshots (vision 11). The root `AGENTS.md` applies; these invariants add to
+it.
+
+- No IO, no threads, no clock, and no workspace crate (vision 6.2). The
+  binary feeds bytes in and takes snapshots out.
+- No panic on any input: every byte sequence and every parameter up to
+  65535.
+- vte is built without its `std` feature, so its OSC buffer is bounded
+  (vision 11), and only the bare parser is used, never its `ansi` module.
+- A character takes the width that unicode-width gives it, at most two
+  cells. A grapheme cluster takes the width of its first character; VS16
+  right after it, or a second regional indicator, makes it two cells wide.
+  A cell keeps at most `MAX_CLUSTER_CHARS` code points.
+- A `Wide` cell is always followed by its `WideTail`. Code that overwrites
+  or moves cells calls `split_wide` first, so no cell keeps half of a wide
+  character.
+- A row keeps its id while it moves; a row scrolled in or reset gets a new
+  one. Every change to the cells of a row goes through `Grid::row_mut`, which
+  marks the row damaged, so that the next snapshot copies it.
+- Snapshot tests under `tests/snapshots/` are written by insta. Regenerate
+  them with `INSTA_UPDATE=always cargo test -p rappel-vt`, read the diff,
+  and commit only what is understood.

@@ -1,0 +1,9 @@
+---
+source: crates/rappel-vt/tests/cursor.rs
+expression: "run(5, 3, \"\\x1b[2;2H\\x1b[s\\x1b[Hx\\x1b[uy\")"
+---
+size 5x3
+cursor 1,2 visible Block
+ 0|x    |
+ 1| y   |
+ 2|     |

@@ -1,0 +1,8 @@
+---
+source: crates/rappel-vt/tests/cursor.rs
+expression: "run(5, 2, \"abcde\\x1b7\\x1b[?7l\\x1b8X\")"
+---
+size 5x2
+cursor 0,4 visible Block
+ 0|abcdX|
+ 1|     |

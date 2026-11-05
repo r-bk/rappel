@@ -1,0 +1,90 @@
+use crate::{cell::Cell, grid::Grid};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorShape {
+    #[default]
+    Block,
+    Underline,
+    Bar,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SnapshotCursor {
+    pub row: u16,
+    pub col: u16,
+    pub visible: bool,
+    pub shape: CursorShape,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SnapshotRow {
+    id: u64,
+    damaged: bool,
+    wrapped: bool,
+    cells: Vec<Cell>,
+}
+
+impl SnapshotRow {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn damaged(&self) -> bool {
+        self.damaged
+    }
+
+    pub fn wrapped(&self) -> bool {
+        self.wrapped
+    }
+
+    pub fn cells(&self) -> &[Cell] {
+        &self.cells
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Snapshot {
+    rows: Vec<SnapshotRow>,
+    cursor: SnapshotCursor,
+    reverse_video: bool,
+}
+
+impl Snapshot {
+    pub fn rows(&self) -> &[SnapshotRow] {
+        &self.rows
+    }
+
+    pub fn cursor(&self) -> SnapshotCursor {
+        self.cursor
+    }
+
+    pub fn reverse_video(&self) -> bool {
+        self.reverse_video
+    }
+
+    pub(crate) fn update(&mut self, grid: &mut Grid, cursor: SnapshotCursor, reverse_video: bool) {
+        let mut old = std::mem::take(&mut self.rows);
+        old.sort_unstable_by_key(|row| row.id);
+        let mut rows = Vec::with_capacity(grid.rows.len());
+        for row in &mut grid.rows {
+            let found = old.binary_search_by_key(&row.id, |old| old.id).ok();
+            let damaged = row.damaged || found.is_none();
+            let mut cells = found
+                .map(|i| std::mem::take(&mut old[i].cells))
+                .unwrap_or_default();
+            if damaged {
+                cells.clone_from(&row.cells);
+            }
+            row.damaged = false;
+            rows.push(SnapshotRow {
+                id: row.id,
+                damaged,
+                wrapped: row.wrapped,
+                cells,
+            });
+        }
+        self.rows = rows;
+        self.cursor = cursor;
+        self.reverse_video = reverse_video;
+    }
+}

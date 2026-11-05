@@ -1,0 +1,10 @@
+---
+source: crates/rappel-vt/tests/edit.rs
+expression: "run(3, 4, \"\\x1b[3;3H\\x1b[3;2rA\\x1b[2;3rB\\x1b[4;1H\\nC\")"
+---
+size 3x4
+cursor 3,1 visible Block
+ 0|B  |
+ 1|   |
+ 2|  A|
+ 3|C  |

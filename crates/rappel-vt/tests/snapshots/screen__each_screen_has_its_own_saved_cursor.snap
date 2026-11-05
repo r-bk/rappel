@@ -1,0 +1,18 @@
+---
+source: crates/rappel-vt/tests/screen.rs
+expression: "steps(5, 4,\n&[\"\\x1b[2;2H\\x1b7\\x1b[?47h\\x1b[3;3H\\x1b7\\x1b[H\\x1b8a\",\n\"\\x1b[?47l\\x1b[4;4H\\x1b[?1048lb\",])"
+---
+after "\u{1b}[2;2H\u{1b}7\u{1b}[?47h\u{1b}[3;3H\u{1b}7\u{1b}[H\u{1b}8a"
+size 5x4
+cursor 2,3 visible Block
+ 0|     |
+ 1|     |
+ 2|  a  |
+ 3|     |
+after "\u{1b}[?47l\u{1b}[4;4H\u{1b}[?1048lb"
+size 5x4
+cursor 1,2 visible Block
+ 0|     |
+ 1| b   |
+ 2|     |
+ 3|     |

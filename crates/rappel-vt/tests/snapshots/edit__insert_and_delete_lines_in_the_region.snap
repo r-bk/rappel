@@ -1,0 +1,11 @@
+---
+source: crates/rappel-vt/tests/edit.rs
+expression: "run(3, 5,\nconcat!(\"a\\r\\nb\\r\\nc\\r\\nd\\r\\ne\\x1b[2;4r\",\n\"\\x1b[2;2H\\x1b[L\\x1b[3;3H\\x1b[2Mx\",))"
+---
+size 3x5
+cursor 2,1 visible Block
+ 0|a  |
+ 1|   |
+ 2|x  |
+ 3|   |
+ 4|e  |

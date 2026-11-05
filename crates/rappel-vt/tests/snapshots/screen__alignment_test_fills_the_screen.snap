@@ -1,0 +1,13 @@
+---
+source: crates/rappel-vt/tests/screen.rs
+expression: "run(4, 3, \"\\x1b[2;3r\\x1b[?6h\\x1b[1;31;44m\\x1b#8x\\x1b[H\\x1bM\")"
+---
+size 4x3
+cursor 0,0 visible Block
+ 0|    |
+ 1|xEEE|
+ 2|EEEE|
+styles
+ 0:0-3 bg=4
+ 1:0-3 fg=1 bg=4
+ 2:0-3 fg=1 bg=4

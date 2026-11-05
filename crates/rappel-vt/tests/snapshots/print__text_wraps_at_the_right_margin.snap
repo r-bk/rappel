@@ -1,0 +1,9 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(10, 3, \"hello world, wrap\")"
+---
+size 10x3
+cursor 1,7 visible Block
+ 0|hello worl| wrapped
+ 1|d, wrap   |
+ 2|          |
