@@ -8,8 +8,10 @@ use std::{
 };
 
 const UNSAFE_CRATE_MANIFEST: &str = "crates/rappel-unsafe/Cargo.toml";
+const FUZZ_DIR: &str = "crates/rappel-vt/fuzz";
 const FUZZ_MANIFEST: &str = "crates/rappel-vt/fuzz/Cargo.toml";
 const FUZZ_LOCK: &str = "crates/rappel-vt/fuzz/Cargo.lock";
+const FUZZ_TARGET: &str = "terminal";
 const EXEMPT_DIRS: [&str; 2] = ["fixtures", "snapshots"];
 const ASCII_EXEMPT_FILES: [&str; 1] = ["THIRD_PARTY_NOTICES.md"];
 const HOOK: &str = ".githooks/pre-push";
@@ -22,7 +24,11 @@ fn main() -> ExitCode {
         [cmd] if cmd == "hooks" => hooks(),
         [cmd, filters @ ..] if cmd == "harness" => harness(filters),
         [cmd] if cmd == "install-dev" => install_dev(),
-        _ => Err("usage: cargo xtask <check|hooks|harness [filter...]|install-dev>".to_string()),
+        [cmd, options @ ..] if cmd == "fuzz" => fuzz(options),
+        _ => Err(
+            "usage: cargo xtask <check|hooks|harness [filter...]|install-dev|fuzz [option...]>"
+                .to_string(),
+        ),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -98,6 +104,34 @@ fn install_dev() -> Result<(), String> {
     fs::write(&dest, entry).map_err(|err| format!("{}: {err}", dest.display()))?;
     eprintln!("xtask: installed {}", dest.display());
     Ok(())
+}
+
+fn fuzz(options: &[String]) -> Result<(), String> {
+    let root = workspace_root();
+    let installed = nightly_cargo(&root)
+        .args(["fuzz", "--version"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !installed {
+        return Err(
+            "cargo-fuzz needs the nightly toolchain; run `rustup toolchain install nightly \
+             --profile minimal` and `cargo install --locked cargo-fuzz`"
+                .to_string(),
+        );
+    }
+    let dict = root.join(FUZZ_DIR).join(format!("{FUZZ_TARGET}.dict"));
+    run(nightly_cargo(&root)
+        .args(["fuzz", "run", "--fuzz-dir", FUZZ_DIR, FUZZ_TARGET, "--"])
+        .arg(format!("-dict={}", dict.display()))
+        .args(options))
+}
+
+fn nightly_cargo(root: &Path) -> Command {
+    let mut cmd = Command::new("rustup");
+    cmd.current_dir(root).args(["run", "nightly", "cargo"]);
+    cmd
 }
 
 fn release_binary(xtask: &Path) -> Option<PathBuf> {

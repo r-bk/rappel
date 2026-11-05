@@ -22,10 +22,10 @@ it.
   one. Every change to the cells of a row goes through `Grid::row_mut`, which
   marks the row damaged, so that the next snapshot copies it.
 - The fuzz target in `fuzz/` feeds any bytes to a `Terminal` and checks its
-  snapshots. The fuzz crate has a workspace and a `Cargo.lock` of its own,
-  which must hold the dependencies of rappel-vt at the versions of the
-  main `Cargo.lock`, or the check fails. When those dependencies change,
-  refresh it with
+  snapshots; `cargo xtask fuzz` runs it. The fuzz crate has a workspace and
+  a `Cargo.lock` of its own, which must hold the dependencies of rappel-vt
+  at the versions of the main `Cargo.lock`, or the check fails. When those
+  dependencies change, refresh it with
   `cargo fetch --manifest-path crates/rappel-vt/fuzz/Cargo.toml`; when
   their versions change, the check names the `cargo update` that moves
   them.
