@@ -1,0 +1,36 @@
+---
+source: crates/rappel-vt/tests/resize.rs
+expression: "steps(4, 3,\n&[Print(\"abcd\"), Resize(6, 3), Print(\"x\"), Resize(2, 4), Print(\"y\"),])"
+---
+after "abcd"
+size 4x3
+cursor 0,3 visible Block
+ 0|abcd|
+ 1|    |
+ 2|    |
+after resizing to 6x3
+size 6x3
+cursor 0,4 visible Block
+ 0|abcd  |
+ 1|      |
+ 2|      |
+after "x"
+size 6x3
+cursor 0,5 visible Block
+ 0|abcdx |
+ 1|      |
+ 2|      |
+after resizing to 2x4
+size 2x4
+cursor 2,1 visible Block
+ 0|ab| wrapped
+ 1|cd| wrapped
+ 2|x |
+ 3|  |
+after "y"
+size 2x4
+cursor 2,1 visible Block
+ 0|ab| wrapped
+ 1|cd| wrapped
+ 2|xy|
+ 3|  |

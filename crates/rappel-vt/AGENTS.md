@@ -22,9 +22,14 @@ it.
   one. Every change to the cells of a row goes through `Grid::row_mut`, which
   marks the row damaged, so that the next snapshot copies it.
 - The scrollback keeps the rows that leave the top of the primary screen
-  while the top margin is the first row, never changes them, and stays
-  under its limit in bytes. A row loses its trailing blank cells when it
-  enters it, so a snapshot pads every row to the width of the screen.
+  while the top margin is the first row, changes them only to reflow them
+  on a resize, and stays under its limit in bytes. A row loses its
+  trailing blank cells when it enters it, so a snapshot pads every row to
+  the width of the screen.
+- A resize reflows the primary screen and its scrollback, and keeps the
+  cursor, the saved cursor and the top of the view on their text; a
+  cursor whose row moves into the scrollback goes to the top-left corner.
+  The alternate screen is cut or padded, never reflowed.
 - The fuzz target in `fuzz/` feeds any bytes to a `Terminal` and checks its
   snapshots; `cargo xtask fuzz` runs it. The fuzz crate has a workspace and
   a `Cargo.lock` of its own, which must hold the dependencies of rappel-vt

@@ -1,0 +1,28 @@
+---
+source: crates/rappel-vt/tests/resize.rs
+expression: "format!(\"{at_bottom}{higher_up}\")"
+---
+after "one\r\ntwo\r\nthree\r\nfour"
+size 6x2
+cursor 1,4 visible Block
+ 0|three |
+ 1|four  |
+after resizing to 6x4
+size 6x4
+cursor 3,4 visible Block
+ 0|one   |
+ 1|two   |
+ 2|three |
+ 3|four  |
+after "one\r\ntwo\r\nthree\r\nfour\u{1b}[H"
+size 6x2
+cursor 0,0 visible Block
+ 0|three |
+ 1|four  |
+after resizing to 6x4
+size 6x4
+cursor 0,0 visible Block
+ 0|three |
+ 1|four  |
+ 2|      |
+ 3|      |

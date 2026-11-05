@@ -1,0 +1,16 @@
+---
+source: crates/rappel-vt/tests/resize.rs
+expression: "steps(10, 1,\n&[Print(\"\\x1b[3g\\x1b[4G\\x1bH\\r\"), Resize(20, 1), Print(\"\\tA\\tB\\tC\"),])"
+---
+after "\u{1b}[3g\u{1b}[4G\u{1b}H\r"
+size 10x1
+cursor 0,0 visible Block
+ 0|          |
+after resizing to 20x1
+size 20x1
+cursor 0,0 visible Block
+ 0|                    |
+after "\tA\tB\tC"
+size 20x1
+cursor 0,19 visible Block
+ 0|   A            B  C|

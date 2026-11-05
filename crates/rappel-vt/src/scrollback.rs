@@ -48,6 +48,13 @@ impl Scrollback {
         self.trim();
     }
 
+    pub(crate) fn take_back(&mut self, count: usize) -> Vec<Row> {
+        let start = self.rows.len().saturating_sub(count);
+        let rows: Vec<Row> = self.rows.drain(start..).collect();
+        self.bytes -= rows.iter().map(bytes).sum::<usize>();
+        rows
+    }
+
     pub(crate) fn clear(&mut self) {
         self.rows.clear();
         self.bytes = 0;

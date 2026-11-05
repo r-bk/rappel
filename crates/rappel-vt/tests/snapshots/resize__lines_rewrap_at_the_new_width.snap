@@ -1,0 +1,32 @@
+---
+source: crates/rappel-vt/tests/resize.rs
+expression: "steps(10, 4,\n&[Print(\"abcdefgh\\r\\n$ ls\"), Resize(5, 4), Resize(10, 4), Resize(20, 4),])"
+---
+after "abcdefgh\r\n$ ls"
+size 10x4
+cursor 1,4 visible Block
+ 0|abcdefgh  |
+ 1|$ ls      |
+ 2|          |
+ 3|          |
+after resizing to 5x4
+size 5x4
+cursor 2,4 visible Block
+ 0|abcde| wrapped
+ 1|fgh  |
+ 2|$ ls |
+ 3|     |
+after resizing to 10x4
+size 10x4
+cursor 1,4 visible Block
+ 0|abcdefgh  |
+ 1|$ ls      |
+ 2|          |
+ 3|          |
+after resizing to 20x4
+size 20x4
+cursor 1,4 visible Block
+ 0|abcdefgh            |
+ 1|$ ls                |
+ 2|                    |
+ 3|                    |

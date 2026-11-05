@@ -1,0 +1,23 @@
+---
+source: crates/rappel-vt/tests/resize.rs
+expression: "steps(6, 5,\n&[Print(\"one\\r\\ntwo\\r\\nthree\\r\\nfour\\r\\nfive\\x1b[1;3H\"), Resize(6, 2),\nScrollBack(3),])"
+---
+after "one\r\ntwo\r\nthree\r\nfour\r\nfive\u{1b}[1;3H"
+size 6x5
+cursor 0,2 visible Block
+ 0|one   |
+ 1|two   |
+ 2|three |
+ 3|four  |
+ 4|five  |
+after resizing to 6x2
+size 6x2
+cursor 0,0 visible Block
+ 0|four  |
+ 1|five  |
+after scrolling back 3
+size 6x2
+cursor 1,0 hidden Block
+view 3
+ 0|one   |
+ 1|two   |

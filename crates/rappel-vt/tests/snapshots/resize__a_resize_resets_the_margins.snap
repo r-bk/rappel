@@ -1,0 +1,24 @@
+---
+source: crates/rappel-vt/tests/resize.rs
+expression: "steps(6, 3,\n&[Print(\"a\\r\\nb\\r\\nc\\x1b[1;2r\"), Resize(6, 4), Print(\"\\x1b[4;1Hd\\n\"),])"
+---
+after "a\r\nb\r\nc\u{1b}[1;2r"
+size 6x3
+cursor 0,0 visible Block
+ 0|a     |
+ 1|b     |
+ 2|c     |
+after resizing to 6x4
+size 6x4
+cursor 0,0 visible Block
+ 0|a     |
+ 1|b     |
+ 2|c     |
+ 3|      |
+after "\u{1b}[4;1Hd\n"
+size 6x4
+cursor 3,1 visible Block
+ 0|b     |
+ 1|c     |
+ 2|d     |
+ 3|      |

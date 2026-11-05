@@ -1,5 +1,6 @@
 use crate::{
     cell::{Cell, CellWidth, Style},
+    reflow::Line,
     scrollback::Scrollback,
 };
 
@@ -45,6 +46,52 @@ impl Grid {
             wrapped: false,
             damaged: true,
         }
+    }
+
+    pub(crate) fn make_row(&mut self, line: Line) -> Row {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        Row {
+            id,
+            cells: line.cells,
+            wrapped: line.wrapped,
+            damaged: true,
+        }
+    }
+
+    pub(crate) fn rebuild(&mut self, cols: usize, rows: usize, lines: Vec<Line>) {
+        self.cols = cols;
+        self.rows.clear();
+        for mut line in lines {
+            line.cells.resize(cols, Cell::default());
+            let row = self.make_row(line);
+            self.rows.push(row);
+        }
+        while self.rows.len() < rows {
+            let row = self.new_row(Style::default());
+            self.rows.push(row);
+        }
+    }
+
+    pub(crate) fn resize(&mut self, cols: usize, rows: usize, keep: usize) -> usize {
+        let removed = (keep + 1).saturating_sub(rows).min(self.rows.len());
+        self.rows.drain(..removed);
+        self.rows.truncate(rows);
+        if cols != self.cols {
+            for row in 0..self.rows.len() {
+                let cells = &mut self.row_mut(row).cells;
+                if cols < cells.len() {
+                    split_wide(cells, cols, cols);
+                }
+                cells.resize(cols, Cell::default());
+            }
+            self.cols = cols;
+        }
+        while self.rows.len() < rows {
+            let row = self.new_row(Style::default());
+            self.rows.push(row);
+        }
+        removed
     }
 
     pub(crate) fn reset(&mut self) {
