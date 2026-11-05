@@ -130,6 +130,26 @@ fn output(bencher: Bencher, name: &str) {
         .bench_local(|| term.advance(black_box(text.as_bytes())));
 }
 
+#[divan::bench(args = ["long", "short", "rows"])]
+fn resize(bencher: Bencher, name: &str) {
+    let lines: String = match name {
+        "short" => (0..150_000).map(|n| format!("{n}\r\n")).collect(),
+        _ => (0..12_000).map(|n| line("ascii", n)).collect(),
+    };
+    let mut term = Terminal::new(COLS, ROWS);
+    term.advance(lines.as_bytes());
+    let mut small = false;
+    bencher.bench_local(|| {
+        small = !small;
+        let (cols, rows) = match (small, name) {
+            (false, _) => (COLS, ROWS),
+            (true, "rows") => (COLS, ROWS * 3 / 4),
+            (true, _) => (COLS * 3 / 4, ROWS),
+        };
+        term.resize(cols, rows);
+    });
+}
+
 #[divan::bench(args = ["row", "scroll", "screen"])]
 fn snapshot(bencher: Bencher, name: &str) {
     let change: &[u8] = match name {
