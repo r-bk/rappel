@@ -8,6 +8,8 @@ use std::{
 };
 
 const UNSAFE_CRATE_MANIFEST: &str = "crates/rappel-unsafe/Cargo.toml";
+const FUZZ_MANIFEST: &str = "crates/rappel-vt/fuzz/Cargo.toml";
+const FUZZ_LOCK: &str = "crates/rappel-vt/fuzz/Cargo.lock";
 const EXEMPT_DIRS: [&str; 2] = ["fixtures", "snapshots"];
 const ASCII_EXEMPT_FILES: [&str; 1] = ["THIRD_PARTY_NOTICES.md"];
 const HOOK: &str = ".githooks/pre-push";
@@ -35,19 +37,31 @@ fn check() -> Result<(), String> {
     let root = workspace_root();
     let files = repo_files(&root)?;
     step("hook", || check_hook(&root))?;
-    step(
-        "fmt",
-        || run(cargo(&root).args(["fmt", "--all", "--check"])),
-    )?;
+    step("fmt", || {
+        run(cargo(&root).args(["fmt", "--all", "--check"]))?;
+        run(cargo(&root).args(["fmt", "--manifest-path", FUZZ_MANIFEST, "--check"]))
+    })?;
     step("ascii", || check_ascii(&root, &files))?;
     step("lints", || check_lints(&root, &files))?;
     step("deny", || run_deny(&root))?;
+    step("fuzz lock", || check_fuzz_lock(&root))?;
     step("clippy", || {
         run(cargo(&root).args([
             "clippy",
             "--locked",
             "--workspace",
             "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ]))?;
+        run(cargo(&root).args([
+            "clippy",
+            "--locked",
+            "--manifest-path",
+            FUZZ_MANIFEST,
+            "--all-targets",
+            "--no-default-features",
             "--",
             "-D",
             "warnings",
@@ -360,7 +374,133 @@ fn run_deny(root: &Path) -> Result<(), String> {
             "cargo-deny is not installed; run `cargo install --locked cargo-deny`".to_string(),
         );
     }
-    run(cargo(root).args(["deny", "--locked", "check"]))
+    run(cargo(root).args(["deny", "--locked", "check"]))?;
+    run(cargo(root).args([
+        "deny",
+        "--manifest-path",
+        FUZZ_MANIFEST,
+        "--locked",
+        "check",
+    ]))
+}
+
+#[derive(Debug, Default)]
+struct LockedPackage {
+    name: String,
+    version: String,
+    deps: Vec<String>,
+}
+
+fn locked_packages(lock: &str) -> Vec<LockedPackage> {
+    let mut packages: Vec<LockedPackage> = Vec::new();
+    let mut in_deps = false;
+    for line in lock.lines().map(str::trim) {
+        if line == "[[package]]" {
+            packages.push(LockedPackage::default());
+            in_deps = false;
+            continue;
+        }
+        let Some(package) = packages.last_mut() else {
+            continue;
+        };
+        if in_deps {
+            in_deps = line != "]";
+            if in_deps {
+                package.deps.push(line.trim_matches(['"', ',']).to_string());
+            }
+        } else if let Some(name) = quoted_value(line, "name") {
+            package.name = name.to_string();
+        } else if let Some(version) = quoted_value(line, "version") {
+            package.version = version.to_string();
+        } else {
+            in_deps = line == "dependencies = [";
+        }
+    }
+    packages
+}
+
+fn quoted_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.strip_prefix(key)?
+        .trim_start()
+        .strip_prefix('=')?
+        .trim()
+        .strip_prefix('"')?
+        .strip_suffix('"')
+}
+
+fn dependency_tree<'a>(packages: &'a [LockedPackage], root: &str) -> Vec<&'a LockedPackage> {
+    let mut seen = Vec::new();
+    let mut queue: Vec<usize> = packages
+        .iter()
+        .position(|package| package.name == root)
+        .into_iter()
+        .collect();
+    while let Some(index) = queue.pop() {
+        if seen.contains(&index) {
+            continue;
+        }
+        seen.push(index);
+        for dep in &packages[index].deps {
+            let mut words = dep.split_whitespace();
+            let (name, version) = (words.next(), words.next());
+            queue.extend(packages.iter().position(|package| {
+                Some(package.name.as_str()) == name
+                    && version.is_none_or(|version| package.version == version)
+            }));
+        }
+    }
+    seen.sort();
+    seen.into_iter().map(|index| &packages[index]).collect()
+}
+
+fn unmatched_versions(fuzz: &str, main: &str) -> Result<Vec<String>, String> {
+    let (fuzz, main) = (locked_packages(fuzz), locked_packages(main));
+    let fuzz = dependency_tree(&fuzz, "rappel-vt");
+    let main = dependency_tree(&main, "rappel-vt");
+    if fuzz.is_empty() || main.is_empty() {
+        return Err("a lockfile does not hold rappel-vt".to_string());
+    }
+    Ok(fuzz
+        .iter()
+        .filter(|package| {
+            !main
+                .iter()
+                .any(|other| other.name == package.name && other.version == package.version)
+        })
+        .map(|package| {
+            let versions: Vec<&str> = main
+                .iter()
+                .filter(|other| other.name == package.name)
+                .map(|other| other.version.as_str())
+                .collect();
+            format!(
+                "{} {}, which Cargo.lock has at {}",
+                package.name,
+                package.version,
+                if versions.is_empty() {
+                    "no version".to_string()
+                } else {
+                    versions.join(" and ")
+                }
+            )
+        })
+        .collect())
+}
+
+fn check_fuzz_lock(root: &Path) -> Result<(), String> {
+    let read =
+        |file: &str| fs::read_to_string(root.join(file)).map_err(|err| format!("{file}: {err}"));
+    let found = unmatched_versions(&read(FUZZ_LOCK)?, &read("Cargo.lock")?)?;
+    if found.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{FUZZ_LOCK} locks dependencies of rappel-vt at versions that Cargo.lock does not; \
+             move each with `cargo update --manifest-path {FUZZ_MANIFEST} -p <name>@<version> \
+             --precise <version in Cargo.lock>`:\n  {}",
+            found.join("\n  ")
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -481,6 +621,120 @@ mod tests {
         assert!(is_crate_manifest(Path::new(
             "crates/other/rappel-unsafe/Cargo.toml"
         )));
+    }
+
+    const MAIN_LOCK: &str = "\
+[[package]]
+name = \"cc\"
+version = \"1.11.0\"
+
+[[package]]
+name = \"rappel-vt\"
+version = \"0.0.0\"
+dependencies = [
+ \"insta\",
+ \"unicode-width 0.2.3\",
+ \"vte\",
+]
+
+[[package]]
+name = \"unicode-width\"
+version = \"0.1.14\"
+
+[[package]]
+name = \"unicode-width\"
+version = \"0.2.3\"
+
+[[package]]
+name = \"vte\"
+version = \"0.15.0\"
+source = \"registry+https://github.com/rust-lang/crates.io-index\"
+checksum = \"0000\"
+dependencies = [
+ \"memchr\",
+]
+
+[[package]]
+name = \"memchr\"
+version = \"2.8.3\"
+";
+
+    fn fuzz_lock(width: &str, memchr: &str, cc: &str) -> String {
+        format!(
+            "[[package]]\nname = \"cc\"\nversion = \"{cc}\"\n\n\
+             [[package]]\nname = \"libfuzzer-sys\"\nversion = \"0.4.13\"\n\
+             dependencies = [\n \"cc\",\n]\n\n\
+             [[package]]\nname = \"rappel-vt\"\nversion = \"0.0.0\"\n\
+             dependencies = [\n \"unicode-width\",\n \"vte\",\n]\n\n\
+             [[package]]\nname = \"unicode-width\"\nversion = \"{width}\"\n\n\
+             [[package]]\nname = \"vte\"\nversion = \"0.15.0\"\n\
+             dependencies = [\n \"memchr\",\n]\n\n\
+             [[package]]\nname = \"memchr\"\nversion = \"{memchr}\"\n"
+        )
+    }
+
+    fn unmatched(width: &str, memchr: &str, cc: &str) -> Vec<String> {
+        let found = unmatched_versions(&fuzz_lock(width, memchr, cc), MAIN_LOCK).unwrap();
+        found
+            .iter()
+            .map(|line| line.split(',').next().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    // Exercises the comparison of the fuzz crate's lock with the main one.
+    // Simulates the two lockfiles after an update of the main one, which
+    // the fuzz lock would not follow on its own.
+    #[test]
+    fn fuzz_lock_must_hold_the_versions_of_the_main_lock() {
+        // The same versions pass, whatever the fuzz crate adds besides,
+        // such as a cc that the main lock holds at another version.
+        assert!(unmatched("0.2.3", "2.8.3", "1.10.0").is_empty());
+        // A direct and an indirect dependency of rappel-vt left behind are
+        // both reported.
+        assert_eq!(
+            unmatched("0.2.2", "2.8.3", "1.11.0"),
+            ["unicode-width 0.2.2"]
+        );
+        assert_eq!(unmatched("0.2.3", "2.7.4", "1.11.0"), ["memchr 2.7.4"]);
+        // A version that only another crate of the main lock uses is
+        // reported too, since rappel-vt does not ship with it.
+        assert_eq!(
+            unmatched("0.1.14", "2.8.3", "1.11.0"),
+            ["unicode-width 0.1.14"]
+        );
+        // The report names the version to move to.
+        let found = unmatched_versions(&fuzz_lock("0.2.2", "2.8.3", "1.11.0"), MAIN_LOCK).unwrap();
+        assert_eq!(
+            found,
+            ["unicode-width 0.2.2, which Cargo.lock has at 0.2.3"]
+        );
+        // A lockfile without rappel-vt is an error, not a pass.
+        assert!(unmatched_versions("[[package]]\nname = \"cc\"\n", MAIN_LOCK).is_err());
+    }
+
+    // Exercises reading a lockfile.
+    // Simulates the entries cargo writes: dependencies by name, by name and
+    // version when several versions are locked, and keys around them.
+    #[test]
+    fn reads_locked_packages() {
+        let packages = locked_packages(MAIN_LOCK);
+        let names: Vec<(&str, &str)> = packages
+            .iter()
+            .map(|package| (package.name.as_str(), package.version.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("cc", "1.11.0"),
+                ("rappel-vt", "0.0.0"),
+                ("unicode-width", "0.1.14"),
+                ("unicode-width", "0.2.3"),
+                ("vte", "0.15.0"),
+                ("memchr", "2.8.3"),
+            ]
+        );
+        assert_eq!(packages[1].deps, ["insta", "unicode-width 0.2.3", "vte"]);
+        assert_eq!(packages[4].deps, ["memchr"]);
     }
 
     // Fixture and snapshot directories are exempt at any depth, and the
