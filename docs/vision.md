@@ -768,7 +768,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
   state machine that Alacritty publishes separately under MIT or Apache-2.0.
   - It already has a fast path for printable text: a SIMD search for ESC,
     then bulk UTF-8 decoding. It hands characters to `Perform::print` one at
-    a time; an M3 benchmark shows whether that costs throughput.
+    a time, which costs under 4% of the time that `rappel-vt` takes per
+    character (terminal plan, measurements).
   - rappel uses the bare parser, not its optional `ansi` layer, and
     dispatches control sequences itself. That keeps the kitty keyboard
     protocol, mode 2027 and the other extensions under its own control.
