@@ -1,0 +1,148 @@
+use divan::{
+    Bencher, black_box,
+    counter::{BytesCount, CharsCount},
+};
+use rappel_vt::{Snapshot, Terminal};
+use vte::{Parser, Perform};
+
+const COLS: u16 = 80;
+const ROWS: u16 = 24;
+const INPUT_BYTES: usize = 64 * 1024;
+const TEXTS: &[&str] = &["ascii", "latin", "cyrillic", "combining", "cjk", "emoji"];
+const OUTPUTS: &[&str] = &["sgr", "truecolor", "redraw", "region"];
+
+fn main() {
+    divan::main();
+}
+
+fn nth(first: u32, count: usize, n: usize) -> char {
+    char::from_u32(first + (n % count) as u32).unwrap_or(' ')
+}
+
+fn line(name: &str, n: usize) -> String {
+    let ascii = |i: usize| nth(0x21, 94, n + i);
+    match name {
+        "ascii" => (0..79).map(ascii).chain("\r\n".chars()).collect(),
+        "latin" => (0..79)
+            .map(|i| nth(0xc0, 64, n + i))
+            .chain("\r\n".chars())
+            .collect(),
+        "cjk" => (0..39)
+            .map(|i| nth(0x4e00, 0x5000, n + i))
+            .chain("\r\n".chars())
+            .collect(),
+        "cyrillic" => (0..79)
+            .map(|i| nth(0x410, 64, n + i))
+            .chain("\r\n".chars())
+            .collect(),
+        "combining" => (0..79)
+            .flat_map(|i| [nth(0x61, 26, n + i), '\u{301}'])
+            .chain("\r\n".chars())
+            .collect(),
+        "emoji" => (0..39)
+            .map(|i| match i % 2 {
+                0 => nth(0x1f600, 80, n + i).to_string(),
+                _ => "\u{2764}\u{fe0f}".to_string(),
+            })
+            .chain(["\r\n".to_string()])
+            .collect(),
+        "sgr" => (0..10)
+            .map(|i| format!("\x1b[38;5;{}mword{i:02}\x1b[0m ", (n + i) % 256))
+            .chain(["\r\n".to_string()])
+            .collect(),
+        "truecolor" => (0..79)
+            .map(|i| format!("\x1b[38;2;{};{};{}m{}", i * 3, n % 256, 255 - i, ascii(i)))
+            .chain(["\x1b[0m\r\n".to_string()])
+            .collect(),
+        "redraw" => format!(
+            "\x1b[{};1H{}\x1b[K",
+            n % usize::from(ROWS) + 1,
+            (0..70).map(ascii).collect::<String>()
+        ),
+        "region" => format!(
+            "\x1b[2;{}r\x1b[{};1H{}\n",
+            ROWS - 1,
+            ROWS - 1,
+            (0..79).map(ascii).collect::<String>()
+        ),
+        _ => String::new(),
+    }
+}
+
+fn input(name: &str) -> String {
+    let mut text = String::new();
+    let mut n = 0;
+    while text.len() < INPUT_BYTES {
+        text.push_str(&line(name, n));
+        n += 1;
+    }
+    text
+}
+
+struct Discard;
+
+impl Perform for Discard {
+    fn print(&mut self, c: char) {
+        black_box(c);
+    }
+
+    fn execute(&mut self, byte: u8) {
+        black_box(byte);
+    }
+}
+
+#[divan::bench(args = TEXTS)]
+fn decode(bencher: Bencher, name: &str) {
+    let text = input(name);
+    bencher.counter(CharsCount::of_str(&text)).bench_local(|| {
+        if let Ok(text) = std::str::from_utf8(black_box(text.as_bytes())) {
+            text.chars().for_each(|c| {
+                black_box(c);
+            });
+        }
+    });
+}
+
+#[divan::bench(args = TEXTS)]
+fn parse(bencher: Bencher, name: &str) {
+    let text = input(name);
+    let mut parser = Parser::new();
+    bencher
+        .counter(CharsCount::of_str(&text))
+        .bench_local(|| parser.advance(&mut Discard, black_box(text.as_bytes())));
+}
+
+#[divan::bench(args = TEXTS)]
+fn print(bencher: Bencher, name: &str) {
+    let text = input(name);
+    let mut term = Terminal::new(COLS, ROWS);
+    bencher
+        .counter(CharsCount::of_str(&text))
+        .bench_local(|| term.advance(black_box(text.as_bytes())));
+}
+
+#[divan::bench(args = OUTPUTS)]
+fn output(bencher: Bencher, name: &str) {
+    let text = input(name);
+    let mut term = Terminal::new(COLS, ROWS);
+    bencher
+        .counter(BytesCount::of_str(&text))
+        .bench_local(|| term.advance(black_box(text.as_bytes())));
+}
+
+#[divan::bench(args = ["row", "scroll", "screen"])]
+fn snapshot(bencher: Bencher, name: &str) {
+    let change: &[u8] = match name {
+        "row" => b"\x1b[12;1Hx",
+        "scroll" => b"\x1b[24;1H\n",
+        _ => b"\x1b[2J",
+    };
+    let mut term = Terminal::new(COLS, ROWS);
+    term.advance(input("ascii").as_bytes());
+    let mut snap = Snapshot::default();
+    term.snapshot(&mut snap);
+    bencher.bench_local(|| {
+        term.advance(change);
+        term.snapshot(&mut snap);
+    });
+}
