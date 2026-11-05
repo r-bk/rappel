@@ -12,7 +12,12 @@ unicode-width = { version = "0.2", default-features = false }
 vte = { version = "0.15", default-features = false }
 
 [dev-dependencies]
+divan = "0.1"
 insta = { version = "1", default-features = false }
+
+[[bench]]
+name = "terminal"
+harness = false
 
 [lints]
 workspace = true

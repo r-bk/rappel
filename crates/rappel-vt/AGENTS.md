@@ -29,6 +29,8 @@ it.
   `cargo fetch --manifest-path crates/rappel-vt/fuzz/Cargo.toml`; when
   their versions change, the check names the `cargo update` that moves
   them.
+- The benchmarks in `benches/` measure the parser and the grid:
+  `cargo bench -p rappel-vt`.
 - Snapshot tests under `tests/snapshots/` are written by insta. Regenerate
   them with `INSTA_UPDATE=always cargo test -p rappel-vt`, read the diff,
   and commit only what is understood.
