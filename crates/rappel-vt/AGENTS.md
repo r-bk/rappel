@@ -21,6 +21,10 @@ it.
 - A row keeps its id while it moves; a row scrolled in or reset gets a new
   one. Every change to the cells of a row goes through `Grid::row_mut`, which
   marks the row damaged, so that the next snapshot copies it.
+- The scrollback keeps the rows that leave the top of the primary screen
+  while the top margin is the first row, never changes them, and stays
+  under its limit in bytes. A row loses its trailing blank cells when it
+  enters it, so a snapshot pads every row to the width of the screen.
 - The fuzz target in `fuzz/` feeds any bytes to a `Terminal` and checks its
   snapshots; `cargo xtask fuzz` runs it. The fuzz crate has a workspace and
   a `Cargo.lock` of its own, which must hold the dependencies of rappel-vt

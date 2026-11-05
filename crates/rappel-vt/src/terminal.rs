@@ -3,6 +3,7 @@ use crate::{
     charset::Charset,
     cluster::{self, MAX_CLUSTER_CHARS},
     grid::{Grid, split_wide},
+    scrollback::Scrollback,
     snapshot::{CursorShape, Snapshot, SnapshotCursor},
 };
 use vte::{Params, ParamsIter, Parser, Perform};
@@ -38,6 +39,30 @@ impl Terminal {
 
     pub fn snapshot(&mut self, snap: &mut Snapshot) {
         self.state.snapshot(snap);
+    }
+
+    pub fn set_scrollback_limit(&mut self, bytes: usize) {
+        self.state.scrollback.set_limit(bytes);
+        self.state.clamp_view();
+    }
+
+    pub fn view_offset(&self) -> usize {
+        self.state.view
+    }
+
+    pub fn scroll_view_up(&mut self, rows: usize) {
+        if !self.state.alternate_active {
+            self.state.view = self.state.view.saturating_add(rows);
+            self.state.clamp_view();
+        }
+    }
+
+    pub fn scroll_view_down(&mut self, rows: usize) {
+        self.state.view = self.state.view.saturating_sub(rows);
+    }
+
+    pub fn scroll_view_to_bottom(&mut self) {
+        self.state.view = 0;
     }
 }
 
@@ -80,6 +105,8 @@ struct State {
     primary: Grid,
     alternate: Grid,
     alternate_active: bool,
+    scrollback: Scrollback,
+    view: usize,
     cursor: Cursor,
     saved: [Option<Cursor>; 2],
     top: usize,
@@ -100,6 +127,8 @@ impl State {
             primary: Grid::new(cols, rows, 0),
             alternate: Grid::new(cols, rows, ALTERNATE_FIRST_ID),
             alternate_active: false,
+            scrollback: Scrollback::new(),
+            view: 0,
             cursor: Cursor::default(),
             saved: [None; 2],
             top: 0,
@@ -125,15 +154,29 @@ impl State {
         self.cursor.pen.erased()
     }
 
+    fn clamp_view(&mut self) {
+        self.view = self.view.min(self.scrollback.len());
+    }
+
     fn snapshot(&mut self, snap: &mut Snapshot) {
+        let (cols, rows, view) = (self.cols, self.rows, self.view);
+        let row = self.cursor.row.saturating_add(view);
         let cursor = SnapshotCursor {
-            row: to_u16(self.cursor.row),
+            row: to_u16(row.min(rows - 1)),
             col: to_u16(self.cursor.col),
-            visible: self.modes.cursor_visible,
+            visible: self.modes.cursor_visible && row < rows,
             shape: self.shape,
         };
         let reverse_video = self.modes.reverse_video;
-        snap.update(self.grid(), cursor, reverse_video);
+        if self.alternate_active {
+            snap.update(self.alternate.rows.iter_mut(), cols, cursor, reverse_video);
+        } else {
+            let start = self.scrollback.len() - view;
+            let end = self.scrollback.len().min(start + rows);
+            let history = self.scrollback.rows_mut(start, end);
+            let screen = self.primary.rows.iter_mut().take(rows - (end - start));
+            snap.update(history.chain(screen), cols, cursor, reverse_video);
+        }
     }
 
     fn print_char(&mut self, c: char) {
@@ -282,7 +325,16 @@ impl State {
 
     fn scroll_up(&mut self, n: usize) {
         let (top, bottom, erased) = (self.top, self.bottom, self.erased());
-        self.grid().scroll_up(top, bottom, n, erased);
+        if self.alternate_active || top > 0 {
+            self.grid().scroll_up(top, bottom, n, erased, None);
+            return;
+        }
+        let history = Some(&mut self.scrollback);
+        self.primary.scroll_up(top, bottom, n, erased, history);
+        if self.view > 0 {
+            self.view = self.view.saturating_add(n.min(bottom + 1));
+            self.clamp_view();
+        }
     }
 
     fn scroll_down(&mut self, n: usize) {
@@ -383,6 +435,10 @@ impl State {
                 grid.erase(row, 0, col + 1, erased);
             }
             2 => grid.erase_rows(0, rows, erased),
+            3 if !self.alternate_active => {
+                self.scrollback.clear();
+                self.view = 0;
+            }
             _ => {}
         }
     }
@@ -437,7 +493,7 @@ impl State {
         if row < self.top || row > bottom {
             return;
         }
-        self.grid().scroll_up(row, bottom, n, erased);
+        self.grid().scroll_up(row, bottom, n, erased, None);
         self.carriage_return();
     }
 
@@ -477,6 +533,7 @@ impl State {
             self.save_cursor();
         }
         self.alternate_active = true;
+        self.view = 0;
         if clear {
             let (rows, erased) = (self.rows, self.erased());
             self.alternate.erase_rows(0, rows, erased);
@@ -587,6 +644,8 @@ impl State {
         self.primary.reset();
         self.alternate.reset();
         self.alternate_active = false;
+        self.scrollback.clear();
+        self.view = 0;
         self.cursor = Cursor::default();
         self.saved = [None; 2];
         self.top = 0;
