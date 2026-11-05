@@ -156,3 +156,47 @@ fn huge_parameters_are_clamped() {
         check(&mut term, &mut snap);
     }
 }
+
+// Exercises resizes and the view between reads of random input: nothing
+// panics, every snapshot keeps its invariants, and the snapshot kept across
+// the calls matches one taken from scratch.
+// Simulates a window resized and scrolled back while hostile output arrives,
+// under a scrollback limit small enough to drop rows all the time.
+#[test]
+fn random_calls_keep_the_invariants() {
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    let mut kept = Snapshot::default();
+    let mut term = Terminal::new(10, 4);
+    term.set_scrollback_limit(4096);
+    for _ in 0..2000 {
+        // Feed a short chunk of fragments and random bytes.
+        let mut chunk = Vec::new();
+        for _ in 0..8 {
+            let pick = rng.next();
+            if pick.is_multiple_of(5) {
+                chunk.push((pick >> 8) as u8);
+            } else {
+                let fragment = FRAGMENTS[(pick >> 8) as usize % FRAGMENTS.len()];
+                chunk.extend_from_slice(fragment.as_bytes());
+            }
+        }
+        term.advance(&chunk);
+        // Resize or move the view now and then.
+        let pick = rng.next();
+        match pick % 8 {
+            0 => term.resize((pick >> 8) as u16 % 24, (pick >> 16) as u16 % 8),
+            1 => term.scroll_view_up((pick >> 8) as usize % 6),
+            2 => term.scroll_view_down((pick >> 8) as usize % 6),
+            _ => {}
+        }
+        // Check the kept snapshot, and compare it with a fresh one.
+        check(&mut term, &mut kept);
+        let mut fresh = Snapshot::default();
+        term.snapshot(&mut fresh);
+        assert_eq!(kept.cursor(), fresh.cursor());
+        for (row, other) in kept.rows().iter().zip(fresh.rows()) {
+            assert_eq!(row.id(), other.id());
+            assert_eq!(row.cells(), other.cells());
+        }
+    }
+}

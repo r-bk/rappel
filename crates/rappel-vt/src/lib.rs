@@ -2,6 +2,7 @@ mod cell;
 mod charset;
 mod cluster;
 mod grid;
+mod reflow;
 mod scrollback;
 mod snapshot;
 mod terminal;

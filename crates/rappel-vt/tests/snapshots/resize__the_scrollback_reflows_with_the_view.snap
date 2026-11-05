@@ -1,0 +1,27 @@
+---
+source: crates/rappel-vt/tests/resize.rs
+expression: "steps(8, 2,\n&[Print(\"aaaaaa\\r\\nbbbbbb\\r\\ncccccc\\r\\ndd\"), ScrollBack(2), Resize(4, 2),\nResize(8, 2),])"
+---
+after "aaaaaa\r\nbbbbbb\r\ncccccc\r\ndd"
+size 8x2
+cursor 1,2 visible Block
+ 0|cccccc  |
+ 1|dd      |
+after scrolling back 2
+size 8x2
+cursor 1,2 hidden Block
+view 2
+ 0|aaaaaa  |
+ 1|bbbbbb  |
+after resizing to 4x2
+size 4x2
+cursor 1,2 hidden Block
+view 5
+ 0|aaaa| wrapped
+ 1|aa  |
+after resizing to 8x2
+size 8x2
+cursor 1,2 hidden Block
+view 2
+ 0|aaaaaa  |
+ 1|bbbbbb  |

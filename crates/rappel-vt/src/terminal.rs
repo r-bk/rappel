@@ -3,6 +3,7 @@ use crate::{
     charset::Charset,
     cluster::{self, MAX_CLUSTER_CHARS},
     grid::{Grid, split_wide},
+    reflow::{Point, reflow},
     scrollback::Scrollback,
     snapshot::{CursorShape, Snapshot, SnapshotCursor},
 };
@@ -31,6 +32,12 @@ impl Terminal {
 
     pub fn rows(&self) -> u16 {
         to_u16(self.state.rows)
+    }
+
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        let cols = usize::from(cols).max(MIN_COLS);
+        let rows = usize::from(rows).max(1);
+        self.state.resize(cols, rows);
     }
 
     pub fn advance(&mut self, bytes: &[u8]) {
@@ -152,6 +159,126 @@ impl State {
 
     fn erased(&self) -> Style {
         self.cursor.pen.erased()
+    }
+
+    fn resize(&mut self, cols: usize, rows: usize) {
+        if cols == self.cols && rows == self.rows {
+            return;
+        }
+        self.resize_primary(cols, rows);
+        if self.alternate_active {
+            let removed = self.alternate.resize(cols, rows, self.cursor.row);
+            self.cursor.row = self.cursor.row.saturating_sub(removed);
+            self.cursor = clamp(self.cursor, cols, rows);
+        } else {
+            self.alternate.resize(cols, rows, 0);
+        }
+        let old = self.tabs.len();
+        self.tabs.resize(cols, false);
+        for col in old..cols {
+            self.tabs[col] = col.is_multiple_of(TAB_WIDTH);
+        }
+        self.cols = cols;
+        self.rows = rows;
+        self.top = 0;
+        self.bottom = rows - 1;
+        self.last_cell = None;
+    }
+
+    fn resize_primary(&mut self, cols: usize, rows: usize) {
+        const TOP: usize = 0;
+        const VIEW: usize = 1;
+        const CURSOR: usize = 2;
+        const SAVED: usize = 3;
+        let keep = if cols == self.cols {
+            rows.saturating_sub(self.rows)
+        } else {
+            usize::MAX
+        };
+        let mut all = self.scrollback.take_back(keep);
+        let base = all.len();
+        all.append(&mut self.primary.rows);
+        let (cursor, saved) = if self.alternate_active {
+            (self.saved[0], None)
+        } else {
+            (Some(self.cursor), self.saved[0])
+        };
+        let at = |cursor: Option<Cursor>| {
+            cursor.map_or(Point { row: 0, col: 0 }, |c| Point {
+                row: base + c.row,
+                col: c.col,
+            })
+        };
+        let mut points = [
+            Point { row: base, col: 0 },
+            Point {
+                row: base.saturating_sub(self.view),
+                col: 0,
+            },
+            at(cursor),
+            at(saved),
+        ];
+        let mut lines = reflow(all, cols, &mut points);
+        let mut start = points[TOP].row;
+        let mut end = lines.len();
+        let cursor_row = cursor.map(|_| points[CURSOR].row);
+        if end - start > rows {
+            let mut excess = end - start - rows;
+            let floor = cursor_row.unwrap_or(start);
+            while excess > 0 && end - 1 > floor && lines[end - 1].is_blank() {
+                end -= 1;
+                excess -= 1;
+            }
+            start += excess;
+        } else if cursor_row.is_none_or(|row| row + 1 == end) {
+            start -= (rows - (end - start)).min(start);
+        }
+        lines.truncate(end);
+        let screen = lines.split_off(start);
+        for line in lines {
+            let mut row = self.primary.make_row(line);
+            self.scrollback.push(&mut row);
+        }
+        self.primary.rebuild(cols, rows, screen);
+        self.view = if self.view == 0 {
+            0
+        } else if self.view > base {
+            self.view + start - base
+        } else {
+            start.saturating_sub(points[VIEW].row)
+        }
+        .min(self.scrollback.len());
+        let place = |cursor: Cursor, point: Point| {
+            let Some(row) = point.row.checked_sub(start) else {
+                return Cursor {
+                    row: 0,
+                    col: 0,
+                    wrap_next: false,
+                    ..cursor
+                };
+            };
+            let mut cursor = Cursor {
+                row,
+                col: point.col,
+                ..cursor
+            };
+            if cursor.wrap_next && cursor.col + 1 < cols {
+                cursor.col += 1;
+                cursor.wrap_next = false;
+            }
+            clamp(cursor, cols, rows)
+        };
+        if let Some(cursor) = cursor {
+            let cursor = place(cursor, points[CURSOR]);
+            if self.alternate_active {
+                self.saved[0] = Some(cursor);
+            } else {
+                self.cursor = cursor;
+            }
+        }
+        if let Some(saved) = saved {
+            self.saved[0] = Some(place(saved, points[SAVED]));
+        }
     }
 
     fn clamp_view(&mut self) {
@@ -836,6 +963,16 @@ impl Perform for State {
             }
             _ => {}
         }
+    }
+}
+
+fn clamp(cursor: Cursor, cols: usize, rows: usize) -> Cursor {
+    let col = cursor.col.min(cols - 1);
+    Cursor {
+        row: cursor.row.min(rows - 1),
+        col,
+        wrap_next: cursor.wrap_next && col + 1 == cols,
+        ..cursor
     }
 }
 
