@@ -7,6 +7,8 @@ pub(crate) struct Scrollback {
     rows: VecDeque<Row>,
     bytes: usize,
     limit: usize,
+    evicted: u64,
+    fresh: usize,
 }
 
 impl Scrollback {
@@ -15,11 +17,25 @@ impl Scrollback {
             rows: VecDeque::new(),
             bytes: 0,
             limit: DEFAULT_LIMIT,
+            evicted: 0,
+            fresh: 0,
         }
     }
 
     pub(crate) fn len(&self) -> usize {
         self.rows.len()
+    }
+
+    pub(crate) fn evicted(&self) -> u64 {
+        self.evicted
+    }
+
+    pub(crate) fn get(&self, index: usize) -> Option<&Row> {
+        self.rows.get(index)
+    }
+
+    pub(crate) fn take_fresh(&mut self) -> usize {
+        std::mem::take(&mut self.fresh).min(self.rows.len())
     }
 
     pub(crate) fn push(&mut self, row: &mut Row) {
@@ -40,6 +56,7 @@ impl Scrollback {
         let row = Row { cells, ..*row };
         self.bytes += bytes(&row);
         self.rows.push_back(row);
+        self.fresh += 1;
         self.trim();
     }
 
@@ -56,8 +73,10 @@ impl Scrollback {
     }
 
     pub(crate) fn clear(&mut self) {
+        self.evicted += self.rows.len() as u64;
         self.rows.clear();
         self.bytes = 0;
+        self.fresh = 0;
     }
 
     pub(crate) fn rows_mut(&mut self, start: usize, end: usize) -> impl Iterator<Item = &mut Row> {
@@ -70,6 +89,7 @@ impl Scrollback {
                 break;
             };
             self.bytes -= bytes(&row);
+            self.evicted += 1;
         }
     }
 }
@@ -98,6 +118,7 @@ mod tests {
             cells,
             wrapped,
             damaged: false,
+            changed: 0,
         }
     }
 

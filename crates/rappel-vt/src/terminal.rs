@@ -5,8 +5,10 @@ use crate::{
     grid::{Grid, split_wide},
     reflow::{Point, reflow},
     scrollback::Scrollback,
+    selection::{Lines, Pos, Selection, SelectionKind},
     snapshot::{CursorShape, Snapshot, SnapshotCursor},
 };
+use std::ops::Range;
 use vte::{Params, ParamsIter, Parser, Perform};
 
 const MIN_COLS: usize = 2;
@@ -42,6 +44,7 @@ impl Terminal {
 
     pub fn advance(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.state, bytes);
+        self.state.check_selection();
     }
 
     pub fn snapshot(&mut self, snap: &mut Snapshot) {
@@ -51,6 +54,7 @@ impl Terminal {
     pub fn set_scrollback_limit(&mut self, bytes: usize) {
         self.state.scrollback.set_limit(bytes);
         self.state.clamp_view();
+        self.state.check_selection();
     }
 
     pub fn view_offset(&self) -> usize {
@@ -70,6 +74,28 @@ impl Terminal {
 
     pub fn scroll_view_to_bottom(&mut self) {
         self.state.view = 0;
+    }
+
+    pub fn select(&mut self, row: u16, col: u16, kind: SelectionKind) {
+        let pos = self.state.view_pos(row, col);
+        self.state.set_selection(kind, pos, pos);
+    }
+
+    pub fn extend_selection(&mut self, row: u16, col: u16) {
+        if let Some(selection) = &self.state.selection {
+            let (kind, anchor) = (selection.kind, selection.anchor);
+            let pos = self.state.view_pos(row, col);
+            self.state.set_selection(kind, anchor, pos);
+        }
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.state.selection = None;
+    }
+
+    pub fn selection_text(&self) -> Option<String> {
+        let selection = self.state.selection.as_ref()?;
+        Some(self.state.lines().text(selection))
     }
 }
 
@@ -114,6 +140,7 @@ struct State {
     alternate_active: bool,
     scrollback: Scrollback,
     view: usize,
+    selection: Option<Selection>,
     cursor: Cursor,
     saved: [Option<Cursor>; 2],
     top: usize,
@@ -136,6 +163,7 @@ impl State {
             alternate_active: false,
             scrollback: Scrollback::new(),
             view: 0,
+            selection: None,
             cursor: Cursor::default(),
             saved: [None; 2],
             top: 0,
@@ -157,6 +185,64 @@ impl State {
         }
     }
 
+    fn active(&self) -> &Grid {
+        if self.alternate_active {
+            &self.alternate
+        } else {
+            &self.primary
+        }
+    }
+
+    fn lines(&self) -> Lines<'_> {
+        let history = (!self.alternate_active).then_some(&self.scrollback);
+        Lines {
+            history,
+            screen: &self.active().rows,
+            first: history.map_or(0, Scrollback::evicted),
+            cols: self.cols,
+        }
+    }
+
+    fn screen_line(&self) -> u64 {
+        if self.alternate_active {
+            0
+        } else {
+            self.scrollback.evicted() + self.scrollback.len() as u64
+        }
+    }
+
+    fn view_pos(&self, row: u16, col: u16) -> Pos {
+        let row = usize::from(row).min(self.rows - 1);
+        Pos {
+            line: self.screen_line() - self.view as u64 + row as u64,
+            col: usize::from(col).min(self.cols - 1),
+        }
+    }
+
+    fn set_selection(&mut self, kind: SelectionKind, anchor: Pos, head: Pos) {
+        self.scrollback.take_fresh();
+        let since = self.active().changes();
+        self.selection = Some(self.lines().select(kind, anchor, head, since));
+    }
+
+    fn check_selection(&mut self) {
+        let fresh = self.scrollback.take_fresh() as u64;
+        let Some(selection) = &self.selection else {
+            return;
+        };
+        let lines = self.lines();
+        let (start, end) = (selection.start.line, selection.end.line);
+        let first = (self.screen_line() - fresh).max(start);
+        let changed =
+            start < lines.first || (first..=end).any(|line| lines.changed(selection, line));
+        let since = self.active().changes();
+        if changed {
+            self.selection = None;
+        } else if let Some(selection) = &mut self.selection {
+            selection.since = since;
+        }
+    }
+
     fn erased(&self) -> Style {
         self.cursor.pen.erased()
     }
@@ -165,6 +251,7 @@ impl State {
         if cols == self.cols && rows == self.rows {
             return;
         }
+        self.selection = None;
         self.resize_primary(cols, rows);
         if self.alternate_active {
             let removed = self.alternate.resize(cols, rows, self.cursor.row);
@@ -295,14 +382,22 @@ impl State {
             shape: self.shape,
         };
         let reverse_video = self.modes.reverse_video;
+        let selection = self.selection.as_ref();
+        let columns = |(row, line)| (row, selection.and_then(|s| columns(s, line, cols)));
         if self.alternate_active {
-            snap.update(self.alternate.rows.iter_mut(), cols, cursor, reverse_video);
+            let rows = self.alternate.rows.iter_mut().zip(0..).map(columns);
+            snap.update(rows, cols, cursor, reverse_video);
         } else {
+            let first = self.scrollback.evicted();
             let start = self.scrollback.len() - view;
             let end = self.scrollback.len().min(start + rows);
             let history = self.scrollback.rows_mut(start, end);
             let screen = self.primary.rows.iter_mut().take(rows - (end - start));
-            snap.update(history.chain(screen), cols, cursor, reverse_video);
+            let rows = history
+                .chain(screen)
+                .zip(first + start as u64..)
+                .map(columns);
+            snap.update(rows, cols, cursor, reverse_video);
         }
     }
 
@@ -419,7 +514,7 @@ impl State {
 
     fn wrap(&mut self) {
         let row = self.cursor.row;
-        self.grid().rows[row].wrapped = true;
+        self.grid().set_wrapped(row, true);
         self.index();
         self.cursor.col = 0;
     }
@@ -554,7 +649,7 @@ impl State {
         match mode {
             0 => {
                 grid.erase(row, col, cols, erased);
-                grid.rows[row].wrapped = false;
+                grid.set_wrapped(row, false);
                 grid.erase_rows(row + 1, rows, erased);
             }
             1 => {
@@ -577,12 +672,12 @@ impl State {
         match mode {
             0 => {
                 grid.erase(row, col, cols, erased);
-                grid.rows[row].wrapped = false;
+                grid.set_wrapped(row, false);
             }
             1 => grid.erase(row, 0, col + 1, erased),
             2 => {
                 grid.erase(row, 0, cols, erased);
-                grid.rows[row].wrapped = false;
+                grid.set_wrapped(row, false);
             }
             _ => {}
         }
@@ -661,6 +756,7 @@ impl State {
         }
         self.alternate_active = true;
         self.view = 0;
+        self.selection = None;
         if clear {
             let (rows, erased) = (self.rows, self.erased());
             self.alternate.erase_rows(0, rows, erased);
@@ -676,6 +772,7 @@ impl State {
             self.alternate.erase_rows(0, rows, erased);
         }
         self.alternate_active = false;
+        self.selection = None;
         if restore {
             self.restore_cursor();
         }
@@ -746,9 +843,9 @@ impl State {
         };
         let fill = Cell::new('E', self.cursor.pen, CellWidth::Narrow);
         for row in 0..self.rows {
-            let row = self.grid().row_mut(row);
-            row.cells.fill(fill.clone());
-            row.wrapped = false;
+            let grid = self.grid();
+            grid.row_mut(row).cells.fill(fill.clone());
+            grid.set_wrapped(row, false);
         }
         self.goto(0, 0);
     }
@@ -773,6 +870,7 @@ impl State {
         self.alternate_active = false;
         self.scrollback.clear();
         self.view = 0;
+        self.selection = None;
         self.cursor = Cursor::default();
         self.saved = [None; 2];
         self.top = 0;
@@ -964,6 +1062,11 @@ impl Perform for State {
             _ => {}
         }
     }
+}
+
+fn columns(selection: &Selection, line: u64, cols: usize) -> Option<Range<u16>> {
+    let columns = selection.columns(line, cols)?;
+    Some(to_u16(columns.start)..to_u16(columns.end))
 }
 
 fn clamp(cursor: Cursor, cols: usize, rows: usize) -> Cursor {

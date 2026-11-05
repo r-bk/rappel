@@ -1,0 +1,32 @@
+---
+source: crates/rappel-vt/tests/selection.rs
+expression: out
+---
+size 5x4
+cursor 3,4 visible Block
+ 0|a abc| wrapped
+ 1|defg |
+ 2|xy中 | wrapped
+ 3|文 z |
+cells
+ 2:2 wide "中"
+ 2:4 pad
+ 3:0 wide "文"
+selected
+ 0:2-4
+ 1:0-3
+text Some("abcdefg")
+size 5x4
+cursor 3,4 visible Block
+ 0|a abc| wrapped
+ 1|defg |
+ 2|xy中 | wrapped
+ 3|文 z |
+cells
+ 2:2 wide "中"
+ 2:4 pad
+ 3:0 wide "文"
+selected
+ 2:0-4
+ 3:0-1
+text Some("xy中文")

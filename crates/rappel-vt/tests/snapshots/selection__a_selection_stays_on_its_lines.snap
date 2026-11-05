@@ -1,0 +1,25 @@
+---
+source: crates/rappel-vt/tests/selection.rs
+expression: out
+---
+size 6x2
+cursor 1,5 hidden Block
+view 1
+ 0|one   |
+ 1|two   |
+selected
+ 1:0-5
+text Some("two\n")
+size 6x2
+cursor 1,4 hidden Block
+view 3
+ 0|one   |
+ 1|two   |
+selected
+ 1:0-5
+text Some("two\n")
+size 6x2
+cursor 1,4 visible Block
+ 0|four  |
+ 1|five  |
+text Some("two\n")

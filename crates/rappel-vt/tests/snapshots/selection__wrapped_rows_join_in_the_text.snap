@@ -1,0 +1,16 @@
+---
+source: crates/rappel-vt/tests/selection.rs
+expression: shown(&mut term)
+---
+size 6x4
+cursor 3,2 visible Block
+ 0|echo h| wrapped
+ 1|ello  | wrapped
+ 2|x     |
+ 3|ok    |
+selected
+ 0:0-5
+ 1:0-5
+ 2:0-5
+ 3:0-5
+text Some("echo hello  x\nok")

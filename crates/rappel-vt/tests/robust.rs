@@ -1,4 +1,4 @@
-use rappel_vt::{CellWidth, Snapshot, Terminal};
+use rappel_vt::{CellWidth, SelectionKind, Snapshot, Terminal};
 
 const FRAGMENTS: &[&str] = &[
     "\x1b[",
@@ -87,6 +87,9 @@ fn check(term: &mut Terminal, snap: &mut Snapshot) {
     for row in snap.rows() {
         let cells = row.cells();
         assert_eq!(cells.len(), cols);
+        if let Some(range) = row.selected() {
+            assert!(range.start < range.end && usize::from(range.end) <= cols);
+        }
         for (i, cell) in cells.iter().enumerate() {
             match cell.width() {
                 CellWidth::Wide => {
@@ -157,11 +160,12 @@ fn huge_parameters_are_clamped() {
     }
 }
 
-// Exercises resizes and the view between reads of random input: nothing
-// panics, every snapshot keeps its invariants, and the snapshot kept across
-// the calls matches one taken from scratch.
-// Simulates a window resized and scrolled back while hostile output arrives,
-// under a scrollback limit small enough to drop rows all the time.
+// Exercises resizes, the view and the selection between reads of random
+// input: nothing panics, every snapshot keeps its invariants, and the
+// snapshot kept across the calls matches one taken from scratch.
+// Simulates a window resized, scrolled back and selected in while hostile
+// output arrives, under a scrollback limit small enough to drop rows all the
+// time.
 #[test]
 fn random_calls_keep_the_invariants() {
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -181,12 +185,21 @@ fn random_calls_keep_the_invariants() {
             }
         }
         term.advance(&chunk);
-        // Resize or move the view now and then.
+        // Resize, move the view or select now and then.
         let pick = rng.next();
-        match pick % 8 {
-            0 => term.resize((pick >> 8) as u16 % 24, (pick >> 16) as u16 % 8),
-            1 => term.scroll_view_up((pick >> 8) as usize % 6),
-            2 => term.scroll_view_down((pick >> 8) as usize % 6),
+        let (a, b) = ((pick >> 8) as u16, (pick >> 24) as u16);
+        let kind = [
+            SelectionKind::Cells,
+            SelectionKind::Words,
+            SelectionKind::Lines,
+        ];
+        match pick % 12 {
+            0 => term.resize(a % 24, b % 8),
+            1 => term.scroll_view_up(usize::from(a % 6)),
+            2 => term.scroll_view_down(usize::from(a % 6)),
+            3 => term.select(a % 9, b % 26, kind[usize::from(a % 3)]),
+            4 => term.extend_selection(a % 9, b % 26),
+            5 => _ = term.selection_text(),
             _ => {}
         }
         // Check the kept snapshot, and compare it with a fresh one.
@@ -197,6 +210,7 @@ fn random_calls_keep_the_invariants() {
         for (row, other) in kept.rows().iter().zip(fresh.rows()) {
             assert_eq!(row.id(), other.id());
             assert_eq!(row.cells(), other.cells());
+            assert_eq!(row.selected(), other.selected());
         }
     }
 }

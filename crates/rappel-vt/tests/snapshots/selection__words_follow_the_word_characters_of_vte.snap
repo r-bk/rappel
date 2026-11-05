@@ -1,0 +1,8 @@
+---
+source: crates/rappel-vt/tests/selection.rs
+expression: out
+---
+click at 5: Some("~/src/rappel-vt_1.0")
+click at 23: Some("(")
+click at 24: Some("x")
+click at 26: Some(" ")
