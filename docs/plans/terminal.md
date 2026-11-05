@@ -33,15 +33,20 @@ Seventeen pull requests, stacked where one builds on another:
    insta snapshots take bytes in and give a dump of the grid out.
 3. **`rappel-vt`: fuzzing and benchmarks.** A cargo-fuzz crate in
    `crates/rappel-vt/fuzz` feeds any bytes to the dispatch and the state,
-   and `cargo xtask fuzz` runs it on nightly. `deny.toml` allows NCSA, the
-   license of libFuzzer, and the check runs cargo-deny on the fuzz crate
-   too. The crate inherits no lints, since it has a workspace of its own,
-   so it declares lints that forbid unsafe code; if the `#[no_mangle]` of
-   `fuzz_target!` trips them, the lint check exempts the crate as it
-   exempts `rappel-unsafe`. AGENTS.md lists the new command. divan
-   benchmarks the parser and the grid, and measures what vte's one `print`
-   call per character costs (vision 11), and what the grapheme check costs
-   for text past U+02FF.
+   in reads of 1 to 256 bytes, on screens of up to 127 by 63 cells, and
+   compares the snapshot kept across reads with one taken from scratch.
+   `cargo xtask fuzz` runs it on nightly, with a dictionary of the pieces
+   of control sequences. `deny.toml` allows NCSA, the license of
+   libFuzzer, and the check runs rustfmt, cargo-deny and clippy on the
+   fuzz crate too, clippy without libFuzzer, and checks that its lock
+   holds the dependencies of `rappel-vt` at the versions of `Cargo.lock`.
+   The crate inherits no lints, since it has a workspace of its own,
+   so it forbids unsafe code itself, and the lint check accepts that from
+   a crate with a workspace of its own; `fuzz_target!` does not trip the
+   lint. AGENTS.md lists the new command. divan benchmarks the parser and
+   the grid, and measures what vte's one `print` call per character costs
+   (vision 11), and what the grapheme check costs for text past U+02FF
+   (measurements).
 4. **`rappel-vt`: scrollback, reflow and the selection.** Scrollback under
    a memory cap, reflow of the primary screen on resize, and the selection
    by cells, words and lines, with the text it copies.
@@ -156,7 +161,9 @@ CONTRIBUTING.md lists both.
 | Only the primary screen reflows                                                                                                                                                                      | Programs on the alternate screen redraw it after a resize. Ghostty, WezTerm and foot reflow the primary screen only ([PageList.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/PageList.zig#L1261-L1336), [screen.rs](https://github.com/wezterm/wezterm/blob/e68a8ec27727fbbda15e07f0a0737cd5e16481f6/term/src/screen.rs#L101-L191), [render.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/render.c#L4748-L4800))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | A paste loses ESC and the C0 controls other than backspace, tab, newline and carriage return; outside bracketed paste it also loses backspace, DEL and NUL, and its newlines become carriage returns | Vision 18. Otherwise pasted text that holds `ESC [ 201 ~` ends a bracketed paste early, and the rest runs as if typed. foot filters pastes the same way ([selection.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/selection.c#L2203-L2275))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `rappel-vt` keeps the selection, in line numbers that stay the same while rows scroll; evicting a selected row, a reflow, or output into a selected cell clears it                                   | Only `rappel-vt` sees the scrolling, eviction, reflow and erasing that move or invalidate a selection, and only it holds the rows of the scrollback and their wrap flags, which the copied text is built from. `rappel-ui` colors the cells that a snapshot marks as selected                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| The fuzz crate has a workspace of its own, and the check runs cargo-deny on it                                                                                                                       | cargo-fuzz needs nightly flags ([README](https://github.com/rust-fuzz/cargo-fuzz/blob/984c861c8dfea28055254c5f1d2659ab2cd63f76/README.md#L13-L15)), so the check cannot build it with the pinned stable toolchain. The maintainer allowed NCSA rather than leave its dependencies unchecked                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| The fuzz crate has a workspace of its own; the check runs rustfmt, cargo-deny and clippy on it, but does not build the fuzzer                                                                        | cargo-fuzz needs nightly flags ([README](https://github.com/rust-fuzz/cargo-fuzz/blob/984c861c8dfea28055254c5f1d2659ab2cd63f76/README.md#L13-L15)), so the check cannot build it with the pinned stable toolchain. The maintainer allowed NCSA rather than leave its dependencies unchecked. Clippy checks the target on the pinned toolchain with the fuzz crate's default feature off, which builds the C++ of libFuzzer ([build.rs](https://docs.rs/crate/libfuzzer-sys/0.4.13/source/build.rs))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| The lock of the fuzz crate holds the dependencies of `rappel-vt` at the versions of `Cargo.lock`                                                                                                     | The fuzz crate resolves its dependencies apart from the workspace, and cargo keeps the versions it locked, so after an update of `Cargo.lock` the target would fuzz other versions than rappel ships, such as older unicode tables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| The fuzz target compares the snapshot it keeps across reads with one taken from scratch                                                                                                              | A snapshot copies only the rows that changed or are new to it, so a row it misses keeps stale cells, which no panic shows. Step 2 had such a bug until its review: rows lost their cells after a scroll down                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Children are spawned from the main thread, which blocks no signal                                                                                                                                    | std keeps the signal mask of the spawning thread across exec, and pty-process does not reset it ([unix.rs](https://github.com/rust-lang/rust/blob/1.99.1/library/std/src/sys/process/unix/unix.rs#L355-L386)). pty-process also sets close-on-exec on the master only after opening it ([sys.rs](https://docs.rs/crate/pty-process/0.5.4/source/src/sys.rs)), so a fork on another thread in between would keep the master open in that child                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `TERM=xterm-256color` and `COLORTERM=truecolor`; `XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`, `VTE_VERSION` and the variables of other terminals are removed                                        | Vision 11 and 12. A shell started from another terminal would otherwise tell its programs that they run in that terminal. foot removes the same variables ([slave.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/slave.c#L439-L486)). `Command::env_remove` removes them per child, because `std::env::remove_var` is unsafe in edition 2024 ([env.rs](https://github.com/rust-lang/rust/blob/1.99.1/library/std/src/env.rs#L430))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | IUTF8 is set on the master                                                                                                                                                                           | pty-process leaves it unset; with it, the kernel erases a whole UTF-8 character in canonical mode ([termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -176,6 +183,40 @@ CONTRIBUTING.md lists both.
 | The key latency is measured with every terminal running `cat > /dev/null`                                                                                                                            | In M2 the kernel echoed keys for foot and Alacritty, while rappel drew them itself (window plan); with a PTY rappel takes the same path. rappel runs it through a script given as `SHELL`, as the harness gave it `VK_DRIVER_FILES` in M2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | The vttest basics are the menus and items of step 17                                                                                                                                                 | They cover what a VT100 and VT220 text terminal shows. They leave out double-size characters, the interactive keyboard test, VT52 mode, the VT100's hardware bugs, 8-bit controls, the printer, soft fonts, DECUDK and VT320 and later. `24x80.80` keeps vttest at 80 columns, because rappel does not switch to 132                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
+## Measurements
+
+Step 3 measured with divan, in a release build on the maintainer's
+workstation, the median of 100 samples. Each input is 64 KiB of lines
+that fill an 80 by 24 screen and scroll it.
+
+| Text, in ns per character                   | Decoding UTF-8 | vte, with a `print` that does nothing | `Terminal` |
+| ------------------------------------------- | -------------- | ------------------------------------- | ---------- |
+| ASCII                                       | 0.24           | 0.66                                  | 11.2       |
+| Latin-1, below U+0300                       | 1.42           | 1.74                                  | 13.8       |
+| Cyrillic                                    | 1.45           | 1.74                                  | 23.5       |
+| Latin letters, each with a combining accent | 1.14           | 1.43                                  | 29.4       |
+| CJK                                         | 2.20           | 2.52                                  | 26.5       |
+| Emoji, half of them with VS16               | 2.18           | 2.42                                  | 37.0       |
+
+vte adds at most 0.43 ns per character to decoding, its `print` call
+included, which is under 4% of what `Terminal` takes: the call does not
+limit throughput, the grid does (vision 11). The grapheme check costs
+about 10 ns per character past U+02FF: Cyrillic goes through it and
+Latin-1 does not, and both take their widths from unicode-width.
+
+| Output                                                      | Throughput |
+| ----------------------------------------------------------- | ---------- |
+| Every row redrawn with a cursor position, the text and EL   | 103 MB/s   |
+| Lines scrolled in a region set by DECSTBM                   | 97 MB/s    |
+| A 256-color SGR around every word                           | 157 MB/s   |
+| A true-color SGR before every character                     | 267 MB/s   |
+
+| Snapshot of an 80 by 24 screen, after | Time    |
+| ------------------------------------- | ------- |
+| One changed row                       | 325 ns  |
+| One line scrolled in                  | 454 ns  |
+| An erase of the whole screen          | 4076 ns |
+
 ## Hidden behaviour changes
 
 - The band shows a shell in place of the textlab sample (step 13), so the
@@ -183,6 +224,10 @@ CONTRIBUTING.md lists both.
 - rappel exits when its shell exits, in the band too. Until the single
   instance of M4, the hotkey cannot bring it back.
 - `deny.toml` allows NCSA (step 3).
+- The check runs rustfmt, cargo-deny and clippy on the fuzz crate, and
+  compares its `Cargo.lock` with the main one, so a change to the
+  dependencies of `rappel-vt` or to their versions also updates that lock
+  (step 3).
 - The vision changes: the selection belongs to `rappel-vt` (6.1), and
   `rappel-linux` builds the keymap itself (6.3).
 - Window mode repaints the whole window, margin included, on every frame,
@@ -192,7 +237,7 @@ CONTRIBUTING.md lists both.
 
 - [x] Plan
 - [x] Screen
-- [ ] Fuzzing and benchmarks
+- [x] Fuzzing and benchmarks
 - [ ] Scrollback, reflow and selection
 - [ ] Replies and OSC
 - [ ] Key, mouse and paste encoding
