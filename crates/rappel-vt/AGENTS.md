@@ -21,6 +21,8 @@ it.
 - A row keeps its id while it moves; a row scrolled in or reset gets a new
   one. Every change to the cells of a row goes through `Grid::row_mut`, which
   marks the row damaged, so that the next snapshot copies it.
+- The fuzz target in `fuzz/` feeds any bytes to a `Terminal` and checks its
+  snapshots. The fuzz crate has a workspace and a `Cargo.lock` of its own.
 - Snapshot tests under `tests/snapshots/` are written by insta. Regenerate
   them with `INSTA_UPDATE=always cargo test -p rappel-vt`, read the diff,
   and commit only what is understood.
