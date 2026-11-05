@@ -33,12 +33,15 @@ but not nested `AGENTS.md` files
 - `cargo xtask check` is the gate. There is no CI, so run it before every
   push. It runs, in order:
   1. a check that the installed pre-push hook is current
-  2. rustfmt check
+  2. rustfmt check, of the fuzz crate too
   3. ASCII scan
   4. lint inheritance check
-  5. cargo-deny
-  6. clippy, with warnings as errors
-  7. tests
+  5. cargo-deny, on the fuzz crate too
+  6. a check that the fuzz crate locks the dependencies of `rappel-vt` at
+     the versions of `Cargo.lock`
+  7. clippy, with warnings as errors, on the fuzz crate too, without
+     libFuzzer
+  8. tests
 
   Cargo runs with `--locked`, so a stale `Cargo.lock` fails the check rather
   than being rewritten.
