@@ -9,12 +9,14 @@ pub(crate) struct Row {
     pub(crate) cells: Vec<Cell>,
     pub(crate) wrapped: bool,
     pub(crate) damaged: bool,
+    pub(crate) changed: u64,
 }
 
 pub(crate) struct Grid {
     pub(crate) rows: Vec<Row>,
     cols: usize,
     next_id: u64,
+    changes: u64,
 }
 
 impl Grid {
@@ -23,6 +25,7 @@ impl Grid {
             rows: Vec::with_capacity(rows),
             cols,
             next_id: first_id,
+            changes: 0,
         };
         for _ in 0..rows {
             let row = grid.new_row(Style::default());
@@ -31,21 +34,32 @@ impl Grid {
         grid
     }
 
+    pub(crate) fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    fn touch(&mut self) -> u64 {
+        self.changes += 1;
+        self.changes
+    }
+
+    fn touch_rows(&mut self, start: usize, end: usize) {
+        for row in start..end.min(self.rows.len()) {
+            self.rows[row].changed = self.touch();
+        }
+    }
+
     fn new_row(&mut self, style: Style) -> Row {
         self.blank_row(Vec::new(), style)
     }
 
     fn blank_row(&mut self, mut cells: Vec<Cell>, style: Style) -> Row {
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1);
         cells.clear();
         cells.resize(self.cols, Cell::blank(style));
-        Row {
-            id,
+        self.make_row(Line {
             cells,
             wrapped: false,
-            damaged: true,
-        }
+        })
     }
 
     pub(crate) fn make_row(&mut self, line: Line) -> Row {
@@ -56,6 +70,7 @@ impl Grid {
             cells: line.cells,
             wrapped: line.wrapped,
             damaged: true,
+            changed: self.touch(),
         }
     }
 
@@ -101,9 +116,18 @@ impl Grid {
     }
 
     pub(crate) fn row_mut(&mut self, row: usize) -> &mut Row {
+        let changed = self.touch();
         let row = &mut self.rows[row];
         row.damaged = true;
+        row.changed = changed;
         row
+    }
+
+    pub(crate) fn set_wrapped(&mut self, row: usize, wrapped: bool) {
+        if self.rows[row].wrapped != wrapped {
+            self.rows[row].wrapped = wrapped;
+            self.rows[row].changed = self.touch();
+        }
     }
 
     pub(crate) fn erase(&mut self, row: usize, start: usize, end: usize, style: Style) {
@@ -119,7 +143,7 @@ impl Grid {
     pub(crate) fn erase_rows(&mut self, start: usize, end: usize, style: Style) {
         for row in start..end.min(self.rows.len()) {
             self.erase(row, 0, self.cols, style);
-            self.rows[row].wrapped = false;
+            self.set_wrapped(row, false);
         }
     }
 
@@ -167,6 +191,11 @@ impl Grid {
             let cells = std::mem::take(&mut self.rows[row].cells);
             self.rows[row] = self.blank_row(cells, style);
         }
+        if history.is_some() {
+            self.touch_rows(bottom + 1, self.rows.len());
+        } else {
+            self.touch_rows(top, bottom + 1);
+        }
     }
 
     pub(crate) fn scroll_down(&mut self, top: usize, bottom: usize, n: usize, style: Style) {
@@ -175,6 +204,7 @@ impl Grid {
         for row in top..top + n {
             self.rows[row] = self.new_row(style);
         }
+        self.touch_rows(top + n, bottom + 1);
     }
 }
 

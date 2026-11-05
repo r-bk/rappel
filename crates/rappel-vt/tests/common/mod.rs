@@ -29,6 +29,7 @@ pub fn dump(term: &mut Terminal) -> String {
     }
     let mut cells = String::new();
     let mut styles = String::new();
+    let mut selected = String::new();
     for (r, row) in snap.rows().iter().enumerate() {
         let mut text = String::new();
         let mut run: Option<(usize, Style)> = None;
@@ -61,6 +62,9 @@ pub fn dump(term: &mut Terminal) -> String {
         if let Some((start, style)) = run {
             styles.push_str(&describe_run(r, start, row.cells().len() - 1, &style));
         }
+        if let Some(range) = row.selected() {
+            selected.push_str(&format!("{r:2}:{}-{}\n", range.start, range.end - 1));
+        }
         let wrapped = if row.wrapped() { " wrapped" } else { "" };
         out.push_str(&format!("{r:2}|{text}|{wrapped}\n"));
     }
@@ -71,6 +75,10 @@ pub fn dump(term: &mut Terminal) -> String {
     if !styles.is_empty() {
         out.push_str("styles\n");
         out.push_str(&styles);
+    }
+    if !selected.is_empty() {
+        out.push_str("selected\n");
+        out.push_str(&selected);
     }
     out
 }

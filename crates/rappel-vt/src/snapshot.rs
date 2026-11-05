@@ -1,4 +1,5 @@
 use crate::{cell::Cell, grid::Row};
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CursorShape {
@@ -22,6 +23,7 @@ pub struct SnapshotRow {
     damaged: bool,
     wrapped: bool,
     cells: Vec<Cell>,
+    selected: Option<Range<u16>>,
 }
 
 impl SnapshotRow {
@@ -39,6 +41,10 @@ impl SnapshotRow {
 
     pub fn cells(&self) -> &[Cell] {
         &self.cells
+    }
+
+    pub fn selected(&self) -> Option<Range<u16>> {
+        self.selected.clone()
     }
 }
 
@@ -64,7 +70,7 @@ impl Snapshot {
 
     pub(crate) fn update<'a>(
         &mut self,
-        grid: impl Iterator<Item = &'a mut Row>,
+        grid: impl Iterator<Item = (&'a mut Row, Option<Range<u16>>)>,
         cols: usize,
         cursor: SnapshotCursor,
         reverse_video: bool,
@@ -72,9 +78,9 @@ impl Snapshot {
         let mut old = std::mem::take(&mut self.rows);
         old.sort_unstable_by_key(|row| row.id);
         let mut rows = Vec::with_capacity(grid.size_hint().0);
-        for row in grid {
+        for (row, selected) in grid {
             let found = old.binary_search_by_key(&row.id, |old| old.id).ok();
-            let damaged = row.damaged || found.is_none();
+            let damaged = row.damaged || found.is_none_or(|i| old[i].selected != selected);
             let mut cells = found
                 .map(|i| std::mem::take(&mut old[i].cells))
                 .unwrap_or_default();
@@ -88,6 +94,7 @@ impl Snapshot {
                 damaged,
                 wrapped: row.wrapped,
                 cells,
+                selected,
             });
         }
         self.rows = rows;

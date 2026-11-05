@@ -1,0 +1,22 @@
+---
+source: crates/rappel-vt/tests/selection.rs
+expression: out
+---
+size 10x3
+cursor 1,9 visible Block
+ 0|one  two  |
+ 1|three four|
+ 2|          |
+selected
+ 0:5-9
+ 1:0-2
+text Some("two\nthr")
+size 10x3
+cursor 1,9 visible Block
+ 0|one  two  |
+ 1|three four|
+ 2|          |
+selected
+ 0:6-9
+ 1:0-8
+text Some("wo\nthree fou")

@@ -1,0 +1,13 @@
+---
+source: crates/rappel-vt/tests/selection.rs
+expression: shown(&mut term)
+---
+size 5x3
+cursor 2,2 visible Block
+ 0|$ mak| wrapped
+ 1|e all|
+ 2|ok   |
+selected
+ 0:0-4
+ 1:0-4
+text Some("$ make all\n")

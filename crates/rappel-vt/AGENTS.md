@@ -20,7 +20,14 @@ it.
   character.
 - A row keeps its id while it moves; a row scrolled in or reset gets a new
   one. Every change to the cells of a row goes through `Grid::row_mut`, which
-  marks the row damaged, so that the next snapshot copies it.
+  marks the row damaged, so that the next snapshot copies it, and every
+  change to its wrap flag goes through `Grid::set_wrapped`.
+- The selection holds line numbers that stay the same while rows scroll
+  into the scrollback, and a copy of its cells that are on the screen. A
+  change to a row, or a move within the screen, gives the row a new stamp.
+  A row with a stamp newer than the selection is compared with the copy,
+  and the selection clears when a selected cell differs, or the wrap flag
+  of a row that it continues past.
 - The scrollback keeps the rows that leave the top of the primary screen
   while the top margin is the first row, changes them only to reflow them
   on a resize, and stays under its limit in bytes. A row loses its
