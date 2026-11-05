@@ -1,4 +1,4 @@
-use crate::{cell::Cell, grid::Grid};
+use crate::{cell::Cell, grid::Row};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CursorShape {
@@ -62,11 +62,17 @@ impl Snapshot {
         self.reverse_video
     }
 
-    pub(crate) fn update(&mut self, grid: &mut Grid, cursor: SnapshotCursor, reverse_video: bool) {
+    pub(crate) fn update<'a>(
+        &mut self,
+        grid: impl Iterator<Item = &'a mut Row>,
+        cols: usize,
+        cursor: SnapshotCursor,
+        reverse_video: bool,
+    ) {
         let mut old = std::mem::take(&mut self.rows);
         old.sort_unstable_by_key(|row| row.id);
-        let mut rows = Vec::with_capacity(grid.rows.len());
-        for row in &mut grid.rows {
+        let mut rows = Vec::with_capacity(grid.size_hint().0);
+        for row in grid {
             let found = old.binary_search_by_key(&row.id, |old| old.id).ok();
             let damaged = row.damaged || found.is_none();
             let mut cells = found
@@ -74,6 +80,7 @@ impl Snapshot {
                 .unwrap_or_default();
             if damaged {
                 cells.clone_from(&row.cells);
+                cells.resize(cols, Cell::default());
             }
             row.damaged = false;
             rows.push(SnapshotRow {

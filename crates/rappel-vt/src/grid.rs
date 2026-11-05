@@ -1,4 +1,7 @@
-use crate::cell::{Cell, CellWidth, Style};
+use crate::{
+    cell::{Cell, CellWidth, Style},
+    scrollback::Scrollback,
+};
 
 pub(crate) struct Row {
     pub(crate) id: u64,
@@ -28,11 +31,17 @@ impl Grid {
     }
 
     fn new_row(&mut self, style: Style) -> Row {
+        self.blank_row(Vec::new(), style)
+    }
+
+    fn blank_row(&mut self, mut cells: Vec<Cell>, style: Style) -> Row {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
+        cells.clear();
+        cells.resize(self.cols, Cell::blank(style));
         Row {
             id,
-            cells: vec![Cell::blank(style); self.cols],
+            cells,
             wrapped: false,
             damaged: true,
         }
@@ -94,11 +103,22 @@ impl Grid {
         cells[len - n..].fill(Cell::blank(style));
     }
 
-    pub(crate) fn scroll_up(&mut self, top: usize, bottom: usize, n: usize, style: Style) {
+    pub(crate) fn scroll_up(
+        &mut self,
+        top: usize,
+        bottom: usize,
+        n: usize,
+        style: Style,
+        mut history: Option<&mut Scrollback>,
+    ) {
         let n = n.min(bottom + 1 - top);
         self.rows[top..=bottom].rotate_left(n);
         for row in bottom + 1 - n..=bottom {
-            self.rows[row] = self.new_row(style);
+            if let Some(history) = history.as_deref_mut() {
+                history.push(&mut self.rows[row]);
+            }
+            let cells = std::mem::take(&mut self.rows[row].cells);
+            self.rows[row] = self.blank_row(cells, style);
         }
     }
 

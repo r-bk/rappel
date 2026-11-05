@@ -1,0 +1,15 @@
+---
+source: crates/rappel-vt/tests/scrollback.rs
+expression: out
+---
+size 8x3
+cursor 2,4 hidden Block
+view 3
+ 0|line 0  |
+ 1|line 1  |
+ 2|line 2  |
+size 8x3
+cursor 2,4 visible Block
+ 0|more    |
+ 1|more    |
+ 2|last    |

@@ -1,0 +1,147 @@
+use crate::{cell::Cell, grid::Row};
+use std::collections::VecDeque;
+
+pub(crate) const DEFAULT_LIMIT: usize = 32 << 20;
+
+pub(crate) struct Scrollback {
+    rows: VecDeque<Row>,
+    bytes: usize,
+    limit: usize,
+}
+
+impl Scrollback {
+    pub(crate) fn new() -> Scrollback {
+        Scrollback {
+            rows: VecDeque::new(),
+            bytes: 0,
+            limit: DEFAULT_LIMIT,
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub(crate) fn push(&mut self, row: &mut Row) {
+        let mut len = row.cells.len();
+        if !row.wrapped {
+            let blank = Cell::default();
+            while len > 0 && row.cells[len - 1] == blank {
+                len -= 1;
+            }
+        }
+        let cells = if len == row.cells.capacity() {
+            std::mem::take(&mut row.cells)
+        } else {
+            let mut cells = Vec::with_capacity(len);
+            cells.extend(row.cells.drain(..len));
+            cells
+        };
+        let row = Row { cells, ..*row };
+        self.bytes += bytes(&row);
+        self.rows.push_back(row);
+        self.trim();
+    }
+
+    pub(crate) fn set_limit(&mut self, limit: usize) {
+        self.limit = limit;
+        self.trim();
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.rows.clear();
+        self.bytes = 0;
+    }
+
+    pub(crate) fn rows_mut(&mut self, start: usize, end: usize) -> impl Iterator<Item = &mut Row> {
+        self.rows.range_mut(start..end)
+    }
+
+    fn trim(&mut self) {
+        while self.bytes > self.limit {
+            let Some(row) = self.rows.pop_front() else {
+                break;
+            };
+            self.bytes -= bytes(&row);
+        }
+    }
+}
+
+fn bytes(row: &Row) -> usize {
+    let clusters: usize = row.cells.iter().map(|cell| cell.rest().len()).sum();
+    size_of::<Row>() + row.cells.capacity() * size_of::<Cell>() + clusters
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Scrollback, bytes};
+    use crate::{
+        cell::{Cell, CellWidth, Color, Style},
+        grid::Row,
+    };
+
+    fn row(text: &str, cols: usize, wrapped: bool) -> Row {
+        let mut cells: Vec<Cell> = text
+            .chars()
+            .map(|c| Cell::new(c, Style::default(), CellWidth::Narrow))
+            .collect();
+        cells.resize(cols, Cell::default());
+        Row {
+            id: 0,
+            cells,
+            wrapped,
+            damaged: false,
+        }
+    }
+
+    // A row that enters the scrollback loses the blank cells at its end,
+    // unless it wraps into the next row, whose text continues its own.
+    // Simulates short lines and a long line scrolled off a wide screen.
+    #[test]
+    fn push_drops_trailing_blanks_of_unwrapped_rows() {
+        let mut history = Scrollback::new();
+        // A short line keeps only its text.
+        history.push(&mut row("ab", 10, false));
+        assert_eq!(history.rows[0].cells.len(), 2);
+        // A wrapped row keeps every cell, blanks included.
+        history.push(&mut row("ab", 10, true));
+        assert_eq!(history.rows[1].cells.len(), 10);
+        // A blank with a background color is text a program drew, so it stays.
+        let mut colored = row("ab", 10, false);
+        let bg = Style {
+            bg: Color::Indexed(1),
+            ..Style::default()
+        };
+        colored.cells[4] = Cell::blank(bg);
+        history.push(&mut colored);
+        assert_eq!(history.rows[2].cells.len(), 5);
+    }
+
+    // The scrollback counts the bytes of its rows and drops the oldest ones
+    // past its limit.
+    // Simulates a long output under a small cap, then the cap lowered.
+    #[test]
+    fn the_limit_evicts_the_oldest_rows() {
+        let one = {
+            let mut row = row("abc", 3, false);
+            row.cells.shrink_to_fit();
+            bytes(&row)
+        };
+        let mut history = Scrollback::new();
+        history.set_limit(3 * one);
+        // Push five rows: the first two leave and the byte count holds three.
+        for c in ["a", "b", "c", "d", "e"] {
+            history.push(&mut row(&c.repeat(3), 3, false));
+        }
+        assert_eq!(history.len(), 3);
+        assert_eq!(history.bytes, 3 * one);
+        assert_eq!(history.rows[0].cells[0].base(), 'c');
+        // Lower the limit: the oldest rows leave at once.
+        history.set_limit(one);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history.rows[0].cells[0].base(), 'e');
+        // Clear it: nothing is left to count.
+        history.clear();
+        assert_eq!((history.len(), history.bytes), (0, 0));
+    }
+}

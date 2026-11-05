@@ -1,0 +1,156 @@
+mod common;
+
+use common::dump;
+use insta::assert_snapshot;
+use rappel_vt::{Snapshot, Terminal};
+
+fn lines(term: &mut Terminal, n: usize) {
+    for i in 0..n {
+        if i > 0 {
+            term.advance(b"\r\n");
+        }
+        term.advance(format!("line {i}").as_bytes());
+    }
+}
+
+// Exercises the scrollback: rows that leave the top of the screen are kept,
+// and scrolling the view back shows them above the screen, without the
+// cursor, which is below the view.
+// Simulates a command that prints more lines than the screen holds, and the
+// user scrolling back.
+#[test]
+fn lines_scrolled_off_the_top_are_kept() {
+    let mut term = Terminal::new(8, 3);
+    let mut out = String::new();
+    lines(&mut term, 6);
+    out.push_str(&dump(&mut term));
+    // Scroll back two rows, then past the oldest row, then down again.
+    for scroll in [2_i32, 10, -1] {
+        let rows = scroll.unsigned_abs() as usize;
+        if scroll > 0 {
+            term.scroll_view_up(rows);
+        } else {
+            term.scroll_view_down(rows);
+        }
+        out.push_str(&format!("after scrolling {scroll}\n"));
+        out.push_str(&dump(&mut term));
+    }
+    assert_snapshot!(out);
+}
+
+// Exercises the view while output arrives: scrolled back, it stays on the
+// same lines; at the bottom, it follows the output.
+// Simulates the user reading the scrollback while a program keeps printing.
+#[test]
+fn the_view_stays_on_its_lines_while_output_arrives() {
+    let mut term = Terminal::new(8, 3);
+    lines(&mut term, 4);
+    // Scroll back one row, then print two more lines.
+    term.scroll_view_up(1);
+    term.advance(b"\r\nmore\r\nmore");
+    let mut out = dump(&mut term);
+    // Go to the bottom and print again: the view follows.
+    term.scroll_view_to_bottom();
+    term.advance(b"\r\nlast");
+    out.push_str(&dump(&mut term));
+    assert_snapshot!(out);
+}
+
+// Exercises the damage of a scrolled view: one row scrolled into view is new
+// to the snapshot, and the rows that only moved are not copied again.
+// Simulates the mouse wheel moving the view by one row.
+#[test]
+fn scrolling_the_view_copies_only_the_rows_scrolled_in() {
+    let mut term = Terminal::new(8, 3);
+    lines(&mut term, 6);
+    let mut snap = Snapshot::default();
+    term.snapshot(&mut snap);
+    // Scroll back one row and take the next snapshot.
+    term.scroll_view_up(1);
+    term.snapshot(&mut snap);
+    let damaged: Vec<bool> = snap.rows().iter().map(|row| row.damaged()).collect();
+    assert_eq!(damaged, [true, false, false]);
+}
+
+// Exercises which scrolls keep their rows: a region whose top is the first
+// row sends its rows to the scrollback and keeps the rows below it; a region
+// lower down, the alternate screen and the reverse scroll keep none.
+// Simulates a status line under a scrolling region, a pager's region in the
+// middle of the screen, and a full screen program.
+#[test]
+fn only_scrolls_from_the_top_row_keep_their_rows() {
+    let mut out = String::new();
+    for (name, input) in [
+        (
+            "bottom margin",
+            "\x1b[1;2rone\r\ntwo\r\nthree\x1b[3;1Hstatus\x1b[2;1H\n",
+        ),
+        ("region below the top", "one\x1b[2;3r\x1b[3;1H\n\n"),
+        ("alternate screen", "\x1b[?1049h\n\n\n\n"),
+        ("scroll up", "one\r\ntwo\x1b[2S"),
+        ("scroll down", "one\x1b[2T"),
+    ] {
+        let mut term = Terminal::new(6, 3);
+        term.advance(input.as_bytes());
+        out.push_str(&format!("{name}\n"));
+        out.push_str(&dump(&mut term));
+        // Scroll back as far as the scrollback goes.
+        term.scroll_view_up(10);
+        out.push_str(&dump(&mut term));
+    }
+    assert_snapshot!(out);
+}
+
+// Exercises the ways to erase the scrollback: ED 3, RIS and a limit of no
+// bytes.
+// Simulates `clear`, `reset` and a user who turned the scrollback off.
+#[test]
+fn the_scrollback_can_be_erased() {
+    for erase in [
+        |term: &mut Terminal| term.advance(b"\x1b[3J"),
+        |term: &mut Terminal| term.advance(b"\x1bc"),
+        |term: &mut Terminal| term.set_scrollback_limit(0),
+    ] {
+        let mut term = Terminal::new(8, 3);
+        lines(&mut term, 6);
+        term.scroll_view_up(1);
+        // Erase it while scrolled back: the view returns to the screen.
+        erase(&mut term);
+        assert_eq!(term.view_offset(), 0);
+        term.scroll_view_up(10);
+        assert_eq!(term.view_offset(), 0);
+    }
+}
+
+// Exercises ED 3 on the alternate screen: the scrollback of the primary
+// screen stays.
+// Simulates a full screen program that sends ED 3 while it runs.
+#[test]
+fn ed_3_on_the_alternate_screen_keeps_the_scrollback() {
+    let mut term = Terminal::new(8, 3);
+    lines(&mut term, 6);
+    term.advance(b"\x1b[?1049h\x1b[3J\x1b[?1049l");
+    term.scroll_view_up(10);
+    assert_eq!(term.view_offset(), 3);
+}
+
+// Exercises the cap on the scrollback: lines past it leave from the oldest,
+// and a view on them moves to the oldest line left.
+// Simulates a long output under a cap that holds a few short lines.
+#[test]
+fn the_limit_drops_the_oldest_lines() {
+    let mut term = Terminal::new(8, 3);
+    lines(&mut term, 6);
+    term.scroll_view_up(3);
+    // Lower the limit to about two short rows: the view moves with them.
+    term.set_scrollback_limit(800);
+    let kept = term.view_offset();
+    assert!(kept < 3);
+    term.scroll_view_up(10);
+    assert_eq!(term.view_offset(), kept);
+    // Print more: the scrollback stays at the same size.
+    term.scroll_view_to_bottom();
+    term.advance(b"\r\nmore\r\nmore");
+    term.scroll_view_up(10);
+    assert_eq!(term.view_offset(), kept);
+}

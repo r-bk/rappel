@@ -24,6 +24,9 @@ pub fn dump(term: &mut Terminal) -> String {
     if snap.reverse_video() {
         out.push_str("reverse video\n");
     }
+    if term.view_offset() > 0 {
+        out.push_str(&format!("view {}\n", term.view_offset()));
+    }
     let mut cells = String::new();
     let mut styles = String::new();
     for (r, row) in snap.rows().iter().enumerate() {
