@@ -236,7 +236,9 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   `THIRD_PARTY_NOTICES.md`, which must quote copyright lines exactly.
 - Unsafe code:
   - The workspace lints forbid it, and every crate inherits them with
-    `[lints] workspace = true`. The check enforces that.
+    `[lints] workspace = true`. A crate with a workspace of its own, such as
+    the fuzz crate of `rappel-vt`, forbids it under `[lints.rust]` instead.
+    The check enforces that.
   - The only exception is `crates/rappel-unsafe`. It exports safe functions only,
     never a `pub unsafe fn`. Every item in it has a `// SAFETY:` comment and
     a test.

@@ -304,11 +304,11 @@ fn non_ascii(bytes: &[u8]) -> Vec<(usize, usize)> {
 
 fn check_lints(root: &Path, files: &[PathBuf]) -> Result<(), String> {
     let mut found = Vec::new();
-    for file in files.iter().filter(|file| is_member_manifest(file)) {
+    for file in files.iter().filter(|file| is_crate_manifest(file)) {
         let Some(bytes) = read_file(root, file)? else {
             continue;
         };
-        if !inherits_workspace_lints(&String::from_utf8_lossy(&bytes)) {
+        if !forbids_unsafe_code(&String::from_utf8_lossy(&bytes)) {
             found.push(file.display().to_string());
         }
     }
@@ -316,30 +316,36 @@ fn check_lints(root: &Path, files: &[PathBuf]) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "only {UNSAFE_CRATE_MANIFEST} may skip `[lints] workspace = true`; missing in\n  {}",
+            "only {UNSAFE_CRATE_MANIFEST} may skip `[lints] workspace = true`, and a crate \
+             with a workspace of its own sets `unsafe_code = \"forbid\"` under `[lints.rust]`; \
+             missing in\n  {}",
             found.join("\n  ")
         ))
     }
 }
 
-fn is_member_manifest(file: &Path) -> bool {
+fn is_crate_manifest(file: &Path) -> bool {
     file.file_name().is_some_and(|name| name == "Cargo.toml")
         && file != Path::new("Cargo.toml")
         && file != Path::new(UNSAFE_CRATE_MANIFEST)
         && !is_exempt(file)
 }
 
-fn inherits_workspace_lints(manifest: &str) -> bool {
-    let mut in_lints = false;
+fn forbids_unsafe_code(manifest: &str) -> bool {
+    let mut table = String::new();
+    let (mut inherits, mut own_workspace, mut forbids) = (false, false, false);
     for line in manifest.lines() {
         let line: String = line.chars().filter(|c| !c.is_whitespace()).collect();
         if line.starts_with('[') {
-            in_lints = line == "[lints]";
-        } else if in_lints && line == "workspace=true" {
-            return true;
+            own_workspace |= line == "[workspace]";
+            table = line;
+        } else if table == "[lints]" && line == "workspace=true" {
+            inherits = true;
+        } else if table == "[lints.rust]" && line == "unsafe_code=\"forbid\"" {
+            forbids = true;
         }
     }
-    false
+    inherits || (own_workspace && forbids)
 }
 
 fn run_deny(root: &Path) -> Result<(), String> {
@@ -418,14 +424,14 @@ mod tests {
     #[test]
     fn lints_table_with_workspace_inherits() {
         let manifest = "[package]\nname = \"a\"\n\n[lints]\nworkspace = true\n";
-        assert!(inherits_workspace_lints(manifest));
+        assert!(forbids_unsafe_code(manifest));
     }
 
     // A manifest without a `[lints]` table does not inherit them.
     #[test]
     fn missing_lints_table_does_not_inherit() {
         let manifest = "[package]\nname = \"a\"\n";
-        assert!(!inherits_workspace_lints(manifest));
+        assert!(!forbids_unsafe_code(manifest));
     }
 
     // `workspace = true` under another table, such as a dependency, must not count.
@@ -433,24 +439,46 @@ mod tests {
     fn workspace_key_in_other_table_does_not_inherit() {
         let manifest =
             "[dependencies.foo]\nworkspace = true\n\n[lints.rust]\nunsafe_code = \"allow\"\n";
-        assert!(!inherits_workspace_lints(manifest));
+        assert!(!forbids_unsafe_code(manifest));
+    }
+
+    // A crate with a workspace of its own cannot inherit the lints, so it
+    // passes when it forbids unsafe code itself, as the fuzz crate does.
+    // Simulates manifests in the layout that cargo-fuzz writes.
+    #[test]
+    fn own_workspace_must_forbid_unsafe_code() {
+        let fuzz = "[package]\nname = \"a-fuzz\"\n\n[lints.rust]\nunsafe_code = \"forbid\"\n\n\
+                    # Use independent workspace for fuzzers\n[workspace]\nmembers = [\".\"]\n";
+        assert!(forbids_unsafe_code(fuzz));
+        // Without the lint, or with a weaker level, it fails.
+        let missing = "[package]\nname = \"a-fuzz\"\n\n[workspace]\nmembers = [\".\"]\n";
+        assert!(!forbids_unsafe_code(missing));
+        let weaker = "[lints.rust]\nunsafe_code = \"deny\"\n[workspace]\n";
+        assert!(!forbids_unsafe_code(weaker));
+        // A member of the main workspace must inherit rather than set it.
+        let member = "[package]\nname = \"a\"\n\n[lints.rust]\nunsafe_code = \"forbid\"\n";
+        assert!(!forbids_unsafe_code(member));
     }
 
     // The lint check skips the root manifest, the unsafe crate at its exact
     // path and manifests under fixtures; any other crate is checked, including
-    // a second directory that merely carries the unsafe crate's name.
+    // the fuzz crate and a second directory that merely carries the unsafe
+    // crate's name.
     #[test]
-    fn member_manifests_skip_root_unsafe_crate_and_fixtures() {
-        assert!(!is_member_manifest(Path::new("Cargo.toml")));
-        assert!(!is_member_manifest(Path::new(
+    fn crate_manifests_skip_root_unsafe_crate_and_fixtures() {
+        assert!(!is_crate_manifest(Path::new("Cargo.toml")));
+        assert!(!is_crate_manifest(Path::new(
             "crates/rappel-unsafe/Cargo.toml"
         )));
-        assert!(!is_member_manifest(Path::new(
+        assert!(!is_crate_manifest(Path::new(
             "crates/a/tests/fixtures/Cargo.toml"
         )));
-        assert!(is_member_manifest(Path::new("xtask/Cargo.toml")));
-        assert!(is_member_manifest(Path::new("crates/rappel-vt/Cargo.toml")));
-        assert!(is_member_manifest(Path::new(
+        assert!(is_crate_manifest(Path::new("xtask/Cargo.toml")));
+        assert!(is_crate_manifest(Path::new("crates/rappel-vt/Cargo.toml")));
+        assert!(is_crate_manifest(Path::new(
+            "crates/rappel-vt/fuzz/Cargo.toml"
+        )));
+        assert!(is_crate_manifest(Path::new(
             "crates/other/rappel-unsafe/Cargo.toml"
         )));
     }
