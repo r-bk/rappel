@@ -1,0 +1,10 @@
+---
+source: crates/rappel-vt/tests/sgr.rs
+expression: "run(6, 1,\n\"\\x1b[31ma\\x1b[38;5;300mb\\x1b[38:2::1mc\\x1b[38;2;1;2md\\x1b[38;9;1me\")"
+---
+size 6x1
+cursor 0,5 visible Block
+ 0|abcde |
+styles
+ 0:0-3 fg=1
+ 0:4-4 fg=1 bold

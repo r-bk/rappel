@@ -1,0 +1,118 @@
+#![allow(dead_code)]
+
+use rappel_vt::{Attrs, CellWidth, Color, Snapshot, Style, Terminal, Underline};
+
+pub fn screen(cols: u16, rows: u16, input: &[u8]) -> String {
+    let mut term = Terminal::new(cols, rows);
+    term.advance(input);
+    dump(&mut term)
+}
+
+pub fn dump(term: &mut Terminal) -> String {
+    let mut snap = Snapshot::default();
+    term.snapshot(&mut snap);
+    let cursor = snap.cursor();
+    let mut out = format!(
+        "size {}x{}\ncursor {},{} {} {:?}\n",
+        term.cols(),
+        term.rows(),
+        cursor.row,
+        cursor.col,
+        if cursor.visible { "visible" } else { "hidden" },
+        cursor.shape,
+    );
+    if snap.reverse_video() {
+        out.push_str("reverse video\n");
+    }
+    let mut cells = String::new();
+    let mut styles = String::new();
+    for (r, row) in snap.rows().iter().enumerate() {
+        let mut text = String::new();
+        let mut run: Option<(usize, Style)> = None;
+        for (c, cell) in row.cells().iter().enumerate() {
+            match cell.width() {
+                CellWidth::Narrow => cell.push_text(&mut text),
+                CellWidth::Wide => {
+                    cell.push_text(&mut text);
+                    cells.push_str(&format!("{r:2}:{c} wide {:?}\n", cluster(cell)));
+                }
+                CellWidth::WideTail => {}
+                CellWidth::WrapPad => {
+                    text.push(' ');
+                    cells.push_str(&format!("{r:2}:{c} pad\n"));
+                }
+            }
+            if cell.width() == CellWidth::Narrow && !cell.rest().is_empty() {
+                cells.push_str(&format!("{r:2}:{c} cluster {:?}\n", cluster(cell)));
+            }
+            if let Some((start, style)) = run
+                && style != *cell.style()
+            {
+                styles.push_str(&describe_run(r, start, c - 1, &style));
+                run = None;
+            }
+            if run.is_none() && *cell.style() != Style::default() {
+                run = Some((c, *cell.style()));
+            }
+        }
+        if let Some((start, style)) = run {
+            styles.push_str(&describe_run(r, start, row.cells().len() - 1, &style));
+        }
+        let wrapped = if row.wrapped() { " wrapped" } else { "" };
+        out.push_str(&format!("{r:2}|{text}|{wrapped}\n"));
+    }
+    if !cells.is_empty() {
+        out.push_str("cells\n");
+        out.push_str(&cells);
+    }
+    if !styles.is_empty() {
+        out.push_str("styles\n");
+        out.push_str(&styles);
+    }
+    out
+}
+
+fn cluster(cell: &rappel_vt::Cell) -> String {
+    let mut text = String::new();
+    cell.push_text(&mut text);
+    text
+}
+
+fn describe_run(row: usize, start: usize, end: usize, style: &Style) -> String {
+    let mut parts = Vec::new();
+    if style.fg != Color::Default {
+        parts.push(format!("fg={}", color(style.fg)));
+    }
+    if style.bg != Color::Default {
+        parts.push(format!("bg={}", color(style.bg)));
+    }
+    if style.underline != Underline::None {
+        parts.push(format!("underline={:?}", style.underline));
+    }
+    if style.underline_color != Color::Default {
+        parts.push(format!("underline-color={}", color(style.underline_color)));
+    }
+    for (attr, name) in [
+        (Attrs::BOLD, "bold"),
+        (Attrs::FAINT, "faint"),
+        (Attrs::ITALIC, "italic"),
+        (Attrs::BLINK, "blink"),
+        (Attrs::INVERSE, "inverse"),
+        (Attrs::HIDDEN, "hidden"),
+        (Attrs::STRIKE, "strike"),
+        (Attrs::OVERLINE, "overline"),
+    ] {
+        if style.attrs.contains(attr) {
+            parts.push(name.to_owned());
+        }
+    }
+    format!("{row:2}:{start}-{end} {}\n", parts.join(" "))
+}
+
+fn color(color: Color) -> String {
+    match color {
+        Color::Default => "default".to_owned(),
+        Color::Indexed(i) => i.to_string(),
+        Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+    }
+}

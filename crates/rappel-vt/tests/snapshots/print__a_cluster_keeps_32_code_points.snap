@@ -1,0 +1,9 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(3, 1, &input)"
+---
+size 3x1
+cursor 0,2 visible Block
+ 0|á́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́b |
+cells
+ 0:0 cluster "a\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}"

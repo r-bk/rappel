@@ -1,0 +1,16 @@
+---
+source: crates/rappel-vt/tests/sgr.rs
+expression: "run(16, 1,\n\"\\x1b[1ma\\x1b[2mb\\x1b[22mc\\x1b[3md\\x1b[23me\\x1b[5mf\\x1b[25mg\\x1b[7mh\\x1b[27mi\\x1b[8mj\\x1b[28mk\\x1b[9ml\\x1b[29mm\\x1b[53mn\\x1b[55mo\")"
+---
+size 16x1
+cursor 0,15 visible Block
+ 0|abcdefghijklmno |
+styles
+ 0:0-0 bold
+ 0:1-1 bold faint
+ 0:3-3 italic
+ 0:5-5 blink
+ 0:7-7 inverse
+ 0:9-9 hidden
+ 0:11-11 strike
+ 0:13-13 overline

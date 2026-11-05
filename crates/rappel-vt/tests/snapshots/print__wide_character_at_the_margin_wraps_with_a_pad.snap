@@ -1,0 +1,11 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(5, 2, \"abcd\\u{4e2d}x\")"
+---
+size 5x2
+cursor 1,3 visible Block
+ 0|abcd | wrapped
+ 1|中x  |
+cells
+ 0:4 pad
+ 1:0 wide "中"

@@ -1,0 +1,7 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(5, 1, \"\\u{301}a\")"
+---
+size 5x1
+cursor 0,1 visible Block
+ 0|a    |

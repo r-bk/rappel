@@ -1,0 +1,8 @@
+---
+source: crates/rappel-vt/tests/screen.rs
+expression: "run(5, 1, \"\\x1b[?5hx\")"
+---
+size 5x1
+cursor 0,1 visible Block
+reverse video
+ 0|x    |

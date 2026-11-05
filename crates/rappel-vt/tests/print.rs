@@ -1,0 +1,228 @@
+mod common;
+
+use common::screen;
+use insta::assert_snapshot;
+
+fn run(cols: u16, rows: u16, input: &str) -> String {
+    screen(cols, rows, input.as_bytes())
+}
+
+// Exercises autowrap: text longer than a row continues on the next one, and
+// the row it left is marked wrapped.
+// Simulates a shell printing a line wider than the terminal.
+#[test]
+fn text_wraps_at_the_right_margin() {
+    assert_snapshot!(run(10, 3, "hello world, wrap"));
+}
+
+// Exercises the pending wrap: after the last column the cursor stays there,
+// and a carriage return and line feed start the next row without an empty
+// row in between.
+// Simulates a program that prints exactly one row and then CR LF.
+#[test]
+fn pending_wrap_is_cancelled_by_cr_lf() {
+    assert_snapshot!(run(5, 3, "abcde\r\nfg"));
+}
+
+// Exercises backspace from the pending wrap position: the cursor moves left
+// from the last column, as in xterm.
+// Simulates a line editor that fills the row and then erases a character.
+#[test]
+fn backspace_from_the_last_column() {
+    assert_snapshot!(run(5, 2, "abcde\x08X"));
+}
+
+// Exercises DECAWM off: characters past the last column overwrite it.
+// Simulates a program that disables autowrap to draw a status line.
+#[test]
+fn autowrap_off_overwrites_the_last_column() {
+    assert_snapshot!(run(5, 2, "\x1b[?7labcdefg"));
+}
+
+// Exercises wide characters: each takes a cell and the tail next to it.
+// Simulates CJK text between ASCII.
+#[test]
+fn wide_characters_take_two_cells() {
+    assert_snapshot!(run(10, 2, "a\u{4e2d}b\u{6587}c"));
+}
+
+// Exercises a wide character that does not fit in the last column: the
+// column is padded and the character wraps to the next row.
+// Simulates CJK text reaching the right margin.
+#[test]
+fn wide_character_at_the_margin_wraps_with_a_pad() {
+    assert_snapshot!(run(5, 2, "abcd\u{4e2d}x"));
+}
+
+// Exercises a wide character in the last column with autowrap off: it has no
+// room and is dropped.
+// Simulates CJK text in a status line drawn without autowrap.
+#[test]
+fn wide_character_without_room_is_dropped() {
+    assert_snapshot!(run(5, 2, "\x1b[?7labcd\u{4e2d}"));
+}
+
+// Exercises writing over half of a wide character: the other half becomes a
+// blank, so no cell holds half a character.
+// Simulates a program that redraws text at an odd column.
+#[test]
+fn overwriting_half_of_a_wide_character_blanks_the_other_half() {
+    // Write two wide characters, then a letter over the tail of the first and
+    // one over the head of the second.
+    assert_snapshot!(run(6, 1, "\u{4e2d}\u{6587}\x1b[1;2Hx\x1b[1;3Hy"));
+}
+
+// Exercises grapheme clustering: combining marks join the cell of their base.
+// Simulates decomposed accented letters.
+#[test]
+fn combining_marks_join_their_base() {
+    assert_snapshot!(run(6, 1, "e\u{301}a\u{308}!"));
+}
+
+// Exercises emoji sequences that UAX #29 keeps together: a ZWJ family, a
+// skin tone modifier and a flag each take one wide cell.
+// Simulates emoji in chat logs.
+#[test]
+fn emoji_sequences_stay_in_one_cell() {
+    assert_snapshot!(run(
+        10,
+        1,
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{1f44d}\u{1f3fd}\u{1f1fa}\u{1f1f8}x"
+    ));
+}
+
+// Exercises variation selectors: VS16 makes a narrow emoji two cells wide,
+// VS15 changes no width, and a keycap sequence widens at its VS16.
+// Simulates text that asks for emoji and for text presentation.
+#[test]
+fn vs16_widens_and_vs15_does_not() {
+    assert_snapshot!(run(
+        12,
+        1,
+        "\u{2764}\u{fe0f}|\u{2764}\u{fe0e}|1\u{fe0f}\u{20e3}|"
+    ));
+}
+
+// Exercises VS16 on a character in the last column: the widened cluster
+// moves to the next row and leaves a pad behind.
+// Simulates an emoji that reaches the right margin.
+#[test]
+fn vs16_at_the_margin_wraps_the_cluster() {
+    assert_snapshot!(run(5, 2, "abcd\u{2764}\u{fe0f}"));
+}
+
+// Exercises VS16 next to old text: the widened cell covers the cell after
+// it.
+// Simulates a prompt redrawn over an older one.
+#[test]
+fn vs16_widening_covers_the_next_cell() {
+    assert_snapshot!(run(5, 1, "abc\r\u{2764}\u{fe0f}"));
+}
+
+// Exercises VS16 in insert mode: the widened cell pushes the rest of the
+// row right instead of covering the next cell.
+// Simulates a line editor inserting an emoji before old text.
+#[test]
+fn vs16_in_insert_mode_pushes_the_row() {
+    assert_snapshot!(run(6, 1, "abc\r\x1b[4h\u{2764}\u{fe0f}"));
+}
+
+// Exercises VS16 on a character in the last column with autowrap off: the
+// cluster has no room to widen and stays narrow.
+// Simulates an emoji at the end of a status line drawn without autowrap.
+#[test]
+fn vs16_without_room_stays_narrow() {
+    assert_snapshot!(run(5, 1, "\x1b[?7labcd\u{2764}\u{fe0f}"));
+}
+
+// Exercises the end of a cluster at a cursor move: a combining mark after a
+// move does not join the cell it lands next to, and is dropped.
+// Simulates a program that moves the cursor between writes.
+#[test]
+fn a_cursor_move_ends_the_cluster() {
+    assert_snapshot!(run(5, 1, "e\x1b[C\x1b[D\u{301}"));
+}
+
+// Exercises a zero width character with nothing to join: it is dropped.
+// Simulates a stray combining mark at the start of a row.
+#[test]
+fn a_lone_zero_width_character_is_dropped() {
+    assert_snapshot!(run(5, 1, "\u{301}a"));
+}
+
+// Exercises mode 2027 off: zero width characters still join the cell before
+// them, but VS16 widens nothing and each regional indicator takes its own
+// cell.
+// Simulates a program that turns grapheme clustering off.
+#[test]
+fn mode_2027_off_joins_only_zero_width_characters() {
+    assert_snapshot!(run(
+        8,
+        1,
+        "\x1b[?2027le\u{301}\u{2764}\u{fe0f}\u{1f1fa}\u{1f1f8}"
+    ));
+}
+
+// Exercises the cap on the size of a cluster: a cell keeps at most 32 code
+// points and drops the rest.
+// Simulates text stacked with combining marks.
+#[test]
+fn a_cluster_keeps_32_code_points() {
+    let input = format!("a{}b", "\u{301}".repeat(40));
+    assert_snapshot!(run(3, 1, &input));
+}
+
+// Exercises DEC Special Graphics designated into G0: letters draw lines.
+// Simulates a box drawn by a curses program.
+#[test]
+fn dec_special_graphics_draws_lines() {
+    assert_snapshot!(run(8, 3, "\x1b(0lqqk\r\nx  x\r\nmqqj\x1b(B ok"));
+}
+
+// Exercises SO and SI: G1 holds DEC Special Graphics and SO switches to it
+// until SI switches back to G0.
+// Simulates a program that keeps line drawing in G1.
+#[test]
+fn shift_out_and_in_switch_between_g0_and_g1() {
+    assert_snapshot!(run(5, 1, "\x1b)0q\x0eq\x0fq"));
+}
+
+// Exercises the UK set, which draws `#` as a pound sign.
+// Simulates the character set test of vttest.
+#[test]
+fn uk_set_draws_a_pound_sign() {
+    assert_snapshot!(run(5, 1, "\x1b(A#\x1b(B#"));
+}
+
+// Exercises REP: the last printed character is repeated, a wide one too.
+// Simulates ncurses, which uses REP with TERM=xterm-256color.
+#[test]
+fn rep_repeats_the_last_character() {
+    // Repeat a narrow character, then on the next row a wide one.
+    assert_snapshot!(run(10, 2, "ab\x1b[3b\r\n\u{4e2d}\x1b[2b"));
+}
+
+// Exercises the cap on REP: it prints at most one screenful, so 65535
+// repeats on a 3x2 screen print six.
+// Simulates a program that sends a huge repeat count to keep the terminal
+// busy.
+#[test]
+fn rep_prints_at_most_a_screenful() {
+    assert_snapshot!(run(3, 2, "x\x1b[65535b"));
+}
+
+// Exercises invalid UTF-8 and DEL: invalid bytes print U+FFFD and DEL prints
+// nothing.
+// Simulates a program writing Latin-1 text and a stray DEL.
+#[test]
+fn invalid_utf8_prints_a_replacement_character() {
+    assert_snapshot!(screen(6, 1, b"a\xffb\x7fc\xc3d"));
+}
+
+// Exercises IRM: printed characters push the rest of the row right, and
+// what passes the last column is lost.
+// Simulates a line editor inserting text in the middle of a line.
+#[test]
+fn insert_mode_shifts_text_right() {
+    assert_snapshot!(run(5, 1, "abcd\r\x1b[4hXY"));
+}

@@ -1,0 +1,11 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(12, 1, \"\\u{2764}\\u{fe0f}|\\u{2764}\\u{fe0e}|1\\u{fe0f}\\u{20e3}|\")"
+---
+size 12x1
+cursor 0,8 visible Block
+ 0|❤️|❤︎|1️⃣|    |
+cells
+ 0:0 wide "❤\u{fe0f}"
+ 0:3 cluster "❤\u{fe0e}"
+ 0:5 wide "1\u{fe0f}\u{20e3}"

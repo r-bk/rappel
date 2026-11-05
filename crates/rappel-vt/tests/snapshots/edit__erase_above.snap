@@ -1,0 +1,9 @@
+---
+source: crates/rappel-vt/tests/edit.rs
+expression: "run(5, 3, &format!(\"{FILLED}\\x1b[2;3H\\x1b[1J\"))"
+---
+size 5x3
+cursor 1,2 visible Block
+ 0|     |
+ 1|   EE|
+ 2|EEEEE|

@@ -1,0 +1,19 @@
+---
+source: crates/rappel-vt/tests/screen.rs
+expression: "steps(5, 2, &[\"\\x1b[?1047halt\", \"\\x1b[?1047l\", \"\\x1b[?1047h\",])"
+---
+after "\u{1b}[?1047halt"
+size 5x2
+cursor 0,3 visible Block
+ 0|alt  |
+ 1|     |
+after "\u{1b}[?1047l"
+size 5x2
+cursor 0,3 visible Block
+ 0|     |
+ 1|     |
+after "\u{1b}[?1047h"
+size 5x2
+cursor 0,3 visible Block
+ 0|     |
+ 1|     |

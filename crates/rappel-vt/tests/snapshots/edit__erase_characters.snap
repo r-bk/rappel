@@ -1,0 +1,7 @@
+---
+source: crates/rappel-vt/tests/edit.rs
+expression: "run(8, 1, \"abcdefgh\\x1b[1;3H\\x1b[3X\")"
+---
+size 8x1
+cursor 0,2 visible Block
+ 0|ab   fgh|

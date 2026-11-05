@@ -1,0 +1,123 @@
+use crate::cell::{Cell, CellWidth, Style};
+
+pub(crate) struct Row {
+    pub(crate) id: u64,
+    pub(crate) cells: Vec<Cell>,
+    pub(crate) wrapped: bool,
+    pub(crate) damaged: bool,
+}
+
+pub(crate) struct Grid {
+    pub(crate) rows: Vec<Row>,
+    cols: usize,
+    next_id: u64,
+}
+
+impl Grid {
+    pub(crate) fn new(cols: usize, rows: usize, first_id: u64) -> Grid {
+        let mut grid = Grid {
+            rows: Vec::with_capacity(rows),
+            cols,
+            next_id: first_id,
+        };
+        for _ in 0..rows {
+            let row = grid.new_row(Style::default());
+            grid.rows.push(row);
+        }
+        grid
+    }
+
+    fn new_row(&mut self, style: Style) -> Row {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        Row {
+            id,
+            cells: vec![Cell::blank(style); self.cols],
+            wrapped: false,
+            damaged: true,
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        for i in 0..self.rows.len() {
+            self.rows[i] = self.new_row(Style::default());
+        }
+    }
+
+    pub(crate) fn row_mut(&mut self, row: usize) -> &mut Row {
+        let row = &mut self.rows[row];
+        row.damaged = true;
+        row
+    }
+
+    pub(crate) fn erase(&mut self, row: usize, start: usize, end: usize, style: Style) {
+        let cells = &mut self.row_mut(row).cells;
+        let end = end.min(cells.len());
+        if start >= end {
+            return;
+        }
+        split_wide(cells, start, end);
+        cells[start..end].fill(Cell::blank(style));
+    }
+
+    pub(crate) fn erase_rows(&mut self, start: usize, end: usize, style: Style) {
+        for row in start..end.min(self.rows.len()) {
+            self.erase(row, 0, self.cols, style);
+            self.rows[row].wrapped = false;
+        }
+    }
+
+    pub(crate) fn insert_cells(&mut self, row: usize, col: usize, n: usize, style: Style) {
+        let cells = &mut self.row_mut(row).cells;
+        let len = cells.len();
+        if col >= len {
+            return;
+        }
+        let n = n.min(len - col);
+        split_wide(cells, col, col);
+        cells[col..].rotate_right(n);
+        cells[col..col + n].fill(Cell::blank(style));
+        if cells[len - 1].width() == CellWidth::Wide {
+            cells[len - 1] = Cell::blank(cells[len - 1].style().erased());
+        }
+    }
+
+    pub(crate) fn delete_cells(&mut self, row: usize, col: usize, n: usize, style: Style) {
+        let cells = &mut self.row_mut(row).cells;
+        let len = cells.len();
+        if col >= len {
+            return;
+        }
+        let n = n.min(len - col);
+        split_wide(cells, col, col + n);
+        cells[col..].rotate_left(n);
+        cells[len - n..].fill(Cell::blank(style));
+    }
+
+    pub(crate) fn scroll_up(&mut self, top: usize, bottom: usize, n: usize, style: Style) {
+        let n = n.min(bottom + 1 - top);
+        self.rows[top..=bottom].rotate_left(n);
+        for row in bottom + 1 - n..=bottom {
+            self.rows[row] = self.new_row(style);
+        }
+    }
+
+    pub(crate) fn scroll_down(&mut self, top: usize, bottom: usize, n: usize, style: Style) {
+        let n = n.min(bottom + 1 - top);
+        self.rows[top..=bottom].rotate_right(n);
+        for row in top..top + n {
+            self.rows[row] = self.new_row(style);
+        }
+    }
+}
+
+pub(crate) fn split_wide(cells: &mut [Cell], start: usize, end: usize) {
+    if start > 0 && cells.get(start).map(Cell::width) == Some(CellWidth::WideTail) {
+        let style = cells[start - 1].style().erased();
+        cells[start - 1] = Cell::blank(style);
+    }
+    if cells.get(end).map(Cell::width) == Some(CellWidth::WideTail) {
+        let style = cells[end].style().erased();
+        cells[end] = Cell::blank(style);
+    }
+}

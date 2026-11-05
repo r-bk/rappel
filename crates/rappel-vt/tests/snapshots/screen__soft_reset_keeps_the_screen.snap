@@ -1,0 +1,9 @@
+---
+source: crates/rappel-vt/tests/screen.rs
+expression: "run(6, 3,\n\"text\\x1b[2;3r\\x1b[?6h\\x1b[?7l\\x1b[4h\\x1b[?25l\\x1b[3 q\\x1b[1;31m\\x1b(0\\x1b[2;2H\\x1b[!pq\")"
+---
+size 6x3
+cursor 2,2 visible Block
+ 0|text  |
+ 1|      |
+ 2| q    |

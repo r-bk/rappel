@@ -1,0 +1,7 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(5, 1, \"abcd\\r\\x1b[4hXY\")"
+---
+size 5x1
+cursor 0,2 visible Block
+ 0|XYabc|

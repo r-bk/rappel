@@ -1,0 +1,17 @@
+---
+source: crates/rappel-vt/tests/sgr.rs
+expression: "run(10, 1,\nconcat!(\"\\x1b[4ma\\x1b[4:3;58:2::255:0:0mb\\x1b[4:4mc\\x1b[4:5md\\x1b[4:2me\\x1b[4:0mf\",\n\"\\x1b[21mg\\x1b[24;58;5;9;4mh\", \"\\x1b[59mi\\x1b[4:9mj\",))"
+---
+size 10x1
+cursor 0,9 visible Block
+ 0|abcdefghij|
+styles
+ 0:0-0 underline=Single
+ 0:1-1 underline=Curly underline-color=#ff0000
+ 0:2-2 underline=Dotted underline-color=#ff0000
+ 0:3-3 underline=Dashed underline-color=#ff0000
+ 0:4-4 underline=Double underline-color=#ff0000
+ 0:5-5 underline-color=#ff0000
+ 0:6-6 underline=Double underline-color=#ff0000
+ 0:7-7 underline=Single underline-color=9
+ 0:8-9 underline=Single

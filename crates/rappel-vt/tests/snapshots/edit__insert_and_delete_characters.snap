@@ -1,0 +1,8 @@
+---
+source: crates/rappel-vt/tests/edit.rs
+expression: "run(6, 2,\nconcat!(\"abcdef\\x1b[1;2H\\x1b[2@\", \"\\x1b[2;1Habcdef\\x1b[2;2H\\x1b[2P\",))"
+---
+size 6x2
+cursor 1,1 visible Block
+ 0|a  bcd|
+ 1|adef  |

@@ -1,0 +1,7 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(5, 1, \"e\\x1b[C\\x1b[D\\u{301}\")"
+---
+size 5x1
+cursor 0,1 visible Block
+ 0|e    |

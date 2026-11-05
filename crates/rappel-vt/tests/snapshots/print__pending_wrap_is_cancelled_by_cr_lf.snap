@@ -1,0 +1,9 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(5, 3, \"abcde\\r\\nfg\")"
+---
+size 5x3
+cursor 1,2 visible Block
+ 0|abcde|
+ 1|fg   |
+ 2|     |

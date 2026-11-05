@@ -1,0 +1,11 @@
+---
+source: crates/rappel-vt/tests/cursor.rs
+expression: "run(10, 5,\n\"\\x1b[5GA\\x1b[2`B\\x1b[3aC\\x1b[4dD\\x1b[0eE\\x1b[2FF\\x1b[1EG\\x1b[0;0HH\")"
+---
+size 10x5
+cursor 0,1 visible Block
+ 0|HB  AC    |
+ 1|          |
+ 2|F         |
+ 3|G     D   |
+ 4|       E  |
