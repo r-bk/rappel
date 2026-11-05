@@ -58,6 +58,9 @@ but not nested `AGENTS.md` files
 - `cargo xtask install-dev` builds rappel in release and installs its
   desktop file into the user's data directory, with `Exec` pointing at that
   build. The portal Registry needs it for the hotkey (vision 8.5).
+- `cargo xtask fuzz [option...]` runs the fuzz target of `rappel-vt` with
+  cargo-fuzz on the nightly toolchain, until it finds a crash or is
+  stopped. The options go to libFuzzer, such as `-max_total_time=600`.
 - `cargo +nightly fmt -- --config imports_granularity=Crate` merges the
   imports from each crate. Run `cargo fmt` after it, because the check
   runs the pinned rustfmt.
