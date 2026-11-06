@@ -9,7 +9,8 @@ dispatch.
 
 The standards and terminals that define the sequences rappel handles,
 and what is planned. [By standard](#by-standard) lists the sequences of
-each one.
+each one, and [Conflicts](#conflicts) says which definition rappel
+follows where two of them disagree.
 
 | Standard                             | What rappel handles                                                                                                                                                    | Planned                                                |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
@@ -408,11 +409,37 @@ The sequences of each standard, by the section that describes them.
 IND and LNM are listed under DEC: ECMA-48 defined them until its 5th
 edition removed them ([ECMA-48][ecma-48] F.5.2 and F.8.2).
 
+## Conflicts
+
+Where two definitions give the same sequence different meanings, or the
+same input different forms, and what rappel does.
+
+| Sequence                                           | The definitions                                                                                                                                                                                                                                                                                                                          | What rappel does                                                                                                                                                                                                                   |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VT` 0x0b, `FF` 0x0c                               | ECMA-48 moves `VT` to the next line tab stop and `FF` to the next page ([ECMA-48][ecma-48] 8.3.161, 8.3.51); xterm treats both as `LF` ([xterm][x278], [xterm][x261])                                                                                                                                                                    | Treats both as `LF`, as xterm                                                                                                                                                                                                      |
+| C1 controls, 0x80 to 0x9f                          | ECMA-48 codes the C1 controls as these bytes in an 8-bit code ([ECMA-48][ecma-48] 5.3); in UTF-8 the same bytes continue a character ([RFC 3629][rfc3629])                                                                                                                                                                               | Takes only the 7-bit forms, as [Parsing](#parsing) says                                                                                                                                                                            |
+| `ESC D` IND, mode 20 LNM                           | ECMA-48 removed both in its 5th edition ([ECMA-48][ecma-48] F.5.2, F.8.2); the VT510 keeps them ([VT510][vt510-ind], [VT510][vt510-lnm])                                                                                                                                                                                                 | Handles both as the VT510 defines them                                                                                                                                                                                             |
+| End of an OSC string                               | ECMA-48 ends it with `ST` only ([ECMA-48][ecma-48] 8.3.89); xterm also with `BEL` ([xterm][x2023])                                                                                                                                                                                                                                       | Takes both, and answers OSC 10 and 11 with the terminator of the query                                                                                                                                                             |
+| `CSI s`                                            | The SCO console saves the cursor ([VT510][vt510-scosc]); the VT420 and later set the left and right margins (DECSLRM) while mode 69 is set ([xterm][x1592])                                                                                                                                                                              | Saves the cursor; mode 69 is not handled                                                                                                                                                                                           |
+| `CSI u`                                            | The SCO console restores the cursor ([VT510][vt510-scorc]); xterm's formatOtherKeys, fixterms and the kitty protocol send keys in the same form, which xterm warns that programs may confuse ([xterm][x2383])                                                                                                                            | Restores the cursor. Keys go the other way, to the program, and the requests of the kitty protocol carry `?`, `=`, `>` or `<`                                                                                                      |
+| SGR 21                                             | ECMA-48: doubly underlined ([ECMA-48][ecma-48] 8.3.117); the Linux console before 4.17, and many terminals, normal intensity ([console_codes][console-codes])                                                                                                                                                                            | Double underline, as ECMA-48 and xterm ([xterm][x1200])                                                                                                                                                                            |
+| SGR 38, 48 and 58 with `5` or `2`                  | ISO 8613-6 separates the parts with `:` and puts a color space before r, g and b ([xterm][x1299]); konsole uses `;`, which ECMA-48 makes a separator of parameters ([xterm][x1314], [ECMA-48][ecma-48] 5.4.2)                                                                                                                            | Takes both separators, and `2 :` with or without the color space                                                                                                                                                                   |
+| Mouse reports past column or row 223               | Three modes encode them: UTF-8 (1005), urxvt's decimal numbers (1015) and SGR reports (1006) ([xterm][x980], [xterm][x989])                                                                                                                                                                                                              | SGR reports only; modes 1005 and 1015 are ignored                                                                                                                                                                                  |
+| Modified keys                                      | xterm's modifyOtherKeys sends `CSI 27 ; m ; code ~` ([xterm][x2360]); fixterms and the kitty protocol send `CSI code ; m u` ([fixterms][fixterms], [kitty][kitty-keyboard]); the legacy forms send `HT`, `CR` and `ESC` for Ctrl+I, Ctrl+M and Ctrl+[                                                                                    | As Ghostty: the legacy forms, `CSI code ; m u` for the Ctrl combinations without one, Ctrl+I, Ctrl+M and Ctrl+[ included, xterm's forms at modifyOtherKeys level 2, and the kitty forms once a program sets a flag ([Keys](#keys)) |
+| Modifier value 8 in key sequences                  | xterm: Meta ([xterm][x2567]); the kitty protocol: Super ([kitty][kitty-mods])                                                                                                                                                                                                                                                            | Super, as Ghostty                                                                                                                                                                                                                  |
+| F3 with modifiers                                  | xterm: `CSI 1 ; m R`, the form of a cursor position report ([xterm][x1389]); the kitty protocol removed that form for this reason ([kitty][kitty-f3])                                                                                                                                                                                    | `CSI 13 ; m ~`, as Ghostty                                                                                                                                                                                                         |
+| The 5 of the keypad under the kitty protocol       | The specification: `CSI 1 E` or `CSI 57427 ~` ([kitty][kitty-kp5]); Ghostty: `CSI 57427 u`                                                                                                                                                                                                                                               | `CSI 57427 u`, as Ghostty                                                                                                                                                                                                          |
+| Releases of keys that give text, with kitty flag 2 | A note of the specification: such keys have no events without flag 8 ([kitty][kitty-events]); Ghostty and foot report their releases                                                                                                                                                                                                     | Reports them, as Ghostty                                                                                                                                                                                                           |
+| OSC 9                                              | iTerm2 posts `OSC 9 ; text` as a notification and reads `OSC 9 ; 4 ; state ; percent` as progress ([iTerm2][iterm2]); ConEmu reads `OSC 9 ; 1` to `OSC 9 ; 12` as commands, among them a sleep, a message box and the same progress ([ConEmu][conemu]), so a notification whose text starts with one of those numbers is a command there | Nothing yet; M6 picks one ([plan][plan-osc9])                                                                                                                                                                                      |
+
+[conemu]: https://conemu.github.io/en/AnsiEscapeCodes.html#ConEmu_specific_OSC
+[console-codes]: https://man7.org/linux/man-pages/man4/console_codes.4.html
 [contour-2026]: https://contour-terminal.org/vt-extensions/synchronized-output/
 [contour-2031]: https://contour-terminal.org/vt-extensions/color-palette-update-notifications/
 [ctlseqs]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt
 [ecma-48]: https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf
 [fixterms]: https://www.leonerd.org.uk/hacks/fixterms/
+[iterm2]: https://iterm2.com/documentation-escape-codes.html
 [kitty-all]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L408-L425
 [kitty-alternates]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L394-L404
 [kitty-codes]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L148-L180
@@ -422,11 +449,14 @@ edition removed them ([ECMA-48][ecma-48] F.5.2 and F.8.2).
 [kitty-f3]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L667-L670
 [kitty-flags]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L281-L339
 [kitty-keyboard]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1
+[kitty-kp5]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L644
 [kitty-mods]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L185-L218
 [kitty-table]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L588-L660
 [kitty-text]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L244-L265
 [kitty-underlines]: https://sw.kovidgoyal.net/kitty/underlines/
 [parser]: https://vt100.net/emu/dec_ansi_parser
+[plan-osc9]: plans/terminal.md#decisions-and-their-reasons
+[rfc3629]: https://www.rfc-editor.org/rfc/rfc3629#section-3
 [rfc3986]: https://www.rfc-editor.org/rfc/rfc3986#section-2.1
 [rfc4648]: https://www.rfc-editor.org/rfc/rfc4648#section-4
 [rfc8089]: https://www.rfc-editor.org/rfc/rfc8089
@@ -505,8 +535,11 @@ edition removed them ([ECMA-48][ecma-48] F.5.2 and F.8.2).
 [x1314]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1314
 [x1328]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1328
 [x1355]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1355
+[x1389]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1389
 [x1404]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1404
+[x1592]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1592
 [x1788]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1788
+[x2023]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2023
 [x2034]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2034
 [x2036]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2036
 [x2115]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2115
@@ -515,6 +548,7 @@ edition removed them ([ECMA-48][ecma-48] F.5.2 and F.8.2).
 [x2309]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2309
 [x2360]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2360
 [x2373]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2373
+[x2383]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2383
 [x2457]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2457
 [x2470]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2470
 [x2491]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2491
@@ -542,5 +576,7 @@ edition removed them ([ECMA-48][ecma-48] F.5.2 and F.8.2).
 [x975]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L975
 [x977]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L977
 [x979]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L979
+[x980]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L980
 [x981]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L981
+[x989]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L989
 [x998]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L998
