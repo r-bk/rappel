@@ -2,6 +2,7 @@ use crate::{
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
     cluster::{self, MAX_CLUSTER_CHARS},
+    colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
     osc,
@@ -65,6 +66,13 @@ impl Terminal {
 
     pub fn take_events(&mut self, out: &mut Vec<Event>) {
         out.append(&mut self.state.events);
+    }
+
+    pub fn set_colors(&mut self, colors: Colors) {
+        let old = self.state.colors.replace(colors);
+        if self.state.modes.report_scheme && old.map(|c| c.scheme) != Some(colors.scheme) {
+            self.state.report_scheme();
+        }
     }
 
     pub fn set_scrollback_limit(&mut self, bytes: usize) {
@@ -133,6 +141,7 @@ struct Modes {
     cursor_visible: bool,
     reverse_video: bool,
     grapheme: bool,
+    report_scheme: bool,
 }
 
 impl Default for Modes {
@@ -144,6 +153,7 @@ impl Default for Modes {
             cursor_visible: true,
             reverse_video: false,
             grapheme: true,
+            report_scheme: false,
         }
     }
 }
@@ -169,6 +179,7 @@ struct State {
     scratch: String,
     replies: String,
     events: Vec<Event>,
+    colors: Option<Colors>,
 }
 
 impl State {
@@ -194,6 +205,7 @@ impl State {
             scratch: String::new(),
             replies: String::new(),
             events: Vec::new(),
+            colors: None,
         }
     }
 
@@ -212,6 +224,31 @@ impl State {
             }
             _ => {}
         }
+    }
+
+    fn report_scheme(&mut self) {
+        if let Some(colors) = self.colors {
+            let code = match colors.scheme {
+                ColorScheme::Dark => 1,
+                ColorScheme::Light => 2,
+            };
+            self.reply(format_args!("\x1b[?997;{code}n"));
+        }
+    }
+
+    fn report_color(&mut self, code: u8, bell_terminated: bool) {
+        let Some(colors) = self.colors else {
+            return;
+        };
+        let [r, g, b] = if code == 10 {
+            colors.foreground
+        } else {
+            colors.background
+        };
+        let end = if bell_terminated { "\x07" } else { "\x1b\\" };
+        self.reply(format_args!(
+            "\x1b]{code};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}{end}"
+        ));
     }
 
     fn report_mode(&mut self, private: bool, mode: u16) {
@@ -245,6 +282,7 @@ impl State {
             25 => self.modes.cursor_visible,
             47 | 1047 | 1049 => self.alternate_active,
             2027 => self.modes.grapheme,
+            2031 => self.modes.report_scheme,
             _ => return None,
         })
     }
@@ -923,6 +961,7 @@ impl State {
                 Some(1049) if on => self.enter_alternate(true, true),
                 Some(1049) => self.leave_alternate(false, true),
                 Some(2027) => self.modes.grapheme = on,
+                Some(2031) => self.modes.report_scheme = on,
                 _ => {}
             }
         }
@@ -1086,7 +1125,7 @@ impl Perform for State {
         self.last_cell = None;
     }
 
-    fn osc_dispatch(&mut self, params: &[&[u8]], _bell_terminated: bool) {
+    fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool) {
         self.last_cell = None;
         let len: usize = params.iter().map(|param| param.len()).sum();
         if len >= OSC_LIMIT || params.len() >= OSC_PARAMS {
@@ -1094,6 +1133,8 @@ impl Perform for State {
         }
         match params {
             [b"0" | b"2", title @ ..] if !title.is_empty() => self.set_title(title),
+            [b"10", b"?"] => self.report_color(10, bell_terminated),
+            [b"11", b"?"] => self.report_color(11, bell_terminated),
             [b"52", targets, data] => self.copy(targets, data),
             [b"7", uri @ ..] if !uri.is_empty() => {
                 if let Some((host, path)) = osc::file_uri(&uri.join(&b';')) {
@@ -1157,6 +1198,7 @@ impl Perform for State {
             ([b'?', b'$'], 'p') => self.report_mode(true, param(params, 0)),
             ([], 'm') => self.sgr(params),
             ([], 'n') => self.device_status(param(params, 0)),
+            ([b'?'], 'n') if param(params, 0) == 996 => self.report_scheme(),
             ([], 'r') => self.set_margins(param(params, 0), param(params, 1)),
             ([], 's') => self.save_cursor(),
             ([], 'u') => self.restore_cursor(),

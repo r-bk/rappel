@@ -1,4 +1,4 @@
-use rappel_vt::Terminal;
+use rappel_vt::{ColorScheme, Colors, Terminal};
 
 fn replies(term: &mut Terminal, input: &str) -> String {
     term.advance(input.as_bytes());
@@ -75,6 +75,63 @@ fn mode_requests_report_the_state_of_modes() {
     );
     // A DEC mode that rappel does not know.
     assert_eq!(replies(&mut term, "\x1b[?9$p"), "\x1b[?9;0$y");
+}
+
+const DARK: Colors = Colors {
+    foreground: [0xd0, 0xcf, 0xcc],
+    background: [0x17, 0x14, 0x21],
+    scheme: ColorScheme::Dark,
+};
+
+// Exercises OSC 10 and 11 queries: they get the default colors once the
+// binary has set them, in 16 bits per channel, ended as the query was;
+// requests to change the colors are dropped.
+// Simulates vim and neovim, which ask for the background to pick a dark or
+// a light color scheme.
+#[test]
+fn color_queries_give_the_default_colors() {
+    let mut term = Terminal::new(10, 3);
+    // Before the binary sets the colors, nothing is known.
+    assert_eq!(replies(&mut term, "\x1b]11;?\x07"), "");
+    term.set_colors(DARK);
+    assert_eq!(
+        replies(&mut term, "\x1b]10;?\x07\x1b]11;?\x1b\\"),
+        "\x1b]10;rgb:d0d0/cfcf/cccc\x07\x1b]11;rgb:1717/1414/2121\x1b\\"
+    );
+    assert_eq!(replies(&mut term, "\x1b]10;#ffffff\x07\x1b]10;?;?\x07"), "");
+}
+
+// Exercises mode 2031 and the query of the color scheme: the query is
+// answered whenever the scheme is known, and a change of scheme is
+// reported only while the mode is set.
+// Simulates a program that follows the dark and light preference of the
+// desktop while the user switches it.
+#[test]
+fn color_scheme_reports_follow_mode_2031() {
+    let mut term = Terminal::new(10, 3);
+    let light = Colors {
+        scheme: ColorScheme::Light,
+        ..DARK
+    };
+    // The scheme is unknown, then dark.
+    assert_eq!(replies(&mut term, "\x1b[?996n"), "");
+    term.set_colors(DARK);
+    assert_eq!(replies(&mut term, "\x1b[?996n"), "\x1b[?997;1n");
+    // Without the mode, a switch to light is not reported.
+    term.set_colors(light);
+    assert_eq!(replies(&mut term, "\x1b[?2031$p"), "\x1b[?2031;2$y");
+    // With it, a switch to dark is, and new colors in the same scheme are
+    // not.
+    assert_eq!(
+        replies(&mut term, "\x1b[?2031h\x1b[?2031$p"),
+        "\x1b[?2031;1$y"
+    );
+    term.set_colors(DARK);
+    term.set_colors(Colors {
+        background: [0, 0, 0],
+        ..DARK
+    });
+    assert_eq!(replies(&mut term, ""), "\x1b[?997;1n");
 }
 
 // Exercises DECREQTPARM: a request of 0 or 1 is answered with the same
