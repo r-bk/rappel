@@ -11,6 +11,8 @@ it.
   65535.
 - vte is built without its `std` feature, so its OSC buffer is bounded
   (vision 11), and only the bare parser is used, never its `ansi` module.
+- Replies to the program, such as the answers to device queries, wait in
+  a queue until the binary takes them and writes them to the PTY.
 - A character takes the width that unicode-width gives it, at most two
   cells. A grapheme cluster takes the width of its first character; VS16
   right after it, or a second regional indicator, makes it two cells wide.

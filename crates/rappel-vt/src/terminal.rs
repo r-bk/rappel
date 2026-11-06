@@ -8,7 +8,10 @@ use crate::{
     selection::{Lines, Pos, Selection, SelectionKind},
     snapshot::{CursorShape, Snapshot, SnapshotCursor},
 };
-use std::ops::Range;
+use std::{
+    fmt::{self, Write},
+    ops::Range,
+};
 use vte::{Params, ParamsIter, Parser, Perform};
 
 const MIN_COLS: usize = 2;
@@ -49,6 +52,11 @@ impl Terminal {
 
     pub fn snapshot(&mut self, snap: &mut Snapshot) {
         self.state.snapshot(snap);
+    }
+
+    pub fn take_replies(&mut self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self.state.replies.as_bytes());
+        self.state.replies.clear();
     }
 
     pub fn set_scrollback_limit(&mut self, bytes: usize) {
@@ -151,6 +159,7 @@ struct State {
     last_cell: Option<(usize, usize)>,
     last_char: Option<(char, usize)>,
     scratch: String,
+    replies: String,
 }
 
 impl State {
@@ -174,6 +183,30 @@ impl State {
             last_cell: None,
             last_char: None,
             scratch: String::new(),
+            replies: String::new(),
+        }
+    }
+
+    fn reply(&mut self, args: fmt::Arguments<'_>) {
+        let _ = self.replies.write_fmt(args);
+    }
+
+    fn device_status(&mut self, code: u16) {
+        match code {
+            5 => self.reply(format_args!("\x1b[0n")),
+            6 => {
+                let (top, _) = self.origin_bounds();
+                let row = self.cursor.row.saturating_sub(top) + 1;
+                let col = self.cursor.col + 1;
+                self.reply(format_args!("\x1b[{row};{col}R"));
+            }
+            _ => {}
+        }
+    }
+
+    fn terminal_parameters(&mut self, request: u16) {
+        if request <= 1 {
+            self.reply(format_args!("\x1b[{};1;1;128;128;1;0x", request + 2));
         }
     }
 
@@ -1011,6 +1044,11 @@ impl Perform for State {
             ([], 'Z') => self.tab_backward(n),
             ([], 'a') => self.set_col(self.cursor.col.saturating_add(n)),
             ([], 'b') => self.repeat(n),
+            ([], 'c') if param(params, 0) == 0 => self.reply(format_args!("\x1b[?62;22c")),
+            ([b'>'], 'c') if param(params, 0) == 0 => self.reply(format_args!("\x1b[>1;0;0c")),
+            ([b'='], 'c') if param(params, 0) == 0 => {
+                self.reply(format_args!("\x1bP!|00000000\x1b\\"));
+            }
             ([], 'd') => self.set_row(n - 1),
             ([], 'e') => {
                 let (top, _) = self.origin_bounds();
@@ -1022,12 +1060,14 @@ impl Perform for State {
             ([b'?'], 'h') => self.set_dec_modes(params, true),
             ([b'?'], 'l') => self.set_dec_modes(params, false),
             ([], 'm') => self.sgr(params),
+            ([], 'n') => self.device_status(param(params, 0)),
             ([], 'r') => self.set_margins(param(params, 0), param(params, 1)),
             ([], 's') => self.save_cursor(),
             ([], 'u') => self.restore_cursor(),
             ([b' '], 'q') => self.set_cursor_shape(param(params, 0)),
             ([b'!'], 'p') => self.soft_reset(),
             ([b'?'], 'W') if param(params, 0) == 5 => self.tabs = default_tabs(self.cols),
+            ([], 'x') => self.terminal_parameters(param(params, 0)),
             _ => {}
         }
     }
