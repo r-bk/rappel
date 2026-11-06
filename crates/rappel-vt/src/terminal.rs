@@ -5,6 +5,7 @@ use crate::{
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
+    mouse::{Mouse, MouseEvent, Tracking},
     osc, paste,
     reflow::{Point, reflow},
     scrollback::Scrollback,
@@ -70,6 +71,19 @@ impl Terminal {
 
     pub fn encode_paste(&self, text: &str, out: &mut Vec<u8>) {
         paste::encode(text, self.state.modes.bracketed_paste, out);
+    }
+
+    pub fn encode_mouse(&mut self, event: &MouseEvent, out: &mut Vec<u8>) {
+        let event = MouseEvent {
+            row: event.row.min(self.rows() - 1),
+            col: event.col.min(self.cols() - 1),
+            ..*event
+        };
+        self.state.mouse.encode(&event, out);
+    }
+
+    pub fn mouse_tracking(&self) -> bool {
+        self.state.mouse.tracking != Tracking::Off
     }
 
     pub fn synchronized_output(&self) -> bool {
@@ -212,6 +226,7 @@ struct State {
     events: Vec<Event>,
     colors: Option<Colors>,
     focused: bool,
+    mouse: Mouse,
 }
 
 impl State {
@@ -239,6 +254,7 @@ impl State {
             events: Vec::new(),
             colors: None,
             focused: true,
+            mouse: Mouse::default(),
         }
     }
 
@@ -319,7 +335,11 @@ impl State {
             7 => self.modes.autowrap,
             25 => self.modes.cursor_visible,
             47 | 1047 | 1049 => self.alternate_active,
+            1000 => self.mouse.tracking == Tracking::Click,
+            1002 => self.mouse.tracking == Tracking::Drag,
+            1003 => self.mouse.tracking == Tracking::Motion,
             1004 => self.modes.focus_events,
+            1006 => self.mouse.sgr,
             2004 => self.modes.bracketed_paste,
             2026 => self.modes.synchronized,
             2027 => self.modes.grapheme,
@@ -1022,12 +1042,16 @@ impl State {
                 Some(1048) => self.restore_cursor(),
                 Some(1049) if on => self.enter_alternate(true, true),
                 Some(1049) => self.leave_alternate(false, true),
+                Some(1000) => self.mouse.set_tracking(Tracking::Click, on),
+                Some(1002) => self.mouse.set_tracking(Tracking::Drag, on),
+                Some(1003) => self.mouse.set_tracking(Tracking::Motion, on),
                 Some(1004) => {
                     self.modes.focus_events = on;
                     if on {
                         self.report_focus();
                     }
                 }
+                Some(1006) => self.mouse.sgr = on,
                 Some(2004) => self.modes.bracketed_paste = on,
                 Some(2026) => self.modes.synchronized = on,
                 Some(2027) => self.modes.grapheme = on,
@@ -1099,6 +1123,7 @@ impl State {
         self.bottom = self.rows - 1;
         self.tabs = default_tabs(self.cols);
         self.modes = Modes::default();
+        self.mouse = Mouse::default();
         self.shape = CursorShape::default();
         self.last_char = None;
     }

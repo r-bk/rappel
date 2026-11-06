@@ -140,21 +140,25 @@ ANSI modes, set with `CSI Pm h` and reset with `CSI Pm l`:
 
 DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 
-| Mode | Name                 | Default | What rappel does                                                                                                                             | Reference                             |
-| ---- | -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| 5    | DECSCNM              | reset   | Shows the screen in reverse video                                                                                                            | [VT510][vt510-decscnm]                |
-| 6    | DECOM                | reset   | Origin mode: rows count from the top margin, and the cursor stays inside the scroll region. Setting or resetting it moves the cursor home    | [VT510][vt510-decom]                  |
-| 7    | DECAWM               | set     | Autowrap: a character printed past the last column goes to the next row                                                                      | [VT510][vt510-decawm]                 |
-| 25   | DECTCEM              | set     | Shows the cursor                                                                                                                             | [VT510][vt510-dectcem]                |
-| 47   | Alternate screen     | reset   | Switches to the alternate screen, which keeps its content                                                                                    | [xterm][x958]                         |
-| 1047 | Alternate screen     | reset   | Switches to the alternate screen, and clears it on the way back                                                                              | [xterm][x1022]                        |
-| 1048 | Save cursor          | -       | Setting it saves the cursor, as `ESC 7`; resetting it restores it, as `ESC 8`. DECRQM reports it as unknown, since it keeps no state         | [xterm][x1024]                        |
-| 1049 | Alternate screen     | reset   | Saves the cursor and switches to the alternate screen, cleared; on the way back restores the cursor                                          | [xterm][x1026]                        |
-| 1004 | Focus events         | reset   | Sends `CSI I` when the terminal gains the focus and `CSI O` when it loses it, and the current focus as soon as the mode is set               | [xterm][x979]                         |
-| 2004 | Bracketed paste      | reset   | Wraps each paste in `CSI 200 ~` and `CSI 201 ~`, as described under input below                                                              | [xterm][x1043]                        |
-| 2026 | Synchronized output  | reset   | Kept for the binary, which holds back frames while the mode is set (terminal plan, step 13)                                                  | [contour][contour-2026]               |
-| 2027 | Grapheme clusters    | set     | Joins the characters of a grapheme cluster into one cell, or two for a wide one. Reset, only zero-width characters join the cell before them | [terminal-unicode-core][unicode-core] |
-| 2031 | Color scheme reports | reset   | Sends `CSI ? 997 ; 1 n` when the color scheme turns dark and `CSI ? 997 ; 2 n` when it turns light                                           | [contour][contour-2031]               |
+| Mode | Name                 | Default | What rappel does                                                                                                                                                                    | Reference                             |
+| ---- | -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 5    | DECSCNM              | reset   | Shows the screen in reverse video                                                                                                                                                   | [VT510][vt510-decscnm]                |
+| 6    | DECOM                | reset   | Origin mode: rows count from the top margin, and the cursor stays inside the scroll region. Setting or resetting it moves the cursor home                                           | [VT510][vt510-decom]                  |
+| 7    | DECAWM               | set     | Autowrap: a character printed past the last column goes to the next row                                                                                                             | [VT510][vt510-decawm]                 |
+| 25   | DECTCEM              | set     | Shows the cursor                                                                                                                                                                    | [VT510][vt510-dectcem]                |
+| 47   | Alternate screen     | reset   | Switches to the alternate screen, which keeps its content                                                                                                                           | [xterm][x958]                         |
+| 1047 | Alternate screen     | reset   | Switches to the alternate screen, and clears it on the way back                                                                                                                     | [xterm][x1022]                        |
+| 1048 | Save cursor          | -       | Setting it saves the cursor, as `ESC 7`; resetting it restores it, as `ESC 8`. DECRQM reports it as unknown, since it keeps no state                                                | [xterm][x1024]                        |
+| 1049 | Alternate screen     | reset   | Saves the cursor and switches to the alternate screen, cleared; on the way back restores the cursor                                                                                 | [xterm][x1026]                        |
+| 1000 | Click tracking       | reset   | Reports presses and releases of mouse buttons, as described under input below. Setting 1000, 1002 or 1003 replaces the other two, and resetting any of them turns tracking off      | [xterm][x971]                         |
+| 1002 | Drag tracking        | reset   | Reports presses and releases, and motion while a button is down                                                                                                                     | [xterm][x975]                         |
+| 1003 | Motion tracking      | reset   | Reports presses and releases, and all motion                                                                                                                                        | [xterm][x977]                         |
+| 1004 | Focus events         | reset   | Sends `CSI I` when the terminal gains the focus and `CSI O` when it loses it, and the current focus as soon as the mode is set                                                      | [xterm][x979]                         |
+| 1006 | SGR mouse reports    | reset   | Sends mouse reports as decimal numbers after `CSI <`                                                                                                                                | [xterm][x981]                         |
+| 2004 | Bracketed paste      | reset   | Wraps each paste in `CSI 200 ~` and `CSI 201 ~`, as described under input below                                                                                                     | [xterm][x1043]                        |
+| 2026 | Synchronized output  | reset   | Kept for the binary, which holds back frames while the mode is set (terminal plan, step 13)                                                                                         | [contour][contour-2026]               |
+| 2027 | Grapheme clusters    | set     | Joins the characters of a grapheme cluster into one cell, or two for a wide one. Reset, only zero-width characters join the cell before them                                        | [terminal-unicode-core][unicode-core] |
+| 2031 | Color scheme reports | reset   | Sends `CSI ? 997 ; 1 n` when the color scheme turns dark and `CSI ? 997 ; 2 n` when it turns light                                                                                  | [contour][contour-2031]               |
 
 ## Graphic rendition
 
@@ -208,11 +212,30 @@ the PTY.
 - Outside bracketed paste, each `LF` becomes `CR`, the byte that the
   Enter key sends, so that `CR LF` becomes two of them.
 
+### Mouse
+
+While mode 1000, 1002 or 1003 is set, the program gets the mouse, and the
+binary passes mouse events to `rappel-vt` rather than select text.
+
+- A report carries a button code: 0, 1 and 2 for the left, middle and
+  right button, 64 to 67 for the wheel up, down, right and left, and
+  128 and 129 for the back and forward button. Shift adds 4, Alt 8 and
+  Ctrl 16 ([xterm][x2970], [xterm][x3023]).
+- A wheel step is a press without a release ([xterm][x3006]).
+- Motion adds 32 to the code, and is reported only when the pointer
+  reaches another cell ([xterm][x3091], [xterm][x3116]).
+- A cell past the screen is reported as its last row or column.
+- The default encoding is `CSI M Cb Cx Cy`: the code, the column and the
+  row, counted from 1, each plus 32 in one byte. A release has the code
+  3. A report past column or row 223 does not fit in a byte and is
+  dropped ([xterm][x2970]).
+- With mode 1006, a report is `CSI < Cb ; Cx ; Cy M`, in decimal, and a
+  release ends with `m` and keeps its button ([xterm][x3156]).
+
 ## Not handled yet
 
-- Key and mouse encoding (terminal plan, step 6): cursor key mode
-  (DECCKM, mode 1), modifyOtherKeys, the kitty keyboard protocol, and
-  mouse reporting in modes 1000, 1002, 1003 and 1006.
+- Key encoding (terminal plan, step 6): cursor key mode (DECCKM, mode
+  1), modifyOtherKeys and the kitty keyboard protocol.
 - Hyperlinks (OSC 8) and notifications (OSC 9 and 777), in M6
   (vision 21).
 
@@ -308,9 +331,19 @@ the PTY.
 [x261]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L261
 [x278]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L278
 [x2821]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2821
+[x2970]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2970
+[x3006]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3006
+[x3023]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3023
+[x3091]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3091
+[x3116]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3116
+[x3156]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3156
 [x316]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L316
 [x370]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L370
 [x767]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L767
 [x917]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L917
 [x958]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L958
+[x971]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L971
+[x975]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L975
+[x977]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L977
 [x979]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L979
+[x981]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L981
