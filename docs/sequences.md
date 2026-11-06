@@ -55,7 +55,7 @@ dispatch.
 | `ESC M`   | RI      | Moves the cursor one row up, and scrolls the region down at the top margin                                                                                    | [VT100][vt100-ri]                 |
 | `ESC =`   | DECKPAM | Sets the keypad to application mode, as mode 66 does; its digits, operators and Enter send SS3 forms while mode 1035 is reset, as described under input below | [xterm][x405]                     |
 | `ESC >`   | DECKPNM | Sets the keypad to numeric mode, as resetting mode 66 does                                                                                                    | [xterm][x407]                     |
-| `ESC c`   | RIS     | Resets the terminal: both screens, the scrollback, the selection, the modes, the tab stops and the cursor shape                                               | [VT510][vt510-ris]                |
+| `ESC c`   | RIS     | Resets the terminal: both screens, the scrollback, the selection, the modes, the kitty keyboard flags, the tab stops and the cursor shape                     | [VT510][vt510-ris]                |
 | `ESC # 8` | DECALN  | Fills the screen with `E`, resets the margins and origin mode, and moves the cursor home                                                                      | [VT510][vt510-decaln]             |
 | `ESC ( C` | SCS G0  | Selects the G0 character set: `B` ASCII, `A` British, where `#` is the pound sign, `0` DEC Special Graphics, the line drawing set. Other sets are ignored     | [VT510][vt510-scs], [xterm][x316] |
 | `ESC ) C` | SCS G1  | Selects the G1 character set, from the same sets                                                                                                              | [VT510][vt510-scs], [xterm][x370] |
@@ -111,28 +111,32 @@ dispatch.
 
 rappel queues each reply, and the binary writes it to the PTY.
 
-| Sequence                     | Name               | What rappel does                                                                                                                                                   | Reference                                  |
-| ---------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| `CSI c`                      | DA1                | Replies `CSI ? 62 ; 22 ; 52 c`: a VT220 with ANSI colors and clipboard access                                                                                      | [VT510][vt510-da1]                         |
-| `CSI > c`                    | DA2                | Replies `CSI > 1 ; 0 ; 0 c`: a VT220 of version 0                                                                                                                  | [VT510][vt510-da2]                         |
-| `CSI = c`                    | DA3                | Replies `DCS ! \| 00000000 ST`: a unit id of zeros                                                                                                                 | [VT510][vt510-da3]                         |
-| `CSI 5 n`                    | DSR                | Replies `CSI 0 n`: no malfunction                                                                                                                                  | [VT510][vt510-dsr-os]                      |
-| `CSI 6 n`                    | CPR                | Replies `CSI Pr ; Pc R` with the cursor row and column, the row counted from the top margin while origin mode is set                                               | [VT510][vt510-dsr-cpr]                     |
-| `CSI ? 996 n`                | Color scheme query | Replies `CSI ? 997 ; 1 n` for dark or `CSI ? 997 ; 2 n` for light, once the binary has set the colors                                                              | [contour][contour-2031]                    |
-| `CSI Ps x`                   | DECREQTPARM        | Replies `CSI 2 ; 1 ; 1 ; 128 ; 128 ; 1 ; 0 x` to 0, and the same with 3 to 1                                                                                       | [VT100][vt100-decreqtparm], [xterm][x1788] |
-| `CSI ? 4 m`                  | XTQMODKEYS         | Replies `CSI > 4 ; 1 m` or `CSI > 4 ; 2 m` with the level of modifyOtherKeys. Other resources are not answered                                                     | [xterm][x1355]                             |
-| `CSI Ps $ p`, `CSI ? Ps $ p` | DECRQM             | Replies `CSI Ps ; Pm $ y`, or `CSI ? Ps ; Pm $ y` for a DEC mode: Pm is 1 for a mode that is set, 2 for one that is reset, and 0 for one that rappel does not know | [VT510][vt510-decrqm]                      |
+| Sequence                     | Name                 | What rappel does                                                                                                                                                   | Reference                                  |
+| ---------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| `CSI c`                      | DA1                  | Replies `CSI ? 62 ; 22 ; 52 c`: a VT220 with ANSI colors and clipboard access                                                                                      | [VT510][vt510-da1]                         |
+| `CSI > c`                    | DA2                  | Replies `CSI > 1 ; 0 ; 0 c`: a VT220 of version 0                                                                                                                  | [VT510][vt510-da2]                         |
+| `CSI = c`                    | DA3                  | Replies `DCS ! \| 00000000 ST`: a unit id of zeros                                                                                                                 | [VT510][vt510-da3]                         |
+| `CSI 5 n`                    | DSR                  | Replies `CSI 0 n`: no malfunction                                                                                                                                  | [VT510][vt510-dsr-os]                      |
+| `CSI 6 n`                    | CPR                  | Replies `CSI Pr ; Pc R` with the cursor row and column, the row counted from the top margin while origin mode is set                                               | [VT510][vt510-dsr-cpr]                     |
+| `CSI ? 996 n`                | Color scheme query   | Replies `CSI ? 997 ; 1 n` for dark or `CSI ? 997 ; 2 n` for light, once the binary has set the colors                                                              | [contour][contour-2031]                    |
+| `CSI Ps x`                   | DECREQTPARM          | Replies `CSI 2 ; 1 ; 1 ; 128 ; 128 ; 1 ; 0 x` to 0, and the same with 3 to 1                                                                                       | [VT100][vt100-decreqtparm], [xterm][x1788] |
+| `CSI ? 4 m`                  | XTQMODKEYS           | Replies `CSI > 4 ; 1 m` or `CSI > 4 ; 2 m` with the level of modifyOtherKeys. Other resources are not answered                                                     | [xterm][x1355]                             |
+| `CSI ? u`                    | Kitty keyboard flags | Replies `CSI ? Pf u` with the flags of the kitty keyboard protocol on the active screen                                                                            | [kitty][kitty-flags]                       |
+| `CSI Ps $ p`, `CSI ? Ps $ p` | DECRQM               | Replies `CSI Ps ; Pm $ y`, or `CSI ? Ps ; Pm $ y` for a DEC mode: Pm is 1 for a mode that is set, 2 for one that is reset, and 0 for one that rappel does not know | [VT510][vt510-decrqm]                      |
 
 ### Resets and modes
 
-| Sequence                   | Name           | What rappel does                                                                                                                                                                                                 | Reference                            |
-| -------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `CSI ! p`                  | DECSTR         | Soft reset: shows the cursor, resets insert mode, origin mode, cursor key mode, keypad mode, modifyOtherKeys, the pen, the character sets, the margins, the saved cursor and the cursor shape, and sets autowrap | [VT510][vt510-decstr]                |
-| `CSI Pm h`, `CSI Pm l`     | SM, RM         | Set and reset the ANSI modes below                                                                                                                                                                               | [VT510][vt510-sm], [VT510][vt510-rm] |
-| `CSI ? Pm h`, `CSI ? Pm l` | DECSET, DECRST | Set and reset the DEC modes below                                                                                                                                                                                | [xterm][x917], [xterm][x1068]        |
-| `CSI > Pp ; Pv m`          | XTMODKEYS      | Sets modifyOtherKeys to level 2 for Pp 4 and Pv 2, and back to level 1 for Pp 0, 1, 2 or 4 with any other Pv or none, as in Ghostty; `CSI > m` counts as Pp 0. Other resources, and more parameters, are ignored | [xterm][x1328]                       |
-| `CSI > Ps n`               | XTMODKEYS      | Returns modifyOtherKeys to level 1, whatever Ps, as in Ghostty                                                                                                                                                   | [xterm][x1404]                       |
-| `CSI Pm m`                 | SGR            | Sets the pen, as below                                                                                                                                                                                           | [VT510][vt510-sgr]                   |
+| Sequence                   | Name                 | What rappel does                                                                                                                                                                                                 | Reference                            |
+| -------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `CSI ! p`                  | DECSTR               | Soft reset: shows the cursor, resets insert mode, origin mode, cursor key mode, keypad mode, modifyOtherKeys, the pen, the character sets, the margins, the saved cursor and the cursor shape, and sets autowrap | [VT510][vt510-decstr]                |
+| `CSI Pm h`, `CSI Pm l`     | SM, RM               | Set and reset the ANSI modes below                                                                                                                                                                               | [VT510][vt510-sm], [VT510][vt510-rm] |
+| `CSI ? Pm h`, `CSI ? Pm l` | DECSET, DECRST       | Set and reset the DEC modes below                                                                                                                                                                                | [xterm][x917], [xterm][x1068]        |
+| `CSI > Pp ; Pv m`          | XTMODKEYS            | Sets modifyOtherKeys to level 2 for Pp 4 and Pv 2, and back to level 1 for Pp 0, 1, 2 or 4 with any other Pv or none, as in Ghostty; `CSI > m` counts as Pp 0. Other resources, and more parameters, are ignored | [xterm][x1328]                       |
+| `CSI > Ps n`               | XTMODKEYS            | Returns modifyOtherKeys to level 1, whatever Ps, as in Ghostty                                                                                                                                                   | [xterm][x1404]                       |
+| `CSI = Pf ; Pm u`          | Kitty keyboard flags | Sets the flags of the active screen to Pf for Pm 1 or none, adds them for Pm 2, and removes them for Pm 3. Any other Pm, and a Pf past 31, are ignored, as in Ghostty                                            | [kitty][kitty-flags]                 |
+| `CSI > Pf u`               | Kitty keyboard flags | Pushes the flags of the active screen and sets them to Pf, or none. Each screen keeps 8 entries, and a push to a full stack drops the oldest. A Pf past 31 is ignored, as in Ghostty                             | [kitty][kitty-flags]                 |
+| `CSI < Ps u`               | Kitty keyboard flags | Pops Ps entries, or one, and returns to the flags before each push. Popping past the bottom resets the flags                                                                                                     | [kitty][kitty-flags]                 |
+| `CSI Pm m`                 | SGR                  | Sets the pen, as below                                                                                                                                                                                           | [VT510][vt510-sgr]                   |
 
 ## Modes
 
@@ -252,7 +256,8 @@ level 2. A release sends nothing.
   Super 8, so that it runs from 2 to 16 ([xterm][x2567]). Hyper, Meta
   and the locks are left out.
 - A key that gives text sends its text, with `ESC` before it while Alt
-  is held ([xterm][x2309]).
+  is held, unless the layout used Alt to make the text, as in Ghostty
+  ([xterm][x2309]).
 - With Ctrl alone, the letters other than `i` and `m` send `SOH` to
   `SUB`, space, `2` and `@` send `NUL`, `3` sends `ESC`, `4` and `\`
   send 0x1c, `5` and `]` send 0x1d, `6`, `^` and `~` send 0x1e, `7`,
@@ -298,9 +303,45 @@ level 2. A release sends nothing.
   too, and so does Backspace with any modifiers but Ctrl alone
   ([xterm][x2373]).
 
+### The kitty keyboard protocol
+
+A program that sets any flag of the kitty keyboard protocol gets keys in
+the forms of that protocol, as in Ghostty ([kitty][kitty-keyboard]).
+
+- Flag 1, disambiguate: while no modifier is held but the locks and, for
+  a key that gives text, those that the layout used to make it, a key
+  that gives text sends its text, and Enter, Tab and Backspace send
+  `CR`, `HT` and `DEL`, as in Ghostty. Every other key or combination
+  sends `CSI code ; m u`, except the cursor keys, Home, End, F1, F2 and
+  F4, which send `CSI 1 ; m X`, and Insert, Delete, Page Up, Page Down,
+  F3 and F5 to F12, which send `CSI n ; m ~`. Without modifiers, m and
+  the `1 ;` before a letter are left out ([kitty][kitty-disambiguate]).
+- The code of a key that gives text is the code point of the key
+  without Shift. Other keys have the codes of the kitty table, and the 5
+  of the keypad sends `CSI 57427 u`, as in Ghostty ([kitty][kitty-codes],
+  [kitty][kitty-table]). A key without a code sends its text.
+- m is 1 plus the sum of Shift 1, Alt 2, Ctrl 4, Super 8, Hyper 16,
+  Meta 32, Caps Lock 64 and Num Lock 128 ([kitty][kitty-mods]).
+- Flag 2, report events: a repeat adds `:2` after m and a release `:3`,
+  and a press adds `:1` in the forms with a letter, as in Ghostty. A key
+  that gives text still sends its text when pressed or repeated, and its
+  release as `CSI code ; 1 : 3 u`. Enter, Tab and Backspace send no
+  release without flag 8 ([kitty][kitty-events]).
+- Flag 4, report alternates: a key that sends `CSI code u` or
+  `CSI code ~` with a code that is not a control also sends the
+  character of its text while Shift is held, and the key of the base
+  layout when it differs from both, as `code:shifted:base`
+  ([kitty][kitty-alternates]).
+- Flag 8, report all keys: every key sends a CSI form, keys that give
+  text and Enter, Tab and Backspace included, and so do the modifier and
+  lock keys ([kitty][kitty-all]).
+- Flag 16, report text: a key that sends `CSI code u` also sends the
+  code points of its text, separated by `:` and without controls, as
+  `CSI code ; m ; text u`, unless Alt, Ctrl, Super, Hyper or Meta is
+  held. Releases carry no text ([kitty][kitty-text]).
+
 ## Not handled yet
 
-- The kitty keyboard protocol (terminal plan, step 6).
 - Hyperlinks (OSC 8) and notifications (OSC 9 and 777), in M6
   (vision 21).
 
@@ -309,8 +350,18 @@ level 2. A release sends nothing.
 [ctlseqs]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt
 [ecma-48]: https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf
 [fixterms]: https://www.leonerd.org.uk/hacks/fixterms/
+[kitty-all]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L408-L425
+[kitty-alternates]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L394-L404
+[kitty-codes]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L148-L180
 [kitty-ctrl]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L672-L709
+[kitty-disambiguate]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L343-L373
+[kitty-events]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L222-L242
 [kitty-f3]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L667-L670
+[kitty-flags]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L281-L339
+[kitty-keyboard]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1
+[kitty-mods]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L185-L218
+[kitty-table]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L588-L660
+[kitty-text]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L244-L265
 [kitty-underlines]: https://sw.kovidgoyal.net/kitty/underlines/
 [parser]: https://vt100.net/emu/dec_ansi_parser
 [rfc3986]: https://www.rfc-editor.org/rfc/rfc3986#section-2.1

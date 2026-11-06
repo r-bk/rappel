@@ -5,7 +5,7 @@ use crate::{
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
-    keys::{self, KeyEvent, KeyModes},
+    keys::{self, FlagStack, KeyEvent, KeyModes},
     mouse::{Mouse, MouseEvent, Tracking},
     osc, paste,
     reflow::{Point, reflow},
@@ -71,7 +71,8 @@ impl Terminal {
     }
 
     pub fn encode_key(&self, event: &KeyEvent, out: &mut Vec<u8>) {
-        keys::encode(event, &self.state.keys, out);
+        let flags = self.state.kitty().current();
+        keys::encode(event, &self.state.keys, flags, out);
     }
 
     pub fn encode_paste(&self, text: &str, out: &mut Vec<u8>) {
@@ -232,6 +233,7 @@ struct State {
     colors: Option<Colors>,
     focused: bool,
     keys: KeyModes,
+    kitty: [FlagStack; 2],
     mouse: Mouse,
 }
 
@@ -261,6 +263,7 @@ impl State {
             colors: None,
             focused: true,
             keys: KeyModes::default(),
+            kitty: [FlagStack::default(); 2],
             mouse: Mouse::default(),
         }
     }
@@ -397,6 +400,14 @@ impl State {
         if request <= 1 {
             self.reply(format_args!("\x1b[{};1;1;128;128;1;0x", request + 2));
         }
+    }
+
+    fn kitty(&self) -> &FlagStack {
+        &self.kitty[usize::from(self.alternate_active)]
+    }
+
+    fn kitty_mut(&mut self) -> &mut FlagStack {
+        &mut self.kitty[usize::from(self.alternate_active)]
     }
 
     fn grid(&mut self) -> &mut Grid {
@@ -1149,6 +1160,7 @@ impl State {
         self.tabs = default_tabs(self.cols);
         self.modes = Modes::default();
         self.keys = KeyModes::default();
+        self.kitty = [FlagStack::default(); 2];
         self.mouse = Mouse::default();
         self.shape = CursorShape::default();
         self.last_char = None;
@@ -1333,6 +1345,34 @@ impl Perform for State {
             ([], 'r') => self.set_margins(param(params, 0), param(params, 1)),
             ([], 's') => self.save_cursor(),
             ([], 'u') => self.restore_cursor(),
+            ([b'?'], 'u') => {
+                let flags = self.kitty().current();
+                self.reply(format_args!("\x1b[?{flags}u"));
+            }
+            ([b'='], 'u') => {
+                let mode = if params.len() > 1 {
+                    param(params, 1)
+                } else {
+                    1
+                };
+                self.kitty_mut().set(param(params, 0), mode);
+            }
+            ([b'>'], 'u') => {
+                let flags = if params.len() == 1 {
+                    param(params, 0)
+                } else {
+                    0
+                };
+                self.kitty_mut().push(flags);
+            }
+            ([b'<'], 'u') => {
+                let n = if params.len() == 1 {
+                    count(params, 0)
+                } else {
+                    1
+                };
+                self.kitty_mut().pop(n);
+            }
             ([b' '], 'q') => self.set_cursor_shape(param(params, 0)),
             ([b'!'], 'p') => self.soft_reset(),
             ([b'?'], 'W') if param(params, 0) == 5 => self.tabs = default_tabs(self.cols),
