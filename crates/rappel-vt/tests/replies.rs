@@ -52,6 +52,31 @@ fn status_reports_give_the_cursor_position() {
     assert_eq!(replies(&mut term, "\x1b[7n\x1b[n"), "");
 }
 
+// Exercises DECRQM for the ANSI and the DEC modes: a known mode reports
+// whether it is set, and an unknown one that it is not recognized.
+// Simulates programs that check for a mode before they use it, such as
+// those that look for grapheme clusters through mode 2027.
+#[test]
+fn mode_requests_report_the_state_of_modes() {
+    let mut term = Terminal::new(10, 3);
+    // Insert mode is off, then on; mode 2 is not one rappel knows.
+    assert_eq!(replies(&mut term, "\x1b[4$p"), "\x1b[4;2$y");
+    assert_eq!(replies(&mut term, "\x1b[4h\x1b[4$p"), "\x1b[4;1$y");
+    assert_eq!(replies(&mut term, "\x1b[2$p"), "\x1b[2;0$y");
+    // Autowrap and grapheme clusters are on, then autowrap is turned off.
+    assert_eq!(
+        replies(&mut term, "\x1b[?7$p\x1b[?2027$p\x1b[?7l\x1b[?7$p"),
+        "\x1b[?7;1$y\x1b[?2027;1$y\x1b[?7;2$y"
+    );
+    // The three alternate screen modes report the screen in use.
+    assert_eq!(
+        replies(&mut term, "\x1b[?1049h\x1b[?47$p\x1b[?1047$p\x1b[?1049$p"),
+        "\x1b[?47;1$y\x1b[?1047;1$y\x1b[?1049;1$y"
+    );
+    // A DEC mode that rappel does not know.
+    assert_eq!(replies(&mut term, "\x1b[?9$p"), "\x1b[?9;0$y");
+}
+
 // Exercises DECREQTPARM: a request of 0 or 1 is answered with the same
 // fixed parameters, its own value raised by 2, and other requests are not.
 // Simulates the terminal reports of vttest.
