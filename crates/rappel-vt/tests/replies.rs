@@ -134,6 +134,28 @@ fn color_scheme_reports_follow_mode_2031() {
     assert_eq!(replies(&mut term, ""), "\x1b[?997;1n");
 }
 
+// Exercises mode 1004: while it is set, each change of focus is reported,
+// and setting it reports the focus at once.
+// Simulates an editor that checks its files for changes when it gets the
+// focus back, while the user hides and shows the band.
+#[test]
+fn focus_events_follow_mode_1004() {
+    let mut term = Terminal::new(10, 3);
+    // Without the mode, a change of focus is not reported.
+    term.set_focus(false);
+    assert_eq!(replies(&mut term, "\x1b[?1004$p"), "\x1b[?1004;2$y");
+    // Setting the mode reports the focus as it is now.
+    assert_eq!(replies(&mut term, "\x1b[?1004h"), "\x1b[O");
+    // A change is reported once, a repeated state not at all.
+    term.set_focus(true);
+    term.set_focus(true);
+    assert_eq!(replies(&mut term, ""), "\x1b[I");
+    // Reset the mode: changes are not reported any more.
+    term.advance(b"\x1b[?1004l");
+    term.set_focus(false);
+    assert_eq!(replies(&mut term, ""), "");
+}
+
 // Exercises DECREQTPARM: a request of 0 or 1 is answered with the same
 // fixed parameters, its own value raised by 2, and other requests are not.
 // Simulates the terminal reports of vttest.
