@@ -5,6 +5,28 @@ rappel, and where it is documented. A sequence that is not listed is
 ignored. `crates/rappel-vt/AGENTS.md` keeps this file in step with the
 dispatch.
 
+## Standards
+
+The standards and terminals that define the sequences rappel handles,
+and what is planned. [By standard](#by-standard) lists the sequences of
+each one.
+
+| Standard                             | What rappel handles                                                                                                                                                    | Planned                                                |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| [ECMA-48][ecma-48], 5th edition      | The controls, cursor movement, editing and erasing, scrolling, tab stops, reports, insert mode, and the attributes and 8 colors of SGR                                 |                                                        |
+| DEC VT100 to VT520 ([VT510][vt510])  | Saving the cursor, scroll margins, character sets, cursor shapes, the cursor key and keypad modes, resets, reports, and the private modes of the screen and the cursor |                                                        |
+| SCO console ([VT510][vt510-scosc])   | Saving and restoring the cursor                                                                                                                                        |                                                        |
+| [xterm][ctlseqs]                     | The alternate screen, mouse reports, focus events, bracketed paste, the PC-style function keys, modifyOtherKeys, titles, color queries and clipboard writes            |                                                        |
+| aixterm ([xterm][x1250])             | The 8 bright colors of SGR                                                                                                                                             |                                                        |
+| ISO 8613-6 ([xterm][x1278])          | 256 colors and true colors in SGR                                                                                                                                      |                                                        |
+| [fixterms][fixterms]                 | The CSI u form of Ctrl combinations without a legacy form                                                                                                              |                                                        |
+| kitty                                | The [keyboard protocol][kitty-keyboard], and the styles and color of underlines ([kitty][kitty-underlines])                                                            | The graphics protocol, later (vision 21)               |
+| Contour                              | Synchronized output ([contour][contour-2026]), color scheme reports ([contour][contour-2031]), and grapheme clusters ([terminal-unicode-core][unicode-core])           |                                                        |
+| [Semantic prompts][semantic-prompts] | Prompt marks (OSC 133 A)                                                                                                                                               |                                                        |
+| VTE ([vte.sh][vte-sh])               | The working directory (OSC 7)                                                                                                                                          |                                                        |
+| Hyperlinks                           | Nothing yet                                                                                                                                                            | OSC 8, in M6 (vision 21)                               |
+| Notifications                        | Nothing yet                                                                                                                                                            | OSC 9, OSC 9;4 progress and OSC 777, in M6 (vision 21) |
+
 ## Notation
 
 - `ESC` is 0x1b, `CSI` is `ESC [`, `OSC` is `ESC ]`, `DCS` is `ESC P`, and
@@ -340,10 +362,51 @@ the forms of that protocol, as in Ghostty ([kitty][kitty-keyboard]).
   `CSI code ; m ; text u`, unless Alt, Ctrl, Super, Hyper or Meta is
   held. Releases carry no text ([kitty][kitty-text]).
 
-## Not handled yet
+## By standard
 
-- Hyperlinks (OSC 8) and notifications (OSC 9 and 777), in M6
-  (vision 21).
+The sequences of each standard, by the section that describes them.
+
+| Standard           | Section                                                     | Sequences                                                                  |
+| ------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| ECMA-48            | [Controls](#controls)                                       | `ENQ`, `BEL`, `BS`, `HT`, `LF`, `VT`, `FF`, `CR`, `SO`, `SI`, `CAN`, `SUB` |
+|                    | [Escape sequences](#escape-sequences-1)                     | NEL, HTS, RI, RIS                                                          |
+|                    | [Cursor](#cursor)                                           | CUU, CUD, CUF, HPR, CUB, CNL, CPL, CHA, HPA, CUP, HVP, VPA, VPR, CHT, CBT  |
+|                    | [Editing and erasing](#editing-and-erasing)                 | ICH, DCH, ECH, IL, DL, ED, EL, REP                                         |
+|                    | [Scrolling and tab stops](#scrolling-and-tab-stops)         | SU, SD, TBC                                                                |
+|                    | [Reports](#reports)                                         | DA1, DSR, CPR                                                              |
+|                    | [Resets and modes](#resets-and-modes)                       | SM, RM, SGR                                                                |
+|                    | [Modes](#modes)                                             | 4 IRM                                                                      |
+|                    | [Graphic rendition](#graphic-rendition)                     | 0 to 9, 21 to 25, 27 to 29, 30 to 37, 39, 40 to 47, 49, 53, 55             |
+| DEC VT100 to VT520 | [Escape sequences](#escape-sequences-1)                     | DECSC, DECRC, IND, DECKPAM, DECKPNM, DECALN, SCS                           |
+|                    | [Cursor](#cursor)                                           | DECSCUSR                                                                   |
+|                    | [Editing and erasing](#editing-and-erasing)                 | DECSED, DECSEL                                                             |
+|                    | [Scrolling and tab stops](#scrolling-and-tab-stops)         | DECSTBM, DECST8C                                                           |
+|                    | [Reports](#reports)                                         | DA2, DA3, DECREQTPARM, DECRQM                                              |
+|                    | [Resets and modes](#resets-and-modes)                       | DECSTR, DECSET, DECRST                                                     |
+|                    | [Modes](#modes)                                             | 20 LNM, 1 DECCKM, 5 DECSCNM, 6 DECOM, 7 DECAWM, 25 DECTCEM, 66 DECNKM      |
+|                    | [Keys](#keys)                                               | The SS3 forms of the cursor keys and the keypad                            |
+| SCO console        | [Cursor](#cursor)                                           | SCOSC, SCORC                                                               |
+| xterm              | [Reports](#reports)                                         | XTQMODKEYS                                                                 |
+|                    | [Resets and modes](#resets-and-modes)                       | XTMODKEYS                                                                  |
+|                    | [Modes](#modes)                                             | 47, 1047, 1048, 1049, 1000, 1002, 1003, 1004, 1006, 1035, 2004             |
+|                    | [Operating system commands](#operating-system-commands)     | OSC 0, 2, 10, 11, 52                                                       |
+|                    | [Pastes](#pastes)                                           | The markers of bracketed paste                                             |
+|                    | [Mouse](#mouse)                                             | The default and SGR reports                                                |
+|                    | [Keys](#keys)                                               | The PC-style function keys, modifyOtherKeys                                |
+| aixterm            | [Graphic rendition](#graphic-rendition)                     | 90 to 97, 100 to 107                                                       |
+| ISO 8613-6         | [Graphic rendition](#graphic-rendition)                     | 38 and 48 with `5` or `2`                                                  |
+| fixterms           | [Keys](#keys)                                               | The CSI u form of Ctrl combinations                                        |
+| kitty              | [Reports](#reports)                                         | `CSI ? u`                                                                  |
+|                    | [Resets and modes](#resets-and-modes)                       | `CSI = Pf ; Pm u`, `CSI > Pf u`, `CSI < Ps u`                              |
+|                    | [Graphic rendition](#graphic-rendition)                     | 4:0 to 4:5, 58, 59                                                         |
+|                    | [The kitty keyboard protocol](#the-kitty-keyboard-protocol) | The forms of keys under any flag                                           |
+| Contour            | [Reports](#reports)                                         | `CSI ? 996 n`                                                              |
+|                    | [Modes](#modes)                                             | 2026, 2027, 2031                                                           |
+| Semantic prompts   | [Operating system commands](#operating-system-commands)     | OSC 133 A                                                                  |
+| VTE                | [Operating system commands](#operating-system-commands)     | OSC 7                                                                      |
+
+IND and LNM are listed under DEC: ECMA-48 defined them until its 5th
+edition removed them ([ECMA-48][ecma-48] F.5.2 and F.8.2).
 
 [contour-2026]: https://contour-terminal.org/vt-extensions/synchronized-output/
 [contour-2031]: https://contour-terminal.org/vt-extensions/color-palette-update-notifications/
