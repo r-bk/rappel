@@ -16,11 +16,13 @@ it.
   parser lives inside `Terminal`, so a larger buffer needs more stack
   wherever a `Terminal` is created.
 - `docs/sequences.md` lists every sequence that the dispatch handles,
-  with what it does in rappel and a link to its documentation, indexes
-  them by the standard that defines them, and sums up each standard. A
-  change to the handling of a sequence updates the list, the index and
-  the summary in the same commit, and a sequence of a new standard adds
-  that standard to both.
+  with what it does in rappel and a link to its documentation, sums up
+  each standard, indexes the sequences by the standard that defines
+  them, and records where two definitions disagree and which one rappel
+  follows. A change to the handling of a sequence updates the list, the
+  summary, the index and the conflicts in the same commit: a sequence of
+  a new standard adds that standard to the summary and the index, and a
+  sequence that two definitions disagree on adds a row to the conflicts.
 - Replies to the program, such as the answers to device queries, wait in
   a queue until the binary takes them and writes them to the PTY. Events
   for the binary, such as a new title, wait in a queue of their own,
