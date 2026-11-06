@@ -1,4 +1,7 @@
-use rappel_vt::{CellWidth, ColorScheme, Colors, Event, SelectionKind, Snapshot, Terminal};
+use rappel_vt::{
+    CellWidth, ColorScheme, Colors, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
+    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, SelectionKind, Snapshot, Terminal,
+};
 
 const FRAGMENTS: &[&str] = &[
     "\x1b[",
@@ -80,6 +83,77 @@ const FRAGMENTS: &[&str] = &[
     "\u{1f468}",
     "\u{2764}",
     "\u{17d8}",
+    "1",
+    "66",
+    "1000",
+    "1002",
+    "1003",
+    "1006",
+    "\x1b=",
+    "\x1b>",
+    "\x1b[?1h",
+    "\x1b[?1000h",
+    "\x1b[?1003h",
+    "\x1b[?1006h",
+    "\x1b[?2004h",
+    "\x1b[?1003l",
+    "\x1b[?2004l",
+    "\x1b[?1035l",
+    "\x1b[=0u",
+    "\x1b[>4;2m",
+    "\x1b[?4m",
+    "\x1b[=11u",
+    "\x1b[>1u",
+    "\x1b[<u",
+    "\x1b[?u",
+];
+
+const SPACED: &[u8] = &[
+    0x00, 0x03, 0x04, 0x05, 0x08, 0x0f, 0x11, 0x12, 0x13, 0x15, 0x16, 0x17, 0x1a, 0x1b, 0x1c, 0x7f,
+];
+
+const MODS: [Mods; 8] = [
+    Mods::SHIFT,
+    Mods::ALT,
+    Mods::CTRL,
+    Mods::SUPER,
+    Mods::HYPER,
+    Mods::META,
+    Mods::CAPS_LOCK,
+    Mods::NUM_LOCK,
+];
+
+const KEYS: &[Key] = &[
+    Key::Escape,
+    Key::Enter,
+    Key::Tab,
+    Key::Backspace,
+    Key::Insert,
+    Key::Delete,
+    Key::Left,
+    Key::Up,
+    Key::PageDown,
+    Key::Home,
+    Key::End,
+    Key::CapsLock,
+    Key::ScrollLock,
+    Key::Menu,
+    Key::Keypad(KeypadKey::Zero),
+    Key::Keypad(KeypadKey::Enter),
+    Key::Keypad(KeypadKey::Equal),
+    Key::Keypad(KeypadKey::Begin),
+    Key::Keypad(KeypadKey::End),
+    Key::Media(MediaKey::Play),
+    Key::Modifier(ModifierKey::LeftShift),
+];
+
+const BUTTONS: [Option<MouseButton>; 6] = [
+    None,
+    Some(MouseButton::Left),
+    Some(MouseButton::Right),
+    Some(MouseButton::WheelUp),
+    Some(MouseButton::WheelRight),
+    Some(MouseButton::Forward),
 ];
 
 struct Rng(u64);
@@ -91,6 +165,71 @@ impl Rng {
         self.0 ^= self.0 << 17;
         self.0
     }
+}
+
+fn mods(bits: u64) -> Mods {
+    MODS.iter()
+        .enumerate()
+        .filter(|(i, _)| bits & (1 << i) != 0)
+        .fold(Mods::default(), |mods, (_, &m)| mods | m)
+}
+
+fn key(pick: u64) -> KeyEvent {
+    let c = |shift: u64| char::from_u32((pick >> shift) as u32 % 0x300).unwrap_or('x');
+    let key = match pick % 4 {
+        0 => KEYS[(pick >> 8) as usize % KEYS.len()],
+        1 => Key::F((pick >> 8) as u8 % 40),
+        _ => Key::Char(c(8)),
+    };
+    let actions = [KeyAction::Press, KeyAction::Repeat, KeyAction::Release];
+    KeyEvent {
+        key,
+        action: actions[(pick >> 20) as usize % 3],
+        mods: mods(pick >> 24),
+        consumed: mods(pick >> 32),
+        text: [c(40), c(48)][..(pick >> 56) as usize % 3].iter().collect(),
+        base: (pick & (1 << 61) != 0).then(|| c(52)),
+    }
+}
+
+fn mouse(pick: u64) -> MouseEvent {
+    let actions = [
+        MouseAction::Press,
+        MouseAction::Release,
+        MouseAction::Motion,
+    ];
+    MouseEvent {
+        action: actions[pick as usize % 3],
+        button: BUTTONS[(pick >> 8) as usize % BUTTONS.len()],
+        row: (pick >> 16) as u16 % 300,
+        col: (pick >> 32) as u16 % 300,
+        mods: mods(pick >> 48),
+    }
+}
+
+fn check_input(term: &mut Terminal, pick: u64, text: &str) {
+    // A key is valid UTF-8, since it holds only characters it was given.
+    let mut out = Vec::new();
+    term.encode_key(&key(pick), &mut out);
+    assert!(std::str::from_utf8(&out).is_ok(), "{out:?}");
+    // A mouse report is nothing, a default report of 6 bytes, or an SGR
+    // report in ASCII.
+    out.clear();
+    term.encode_mouse(&mouse(pick.rotate_left(17)), &mut out);
+    let sgr = out.starts_with(b"\x1b[<")
+        && out.is_ascii()
+        && (out.ends_with(b"M") || out.ends_with(b"m"));
+    assert!(out.is_empty() || sgr || (out.starts_with(b"\x1b[M") && out.len() == 6));
+    // A paste holds no ESC and no control that the TTY acts on, between
+    // the markers when they are there.
+    out.clear();
+    term.encode_paste(text, &mut out);
+    let inner = out
+        .strip_prefix(b"\x1b[200~")
+        .and_then(|rest| rest.strip_suffix(b"\x1b[201~"))
+        .unwrap_or(&out);
+    let allowed = |b: &u8| !SPACED.contains(b);
+    assert!(inner.iter().all(allowed), "{out:?}");
 }
 
 fn check(term: &mut Terminal, snap: &mut Snapshot) {
@@ -163,7 +302,7 @@ fn huge_parameters_are_clamped() {
     let mut snap = Snapshot::default();
     for sequence in [
         "@", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "P", "S", "T", "X",
-        "Z", "`", "a", "b", "d", "e", "f", "g", "r", " q", "c", "n", "x", "$p",
+        "Z", "`", "a", "b", "d", "e", "f", "g", "r", " q", "c", "n", "x", "$p", "u",
     ] {
         let mut term = Terminal::new(5, 3);
         // Print a character so that REP has one to repeat, then send the
@@ -173,16 +312,36 @@ fn huge_parameters_are_clamped() {
         term.advance(format!("\x1b[65535{sequence}").as_bytes());
         check(&mut term, &mut snap);
     }
+    for (prefix, last) in [
+        ('>', 'u'),
+        ('<', 'u'),
+        ('=', 'u'),
+        ('?', 'u'),
+        ('>', 'm'),
+        ('>', 'n'),
+        ('?', 'm'),
+    ] {
+        // Send the sequences with a prefix the same way, then encode a key
+        // under the flags and modes they left.
+        let mut term = Terminal::new(5, 3);
+        term.advance(format!("\x1b[{prefix}65535;65535{last}").as_bytes());
+        term.advance(format!("\x1b[{prefix}65535{last}").as_bytes());
+        check_input(&mut term, 0x1234_5678_9abc_def0, "x");
+        check(&mut term, &mut snap);
+    }
 }
 
-// Exercises resizes, the view, the selection, the focus, the colors and the
-// jumps between prompts between reads of random input: nothing panics,
-// every snapshot keeps its invariants, the snapshot kept across the calls
-// matches one taken from scratch, replies are ASCII, titles hold no
-// controls, and working directories are absolute and hold no NUL.
-// Simulates a window resized, scrolled back, selected in, focused and
-// switched between dark and light while hostile output arrives, under a
-// scrollback limit small enough to drop rows all the time.
+// Exercises resizes, the view, the selection, the focus, the colors, the
+// jumps between prompts and the encoding of keys, mouse events and pastes
+// between reads of random input: nothing panics, every snapshot keeps its
+// invariants, the snapshot kept across the calls matches one taken from
+// scratch, replies are ASCII, titles hold no controls, working directories
+// are absolute and hold no NUL, keys are UTF-8, mouse reports have one of
+// their forms, and pastes hold no ESC nor a control that the TTY acts on.
+// Simulates a window resized, scrolled back, selected in, focused,
+// switched between dark and light, typed in, clicked and pasted into while
+// hostile output arrives, under a scrollback limit small enough to drop
+// rows all the time.
 #[test]
 fn random_calls_keep_the_invariants() {
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -202,6 +361,9 @@ fn random_calls_keep_the_invariants() {
             }
         }
         term.advance(&chunk);
+        // Encode a key, a mouse event and the chunk as a paste, under the
+        // modes the input left.
+        check_input(&mut term, rng.next(), &String::from_utf8_lossy(&chunk));
         // Resize, move the view or select now and then.
         let pick = rng.next();
         let (a, b) = ((pick >> 8) as u16, (pick >> 24) as u16);
