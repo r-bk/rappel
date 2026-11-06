@@ -5,7 +5,7 @@ use crate::{
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
-    osc,
+    osc, paste,
     reflow::{Point, reflow},
     scrollback::Scrollback,
     selection::{Lines, Pos, Selection, SelectionKind},
@@ -66,6 +66,10 @@ impl Terminal {
 
     pub fn take_events(&mut self, out: &mut Vec<Event>) {
         out.append(&mut self.state.events);
+    }
+
+    pub fn encode_paste(&self, text: &str, out: &mut Vec<u8>) {
+        paste::encode(text, self.state.modes.bracketed_paste, out);
     }
 
     pub fn synchronized_output(&self) -> bool {

@@ -22,6 +22,9 @@ it.
   a queue until the binary takes them and writes them to the PTY. Events
   for the binary, such as a new title, wait in a queue of their own,
   which keeps only the newest event of each kind.
+- A paste never carries `ESC`, nor a control that the TTY acts on, such
+  as `^C`: they become spaces, so that pasted text cannot end a
+  bracketed paste, start a sequence or send a signal (vision 18).
 - A character takes the width that unicode-width gives it, at most two
   cells. A grapheme cluster takes the width of its first character; VS16
   right after it, or a second regional indicator, makes it two cells wide.

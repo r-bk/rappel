@@ -151,7 +151,7 @@ DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 | 1048 | Save cursor          | -       | Setting it saves the cursor, as `ESC 7`; resetting it restores it, as `ESC 8`. DECRQM reports it as unknown, since it keeps no state         | [xterm][x1024]                        |
 | 1049 | Alternate screen     | reset   | Saves the cursor and switches to the alternate screen, cleared; on the way back restores the cursor                                          | [xterm][x1026]                        |
 | 1004 | Focus events         | reset   | Sends `CSI I` when the terminal gains the focus and `CSI O` when it loses it, and the current focus as soon as the mode is set               | [xterm][x979]                         |
-| 2004 | Bracketed paste      | reset   | Kept for the paste encoding of the terminal plan, step 6                                                                                     | [xterm][x1043]                        |
+| 2004 | Bracketed paste      | reset   | Wraps each paste in `CSI 200 ~` and `CSI 201 ~`, as described under input below                                                              | [xterm][x1043]                        |
 | 2026 | Synchronized output  | reset   | Kept for the binary, which holds back frames while the mode is set (terminal plan, step 13)                                                  | [contour][contour-2026]               |
 | 2027 | Grapheme clusters    | set     | Joins the characters of a grapheme cluster into one cell, or two for a wide one. Reset, only zero-width characters join the cell before them | [terminal-unicode-core][unicode-core] |
 | 2031 | Color scheme reports | reset   | Sends `CSI ? 997 ; 1 n` when the color scheme turns dark and `CSI ? 997 ; 2 n` when it turns light                                           | [contour][contour-2031]               |
@@ -189,6 +189,24 @@ parameters with colons, such as `4:3`, are one parameter.
 | `OSC 10 ; ? ST`, `OSC 11 ; ? ST` | Color queries     | Replies `OSC 10 ; rgb:rrrr/gggg/bbbb` with the default foreground, or `OSC 11` with the background, ended as the query was, once the binary has set the colors. Requests to change a color are dropped                                       | [xterm][x2115], [xterm][x2116]                             |
 | `OSC 52 ; Pc ; Pd ST`            | Clipboard write   | Passes the base64 data Pd, decoded, to the binary as an event for each target in Pc: `c` or none the clipboard, `p` or `s` the primary selection. Empty data clears them. Reads (`?`), data that is not base64 and other targets are dropped | [xterm][x2156], [RFC 4648][rfc4648]                        |
 | `OSC 133 ; A ST`                 | Prompt start      | Marks the cursor row as the start of a prompt, so that the view can jump between prompts. Does not start a fresh line first, as the proposal asks. `B`, `C` and `D` are dropped                                                              | [semantic prompts][semantic-prompts]                       |
+
+## Input
+
+What rappel sends to the program when the user pastes, uses the mouse
+or presses keys. The binary takes it from `rappel-vt` and writes it to
+the PTY.
+
+### Pastes
+
+- While mode 2004 is set, a paste goes between `CSI 200 ~` and
+  `CSI 201 ~` ([xterm][x2821]).
+- In both modes, `ESC`, `NUL`, `ENQ`, `EOT`, `BS`, `DEL` and the
+  controls that the TTY acts on, `^C`, `^O`, `^Q`, `^R`, `^S`, `^U`,
+  `^V`, `^W`, `^Z` and `^\`, become spaces, as in Ghostty, so that
+  pasted text cannot end the paste early, start a sequence or send a
+  signal.
+- Outside bracketed paste, each `LF` becomes `CR`, the byte that the
+  Enter key sends, so that `CR LF` becomes two of them.
 
 ## Not handled yet
 
@@ -289,6 +307,7 @@ parameters with colons, such as `4:3`, are one parameter.
 [x251]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L251
 [x261]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L261
 [x278]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L278
+[x2821]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2821
 [x316]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L316
 [x370]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L370
 [x767]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L767
