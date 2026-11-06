@@ -68,6 +68,10 @@ impl Terminal {
         out.append(&mut self.state.events);
     }
 
+    pub fn synchronized_output(&self) -> bool {
+        self.state.modes.synchronized
+    }
+
     pub fn set_focus(&mut self, focused: bool) {
         if self.state.focused != focused {
             self.state.focused = focused;
@@ -152,6 +156,8 @@ struct Modes {
     grapheme: bool,
     report_scheme: bool,
     focus_events: bool,
+    bracketed_paste: bool,
+    synchronized: bool,
 }
 
 impl Default for Modes {
@@ -165,6 +171,8 @@ impl Default for Modes {
             grapheme: true,
             report_scheme: false,
             focus_events: false,
+            bracketed_paste: false,
+            synchronized: false,
         }
     }
 }
@@ -300,6 +308,8 @@ impl State {
             25 => self.modes.cursor_visible,
             47 | 1047 | 1049 => self.alternate_active,
             1004 => self.modes.focus_events,
+            2004 => self.modes.bracketed_paste,
+            2026 => self.modes.synchronized,
             2027 => self.modes.grapheme,
             2031 => self.modes.report_scheme,
             _ => return None,
@@ -985,6 +995,8 @@ impl State {
                         self.report_focus();
                     }
                 }
+                Some(2004) => self.modes.bracketed_paste = on,
+                Some(2026) => self.modes.synchronized = on,
                 Some(2027) => self.modes.grapheme = on,
                 Some(2031) => self.modes.report_scheme = on,
                 _ => {}
