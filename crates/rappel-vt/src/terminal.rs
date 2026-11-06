@@ -204,6 +204,41 @@ impl State {
         }
     }
 
+    fn report_mode(&mut self, private: bool, mode: u16) {
+        let state = if private {
+            self.dec_mode(mode)
+        } else {
+            self.ansi_mode(mode)
+        };
+        let value = match state {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        };
+        let prefix = if private { "?" } else { "" };
+        self.reply(format_args!("\x1b[{prefix}{mode};{value}$y"));
+    }
+
+    fn ansi_mode(&self, mode: u16) -> Option<bool> {
+        match mode {
+            4 => Some(self.modes.insert),
+            20 => Some(self.modes.newline),
+            _ => None,
+        }
+    }
+
+    fn dec_mode(&self, mode: u16) -> Option<bool> {
+        Some(match mode {
+            5 => self.modes.reverse_video,
+            6 => self.cursor.origin,
+            7 => self.modes.autowrap,
+            25 => self.modes.cursor_visible,
+            47 | 1047 | 1049 => self.alternate_active,
+            2027 => self.modes.grapheme,
+            _ => return None,
+        })
+    }
+
     fn terminal_parameters(&mut self, request: u16) {
         if request <= 1 {
             self.reply(format_args!("\x1b[{};1;1;128;128;1;0x", request + 2));
@@ -1059,6 +1094,8 @@ impl Perform for State {
             ([], 'l') => self.set_ansi_modes(params, false),
             ([b'?'], 'h') => self.set_dec_modes(params, true),
             ([b'?'], 'l') => self.set_dec_modes(params, false),
+            ([b'$'], 'p') => self.report_mode(false, param(params, 0)),
+            ([b'?', b'$'], 'p') => self.report_mode(true, param(params, 0)),
             ([], 'm') => self.sgr(params),
             ([], 'n') => self.device_status(param(params, 0)),
             ([], 'r') => self.set_margins(param(params, 0), param(params, 1)),
