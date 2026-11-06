@@ -15,6 +15,9 @@ it.
   parameters vte keeps, is dropped, since parts of it may be lost. The
   parser lives inside `Terminal`, so a larger buffer needs more stack
   wherever a `Terminal` is created.
+- `docs/sequences.md` lists every sequence that the dispatch handles,
+  with what it does in rappel and a link to its documentation. A change
+  to the handling of a sequence updates it in the same commit.
 - Replies to the program, such as the answers to device queries, wait in
   a queue until the binary takes them and writes them to the PTY. Events
   for the binary, such as a new title, wait in a queue of their own,

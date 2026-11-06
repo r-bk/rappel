@@ -16,6 +16,7 @@ architecture and the roadmap.
 | `docs/vision.md`     | vision, architecture, roadmap                  |
 | `docs/adr/`          | architecture decision records                  |
 | `docs/plans/`        | work plans                                     |
+| `docs/sequences.md`  | the escape sequences that rappel handles       |
 | `xtask/`             | the local check pipeline, run as `cargo xtask` |
 | `.githooks/`         | git hooks, enabled by `cargo xtask hooks`      |
 | `deny.toml`          | dependency policy, checked by cargo-deny       |
