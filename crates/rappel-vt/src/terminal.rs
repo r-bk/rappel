@@ -2,6 +2,7 @@ use crate::{
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
     cluster::{self, MAX_CLUSTER_CHARS},
+    event::Event,
     grid::{Grid, split_wide},
     reflow::{Point, reflow},
     scrollback::Scrollback,
@@ -17,16 +18,18 @@ use vte::{Params, ParamsIter, Parser, Perform};
 const MIN_COLS: usize = 2;
 const TAB_WIDTH: usize = 8;
 const ALTERNATE_FIRST_ID: u64 = 1 << 63;
+const OSC_LIMIT: usize = 64 << 10;
+const OSC_PARAMS: usize = 16;
 
 pub struct Terminal {
-    parser: Parser,
+    parser: Parser<OSC_LIMIT>,
     state: State,
 }
 
 impl Terminal {
     pub fn new(cols: u16, rows: u16) -> Terminal {
         Terminal {
-            parser: Parser::new(),
+            parser: Parser::new_with_size(),
             state: State::new(usize::from(cols).max(MIN_COLS), usize::from(rows).max(1)),
         }
     }
@@ -57,6 +60,10 @@ impl Terminal {
     pub fn take_replies(&mut self, out: &mut Vec<u8>) {
         out.extend_from_slice(self.state.replies.as_bytes());
         self.state.replies.clear();
+    }
+
+    pub fn take_events(&mut self, out: &mut Vec<Event>) {
+        out.append(&mut self.state.events);
     }
 
     pub fn set_scrollback_limit(&mut self, bytes: usize) {
@@ -160,6 +167,7 @@ struct State {
     last_char: Option<(char, usize)>,
     scratch: String,
     replies: String,
+    events: Vec<Event>,
 }
 
 impl State {
@@ -184,6 +192,7 @@ impl State {
             last_char: None,
             scratch: String::new(),
             replies: String::new(),
+            events: Vec::new(),
         }
     }
 
@@ -237,6 +246,20 @@ impl State {
             2027 => self.modes.grapheme,
             _ => return None,
         })
+    }
+
+    fn set_title(&mut self, parts: &[&[u8]]) {
+        let bytes = parts.join(&b';');
+        let title = String::from_utf8_lossy(&bytes)
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        self.push_event(Event::Title(title));
+    }
+
+    fn push_event(&mut self, event: Event) {
+        self.events.retain(|older| !event.supersedes(older));
+        self.events.push(event);
     }
 
     fn terminal_parameters(&mut self, request: u16) {
@@ -1041,8 +1064,16 @@ impl Perform for State {
         self.last_cell = None;
     }
 
-    fn osc_dispatch(&mut self, _params: &[&[u8]], _bell_terminated: bool) {
+    fn osc_dispatch(&mut self, params: &[&[u8]], _bell_terminated: bool) {
         self.last_cell = None;
+        let len: usize = params.iter().map(|param| param.len()).sum();
+        if len >= OSC_LIMIT || params.len() >= OSC_PARAMS {
+            return;
+        }
+        match params {
+            [b"0" | b"2", title @ ..] if !title.is_empty() => self.set_title(title),
+            _ => {}
+        }
     }
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {

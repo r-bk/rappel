@@ -11,8 +11,14 @@ it.
   65535.
 - vte is built without its `std` feature, so its OSC buffer is bounded
   (vision 11), and only the bare parser is used, never its `ansi` module.
+  The buffer holds 64 KiB, and a string that fills it, or the 16
+  parameters vte keeps, is dropped, since parts of it may be lost. The
+  parser lives inside `Terminal`, so a larger buffer needs more stack
+  wherever a `Terminal` is created.
 - Replies to the program, such as the answers to device queries, wait in
-  a queue until the binary takes them and writes them to the PTY.
+  a queue until the binary takes them and writes them to the PTY. Events
+  for the binary, such as a new title, wait in a queue of their own,
+  which keeps only the newest event of each kind.
 - A character takes the width that unicode-width gives it, at most two
   cells. A grapheme cluster takes the width of its first character; VS16
   right after it, or a second regional indicator, makes it two cells wide.
