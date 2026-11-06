@@ -41,6 +41,9 @@ it.
   on a resize, and stays under its limit in bytes. A row loses its
   trailing blank cells when it enters it, so a snapshot pads every row to
   the width of the screen.
+- A row keeps the mark of a prompt (OSC 133 A) while it moves, into the
+  scrollback too, and a reflow puts the mark on the first row of its
+  line. A row that ED erases loses it.
 - A resize reflows the primary screen and its scrollback, and keeps the
   cursor, the saved cursor and the top of the view on their text; a
   cursor whose row moves into the scrollback goes to the top-left corner.
