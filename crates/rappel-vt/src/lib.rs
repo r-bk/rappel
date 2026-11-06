@@ -5,6 +5,7 @@ mod colors;
 mod event;
 mod grid;
 mod osc;
+mod paste;
 mod reflow;
 mod scrollback;
 mod selection;
