@@ -5,6 +5,7 @@ use crate::{
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
+    keys::{self, KeyEvent, KeyModes},
     mouse::{Mouse, MouseEvent, Tracking},
     osc, paste,
     reflow::{Point, reflow},
@@ -67,6 +68,10 @@ impl Terminal {
 
     pub fn take_events(&mut self, out: &mut Vec<Event>) {
         out.append(&mut self.state.events);
+    }
+
+    pub fn encode_key(&self, event: &KeyEvent, out: &mut Vec<u8>) {
+        keys::encode(event, &self.state.keys, out);
     }
 
     pub fn encode_paste(&self, text: &str, out: &mut Vec<u8>) {
@@ -226,6 +231,7 @@ struct State {
     events: Vec<Event>,
     colors: Option<Colors>,
     focused: bool,
+    keys: KeyModes,
     mouse: Mouse,
 }
 
@@ -254,6 +260,7 @@ impl State {
             events: Vec::new(),
             colors: None,
             focused: true,
+            keys: KeyModes::default(),
             mouse: Mouse::default(),
         }
     }
@@ -330,16 +337,19 @@ impl State {
 
     fn dec_mode(&self, mode: u16) -> Option<bool> {
         Some(match mode {
+            1 => self.keys.cursor,
             5 => self.modes.reverse_video,
             6 => self.cursor.origin,
             7 => self.modes.autowrap,
             25 => self.modes.cursor_visible,
             47 | 1047 | 1049 => self.alternate_active,
+            66 => self.keys.keypad,
             1000 => self.mouse.tracking == Tracking::Click,
             1002 => self.mouse.tracking == Tracking::Drag,
             1003 => self.mouse.tracking == Tracking::Motion,
             1004 => self.modes.focus_events,
             1006 => self.mouse.sgr,
+            1035 => self.keys.numeric_keypad,
             2004 => self.modes.bracketed_paste,
             2026 => self.modes.synchronized,
             2027 => self.modes.grapheme,
@@ -1024,6 +1034,7 @@ impl State {
     fn set_dec_modes(&mut self, params: &Params, on: bool) {
         for param in params.iter() {
             match param.first() {
+                Some(1) => self.keys.cursor = on,
                 Some(5) => self.modes.reverse_video = on,
                 Some(6) => {
                     self.cursor.origin = on;
@@ -1034,6 +1045,7 @@ impl State {
                     self.cursor.wrap_next &= on;
                 }
                 Some(25) => self.modes.cursor_visible = on,
+                Some(66) => self.keys.keypad = on,
                 Some(47) if on => self.enter_alternate(false, false),
                 Some(47) => self.leave_alternate(false, false),
                 Some(1047) if on => self.enter_alternate(false, false),
@@ -1052,12 +1064,22 @@ impl State {
                     }
                 }
                 Some(1006) => self.mouse.sgr = on,
+                Some(1035) => self.keys.numeric_keypad = on,
                 Some(2004) => self.modes.bracketed_paste = on,
                 Some(2026) => self.modes.synchronized = on,
                 Some(2027) => self.modes.grapheme = on,
                 Some(2031) => self.modes.report_scheme = on,
                 _ => {}
             }
+        }
+    }
+
+    fn set_key_modifiers(&mut self, params: &Params) {
+        match param(params, 0) {
+            _ if params.len() > 2 => {}
+            0..=2 => self.keys.other_keys = false,
+            4 => self.keys.other_keys = params.len() == 2 && param(params, 1) == 2,
+            _ => {}
         }
     }
 
@@ -1098,6 +1120,9 @@ impl State {
 
     fn soft_reset(&mut self) {
         self.modes.cursor_visible = true;
+        self.keys.cursor = false;
+        self.keys.keypad = false;
+        self.keys.other_keys = false;
         self.modes.insert = false;
         self.modes.autowrap = true;
         self.cursor.origin = false;
@@ -1123,6 +1148,7 @@ impl State {
         self.bottom = self.rows - 1;
         self.tabs = default_tabs(self.cols);
         self.modes = Modes::default();
+        self.keys = KeyModes::default();
         self.mouse = Mouse::default();
         self.shape = CursorShape::default();
         self.last_char = None;
@@ -1296,6 +1322,12 @@ impl Perform for State {
             ([b'$'], 'p') => self.report_mode(false, param(params, 0)),
             ([b'?', b'$'], 'p') => self.report_mode(true, param(params, 0)),
             ([], 'm') => self.sgr(params),
+            ([b'>'], 'm') => self.set_key_modifiers(params),
+            ([b'>'], 'n') => self.keys.other_keys = false,
+            ([b'?'], 'm') if param(params, 0) == 4 => {
+                let level = if self.keys.other_keys { 2 } else { 1 };
+                self.reply(format_args!("\x1b[>4;{level}m"));
+            }
             ([], 'n') => self.device_status(param(params, 0)),
             ([b'?'], 'n') if param(params, 0) == 996 => self.report_scheme(),
             ([], 'r') => self.set_margins(param(params, 0), param(params, 1)),
@@ -1325,6 +1357,8 @@ impl Perform for State {
             ([], b'H') => self.tabs[self.cursor.col] = true,
             ([], b'M') => self.reverse_index(),
             ([], b'c') => self.reset(),
+            ([], b'=') => self.keys.keypad = true,
+            ([], b'>') => self.keys.keypad = false,
             ([b'#'], b'8') => self.alignment_test(),
             ([b'('], byte) => {
                 if let Some(charset) = Charset::from_final(byte) {

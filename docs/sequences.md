@@ -45,18 +45,20 @@ dispatch.
 
 ## Escape sequences
 
-| Sequence  | Name   | What rappel does                                                                                                                                          | Reference                         |
-| --------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `ESC 7`   | DECSC  | Saves the cursor: its position, the pen, origin mode and the character sets. Each screen keeps its own                                                    | [VT510][vt510-decsc]              |
-| `ESC 8`   | DECRC  | Restores the cursor that `ESC 7` saved on this screen, or the home position and the default pen                                                           | [VT510][vt510-decrc]              |
-| `ESC D`   | IND    | Moves the cursor one row down, and scrolls the region at the bottom margin                                                                                | [VT510][vt510-ind]                |
-| `ESC E`   | NEL    | `IND`, then moves the cursor to the first column                                                                                                          | [VT510][vt510-nel]                |
-| `ESC H`   | HTS    | Sets a tab stop at the cursor column                                                                                                                      | [VT510][vt510-hts]                |
-| `ESC M`   | RI     | Moves the cursor one row up, and scrolls the region down at the top margin                                                                                | [VT100][vt100-ri]                 |
-| `ESC c`   | RIS    | Resets the terminal: both screens, the scrollback, the selection, the modes, the tab stops and the cursor shape                                           | [VT510][vt510-ris]                |
-| `ESC # 8` | DECALN | Fills the screen with `E`, resets the margins and origin mode, and moves the cursor home                                                                  | [VT510][vt510-decaln]             |
-| `ESC ( C` | SCS G0 | Selects the G0 character set: `B` ASCII, `A` British, where `#` is the pound sign, `0` DEC Special Graphics, the line drawing set. Other sets are ignored | [VT510][vt510-scs], [xterm][x316] |
-| `ESC ) C` | SCS G1 | Selects the G1 character set, from the same sets                                                                                                          | [VT510][vt510-scs], [xterm][x370] |
+| Sequence  | Name    | What rappel does                                                                                                                                              | Reference                         |
+| --------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `ESC 7`   | DECSC   | Saves the cursor: its position, the pen, origin mode and the character sets. Each screen keeps its own                                                        | [VT510][vt510-decsc]              |
+| `ESC 8`   | DECRC   | Restores the cursor that `ESC 7` saved on this screen, or the home position and the default pen                                                               | [VT510][vt510-decrc]              |
+| `ESC D`   | IND     | Moves the cursor one row down, and scrolls the region at the bottom margin                                                                                    | [VT510][vt510-ind]                |
+| `ESC E`   | NEL     | `IND`, then moves the cursor to the first column                                                                                                              | [VT510][vt510-nel]                |
+| `ESC H`   | HTS     | Sets a tab stop at the cursor column                                                                                                                          | [VT510][vt510-hts]                |
+| `ESC M`   | RI      | Moves the cursor one row up, and scrolls the region down at the top margin                                                                                    | [VT100][vt100-ri]                 |
+| `ESC =`   | DECKPAM | Sets the keypad to application mode, as mode 66 does; its digits, operators and Enter send SS3 forms while mode 1035 is reset, as described under input below | [xterm][x405]                     |
+| `ESC >`   | DECKPNM | Sets the keypad to numeric mode, as resetting mode 66 does                                                                                                    | [xterm][x407]                     |
+| `ESC c`   | RIS     | Resets the terminal: both screens, the scrollback, the selection, the modes, the tab stops and the cursor shape                                               | [VT510][vt510-ris]                |
+| `ESC # 8` | DECALN  | Fills the screen with `E`, resets the margins and origin mode, and moves the cursor home                                                                      | [VT510][vt510-decaln]             |
+| `ESC ( C` | SCS G0  | Selects the G0 character set: `B` ASCII, `A` British, where `#` is the pound sign, `0` DEC Special Graphics, the line drawing set. Other sets are ignored     | [VT510][vt510-scs], [xterm][x316] |
+| `ESC ) C` | SCS G1  | Selects the G1 character set, from the same sets                                                                                                              | [VT510][vt510-scs], [xterm][x370] |
 
 ## Control sequences
 
@@ -118,16 +120,19 @@ rappel queues each reply, and the binary writes it to the PTY.
 | `CSI 6 n`                    | CPR                | Replies `CSI Pr ; Pc R` with the cursor row and column, the row counted from the top margin while origin mode is set                                               | [VT510][vt510-dsr-cpr]                     |
 | `CSI ? 996 n`                | Color scheme query | Replies `CSI ? 997 ; 1 n` for dark or `CSI ? 997 ; 2 n` for light, once the binary has set the colors                                                              | [contour][contour-2031]                    |
 | `CSI Ps x`                   | DECREQTPARM        | Replies `CSI 2 ; 1 ; 1 ; 128 ; 128 ; 1 ; 0 x` to 0, and the same with 3 to 1                                                                                       | [VT100][vt100-decreqtparm], [xterm][x1788] |
+| `CSI ? 4 m`                  | XTQMODKEYS         | Replies `CSI > 4 ; 1 m` or `CSI > 4 ; 2 m` with the level of modifyOtherKeys. Other resources are not answered                                                     | [xterm][x1355]                             |
 | `CSI Ps $ p`, `CSI ? Ps $ p` | DECRQM             | Replies `CSI Ps ; Pm $ y`, or `CSI ? Ps ; Pm $ y` for a DEC mode: Pm is 1 for a mode that is set, 2 for one that is reset, and 0 for one that rappel does not know | [VT510][vt510-decrqm]                      |
 
 ### Resets and modes
 
-| Sequence                   | Name           | What rappel does                                                                                                                                                  | Reference                            |
-| -------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `CSI ! p`                  | DECSTR         | Soft reset: shows the cursor, resets insert mode, origin mode, the pen, the character sets, the margins, the saved cursor and the cursor shape, and sets autowrap | [VT510][vt510-decstr]                |
-| `CSI Pm h`, `CSI Pm l`     | SM, RM         | Set and reset the ANSI modes below                                                                                                                                | [VT510][vt510-sm], [VT510][vt510-rm] |
-| `CSI ? Pm h`, `CSI ? Pm l` | DECSET, DECRST | Set and reset the DEC modes below                                                                                                                                 | [xterm][x917], [xterm][x1068]        |
-| `CSI Pm m`                 | SGR            | Sets the pen, as below                                                                                                                                            | [VT510][vt510-sgr]                   |
+| Sequence                   | Name           | What rappel does                                                                                                                                                                                                 | Reference                            |
+| -------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `CSI ! p`                  | DECSTR         | Soft reset: shows the cursor, resets insert mode, origin mode, cursor key mode, keypad mode, modifyOtherKeys, the pen, the character sets, the margins, the saved cursor and the cursor shape, and sets autowrap | [VT510][vt510-decstr]                |
+| `CSI Pm h`, `CSI Pm l`     | SM, RM         | Set and reset the ANSI modes below                                                                                                                                                                               | [VT510][vt510-sm], [VT510][vt510-rm] |
+| `CSI ? Pm h`, `CSI ? Pm l` | DECSET, DECRST | Set and reset the DEC modes below                                                                                                                                                                                | [xterm][x917], [xterm][x1068]        |
+| `CSI > Pp ; Pv m`          | XTMODKEYS      | Sets modifyOtherKeys to level 2 for Pp 4 and Pv 2, and back to level 1 for Pp 0, 1, 2 or 4 with any other Pv or none, as in Ghostty; `CSI > m` counts as Pp 0. Other resources, and more parameters, are ignored | [xterm][x1328]                       |
+| `CSI > Ps n`               | XTMODKEYS      | Returns modifyOtherKeys to level 1, whatever Ps, as in Ghostty                                                                                                                                                   | [xterm][x1404]                       |
+| `CSI Pm m`                 | SGR            | Sets the pen, as below                                                                                                                                                                                           | [VT510][vt510-sgr]                   |
 
 ## Modes
 
@@ -142,11 +147,13 @@ DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 
 | Mode | Name                 | Default | What rappel does                                                                                                                                                                    | Reference                             |
 | ---- | -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 1    | DECCKM               | reset   | Cursor key mode: the cursor keys and Home and End send SS3 forms rather than CSI ones                                                                                               | [xterm][x919]                         |
 | 5    | DECSCNM              | reset   | Shows the screen in reverse video                                                                                                                                                   | [VT510][vt510-decscnm]                |
 | 6    | DECOM                | reset   | Origin mode: rows count from the top margin, and the cursor stays inside the scroll region. Setting or resetting it moves the cursor home                                           | [VT510][vt510-decom]                  |
 | 7    | DECAWM               | set     | Autowrap: a character printed past the last column goes to the next row                                                                                                             | [VT510][vt510-decawm]                 |
 | 25   | DECTCEM              | set     | Shows the cursor                                                                                                                                                                    | [VT510][vt510-dectcem]                |
 | 47   | Alternate screen     | reset   | Switches to the alternate screen, which keeps its content                                                                                                                           | [xterm][x958]                         |
+| 66   | DECNKM               | reset   | Keypad mode: set, the keypad sends SS3 forms while mode 1035 is reset, as after `ESC =`                                                                                             | [xterm][x962]                         |
 | 1047 | Alternate screen     | reset   | Switches to the alternate screen, and clears it on the way back                                                                                                                     | [xterm][x1022]                        |
 | 1048 | Save cursor          | -       | Setting it saves the cursor, as `ESC 7`; resetting it restores it, as `ESC 8`. DECRQM reports it as unknown, since it keeps no state                                                | [xterm][x1024]                        |
 | 1049 | Alternate screen     | reset   | Saves the cursor and switches to the alternate screen, cleared; on the way back restores the cursor                                                                                 | [xterm][x1026]                        |
@@ -155,6 +162,7 @@ DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 | 1003 | Motion tracking      | reset   | Reports presses and releases, and all motion                                                                                                                                        | [xterm][x977]                         |
 | 1004 | Focus events         | reset   | Sends `CSI I` when the terminal gains the focus and `CSI O` when it loses it, and the current focus as soon as the mode is set                                                      | [xterm][x979]                         |
 | 1006 | SGR mouse reports    | reset   | Sends mouse reports as decimal numbers after `CSI <`                                                                                                                                | [xterm][x981]                         |
+| 1035 | Num Lock keypad      | set     | Keeps the keypad numeric whatever its mode, as Ghostty does by default                                                                                                              | [xterm][x998]                         |
 | 2004 | Bracketed paste      | reset   | Wraps each paste in `CSI 200 ~` and `CSI 201 ~`, as described under input below                                                                                                     | [xterm][x1043]                        |
 | 2026 | Synchronized output  | reset   | Kept for the binary, which holds back frames while the mode is set (terminal plan, step 13)                                                                                         | [contour][contour-2026]               |
 | 2027 | Grapheme clusters    | set     | Joins the characters of a grapheme cluster into one cell, or two for a wide one. Reset, only zero-width characters join the cell before them                                        | [terminal-unicode-core][unicode-core] |
@@ -232,10 +240,67 @@ binary passes mouse events to `rappel-vt` rather than select text.
 - With mode 1006, a report is `CSI < Cb ; Cx ; Cy M`, in decimal, and a
   release ends with `m` and keeps its button ([xterm][x3156]).
 
+### Keys
+
+The binary passes each key event to `rappel-vt`, which encodes presses
+and repeats as Ghostty does: the keys with a legacy form in that form, the
+Ctrl combinations without one in the CSI u form of fixterms, and most
+modified keys in xterm's form while a program sets modifyOtherKeys to
+level 2. A release sends nothing.
+
+- A modifier parameter m is 1 plus the sum of Shift 1, Alt 2, Ctrl 4 and
+  Super 8, so that it runs from 2 to 16 ([xterm][x2567]). Hyper, Meta
+  and the locks are left out.
+- A key that gives text sends its text, with `ESC` before it while Alt
+  is held ([xterm][x2309]).
+- With Ctrl alone, the letters other than `i` and `m` send `SOH` to
+  `SUB`, space, `2` and `@` send `NUL`, `3` sends `ESC`, `4` and `\`
+  send 0x1c, `5` and `]` send 0x1d, `6`, `^` and `~` send 0x1e, `7`,
+  `/` and `_` send 0x1f, `8` and `?` send `DEL`, and `0`, `1` and `9`
+  send themselves, with `ESC` before them while Alt is held
+  ([kitty][kitty-ctrl]). Shift held with Ctrl counts only on a letter or
+  `@`: Ctrl+Shift+-, which makes `_`, sends 0x1f. A key whose character
+  is not ASCII, as on a Cyrillic layout, takes its control from the key
+  of the base layout.
+- Every other combination with Ctrl, Ctrl+I, Ctrl+M and Ctrl+[ among
+  them, sends `CSI code ; m u`, where code is the code point of the
+  character, a letter in lowercase, and m counts Shift, Alt and Ctrl
+  only. Shift is left out when it made the character, as `@` from `2`
+  ([fixterms][fixterms]).
+- Escape sends `ESC`, and `ESC ESC` with Alt. Enter sends `CR`, and Tab
+  `HT`, both with `ESC` before them with Alt; Shift+Tab sends `CSI Z`.
+  Backspace sends `DEL`, `BS` with Ctrl, and `ESC` before either with
+  Alt. Other combinations send `CSI 27 ; m ; code ~` with the code of
+  the key: 27, 13, 9 or 127 ([xterm][x2360]).
+- The cursor keys and Home and End send `CSI A` to `CSI D`, `CSI H` and
+  `CSI F`, or the same after `SS3` while DECCKM is set
+  ([xterm][x2470]). Insert, Delete, Page Up, Page Down and Menu send
+  `CSI 2 ~`, `CSI 3 ~`, `CSI 5 ~`, `CSI 6 ~` and `CSI 29 ~`.
+- F1 to F4 send `SS3 P` to `SS3 S`, and F5 to F12 `CSI 15 ~` to
+  `CSI 24 ~`, as in xterm ([xterm][x2457]). F13 to F25 send `CSI 25 ~`,
+  `CSI 26 ~`, `CSI 28 ~`, `CSI 29 ~`, `CSI 31 ~` to `CSI 34 ~` and
+  `CSI 42 ~` to `CSI 46 ~`, and F26 to F35 nothing, as in Ghostty.
+- With modifiers, these keys send `CSI 1 ; m X` in place of `CSI X` or
+  `SS3 X`, and `CSI n ; m ~` in place of `CSI n ~`. F3 sends
+  `CSI 13 ; m ~`, since `CSI 1 ; m R` reads as a cursor position report
+  ([kitty][kitty-f3]).
+- The keypad sends its characters, and Enter `CR`, whatever the
+  modifiers. While it is in application mode and mode 1035 is reset, its
+  digits, operators and Enter send `SS3 p` to `SS3 y`, `SS3 j` to
+  `SS3 o` and `SS3 M`, with m before the letter for a modifier
+  ([xterm][x2491]). Its `=` and `,` act as the keys of those characters,
+  its cursor block as the cursor block of the keyboard, and its 5 sends
+  `CSI E`.
+- With modifyOtherKeys at level 2, a key that gives one character sends
+  `CSI 27 ; m ; code ~` with any modifier but Shift alone, and with
+  Shift alone when the character is space or between `@` and `DEL`.
+  Escape, Enter and Tab with Alt, and Shift+Tab, send `CSI 27` forms
+  too, and so does Backspace with any modifiers but Ctrl alone
+  ([xterm][x2373]).
+
 ## Not handled yet
 
-- Key encoding (terminal plan, step 6): cursor key mode (DECCKM, mode
-  1), modifyOtherKeys and the kitty keyboard protocol.
+- The kitty keyboard protocol (terminal plan, step 6).
 - Hyperlinks (OSC 8) and notifications (OSC 9 and 777), in M6
   (vision 21).
 
@@ -243,6 +308,9 @@ binary passes mouse events to `rappel-vt` rather than select text.
 [contour-2031]: https://contour-terminal.org/vt-extensions/color-palette-update-notifications/
 [ctlseqs]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt
 [ecma-48]: https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf
+[fixterms]: https://www.leonerd.org.uk/hacks/fixterms/
+[kitty-ctrl]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L672-L709
+[kitty-f3]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L667-L670
 [kitty-underlines]: https://sw.kovidgoyal.net/kitty/underlines/
 [parser]: https://vt100.net/emu/dec_ansi_parser
 [rfc3986]: https://www.rfc-editor.org/rfc/rfc3986#section-2.1
@@ -321,13 +389,23 @@ binary passes mouse events to `rappel-vt` rather than select text.
 [x1278]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1278
 [x1299]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1299
 [x1314]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1314
+[x1328]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1328
+[x1355]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1355
+[x1404]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1404
 [x1788]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1788
 [x2034]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2034
 [x2036]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2036
 [x2115]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2115
 [x2116]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2116
 [x2156]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2156
+[x2309]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2309
+[x2360]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2360
+[x2373]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2373
+[x2457]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2457
+[x2470]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2470
+[x2491]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2491
 [x251]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L251
+[x2567]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2567
 [x261]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L261
 [x278]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L278
 [x2821]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2821
@@ -339,11 +417,16 @@ binary passes mouse events to `rappel-vt` rather than select text.
 [x3156]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3156
 [x316]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L316
 [x370]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L370
+[x405]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L405
+[x407]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L407
 [x767]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L767
 [x917]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L917
+[x919]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L919
 [x958]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L958
+[x962]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L962
 [x971]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L971
 [x975]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L975
 [x977]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L977
 [x979]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L979
 [x981]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L981
+[x998]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L998
