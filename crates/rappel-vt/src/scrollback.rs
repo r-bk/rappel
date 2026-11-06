@@ -117,6 +117,7 @@ mod tests {
             id: 0,
             cells,
             wrapped,
+            prompt: false,
             damaged: false,
             changed: 0,
         }

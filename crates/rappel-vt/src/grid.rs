@@ -8,6 +8,7 @@ pub(crate) struct Row {
     pub(crate) id: u64,
     pub(crate) cells: Vec<Cell>,
     pub(crate) wrapped: bool,
+    pub(crate) prompt: bool,
     pub(crate) damaged: bool,
     pub(crate) changed: u64,
 }
@@ -59,6 +60,7 @@ impl Grid {
         self.make_row(Line {
             cells,
             wrapped: false,
+            prompt: false,
         })
     }
 
@@ -69,6 +71,7 @@ impl Grid {
             id,
             cells: line.cells,
             wrapped: line.wrapped,
+            prompt: line.prompt,
             damaged: true,
             changed: self.touch(),
         }
@@ -144,6 +147,7 @@ impl Grid {
         for row in start..end.min(self.rows.len()) {
             self.erase(row, 0, self.cols, style);
             self.set_wrapped(row, false);
+            self.rows[row].prompt = false;
         }
     }
 

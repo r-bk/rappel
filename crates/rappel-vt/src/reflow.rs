@@ -12,6 +12,7 @@ pub(crate) struct Point {
 pub(crate) struct Line {
     pub(crate) cells: Vec<Cell>,
     pub(crate) wrapped: bool,
+    pub(crate) prompt: bool,
 }
 
 impl Line {
@@ -32,8 +33,10 @@ pub(crate) fn reflow(mut rows: Vec<Row>, cols: usize, points: &mut [Point]) -> V
             last += 1;
         }
         let mut cells = Vec::new();
+        let mut prompt = false;
         marks.clear();
         for (r, row) in rows.iter_mut().enumerate().take(last + 1).skip(first) {
+            prompt |= row.prompt;
             for (p, point) in old.iter().enumerate() {
                 if point.row == r {
                     marks.push((p, cells.len() + point.col));
@@ -53,7 +56,9 @@ pub(crate) fn reflow(mut rows: Vec<Row>, cols: usize, points: &mut [Point]) -> V
         if cells.len() < keep {
             cells.resize(keep, blank);
         }
+        let start = out.len();
         split(cells, cols, &marks, points, &mut out);
+        out[start].prompt = prompt;
         first = last + 1;
     }
     out
@@ -77,6 +82,7 @@ fn split(
             out.push(Line {
                 cells: std::mem::replace(&mut row, Vec::with_capacity(cols.min(len - at))),
                 wrapped: true,
+                prompt: false,
             });
         }
         for &(p, mark) in marks {
@@ -92,6 +98,7 @@ fn split(
     out.push(Line {
         cells: row,
         wrapped: false,
+        prompt: false,
     });
 }
 

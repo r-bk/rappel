@@ -113,6 +113,14 @@ impl Terminal {
         self.state.view = 0;
     }
 
+    pub fn scroll_view_to_previous_prompt(&mut self) {
+        self.state.scroll_to_prompt(false);
+    }
+
+    pub fn scroll_view_to_next_prompt(&mut self) {
+        self.state.scroll_to_prompt(true);
+    }
+
     pub fn select(&mut self, row: u16, col: u16, kind: SelectionKind) {
         let pos = self.state.view_pos(row, col);
         self.state.set_selection(kind, pos, pos);
@@ -545,6 +553,27 @@ impl State {
         }
         if let Some(saved) = saved {
             self.saved[0] = Some(place(saved, points[SAVED]));
+        }
+    }
+
+    fn scroll_to_prompt(&mut self, forward: bool) {
+        if self.alternate_active {
+            return;
+        }
+        let screen = self.screen_line();
+        let top = screen - self.view as u64;
+        let found = {
+            let lines = self.lines();
+            let prompt = |line: &u64| lines.row(*line).is_some_and(|row| row.prompt);
+            if forward {
+                (top + 1..screen + self.rows as u64).find(prompt)
+            } else {
+                (lines.first..top).rev().find(prompt)
+            }
+        };
+        if let Some(line) = found {
+            self.view = usize::try_from(screen.saturating_sub(line)).unwrap_or(usize::MAX);
+            self.clamp_view();
         }
     }
 
@@ -1173,6 +1202,10 @@ impl Perform for State {
             [b"10", b"?"] => self.report_color(10, bell_terminated),
             [b"11", b"?"] => self.report_color(11, bell_terminated),
             [b"52", targets, data] => self.copy(targets, data),
+            [b"133", b"A", ..] => {
+                let row = self.cursor.row;
+                self.grid().rows[row].prompt = true;
+            }
             [b"7", uri @ ..] if !uri.is_empty() => {
                 if let Some((host, path)) = osc::file_uri(&uri.join(&b';')) {
                     self.push_event(Event::WorkingDirectory { host, path });
