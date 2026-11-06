@@ -3,6 +3,7 @@ mod charset;
 mod cluster;
 mod event;
 mod grid;
+mod osc;
 mod reflow;
 mod scrollback;
 mod selection;
