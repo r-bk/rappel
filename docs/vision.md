@@ -792,6 +792,9 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - bracketed paste, focus events, SGR mouse reporting
   - styled and colored underlines
   - reflow on resize
+
+  `docs/sequences.md` lists the sequences handled so far, what each one
+  does in rappel, and where it is documented.
 - **IME.** text-input-v3 preedit text is drawn at the cursor. While
   composing, key events are not encoded for the kitty protocol.
 - **TERM.** `xterm-256color` at first; a terminfo entry for rappel later.
