@@ -20,6 +20,10 @@ impl Mods {
     pub fn is_empty(self) -> bool {
         self.0 == 0
     }
+
+    pub(crate) fn bits(self) -> u8 {
+        self.0
+    }
 }
 
 impl BitOr for Mods {
