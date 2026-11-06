@@ -4,6 +4,7 @@ use crate::{
     cluster::{self, MAX_CLUSTER_CHARS},
     event::Event,
     grid::{Grid, split_wide},
+    osc,
     reflow::{Point, reflow},
     scrollback::Scrollback,
     selection::{Lines, Pos, Selection, SelectionKind},
@@ -1072,6 +1073,11 @@ impl Perform for State {
         }
         match params {
             [b"0" | b"2", title @ ..] if !title.is_empty() => self.set_title(title),
+            [b"7", uri @ ..] if !uri.is_empty() => {
+                if let Some((host, path)) = osc::file_uri(&uri.join(&b';')) {
+                    self.push_event(Event::WorkingDirectory { host, path });
+                }
+            }
             _ => {}
         }
     }
