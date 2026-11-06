@@ -8,8 +8,8 @@ fn replies(term: &mut Terminal, input: &str) -> String {
 }
 
 // Exercises the three device attribute queries: rappel answers as a VT220
-// with ANSI colors, of version 0, with a unit id of zeros, and ignores a
-// query with a parameter other than 0.
+// with ANSI colors and clipboard access, of version 0, with a unit id of
+// zeros, and ignores a query with a parameter other than 0.
 // Simulates vim, which asks for the secondary attributes at start, and
 // vttest, which asks for all three.
 #[test]
@@ -18,7 +18,7 @@ fn device_attributes_name_a_vt220() {
     // Ask for the primary attributes, without and with the 0 parameter.
     assert_eq!(
         replies(&mut term, "\x1b[c\x1b[0c"),
-        "\x1b[?62;22c".repeat(2)
+        "\x1b[?62;22;52c".repeat(2)
     );
     // Ask for the secondary and the tertiary attributes.
     assert_eq!(replies(&mut term, "\x1b[>c"), "\x1b[>1;0;0c");

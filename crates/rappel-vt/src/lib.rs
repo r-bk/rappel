@@ -11,7 +11,7 @@ mod snapshot;
 mod terminal;
 
 pub use cell::{Attrs, Cell, CellWidth, Color, Style, Underline};
-pub use event::Event;
+pub use event::{CopyTarget, Event};
 pub use selection::SelectionKind;
 pub use snapshot::{CursorShape, Snapshot, SnapshotCursor, SnapshotRow};
 pub use terminal::Terminal;

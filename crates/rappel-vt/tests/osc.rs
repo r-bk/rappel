@@ -1,4 +1,4 @@
-use rappel_vt::{Event, Terminal};
+use rappel_vt::{CopyTarget, Event, Terminal};
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
 
 fn events(term: &mut Terminal, input: &[u8]) -> Vec<Event> {
@@ -153,6 +153,95 @@ fn osc_7_drops_what_is_not_a_file_uri() {
         let input = format!("\x1b]7;{uri}\x07");
         assert_eq!(events(&mut term, input.as_bytes()), [], "{uri}");
     }
+}
+
+fn copy(target: CopyTarget, text: &str) -> Event {
+    Event::Copy {
+        target,
+        text: text.to_owned(),
+    }
+}
+
+// Exercises OSC 52 writes: the data is base64, `c` names the clipboard,
+// `p` and `s` the primary selection, no target the clipboard, and empty
+// data clears its targets.
+// Simulates neovim copying through OSC 52 over SSH, and a program that
+// clears the clipboard.
+#[test]
+fn osc_52_writes_the_clipboard_and_the_primary_selection() {
+    use CopyTarget::{Clipboard, Primary};
+    let mut term = Terminal::new(10, 3);
+    // The clipboard by name, then by no name.
+    assert_eq!(
+        events(&mut term, b"\x1b]52;c;aGVsbG8=\x07"),
+        [copy(Clipboard, "hello")]
+    );
+    assert_eq!(
+        events(&mut term, b"\x1b]52;;aGk=\x1b\\"),
+        [copy(Clipboard, "hi")]
+    );
+    // Two names of the primary selection give one write.
+    assert_eq!(
+        events(&mut term, b"\x1b]52;ps;aGk=\x07"),
+        [copy(Primary, "hi")]
+    );
+    // Both targets in one string.
+    assert_eq!(
+        events(&mut term, b"\x1b]52;sc;aGk=\x07"),
+        [copy(Clipboard, "hi"), copy(Primary, "hi")]
+    );
+    // Empty data clears the clipboard.
+    assert_eq!(events(&mut term, b"\x1b]52;c;\x07"), [copy(Clipboard, "")]);
+    // Bytes that are not UTF-8 become U+FFFD.
+    assert_eq!(
+        events(&mut term, b"\x1b]52;c;aP8=\x07"),
+        [copy(Clipboard, "h\u{fffd}")]
+    );
+}
+
+// Exercises the queue of events with clipboard writes: a new write replaces
+// one that waits for the same target, and leaves the other target alone.
+// Simulates a program that copies several times between two takes.
+#[test]
+fn only_the_newest_write_to_each_target_waits() {
+    use CopyTarget::{Clipboard, Primary};
+    let mut term = Terminal::new(10, 3);
+    // Write both targets, then the clipboard again, before a take.
+    term.advance(b"\x1b]52;cp;aGk=\x07");
+    assert_eq!(
+        events(&mut term, b"\x1b]52;c;aGVsbG8=\x07"),
+        [copy(Primary, "hi"), copy(Clipboard, "hello")]
+    );
+}
+
+// Exercises the OSC 52 strings that are dropped: reads of the clipboard
+// (vision 18), data that is not base64, and targets other than the
+// clipboard and the primary selection.
+// Simulates a program that tries to read the clipboard, and broken or
+// hostile output.
+#[test]
+fn osc_52_drops_reads_and_broken_data() {
+    let mut term = Terminal::new(10, 3);
+    for input in [
+        // A read of the clipboard.
+        "\x1b]52;c;?\x07",
+        // Data cut short, padding inside a quad or before the last one, three
+        // padding bytes, and a byte outside the alphabet.
+        "\x1b]52;c;aGk\x07",
+        "\x1b]52;c;a=Gk\x07",
+        "\x1b]52;c;aGk=aGk=\x07",
+        "\x1b]52;c;a===\x07",
+        "\x1b]52;c;aG k\x07",
+        // A cut buffer of xterm, and no data at all.
+        "\x1b]52;0;aGk=\x07",
+        "\x1b]52;c\x07",
+    ] {
+        assert_eq!(events(&mut term, input.as_bytes()), [], "{input:?}");
+    }
+    // The read gets no reply either.
+    let mut replies = Vec::new();
+    term.take_replies(&mut replies);
+    assert!(replies.is_empty());
 }
 
 // Exercises the cap on OSC strings: a string that fills the 64 KiB buffer

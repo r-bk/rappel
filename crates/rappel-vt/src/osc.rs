@@ -39,3 +39,35 @@ fn hex_digit(byte: u8) -> Option<u8> {
     let digit = char::from(byte).to_digit(16)?;
     u8::try_from(digit).ok()
 }
+
+pub(crate) fn base64(input: &[u8]) -> Option<Vec<u8>> {
+    let (quads, rest) = input.as_chunks::<4>();
+    if !rest.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(quads.len() * 3);
+    for (i, quad) in quads.iter().enumerate() {
+        let pad = quad.iter().rev().take_while(|&&b| b == b'=').count();
+        if pad > 2 || (pad > 0 && i + 1 != quads.len()) {
+            return None;
+        }
+        let mut value = 0u32;
+        for &byte in &quad[..4 - pad] {
+            value = value << 6 | u32::from(sextet(byte)?);
+        }
+        value <<= 6 * pad;
+        out.extend_from_slice(&value.to_be_bytes()[1..4 - pad]);
+    }
+    Some(out)
+}
+
+fn sextet(byte: u8) -> Option<u8> {
+    match byte {
+        b'A'..=b'Z' => Some(byte - b'A'),
+        b'a'..=b'z' => Some(byte - b'a' + 26),
+        b'0'..=b'9' => Some(byte - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}

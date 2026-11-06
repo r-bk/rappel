@@ -2,7 +2,7 @@ use crate::{
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
     cluster::{self, MAX_CLUSTER_CHARS},
-    event::Event,
+    event::{CopyTarget, Event},
     grid::{Grid, split_wide},
     osc,
     reflow::{Point, reflow},
@@ -261,6 +261,27 @@ impl State {
     fn push_event(&mut self, event: Event) {
         self.events.retain(|older| !event.supersedes(older));
         self.events.push(event);
+    }
+
+    fn copy(&mut self, targets: &[u8], data: &[u8]) {
+        if data == b"?" {
+            return;
+        }
+        let Some(bytes) = osc::base64(data) else {
+            return;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let clipboard = targets.is_empty() || targets.contains(&b'c');
+        let primary = targets.iter().any(|&t| t == b'p' || t == b's');
+        for (target, on) in [
+            (CopyTarget::Clipboard, clipboard),
+            (CopyTarget::Primary, primary),
+        ] {
+            if on {
+                let text = text.clone().into_owned();
+                self.push_event(Event::Copy { target, text });
+            }
+        }
     }
 
     fn terminal_parameters(&mut self, request: u16) {
@@ -1073,6 +1094,7 @@ impl Perform for State {
         }
         match params {
             [b"0" | b"2", title @ ..] if !title.is_empty() => self.set_title(title),
+            [b"52", targets, data] => self.copy(targets, data),
             [b"7", uri @ ..] if !uri.is_empty() => {
                 if let Some((host, path)) = osc::file_uri(&uri.join(&b';')) {
                     self.push_event(Event::WorkingDirectory { host, path });
@@ -1116,7 +1138,7 @@ impl Perform for State {
             ([], 'Z') => self.tab_backward(n),
             ([], 'a') => self.set_col(self.cursor.col.saturating_add(n)),
             ([], 'b') => self.repeat(n),
-            ([], 'c') if param(params, 0) == 0 => self.reply(format_args!("\x1b[?62;22c")),
+            ([], 'c') if param(params, 0) == 0 => self.reply(format_args!("\x1b[?62;22;52c")),
             ([b'>'], 'c') if param(params, 0) == 0 => self.reply(format_args!("\x1b[>1;0;0c")),
             ([b'='], 'c') if param(params, 0) == 0 => {
                 self.reply(format_args!("\x1bP!|00000000\x1b\\"));
