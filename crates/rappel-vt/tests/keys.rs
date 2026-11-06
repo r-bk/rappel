@@ -5,6 +5,7 @@ fn key(key: Key, mods: Mods, text: &str) -> KeyEvent {
         key,
         action: KeyAction::Press,
         mods,
+        consumed: Mods::default(),
         text: text.to_string(),
         base: None,
     }
@@ -28,7 +29,8 @@ fn replies(term: &mut Terminal, input: &str) -> String {
 }
 
 // Exercises keys that give text: plain and shifted keys send their text,
-// Alt adds ESC before it, Super leaves it, and a release sends nothing.
+// Alt adds ESC before it unless the layout used Alt to make the text,
+// Super leaves it, and a release sends nothing.
 // Simulates typing in a shell, and the Alt shortcuts of readline.
 #[test]
 fn text_keys_send_their_text() {
@@ -48,6 +50,14 @@ fn text_keys_send_their_text() {
     // Alt.
     assert_eq!(encode(&term, &a(Mods::default(), "")), "");
     assert_eq!(encode(&term, &a(Mods::ALT, "")), "\x1ba");
+    // An Alt that the layout used to make the text adds no ESC; without
+    // text it still does.
+    let consumed = |text| KeyEvent {
+        consumed: Mods::ALT,
+        ..a(Mods::ALT, text)
+    };
+    assert_eq!(encode(&term, &consumed("\u{e5}")), "\u{e5}");
+    assert_eq!(encode(&term, &consumed("")), "\x1ba");
     // A repeat sends the same as a press, and a release sends nothing.
     let mut event = a(Mods::default(), "a");
     event.action = KeyAction::Repeat;
