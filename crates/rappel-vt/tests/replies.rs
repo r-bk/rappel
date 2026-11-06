@@ -156,6 +156,28 @@ fn focus_events_follow_mode_1004() {
     assert_eq!(replies(&mut term, ""), "");
 }
 
+// Exercises modes 2004 and 2026: both are kept and reported through
+// DECRQM, and the binary reads whether output is synchronized.
+// Simulates a shell that turns bracketed paste on for its prompt, and a
+// program that draws each frame between setting and resetting mode 2026.
+#[test]
+fn paste_and_synchronized_output_modes_are_kept() {
+    let mut term = Terminal::new(10, 3);
+    assert_eq!(
+        replies(&mut term, "\x1b[?2004h\x1b[?2004$p\x1b[?2026$p"),
+        "\x1b[?2004;1$y\x1b[?2026;2$y"
+    );
+    assert!(!term.synchronized_output());
+    // Start a frame: output is synchronized until the frame ends.
+    assert_eq!(
+        replies(&mut term, "\x1b[?2026h\x1b[?2026$p"),
+        "\x1b[?2026;1$y"
+    );
+    assert!(term.synchronized_output());
+    term.advance(b"frame\x1b[?2026l");
+    assert!(!term.synchronized_output());
+}
+
 // Exercises DECREQTPARM: a request of 0 or 1 is answered with the same
 // fixed parameters, its own value raised by 2, and other requests are not.
 // Simulates the terminal reports of vttest.
