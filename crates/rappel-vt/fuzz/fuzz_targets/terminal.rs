@@ -1,7 +1,74 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use rappel_vt::{CellWidth, ColorScheme, Colors, Event, SelectionKind, Snapshot, Terminal};
+use rappel_vt::{
+    CellWidth, ColorScheme, Colors, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
+    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, SelectionKind, Snapshot, Terminal,
+};
+
+const SPACED: &[u8] = &[
+    0x00, 0x03, 0x04, 0x05, 0x08, 0x0f, 0x11, 0x12, 0x13, 0x15, 0x16, 0x17, 0x1a, 0x1b, 0x1c, 0x7f,
+];
+
+const MODS: [Mods; 8] = [
+    Mods::SHIFT,
+    Mods::ALT,
+    Mods::CTRL,
+    Mods::SUPER,
+    Mods::HYPER,
+    Mods::META,
+    Mods::CAPS_LOCK,
+    Mods::NUM_LOCK,
+];
+
+const KEYS: &[Key] = &[
+    Key::Escape,
+    Key::Enter,
+    Key::Tab,
+    Key::Backspace,
+    Key::Insert,
+    Key::Delete,
+    Key::Left,
+    Key::Right,
+    Key::Up,
+    Key::Down,
+    Key::PageUp,
+    Key::PageDown,
+    Key::Home,
+    Key::End,
+    Key::CapsLock,
+    Key::ScrollLock,
+    Key::NumLock,
+    Key::PrintScreen,
+    Key::Pause,
+    Key::Menu,
+    Key::Keypad(KeypadKey::Zero),
+    Key::Keypad(KeypadKey::Nine),
+    Key::Keypad(KeypadKey::Decimal),
+    Key::Keypad(KeypadKey::Enter),
+    Key::Keypad(KeypadKey::Equal),
+    Key::Keypad(KeypadKey::Separator),
+    Key::Keypad(KeypadKey::Left),
+    Key::Keypad(KeypadKey::Begin),
+    Key::Keypad(KeypadKey::Delete),
+    Key::Media(MediaKey::Play),
+    Key::Media(MediaKey::MuteVolume),
+    Key::Modifier(ModifierKey::LeftShift),
+    Key::Modifier(ModifierKey::IsoLevel5Shift),
+];
+
+const BUTTONS: [Option<MouseButton>; 10] = [
+    None,
+    Some(MouseButton::Left),
+    Some(MouseButton::Middle),
+    Some(MouseButton::Right),
+    Some(MouseButton::WheelUp),
+    Some(MouseButton::WheelDown),
+    Some(MouseButton::WheelLeft),
+    Some(MouseButton::WheelRight),
+    Some(MouseButton::Back),
+    Some(MouseButton::Forward),
+];
 
 fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
     let (cols, rows) = (usize::from(term.cols()), usize::from(term.rows()));
@@ -56,6 +123,48 @@ fn check_output(term: &mut Terminal) {
     }
 }
 
+fn mods(bits: u8) -> Mods {
+    MODS.iter()
+        .enumerate()
+        .filter(|(i, _)| bits & (1 << i) != 0)
+        .fold(Mods::default(), |mods, (_, &m)| mods | m)
+}
+
+fn key(chunk: &[u8]) -> KeyEvent {
+    let arg = |i: usize| chunk.get(i).copied().unwrap_or(0);
+    let c = |i: usize| char::from_u32(u32::from(arg(i)) | u32::from(arg(i + 1) % 4) << 8);
+    let key = match arg(1) % 4 {
+        0 => KEYS[usize::from(arg(2)) % KEYS.len()],
+        1 => Key::F(arg(2)),
+        _ => Key::Char(c(2).unwrap_or('x')),
+    };
+    let actions = [KeyAction::Press, KeyAction::Repeat, KeyAction::Release];
+    KeyEvent {
+        key,
+        action: actions[usize::from(arg(4) % 3)],
+        mods: mods(arg(5)),
+        consumed: mods(arg(6)),
+        text: String::from_utf8_lossy(chunk.get(10..14).unwrap_or_default()).into_owned(),
+        base: c(8).filter(|_| arg(9) & 2 != 0),
+    }
+}
+
+fn mouse(chunk: &[u8]) -> MouseEvent {
+    let arg = |i: usize| chunk.get(i).copied().unwrap_or(0);
+    let actions = [
+        MouseAction::Press,
+        MouseAction::Release,
+        MouseAction::Motion,
+    ];
+    MouseEvent {
+        action: actions[usize::from(arg(1) % 3)],
+        button: BUTTONS[usize::from(arg(2)) % BUTTONS.len()],
+        row: u16::from_le_bytes([arg(3), arg(4)]),
+        col: u16::from_le_bytes([arg(5), arg(6)]),
+        mods: mods(arg(7)),
+    }
+}
+
 fn call(term: &mut Terminal, chunk: &[u8]) {
     let arg = |i: usize| chunk.get(i).copied().unwrap_or(0);
     let kinds = [
@@ -84,22 +193,49 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
         8 => term.scroll_view_to_previous_prompt(),
         9 => term.scroll_view_to_next_prompt(),
         10 => _ = term.synchronized_output(),
+        11 => {
+            let mut out = Vec::new();
+            term.encode_key(&key(chunk), &mut out);
+            assert!(std::str::from_utf8(&out).is_ok());
+        }
+        12 => {
+            let mut out = Vec::new();
+            term.encode_mouse(&mouse(chunk), &mut out);
+            let sgr = out.starts_with(b"\x1b[<")
+                && out.is_ascii()
+                && (out.ends_with(b"M") || out.ends_with(b"m"));
+            assert!(out.is_empty() || sgr || (out.starts_with(b"\x1b[M") && out.len() == 6));
+        }
+        13 => {
+            let mut out = Vec::new();
+            term.encode_paste(&String::from_utf8_lossy(chunk), &mut out);
+            let inner = out
+                .strip_prefix(b"\x1b[200~")
+                .and_then(|rest| rest.strip_suffix(b"\x1b[201~"))
+                .unwrap_or(&out);
+            let allowed = |b: &u8| !SPACED.contains(b);
+            assert!(inner.iter().all(allowed));
+        }
+        14 => _ = term.mouse_tracking(),
         _ => {}
     }
 }
 
 // Exercises the dispatch, the state, resizes, the view, the selection, the
-// replies and the events with any bytes: nothing panics, the snapshot kept
-// across reads matches one taken from scratch, every snapshot keeps its
-// invariants: whole rows, wide cells followed by their tails, the cursor
-// on the screen, clusters under their cap and selections inside the rows,
-// replies are ASCII, titles hold no controls, and working directories are
-// absolute and hold no NUL.
+// replies, the events and the encoding of keys, mouse events and pastes
+// with any bytes: nothing panics, the snapshot kept across reads matches
+// one taken from scratch, every snapshot keeps its invariants: whole rows,
+// wide cells followed by their tails, the cursor on the screen, clusters
+// under their cap and selections inside the rows, replies are ASCII,
+// titles hold no controls, working directories are absolute and hold no
+// NUL, keys are UTF-8, mouse reports have one of their forms, and pastes
+// hold no ESC nor a control that the TTY acts on.
 // Simulates a program that writes anything, read from the PTY in chunks of
 // 1 to 256 bytes, one length per input, on screens from the smallest rappel
 // allows up to 127 by 63 cells, under a scrollback limit of up to 255 KiB,
 // while the user resizes the window, scrolls back, jumps between prompts,
-// selects, moves the focus and switches between dark and light.
+// selects, moves the focus, switches between dark and light, types, uses
+// the mouse and pastes.
 fuzz_target!(|data: &[u8]| {
     // The first four bytes pick the screen size, the length of a read and
     // the scrollback limit.
