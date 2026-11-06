@@ -1,4 +1,4 @@
-use rappel_vt::{CellWidth, SelectionKind, Snapshot, Terminal};
+use rappel_vt::{CellWidth, ColorScheme, Colors, Event, SelectionKind, Snapshot, Terminal};
 
 const FRAGMENTS: &[&str] = &[
     "\x1b[",
@@ -53,6 +53,21 @@ const FRAGMENTS: &[&str] = &[
     "\x0e",
     "\x0f",
     "\x1b]0;t\x07",
+    "\x1b]7;file://h/p%41\x07",
+    "%00",
+    "\x1b]52;c;aGk=\x07",
+    "\x1b]133;A\x07",
+    "\x1b]10;?\x07",
+    "$",
+    "=",
+    "n",
+    "x",
+    "996",
+    "1004",
+    "2004",
+    "2026",
+    "2031",
+    "\x05",
     "\x1bP1$q\x1b\\",
     "a",
     "Z",
@@ -148,7 +163,7 @@ fn huge_parameters_are_clamped() {
     let mut snap = Snapshot::default();
     for sequence in [
         "@", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "P", "S", "T", "X",
-        "Z", "`", "a", "b", "d", "e", "f", "g", "r", " q",
+        "Z", "`", "a", "b", "d", "e", "f", "g", "r", " q", "c", "n", "x", "$p",
     ] {
         let mut term = Terminal::new(5, 3);
         // Print a character so that REP has one to repeat, then send the
@@ -160,12 +175,14 @@ fn huge_parameters_are_clamped() {
     }
 }
 
-// Exercises resizes, the view and the selection between reads of random
-// input: nothing panics, every snapshot keeps its invariants, and the
-// snapshot kept across the calls matches one taken from scratch.
-// Simulates a window resized, scrolled back and selected in while hostile
-// output arrives, under a scrollback limit small enough to drop rows all the
-// time.
+// Exercises resizes, the view, the selection, the focus, the colors and the
+// jumps between prompts between reads of random input: nothing panics,
+// every snapshot keeps its invariants, the snapshot kept across the calls
+// matches one taken from scratch, replies are ASCII, titles hold no
+// controls, and working directories are absolute and hold no NUL.
+// Simulates a window resized, scrolled back, selected in, focused and
+// switched between dark and light while hostile output arrives, under a
+// scrollback limit small enough to drop rows all the time.
 #[test]
 fn random_calls_keep_the_invariants() {
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -200,7 +217,32 @@ fn random_calls_keep_the_invariants() {
             3 => term.select(a % 9, b % 26, kind[usize::from(a % 3)]),
             4 => term.extend_selection(a % 9, b % 26),
             5 => _ = term.selection_text(),
+            6 => term.set_focus(a % 2 == 0),
+            7 => term.set_colors(Colors {
+                foreground: [a as u8, b as u8, 0],
+                background: [b as u8, a as u8, 0],
+                scheme: [ColorScheme::Dark, ColorScheme::Light][usize::from(b % 2)],
+            }),
+            8 => term.scroll_view_to_previous_prompt(),
+            9 => term.scroll_view_to_next_prompt(),
             _ => {}
+        }
+        // Take the replies and the events, and check them.
+        let mut replies = Vec::new();
+        term.take_replies(&mut replies);
+        assert!(replies.is_ascii());
+        let mut events = Vec::new();
+        term.take_events(&mut events);
+        for event in events {
+            match event {
+                Event::Title(title) => assert!(!title.chars().any(char::is_control)),
+                Event::WorkingDirectory { path, .. } => {
+                    assert!(
+                        path.is_absolute() && !path.as_os_str().as_encoded_bytes().contains(&0)
+                    );
+                }
+                Event::Copy { .. } => {}
+            }
         }
         // Check the kept snapshot, and compare it with a fresh one.
         check(&mut term, &mut kept);
