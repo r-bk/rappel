@@ -68,6 +68,15 @@ impl Terminal {
         out.append(&mut self.state.events);
     }
 
+    pub fn set_focus(&mut self, focused: bool) {
+        if self.state.focused != focused {
+            self.state.focused = focused;
+            if self.state.modes.focus_events {
+                self.state.report_focus();
+            }
+        }
+    }
+
     pub fn set_colors(&mut self, colors: Colors) {
         let old = self.state.colors.replace(colors);
         if self.state.modes.report_scheme && old.map(|c| c.scheme) != Some(colors.scheme) {
@@ -142,6 +151,7 @@ struct Modes {
     reverse_video: bool,
     grapheme: bool,
     report_scheme: bool,
+    focus_events: bool,
 }
 
 impl Default for Modes {
@@ -154,6 +164,7 @@ impl Default for Modes {
             reverse_video: false,
             grapheme: true,
             report_scheme: false,
+            focus_events: false,
         }
     }
 }
@@ -180,6 +191,7 @@ struct State {
     replies: String,
     events: Vec<Event>,
     colors: Option<Colors>,
+    focused: bool,
 }
 
 impl State {
@@ -206,6 +218,7 @@ impl State {
             replies: String::new(),
             events: Vec::new(),
             colors: None,
+            focused: true,
         }
     }
 
@@ -224,6 +237,11 @@ impl State {
             }
             _ => {}
         }
+    }
+
+    fn report_focus(&mut self) {
+        let code = if self.focused { 'I' } else { 'O' };
+        self.reply(format_args!("\x1b[{code}"));
     }
 
     fn report_scheme(&mut self) {
@@ -281,6 +299,7 @@ impl State {
             7 => self.modes.autowrap,
             25 => self.modes.cursor_visible,
             47 | 1047 | 1049 => self.alternate_active,
+            1004 => self.modes.focus_events,
             2027 => self.modes.grapheme,
             2031 => self.modes.report_scheme,
             _ => return None,
@@ -960,6 +979,12 @@ impl State {
                 Some(1048) => self.restore_cursor(),
                 Some(1049) if on => self.enter_alternate(true, true),
                 Some(1049) => self.leave_alternate(false, true),
+                Some(1004) => {
+                    self.modes.focus_events = on;
+                    if on {
+                        self.report_focus();
+                    }
+                }
                 Some(2027) => self.modes.grapheme = on,
                 Some(2031) => self.modes.report_scheme = on,
                 _ => {}
