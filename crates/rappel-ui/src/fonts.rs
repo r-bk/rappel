@@ -1,11 +1,9 @@
-use std::{
-    collections::{HashMap, hash_map::Entry},
-    path::PathBuf,
-};
+use std::{collections::HashMap, path::PathBuf};
 
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, FreeType,
-    HintStyle, LcdFilter, Rasterizer, RenderOptions, Slant, Weight, cell_metrics, shape_cell,
+    HintStyle, LcdFilter, Rasterizer, RenderOptions, Slant, Weight, cell_metrics,
+    errors::ErrorKind, shape_cell,
 };
 
 const DPI: f64 = 96.0;
@@ -37,7 +35,7 @@ struct Size {
     pixels: f64,
     render: RenderOptions,
     cell: CellMetrics,
-    rasterizers: HashMap<(PathBuf, u32), FreeType>,
+    rasterizers: HashMap<(PathBuf, u32), Result<FreeType, ErrorKind>>,
 }
 
 impl Fonts {
@@ -189,19 +187,60 @@ fn query(family: &str, points: f64, style: FontStyle) -> FontQuery {
 }
 
 fn rasterizer<'a>(
-    rasterizers: &'a mut HashMap<(PathBuf, u32), FreeType>,
+    rasterizers: &'a mut HashMap<(PathBuf, u32), Result<FreeType, ErrorKind>>,
     face: &Face,
     render: &RenderOptions,
 ) -> Result<&'a mut FreeType, Error> {
-    Ok(
-        match rasterizers.entry((face.path().to_owned(), face.index())) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(FreeType::new(face, render)?),
-        },
-    )
+    remembered(rasterizers, face, || FreeType::new(face, render))
+}
+
+fn remembered<'a, R>(
+    made: &'a mut HashMap<(PathBuf, u32), Result<R, ErrorKind>>,
+    face: &Face,
+    make: impl FnOnce() -> Result<R, Error>,
+) -> Result<&'a mut R, Error> {
+    made.entry((face.path().to_owned(), face.index()))
+        .or_insert_with(|| make().map_err(|error| error.kind()))
+        .as_mut()
+        .map_err(|kind| (*kind).into())
 }
 
 fn phase_of(x: f64) -> (i32, u8) {
     let quarters = (x * 4.0).round() as i64;
     (quarters.div_euclid(4) as i32, quarters.rem_euclid(4) as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, path::Path};
+
+    use rappel_text::errors::kind::FREETYPE_FAILED;
+
+    use super::*;
+
+    const ADWAITA_MONO: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../rappel-text/fixtures/fonts/AdwaitaMono-Regular.ttf"
+    );
+
+    // Exercises what Fonts keeps of a face that FreeType cannot set up.
+    // Simulates a face that FreeType rejects, as it rejects a font with
+    // bitmaps only at a size it lacks, asked for twice.
+    #[test]
+    fn tries_to_set_up_a_failing_face_once() {
+        let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        let mut made = HashMap::new();
+        let tries = Cell::new(0);
+        let failing = || -> Result<(), Error> {
+            tries.set(tries.get() + 1);
+            FREETYPE_FAILED.into()
+        };
+        // The first request tries to set the face up, and fails.
+        let first = remembered(&mut made, &face, failing).unwrap_err();
+        assert_eq!(first.kind(), FREETYPE_FAILED);
+        // The second fails with the same kind without trying again.
+        let second = remembered(&mut made, &face, failing).unwrap_err();
+        assert_eq!(second.kind(), FREETYPE_FAILED);
+        assert_eq!(tries.get(), 1);
+    }
 }
