@@ -7,7 +7,7 @@ use std::{
 };
 
 use rappel_text::{Bitmap, Format, GlyphKey};
-use rappel_ui::{Rgba, Scene};
+use rappel_ui::{Decoration, LineStyle, Rect, Rgba, Scene};
 
 use crate::{
     Correction, Error,
@@ -20,6 +20,12 @@ const FIRST_ATLAS_SIZE: u32 = 1024;
 const MAX_ATLAS_SIZE: u32 = 4096;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const INSTANCE_FLOATS: usize = 10;
+const SHAPE_BYTES: usize = 40;
+const FILL: u32 = 0;
+const DOUBLE: u32 = 1;
+const CURLY: u32 = 2;
+const DOTTED: u32 = 3;
+const DASHED: u32 = 4;
 const GLOBALS_FLOATS: usize = 8;
 const GRAY_SHADER: &str = concat!(
     include_str!("shaders/globals.wgsl"),
@@ -31,6 +37,10 @@ const LCD_SHADER: &str = concat!(
     include_str!("shaders/globals.wgsl"),
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/lcd.wgsl")
+);
+const SHAPES_SHADER: &str = concat!(
+    include_str!("shaders/globals.wgsl"),
+    include_str!("shaders/shapes.wgsl")
 );
 const LCD_BLEND: wgpu::BlendState = wgpu::BlendState {
     color: wgpu::BlendComponent {
@@ -67,13 +77,25 @@ struct Pass {
     instances: Vec<f32>,
 }
 
+struct Shapes {
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    instances: Vec<u8>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+enum Kind {
     Gray,
     Lcd,
 }
 
-pub(crate) type Runs = Vec<(Kind, Range<u32>)>;
+type Runs = Vec<(Kind, Range<u32>)>;
+
+pub(crate) struct Draws {
+    under: Range<u32>,
+    glyphs: Runs,
+    over: Range<u32>,
+}
 
 pub struct Renderer {
     gpu: Gpu,
@@ -92,6 +114,7 @@ pub(crate) struct Gpu {
     layout: wgpu::BindGroupLayout,
     gray: Pass,
     lcd: Option<Pass>,
+    shapes: Shapes,
 }
 
 impl Renderer {
@@ -130,7 +153,7 @@ impl Renderer {
         {
             return TOO_LARGE.into();
         }
-        let runs = self.gpu.prepare(scene)?;
+        let draws = self.gpu.prepare(scene)?;
         let target = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("frame"),
             size: wgpu::Extent3d {
@@ -146,7 +169,7 @@ impl Renderer {
             view_formats: &[],
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let encoder = self.gpu.encode(runs, &view, scene.background);
+        let encoder = self.gpu.encode(draws, &view, scene.background);
         self.gpu
             .read_back(encoder, &target, scene.width, scene.height)
     }
@@ -209,6 +232,7 @@ impl Gpu {
                 },
             ],
         });
+        let shapes = Shapes::new(&device, &globals, target);
         let max_atlas = limits.max_texture_dimension_2d.min(MAX_ATLAS_SIZE);
         let first_atlas = FIRST_ATLAS_SIZE.min(max_atlas);
         let gray = Pass::new(
@@ -244,6 +268,7 @@ impl Gpu {
             layout,
             gray,
             lcd,
+            shapes,
         })
     }
 
@@ -263,12 +288,25 @@ impl Gpu {
         self.lcd.is_some()
     }
 
-    pub(crate) fn prepare(&mut self, scene: &Scene) -> Result<Runs, Error> {
-        let runs = loop {
+    pub(crate) fn prepare(&mut self, scene: &Scene) -> Result<Draws, Error> {
+        let glyphs = loop {
             if let Some(runs) = self.place(scene)? {
                 break runs;
             }
         };
+        let shapes = &mut self.shapes;
+        shapes.instances.clear();
+        scene
+            .backgrounds
+            .iter()
+            .for_each(|rect| shapes.push_rect(rect));
+        let under = 0..shapes.len();
+        scene
+            .decorations
+            .iter()
+            .for_each(|line| shapes.push_decoration(line));
+        scene.cursor.iter().for_each(|rect| shapes.push_rect(rect));
+        let over = under.end..shapes.len();
         let ratios = self.correction.ratios();
         let globals: [f32; GLOBALS_FLOATS] = [
             scene.width as f32,
@@ -282,7 +320,11 @@ impl Gpu {
         ];
         self.queue
             .write_buffer(&self.globals, 0, &floats_to_bytes(&globals));
-        Ok(runs)
+        Ok(Draws {
+            under,
+            glyphs,
+            over,
+        })
     }
 
     fn place(&mut self, scene: &Scene) -> Result<Option<Runs>, Error> {
@@ -329,7 +371,7 @@ impl Gpu {
 
     pub(crate) fn encode(
         &self,
-        runs: Runs,
+        draws: Draws,
         view: &wgpu::TextureView,
         background: Rgba,
     ) -> wgpu::CommandEncoder {
@@ -344,6 +386,7 @@ impl Gpu {
             .lcd
             .as_ref()
             .and_then(|pass| pass.instance_buffer(&self.device, &self.queue));
+        let shape_buffer = self.shapes.instance_buffer(&self.device, &self.queue);
         {
             let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
@@ -363,7 +406,9 @@ impl Gpu {
                 })],
                 ..Default::default()
             });
-            for (kind, range) in runs {
+            self.shapes
+                .draw(&mut render, shape_buffer.as_ref(), draws.under);
+            for (kind, range) in draws.glyphs {
                 let (pass, buffer) = match kind {
                     Kind::Gray => (Some(&self.gray), gray_buffer.as_ref()),
                     Kind::Lcd => (self.lcd.as_ref(), lcd_buffer.as_ref()),
@@ -376,6 +421,8 @@ impl Gpu {
                 render.set_vertex_buffer(0, buffer.slice(..));
                 render.draw(0..4, range);
             }
+            self.shapes
+                .draw(&mut render, shape_buffer.as_ref(), draws.over);
         }
         encoder
     }
@@ -621,6 +668,152 @@ impl Pass {
         });
         queue.write_buffer(&buffer, 0, &bytes);
         Some(buffer)
+    }
+}
+
+impl Shapes {
+    fn new(device: &wgpu::Device, globals: &wgpu::Buffer, target: wgpu::TextureFormat) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shapes"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shapes"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals.as_entire_binding(),
+            }],
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("shapes"),
+            source: wgpu::ShaderSource::Wgsl(SHAPES_SHADER.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shapes"),
+            bind_group_layouts: &[Some(&layout)],
+            ..Default::default()
+        });
+        let attributes = wgpu::vertex_attr_array![
+            0 => Float32x4,
+            1 => Float32x4,
+            2 => Uint32x2,
+        ];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shapes"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: SHAPE_BYTES as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attributes,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        Shapes {
+            pipeline,
+            bind_group,
+            instances: Vec::new(),
+        }
+    }
+
+    fn len(&self) -> u32 {
+        (self.instances.len() / SHAPE_BYTES) as u32
+    }
+
+    fn push_rect(&mut self, rect: &Rect) {
+        let bounds = (rect.x, rect.y, rect.width, rect.height);
+        self.push(bounds, rect.color, FILL, 0);
+    }
+
+    fn push_decoration(&mut self, line: &Decoration) {
+        let style = match line.style {
+            LineStyle::Single => FILL,
+            LineStyle::Double => DOUBLE,
+            LineStyle::Curly => CURLY,
+            LineStyle::Dotted => DOTTED,
+            LineStyle::Dashed => DASHED,
+        };
+        let bounds = (line.x, line.y, line.width, line.height);
+        self.push(bounds, line.color, style, line.thickness);
+    }
+
+    fn push(
+        &mut self,
+        (x, y, width, height): (i32, i32, u32, u32),
+        color: Rgba,
+        style: u32,
+        thickness: u32,
+    ) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        let floats = [x as f32, y as f32, width as f32, height as f32];
+        let color = premultiplied(color);
+        for value in floats.iter().chain(&color) {
+            self.instances.extend_from_slice(&value.to_ne_bytes());
+        }
+        self.instances.extend_from_slice(&style.to_ne_bytes());
+        self.instances.extend_from_slice(&thickness.to_ne_bytes());
+    }
+
+    fn instance_buffer(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Buffer> {
+        if self.instances.is_empty() {
+            return None;
+        }
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("shapes"),
+            size: self.instances.len() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buffer, 0, &self.instances);
+        Some(buffer)
+    }
+
+    fn draw(
+        &self,
+        render: &mut wgpu::RenderPass<'_>,
+        buffer: Option<&wgpu::Buffer>,
+        range: Range<u32>,
+    ) {
+        let Some(buffer) = buffer.filter(|_| !range.is_empty()) else {
+            return;
+        };
+        render.set_pipeline(&self.pipeline);
+        render.set_bind_group(0, &self.bind_group, &[]);
+        render.set_vertex_buffer(0, buffer.slice(..));
+        render.draw(0..4, range);
     }
 }
 

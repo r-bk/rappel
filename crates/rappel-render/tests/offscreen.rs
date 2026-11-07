@@ -1,11 +1,11 @@
-use std::path::Path;
+use std::{f64::consts::PI, path::Path};
 
 use rappel_render::{Correction, Frame, Renderer, RendererOptions, errors::kind::*};
 use rappel_text::{
     Antialias, Bitmap, Face, Format, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions,
     Shaper, Skrifa,
 };
-use rappel_ui::{Glyph, Rgba, Scene};
+use rappel_ui::{Decoration, Glyph, LineStyle, Rect, Rgba, Scene};
 
 const ADWAITA_MONO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -16,6 +16,7 @@ const HEIGHT: u32 = 32;
 const DARK: Rgba = Rgba::opaque(0x30, 0x30, 0x30);
 const WHITE: Rgba = Rgba::opaque(255, 255, 255);
 const LIGHT: Rgba = Rgba::opaque(0xf0, 0xf0, 0xf0);
+const BLACK: Rgba = Rgba::opaque(0, 0, 0);
 const DIRECTWRITE_RATIOS: [f64; 4] = [0.148_054_421, -0.894_594_550, 1.475_908_04, -0.324_668_258];
 
 struct Blend {
@@ -156,11 +157,83 @@ fn corrected(coverage: [f64; 3], color: Rgba, format: Format, blend: &Blend) -> 
     })
 }
 
+fn in_parts(x: i64, width: i64, parts: i64, length: i64) -> f64 {
+    let k = ((2 * x + 1) * parts / (2 * width)).min(parts - 1);
+    let start = (2 * k * width + width - length * parts + parts).max(0) / (2 * parts);
+    if x >= start && x < start + length {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+fn line_coverage(line: &Decoration, column: i64, y: f64) -> f64 {
+    let (width, height) = (f64::from(line.width), f64::from(line.height));
+    let strokes = i64::from(line.thickness.max(1));
+    let thickness = strokes as f64;
+    let x = column as f64 + 0.5;
+    match line.style {
+        LineStyle::Single => 1.0,
+        LineStyle::Double if y < thickness || y > height - thickness => 1.0,
+        LineStyle::Double => 0.0,
+        LineStyle::Curly => {
+            let amplitude = (height - thickness).max(0.0);
+            let phase = 2.0 * PI * x / width;
+            let center = thickness / 2.0 + amplitude * (1.0 + phase.cos()) / 2.0;
+            let slope = -amplitude * PI / width * phase.sin();
+            let distance = (y - center).abs() / (1.0 + slope * slope).sqrt();
+            (thickness / 2.0 + 0.5 - distance).clamp(0.0, 1.0)
+        }
+        LineStyle::Dotted => {
+            let cells = i64::from(line.width);
+            in_parts(column, cells, (cells / (2 * strokes)).max(1), strokes)
+        }
+        LineStyle::Dashed => {
+            let cells = i64::from(line.width);
+            in_parts(column, cells, 2, ((cells + 2) / 4).max(1))
+        }
+    }
+}
+
+fn fill(rect: &Rect) -> Decoration {
+    Decoration {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        thickness: 0,
+        style: LineStyle::Single,
+        color: rect.color,
+    }
+}
+
+fn blend_line(pixels: &mut [u8], scene: &Scene, line: &Decoration) {
+    let color = premultiplied(line.color);
+    for y in 0..line.height as i32 {
+        for x in 0..line.width as i32 {
+            let (tx, ty) = (line.x + x, line.y + y);
+            if tx < 0 || ty < 0 || tx >= scene.width as i32 || ty >= scene.height as i32 {
+                continue;
+            }
+            let coverage = line_coverage(line, i64::from(x), f64::from(y) + 0.5);
+            let dst = ((ty as u32 * scene.width + tx as u32) * 4) as usize;
+            for c in 0..4 {
+                let old = f64::from(pixels[dst + c]) / 255.0;
+                let new = color[c] * coverage + old * (1.0 - color[3] * coverage);
+                pixels[dst + c] = (new * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
 fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
     let background = premultiplied(scene.background);
     let mut pixels: Vec<u8> = (0..scene.width * scene.height)
         .flat_map(|_| background.map(|v| (v * 255.0).round() as u8))
         .collect();
+    for rect in &scene.backgrounds {
+        blend_line(&mut pixels, scene, &fill(rect));
+    }
     for glyph in &scene.glyphs {
         let color = premultiplied(glyph.color);
         let bitmap = glyph.bitmap;
@@ -187,7 +260,46 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
             }
         }
     }
+    for line in &scene.decorations {
+        blend_line(&mut pixels, scene, line);
+    }
+    for rect in &scene.cursor {
+        blend_line(&mut pixels, scene, &fill(rect));
+    }
     pixels
+}
+
+fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
+    let at = ((y * frame.width + x) * 4) as usize;
+    frame.pixels[at..at + 4].try_into().unwrap()
+}
+
+fn rect(x: i32, y: i32, (width, height): (u32, u32), color: Rgba) -> Rect {
+    Rect {
+        x,
+        y,
+        width,
+        height,
+        color,
+    }
+}
+
+fn underline(
+    x: i32,
+    y: i32,
+    (width, height): (u32, u32),
+    thickness: u32,
+    style: LineStyle,
+) -> Decoration {
+    Decoration {
+        x,
+        y,
+        width,
+        height,
+        thickness,
+        style,
+        color: WHITE,
+    }
 }
 
 fn assert_close(frame: &Frame, scene: &Scene) {
@@ -387,6 +499,151 @@ fn clips_glyphs_at_the_edges() {
     let scene = scene(glyphs, DARK);
     // Only the visible parts are drawn.
     assert_close(&renderer().draw(&scene).unwrap(), &scene);
+}
+
+// Exercises cell backgrounds under the glyphs.
+// Simulates grayscale and subpixel letters on a red cell and on a
+// translucent blue one, a fill cut by the top and right edges of the
+// frame, and two fills without an area, over an opaque and a translucent
+// background.
+#[test]
+fn draws_cell_backgrounds_under_the_glyphs() {
+    let red = Rgba::opaque(0xcc, 0x66, 0x66);
+    let blue = Rgba {
+        r: 0x81,
+        g: 0xa2,
+        b: 0xbe,
+        a: 128,
+    };
+    let glass = Rgba {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 186,
+    };
+    for antialias in [Antialias::Gray, Antialias::Subpixel] {
+        for background in [DARK, glass] {
+            // Draw the letters over the fills.
+            let bitmaps = bitmaps("Ag", antialias);
+            let mut scene = scene(line(&bitmaps, 4, WHITE), background);
+            scene.backgrounds = vec![
+                rect(4, 4, (10, 20), red),
+                rect(14, 4, (10, 20), blue),
+                rect(WIDTH as i32 - 6, -4, (10, 10), WHITE),
+                rect(30, 4, (0, 20), red),
+                rect(30, 4, (10, 0), red),
+            ];
+            let frame = renderer().draw(&scene).unwrap();
+            // The frame matches the reference, where the glyphs cover the
+            // fills; a fill shows in full where no glyph covers it, and the
+            // fills without an area draw nothing.
+            assert_close(&frame, &scene);
+            assert_eq!(pixel(&frame, 5, 5), [0xcc, 0x66, 0x66, 255]);
+            assert_eq!(pixel(&frame, WIDTH - 1, 0), [255; 4]);
+            assert_eq!(pixel(&frame, 30, 10), pixel(&frame, 40, 10));
+        }
+    }
+}
+
+// Exercises the five styles of lines over the glyphs.
+// Simulates the underlines that the terminal view gives cells 10 px wide
+// at scale 1, 1 px thick, and cells 13 px wide at scale 2, 2 px thick, an
+// opaque one and a faint one of each style, under letters with descenders.
+#[test]
+fn draws_decorations_over_the_glyphs() {
+    let faint = Rgba {
+        r: 0xb5,
+        g: 0xbd,
+        b: 0x68,
+        a: 128,
+    };
+    let styles = [
+        (LineStyle::Single, 1),
+        (LineStyle::Double, 3),
+        (LineStyle::Curly, 0),
+        (LineStyle::Dotted, 1),
+        (LineStyle::Dashed, 1),
+    ];
+    for (width, thickness) in [(10, 1), (13, 2)] {
+        // A row of letters, and under each one a line of the next style,
+        // half of them faint.
+        let bitmaps = bitmaps("Agjy|", Antialias::Gray);
+        let mut scene = Scene {
+            width: 72,
+            ..scene(line(&bitmaps, 2, WHITE), DARK)
+        };
+        let curly = (f64::from(width) / PI).ceil() as u32 + thickness;
+        for (i, &(style, strokes)) in styles.iter().enumerate() {
+            let height = if strokes == 0 {
+                curly
+            } else {
+                strokes * thickness
+            };
+            let x = 2 + width as i32 * i as i32;
+            let mut line = underline(x, 22, (width, height), thickness, style);
+            if i % 2 == 1 {
+                line.color = faint;
+            }
+            scene.decorations.push(line);
+        }
+        // Every channel is within one step of the reference.
+        assert_close(&renderer().draw(&scene).unwrap(), &scene);
+    }
+}
+
+// Exercises the patterns of the lines pixel by pixel.
+// Simulates white dotted, dashed, double and curly underlines, 1 px
+// thick, in cells 10 px wide on black, whose pixels follow from the rules
+// rather than from the reference.
+#[test]
+fn draws_the_patterns_of_the_lines() {
+    let mut scene = scene(Vec::new(), BLACK);
+    scene.decorations = vec![
+        underline(0, 0, (10, 1), 1, LineStyle::Dotted),
+        underline(10, 0, (10, 1), 1, LineStyle::Dashed),
+        underline(20, 0, (10, 3), 1, LineStyle::Double),
+        underline(30, 0, (10, 5), 1, LineStyle::Curly),
+    ];
+    let frame = renderer().draw(&scene).unwrap();
+    let lit = |x, y| pixel(&frame, x, y)[1] > 200;
+    // Five dots, one in each pair of pixels.
+    let dots: Vec<u32> = (0..10).filter(|&x| lit(x, 0)).collect();
+    assert_eq!(dots, [1, 3, 5, 7, 9]);
+    // Two dashes, each a quarter of the cell long, with even gaps.
+    let dashes: Vec<u32> = (10..20).filter(|&x| lit(x, 0)).collect();
+    assert_eq!(dashes, [11, 12, 13, 16, 17, 18]);
+    // Two strokes with a gap of one stroke between them.
+    assert!((20..30).all(|x| lit(x, 0) && !lit(x, 1) && lit(x, 2)));
+    // One wave, at the bottom at both ends and at the top in the middle.
+    assert!(lit(30, 4) && lit(39, 4) && !lit(30, 0));
+    assert!(lit(34, 0) && lit(35, 0) && !lit(34, 4));
+}
+
+// Exercises cursor shapes over the glyphs and the decorations.
+// Simulates a bar cursor on an underlined letter, and the hollow box of a
+// window without the focus around another letter.
+#[test]
+fn draws_cursor_shapes_over_the_decorations() {
+    let cursor = Rgba::opaque(0xc5, 0xc8, 0xc6);
+    let green = Rgba::opaque(0x4e, 0x9a, 0x06);
+    // Draw two letters, the first one underlined in green.
+    let bitmaps = bitmaps("Ag", Antialias::Gray);
+    let mut scene = scene(line(&bitmaps, 4, WHITE), DARK);
+    let mut green_line = underline(4, 24, (10, 1), 1, LineStyle::Single);
+    green_line.color = green;
+    scene.decorations.push(green_line);
+    scene.cursor = vec![
+        rect(4, 6, (1, 20), cursor),
+        rect(14, 6, (10, 1), cursor),
+        rect(14, 25, (10, 1), cursor),
+        rect(14, 7, (1, 18), cursor),
+        rect(23, 7, (1, 18), cursor),
+    ];
+    let frame = renderer().draw(&scene).unwrap();
+    // The frame matches the reference, and the bar covers the underline.
+    assert_close(&frame, &scene);
+    assert_eq!(pixel(&frame, 4, 24), [0xc5, 0xc8, 0xc6, 255]);
+    assert_eq!(pixel(&frame, 5, 24), [0x4e, 0x9a, 0x06, 255]);
 }
 
 // Exercises a glyph that the atlas keeps from one frame to the next.

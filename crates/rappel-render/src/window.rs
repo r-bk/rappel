@@ -90,7 +90,7 @@ impl WindowRenderer {
         if scene.width > self.gpu.max_size() || scene.height > self.gpu.max_size() {
             return TOO_LARGE.into();
         }
-        let runs = self.gpu.prepare(scene)?;
+        let draws = self.gpu.prepare(scene)?;
         if !self.configured
             || self.config.width != scene.width
             || self.config.height != scene.height
@@ -104,7 +104,7 @@ impl WindowRenderer {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let background = background(scene.background, self.draws_translucent());
-        let encoder = self.gpu.encode(runs, &view, background);
+        let encoder = self.gpu.encode(draws, &view, background);
         self.gpu.queue.submit([encoder.finish()]);
         self.gpu.queue.present(frame);
         Ok(Presented::Shown)
