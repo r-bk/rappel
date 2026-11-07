@@ -1,0 +1,207 @@
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    path::PathBuf,
+};
+
+use rappel_text::{
+    Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, FreeType,
+    HintStyle, LcdFilter, Rasterizer, RenderOptions, Slant, Weight, cell_metrics, shape_cell,
+};
+
+const DPI: f64 = 96.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontStyle {
+    Regular,
+    Bold,
+    Italic,
+}
+
+pub struct Placed {
+    pub x: i32,
+    pub y: i32,
+    pub bitmap: Bitmap,
+}
+
+pub struct Fonts {
+    discovery: Discovery,
+    chains: [FontChain; 3],
+    points: f64,
+    antialias: Antialias,
+    lcd_filter: LcdFilter,
+    size: Option<Size>,
+}
+
+struct Size {
+    scale: f64,
+    pixels: f64,
+    render: RenderOptions,
+    cell: CellMetrics,
+    rasterizers: HashMap<(PathBuf, u32), FreeType>,
+}
+
+impl Fonts {
+    pub fn new(family: &str, points: f64, antialias: Antialias) -> Result<Fonts, Error> {
+        let discovery = Discovery::new()?;
+        let mut lcd_filter = LcdFilter::Default;
+        let mut chain = |style| -> Result<FontChain, Error> {
+            let query = query(family, points, style);
+            let found = discovery.best(&query)?;
+            if style == FontStyle::Regular {
+                lcd_filter = found.lcd_filter.unwrap_or(LcdFilter::Default);
+            }
+            let face = Face::load(&found.candidate.path, found.candidate.index)?;
+            Ok(FontChain::new(query, face))
+        };
+        let chains = [
+            chain(FontStyle::Regular)?,
+            chain(FontStyle::Bold)?,
+            chain(FontStyle::Italic)?,
+        ];
+        Ok(Fonts {
+            discovery,
+            chains,
+            points,
+            antialias,
+            lcd_filter,
+            size: None,
+        })
+    }
+
+    pub fn cell(&mut self, scale: f64) -> Result<CellMetrics, Error> {
+        let Fonts {
+            chains,
+            points,
+            antialias,
+            lcd_filter,
+            size,
+            ..
+        } = self;
+        Ok(sized(size, scale, || {
+            Size::new(chains[0].primary(), *points, *antialias, *lcd_filter, scale)
+        })?
+        .cell)
+    }
+
+    pub fn place(
+        &mut self,
+        scale: f64,
+        text: &str,
+        style: FontStyle,
+        (left, baseline): (i32, i32),
+        placed: &mut Vec<Placed>,
+    ) -> Result<(), Error> {
+        let Some(first) = text.chars().next() else {
+            return Ok(());
+        };
+        let Fonts {
+            discovery,
+            chains,
+            points,
+            antialias,
+            lcd_filter,
+            size,
+        } = self;
+        let size = sized(size, scale, || {
+            Size::new(chains[0].primary(), *points, *antialias, *lcd_filter, scale)
+        })?;
+        let face = chains[style as usize].face_for(discovery, first).clone();
+        let units = size.pixels / f64::from(face.font().units_per_em());
+        let mut pen = 0.0;
+        for glyph in shape_cell(&face, text)? {
+            let (x, phase) = phase_of(f64::from(left) + (pen + f64::from(glyph.x_offset)) * units);
+            let bitmap = rasterizer(&mut size.rasterizers, &face, &size.render)?
+                .render(glyph.glyph, phase)?;
+            let lift = (f64::from(glyph.y_offset) * units).round() as i32;
+            placed.push(Placed {
+                x: x + bitmap.left,
+                y: baseline - bitmap.top - lift,
+                bitmap,
+            });
+            pen += f64::from(glyph.x_advance);
+        }
+        Ok(())
+    }
+}
+
+impl Size {
+    fn new(
+        primary: &Face,
+        points: f64,
+        antialias: Antialias,
+        lcd_filter: LcdFilter,
+        scale: f64,
+    ) -> Result<Size, Error> {
+        let pixels = points * DPI / 72.0 * scale;
+        let render = RenderOptions {
+            pixels,
+            antialias,
+            hint_style: HintStyle::Slight,
+            lcd_filter,
+        };
+        let mut rasterizers = HashMap::new();
+        let cell = cell_metrics(rasterizer(&mut rasterizers, primary, &render)?)?;
+        Ok(Size {
+            scale,
+            pixels,
+            render,
+            cell,
+            rasterizers,
+        })
+    }
+}
+
+fn sized(
+    size: &mut Option<Size>,
+    scale: f64,
+    new: impl FnOnce() -> Result<Size, Error>,
+) -> Result<&mut Size, Error> {
+    let current = match size.take() {
+        Some(current) if current.scale == scale => current,
+        old => match new() {
+            Ok(current) => current,
+            Err(error) => {
+                *size = old;
+                return Err(error);
+            }
+        },
+    };
+    Ok(size.insert(current))
+}
+
+fn query(family: &str, points: f64, style: FontStyle) -> FontQuery {
+    FontQuery {
+        family: family.to_owned(),
+        weight: if style == FontStyle::Bold {
+            Weight::Bold
+        } else {
+            Weight::Regular
+        },
+        slant: if style == FontStyle::Italic {
+            Slant::Italic
+        } else {
+            Slant::Roman
+        },
+        points,
+        dpi: DPI,
+        hint_style: HintStyle::Slight,
+    }
+}
+
+fn rasterizer<'a>(
+    rasterizers: &'a mut HashMap<(PathBuf, u32), FreeType>,
+    face: &Face,
+    render: &RenderOptions,
+) -> Result<&'a mut FreeType, Error> {
+    Ok(
+        match rasterizers.entry((face.path().to_owned(), face.index())) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(FreeType::new(face, render)?),
+        },
+    )
+}
+
+fn phase_of(x: f64) -> (i32, u8) {
+    let quarters = (x * 4.0).round() as i64;
+    (quarters.div_euclid(4) as i32, quarters.rem_euclid(4) as u8)
+}

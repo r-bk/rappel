@@ -1,42 +1,17 @@
-use std::{
-    collections::{HashMap, hash_map::Entry},
-    path::PathBuf,
-};
-
-use rappel_text::{
-    Antialias, Bitmap, CellMetrics, Discovery, Face, FontChain, FontQuery, Format, FreeType,
-    HintStyle, LcdFilter, Rasterizer, RenderOptions, Slant, Weight, cell_metrics, shape_cell,
-};
-
-use rappel_ui::{Glyph, Rgba, Scene};
+use rappel_text::{Antialias, Bitmap, CellMetrics, Format};
+use rappel_ui::{FontStyle, Fonts, Glyph, Placed, Rgba, Scene};
 
 use crate::Error;
 
 const SAMPLE: &str = include_str!("../../rappel-textlab/fixtures/sample.txt");
 const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
-const DPI: f64 = 96.0;
 const FULL_BLOCK: char = '\u{2588}';
 const FOREGROUND: Rgba = Rgba::opaque(0xff, 0xff, 0xff);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Style {
-    Regular,
-    Bold,
-    Italic,
-}
-
-struct Placed {
-    x: i32,
-    y: i32,
-    bitmap: Bitmap,
-}
-
 pub struct Grid {
-    rows: Vec<Vec<(char, Style)>>,
+    rows: Vec<Vec<(char, FontStyle)>>,
     fonts: Fonts,
-    antialias: Antialias,
-    lcd_filter: LcdFilter,
     background: Rgba,
     layout: Option<Layout>,
     placed: Vec<Placed>,
@@ -44,46 +19,22 @@ pub struct Grid {
     typed_placed: Vec<Placed>,
 }
 
-struct Fonts {
-    discovery: Discovery,
-    chains: [FontChain; 3],
-}
-
+#[derive(Clone, Copy)]
 struct Layout {
     scale: f64,
-    pixels: f64,
-    render: RenderOptions,
     cell: CellMetrics,
-    rasterizers: HashMap<(PathBuf, u32), FreeType>,
 }
 
 impl Grid {
     pub fn new(alpha: u8, subpixel: bool) -> Result<Grid, Error> {
-        let discovery = Discovery::new()?;
-        let mut lcd_filter = LcdFilter::Default;
-        let mut chain = |style| -> Result<FontChain, Error> {
-            let query = query(style);
-            let found = discovery.best(&query)?;
-            if style == Style::Regular {
-                lcd_filter = found.lcd_filter.unwrap_or(LcdFilter::Default);
-            }
-            let face = Face::load(&found.candidate.path, found.candidate.index)?;
-            Ok(FontChain::new(query, face))
+        let antialias = if subpixel {
+            Antialias::Subpixel
+        } else {
+            Antialias::Gray
         };
-        let chains = [
-            chain(Style::Regular)?,
-            chain(Style::Bold)?,
-            chain(Style::Italic)?,
-        ];
         Ok(Grid {
             rows: parse(SAMPLE),
-            fonts: Fonts { discovery, chains },
-            antialias: if subpixel {
-                Antialias::Subpixel
-            } else {
-                Antialias::Gray
-            },
-            lcd_filter,
+            fonts: Fonts::new(FAMILY, POINTS, antialias)?,
             background: Rgba {
                 r: 0,
                 g: 0,
@@ -103,11 +54,12 @@ impl Grid {
         };
         self.typed = Some(ch);
         self.typed_placed.clear();
-        if let Some(layout) = &mut self.layout
-            && let Err(error) = layout.place(
+        if let Some(layout) = self.layout
+            && let Err(error) = place(
                 &mut self.fonts,
+                layout,
                 (self.rows.len(), 0),
-                (ch, Style::Regular),
+                (ch, FontStyle::Regular),
                 &mut self.typed_placed,
             )
         {
@@ -156,35 +108,23 @@ impl Grid {
     }
 
     fn lay_out(&mut self, scale: f64) -> Result<(), Error> {
-        let pixels = POINTS * DPI / 72.0 * scale;
-        let render = RenderOptions {
-            pixels,
-            antialias: self.antialias,
-            hint_style: HintStyle::Slight,
-            lcd_filter: self.lcd_filter,
-        };
-        let mut rasterizers = HashMap::new();
-        let regular = self.fonts.chains[0].primary().clone();
-        let cell = cell_metrics(rasterizer(&mut rasterizers, &regular, &render)?)?;
-        let mut layout = Layout {
+        let layout = Layout {
             scale,
-            pixels,
-            render,
-            cell,
-            rasterizers,
+            cell: self.fonts.cell(scale)?,
         };
         let mut placed = Vec::new();
         for (row, chars) in self.rows.iter().enumerate() {
             for (column, &cell) in chars.iter().enumerate() {
-                layout.place(&mut self.fonts, (row, column), cell, &mut placed)?;
+                place(&mut self.fonts, layout, (row, column), cell, &mut placed)?;
             }
         }
         let mut typed_placed = Vec::new();
         if let Some(ch) = self.typed
-            && let Err(error) = layout.place(
+            && let Err(error) = place(
                 &mut self.fonts,
+                layout,
                 (self.rows.len(), 0),
-                (ch, Style::Regular),
+                (ch, FontStyle::Regular),
                 &mut typed_placed,
             )
         {
@@ -198,42 +138,30 @@ impl Grid {
     }
 }
 
-impl Layout {
-    fn place(
-        &mut self,
-        fonts: &mut Fonts,
-        (row, column): (usize, usize),
-        (ch, style): (char, Style),
-        placed: &mut Vec<Placed>,
-    ) -> Result<(), Error> {
-        let left = column as i32 * self.cell.width as i32;
-        let top = row as i32 * self.cell.height as i32;
-        if ch == FULL_BLOCK {
-            placed.push(block(left, top, self.cell));
-            return Ok(());
-        }
-        if ch == ' ' {
-            return Ok(());
-        }
-        let baseline = top + self.cell.ascent as i32;
-        let chain = &mut fonts.chains[style as usize];
-        let face = chain.face_for(&fonts.discovery, ch).clone();
-        let units = self.pixels / f64::from(face.font().units_per_em());
-        let mut pen = 0.0;
-        for glyph in shape_cell(&face, &ch.to_string())? {
-            let (x, phase) = phase_of(f64::from(left) + (pen + f64::from(glyph.x_offset)) * units);
-            let bitmap = rasterizer(&mut self.rasterizers, &face, &self.render)?
-                .render(glyph.glyph, phase)?;
-            let lift = (f64::from(glyph.y_offset) * units).round() as i32;
-            placed.push(Placed {
-                x: x + bitmap.left,
-                y: baseline - bitmap.top - lift,
-                bitmap,
-            });
-            pen += f64::from(glyph.x_advance);
-        }
-        Ok(())
+fn place(
+    fonts: &mut Fonts,
+    layout: Layout,
+    (row, column): (usize, usize),
+    (ch, style): (char, FontStyle),
+    placed: &mut Vec<Placed>,
+) -> Result<(), Error> {
+    let left = column as i32 * layout.cell.width as i32;
+    let top = row as i32 * layout.cell.height as i32;
+    if ch == FULL_BLOCK {
+        placed.push(block(left, top, layout.cell));
+        return Ok(());
     }
+    if ch == ' ' {
+        return Ok(());
+    }
+    let baseline = top + layout.cell.ascent as i32;
+    Ok(fonts.place(
+        layout.scale,
+        &ch.to_string(),
+        style,
+        (left, baseline),
+        placed,
+    )?)
 }
 
 pub fn alpha(opacity: f64) -> u8 {
@@ -247,56 +175,19 @@ fn faded(color: Rgba, level: f64) -> Rgba {
     }
 }
 
-fn query(style: Style) -> FontQuery {
-    FontQuery {
-        family: FAMILY.to_owned(),
-        weight: if style == Style::Bold {
-            Weight::Bold
-        } else {
-            Weight::Regular
-        },
-        slant: if style == Style::Italic {
-            Slant::Italic
-        } else {
-            Slant::Roman
-        },
-        points: POINTS,
-        dpi: DPI,
-        hint_style: HintStyle::Slight,
-    }
-}
-
-fn parse(text: &str) -> Vec<Vec<(char, Style)>> {
+fn parse(text: &str) -> Vec<Vec<(char, FontStyle)>> {
     text.lines()
         .map(|line| {
             let (style, body) = if let Some(body) = line.strip_prefix("@b ") {
-                (Style::Bold, body)
+                (FontStyle::Bold, body)
             } else if let Some(body) = line.strip_prefix("@i ") {
-                (Style::Italic, body)
+                (FontStyle::Italic, body)
             } else {
-                (Style::Regular, line)
+                (FontStyle::Regular, line)
             };
             body.chars().map(|ch| (ch, style)).collect()
         })
         .collect()
-}
-
-fn rasterizer<'a>(
-    rasterizers: &'a mut HashMap<(PathBuf, u32), FreeType>,
-    face: &Face,
-    render: &RenderOptions,
-) -> Result<&'a mut FreeType, Error> {
-    Ok(
-        match rasterizers.entry((face.path().to_owned(), face.index())) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(FreeType::new(face, render)?),
-        },
-    )
-}
-
-fn phase_of(x: f64) -> (i32, u8) {
-    let quarters = (x * 4.0).round() as i64;
-    (quarters.div_euclid(4) as i32, quarters.rem_euclid(4) as u8)
 }
 
 fn block(left: i32, top: i32, cell: CellMetrics) -> Placed {
@@ -320,6 +211,8 @@ fn device(logical: u32, scale: f64) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use rappel_text::Discovery;
+
     use super::*;
 
     // Exercises reading the textlab sample.
@@ -333,8 +226,8 @@ mod tests {
         assert_eq!(rows[0][0].0, FULL_BLOCK);
         assert_eq!(rows[10].last().unwrap().0, FULL_BLOCK);
         // The markers set the style of their row and are not drawn.
-        assert!(rows[6].iter().all(|&(_, style)| style == Style::Bold));
-        assert!(rows[7].iter().all(|&(_, style)| style == Style::Italic));
+        assert!(rows[6].iter().all(|&(_, style)| style == FontStyle::Bold));
+        assert!(rows[7].iter().all(|&(_, style)| style == FontStyle::Italic));
         assert_ne!(rows[6][0].0, '@');
     }
 
@@ -460,11 +353,14 @@ mod tests {
         let mut grid = Grid::new(u8::MAX, false).unwrap();
         let count = grid.scene(800, 300, 1.0, 1.0).unwrap().glyphs.len();
         // Skip unless FreeType fails on the font that has the character.
-        let render = grid.layout.as_ref().unwrap().render;
-        let face = grid.fonts.chains[0]
-            .face_for(&grid.fonts.discovery, '\u{1f4a9}')
-            .clone();
-        if FreeType::new(&face, &render).is_ok() {
+        let drawn = grid.fonts.place(
+            1.0,
+            "\u{1f4a9}",
+            FontStyle::Regular,
+            (0, 0),
+            &mut Vec::new(),
+        );
+        if drawn.is_ok() {
             eprintln!("skipped: FreeType draws U+1F4A9 on this machine");
             return;
         }
