@@ -20,5 +20,5 @@ pub use face::{Face, FaceId};
 pub use ft::FreeType;
 pub use metrics::{CellMetrics, Stroke, Strokes, cell_metrics, strokes};
 pub use raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
-pub use shape::{ShapedGlyph, shape_cell};
+pub use shape::{ShapedGlyph, Shaper};
 pub use skrifa_zeno::Skrifa;

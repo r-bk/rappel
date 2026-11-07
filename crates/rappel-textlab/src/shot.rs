@@ -6,8 +6,7 @@ use std::{
 use rappel_render::{Correction, Renderer, RendererOptions};
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Face, FontChain, FontQuery, Format, FreeType,
-    HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa, Slant, Weight, cell_metrics,
-    shape_cell,
+    HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper, Skrifa, Slant, Weight, cell_metrics,
 };
 use rappel_ui::{Glyph, Rgba, Scene};
 
@@ -170,6 +169,7 @@ pub fn layout(sample: &Sample, options: &ShotOptions) -> Result<(u32, u32, Vec<P
     let width = (sample.columns as f64 * f64::from(cell.width) * scale).ceil() as u32;
     let height = (sample.rows.len() as f64 * f64::from(cell.height) * scale).ceil() as u32;
     let mut placed = Vec::new();
+    let mut shaper = Shaper::default();
     for (row, chars) in sample.rows.iter().enumerate() {
         for (column, &(ch, style)) in chars.iter().enumerate() {
             let x = column as f64 * f64::from(cell.width) * scale;
@@ -186,7 +186,7 @@ pub fn layout(sample: &Sample, options: &ShotOptions) -> Result<(u32, u32, Vec<P
             let baseline = ((row as f64 * f64::from(cell.height) + f64::from(cell.ascent)) * scale)
                 .round() as i32;
             let mut pen = 0.0;
-            for glyph in shape_cell(&face, &ch.to_string())? {
+            for glyph in shaper.shape(&face, &ch.to_string())? {
                 let (left, phase) = phase_of(x + (pen + f64::from(glyph.x_offset)) * units);
                 let rasterizer = fonts.rasterizer(&face)?;
                 let bitmap = rasterizer.render(glyph.glyph, phase)?;

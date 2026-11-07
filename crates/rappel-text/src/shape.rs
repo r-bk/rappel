@@ -1,6 +1,8 @@
-use harfrust::{Buffer, Direction, ShapeOptions, ShaperFont};
+use std::collections::HashMap;
 
-use crate::{Error, Face, errors::kind::*};
+use harfrust::{Buffer, Direction, Script, ShapeOptions, ShapePlan, ShaperFont};
+
+use crate::{Error, Face, FaceId, errors::kind::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapedGlyph {
@@ -10,29 +12,49 @@ pub struct ShapedGlyph {
     pub y_offset: i32,
 }
 
-pub fn shape_cell(face: &Face, text: &str) -> Result<Vec<ShapedGlyph>, Error> {
-    let mut buffer = Buffer::new();
-    buffer.push_str(text);
-    buffer.guess_segment_properties();
-    if buffer.direction() == Direction::Invalid {
-        buffer.set_direction(Direction::LeftToRight);
+#[derive(Default)]
+pub struct Shaper {
+    buffer: Buffer,
+    plans: HashMap<(FaceId, Option<Script>, Direction), ShapePlan>,
+    glyphs: Vec<ShapedGlyph>,
+}
+
+impl Shaper {
+    pub fn shape(&mut self, face: &Face, text: &str) -> Result<&[ShapedGlyph], Error> {
+        let buffer = &mut self.buffer;
+        buffer.clear();
+        buffer.push_str(text);
+        buffer.guess_segment_properties();
+        if buffer.direction() == Direction::Invalid {
+            buffer.set_direction(Direction::LeftToRight);
+        }
+        let (script, direction) = (buffer.script(), buffer.direction());
+        let plan = self
+            .plans
+            .entry((face.id(), script, direction))
+            .or_insert_with(|| ShapePlan::new(face.font(), direction, script, None, &[]));
+        let shaper = ShaperFont::new(face.font());
+        harfrust::shape(&shaper, buffer, ShapeOptions::new().plan(Some(plan))).map_err(
+            |error| {
+                tracing::trace!(%error, "shaping failed");
+                SHAPE_FAILED
+            },
+        )?;
+        self.glyphs.clear();
+        self.glyphs.extend(
+            buffer
+                .glyph_infos()
+                .iter()
+                .zip(buffer.glyph_positions())
+                .map(|(info, position)| ShapedGlyph {
+                    glyph: info.glyph_id,
+                    x_advance: position.x_advance,
+                    x_offset: position.x_offset,
+                    y_offset: position.y_offset,
+                }),
+        );
+        Ok(&self.glyphs)
     }
-    let shaper = ShaperFont::new(face.font());
-    harfrust::shape(&shaper, &mut buffer, ShapeOptions::new()).map_err(|error| {
-        tracing::trace!(%error, "shaping failed");
-        SHAPE_FAILED
-    })?;
-    Ok(buffer
-        .glyph_infos()
-        .iter()
-        .zip(buffer.glyph_positions())
-        .map(|(info, position)| ShapedGlyph {
-            glyph: info.glyph_id,
-            x_advance: position.x_advance,
-            x_offset: position.x_offset,
-            y_offset: position.y_offset,
-        })
-        .collect())
 }
 
 #[cfg(test)]
@@ -57,7 +79,8 @@ mod tests {
     fn shapes_a_letter_to_its_glyph() {
         // Shape the cell.
         let face = adwaita_mono();
-        let glyphs = shape_cell(&face, "A").unwrap();
+        let mut shaper = Shaper::default();
+        let glyphs = shaper.shape(&face, "A").unwrap();
         // One glyph, the one the font maps A to, with no offset.
         assert_eq!(glyphs.len(), 1);
         let expected = face.font().charmap().map_unicode('A').unwrap();
@@ -73,7 +96,8 @@ mod tests {
     #[test]
     fn shapes_a_letter_with_a_combining_mark_in_one_cell() {
         // Shape the cell.
-        let glyphs = shape_cell(&adwaita_mono(), "e\u{301}").unwrap();
+        let mut shaper = Shaper::default();
+        let glyphs = shaper.shape(&adwaita_mono(), "e\u{301}").unwrap();
         // The font either composes the pair into one glyph or positions
         // the mark over the letter; either way nothing is lost.
         assert!(!glyphs.is_empty());
@@ -86,7 +110,8 @@ mod tests {
     #[test]
     fn shapes_an_uncovered_character_to_the_missing_glyph() {
         // Shape the cell.
-        let glyphs = shape_cell(&adwaita_mono(), "\u{f0000}").unwrap();
+        let mut shaper = Shaper::default();
+        let glyphs = shaper.shape(&adwaita_mono(), "\u{f0000}").unwrap();
         // One glyph, the missing one.
         assert_eq!(glyphs.len(), 1);
         assert_eq!(glyphs[0].glyph, 0);
@@ -97,6 +122,79 @@ mod tests {
     #[test]
     fn shapes_an_empty_cell_to_no_glyphs() {
         // Shape the empty cell.
-        assert!(shape_cell(&adwaita_mono(), "").unwrap().is_empty());
+        assert!(
+            Shaper::default()
+                .shape(&adwaita_mono(), "")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    // Exercises the plans the shaper keeps.
+    // Simulates Latin letters, a digit, a Cyrillic letter and a Hebrew
+    // letter in Adwaita Mono, then a Latin letter in a second load of the
+    // same font.
+    #[test]
+    fn keeps_a_plan_per_face_script_and_direction() {
+        let face = adwaita_mono();
+        let mut shaper = Shaper::default();
+        // Two Latin letters share one plan.
+        shaper.shape(&face, "A").unwrap();
+        shaper.shape(&face, "b").unwrap();
+        assert_eq!(shaper.plans.len(), 1);
+        // A digit belongs to no script and gets a plan without one.
+        shaper.shape(&face, "1").unwrap();
+        assert_eq!(shaper.plans.len(), 2);
+        // A Cyrillic letter gets a plan for its script.
+        shaper.shape(&face, "\u{416}").unwrap();
+        assert_eq!(shaper.plans.len(), 3);
+        // A Hebrew letter gets a plan for its script, right to left.
+        shaper.shape(&face, "\u{5d0}").unwrap();
+        assert_eq!(shaper.plans.len(), 4);
+        // Another load of the font gets plans of its own.
+        shaper.shape(&adwaita_mono(), "A").unwrap();
+        assert_eq!(shaper.plans.len(), 5);
+    }
+
+    // Exercises shaping with a kept plan.
+    // Simulates the cells of a line shaped one after another by one
+    // shaper, compared with harfrust shaping each cell with a plan of its
+    // own, as it does when given no plan.
+    #[test]
+    fn shapes_as_a_plan_made_for_each_cell() {
+        let face = adwaita_mono();
+        let mut shaper = Shaper::default();
+        let cells = [
+            "A",
+            "1",
+            "\u{416}",
+            "e\u{301}",
+            "\u{5d0}",
+            "A",
+            "\u{f0000}",
+            " ",
+        ];
+        for text in cells {
+            // Shape the cell with a plan made for it alone.
+            let mut buffer = Buffer::new();
+            buffer.push_str(text);
+            buffer.guess_segment_properties();
+            let font = ShaperFont::new(face.font());
+            harfrust::shape(&font, &mut buffer, ShapeOptions::new()).unwrap();
+            let expected: Vec<_> = buffer
+                .glyph_infos()
+                .iter()
+                .zip(buffer.glyph_positions())
+                .map(|(info, at)| (info.glyph_id, at.x_advance, at.x_offset, at.y_offset))
+                .collect();
+            // The shaper gives the same glyphs at the same positions.
+            let actual: Vec<_> = shaper
+                .shape(&face, text)
+                .unwrap()
+                .iter()
+                .map(|glyph| (glyph.glyph, glyph.x_advance, glyph.x_offset, glyph.y_offset))
+                .collect();
+            assert_eq!(actual, expected, "{text:?}");
+        }
     }
 }

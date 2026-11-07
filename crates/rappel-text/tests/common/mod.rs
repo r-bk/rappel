@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use rappel_text::{
     Antialias, Discovery, Face, FontQuery, Format, HintStyle, LcdFilter, Rasterizer, RenderOptions,
-    Slant, Weight, shape_cell,
+    Shaper, Slant, Weight,
 };
 
 pub const ADWAITA_MONO: &str = concat!(
@@ -103,8 +103,9 @@ pub fn sheet(
     let width = columns * grid.width as usize;
     let height = grid.height as usize;
     let mut data = vec![0u8; width * height * channels];
+    let mut shaper = Shaper::default();
     for (column, ch) in text.chars().enumerate() {
-        for glyph in shape_cell(&face, &ch.to_string()).unwrap() {
+        for glyph in shaper.shape(&face, &ch.to_string()).unwrap() {
             let bitmap = rasterizer.render(glyph.glyph, x_phase).unwrap();
             assert_eq!(bitmap.format, format);
             let x0 = (column * grid.width as usize) as i64 + i64::from(bitmap.left);

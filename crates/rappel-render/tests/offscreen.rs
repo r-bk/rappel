@@ -2,8 +2,8 @@ use std::path::Path;
 
 use rappel_render::{Correction, Frame, Renderer, RendererOptions, errors::kind::*};
 use rappel_text::{
-    Antialias, Bitmap, Face, Format, HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa,
-    shape_cell,
+    Antialias, Bitmap, Face, Format, HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper,
+    Skrifa,
 };
 use rappel_ui::{Glyph, Rgba, Scene};
 
@@ -54,8 +54,9 @@ fn bitmaps(text: &str, antialias: Antialias) -> Vec<Bitmap> {
         },
     )
     .unwrap();
+    let mut shaper = Shaper::default();
     text.chars()
-        .flat_map(|ch| shape_cell(&face, &ch.to_string()).unwrap())
+        .flat_map(|ch| shaper.shape(&face, &ch.to_string()).unwrap().to_vec())
         .map(|glyph| skrifa.render(glyph.glyph, 0).unwrap())
         .collect()
 }
