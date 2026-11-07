@@ -361,18 +361,21 @@ fn scene(width: u32, height: u32, bitmaps: &[Bitmap; 2]) -> Scene<'_> {
             Glyph {
                 x: 3,
                 y: 4,
+                key: None,
                 bitmap: gray,
                 color: Rgba::opaque(255, 255, 255),
             },
             Glyph {
                 x: 12,
                 y: 4,
+                key: None,
                 bitmap: lcd,
                 color: Rgba::opaque(0xf0, 0xc0, 0x40),
             },
             Glyph {
                 x: width as i32 - 4,
                 y: height as i32 - 6,
+                key: None,
                 bitmap: gray,
                 color: Rgba {
                     r: 0,

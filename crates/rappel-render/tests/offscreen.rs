@@ -68,6 +68,7 @@ fn line(bitmaps: &[Bitmap], x: i32, color: Rgba) -> Vec<Glyph<'_>> {
         .map(|(i, bitmap)| Glyph {
             x: x + 10 * i as i32 + bitmap.left,
             y: 22 - bitmap.top,
+            key: None,
             bitmap,
             color,
         })
@@ -326,12 +327,14 @@ fn clips_glyphs_at_the_edges() {
     glyphs.push(Glyph {
         x: 20,
         y: -10,
+        key: None,
         bitmap: &bitmaps[0],
         color: WHITE,
     });
     glyphs.push(Glyph {
         x: 5,
         y: 5,
+        key: None,
         bitmap: &empty,
         color: WHITE,
     });
@@ -360,6 +363,7 @@ fn reports_a_full_atlas() {
         .map(|bitmap| Glyph {
             x: 0,
             y: 0,
+            key: None,
             bitmap,
             color: WHITE,
         })

@@ -20,6 +20,7 @@ pub enum FontStyle {
 pub struct Placed {
     pub x: i32,
     pub y: i32,
+    pub key: Option<GlyphKey>,
     pub bitmap: Rc<Bitmap>,
 }
 
@@ -133,6 +134,7 @@ impl Fonts {
             placed.push(Placed {
                 x: x + bitmap.left,
                 y: baseline - bitmap.top - lift,
+                key: Some(key),
                 bitmap,
             });
             pen += f64::from(glyph.x_advance);
@@ -264,7 +266,8 @@ mod tests {
         assert_eq!(tries.get(), 1);
     }
 
-    // Exercises the glyphs that Fonts keeps across frames and scales.
+    // Exercises the glyphs that Fonts keeps across frames and scales, and
+    // the keys it places them with.
     // Simulates a letter drawn in one frame, then on a monitor at scale 2,
     // then on the first monitor again, in the machine's monospace font;
     // skipped when fontconfig is missing.
@@ -280,13 +283,19 @@ mod tests {
             fonts
                 .place(scale, "a", FontStyle::Regular, (0, 20), &mut placed)
                 .unwrap();
-            placed.remove(0).bitmap
+            placed.remove(0)
         };
         // Draw the letter at scale 1, then at scale 2.
         let first = place(1.0);
         let doubled = place(2.0);
-        assert!(doubled.width > first.width);
-        // Back at scale 1, the letter is the bitmap drawn first.
-        assert!(Rc::ptr_eq(&place(1.0), &first));
+        assert!(doubled.bitmap.width > first.bitmap.width);
+        // Both carry a key, and the size makes the keys differ.
+        assert!(first.key.is_some());
+        assert_ne!(doubled.key, first.key);
+        // Back at scale 1, the letter is the bitmap drawn first, under the
+        // same key.
+        let again = place(1.0);
+        assert!(Rc::ptr_eq(&again.bitmap, &first.bitmap));
+        assert_eq!(again.key, first.key);
     }
 }

@@ -102,6 +102,7 @@ impl Grid {
                 .map(|placed| Glyph {
                     x: placed.x,
                     y: placed.y,
+                    key: placed.key,
                     bitmap: &placed.bitmap,
                     color,
                 })
@@ -197,6 +198,7 @@ fn block(left: i32, top: i32, cell: CellMetrics) -> Placed {
     Placed {
         x: left,
         y: top,
+        key: None,
         bitmap: Rc::new(Bitmap {
             format: Format::Gray,
             width: cell.width,
