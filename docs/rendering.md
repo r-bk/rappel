@@ -263,10 +263,16 @@ classDiagram
         +u32 width
         +u32 height
         +Rgba background
-        +Vec~Rect~ backgrounds
-        +Vec~Glyph~ glyphs
-        +Vec~Decoration~ decorations
-        +Vec~Rect~ cursor
+        +Vec~Row~ rows
+        +Rect[] cursor
+    }
+    class Row {
+        +u64 id
+        +i32 y
+        +bool damaged
+        +Rect[] backgrounds
+        +Glyph[] glyphs
+        +Decoration[] decorations
     }
     class Rect {
         +i32 x
@@ -293,21 +299,30 @@ classDiagram
         +u32 height
         +Vec~u8~ data
     }
+    Scene *-- Row
     Scene *-- Rect
-    Scene *-- Glyph
-    Scene *-- Decoration
+    Row *-- Rect
+    Row *-- Glyph
+    Row *-- Decoration
     Glyph --> Bitmap : points to
 ```
 
 - `background` is the color of the whole band, with its opacity.
-- `backgrounds` are the cells whose background differs from it, with the
-  selection and a block cursor already applied as colors.
+- `rows` hold what each row of the terminal draws. A row has the id of its
+  row in `rappel-vt`, which stays the same while the row scrolls, and its
+  top `y`. What it holds is placed from that top, so a row that scrolls
+  only changes its `y`. A row that is not `damaged` holds what it held in
+  the frame before: the terminal view keeps the layout of each row and
+  lays out again only the rows that changed.
+- `backgrounds` are the cells whose background differs from the band's,
+  with the selection and a block cursor already applied as colors.
 - `glyphs` say where each bitmap goes and in which color, with its glyph
-  key. The bitmap itself stays in the glyph cache; the scene only points to
-  it.
+  key. The bitmap itself stays in the glyph cache; the glyph only points
+  to it, and the scene points to the glyphs that the terminal view keeps.
 - `decorations` are underlines, overlines and strikeouts.
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
-  underline, and the hollow box of a window without the focus.
+  underline, and the hollow box of a window without the focus. They are
+  placed in the band, outside the rows.
 
 The scene holds nothing of the GPU, so tests check it without one, and
 `rappel-ui` never depends on the GPU (vision 6.2).
@@ -329,14 +344,14 @@ rappel uses it). It is the only crate that talks to the GPU.
    every scale, because the key holds the size (`Atlas` in
    `crates/rappel-render/src/atlas.rs`).
 2. **One rectangle per glyph.** Each glyph becomes an instance: its place
-   and size on the screen, its place in the atlas, and its color, ten
-   numbers in all. The list of instances is copied to GPU memory too, and
-   the GPU draws many instances in one call. The vertex shader puts the four
-   corners of each rectangle on the screen, and the fragment shader runs
-   for every pixel inside it, reads the coverage from the atlas and returns
-   the color times the coverage (`shaders/common.wgsl`, `gray.wgsl`). An
-   optional contrast and gamma correction can change the coverage first;
-   it is off by default (vision 10.3).
+   in its row and its size, its place in the atlas, its color, and the
+   slot of its row, eleven numbers in all. The GPU draws many instances in
+   one call. The vertex shader adds the top of the row to the place, puts
+   the four corners of each rectangle on the screen, and the fragment
+   shader runs for every pixel inside it, reads the coverage from the atlas
+   and returns the color times the coverage (`shaders/common.wgsl`,
+   `gray.wgsl`). An optional contrast and gamma correction can change the
+   coverage first; it is off by default (vision 10.3).
 3. **Draw the rest as rectangles too.** Cell backgrounds, decorations and
    cursor shapes are instances of another shader, which needs no atlas: it
    decides from a style which pixels of the rectangle to cover
@@ -344,12 +359,20 @@ rappel uses it). It is the only crate that talks to the GPU.
    stroke at the top and one at the bottom, a dotted or dashed line
    covers whole pixels in an even pattern, and a curly line covers the
    pixels near a wave, with the edge pixels covered in part.
-4. **Draw in passes.** The cell backgrounds come first, then the glyphs,
+4. **Keep the rows.** The instances of each row stay in GPU memory from
+   one frame to the next, and a table in GPU memory holds the top of each
+   row, which the vertex shaders read (`crates/rappel-render/src/rows.rs`).
+   Only the instances of damaged rows are copied, to the end of their
+   buffers, and a row that scrolls only changes its top in the table. When
+   a buffer is full, or an atlas must drop glyphs or grow, every row is
+   placed and copied again, into buffers twice as large as the frame
+   needs.
+5. **Draw in passes.** The cell backgrounds come first, then the glyphs,
    the decorations and the cursor shapes (vision 9). A glyph can reach
    into the next row, such as the tail of a g, so the fills of every row
    are drawn before any glyph. An underline crosses that tail, and a bar
    cursor stays visible on an underlined cell.
-5. **Blend.** The GPU mixes that color into the image that is already
+6. **Blend.** The GPU mixes that color into the image that is already
    there: new = color x coverage + old x (1 - alpha x coverage). Glyphs are
    drawn in the order of the scene, so a glyph drawn over another covers
    it.
@@ -525,6 +548,7 @@ flowchart LR
         files["font files"]
         term["terminal state and snapshot"]
         cache["glyph cache"]
+        layouts["row layouts"]
         scene["scene"]
         lists["instance lists"]
     end
@@ -533,42 +557,50 @@ flowchart LR
         staging["staging memory of wgpu"]
         atlases["atlases"]
         buffers["instance buffers"]
+        tops["row tops"]
         images["swapchain images of the band"]
     end
     shell["GNOME Shell"]
     files -->|FreeType rasterizes| cache
-    term -->|the terminal view| scene
-    cache -.->|pointed to| scene
+    term -->|the terminal view| layouts
+    cache -.->|pointed to| layouts
+    layouts -.->|pointed to| scene
     scene -->|rappel-render| lists
     cache -->|copy| staging
     lists -->|copy| staging
     staging -->|GPU copy| atlases
     staging -->|GPU copy| buffers
+    staging -->|GPU copy| tops
     atlases -->|read by the shaders| images
     buffers -->|read by the shaders| images
+    tops -->|read by the shaders| images
     images -.->|shared as dma-bufs| shell
 ```
 
-| What             | Type, crate                       | Memory                              | Size and life                              |
-| ---------------- | --------------------------------- | ----------------------------------- | ------------------------------------------ |
-| terminal state   | `Terminal`, `rappel-vt`           | heap                                | the IO thread writes it from plan step 13  |
-| snapshot         | `Snapshot`, `rappel-vt`           | heap                                | the rows that the main thread copied       |
-| font files       | `Face`, `rappel-text`             | heap                                | read whole; FreeType reads the font there  |
-| glyph bitmaps    | `GlyphCache`, `rappel-text`       | heap                                | up to 32 MiB                               |
-| scene            | `Scene`, `rappel-ui`              | heap                                | made for each frame; points to the bitmaps |
-| instance lists   | `Pass`, `Shapes`, `rappel-render` | heap                                | 40 bytes per glyph or rectangle, per frame |
-| staging memory   | wgpu                              | GPU memory the CPU can write        | holds each copy until the GPU takes it     |
-| atlases          | `Pass`, `rappel-render`           | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel     |
-| instance buffers | `Pass`, `Shapes`, `rappel-render` | GPU memory                          | a new one for each frame                   |
-| swapchain images | Mesa, asked by wgpu               | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel          |
+| What             | Type, crate                 | Memory                              | Size and life                                    |
+| ---------------- | --------------------------- | ----------------------------------- | ------------------------------------------------ |
+| terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it from plan step 13        |
+| snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows that the main thread copied             |
+| font files       | `Face`, `rappel-text`       | heap                                | read whole; FreeType reads the font there        |
+| glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                     |
+| row layouts      | `TerminalView`, `rappel-ui` | heap                                | the rows of the last frame, kept by their id     |
+| scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the row layouts   |
+| instance lists   | `Layer`, `rappel-render`    | heap                                | 44 bytes per glyph or rectangle of a damaged row |
+| staging memory   | wgpu                        | GPU memory the CPU can write        | holds each copy until the GPU takes it           |
+| atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel           |
+| instance buffers | `Layer`, `rappel-render`    | GPU memory                          | kept; room for twice the instances of the band   |
+| row tops         | `Slots`, `rappel-render`    | GPU memory                          | 4 bytes per row, written on each frame           |
+| swapchain images | Mesa, asked by wgpu         | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel                |
 
 - **An upload copies twice.** `write_texture` copies a bitmap from the
   glyph cache into staging memory at once, and the GPU copies it into the
   atlas when the frame is submitted; `write_buffer` does the same with the
   instance lists
   ([Queue](https://docs.rs/wgpu/30.0.1/wgpu/struct.Queue.html#method.write_buffer)).
-- **The scene is not copied.** It points to the bitmaps in the glyph cache
-  (part 4), and `rappel-render` turns it into instance lists.
+- **The scene is not copied.** It points to the row layouts that the
+  terminal view keeps, which point to the bitmaps in the glyph cache
+  (part 4), and `rappel-render` turns its damaged rows into instance
+  lists.
 - **The finished image never comes back to the heap.** The GPU draws it in
   GPU memory, and GNOME Shell reads it there. Only `Renderer`, for the
   tests and `rappel-textlab`, copies a frame back (part 5).
@@ -626,7 +658,7 @@ flowchart LR
 
 The binary's main loop ties the crates together, all on the main thread.
 This is the first frame after GNOME Shell gives the band a new scale,
-which lays out every cell again:
+which damages every row, so that every cell is laid out again:
 
 ```mermaid
 sequenceDiagram
@@ -651,7 +683,7 @@ sequenceDiagram
     end
     UI-->>Main: Scene
     Main->>Render: present(scene)
-    Render->>Render: put the new bitmaps in the atlases
+    Render->>Render: put the new bitmaps in the atlases,<br/>the damaged rows in the instance buffers
     Render->>Mesa: ask for a free image of the band
     Render->>Mesa: draw commands, then present
     Mesa->>Shell: attach the image, commit the band
@@ -662,8 +694,8 @@ sequenceDiagram
 Today the scene comes from the sample in `crates/rappel/src/grid.rs`, which
 keeps its glyphs until the scale changes, so its other frames skip the
 loop. From plan step 13 the terminal view builds the scene from a snapshot
-of `rappel-vt`, and goes through the loop on every frame, with the glyphs
-from the cache.
+of `rappel-vt`, and goes through the loop for the cells of the rows that
+changed, with the glyphs from the cache.
 
 ## The main types
 
