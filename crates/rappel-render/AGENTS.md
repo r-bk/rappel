@@ -28,6 +28,19 @@ add to it.
     the middle of each.
 
   Dots and dashes start and end on whole pixels.
+- The renderer keeps the rows of the scene by their ids. Their instances
+  stay in buffers on the GPU, and a table of row tops, which the vertex
+  shaders read, puts them in place, so a row that is not damaged costs
+  only its top and only damaged rows are uploaded (vision 9). Rows are
+  drawn in the order of the scene. A row with a glyph placed for its
+  frame only is placed again on every frame.
+- A frame that keeps rows never evicts a glyph, because it has not
+  touched the glyphs of the rows it keeps. When a glyph would need an
+  eviction or a larger atlas, or a row does not fit in its buffer, the
+  frame places every row again, into buffers twice as large as it needs,
+  after touching the glyphs of all its rows, so that eviction keeps them.
+  A frame that fails forgets every row, so that the next frame places
+  them all again.
 - Glyphs stay in the atlases from one frame to the next: one atlas for each
   format, shared by all scales, which the glyph keys of the scene tell
   apart. A glyph found under its key is not uploaded again, whatever bytes

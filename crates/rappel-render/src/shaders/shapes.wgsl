@@ -8,6 +8,7 @@ struct Shape {
     @location(0) rect: vec4<f32>,
     @location(1) color: vec4<f32>,
     @location(2) style: vec2<u32>,
+    @location(3) slot: u32,
 };
 
 struct Varyings {
@@ -19,9 +20,10 @@ struct Varyings {
 
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32, shape: Shape) -> Varyings {
+    let rect = vec4<f32>(shape.rect.x, shape.rect.y + tops[shape.slot], shape.rect.zw);
     var out: Varyings;
-    out.position = clip_position(shape.rect.xy + corner_of(index) * shape.rect.zw);
-    out.rect = shape.rect;
+    out.position = clip_position(rect.xy + corner_of(index) * rect.zw);
+    out.rect = rect;
     out.color = shape.color;
     out.style = shape.style;
     return out;

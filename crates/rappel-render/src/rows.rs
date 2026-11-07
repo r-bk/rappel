@@ -1,0 +1,241 @@
+use std::ops::Range;
+
+pub(crate) const INSTANCE_WORDS: usize = 11;
+const INSTANCE_BYTES: u64 = (INSTANCE_WORDS * 4) as u64;
+const FIRST_INSTANCES: usize = 1024;
+const FIRST_SLOTS: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Gray,
+    Lcd,
+}
+
+pub(crate) struct Layer {
+    label: &'static str,
+    buffer: wgpu::Buffer,
+    capacity: usize,
+    len: usize,
+    from: usize,
+    staged: Vec<u32>,
+}
+
+pub(crate) struct Slots {
+    buffer: wgpu::Buffer,
+    capacity: usize,
+    tops: Vec<f32>,
+    free: Vec<u32>,
+}
+
+pub(crate) struct Held {
+    pub(crate) slot: u32,
+    pub(crate) under: Range<u32>,
+    pub(crate) glyphs: Vec<(Kind, Range<u32>)>,
+    pub(crate) over: Range<u32>,
+    pub(crate) frame: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct Draws {
+    pub(crate) under: Vec<Range<u32>>,
+    pub(crate) glyphs: Vec<(Kind, Range<u32>)>,
+    pub(crate) over: Vec<Range<u32>>,
+    pub(crate) cursor: Range<u32>,
+}
+
+impl Layer {
+    pub(crate) fn new(device: &wgpu::Device, label: &'static str) -> Self {
+        Layer {
+            label,
+            buffer: instance_buffer(device, label, FIRST_INSTANCES),
+            capacity: FIRST_INSTANCES,
+            len: 0,
+            from: 0,
+            staged: Vec::new(),
+        }
+    }
+
+    pub(crate) fn buffer(&self) -> &wgpu::Buffer {
+        &self.buffer
+    }
+
+    pub(crate) fn len(&self) -> u32 {
+        self.len as u32
+    }
+
+    pub(crate) fn has_room(&self, count: usize) -> bool {
+        self.len + count <= self.capacity
+    }
+
+    pub(crate) fn bytes_for(count: usize) -> u64 {
+        (count.max(FIRST_INSTANCES) * 2) as u64 * INSTANCE_BYTES
+    }
+
+    pub(crate) fn clear(&mut self, device: &wgpu::Device, count: usize) {
+        let wanted = count.max(FIRST_INSTANCES) * 2;
+        if wanted > self.capacity {
+            self.buffer = instance_buffer(device, self.label, wanted);
+            self.capacity = wanted;
+        }
+        self.len = 0;
+        self.from = 0;
+        self.staged.clear();
+    }
+
+    pub(crate) fn begin(&mut self) {
+        self.from = self.len;
+        self.staged.clear();
+    }
+
+    pub(crate) fn push(&mut self, words: [u32; INSTANCE_WORDS]) -> u32 {
+        self.staged.extend_from_slice(&words);
+        self.len += 1;
+        (self.len - 1) as u32
+    }
+
+    pub(crate) fn upload(&self, queue: &wgpu::Queue) {
+        if self.staged.is_empty() {
+            return;
+        }
+        let bytes: Vec<u8> = self.staged.iter().flat_map(|w| w.to_ne_bytes()).collect();
+        queue.write_buffer(&self.buffer, self.from as u64 * INSTANCE_BYTES, &bytes);
+    }
+}
+
+impl Slots {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
+        Slots {
+            buffer: slot_buffer(device, FIRST_SLOTS),
+            capacity: FIRST_SLOTS,
+            tops: vec![0.0],
+            free: Vec::new(),
+        }
+    }
+
+    pub(crate) fn buffer(&self) -> &wgpu::Buffer {
+        &self.buffer
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.tops.truncate(1);
+        self.free.clear();
+    }
+
+    pub(crate) fn take(&mut self, top: i32) -> u32 {
+        match self.free.pop() {
+            Some(slot) => {
+                self.tops[slot as usize] = top as f32;
+                slot
+            }
+            None => {
+                self.tops.push(top as f32);
+                (self.tops.len() - 1) as u32
+            }
+        }
+    }
+
+    pub(crate) fn give(&mut self, slot: u32) {
+        self.free.push(slot);
+    }
+
+    pub(crate) fn set(&mut self, slot: u32, top: i32) {
+        self.tops[slot as usize] = top as f32;
+    }
+
+    pub(crate) fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        let grown = self.tops.len() > self.capacity;
+        if grown {
+            self.capacity = self.tops.len().next_power_of_two();
+            self.buffer = slot_buffer(device, self.capacity);
+        }
+        let bytes: Vec<u8> = self.tops.iter().flat_map(|t| t.to_ne_bytes()).collect();
+        queue.write_buffer(&self.buffer, 0, &bytes);
+        grown
+    }
+}
+
+impl Draws {
+    pub(crate) fn add(&mut self, held: &Held) {
+        extend(&mut self.under, held.under.clone());
+        for (kind, range) in &held.glyphs {
+            match self.glyphs.last_mut() {
+                Some((last, run)) if last == kind && run.end == range.start => {
+                    run.end = range.end;
+                }
+                _ => self.glyphs.push((*kind, range.clone())),
+            }
+        }
+        extend(&mut self.over, held.over.clone());
+    }
+}
+
+fn extend(ranges: &mut Vec<Range<u32>>, range: Range<u32>) {
+    if range.is_empty() {
+        return;
+    }
+    match ranges.last_mut() {
+        Some(last) if last.end == range.start => last.end = range.end,
+        _ => ranges.push(range),
+    }
+}
+
+fn instance_buffer(device: &wgpu::Device, label: &str, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: capacity as u64 * INSTANCE_BYTES,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn slot_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("rows"),
+        size: capacity as u64 * 4,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held(under: Range<u32>, glyphs: Vec<(Kind, Range<u32>)>, over: Range<u32>) -> Held {
+        Held {
+            slot: 1,
+            under,
+            glyphs,
+            over,
+            frame: 0,
+        }
+    }
+
+    // Exercises the draws that rows add.
+    // Simulates a row placed after the row before it, which continues its
+    // ranges, and a row kept from an earlier frame, whose ranges lie
+    // elsewhere.
+    #[test]
+    fn merges_ranges_that_follow_each_other() {
+        let mut draws = Draws::default();
+        // Two rows placed one after the other give one range of each
+        // kind, and a glyph of another format starts a run of its own.
+        draws.add(&held(0..2, vec![(Kind::Gray, 0..5)], 0..1));
+        draws.add(&held(
+            2..3,
+            vec![(Kind::Gray, 5..9), (Kind::Lcd, 0..1)],
+            1..1,
+        ));
+        assert_eq!((draws.under.len(), draws.under[0].clone()), (1, 0..3));
+        assert_eq!(draws.glyphs, [(Kind::Gray, 0..9), (Kind::Lcd, 0..1)]);
+        assert_eq!((draws.over.len(), draws.over[0].clone()), (1, 0..1));
+        // A kept row adds ranges of its own.
+        draws.add(&held(10..11, vec![(Kind::Lcd, 4..6)], 7..8));
+        assert_eq!(draws.under, [0..3, 10..11]);
+        assert_eq!(
+            draws.glyphs,
+            [(Kind::Gray, 0..9), (Kind::Lcd, 0..1), (Kind::Lcd, 4..6)]
+        );
+        assert_eq!(draws.over, [0..1, 7..8]);
+    }
+}

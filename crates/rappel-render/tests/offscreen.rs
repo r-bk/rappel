@@ -72,6 +72,51 @@ impl Drawing {
     }
 }
 
+struct Content {
+    id: u64,
+    y: i32,
+    damaged: bool,
+    backgrounds: Vec<Rect>,
+    glyphs: Vec<Glyph>,
+}
+
+fn band(rows: &[Content]) -> Scene<'_> {
+    Scene {
+        width: WIDTH,
+        height: HEIGHT,
+        background: DARK,
+        rows: rows
+            .iter()
+            .map(|row| Row {
+                id: row.id,
+                y: row.y,
+                damaged: row.damaged,
+                backgrounds: &row.backgrounds,
+                glyphs: &row.glyphs,
+                decorations: &[],
+            })
+            .collect(),
+        cursor: &[],
+    }
+}
+
+fn content(id: u64, y: i32, fill: Rgba, glyphs: Vec<Glyph>) -> Content {
+    Content {
+        id,
+        y,
+        damaged: true,
+        backgrounds: vec![rect(0, 0, (WIDTH, 10), fill)],
+        glyphs,
+    }
+}
+
+fn kept(content: Content) -> Content {
+    Content {
+        damaged: false,
+        ..content
+    }
+}
+
 fn bitmaps(text: &str, antialias: Antialias) -> Vec<Rc<Bitmap>> {
     let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
     let mut skrifa = Skrifa::new(
@@ -724,6 +769,275 @@ fn draws_each_row_from_its_top() {
     // starts 16 px below the first one.
     assert_close(&frame, &scene);
     assert_eq!(pixel(&frame, 5, 16), [0xcc, 0x66, 0x66, 255]);
+}
+
+// Exercises rows that the renderer keeps from one frame to the next.
+// Simulates two rows of keyed letters on fills, and a next frame where
+// the first row is not damaged but comes with other colors, which a kept
+// row does not take, while the damaged second row takes them.
+#[test]
+fn keeps_the_rows_that_are_not_damaged() {
+    let red = Rgba::opaque(0xcc, 0x66, 0x66);
+    let green = Rgba::opaque(0x4e, 0x9a, 0x06);
+    let keys = keys(2);
+    let letters = |color| {
+        let mut glyphs = line(&bitmaps("Ag", Antialias::Gray), 4, color);
+        for (glyph, &key) in glyphs.iter_mut().zip(&keys) {
+            glyph.key = Some(key);
+            glyph.y -= 14;
+        }
+        glyphs
+    };
+    let mut renderer = renderer();
+    // The first frame draws both rows.
+    let first = [
+        content(1, 0, red, letters(WHITE)),
+        content(2, 16, red, letters(WHITE)),
+    ];
+    assert_close(&renderer.draw(&band(&first)).unwrap(), &band(&first));
+    // The next frame keeps the first row as it was.
+    let given = [
+        kept(content(1, 0, green, letters(LIGHT))),
+        content(2, 16, green, letters(LIGHT)),
+    ];
+    let shown = [
+        content(1, 0, red, letters(WHITE)),
+        content(2, 16, green, letters(LIGHT)),
+    ];
+    assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&shown));
+}
+
+// Exercises kept rows of both formats.
+// Simulates three rows of keyed letters, in grayscale, subpixel and
+// grayscale, and a next frame that keeps the first two and damages the
+// third, so that it draws ranges of both buffers placed in two frames.
+#[test]
+fn keeps_rows_of_both_formats() {
+    let keys = keys(2);
+    let letters = |antialias, color| {
+        let mut glyphs = line(&bitmaps("Ag", antialias), 4, color);
+        for (glyph, &key) in glyphs.iter_mut().zip(&keys) {
+            glyph.key = Some(key);
+            glyph.y -= 14;
+        }
+        glyphs
+    };
+    let row =
+        |id, antialias, color| content(id, 10 * (id as i32 - 1), DARK, letters(antialias, color));
+    let mut renderer = renderer();
+    let modes = [Antialias::Gray, Antialias::Subpixel, Antialias::Gray];
+    // The first frame draws the three rows.
+    let first: Vec<Content> = modes
+        .iter()
+        .zip(1..)
+        .map(|(&mode, id)| row(id, mode, WHITE))
+        .collect();
+    assert_close(&renderer.draw(&band(&first)).unwrap(), &band(&first));
+    // The next frame keeps the first two rows as they were.
+    let given = [
+        kept(row(1, modes[0], LIGHT)),
+        kept(row(2, modes[1], LIGHT)),
+        row(3, modes[2], LIGHT),
+    ];
+    let shown = [
+        row(1, modes[0], WHITE),
+        row(2, modes[1], WHITE),
+        row(3, modes[2], LIGHT),
+    ];
+    assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&shown));
+}
+
+// Exercises more rows than the first table of row tops holds.
+// Simulates 300 rows, each a one-pixel fill of its own color, drawn in
+// full, then kept, then kept one pixel lower, which makes the renderer
+// replace its table of tops and the bind groups that point to it.
+#[test]
+fn keeps_more_rows_than_the_first_table_of_tops() {
+    let rows = |damaged, down| -> Vec<Content> {
+        (0..300u64)
+            .map(|i| Content {
+                id: i,
+                y: (i / 64) as i32 + down,
+                damaged,
+                backgrounds: vec![rect(
+                    (i % 64) as i32,
+                    0,
+                    (1, 1),
+                    Rgba::opaque((i * 37 % 256) as u8, (i * 91 % 256) as u8, 0x80),
+                )],
+                glyphs: Vec::new(),
+            })
+            .collect()
+    };
+    let mut renderer = renderer();
+    for (damaged, down) in [(true, 0), (false, 0), (false, 1)] {
+        // Every frame matches the reference.
+        let given = rows(damaged, down);
+        let shown = rows(true, down);
+        assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&shown));
+    }
+}
+
+// Exercises a frame that fails after some of its rows were placed.
+// Simulates a row with a fill and a keyed letter, and a second row with a
+// glyph wider than the largest atlas, which fails the frame, and then the
+// first row alone, not damaged.
+#[test]
+fn places_every_row_again_after_a_failed_frame() {
+    let red = Rgba::opaque(0xcc, 0x66, 0x66);
+    let key = keys(1)[0];
+    let letter = square(12, |x, y| (x * 20 + y) as u8);
+    let wide = Rc::new(Bitmap {
+        format: Format::Gray,
+        width: 4097,
+        height: 1,
+        left: 0,
+        top: 0,
+        data: vec![255; 4097],
+    });
+    let top = || content(1, 0, red, vec![at(4, 0, Some(key), &letter)]);
+    let mut renderer = renderer();
+    // The frame with the wide glyph fails.
+    let first = [top(), content(2, 16, DARK, vec![at(0, 0, None, &wide)])];
+    let error = renderer.draw(&band(&first)).err().unwrap();
+    assert_eq!(error.kind(), ATLAS_FULL);
+    // The next frame draws the first row in full, though it is not
+    // damaged.
+    let given = [kept(top())];
+    assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&[top()]));
+}
+
+// Exercises kept rows that move.
+// Simulates a line feed: of three rows 10 px tall, the last two move up
+// one row without damage, and a new row comes in at the bottom. The moved
+// rows come with other colors, which they do not take.
+#[test]
+fn moves_kept_rows_to_their_new_tops() {
+    let colors = [
+        Rgba::opaque(0xcc, 0x66, 0x66),
+        Rgba::opaque(0x4e, 0x9a, 0x06),
+        Rgba::opaque(0x81, 0xa2, 0xbe),
+        Rgba::opaque(0xf0, 0xc6, 0x74),
+    ];
+    let mut renderer = renderer();
+    // The first frame draws three rows.
+    let first: Vec<Content> = (0..3)
+        .map(|i| content(i + 1, 10 * i as i32, colors[i as usize], Vec::new()))
+        .collect();
+    renderer.draw(&band(&first)).unwrap();
+    // The next frame shows the second and third rows one row higher, in
+    // their first colors, and the new row below them.
+    let given = [
+        kept(content(2, 0, WHITE, Vec::new())),
+        kept(content(3, 10, WHITE, Vec::new())),
+        content(4, 20, colors[3], Vec::new()),
+    ];
+    let shown = [
+        content(2, 0, colors[1], Vec::new()),
+        content(3, 10, colors[2], Vec::new()),
+        content(4, 20, colors[3], Vec::new()),
+    ];
+    assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&shown));
+}
+
+// Exercises a row with a glyph that has no key.
+// Simulates a row of the sample's full blocks, which the renderer places
+// again on every frame, and in the next frame a damaged row whose glyph
+// without a key may take the atlas space that the first one had.
+#[test]
+fn places_rows_with_glyphs_without_a_key_on_every_frame() {
+    let block = square(10, |x, y| (x * 20 + y * 3) as u8);
+    let other = square(10, |x, y| 255 - (x * 7 + y * 11) as u8);
+    let mut renderer = renderer();
+    let blocks = content(1, 0, DARK, vec![at(2, 0, None, &block)]);
+    renderer.draw(&band(&[blocks])).unwrap();
+    // The kept row still shows its own block.
+    let given = [
+        kept(content(1, 0, DARK, vec![at(2, 0, None, &block)])),
+        content(2, 16, DARK, vec![at(2, 0, None, &other)]),
+    ];
+    assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&given));
+}
+
+// Exercises full instance buffers.
+// Simulates a kept row, and a row of 300 fills that changes color on each
+// of 12 frames, more than the first buffers hold, so that the renderer
+// places every row again in larger ones.
+#[test]
+fn places_every_row_again_when_its_buffers_are_full() {
+    let mut renderer = renderer();
+    let top = || content(1, 0, Rgba::opaque(0xcc, 0x66, 0x66), Vec::new());
+    for frame in 0..12u8 {
+        let color = Rgba::opaque(frame * 20, 255 - frame * 20, 0x80);
+        let fills: Vec<Rect> = (0..300)
+            .map(|i| rect(i % WIDTH as i32, 12 + i / WIDTH as i32, (1, 1), color))
+            .collect();
+        let dots = || Content {
+            id: 2,
+            y: 0,
+            damaged: true,
+            backgrounds: fills.clone(),
+            glyphs: Vec::new(),
+        };
+        // Every frame matches the reference, the kept row included.
+        let given = [if frame == 0 { top() } else { kept(top()) }, dots()];
+        let shown = [top(), dots()];
+        assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&shown));
+    }
+}
+
+// Exercises a full atlas while the renderer keeps rows.
+// Simulates a kept row with a keyed letter, and 40 frames that each add a
+// damaged row with a 200x200 glyph of its own, more than a 1024x1024 atlas
+// holds, so that some frames must evict glyphs.
+#[test]
+fn keeps_the_glyphs_of_kept_rows_when_the_atlas_is_full() {
+    let keys = keys(41);
+    let letter = square(12, |x, y| (x * 20 + y) as u8);
+    let large: Vec<Rc<Bitmap>> = (0..40)
+        .map(|i| square(200, move |x, y| ((i * 5 + x + y) % 256) as u8))
+        .collect();
+    let mut renderer = renderer();
+    for (frame, (&key, bitmap)) in keys[1..].iter().zip(&large).enumerate() {
+        let top = content(1, 0, DARK, vec![at(4, 0, Some(keys[0]), &letter)]);
+        let below = content(2, 16, DARK, vec![at(0, 0, Some(key), bitmap)]);
+        let given = [if frame == 0 { top } else { kept(top) }, below];
+        let shown = [
+            content(1, 0, DARK, vec![at(4, 0, Some(keys[0]), &letter)]),
+            content(2, 16, DARK, vec![at(0, 0, Some(key), bitmap)]),
+        ];
+        // Every frame matches the reference, the kept letter included.
+        assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&shown));
+    }
+}
+
+// Exercises rows that leave the scene and rows that share an id.
+// Simulates two rows, a next frame with the second row only, and a third
+// frame that gives that row twice, the second time higher.
+#[test]
+fn draws_only_the_rows_of_the_scene() {
+    let red = Rgba::opaque(0xcc, 0x66, 0x66);
+    let green = Rgba::opaque(0x4e, 0x9a, 0x06);
+    let mut renderer = renderer();
+    let first = [
+        content(1, 0, red, Vec::new()),
+        content(2, 16, green, Vec::new()),
+    ];
+    renderer.draw(&band(&first)).unwrap();
+    // The row that left is not drawn.
+    let second = [kept(content(2, 16, green, Vec::new()))];
+    let frame = renderer.draw(&band(&second)).unwrap();
+    assert_close(&frame, &band(&[content(2, 16, green, Vec::new())]));
+    // A row given twice is drawn twice.
+    let third = [
+        kept(content(2, 16, green, Vec::new())),
+        kept(content(2, 2, green, Vec::new())),
+    ];
+    let shown = [
+        content(2, 16, green, Vec::new()),
+        content(2, 2, green, Vec::new()),
+    ];
+    assert_close(&renderer.draw(&band(&third)).unwrap(), &band(&shown));
 }
 
 // Exercises a glyph that the atlas keeps from one frame to the next.

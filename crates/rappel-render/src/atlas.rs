@@ -9,6 +9,7 @@ pub(crate) const MAX_GLYPHS: usize = 30_000;
 pub(crate) enum Placement {
     Kept((u32, u32)),
     New((u32, u32)),
+    Once((u32, u32)),
     Full,
     TooMany,
 }
@@ -19,6 +20,7 @@ pub(crate) struct Atlas {
     glyphs: HashMap<GlyphKey, Slot>,
     frame_only: Vec<AllocId>,
     frame: u64,
+    evicts: bool,
 }
 
 struct Slot {
@@ -36,6 +38,7 @@ impl Atlas {
             glyphs: HashMap::new(),
             frame_only: Vec::new(),
             frame: 0,
+            evicts: true,
         }
     }
 
@@ -43,10 +46,17 @@ impl Atlas {
         self.size
     }
 
-    pub(crate) fn begin_frame(&mut self) {
+    pub(crate) fn begin_frame(&mut self, evicts: bool) {
         self.frame += 1;
+        self.evicts = evicts;
         for id in self.frame_only.drain(..) {
             self.space.deallocate(id);
+        }
+    }
+
+    pub(crate) fn touch(&mut self, key: GlyphKey) {
+        if let Some(slot) = self.glyphs.get_mut(&key) {
+            slot.used = self.frame;
         }
     }
 
@@ -69,7 +79,7 @@ impl Atlas {
             {
                 let min = allocation.rectangle.min;
                 let at = (min.x as u32, min.y as u32);
-                match key {
+                return match key {
                     Some(key) => {
                         let slot = Slot {
                             id: allocation.id,
@@ -78,12 +88,15 @@ impl Atlas {
                             used: self.frame,
                         };
                         self.glyphs.insert(key, slot);
+                        Placement::New(at)
                     }
-                    None => self.frame_only.push(allocation.id),
-                }
-                return Placement::New(at);
+                    None => {
+                        self.frame_only.push(allocation.id);
+                        Placement::Once(at)
+                    }
+                };
             }
-            if !self.evict() {
+            if !self.evicts || !self.evict() {
                 return if below_cap {
                     Placement::Full
                 } else {
@@ -148,16 +161,16 @@ mod tests {
         let key = keys(1)[0];
         let mut atlas = Atlas::new(64);
         // The first frame finds space for both and asks for both bitmaps.
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         let Placement::New(first) = atlas.place(Some(key), 8, 8) else {
             panic!("the letter is not placed");
         };
-        assert!(matches!(atlas.place(None, 8, 8), Placement::New(_)));
+        assert!(matches!(atlas.place(None, 8, 8), Placement::Once(_)));
         // The next frame finds the letter where it was, and asks for the
         // block again.
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         assert_eq!(atlas.place(Some(key), 8, 8), Placement::Kept(first));
-        assert!(matches!(atlas.place(None, 8, 8), Placement::New(_)));
+        assert!(matches!(atlas.place(None, 8, 8), Placement::Once(_)));
     }
 
     // Exercises a key given with a bitmap of another size.
@@ -167,19 +180,19 @@ mod tests {
     fn places_a_key_with_another_size_for_its_frame_only() {
         let key = keys(1)[0];
         let mut atlas = Atlas::new(64);
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         let Placement::New(first) = atlas.place(Some(key), 8, 8) else {
             panic!("the letter is not placed");
         };
         // The larger bitmap gets a place of its own.
-        atlas.begin_frame();
-        let Placement::New(other) = atlas.place(Some(key), 16, 16) else {
+        atlas.begin_frame(true);
+        let Placement::Once(other) = atlas.place(Some(key), 16, 16) else {
             panic!("the larger bitmap is not placed");
         };
         assert_ne!(other, first);
         // The key still finds its first bitmap, and the frame after frees
         // the place of the larger one.
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         assert_eq!(atlas.place(Some(key), 8, 8), Placement::Kept(first));
         assert!(atlas.frame_only.is_empty());
     }
@@ -191,8 +204,8 @@ mod tests {
         let mut atlas = Atlas::new(64);
         for _ in 0..3 {
             // Each frame has the whole atlas to itself.
-            atlas.begin_frame();
-            assert!(matches!(atlas.place(None, 64, 64), Placement::New(_)));
+            atlas.begin_frame(true);
+            assert!(matches!(atlas.place(None, 64, 64), Placement::Once(_)));
             assert_eq!(atlas.place(None, 1, 1), Placement::Full);
         }
     }
@@ -207,18 +220,49 @@ mod tests {
         let mut atlas = Atlas::new(64);
         // Fill the atlas, one letter per frame.
         for &key in &keys[..16] {
-            atlas.begin_frame();
+            atlas.begin_frame(true);
             atlas.place(Some(key), 16, 16);
         }
         // The new letter drops the 4 letters drawn longest ago and takes
         // the place of one of them.
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         assert!(matches!(
             atlas.place(Some(keys[16]), 16, 16),
             Placement::New(_)
         ));
         assert!(keys[..4].iter().all(|key| !atlas.glyphs.contains_key(key)));
         assert!(keys[4..].iter().all(|key| atlas.glyphs.contains_key(key)));
+    }
+
+    // Exercises a frame that must not evict.
+    // Simulates 16 letters of 16x16 from earlier frames that fill a 64x64
+    // atlas, a new letter in a frame that keeps rows drawn with the old
+    // ones, and the same letter in a frame that may evict, after touching
+    // the first letter.
+    #[test]
+    fn evicts_only_in_frames_that_allow_it() {
+        let keys = keys(17);
+        let mut atlas = Atlas::new(64);
+        for &key in &keys[..16] {
+            atlas.begin_frame(true);
+            atlas.place(Some(key), 16, 16);
+        }
+        // Without eviction the new letter does not fit, and every old one
+        // stays.
+        atlas.begin_frame(false);
+        assert_eq!(atlas.place(Some(keys[16]), 16, 16), Placement::Full);
+        assert_eq!(atlas.glyphs.len(), 16);
+        // With eviction it fits. The touched first letter counts as drawn
+        // in this frame, so the four letters drawn longest ago after it
+        // leave.
+        atlas.begin_frame(true);
+        atlas.touch(keys[0]);
+        assert!(matches!(
+            atlas.place(Some(keys[16]), 16, 16),
+            Placement::New(_)
+        ));
+        assert!(atlas.glyphs.contains_key(&keys[0]));
+        assert!(keys[1..5].iter().all(|key| !atlas.glyphs.contains_key(key)));
     }
 
     // Exercises a frame whose own glyphs fill the atlas.
@@ -228,7 +272,7 @@ mod tests {
     fn keeps_the_glyphs_of_the_frame_when_full() {
         let keys = keys(17);
         let mut atlas = Atlas::new(64);
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         for &key in &keys[..16] {
             assert!(matches!(atlas.place(Some(key), 16, 16), Placement::New(_)));
         }
@@ -244,10 +288,10 @@ mod tests {
     fn refuses_a_glyph_larger_than_the_atlas_without_evicting() {
         let key = keys(1)[0];
         let mut atlas = Atlas::new(64);
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         atlas.place(Some(key), 8, 8);
         // The wide bitmap is refused, and the letter stays.
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         assert_eq!(atlas.place(None, 65, 1), Placement::Full);
         assert!(atlas.glyphs.contains_key(&key));
     }
@@ -260,7 +304,7 @@ mod tests {
         let keys = keys(MAX_GLYPHS as u32 + 1);
         let mut atlas = Atlas::new(4096);
         // The frame places glyphs up to the cap, and no more.
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         for &key in &keys[..MAX_GLYPHS] {
             assert!(matches!(atlas.place(Some(key), 1, 1), Placement::New(_)));
         }
@@ -269,7 +313,7 @@ mod tests {
             Placement::TooMany
         );
         // In the next frame the same glyph takes the place of old ones.
-        atlas.begin_frame();
+        atlas.begin_frame(true);
         assert!(matches!(
             atlas.place(Some(keys[MAX_GLYPHS]), 1, 1),
             Placement::New(_)

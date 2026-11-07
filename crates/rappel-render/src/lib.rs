@@ -1,6 +1,7 @@
 mod atlas;
 mod correction;
 mod gpu;
+mod rows;
 mod window;
 
 pub mod errors {

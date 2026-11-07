@@ -4,6 +4,7 @@ struct Instance {
     @location(0) rect: vec4<f32>,
     @location(1) texel: vec2<f32>,
     @location(2) color: vec4<f32>,
+    @location(3) slot: u32,
 };
 
 struct Varyings {
@@ -16,7 +17,8 @@ struct Varyings {
 fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> Varyings {
     let corner = corner_of(index);
     var out: Varyings;
-    out.position = clip_position(instance.rect.xy + corner * instance.rect.zw);
+    let origin = instance.rect.xy + vec2<f32>(0.0, tops[instance.slot]);
+    out.position = clip_position(origin + corner * instance.rect.zw);
     out.texel = instance.texel + corner * instance.rect.zw;
     out.color = instance.color;
     return out;
