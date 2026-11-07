@@ -1,11 +1,3 @@
-struct Globals {
-    size: vec2<f32>,
-    contrast: f32,
-    pad: f32,
-    ratios: vec4<f32>,
-};
-
-@group(0) @binding(0) var<uniform> globals: Globals;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 
 struct Instance {
@@ -22,15 +14,9 @@ struct Varyings {
 
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> Varyings {
-    let corner = vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u));
-    let p = instance.rect.xy + corner * instance.rect.zw;
+    let corner = corner_of(index);
     var out: Varyings;
-    out.position = vec4<f32>(
-        p.x / globals.size.x * 2.0 - 1.0,
-        1.0 - p.y / globals.size.y * 2.0,
-        0.0,
-        1.0,
-    );
+    out.position = clip_position(instance.rect.xy + corner * instance.rect.zw);
     out.texel = instance.texel + corner * instance.rect.zw;
     out.color = instance.color;
     return out;
