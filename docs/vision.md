@@ -634,9 +634,13 @@ rappel keeps that door open:
 - **Glyph atlases:**
   - R8 for coverage, RGBA8 for color emoji, plus an LCD atlas when LCD
     antialiasing is on.
-  - One set per scale, so a monitor with another scale gets its own glyphs.
-  - Space is allocated with etagere, and the least recently used glyphs are
-    evicted.
+  - One set for all scales: the glyph key holds the size, so the glyphs of
+    each scale stay apart, and those of both monitors stay when the band
+    moves between them.
+  - Glyphs stay from one frame to the next. Space is allocated with
+    etagere, and the least recently used glyphs are evicted. An atlas
+    starts at 1024 pixels and doubles, up to 4096, when the glyphs of one
+    frame fill it.
 - **Surface format:**
   - The target is non-sRGB `Bgra8Unorm`, so blending happens on sRGB values,
     as in GTK. wgpu often lists an `*Srgb` format first, which would blend in
