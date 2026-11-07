@@ -2,8 +2,8 @@ use std::{collections::HashMap, path::PathBuf};
 
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, FreeType,
-    HintStyle, LcdFilter, Rasterizer, RenderOptions, Slant, Strokes, Weight, cell_metrics,
-    errors::ErrorKind, shape_cell, strokes,
+    HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper, Slant, Strokes, Weight, cell_metrics,
+    errors::ErrorKind, strokes,
 };
 
 const DPI: f64 = 96.0;
@@ -29,6 +29,7 @@ pub struct Fonts {
     antialias: Antialias,
     lcd_filter: LcdFilter,
     size: Option<Size>,
+    shaper: Shaper,
 }
 
 struct Size {
@@ -66,6 +67,7 @@ impl Fonts {
             antialias,
             lcd_filter,
             size: None,
+            shaper: Shaper::default(),
         })
     }
 
@@ -109,6 +111,7 @@ impl Fonts {
             antialias,
             lcd_filter,
             size,
+            shaper,
         } = self;
         let size = sized(size, scale, || {
             Size::new(chains[0].primary(), *points, *antialias, *lcd_filter, scale)
@@ -116,7 +119,7 @@ impl Fonts {
         let face = chains[style as usize].face_for(discovery, first).clone();
         let units = size.pixels / f64::from(face.font().units_per_em());
         let mut pen = 0.0;
-        for glyph in shape_cell(&face, text)? {
+        for glyph in shaper.shape(&face, text)? {
             let (x, phase) = phase_of(f64::from(left) + (pen + f64::from(glyph.x_offset)) * units);
             let bitmap = rasterizer(&mut size.rasterizers, &face, &size.render)?
                 .render(glyph.glyph, phase)?;
