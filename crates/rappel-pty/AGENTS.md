@@ -3,8 +3,9 @@
 The PTY and the shell that runs on it (vision 12). The root `AGENTS.md`
 applies; these invariants add to it.
 
-- The only IO is the PTY and the process of the shell. No threads, and no
-  workspace crate other than `rappel-config` (vision 6.2).
+- The only IO is the PTY, the process of the shell and the lookup of the
+  passwd entry. No threads, and no workspace crate other than
+  `rappel-config` (vision 6.2).
 - The master is non-blocking: `Shell::read` and `Shell::write` never wait.
   The caller polls `Shell::master` and writes again what the PTY did not
   take.
