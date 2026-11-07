@@ -82,7 +82,6 @@ impl Band {
                                 width: (f64::from(width) * scale).round() as u32,
                                 height: (f64::from(height) * scale).round() as u32,
                                 background: color,
-                                glyphs: Vec::new(),
                                 ..Default::default()
                             };
                             platform.request_frame();

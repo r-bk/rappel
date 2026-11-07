@@ -3,7 +3,9 @@ use std::{f64::consts::PI, ops::Range};
 use rappel_text::{CellMetrics, Error, Strokes};
 use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, Style, Underline};
 
-use crate::{Decoration, FontStyle, Fonts, Glyph, LineStyle, Palette, Placed, Rect, Rgba, Scene};
+use crate::{
+    Decoration, FontStyle, Fonts, Glyph, LineStyle, Palette, Placed, Rect, Rgba, Row, Scene,
+};
 
 const FAINT_ALPHA: u8 = 128;
 
@@ -13,21 +15,28 @@ pub struct TerminalView {
     layout: Layout,
     text: String,
     placed: Vec<Placed>,
-    colors: Vec<Rgba>,
 }
 
 #[derive(Default)]
 struct Layout {
     background: Rgba,
+    rows: Vec<RowLayout>,
+    cursor: Vec<Rect>,
+}
+
+#[derive(Default)]
+struct RowLayout {
+    id: u64,
+    top: i32,
+    damaged: bool,
     backgrounds: Vec<Rect>,
     texts: Vec<Text>,
+    glyphs: Vec<Glyph>,
     decorations: Vec<Decoration>,
-    cursor: Vec<Rect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Text {
-    row: usize,
     col: usize,
     x: i32,
     baseline: i32,
@@ -64,7 +73,6 @@ impl TerminalView {
             layout: Layout::default(),
             text: String::new(),
             placed: Vec::new(),
-            colors: Vec::new(),
         }
     }
 
@@ -81,49 +89,56 @@ impl TerminalView {
     ) -> Result<Scene<'_>, Error> {
         let cell = fonts.cell(scale)?;
         let strokes = fonts.strokes(scale)?;
-        self.layout
-            .build(snapshot, (cell, strokes), &self.palette, self.focused);
-        self.placed.clear();
-        self.colors.clear();
-        for text in &self.layout.texts {
-            let Some(content) = snapshot
-                .rows()
-                .get(text.row)
-                .and_then(|row| row.cells().get(text.col))
-            else {
+        let TerminalView {
+            palette,
+            focused,
+            layout,
+            text,
+            placed,
+        } = self;
+        layout.build(snapshot, (cell, strokes), palette, *focused);
+        for (row, cells) in layout.rows.iter_mut().zip(snapshot.rows()) {
+            if !row.damaged {
                 continue;
-            };
-            self.text.clear();
-            content.push_text(&mut self.text);
-            let before = self.placed.len();
-            let at = (text.x, text.baseline);
-            if fonts
-                .place(scale, &self.text, text.style, at, &mut self.placed)
-                .is_err()
-            {
-                self.placed.truncate(before);
             }
-            self.colors.resize(self.placed.len(), text.color);
+            row.glyphs.clear();
+            for drawn in &row.texts {
+                let Some(content) = cells.cells().get(drawn.col) else {
+                    continue;
+                };
+                text.clear();
+                content.push_text(text);
+                placed.clear();
+                let at = (drawn.x, drawn.baseline);
+                if fonts.place(scale, text, drawn.style, at, placed).is_err() {
+                    continue;
+                }
+                row.glyphs.extend(placed.drain(..).map(|glyph| Glyph {
+                    x: glyph.x,
+                    y: glyph.y,
+                    key: glyph.key,
+                    bitmap: glyph.bitmap,
+                    color: drawn.color,
+                }));
+            }
         }
         Ok(Scene {
             width,
             height,
-            background: self.layout.background,
-            backgrounds: self.layout.backgrounds.clone(),
-            glyphs: self
-                .placed
+            background: layout.background,
+            rows: layout
+                .rows
                 .iter()
-                .zip(&self.colors)
-                .map(|(placed, &color)| Glyph {
-                    x: placed.x,
-                    y: placed.y,
-                    key: placed.key,
-                    bitmap: &placed.bitmap,
-                    color,
+                .map(|row| Row {
+                    id: row.id,
+                    y: row.top,
+                    damaged: row.damaged,
+                    backgrounds: &row.backgrounds,
+                    glyphs: &row.glyphs,
+                    decorations: &row.decorations,
                 })
                 .collect(),
-            decorations: self.layout.decorations.clone(),
-            cursor: self.layout.cursor.clone(),
+            cursor: &layout.cursor,
         })
     }
 }
@@ -136,9 +151,6 @@ impl Layout {
         palette: &Palette,
         focused: bool,
     ) {
-        self.backgrounds.clear();
-        self.texts.clear();
-        self.decorations.clear();
         self.cursor.clear();
         let stripes = Stripes::new(cell, strokes);
         let defaults = if snapshot.reverse_video() {
@@ -159,8 +171,15 @@ impl Layout {
             .clone()
             .filter(|_| focused && shape == CursorShape::Block);
         let (width, height) = (cell.width as i32, cell.height as i32);
-        for (r, row) in snapshot.rows().iter().enumerate() {
-            let top = r as i32 * height;
+        self.rows
+            .resize_with(snapshot.rows().len(), RowLayout::default);
+        for ((r, row), out) in snapshot.rows().iter().enumerate().zip(&mut self.rows) {
+            out.id = row.id();
+            out.top = r as i32 * height;
+            out.damaged = true;
+            out.backgrounds.clear();
+            out.texts.clear();
+            out.decorations.clear();
             let selected = row.selected();
             let mut run: Option<Rect> = None;
             for (c, content) in row.cells().iter().enumerate() {
@@ -176,10 +195,10 @@ impl Layout {
                 match (&mut run, fill) {
                     (Some(rect), Some(fill)) if rect.color == fill => rect.width += cell.width,
                     (run, fill) => {
-                        self.backgrounds.extend(run.take());
+                        out.backgrounds.extend(run.take());
                         *run = fill.map(|color| Rect {
                             x,
-                            y: top,
+                            y: 0,
                             width: cell.width,
                             height: cell.height,
                             color,
@@ -199,7 +218,7 @@ impl Layout {
                     };
                     let line = |stripe: Stripe, style, color| Decoration {
                         x,
-                        y: top + stripe.y as i32,
+                        y: stripe.y as i32,
                         width: cell.width,
                         height: stripe.height,
                         thickness: stripe.thickness,
@@ -207,29 +226,28 @@ impl Layout {
                         color,
                     };
                     if let Some((stripe, line_style)) = stripes.underline(style.underline) {
-                        self.decorations.push(line(stripe, line_style, underline));
+                        out.decorations.push(line(stripe, line_style, underline));
                     }
                     if style.attrs.contains(Attrs::OVERLINE) {
-                        self.decorations
+                        out.decorations
                             .push(line(stripes.overline, LineStyle::Single, color));
                     }
                     if style.attrs.contains(Attrs::STRIKE) {
-                        self.decorations
+                        out.decorations
                             .push(line(stripes.strikeout, LineStyle::Single, color));
                     }
                 }
                 if drawn(content) {
-                    self.texts.push(Text {
-                        row: r,
+                    out.texts.push(Text {
                         col: c,
                         x,
-                        baseline: top + cell.ascent as i32,
+                        baseline: cell.ascent as i32,
                         style: font_style(style.attrs),
                         color,
                     });
                 }
             }
-            self.backgrounds.extend(run);
+            out.backgrounds.extend(run);
         }
         if let Some((row, cols)) = cells {
             let x = cols.start as i32 * width;
@@ -431,31 +449,35 @@ mod tests {
     fn dump(term: &mut Terminal, focused: bool) -> String {
         let (snap, layout) = lay_out(term, focused);
         let mut out = format!("background {}\n", hex(layout.background));
-        for rect in &layout.backgrounds {
-            writeln!(
-                out,
-                "fill {},{} {}x{} {}",
-                rect.x,
-                rect.y,
-                rect.width,
-                rect.height,
-                hex(rect.color)
-            )
-            .unwrap();
+        for row in &layout.rows {
+            for rect in &row.backgrounds {
+                writeln!(
+                    out,
+                    "fill {},{} {}x{} {}",
+                    rect.x,
+                    row.top + rect.y,
+                    rect.width,
+                    rect.height,
+                    hex(rect.color)
+                )
+                .unwrap();
+            }
         }
-        for line in &layout.decorations {
-            writeln!(
-                out,
-                "line {},{} {}x{} by {} {:?} {}",
-                line.x,
-                line.y,
-                line.width,
-                line.height,
-                line.thickness,
-                line.style,
-                hex(line.color)
-            )
-            .unwrap();
+        for row in &layout.rows {
+            for line in &row.decorations {
+                writeln!(
+                    out,
+                    "line {},{} {}x{} by {} {:?} {}",
+                    line.x,
+                    row.top + line.y,
+                    line.width,
+                    line.height,
+                    line.thickness,
+                    line.style,
+                    hex(line.color)
+                )
+                .unwrap();
+            }
         }
         for rect in &layout.cursor {
             writeln!(
@@ -469,21 +491,23 @@ mod tests {
             )
             .unwrap();
         }
-        for text in &layout.texts {
-            let mut content = String::new();
-            snap.rows()[text.row].cells()[text.col].push_text(&mut content);
-            writeln!(
-                out,
-                "text {}:{} at {},{} \"{}\" {:?} {}",
-                text.row,
-                text.col,
-                text.x,
-                text.baseline,
-                content.escape_default(),
-                text.style,
-                hex(text.color)
-            )
-            .unwrap();
+        for (r, row) in layout.rows.iter().enumerate() {
+            for text in &row.texts {
+                let mut content = String::new();
+                snap.rows()[r].cells()[text.col].push_text(&mut content);
+                writeln!(
+                    out,
+                    "text {}:{} at {},{} \"{}\" {:?} {}",
+                    r,
+                    text.col,
+                    text.x,
+                    row.top + text.baseline,
+                    content.escape_default(),
+                    text.style,
+                    hex(text.color)
+                )
+                .unwrap();
+            }
         }
         out
     }
@@ -616,8 +640,10 @@ mod tests {
     // DECSCUSR.
     #[test]
     fn fills_the_cursor_cell_only_for_a_focused_block() {
-        let filled =
-            |term: &mut Terminal, focused| !lay_out(term, focused).1.backgrounds.is_empty();
+        let filled = |term: &mut Terminal, focused| {
+            let (_, layout) = lay_out(term, focused);
+            layout.rows.iter().any(|row| !row.backgrounds.is_empty())
+        };
         // A focused terminal fills the cursor cell.
         let mut term = terminal(4, 2, "a");
         assert!(filled(&mut term, true));
@@ -688,7 +714,7 @@ mod tests {
     fn draws_no_cursor_when_it_is_hidden() {
         let shown = |term: &mut Terminal, focused| {
             let (_, layout) = lay_out(term, focused);
-            !layout.cursor.is_empty() || !layout.backgrounds.is_empty()
+            !layout.cursor.is_empty() || layout.rows.iter().any(|row| !row.backgrounds.is_empty())
         };
         for focused in [true, false] {
             // DECTCEM hides the cursor.
@@ -798,7 +824,10 @@ mod tests {
         // cursor.
         term.advance(b"\x1b[?25h\x1b[1;1H");
         let (_, layout) = lay_out(&mut term, true);
-        assert_eq!(layout.decorations[0].color, Palette::default().background);
+        assert_eq!(
+            layout.rows[0].decorations[0].color,
+            Palette::default().background
+        );
     }
 
     // Exercises SGR 9 and SGR 53.
@@ -876,11 +905,14 @@ mod tests {
         // The scene has the given size and the palette's background.
         assert_eq!((scene.width, scene.height), (400, 300));
         assert_eq!(scene.background, Palette::default().background);
-        // One glyph per letter, in red, each near its own cell; the space
-        // draws none.
+        // One row, at the top. One glyph per letter, in red, each near its
+        // own cell; the space draws none.
         let red = Palette::default().colors[1];
-        assert_eq!(scene.glyphs.len(), 2);
-        for (glyph, col) in scene.glyphs.iter().zip([0, 2]) {
+        assert_eq!(scene.rows.len(), 1);
+        let row = scene.rows[0];
+        assert_eq!((row.id, row.y), (snap.rows()[0].id(), 0));
+        assert_eq!(row.glyphs.len(), 2);
+        for (glyph, col) in row.glyphs.iter().zip([0, 2]) {
             assert_eq!(glyph.color, red);
             let left = col * cell.width as i32;
             assert!((left - 1..left + cell.width as i32).contains(&glyph.x));

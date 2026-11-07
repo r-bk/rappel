@@ -63,22 +63,8 @@ pub fn bench(
             ..options.clone()
         },
     )?;
-    let scene = rappel_ui::Scene {
-        width,
-        height,
-        background: Rgba::opaque(0, 0, 0),
-        glyphs: placed
-            .iter()
-            .map(|p| rappel_ui::Glyph {
-                x: p.x,
-                y: p.y,
-                key: None,
-                bitmap: &p.bitmap,
-                color: Rgba::opaque(255, 255, 255),
-            })
-            .collect(),
-        ..Default::default()
-    };
+    let glyphs = shot::glyphs(&placed, Rgba::opaque(255, 255, 255));
+    let scene = shot::scene((width, height), Rgba::opaque(0, 0, 0), &glyphs);
     let start = Instant::now();
     let mut renderer = match Renderer::new(RendererOptions {
         software,

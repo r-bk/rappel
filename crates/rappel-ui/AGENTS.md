@@ -10,6 +10,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   later, `rappel-sysmon` and `rappel-config` (vision 6.2).
 - The scene is in device pixels. Colors are straight, not premultiplied;
   `rappel-render` premultiplies them.
+- The scene holds rows, each with its top and the id of its row in the
+  snapshot, which stays the same while the row scrolls. What a row holds
+  is placed from its top, so that a scrolled row keeps its content. Only
+  the cursor shapes lie outside the rows.
 - Building a scene never panics, whatever a snapshot holds.
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the

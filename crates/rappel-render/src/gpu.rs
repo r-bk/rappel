@@ -296,16 +296,20 @@ impl Gpu {
         };
         let shapes = &mut self.shapes;
         shapes.instances.clear();
-        scene
-            .backgrounds
-            .iter()
-            .for_each(|rect| shapes.push_rect(rect));
+        for row in &scene.rows {
+            for rect in row.backgrounds {
+                shapes.push_rect(rect, row.y);
+            }
+        }
         let under = 0..shapes.len();
-        scene
-            .decorations
-            .iter()
-            .for_each(|line| shapes.push_decoration(line));
-        scene.cursor.iter().for_each(|rect| shapes.push_rect(rect));
+        for row in &scene.rows {
+            for line in row.decorations {
+                shapes.push_decoration(line, row.y);
+            }
+        }
+        for rect in scene.cursor {
+            shapes.push_rect(rect, 0);
+        }
         let over = under.end..shapes.len();
         let ratios = self.correction.ratios();
         let globals: [f32; GLOBALS_FLOATS] = [
@@ -333,8 +337,12 @@ impl Gpu {
             lcd.begin_frame();
         }
         let mut runs: Runs = Vec::new();
-        for glyph in &scene.glyphs {
-            let bitmap = glyph.bitmap;
+        for (row, glyph) in scene
+            .rows
+            .iter()
+            .flat_map(|row| row.glyphs.iter().map(move |glyph| (row, glyph)))
+        {
+            let bitmap = &*glyph.bitmap;
             if bitmap.width == 0 || bitmap.height == 0 {
                 continue;
             }
@@ -360,7 +368,8 @@ impl Gpu {
                     return ATLAS_FULL.into();
                 }
             };
-            let index = pass.push(glyph.x, glyph.y, bitmap, at, premultiplied(glyph.color));
+            let y = glyph.y + row.y;
+            let index = pass.push(glyph.x, y, bitmap, at, premultiplied(glyph.color));
             match runs.last_mut() {
                 Some((last, range)) if *last == kind && range.end == index => range.end += 1,
                 _ => runs.push((kind, index..index + 1)),
@@ -751,12 +760,12 @@ impl Shapes {
         (self.instances.len() / SHAPE_BYTES) as u32
     }
 
-    fn push_rect(&mut self, rect: &Rect) {
-        let bounds = (rect.x, rect.y, rect.width, rect.height);
+    fn push_rect(&mut self, rect: &Rect, top: i32) {
+        let bounds = (rect.x, rect.y + top, rect.width, rect.height);
         self.push(bounds, rect.color, FILL, 0);
     }
 
-    fn push_decoration(&mut self, line: &Decoration) {
+    fn push_decoration(&mut self, line: &Decoration, top: i32) {
         let style = match line.style {
             LineStyle::Single => FILL,
             LineStyle::Double => DOUBLE,
@@ -764,7 +773,7 @@ impl Shapes {
             LineStyle::Dotted => DOTTED,
             LineStyle::Dashed => DASHED,
         };
-        let bounds = (line.x, line.y, line.width, line.height);
+        let bounds = (line.x, line.y + top, line.width, line.height);
         self.push(bounds, line.color, style, line.thickness);
     }
 
@@ -908,10 +917,10 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::{path::Path, rc::Rc};
 
     use rappel_text::{Antialias, Face, HintStyle, LcdFilter, RenderOptions};
-    use rappel_ui::Glyph;
+    use rappel_ui::{Glyph, Row};
 
     use super::*;
     use crate::atlas::MAX_GLYPHS;
@@ -929,6 +938,17 @@ mod tests {
         .unwrap()
     }
 
+    fn row(glyphs: &[Glyph]) -> Row<'_> {
+        Row {
+            id: 0,
+            y: 0,
+            damaged: true,
+            backgrounds: &[],
+            glyphs,
+            decorations: &[],
+        }
+    }
+
     fn draw(renderer: &mut Renderer, width: u32) -> Result<Frame, Error> {
         let bitmap = Bitmap {
             format: Format::Gray,
@@ -942,13 +962,13 @@ mod tests {
             x: 0,
             y: 0,
             key: None,
-            bitmap: &bitmap,
+            bitmap: Rc::new(bitmap),
             color: Rgba::opaque(255, 255, 255),
         };
         renderer.draw(&Scene {
             width: 8,
             height: 8,
-            glyphs: vec![glyph],
+            rows: vec![row(&[glyph])],
             ..Default::default()
         })
     }
@@ -981,20 +1001,20 @@ mod tests {
             hint_style: HintStyle::Slight,
             lcd_filter: LcdFilter::Default,
         };
-        let bitmap = Bitmap {
+        let bitmap = Rc::new(Bitmap {
             format: Format::Gray,
             width: 1,
             height: 1,
             left: 0,
             top: 0,
             data: vec![255],
-        };
-        let glyphs = (0..=MAX_GLYPHS as u32)
+        });
+        let glyphs: Vec<Glyph> = (0..=MAX_GLYPHS as u32)
             .map(|glyph| Glyph {
                 x: 0,
                 y: 0,
                 key: Some(GlyphKey::new(&face, glyph, &options, 0)),
-                bitmap: &bitmap,
+                bitmap: bitmap.clone(),
                 color: Rgba::opaque(255, 255, 255),
             })
             .collect();
@@ -1003,7 +1023,7 @@ mod tests {
         let scene = Scene {
             width: 8,
             height: 8,
-            glyphs,
+            rows: vec![row(&glyphs)],
             ..Default::default()
         };
         let error = renderer.draw(&scene).err().unwrap();
