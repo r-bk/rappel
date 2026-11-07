@@ -205,6 +205,51 @@ fn a_read_after_the_shell_exits_reports_closed() {
     assert_eq!(shell.write(b"x").unwrap(), 1);
 }
 
+// Exercises the exit of the shell. Simulates a user who leaves the shell
+// with a status.
+#[test]
+fn the_pidfd_turns_readable_when_the_shell_exits() {
+    let mut shell = spawn();
+    // Check that the running shell has not exited.
+    assert!(!ready(shell.pidfd(), PollFlags::IN, Instant::now()));
+    assert_eq!(shell.try_wait().unwrap(), None);
+    // Exit with status 3, and wait for the pidfd.
+    type_line(&shell, "exit 3");
+    assert!(ready(
+        shell.pidfd(),
+        PollFlags::IN,
+        Instant::now() + TIMEOUT
+    ));
+    // Reap the shell and check its status.
+    let status = shell.try_wait().unwrap().unwrap();
+    assert_eq!(status.code(), Some(3));
+}
+
+// Exercises the exit of a shell whose job keeps the terminal open.
+// Simulates a background job that outlives its shell.
+#[test]
+fn the_pidfd_reports_the_exit_while_a_job_keeps_the_pty_open() {
+    let mut shell = spawn();
+    // Start a job that ignores the hangup and keeps the terminal as its
+    // stdio, then exit.
+    type_line(&shell, "(trap '' HUP; sleep 5) &");
+    type_line(&shell, "exit");
+    // Wait for the pidfd and reap the shell.
+    assert!(ready(
+        shell.pidfd(),
+        PollFlags::IN,
+        Instant::now() + TIMEOUT
+    ));
+    assert!(shell.try_wait().unwrap().is_some());
+    // Read what is left: the PTY stays open while the job runs.
+    let mut buf = [0; 4096];
+    let mut output = shell.read(&mut buf).unwrap();
+    while let Output::Bytes(_) = output {
+        output = shell.read(&mut buf).unwrap();
+    }
+    assert_eq!(output, Output::Empty);
+}
+
 // Exercises dropping a shell. Simulates closing the window of a shell that
 // still runs.
 #[test]

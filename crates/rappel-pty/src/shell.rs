@@ -1,12 +1,13 @@
 use std::{
     ffi::OsString,
-    os::fd::{AsFd, BorrowedFd},
-    process::Child,
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
+    process::{Child, ExitStatus},
 };
 
 use pty_process::blocking::{Command, Pty};
 use rustix::{
     io::{Errno, ioctl_fionbio},
+    process::{Pid, PidfdFlags, pidfd_open},
     termios::{InputModes, OptionalActions, tcgetattr, tcsetattr},
 };
 
@@ -28,6 +29,7 @@ pub enum Output {
 pub struct Shell {
     pty: Pty,
     child: Child,
+    pidfd: OwnedFd,
 }
 
 impl Shell {
@@ -42,7 +44,7 @@ impl Shell {
             OPEN_FAILED
         })?;
         set_up(&pty, size)?;
-        let child = Command::new(&program)
+        let mut child = Command::new(&program)
             .env_clear()
             .envs(env::child_env(env, &program))
             .spawn(pts)
@@ -50,7 +52,17 @@ impl Shell {
                 tracing::warn!(program = %program.display(), %error, "cannot start the shell");
                 SPAWN_FAILED
             })?;
-        Ok(Self { pty, child })
+        let pidfd = match pidfd_open(Pid::from_child(&child), PidfdFlags::empty()) {
+            Ok(pidfd) => pidfd,
+            Err(error) => {
+                tracing::warn!(%error, "cannot watch the exit of the shell");
+                if let Err(error) = child.kill().and_then(|()| child.wait()) {
+                    tracing::warn!(%error, "cannot stop the shell");
+                }
+                return PIDFD_FAILED.into();
+            }
+        };
+        Ok(Self { pty, child, pidfd })
     }
 
     pub fn pid(&self) -> u32 {
@@ -59,6 +71,18 @@ impl Shell {
 
     pub fn master(&self) -> BorrowedFd<'_> {
         self.pty.as_fd()
+    }
+
+    pub fn pidfd(&self) -> BorrowedFd<'_> {
+        self.pidfd.as_fd()
+    }
+
+    pub fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error> {
+        let status = self.child.try_wait().map_err(|error| {
+            tracing::warn!(%error, "cannot read the exit status of the shell");
+            WAIT_FAILED
+        })?;
+        Ok(status)
     }
 
     pub fn read(&self, buf: &mut [u8]) -> Result<Output, Error> {

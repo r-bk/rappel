@@ -14,6 +14,13 @@ applies; these invariants add to it.
   signal mask of the spawning thread, and pty-process sets close-on-exec
   on a new master only after it opens it, so a fork on another thread in
   between keeps that master open in the child.
+- `Shell::pidfd` turns readable when the shell exits, and
+  `Shell::try_wait` then reaps it. The end of the output on the master is
+  no sign of the exit: a job of the shell may keep the terminal open.
+  Nothing in rappel reaps children with `waitpid(-1)` or ignores
+  `SIGCHLD`: the shell could then be reaped before `Shell::spawn` opens its
+  pidfd, whose pid may by then name another process (pidfd_open(2)), and
+  `Shell::try_wait` would find no exit status.
 - Dropping a `Shell` closes the master, and the kernel hangs up the shell.
 - Tests spawn shells one at a time under a lock, so that no fork in
   another test keeps a new master open. They run `/bin/sh` with a small
