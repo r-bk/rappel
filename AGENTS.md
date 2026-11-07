@@ -260,8 +260,10 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   or straight into an `Err`, never `Error::from(NO_VALUE)` or
   `Err(NO_VALUE.into())`. A crate passes up the errors of another rappel
   crate by wrapping them in a category of its own, so that callers can
-  still match their kinds. `xtask` is the exception: it keeps plain string
-  errors, because their text is the report of the check.
+  still match their kinds. There are two exceptions. `xtask` keeps plain
+  string errors, because their text is the report of the check.
+  `rappel-ui` passes up the errors of `rappel-text` as they are, for the
+  reason its `AGENTS.md` gives.
 - Logs and spans: `tracing`. Per-byte, per-glyph and per-frame code logs at
   `trace` at most.
 - A tighterror kind carries no data. Where code creates one, it logs the
