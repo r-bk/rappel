@@ -1,6 +1,9 @@
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use skrifa::Font;
@@ -10,8 +13,14 @@ use crate::{Error, errors::kind::*};
 const INSTANCE_SHIFT: u32 = 16;
 const FACE_MASK: u32 = 0xffff;
 
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FaceId(u64);
+
 #[derive(Clone)]
 pub struct Face {
+    id: FaceId,
     path: PathBuf,
     index: u32,
     bytes: Arc<Vec<u8>>,
@@ -42,11 +51,16 @@ impl Face {
             _ => return no_face().into(),
         };
         Ok(Self {
+            id: FaceId(NEXT_ID.fetch_add(1, Ordering::Relaxed)),
             path: path.to_owned(),
             index,
             bytes,
             font,
         })
+    }
+
+    pub fn id(&self) -> FaceId {
+        self.id
     }
 
     pub fn path(&self) -> &Path {
@@ -93,6 +107,20 @@ mod tests {
         // Check coverage of a Latin letter and of a private-use code point.
         assert!(face.covers('A'));
         assert!(!face.covers('\u{f0000}'));
+    }
+
+    // Exercises the id of a face.
+    // Simulates two fallback chains that each load the same font file,
+    // and a clone that a caller keeps of one of them.
+    #[test]
+    fn gives_each_load_an_id_that_its_clones_keep() {
+        // Load the fixture twice and clone the first face.
+        let first = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        let second = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        let clone = first.clone();
+        // The clone keeps the id, and the second load gets another one.
+        assert_eq!(clone.id(), first.id());
+        assert_ne!(second.id(), first.id());
     }
 
     // Exercises the error for a file that does not exist.

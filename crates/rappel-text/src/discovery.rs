@@ -46,7 +46,7 @@ impl Slant {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HintStyle {
     None,
     Slight,
@@ -75,7 +75,7 @@ impl HintStyle {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LcdFilter {
     None,
     Default,

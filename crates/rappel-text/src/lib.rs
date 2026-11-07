@@ -1,3 +1,4 @@
+mod cache;
 mod chain;
 mod discovery;
 mod face;
@@ -11,10 +12,11 @@ pub mod errors {
     tighterror::include_errors!(errors);
 }
 
+pub use cache::GlyphKey;
 pub use chain::FontChain;
 pub use discovery::{Candidate, Discovery, FontQuery, HintStyle, LcdFilter, Match, Slant, Weight};
 pub use errors::Error;
-pub use face::Face;
+pub use face::{Face, FaceId};
 pub use ft::FreeType;
 pub use metrics::{CellMetrics, Stroke, Strokes, cell_metrics, strokes};
 pub use raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
