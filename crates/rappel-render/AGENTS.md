@@ -15,6 +15,24 @@ add to it.
   bitmap is the `NO_DUAL_SOURCE` error.
 - Subpixel coverage blends into the target as component alpha, the alpha
   channel included, so it stays subpixel over a translucent background.
+- Glyphs stay in the atlases from one frame to the next: one atlas for each
+  format, shared by all scales, which the glyph keys of the scene tell
+  apart. A glyph found under its key is not uploaded again, whatever bytes
+  the scene gives, so a key must always name the same bitmap. A glyph
+  without a key, or with a key found for a bitmap of another size, is
+  uploaded for its frame only.
+- When a glyph does not fit, the atlas drops the least recently used
+  quarter of the glyphs that the frame does not draw, until it fits. When
+  only the frame's glyphs are left, the atlas doubles, from 1024 up to 4096
+  pixels or the device's limit, and the frame is prepared again. An atlas
+  never shrinks. A frame that does not fit at the largest size, or when the
+  GPU has no memory for a larger atlas, is the `ATLAS_FULL` error.
+- An atlas holds at most 30,000 glyphs: etagere numbers its items, glyphs
+  and free gaps alike, with 16 bits
+  ([allocator.rs](https://github.com/nical/etagere/blob/2a178998597191e45631ea5f35d712352e15b0ef/src/allocator.rs#L559-L573)),
+  and a shelf holds at most one gap more than it holds glyphs. A frame that
+  needs more glyphs is the `ATLAS_FULL` error, and the atlas does not grow
+  for it.
 - Contrast and gamma correction (vision 10.3) is off by default: with gamma
   1.0 and contrast 0 the blend stays GTK's. Its formulas and gamma table
   come from Windows Terminal, as `THIRD_PARTY_NOTICES.md` records.

@@ -2,8 +2,8 @@ use std::path::Path;
 
 use rappel_render::{Correction, Frame, Renderer, RendererOptions, errors::kind::*};
 use rappel_text::{
-    Antialias, Bitmap, Face, Format, HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper,
-    Skrifa,
+    Antialias, Bitmap, Face, Format, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions,
+    Shaper, Skrifa,
 };
 use rappel_ui::{Glyph, Rgba, Scene};
 
@@ -73,6 +73,52 @@ fn line(bitmaps: &[Bitmap], x: i32, color: Rgba) -> Vec<Glyph<'_>> {
             color,
         })
         .collect()
+}
+
+fn keys(count: u32) -> Vec<GlyphKey> {
+    let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+    let options = RenderOptions {
+        pixels: 17.0,
+        antialias: Antialias::Gray,
+        hint_style: HintStyle::Slight,
+        lcd_filter: LcdFilter::Default,
+    };
+    (0..count)
+        .map(|glyph| GlyphKey::new(&face, glyph, &options, 0))
+        .collect()
+}
+
+fn square(size: u32, fill: impl Fn(u32, u32) -> u8) -> Bitmap {
+    Bitmap {
+        format: Format::Gray,
+        width: size,
+        height: size,
+        left: 0,
+        top: 0,
+        data: (0..size * size).map(|i| fill(i % size, i / size)).collect(),
+    }
+}
+
+fn lcd_square(size: u32, fill: impl Fn(u32, u32) -> u8) -> Bitmap {
+    let row = size * 3;
+    Bitmap {
+        format: Format::Lcd,
+        width: size,
+        height: size,
+        left: 0,
+        top: 0,
+        data: (0..row * size).map(|i| fill(i % row, i / row)).collect(),
+    }
+}
+
+fn at(x: i32, y: i32, key: Option<GlyphKey>, bitmap: &Bitmap) -> Glyph<'_> {
+    Glyph {
+        x,
+        y,
+        key,
+        bitmap,
+        color: WHITE,
+    }
 }
 
 fn scene(glyphs: Vec<Glyph<'_>>, background: Rgba) -> Scene<'_> {
@@ -343,34 +389,150 @@ fn clips_glyphs_at_the_edges() {
     assert_close(&renderer().draw(&scene).unwrap(), &scene);
 }
 
-// Exercises the glyph atlas limit.
-// Simulates more distinct large glyphs than one atlas holds.
+// Exercises a glyph that the atlas keeps from one frame to the next.
+// Simulates, in grayscale and in subpixel, a frame that draws a glyph with
+// a key and one without, and a next frame that gives other bytes for both:
+// only the glyph without a key is uploaded again, so the other one keeps
+// the bytes of the first frame.
+#[test]
+fn uploads_only_the_glyphs_missing_from_the_atlas() {
+    let key = keys(1)[0];
+    let firsts = [
+        square(12, |x, y| (x * 20 + y) as u8),
+        lcd_square(12, |x, y| (x * 7 + y) as u8),
+    ];
+    let others = [
+        square(12, |x, y| 255 - (x * 20 + y) as u8),
+        lcd_square(12, |x, y| 255 - (x * 7 + y) as u8),
+    ];
+    for (first, other) in firsts.iter().zip(&others) {
+        let mut renderer = renderer();
+        // The first frame draws both glyphs from the first bytes.
+        let drawn = scene(
+            vec![at(4, 10, Some(key), first), at(30, 10, None, first)],
+            DARK,
+        );
+        assert_close(&renderer.draw(&drawn).unwrap(), &drawn);
+        // The next frame draws the glyph with the key from the first
+        // bytes, and the other one from the new bytes.
+        let given = scene(
+            vec![at(4, 10, Some(key), other), at(30, 10, None, other)],
+            DARK,
+        );
+        let shown = scene(
+            vec![at(4, 10, Some(key), first), at(30, 10, None, other)],
+            DARK,
+        );
+        assert_close(&renderer.draw(&given).unwrap(), &shown);
+    }
+}
+
+// Exercises a glyph that the atlas evicted and a glyph that it kept.
+// Simulates 40 frames that each draw a 200x200 glyph of their own, more
+// than a 1024x1024 atlas holds, then a frame that gives other bytes for the
+// last glyph and the first one.
+#[test]
+fn uploads_an_evicted_glyph_again() {
+    let keys = keys(40);
+    let glyphs: Vec<Bitmap> = (0..40)
+        .map(|i| square(200, move |x, y| ((i * 5 + x + y) % 256) as u8))
+        .collect();
+    let mut renderer = renderer();
+    // Each frame draws its own glyph.
+    for (&key, bitmap) in keys.iter().zip(&glyphs) {
+        renderer
+            .draw(&scene(vec![at(0, 0, Some(key), bitmap)], DARK))
+            .unwrap();
+    }
+    // The last glyph is still in the atlas and keeps its first bytes; the
+    // first one was evicted, so its new bytes are uploaded. Each shows in
+    // its own half of the frame.
+    let other = square(200, |x, y| ((x * 3 + y * 7) % 256) as u8);
+    let given = scene(
+        vec![
+            at(-168, 0, Some(keys[39]), &other),
+            at(32, 0, Some(keys[0]), &other),
+        ],
+        DARK,
+    );
+    let shown = scene(
+        vec![
+            at(-168, 0, Some(keys[39]), &glyphs[39]),
+            at(32, 0, Some(keys[0]), &other),
+        ],
+        DARK,
+    );
+    assert_close(&renderer.draw(&given).unwrap(), &shown);
+}
+
+// Exercises a frame whose glyphs do not fit in the first atlas.
+// Simulates a subpixel glyph with a key and one without, then 40 distinct
+// 200x200 grayscale glyphs, more than a 1024x1024 atlas holds, each showing
+// its top-left corner next to the others, in one frame drawn twice. The
+// subpixel glyphs are placed again when the grayscale atlas grows.
+#[test]
+fn grows_the_atlas_for_a_frame_that_fills_it() {
+    let keys = keys(41);
+    let lcd = lcd_square(8, |x, y| (x * 9 + y * 5) as u8);
+    let glyphs: Vec<Bitmap> = (0..40)
+        .map(|i| {
+            square(200, move |x, y| {
+                if x < 8 && y < 8 {
+                    ((i * 4 + x * 8 + y) % 255 + 1) as u8
+                } else {
+                    0
+                }
+            })
+        })
+        .collect();
+    let subpixel = [at(320, 0, Some(keys[40]), &lcd), at(328, 0, None, &lcd)];
+    let grayscale = keys
+        .iter()
+        .zip(&glyphs)
+        .enumerate()
+        .map(|(i, (&key, bitmap))| at(8 * i as i32, 0, Some(key), bitmap));
+    let scene = Scene {
+        width: 336,
+        height: 8,
+        background: DARK,
+        glyphs: subpixel.into_iter().chain(grayscale).collect(),
+        ..Default::default()
+    };
+    let mut renderer = renderer();
+    // Both frames match the reference.
+    assert_close(&renderer.draw(&scene).unwrap(), &scene);
+    assert_close(&renderer.draw(&scene).unwrap(), &scene);
+}
+
+// Exercises the limit of the largest atlas.
+// Simulates a frame of 17 distinct 1000x1000 glyphs, more than a 4096x4096
+// atlas holds, a glyph wider than that atlas, and then ordinary text.
 #[test]
 fn reports_a_full_atlas() {
-    // Forty distinct 200x200 bitmaps do not fit in a 1024x1024 atlas.
-    let bitmaps: Vec<Bitmap> = (0..40)
-        .map(|i| Bitmap {
-            format: Format::Gray,
-            width: 200,
-            height: 200,
-            left: 0,
-            top: 0,
-            data: vec![i as u8; 200 * 200],
-        })
-        .collect();
-    let glyphs = bitmaps
-        .iter()
-        .map(|bitmap| Glyph {
-            x: 0,
-            y: 0,
-            key: None,
-            bitmap,
-            color: WHITE,
-        })
-        .collect();
-    let scene = scene(glyphs, DARK);
-    let full = renderer().draw(&scene).err().unwrap();
-    assert_eq!(full.kind(), ATLAS_FULL);
+    let large: Vec<Bitmap> = (0..17).map(|i| square(1000, move |_, _| i)).collect();
+    let wide = Bitmap {
+        format: Format::Gray,
+        width: 4097,
+        height: 1,
+        left: 0,
+        top: 0,
+        data: vec![255; 4097],
+    };
+    let mut renderer = renderer();
+    // The frame of large glyphs is refused.
+    let glyphs = large.iter().map(|bitmap| at(0, 0, None, bitmap)).collect();
+    let error = renderer.draw(&scene(glyphs, DARK)).err().unwrap();
+    assert_eq!(error.kind(), ATLAS_FULL);
+    // So is the wide glyph.
+    let error = renderer
+        .draw(&scene(vec![at(0, 0, None, &wide)], DARK))
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), ATLAS_FULL);
+    // The renderer still draws text afterwards.
+    let text = bitmaps("Ag|", Antialias::Gray);
+    let scene = scene(line(&text, 4, WHITE), DARK);
+    assert_close(&renderer.draw(&scene).unwrap(), &scene);
 }
 
 // Exercises scenes the GPU cannot hold.
