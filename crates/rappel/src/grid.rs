@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use rappel_text::{Antialias, Bitmap, CellMetrics, Format};
 use rappel_ui::{FontStyle, Fonts, Glyph, Placed, Rgba, Scene};
 
@@ -195,14 +197,14 @@ fn block(left: i32, top: i32, cell: CellMetrics) -> Placed {
     Placed {
         x: left,
         y: top,
-        bitmap: Bitmap {
+        bitmap: Rc::new(Bitmap {
             format: Format::Gray,
             width: cell.width,
             height: cell.height,
             left: 0,
             top: 0,
             data: vec![u8::MAX; (cell.width * cell.height) as usize],
-        },
+        }),
     }
 }
 

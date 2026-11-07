@@ -1,12 +1,13 @@
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf, rc::Rc};
 
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, FreeType,
-    HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper, Slant, Strokes, Weight, cell_metrics,
-    errors::ErrorKind, strokes,
+    GlyphCache, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper, Slant, Strokes,
+    Weight, cell_metrics, errors::ErrorKind, strokes,
 };
 
 const DPI: f64 = 96.0;
+const GLYPH_CACHE_BYTES: usize = 32 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontStyle {
@@ -19,7 +20,7 @@ pub enum FontStyle {
 pub struct Placed {
     pub x: i32,
     pub y: i32,
-    pub bitmap: Bitmap,
+    pub bitmap: Rc<Bitmap>,
 }
 
 pub struct Fonts {
@@ -30,6 +31,7 @@ pub struct Fonts {
     lcd_filter: LcdFilter,
     size: Option<Size>,
     shaper: Shaper,
+    glyphs: GlyphCache,
 }
 
 struct Size {
@@ -68,6 +70,7 @@ impl Fonts {
             lcd_filter,
             size: None,
             shaper: Shaper::default(),
+            glyphs: GlyphCache::new(GLYPH_CACHE_BYTES),
         })
     }
 
@@ -112,17 +115,20 @@ impl Fonts {
             lcd_filter,
             size,
             shaper,
+            glyphs,
         } = self;
         let size = sized(size, scale, || {
             Size::new(chains[0].primary(), *points, *antialias, *lcd_filter, scale)
         })?;
-        let face = chains[style as usize].face_for(discovery, first).clone();
+        let face = chains[style as usize].face_for(discovery, first);
         let units = size.pixels / f64::from(face.font().units_per_em());
         let mut pen = 0.0;
-        for glyph in shaper.shape(&face, text)? {
+        for glyph in shaper.shape(face, text)? {
             let (x, phase) = phase_of(f64::from(left) + (pen + f64::from(glyph.x_offset)) * units);
-            let bitmap = rasterizer(&mut size.rasterizers, &face, &size.render)?
-                .render(glyph.glyph, phase)?;
+            let key = GlyphKey::new(face, glyph.glyph, &size.render, phase);
+            let bitmap = glyphs.glyph(key, || {
+                rasterizer(&mut size.rasterizers, face, &size.render)?.render(glyph.glyph, phase)
+            })?;
             let lift = (f64::from(glyph.y_offset) * units).round() as i32;
             placed.push(Placed {
                 x: x + bitmap.left,
@@ -256,5 +262,31 @@ mod tests {
         let second = remembered(&mut made, &face, failing).unwrap_err();
         assert_eq!(second.kind(), FREETYPE_FAILED);
         assert_eq!(tries.get(), 1);
+    }
+
+    // Exercises the glyphs that Fonts keeps across frames and scales.
+    // Simulates a letter drawn in one frame, then on a monitor at scale 2,
+    // then on the first monitor again, in the machine's monospace font;
+    // skipped when fontconfig is missing.
+    #[test]
+    fn draws_a_glyph_again_from_the_cache() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray).unwrap();
+        let mut place = |scale| {
+            let mut placed = Vec::new();
+            fonts
+                .place(scale, "a", FontStyle::Regular, (0, 20), &mut placed)
+                .unwrap();
+            placed.remove(0).bitmap
+        };
+        // Draw the letter at scale 1, then at scale 2.
+        let first = place(1.0);
+        let doubled = place(2.0);
+        assert!(doubled.width > first.width);
+        // Back at scale 1, the letter is the bitmap drawn first.
+        assert!(Rc::ptr_eq(&place(1.0), &first));
     }
 }
