@@ -1,4 +1,11 @@
-use crate::{Antialias, Face, FaceId, HintStyle, LcdFilter, PHASES, RenderOptions};
+use std::{collections::HashMap, rc::Rc};
+
+use crate::{
+    Antialias, Bitmap, Error, Face, FaceId, HintStyle, LcdFilter, PHASES, RenderOptions,
+    errors::ErrorKind,
+};
+
+const SLOT_BYTES: usize = size_of::<GlyphKey>() + size_of::<Slot>() + size_of::<Bitmap>();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlyphKey {
@@ -25,16 +32,105 @@ impl GlyphKey {
     }
 }
 
+pub struct GlyphCache {
+    slots: HashMap<GlyphKey, Slot>,
+    limit: usize,
+    bytes: usize,
+    clock: u64,
+}
+
+struct Slot {
+    glyph: Result<Rc<Bitmap>, ErrorKind>,
+    used: u64,
+}
+
+impl GlyphCache {
+    pub fn new(limit: usize) -> Self {
+        GlyphCache {
+            slots: HashMap::new(),
+            limit,
+            bytes: 0,
+            clock: 0,
+        }
+    }
+
+    pub fn glyph(
+        &mut self,
+        key: GlyphKey,
+        render: impl FnOnce() -> Result<Bitmap, Error>,
+    ) -> Result<Rc<Bitmap>, Error> {
+        self.clock += 1;
+        if let Some(slot) = self.slots.get_mut(&key) {
+            slot.used = self.clock;
+            return slot.glyph.clone().map_err(Into::into);
+        }
+        let glyph = render().map(Rc::new).map_err(|error| error.kind());
+        self.bytes += cost(&glyph);
+        self.slots.insert(
+            key,
+            Slot {
+                glyph: glyph.clone(),
+                used: self.clock,
+            },
+        );
+        if self.bytes > self.limit {
+            self.evict();
+        }
+        glyph.map_err(Into::into)
+    }
+
+    fn evict(&mut self) {
+        let keep = self.limit / 4 * 3;
+        let mut by_use: Vec<(u64, GlyphKey)> = self
+            .slots
+            .iter()
+            .map(|(&key, slot)| (slot.used, key))
+            .collect();
+        by_use.sort_unstable_by_key(|&(used, _)| used);
+        for (_, key) in by_use {
+            if self.bytes <= keep {
+                break;
+            }
+            if let Some(slot) = self.slots.remove(&key) {
+                self.bytes -= cost(&slot.glyph);
+            }
+        }
+    }
+}
+
+fn cost(glyph: &Result<Rc<Bitmap>, ErrorKind>) -> usize {
+    SLOT_BYTES + glyph.as_ref().map_or(0, |bitmap| bitmap.data.len())
+}
+
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::{cell::Cell, path::Path};
 
     use super::*;
+    use crate::{Format, errors::kind::*};
 
     const ADWAITA_MONO: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/fixtures/fonts/AdwaitaMono-Regular.ttf"
     );
+
+    fn bitmap(bytes: usize) -> Bitmap {
+        Bitmap {
+            format: Format::Gray,
+            width: bytes as u32,
+            height: 1,
+            left: 0,
+            top: 0,
+            data: vec![0xff; bytes],
+        }
+    }
+
+    fn keys(count: u32) -> Vec<GlyphKey> {
+        let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        (0..count)
+            .map(|glyph| GlyphKey::new(&face, glyph, &options(17.0), 0))
+            .collect()
+    }
 
     fn options(pixels: f64) -> RenderOptions {
         RenderOptions {
@@ -110,5 +206,77 @@ mod tests {
         for other in changed {
             assert_ne!(other, key);
         }
+    }
+
+    // Exercises a glyph asked for twice.
+    // Simulates a letter that a terminal draws on every frame.
+    #[test]
+    fn renders_a_glyph_once() {
+        // Count the renders of one glyph.
+        let key = keys(1)[0];
+        let mut cache = GlyphCache::new(1 << 20);
+        let renders = Cell::new(0);
+        let render = || {
+            renders.set(renders.get() + 1);
+            Ok(bitmap(10))
+        };
+        // The first request renders the glyph.
+        let first = cache.glyph(key, render).unwrap();
+        // The second returns the same bitmap without rendering it again.
+        let second = cache.glyph(key, render).unwrap();
+        assert!(Rc::ptr_eq(&first, &second));
+        assert_eq!(renders.get(), 1);
+        assert_eq!(cache.bytes, SLOT_BYTES + 10);
+    }
+
+    // Exercises a glyph that fails to render, asked for twice.
+    // Simulates a glyph that FreeType cannot load, in a cell drawn on every
+    // frame.
+    #[test]
+    fn renders_a_failing_glyph_once() {
+        // Count the renders of one glyph, which always fail.
+        let key = keys(1)[0];
+        let mut cache = GlyphCache::new(1 << 20);
+        let renders = Cell::new(0);
+        let render = || -> Result<Bitmap, Error> {
+            renders.set(renders.get() + 1);
+            FREETYPE_FAILED.into()
+        };
+        // The first request tries to render the glyph, and fails.
+        let first = cache.glyph(key, render).unwrap_err();
+        assert_eq!(first.kind(), FREETYPE_FAILED);
+        // The second fails with the same kind without trying again.
+        let second = cache.glyph(key, render).unwrap_err();
+        assert_eq!(second.kind(), FREETYPE_FAILED);
+        assert_eq!(renders.get(), 1);
+    }
+
+    // Exercises the limit of the cache.
+    // Simulates four glyphs that fill the cache, the first of them drawn
+    // again, and a fifth glyph that goes past the limit.
+    #[test]
+    fn drops_the_least_recently_used_glyphs_past_its_limit() {
+        // Make a cache that holds four glyphs of 100 bytes.
+        let keys = keys(5);
+        let size = SLOT_BYTES + 100;
+        let mut cache = GlyphCache::new(4 * size);
+        // Fill the cache with four glyphs, then use the first one again.
+        let drawn: Vec<Rc<Bitmap>> = keys[..4]
+            .iter()
+            .map(|&key| cache.glyph(key, || Ok(bitmap(100))).unwrap())
+            .collect();
+        cache.glyph(keys[0], || Ok(bitmap(100))).unwrap();
+        assert_eq!(cache.bytes, 4 * size);
+        // A fifth glyph goes past the limit: the two glyphs used least
+        // recently go, which leaves three quarters of the limit.
+        cache.glyph(keys[4], || Ok(bitmap(100))).unwrap();
+        assert_eq!(cache.bytes, 3 * size);
+        let held: Vec<bool> = keys
+            .iter()
+            .map(|key| cache.slots.contains_key(key))
+            .collect();
+        assert_eq!(held, [true, false, false, true, true]);
+        // A dropped bitmap stays whole for a caller that still holds it.
+        assert_eq!(drawn[1].data.len(), 100);
     }
 }
