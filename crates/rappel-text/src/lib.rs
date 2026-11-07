@@ -16,7 +16,7 @@ pub use discovery::{Candidate, Discovery, FontQuery, HintStyle, LcdFilter, Match
 pub use errors::Error;
 pub use face::Face;
 pub use ft::FreeType;
-pub use metrics::{CellMetrics, cell_metrics};
+pub use metrics::{CellMetrics, Stroke, Strokes, cell_metrics, strokes};
 pub use raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions};
 pub use shape::{ShapedGlyph, shape_cell};
 pub use skrifa_zeno::Skrifa;
