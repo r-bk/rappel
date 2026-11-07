@@ -131,6 +131,30 @@ fn the_shell_blocks_no_signal() {
     expect(&shell, "<SigBlk:\t0000000000000000>");
 }
 
+// Exercises the environment of the shell. Simulates rappel started from
+// another terminal and activated by GNOME Shell.
+#[test]
+fn the_shell_gets_the_environment_of_rappel() {
+    // Pass the variables of another terminal, an activation token and a
+    // variable of the user.
+    let shell = spawn_program(
+        "/bin/sh",
+        &[
+            ("TERM", "foot"),
+            ("COLORTERM", "24bit"),
+            ("VTE_VERSION", "8401"),
+            ("XDG_ACTIVATION_TOKEN", "token"),
+            ("EDITOR", "vi"),
+        ],
+    );
+    // Print them as the shell sees them.
+    type_line(
+        &shell,
+        r#"echo "<$TERM|$COLORTERM|${VTE_VERSION-unset}|${XDG_ACTIVATION_TOKEN-unset}|$EDITOR>""#,
+    );
+    expect(&shell, "<xterm-256color|truecolor|unset|unset|vi>");
+}
+
 // Exercises a read with nothing waiting. Simulates a program that prints
 // nothing until it gets input.
 #[test]
