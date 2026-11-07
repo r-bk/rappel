@@ -1,7 +1,8 @@
+use rappel_ui::{Rgba, Scene};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
-    Error, RendererOptions, Rgba, Scene,
+    Error, RendererOptions,
     errors::kind::*,
     gpu::{self, Gpu},
 };
@@ -189,8 +190,9 @@ mod tests {
         TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm},
     };
 
+    use rappel_ui::Rgba;
+
     use super::{background, choose};
-    use crate::Rgba;
 
     // Exercises the choice of format, present mode and alpha mode.
     // Simulates Mesa on Wayland, which lists an sRGB format first and offers

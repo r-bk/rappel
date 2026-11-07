@@ -18,8 +18,9 @@ use std::{
     process::ExitCode,
 };
 
-use rappel_render::{Correction, Rgba};
+use rappel_render::Correction;
 use rappel_text::{Antialias, Discovery, Face, FontQuery, HintStyle, Slant, Weight};
+use rappel_ui::Rgba;
 
 use crate::{
     errors::{Error, category, failed, kind::*},

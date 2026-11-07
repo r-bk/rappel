@@ -1,0 +1,29 @@
+use rappel_text::Bitmap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rgba {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Rgba {
+    pub const fn opaque(r: u8, g: u8, b: u8) -> Self {
+        Rgba { r, g, b, a: 255 }
+    }
+}
+
+pub struct Glyph<'a> {
+    pub x: i32,
+    pub y: i32,
+    pub bitmap: &'a Bitmap,
+    pub color: Rgba,
+}
+
+pub struct Scene<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub background: Rgba,
+    pub glyphs: Vec<Glyph<'a>>,
+}

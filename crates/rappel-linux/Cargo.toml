@@ -21,6 +21,7 @@ zbus = { version = "6", default-features = false, features = ["default-rt"] }
 [dev-dependencies]
 rappel-harness = { path = "../rappel-harness" }
 rappel-render = { path = "../rappel-render" }
+rappel-ui = { path = "../rappel-ui" }
 tracing-subscriber = { version = "0.3", default-features = false, features = [
     "env-filter",
     "fmt",

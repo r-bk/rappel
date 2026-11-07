@@ -1,12 +1,11 @@
 use std::path::Path;
 
-use rappel_render::{
-    Correction, Frame, Glyph, Renderer, RendererOptions, Rgba, Scene, errors::kind::*,
-};
+use rappel_render::{Correction, Frame, Renderer, RendererOptions, errors::kind::*};
 use rappel_text::{
     Antialias, Bitmap, Face, Format, HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa,
     shape_cell,
 };
+use rappel_ui::{Glyph, Rgba, Scene};
 
 const ADWAITA_MONO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
