@@ -44,7 +44,7 @@ impl Shell {
         set_up(&pty, size)?;
         let child = Command::new(&program)
             .env_clear()
-            .envs(env)
+            .envs(env::child_env(env, &program))
             .spawn(pts)
             .map_err(|error| {
                 tracing::warn!(program = %program.display(), %error, "cannot start the shell");

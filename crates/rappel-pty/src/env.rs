@@ -1,9 +1,67 @@
 use std::{
     ffi::{OsStr, OsString},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use nix::unistd::{Uid, User};
+
+const SET: [(&str, &str); 2] = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")];
+
+const REMOVED: [&str; 32] = [
+    "XDG_ACTIVATION_TOKEN",
+    "DESKTOP_STARTUP_ID",
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "TERMINAL_NAME",
+    "TERMINAL_VERSION_STRING",
+    "TERMINAL_VERSION_TRIPLE",
+    "XTERM_SHELL",
+    "XTERM_VERSION",
+    "XTERM_LOCALE",
+    "MLTERM",
+    "ZUTTY_VERSION",
+    "GHOSTTY_BIN_DIR",
+    "GHOSTTY_SHELL_INTEGRATION_NO_SUDO",
+    "GHOSTTY_RESOURCES_DIR",
+    "KITTY_WINDOW_ID",
+    "KITTY_PID",
+    "KITTY_PUBLIC_KEY",
+    "KITTY_INSTALLATION_DIR",
+    "CONTOUR_PROFILE",
+    "WEZTERM_PANE",
+    "WEZTERM_EXECUTABLE",
+    "WEZTERM_CONFIG_FILE",
+    "WEZTERM_EXECUTABLE_DIR",
+    "WEZTERM_UNIX_SOCKET",
+    "WEZTERM_CONFIG_DIR",
+    "ALACRITTY_LOG",
+    "ALACRITTY_WINDOW_ID",
+    "ALACRITTY_SOCKET",
+    "VTE_VERSION",
+    "GNOME_TERMINAL_SERVICE",
+    "GNOME_TERMINAL_SCREEN",
+];
+
+pub(crate) fn child_env(
+    env: Vec<(OsString, OsString)>,
+    program: &Path,
+) -> Vec<(OsString, OsString)> {
+    env.into_iter()
+        .filter(|(name, _)| kept(name))
+        .chain(SET.map(|(name, value)| (name.into(), value.into())))
+        .chain([("SHELL".into(), program.as_os_str().to_owned())])
+        .collect()
+}
+
+fn kept(name: &OsStr) -> bool {
+    let set = SET.iter().map(|&(set, _)| set);
+    !REMOVED
+        .iter()
+        .copied()
+        .chain(set)
+        .chain(["SHELL"])
+        .any(|other| name == OsStr::new(other))
+}
 
 pub(crate) fn program(env: &[(OsString, OsString)]) -> PathBuf {
     let shell = env
@@ -100,6 +158,78 @@ mod tests {
         // Compare it with the shell of the lookup, empty when it has none.
         let found = passwd_shell().unwrap_or_default();
         assert_eq!(found, PathBuf::from(shell));
+    }
+
+    // Exercises the variables that the shell gets from rappel. Simulates
+    // rappel started from another terminal, whose TERM and COLORTERM it
+    // inherited.
+    #[test]
+    fn the_shell_gets_the_term_and_colorterm_of_rappel() {
+        // Pass the TERM and COLORTERM of another terminal and a variable of
+        // the user.
+        let inherited = env(&[
+            ("TERM", "foot"),
+            ("HOME", "/home/user"),
+            ("COLORTERM", "24bit"),
+            ("SHELL", "/bin/sh"),
+        ]);
+        let child = child_env(inherited, Path::new("/bin/sh"));
+        // Check that the variables of rappel replace the inherited ones,
+        // and that the others stay.
+        let expected = env(&[
+            ("HOME", "/home/user"),
+            ("TERM", "xterm-256color"),
+            ("COLORTERM", "truecolor"),
+            ("SHELL", "/bin/sh"),
+        ]);
+        assert_eq!(child, expected);
+    }
+
+    // Exercises the variables that the shell loses. Simulates rappel started
+    // from another terminal, and through an activation by GNOME Shell.
+    #[test]
+    fn the_shell_loses_the_variables_of_other_terminals() {
+        // Pass every removed variable, a variable to keep, and the
+        // activation variables and VTE_VERSION by name too.
+        let mut vars: Vec<(&str, &str)> = REMOVED.iter().map(|&name| (name, "1")).collect();
+        vars.extend([
+            ("XDG_ACTIVATION_TOKEN", "token"),
+            ("DESKTOP_STARTUP_ID", "id"),
+            ("VTE_VERSION", "8401"),
+            ("LANG", "C.UTF-8"),
+        ]);
+        let child = child_env(env(&vars), Path::new("/bin/sh"));
+        // Check that only the kept variable and those of rappel are left.
+        let expected = env(&[
+            ("LANG", "C.UTF-8"),
+            ("TERM", "xterm-256color"),
+            ("COLORTERM", "truecolor"),
+            ("SHELL", "/bin/sh"),
+        ]);
+        assert_eq!(child, expected);
+    }
+
+    // Exercises the SHELL of the shell. Simulates environments in which
+    // rappel took the shell from the passwd entry.
+    #[test]
+    fn the_shell_gets_the_program_as_its_shell() {
+        // Leave SHELL out, and check that the shell gets the program.
+        let child = child_env(env(&[("HOME", "/home/user")]), Path::new("/bin/bash"));
+        let expected = env(&[
+            ("HOME", "/home/user"),
+            ("TERM", "xterm-256color"),
+            ("COLORTERM", "truecolor"),
+            ("SHELL", "/bin/bash"),
+        ]);
+        assert_eq!(child, expected);
+        // Pass an empty SHELL, and check that the program replaces it.
+        let child = child_env(env(&[("SHELL", "")]), Path::new("/bin/bash"));
+        let expected = env(&[
+            ("TERM", "xterm-256color"),
+            ("COLORTERM", "truecolor"),
+            ("SHELL", "/bin/bash"),
+        ]);
+        assert_eq!(child, expected);
     }
 
     // Exercises the program of a whole environment. Simulates the
