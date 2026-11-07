@@ -312,9 +312,6 @@ classDiagram
 The scene holds nothing of the GPU, so tests check it without one, and
 `rappel-ui` never depends on the GPU (vision 6.2).
 
-> Not built yet: `rappel-render` draws the background and the glyphs.
-> Plan step 11 adds the cell backgrounds, decorations and cursor shapes.
-
 ## 5. Drawing on the GPU
 
 `rappel-render` draws the scene with [wgpu](https://wgpu.rs/), a Rust
@@ -340,7 +337,19 @@ rappel uses it). It is the only crate that talks to the GPU.
    the color times the coverage (`shaders/common.wgsl`, `gray.wgsl`). An
    optional contrast and gamma correction can change the coverage first;
    it is off by default (vision 10.3).
-3. **Blend.** The GPU mixes that color into the image that is already
+3. **Draw the rest as rectangles too.** Cell backgrounds, decorations and
+   cursor shapes are instances of another shader, which needs no atlas: it
+   decides from a style which pixels of the rectangle to cover
+   (`shaders/shapes.wgsl`). A fill covers them all. A double line covers a
+   stroke at the top and one at the bottom, a dotted or dashed line
+   covers whole pixels in an even pattern, and a curly line covers the
+   pixels near a wave, with the edge pixels covered in part.
+4. **Draw in passes.** The cell backgrounds come first, then the glyphs,
+   the decorations and the cursor shapes (vision 9). A glyph can reach
+   into the next row, such as the tail of a g, so the fills of every row
+   are drawn before any glyph. An underline crosses that tail, and a bar
+   cursor stays visible on an underlined cell.
+5. **Blend.** The GPU mixes that color into the image that is already
    there: new = color x coverage + old x (1 - alpha x coverage). Glyphs are
    drawn in the order of the scene, so a glyph drawn over another covers
    it.
@@ -540,18 +549,18 @@ flowchart LR
     images -.->|shared as dma-bufs| shell
 ```
 
-| What             | Type, crate                 | Memory                              | Size and life                              |
-| ---------------- | --------------------------- | ----------------------------------- | ------------------------------------------ |
-| terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it from plan step 13  |
-| snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows that the main thread copied       |
-| font files       | `Face`, `rappel-text`       | heap                                | read whole; FreeType reads the font there  |
-| glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                               |
-| scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the bitmaps |
-| instance lists   | `Pass`, `rappel-render`     | heap                                | 40 bytes per glyph, made for each frame    |
-| staging memory   | wgpu                        | GPU memory the CPU can write        | holds each copy until the GPU takes it     |
-| atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel     |
-| instance buffers | `Pass`, `rappel-render`     | GPU memory                          | a new one for each frame                   |
-| swapchain images | Mesa, asked by wgpu         | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel          |
+| What             | Type, crate                       | Memory                              | Size and life                              |
+| ---------------- | --------------------------------- | ----------------------------------- | ------------------------------------------ |
+| terminal state   | `Terminal`, `rappel-vt`           | heap                                | the IO thread writes it from plan step 13  |
+| snapshot         | `Snapshot`, `rappel-vt`           | heap                                | the rows that the main thread copied       |
+| font files       | `Face`, `rappel-text`             | heap                                | read whole; FreeType reads the font there  |
+| glyph bitmaps    | `GlyphCache`, `rappel-text`       | heap                                | up to 32 MiB                               |
+| scene            | `Scene`, `rappel-ui`              | heap                                | made for each frame; points to the bitmaps |
+| instance lists   | `Pass`, `Shapes`, `rappel-render` | heap                                | 40 bytes per glyph or rectangle, per frame |
+| staging memory   | wgpu                              | GPU memory the CPU can write        | holds each copy until the GPU takes it     |
+| atlases          | `Pass`, `rappel-render`           | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel     |
+| instance buffers | `Pass`, `Shapes`, `rappel-render` | GPU memory                          | a new one for each frame                   |
+| swapchain images | Mesa, asked by wgpu               | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel          |
 
 - **An upload copies twice.** `write_texture` copies a bitmap from the
   glyph cache into staging memory at once, and the GPU copies it into the
