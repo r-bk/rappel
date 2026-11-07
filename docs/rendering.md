@@ -1,0 +1,755 @@
+# How rappel draws
+
+This guide is for readers new to graphics. It follows a character from the
+terminal to the light of the monitor, and names the crate and the code that
+does each step. It covers Linux with GNOME, the only platform rappel runs on
+so far. The decisions behind each step, and their sources, are in
+`docs/vision.md`; the guide points to its sections.
+
+rappel is in milestone M3 (vision 21). Today the band shows a fixed sample
+text, and the shell arrives in step 13 of the terminal plan,
+`docs/plans/terminal.md`; "plan step" below means a step of that plan.
+Where a part is not built yet, the guide says so.
+
+## The path in one picture
+
+```mermaid
+flowchart LR
+    vt["rappel-vt<br/>cells in a grid"]
+    ui["rappel-ui<br/>the scene"]
+    fonts["rappel-text<br/>fonts and glyphs"]
+    render["rappel-render<br/>wgpu and Vulkan"]
+    shell["GNOME Shell<br/>the compositor"]
+    monitor["monitor"]
+    vt -->|rows| ui
+    ui -->|characters| fonts
+    fonts -->|glyph bitmaps| ui
+    ui -->|scene| render
+    render -->|finished image| shell
+    shell --> monitor
+```
+
+| Part                         | Done by                             | What comes out                         |
+| ---------------------------- | ----------------------------------- | -------------------------------------- |
+| 1. Keep the text             | `rappel-vt`                         | rows of cells                          |
+| 2. Pick the sizes            | the binary and `rappel-ui`          | sizes in real pixels                   |
+| 3. Turn characters to glyphs | `rappel-text`, asked by `rappel-ui` | a small image of each character        |
+| 4. List what to draw         | `rappel-ui`                         | a scene                                |
+| 5. Draw                      | `rappel-render`, on the GPU         | an image in GPU memory                 |
+| 6. Show                      | Mesa and GNOME Shell                | the band on the monitor, over the rest |
+
+## Words used here
+
+| Word                  | Meaning                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| pixel                 | one dot of the monitor. Its color is made of a red, a green and a blue part, the subpixels                                                 |
+| logical pixel         | the unit GNOME lays windows out in                                                                                                         |
+| device pixel          | a real pixel of the monitor                                                                                                                |
+| scale                 | device pixels per logical pixel, set per monitor in Settings > Displays > Scale                                                            |
+| font                  | a file that describes the shape of each character as outlines, made of lines and curves                                                    |
+| glyph                 | one shape in a font. Usually one per character, but a font can join characters into one glyph or split one                                 |
+| rasterize             | turn the outline of a glyph into pixels                                                                                                    |
+| coverage              | how much of a pixel a glyph covers, from 0 (none) to 255 (all of it)                                                                       |
+| antialiasing          | coloring the pixels on an edge by their coverage, so curves look smooth                                                                    |
+| subpixel antialiasing | a coverage for each of the red, green and blue parts of a pixel, which gives three times the detail across                                 |
+| bitmap                | a small image; here the coverage of one glyph                                                                                              |
+| GPU                   | the graphics processor, which works on many pixels at once                                                                                 |
+| Vulkan                | a standard set of calls by which programs give work to a GPU, set by the Khronos Group. wgpu uses it on Linux                              |
+| GPU driver            | the code that runs one kind of GPU. It turns Vulkan calls into work for that GPU                                                           |
+| Mesa                  | the open-source GPU drivers of Linux, for Intel, AMD, NVIDIA and other GPUs. Its Vulkan drivers also hand the band's images to GNOME Shell |
+| heap                  | the memory a program asks the system for while it runs. No other program can see it                                                        |
+| GPU memory            | memory that the GPU driver hands out for textures and buffers, apart from the heap                                                         |
+| texture               | an image in GPU memory                                                                                                                     |
+| atlas                 | one texture that holds many glyph bitmaps side by side                                                                                     |
+| shader                | a small program that the GPU runs for every corner, or every pixel, of what it draws                                                       |
+| frame                 | one finished image of the band                                                                                                             |
+| surface               | a rectangle that a program fills with images, for the compositor to show                                                                   |
+| swapchain             | the few images of a surface, which the GPU draws into and the compositor shows in turn                                                     |
+| compositor            | the program that puts the images of all windows together into what the monitor shows                                                       |
+| Wayland               | the protocol by which programs talk to the compositor, to show their images and to get the user's input                                    |
+| GNOME Shell           | the compositor of GNOME. It also gives GNOME its own interface, for switching windows and starting applications                            |
+| Mutter                | the library GNOME Shell is built on. It places and shows the windows and passes them input: the work of a Wayland compositor               |
+| file descriptor       | a small number by which a program names a file, socket or buffer that the kernel keeps open for it                                         |
+| dma-buf               | a buffer, such as an image in GPU memory, that the kernel lets programs and devices share                                                  |
+
+Sources for Vulkan, Mesa, Wayland, GNOME Shell and Mutter: the
+[Vulkan specification](https://docs.vulkan.org/spec/latest/chapters/introduction.html),
+[Mesa's drivers](https://docs.mesa3d.org/systems.html), the
+[Wayland site](https://wayland.freedesktop.org/), the READMEs of
+[GNOME Shell](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/README.md)
+and [Mutter](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/README.md),
+and GNOME Shell's
+[meson.build](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/meson.build#L18-L27).
+
+## GNOME Shell and rappel
+
+rappel never draws on the screen itself. Like every Wayland program, it
+hands finished images to the compositor, GNOME Shell, which puts them on
+the monitor
+([Wayland architecture](https://wayland.freedesktop.org/architecture.html)).
+The two programs talk over one Wayland connection, a Unix socket.
+
+What GNOME Shell does for rappel:
+
+- **It places the window.** rappel asks for a maximized window, and GNOME
+  Shell fits it to the work area of the monitor under the pointer, on the
+  active workspace (vision 8.4).
+- **It gives the size and the scale**: the size of the window in logical
+  pixels, and the scale of its monitor (part 2).
+- **It shows the band.** It mixes the image of the band over the windows
+  below and sends the result to the monitor. It reads the image where the
+  GPU drew it ([How the image reaches GNOME Shell](#how-the-image-reaches-gnome-shell)).
+- **It paces the frames.** When rappel asks, it sends a frame callback,
+  which says when the next frame is wanted (part 6).
+- **It passes the input.** It sends rappel the keys while rappel's window
+  has the focus, and the clicks on the band. Clicks elsewhere go to the
+  windows below (part 6).
+- **It gives the focus.** It gives the window the focus when rappel shows
+  it with the token of the hotkey, and tells rappel when the focus comes
+  and goes (vision 8.4).
+- **It animates the window** when it appears and when it goes. rappel
+  draws the band transparent meanwhile, and fades it in and out itself
+  (vision 8.4, ADR 0002).
+- **It asks rappel to close** when the user closes the window, and rappel
+  quits
+  ([xdg_toplevel.close](https://wayland.app/protocols/xdg-shell#xdg_toplevel:event:close)).
+
+What rappel does for GNOME Shell:
+
+- **It describes its window**: one toplevel with an app ID and a title,
+  and the band as a subsurface on it (part 6).
+- **It answers each new size.** It acknowledges the size and commits the
+  window at that size. smithay-client-toolkit sends the acknowledgement
+  ([xdg_surface.configure](https://wayland.app/protocols/xdg-shell#xdg_surface:event:configure),
+  [inner.rs](https://github.com/Smithay/client-toolkit/blob/v0.21.1/src/shell/xdg/window/inner.rs#L75-L79)).
+- **It hands over its frames without copying them**: each image of the
+  swapchain once, as a dma-buf, then 52 bytes of requests for each frame
+  ([How the image reaches GNOME Shell](#how-the-image-reaches-gnome-shell)).
+- **It says what GNOME Shell may skip.** The input region of the toplevel
+  is empty, so clicks pass through it. While the band is opaque, its opaque
+  region says so, and GNOME Shell need not draw what lies behind it
+  ([set_opaque_region](https://wayland.app/protocols/wayland#wl_surface:request:set_opaque_region)).
+- **It gives the logical size of its image** through a viewport, so that
+  GNOME Shell shows it pixel for pixel, without scaling it (part 2).
+- **It answers pings.** GNOME Shell pings a window when the pointer moves
+  over it and when the user closes it, to check that the program still
+  answers. smithay-client-toolkit answers for rappel
+  ([xdg_wm_base.ping](https://wayland.app/protocols/xdg-shell#xdg_wm_base:event:ping),
+  [events.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/events.c#L314-L317),
+  [delete.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/delete.c#L115-L124),
+  [mod.rs](https://github.com/Smithay/client-toolkit/blob/v0.21.1/src/shell/xdg/mod.rs#L384-L386)).
+
+What GNOME Shell does not do: without a GNOME Shell extension, a program
+cannot put its window at an edge of the screen, keep it above the others,
+or keep it out of the dash and alt-tab. rappel comes close with a
+maximized, transparent window and draws the band inside it (vision 8.4).
+The hotkey does not come from GNOME Shell either: the GlobalShortcuts
+portal sends it over D-Bus ([Threads](#threads), vision 8.5).
+
+> Not built yet: rappel reads only the keys. Plan step 14 brings the
+> pointer and the clipboard.
+
+## 1. The text: cells in a grid
+
+A terminal shows text in a grid of cells. Each character sits in one cell,
+and a wide one, such as a CJK character, in two. `rappel-vt` takes what the
+shell prints (`Terminal::advance`), carries out the control sequences in
+it, and keeps for each cell its character, its colors and its style: bold,
+italic, underlined and so on. It is the only part that understands what the
+shell prints. Everything after it only draws.
+
+The drawing side never reads the grid while the shell writes to it. It
+copies the rows that changed since the last frame, the damage, into a
+snapshot under a short lock (`Terminal::snapshot`, vision 7).
+
+> Not built yet: the binary draws a fixed sample
+> (`rappel-textlab/fixtures/sample.txt`, in `crates/rappel/src/grid.rs`).
+> `rappel-vt` and the terminal view of part 4 are done and tested, and plan
+> step 13 joins them to a shell.
+
+## 2. Sizes: logical pixels, device pixels and the scale
+
+GNOME tells rappel two things: the size of its window in logical pixels,
+and the scale of the monitor it is on. The scale comes through the
+`wp_fractional_scale_v1` protocol as a count of 120ths, so 125% arrives as
+150
+([fractional-scale-v1](https://wayland.app/protocols/fractional-scale-v1)).
+`rappel-linux` works out the size of the band from the size of the window,
+and passes it on with the scale as an `Event::Configure`.
+
+rappel then works in device pixels only:
+
+- The image of the band is its logical size times the scale, rounded
+  (`device` in `crates/rappel/src/grid.rs`).
+- The font size in pixels is the size in points x 96 / 72 x the scale
+  (`Size::new` in `crates/rappel-ui/src/fonts.rs`). Ubuntu Mono 13 is 17.33
+  pixels at scale 1 and 21.67 at scale 1.25.
+- A cell is a whole number of device pixels wide and high
+  (`cell_metrics` in `crates/rappel-text/src/metrics.rs`), so the edges of
+  cells fall on the edges of pixels and never blur (vision 10.4).
+
+Last, rappel tells GNOME the logical size of the image through a viewport
+(`wp_viewport.set_destination`), which is how the protocol asks a program
+to hand over an image drawn at the scale
+([fractional-scale-v1](https://wayland.app/protocols/fractional-scale-v1),
+[viewporter](https://wayland.app/protocols/viewporter)). Each pixel of
+the image then lands on one pixel of the monitor.
+
+When the scale changes, everything is laid out again: new cell sizes and
+new glyph bitmaps. That happens when the scale of the monitor changes in
+Settings, and when the band shows on a monitor with another scale.
+
+## 3. From a character to a glyph bitmap
+
+`rappel-ui` asks for the glyphs of each cell (`Fonts::place` in
+`crates/rappel-ui/src/fonts.rs`), and `rappel-text` makes them in four
+steps:
+
+1. **Find a font.** fontconfig, which GTK uses too (vision 10.2), picks the
+   font file for a family name such as `Ubuntu Mono`, a weight and a slant
+   (`Discovery` in `crates/rappel-text/src/discovery.rs`). When that font
+   lacks a character, such as a CJK one, fontconfig names a font that has it,
+   and `FontChain` remembers the answer for that character.
+2. **Shape.** harfrust, the Rust port of HarfBuzz (vision 10.2), turns the
+   text of the cell into glyph numbers and their positions (`Shaper`). Each
+   cell is shaped alone, so no ligature joins two cells.
+3. **Rasterize.** FreeType, the library GTK draws text with (vision 10.2),
+   turns the outline into a bitmap of coverage at the size of part 2
+   (`FreeType` in `crates/rappel-text/src/ft.rs`). It hints lightly: it
+   moves the shapes a little so that horizontal edges fall on whole pixels,
+   as GNOME's default `slight` hinting does (vision 10.1). It can also shift
+   a glyph by a quarter, a half or three quarters of a pixel, so a glyph
+   that does not start on a whole pixel keeps its place to a quarter of a
+   pixel.
+4. **Keep it.** FreeType takes 3.4 to 4.8 microseconds to draw a glyph
+   (`docs/plans/terminal.md`, measurements), and a screen holds thousands.
+   So `GlyphCache` keeps up to 32 MiB of finished bitmaps, found by a glyph
+   key: the font, the glyph number, the size, the shift and the render
+   options. A glyph is drawn once and taken from the cache after that.
+
+### Grayscale and subpixel text
+
+A grayscale bitmap holds one coverage per pixel; a subpixel bitmap holds
+three, one for each colored part. Take a vertical line 1 1/3 pixels wide
+that starts a third of a pixel into pixel 0:
+
+| Pixel | Grayscale coverage | Subpixel coverage: red, green, blue |
+| ----- | ------------------ | ----------------------------------- |
+| 0     | 170                | 0, 255, 255                         |
+| 1     | 170                | 255, 255, 0                         |
+
+Grayscale spreads the line evenly over both pixels. Subpixel coverage keeps
+its edges at the thirds of a pixel, so the line looks sharper. Raw subpixel
+coverage leaves colored fringes on thin lines, so FreeType runs a filter
+over it that spreads each value a little to its neighbours
+([LCD rendering](https://freetype.org/freetype2/docs/reference/ft2-lcd_rendering.html)).
+
+rappel is meant to follow GNOME's `font-antialiasing` setting: `rgba` gives
+subpixel text and `grayscale` gives grayscale (vision 10.1).
+
+> Not built yet: rappel does not read GNOME's settings. It draws Ubuntu
+> Mono 13, in subpixel text when the GPU can blend it (part 5), else in
+> grayscale.
+
+## 4. The scene: a list of what to draw
+
+The terminal view turns a snapshot into a scene: the list of everything
+that one frame draws, in device pixels (`TerminalView::scene` in
+`crates/rappel-ui/src/terminal.rs`).
+
+```mermaid
+classDiagram
+    class Scene {
+        +u32 width
+        +u32 height
+        +Rgba background
+        +Vec~Rect~ backgrounds
+        +Vec~Glyph~ glyphs
+        +Vec~Decoration~ decorations
+        +Vec~Rect~ cursor
+    }
+    class Rect {
+        +i32 x
+        +i32 y
+        +u32 width
+        +u32 height
+        +Rgba color
+    }
+    class Glyph {
+        +i32 x
+        +i32 y
+        +Bitmap bitmap
+        +Rgba color
+    }
+    class Decoration {
+        +LineStyle style
+        +u32 thickness
+        +Rgba color
+    }
+    class Bitmap {
+        +Format format
+        +u32 width
+        +u32 height
+        +Vec~u8~ data
+    }
+    Scene *-- Rect
+    Scene *-- Glyph
+    Scene *-- Decoration
+    Glyph --> Bitmap : points to
+```
+
+- `background` is the color of the whole band, with its opacity.
+- `backgrounds` are the cells whose background differs from it, with the
+  selection and a block cursor already applied as colors.
+- `glyphs` say where each bitmap goes and in which color. The bitmap itself
+  stays in the glyph cache; the scene only points to it.
+- `decorations` are underlines, overlines and strikeouts.
+- `cursor` holds the cursor shapes that do not fill a cell: a beam, an
+  underline, and the hollow box of a window without the focus.
+
+The scene holds nothing of the GPU, so tests check it without one, and
+`rappel-ui` never depends on the GPU (vision 6.2).
+
+> Not built yet: `rappel-render` draws the background and the glyphs.
+> Plan step 11 adds the cell backgrounds, decorations and cursor shapes.
+
+## 5. Drawing on the GPU
+
+`rappel-render` draws the scene with [wgpu](https://wgpu.rs/), a Rust
+library that drives the GPU through Vulkan on Linux (ADR 0003 records why
+rappel uses it). It is the only crate that talks to the GPU.
+
+1. **Put the bitmaps in atlases.** The GPU draws from textures in its own
+   memory, so the glyph bitmaps are copied from the glyph cache into
+   atlases of 1024 by 1024 pixels: one with a byte per pixel for grayscale
+   glyphs, and one with four bytes per pixel for subpixel glyphs
+   (`Pass::upload` in `crates/rappel-render/src/gpu.rs`).
+2. **One rectangle per glyph.** Each glyph becomes an instance: its place
+   and size on the screen, its place in the atlas, and its color, ten
+   numbers in all. The list of instances is copied to GPU memory too, and
+   the GPU draws many instances in one call. The vertex shader puts the four
+   corners of each rectangle on the screen, and the fragment shader runs
+   for every pixel inside it, reads the coverage from the atlas and returns
+   the color times the coverage (`shaders/common.wgsl`, `gray.wgsl`). An
+   optional contrast and gamma correction can change the coverage first;
+   it is off by default (vision 10.3).
+3. **Blend.** The GPU mixes that color into the image that is already
+   there: new = color x coverage + old x (1 - alpha x coverage). Glyphs are
+   drawn in the order of the scene, so a glyph drawn over another covers
+   it.
+   - Colors are premultiplied: red, green and blue are already multiplied
+     by the alpha. That is the form in which Mesa's Vulkan drivers hand a
+     translucent image to GNOME Shell (vision 9).
+   - The GPU blends the color values as they are stored, not in linear
+     light, because GTK blends that way. The format of the image,
+     `Bgra8Unorm` and not one of the sRGB formats, makes the GPU do so
+     (vision 9).
+   - A subpixel glyph needs one coverage for each of red, green and blue.
+     Dual-source blending lets the fragment shader return the color and a
+     separate coverage for each channel (`shaders/lcd.wgsl`). A GPU without
+     it gets grayscale text.
+
+`Renderer` draws the same way into an image in memory and reads it back.
+Tests use it on lavapipe, Mesa's software Vulkan driver, so that their
+results do not depend on the GPU of the machine, and `rappel-textlab` uses
+it to write PNG files.
+
+> Not built yet: the atlases are emptied at the start of every frame, so
+> each frame uploads every glyph it draws. Plan step 10 keeps the glyphs in
+> them from one frame to the next.
+
+## 6. Showing the image
+
+rappel's window is made of two surfaces (vision 8.2):
+
+```mermaid
+flowchart TB
+    subgraph window["Toplevel window: covers the work area"]
+        direction TB
+        pixel["one transparent pixel, stretched over the whole window<br/>takes no clicks, holds the keyboard focus"]
+        subgraph band["Band: a wl_subsurface"]
+            image["the image that wgpu draws<br/>takes the clicks"]
+        end
+    end
+```
+
+- **The toplevel** is the window GNOME manages. It shows a single
+  transparent pixel, stretched over the whole window by its viewport
+  ([single-pixel-buffer-v1](https://wayland.app/protocols/single-pixel-buffer-v1)).
+  Its input region is empty, so clicks outside the band reach the windows
+  below. It holds the keyboard focus, because GNOME gives the keys to the
+  window's own surface
+  ([meta-wayland.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland.c#L485-L495)).
+- **The band** is a subsurface: a surface that moves with its parent but
+  takes its own images
+  ([wl_subsurface](https://wayland.app/protocols/wayland#wl_subsurface)).
+  wgpu draws only there, so a frame costs the size of the band, not of the
+  whole window.
+
+To show a frame, wgpu asks Mesa's Vulkan driver for a free image of the
+band surface, draws into it and presents it (`WindowRenderer::present` in
+`crates/rappel-render/src/window.rs`). Mesa then hands the image to GNOME
+Shell, as [How the image reaches GNOME Shell](#how-the-image-reaches-gnome-shell)
+describes. GNOME Shell puts the band over the windows below it, mixing by
+its alpha, and the monitor shows the result at its next refresh.
+
+- **Present mode.** rappel picks Mailbox when the driver offers it, which
+  keeps at most one frame waiting and replaces it with a newer one, and
+  Fifo otherwise, which queues frames and shows one per refresh
+  ([PresentMode](https://docs.rs/wgpu/30.0.1/wgpu/enum.PresentMode.html)).
+- **Transparency.** When the driver offers premultiplied alpha, the band
+  can be translucent. Otherwise rappel draws it opaque (vision 9).
+- **When rappel draws.** It draws when something changed: a new size or
+  scale, or a key typed in the sample. While the band fades in or out, it
+  asks GNOME Shell for a frame callback, which says when the next frame is
+  wanted (`Platform::request_frame`).
+
+### How the image reaches GNOME Shell
+
+rappel and GNOME Shell are two programs, each with its own heap, and they
+talk over a Unix socket: the Wayland connection. The pixels of a frame never
+travel over it. A band of 1920 by 500 device pixels holds 3.84 MB of them,
+at four bytes a pixel, while a frame sends GNOME Shell a few messages of
+some tens of bytes. The image stays in GPU memory: the GPU draws it there,
+and GNOME Shell reads it there.
+
+```mermaid
+sequenceDiagram
+    participant Render as rappel-render
+    participant Mesa as Mesa Vulkan driver
+    participant GPU
+    participant Shell as GNOME Shell
+    Note over Render,Shell: when the band gets a size
+    Render->>Mesa: configure the surface
+    Mesa->>GPU: allocate the swapchain images
+    Mesa->>Shell: each image as a dma-buf file descriptor
+    Note over Render,Shell: for each frame
+    Render->>Mesa: take a free image
+    Render->>GPU: draw the scene into it
+    Render->>Mesa: present it
+    Mesa->>Shell: attach, damage_buffer, commit
+    GPU-->>Shell: the image is done
+    Shell->>GPU: draw the band over the windows below
+    Shell-->>Mesa: release the image shown before
+```
+
+1. **When the band gets a size**, wgpu configures its surface, and Mesa
+   makes the swapchain: three or four images in GPU memory
+   ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L1819-L1853)).
+   Mesa exports each image as a dma-buf and sends its file descriptor to
+   GNOME Shell through the `zwp_linux_dmabuf_v1` protocol, which makes a
+   `wl_buffer` of it
+   ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L3595-L3618),
+   [linux-dmabuf-v1](https://wayland.app/protocols/linux-dmabuf-v1)). A
+   file descriptor is not part of the bytes of a message. The kernel passes
+   it beside them, and GNOME Shell gets a descriptor of its own for the same
+   buffer
+   ([wire format](https://wayland.freedesktop.org/docs/book/Protocol.html#wire-format),
+   [unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html)). GNOME
+   Shell makes a texture of each buffer once, and keeps it
+   ([meta-wayland-dma-buf.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-dma-buf.c#L358-L443)).
+2. **For each frame**, wgpu takes a free image, the GPU draws into it, and
+   wgpu presents it. Mesa then sends a few requests over rappel's own
+   Wayland connection
+   ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L1615-L1627)).
+   Three of them carry the frame: `wl_surface.attach` names the buffer of
+   that image, `wl_surface.damage_buffer` says which part of it changed,
+   and `wl_surface.commit` applies both
+   ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L3352-L3375),
+   [L3507](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L3507)).
+   The three take 52 bytes, because each message has an 8-byte header
+   and 4 bytes for each number it carries.
+3. **GNOME Shell waits for the GPU.** rappel does not wait for the GPU to
+   finish the frame. Mesa attaches a fence to the dma-buf, a signal that
+   the GPU raises when it is done, and sends the commit at once
+   ([wsi_common.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common.c#L2874-L2887)).
+   GNOME Shell holds the commit back until the image is done, so the
+   monitor never shows half a frame
+   ([meta-wayland-transaction.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-transaction.c#L447-L475)).
+   When the GPU driver and GNOME Shell both support explicit sync, Mesa
+   sends a sync point with the commit instead of the fence
+   ([linux-drm-syncobj-v1](https://wayland.app/protocols/linux-drm-syncobj-v1),
+   [wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L3336-L3349)).
+   Then GNOME Shell draws the texture of the band over the windows below,
+   on the GPU too.
+4. **When GNOME Shell no longer needs an image**, it tells Mesa, with
+   `wl_buffer.release` or with the release point of explicit sync, and Mesa
+   can give that image to wgpu again
+   ([wl_buffer](https://wayland.app/protocols/wayland#wl_buffer:event:release),
+   [meta-wayland-buffer.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-buffer.c#L690-L703),
+   [wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L3520-L3528)).
+   This is why a swapchain holds several images: the GPU draws the next
+   frame into one while GNOME Shell still shows another.
+
+With lavapipe, Mesa's software driver, the images that GNOME Shell reads
+are in shared memory instead of GPU memory, and Mesa sends their file
+descriptors with the `wl_shm` protocol
+([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L3869-L3879),
+[L3572-L3592](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L3572-L3592)).
+The pixels still stay off the socket.
+
+The links point to Mesa 26.2.4 and Mutter 51.0.
+
+## Where the data lives
+
+rappel keeps its data in two kinds of memory:
+
+- **The heap**, rappel's own memory. Every `Vec`, `HashMap`, `Rc` and
+  `Arc` of rappel is there, and so is the data of the C libraries it
+  loads, FreeType and fontconfig. The CPU reads and writes it directly.
+  All the threads of rappel share it, which is why the terminal state
+  needs a lock ([Threads](#threads)).
+- **GPU memory.** The GPU driver hands it out for textures and buffers. A
+  graphics card has memory chips of its own. A GPU built into the
+  processor uses part of the main RAM, but that part is still taken
+  through the GPU driver, apart from the heap
+  ([device memory](https://docs.vulkan.org/spec/latest/chapters/memory.html#memory-device)).
+  rappel's code asks wgpu to copy data there, and the GPU draws there.
+
+```mermaid
+flowchart LR
+    subgraph heap["the heap: rappel's memory"]
+        direction TB
+        files["font files"]
+        term["terminal state and snapshot"]
+        cache["glyph cache"]
+        scene["scene"]
+        lists["instance lists"]
+    end
+    subgraph gpu["GPU memory"]
+        direction TB
+        staging["staging memory of wgpu"]
+        atlases["atlases"]
+        buffers["instance buffers"]
+        images["swapchain images of the band"]
+    end
+    shell["GNOME Shell"]
+    files -->|FreeType rasterizes| cache
+    term -->|the terminal view| scene
+    cache -.->|pointed to| scene
+    scene -->|rappel-render| lists
+    cache -->|copy| staging
+    lists -->|copy| staging
+    staging -->|GPU copy| atlases
+    staging -->|GPU copy| buffers
+    atlases -->|read by the shaders| images
+    buffers -->|read by the shaders| images
+    images -.->|shared as dma-bufs| shell
+```
+
+| What             | Type, crate                 | Memory                              | Size and life                              |
+| ---------------- | --------------------------- | ----------------------------------- | ------------------------------------------ |
+| terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it from plan step 13  |
+| snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows that the main thread copied       |
+| font files       | `Face`, `rappel-text`       | heap                                | read whole; FreeType reads the font there  |
+| glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                               |
+| scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the bitmaps |
+| instance lists   | `Pass`, `rappel-render`     | heap                                | 40 bytes per glyph, made for each frame    |
+| staging memory   | wgpu                        | GPU memory the CPU can write        | holds each copy until the GPU takes it     |
+| atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 MiB gray and 4 MiB subpixel              |
+| instance buffers | `Pass`, `rappel-render`     | GPU memory                          | a new one for each frame                   |
+| swapchain images | Mesa, asked by wgpu         | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel          |
+
+- **An upload copies twice.** `write_texture` copies a bitmap from the
+  glyph cache into staging memory at once, and the GPU copies it into the
+  atlas when the frame is submitted; `write_buffer` does the same with the
+  instance lists
+  ([Queue](https://docs.rs/wgpu/30.0.1/wgpu/struct.Queue.html#method.write_buffer)).
+- **The scene is not copied.** It points to the bitmaps in the glyph cache
+  (part 4), and `rappel-render` turns it into instance lists.
+- **The finished image never comes back to the heap.** The GPU draws it in
+  GPU memory, and GNOME Shell reads it there. Only `Renderer`, for the
+  tests and `rappel-textlab`, copies a frame back (part 5).
+
+## Threads
+
+A thread is a line of work that runs at the same time as the others in one
+program. rappel keeps the drawing on one thread, and gives work that waits
+on something outside, the shell or D-Bus, a thread of its own, so that the
+waiting never holds up a frame (vision 7).
+
+```mermaid
+flowchart LR
+    gnome["GNOME Shell"]
+    portal["GlobalShortcuts portal"]
+    shell["the shell"]
+    subgraph rappel["rappel"]
+        main["main thread<br/>event loop, scene, drawing"]
+        dbus["D-Bus thread<br/>the hotkey"]
+        io["IO thread<br/>the shell's output<br/>(from plan step 13)"]
+        grid[("terminal state<br/>behind a fair lock")]
+    end
+    gnome <-->|Wayland| main
+    portal -->|hotkey pressed| dbus
+    dbus -->|activation token| main
+    shell <-->|PTY| io
+    io -->|parses into| grid
+    main -->|copies changed rows from| grid
+    io -->|wakes| main
+```
+
+| Thread | Started by                       | What it does                                                                                                                                                                                                                                                                                    |
+| ------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| main   | the OS, when rappel starts       | Runs the event loop, calloop: the Wayland events of GNOME Shell, the hotkey's tokens and the timeouts. Builds the scene and draws it: parts 2 to 6 all run here                                                                                                                                 |
+| D-Bus  | `rappel-linux` (`portal::spawn`) | Registers rappel with the portal and binds the hotkey through the GlobalShortcuts portal, then waits for it to be pressed. Passes each activation token to the main loop over a channel, which wakes the loop                                                                                   |
+| IO     | the binary, from plan step 13    | Owns the PTY that `rappel-pty` opens, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints and parses it into the terminal state, in capped batches under a fair lock, then wakes the main loop. Writes the keys and pastes that the main loop queued for the shell |
+
+- **The main thread never parses.** It copies the rows that changed under a
+  short lock, so a flood of output cannot freeze the band. The lock is
+  fair: when one thread lets it go while the other waits, it goes to the
+  one that waits, so neither thread can keep it
+  ([FairMutex](https://docs.rs/parking_lot/0.12.5/parking_lot/type.FairMutex.html),
+  [fairness](https://docs.rs/parking_lot/0.12.5/parking_lot/type.Mutex.html#fairness)).
+- **Keys do not wait for a frame.** The main thread encodes a key press and
+  queues it for the IO thread at once.
+- **One IO thread per shell.** M3 runs one shell, so one IO thread. The
+  tabs of M5 bring one for each tab (vision 7, 21).
+- **Libraries may start threads of their own.** zbus, for example, can
+  start short-lived helper threads (vision 7).
+
+> Not built yet: the IO thread comes with the shell in plan step 13. Today
+> rappel runs the main thread and the D-Bus thread.
+
+## One frame, step by step
+
+The binary's main loop ties the crates together, all on the main thread.
+This is the first frame after GNOME Shell gives the band a new scale,
+which lays out every cell again:
+
+```mermaid
+sequenceDiagram
+    participant Shell as GNOME Shell
+    participant Linux as rappel-linux
+    participant Main as rappel main loop
+    participant UI as rappel-ui
+    participant Text as rappel-text
+    participant Render as rappel-render
+    participant Mesa as Mesa Vulkan driver
+    Shell->>Linux: a new preferred scale
+    Linux->>Main: a Configure event
+    Main->>UI: build the scene
+    loop every cell with text
+        UI->>Text: shape the text, look up each glyph
+        alt glyph in the cache
+            Text-->>UI: the cached bitmap
+        else not drawn yet
+            Text->>Text: FreeType rasterizes it
+            Text-->>UI: the new bitmap
+        end
+    end
+    UI-->>Main: Scene
+    Main->>Render: present(scene)
+    Render->>Render: put the bitmaps in the atlases
+    Render->>Mesa: ask for a free image of the band
+    Render->>Mesa: draw commands, then present
+    Mesa->>Shell: attach the image, commit the band
+    Shell->>Shell: composite the band with the windows below
+    Note over Shell: the monitor shows it at its next refresh
+```
+
+Today the scene comes from the sample in `crates/rappel/src/grid.rs`, which
+keeps its glyphs until the scale changes, so its other frames skip the
+loop. From plan step 13 the terminal view builds the scene from a snapshot
+of `rappel-vt`, and goes through the loop on every frame, with the glyphs
+from the cache.
+
+## The main types
+
+```mermaid
+classDiagram
+    class Platform {
+        <<rappel-linux>>
+        +dispatch(timeout) Vec~Event~
+        +request_frame()
+    }
+    class Event {
+        <<rappel-linux>>
+        Configure
+        Frame
+        Focus
+        Key
+        Hotkey
+        Close
+    }
+    class Terminal {
+        <<rappel-vt>>
+        +advance(bytes)
+        +snapshot(snapshot)
+    }
+    class Snapshot {
+        <<rappel-vt>>
+        +rows()
+        +cursor()
+    }
+    class TerminalView {
+        <<rappel-ui>>
+        +scene(snapshot, fonts, scale, size) Scene
+    }
+    class Fonts {
+        <<rappel-ui>>
+        +cell(scale) CellMetrics
+        +place(scale, text, style, at, placed)
+    }
+    class Discovery {
+        <<rappel-text>>
+        +best(query) Match
+        +covering(query, ch) Candidate
+    }
+    class FontChain {
+        <<rappel-text>>
+        +face_for(discovery, ch) Face
+    }
+    class Shaper {
+        <<rappel-text>>
+        +shape(face, text)
+    }
+    class Rasterizer {
+        <<rappel-text trait>>
+        +render(glyph, phase) Bitmap
+    }
+    class FreeType {
+        <<rappel-text>>
+    }
+    class GlyphCache {
+        <<rappel-text>>
+        +glyph(key, render) Bitmap
+    }
+    class Scene {
+        <<rappel-ui>>
+    }
+    class WindowRenderer {
+        <<rappel-render>>
+        +present(scene) Presented
+    }
+    class Renderer {
+        <<rappel-render>>
+        +draw(scene) Frame
+    }
+    Platform ..> Event : gives
+    Terminal ..> Snapshot : fills
+    TerminalView ..> Snapshot : reads
+    TerminalView ..> Fonts : places glyphs with
+    TerminalView ..> Scene : builds
+    Fonts *-- Discovery
+    Fonts *-- "4" FontChain : regular, bold, italic, bold italic
+    Fonts *-- Shaper
+    Fonts *-- GlyphCache
+    Fonts *-- FreeType
+    FreeType ..|> Rasterizer
+    FontChain ..> Discovery : asks for fallbacks
+    WindowRenderer ..> Scene : draws to the band
+    Renderer ..> Scene : draws to memory
+```
+
+The crates depend on each other in one direction only: `rappel-text` knows
+nothing of the scene, `rappel-ui` nothing of the GPU, and only the binary
+joins them all (vision 6.2).
+
+## Read next
+
+- Vision 7 for the threads and the data flow, 8 for Wayland, 9 for
+  rendering and 10 for text.
+- ADR 0001 for the text stack, and ADR 0003 for wgpu and the choice of GPU.
+- `docs/plans/text.md` and `docs/plans/terminal.md` for the steps.
+- The `AGENTS.md` files of `rappel-text`, `rappel-ui` and `rappel-render`
+  for the rules each crate keeps.
