@@ -12,3 +12,5 @@ The scene that `rappel-render` draws, and the glyphs placed in it (vision
 - `Fonts` returns the errors of `rappel-text` as they are: rappel-ui has
   no errors of its own, and tighterror refuses an error module whose only
   category wraps another crate's errors.
+- `Fonts` remembers a face that FreeType cannot set up, so its failure is
+  logged once.
