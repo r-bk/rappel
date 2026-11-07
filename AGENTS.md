@@ -17,6 +17,7 @@ architecture and the roadmap.
 | `docs/adr/`          | architecture decision records                  |
 | `docs/plans/`        | work plans                                     |
 | `docs/sequences.md`  | the escape sequences that rappel handles       |
+| `docs/rendering.md`  | how rappel draws, for beginners                |
 | `xtask/`             | the local check pipeline, run as `cargo xtask` |
 | `.githooks/`         | git hooks, enabled by `cargo xtask hooks`      |
 | `deny.toml`          | dependency policy, checked by cargo-deny       |
@@ -344,4 +345,7 @@ The fast path skipped C1 controls inside UTF-8 sequences.
 - Markdown tables are aligned in the source too: pad every cell so that the
   column separators line up, and fill the separator row with dashes to the
   column width.
+- `docs/rendering.md` explains to beginners how rappel draws today. A change
+  to what it describes, such as the passes, the atlas, the surfaces, the
+  Wayland protocols or the threads, updates it in the same pull request.
 - `CHANGELOG.md` starts with the first release, together with its rules.

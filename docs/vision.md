@@ -586,6 +586,9 @@ GlobalShortcuts.
 
 ## 9. Rendering
 
+`docs/rendering.md` explains rendering to readers new to graphics, from a
+character in a cell to the monitor.
+
 wgpu: one renderer for Vulkan on Linux, and later Metal and DX12. Zed moved
 its Linux renderer to wgpu in 2026
 ([zed#46758](https://github.com/zed-industries/zed/pull/46758)).
