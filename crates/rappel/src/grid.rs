@@ -104,6 +104,7 @@ impl Grid {
                     color,
                 })
                 .collect(),
+            ..Default::default()
         })
     }
 

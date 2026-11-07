@@ -13,6 +13,7 @@ pub enum FontStyle {
     Regular,
     Bold,
     Italic,
+    BoldItalic,
 }
 
 pub struct Placed {
@@ -23,7 +24,7 @@ pub struct Placed {
 
 pub struct Fonts {
     discovery: Discovery,
-    chains: [FontChain; 3],
+    chains: [FontChain; 4],
     points: f64,
     antialias: Antialias,
     lcd_filter: LcdFilter,
@@ -55,6 +56,7 @@ impl Fonts {
             chain(FontStyle::Regular)?,
             chain(FontStyle::Bold)?,
             chain(FontStyle::Italic)?,
+            chain(FontStyle::BoldItalic)?,
         ];
         Ok(Fonts {
             discovery,
@@ -170,12 +172,12 @@ fn sized(
 fn query(family: &str, points: f64, style: FontStyle) -> FontQuery {
     FontQuery {
         family: family.to_owned(),
-        weight: if style == FontStyle::Bold {
+        weight: if matches!(style, FontStyle::Bold | FontStyle::BoldItalic) {
             Weight::Bold
         } else {
             Weight::Regular
         },
-        slant: if style == FontStyle::Italic {
+        slant: if matches!(style, FontStyle::Italic | FontStyle::BoldItalic) {
             Slant::Italic
         } else {
             Slant::Roman

@@ -244,6 +244,7 @@ pub fn shot(sample: &Sample, options: &ShotOptions) -> Result<Image, Error> {
                     color: options.foreground,
                 })
                 .collect(),
+            ..Default::default()
         };
         let frame = renderer.draw(&scene)?;
         Ok(unpremultiply(Image {

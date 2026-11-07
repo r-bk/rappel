@@ -382,6 +382,7 @@ fn scene(width: u32, height: u32, bitmaps: &[Bitmap; 2]) -> Scene<'_> {
                 },
             },
         ],
+        ..Default::default()
     }
 }
 
@@ -439,6 +440,7 @@ fn refuses_scenes_it_cannot_present() {
         height: 10,
         background: TRANSLUCENT,
         glyphs: Vec::new(),
+        ..Default::default()
     };
     let error = renderer.present(&empty).err().unwrap();
     assert_eq!(error.kind(), EMPTY_SCENE);
@@ -448,6 +450,7 @@ fn refuses_scenes_it_cannot_present() {
         height: 10,
         background: TRANSLUCENT,
         glyphs: Vec::new(),
+        ..Default::default()
     };
     let error = renderer.present(&wide).err().unwrap();
     assert_eq!(error.kind(), TOO_LARGE);
