@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     future::Future,
     ops::Range,
     pin::pin,
@@ -7,20 +8,21 @@ use std::{
 };
 
 use rappel_text::{Bitmap, Format, GlyphKey};
-use rappel_ui::{Decoration, LineStyle, Rect, Rgba, Scene};
+use rappel_ui::{Decoration, LineStyle, Rect, Rgba, Row, Scene};
 
 use crate::{
     Correction, Error,
     atlas::{Atlas, Placement},
     errors::kind::*,
     premultiplied,
+    rows::{Draws, Held, INSTANCE_WORDS, Kind, Layer, Slots},
 };
 
 const FIRST_ATLAS_SIZE: u32 = 1024;
 const MAX_ATLAS_SIZE: u32 = 4096;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const INSTANCE_FLOATS: usize = 10;
-const SHAPE_BYTES: usize = 40;
+const INSTANCE_STRIDE: u64 = (INSTANCE_WORDS * 4) as u64;
+const CURSOR_SLOT: u32 = 0;
 const FILL: u32 = 0;
 const DOUBLE: u32 = 1;
 const CURLY: u32 = 2;
@@ -74,27 +76,23 @@ struct Pass {
     texture: wgpu::Texture,
     bind_group: wgpu::BindGroup,
     atlas: Atlas,
-    instances: Vec<f32>,
+    layer: Layer,
 }
 
 struct Shapes {
     pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
-    instances: Vec<u8>,
+    under: Layer,
+    over: Layer,
+    cursor: Layer,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Gray,
-    Lcd,
-}
-
-type Runs = Vec<(Kind, Range<u32>)>;
-
-pub(crate) struct Draws {
-    under: Range<u32>,
-    glyphs: Runs,
-    over: Range<u32>,
+struct Counts {
+    under: usize,
+    gray: usize,
+    lcd: usize,
+    over: usize,
 }
 
 pub struct Renderer {
@@ -115,6 +113,10 @@ pub(crate) struct Gpu {
     gray: Pass,
     lcd: Option<Pass>,
     shapes: Shapes,
+    slots: Slots,
+    held: HashMap<u64, Held>,
+    once: Vec<Held>,
+    frame: u64,
 }
 
 impl Renderer {
@@ -210,16 +212,7 @@ impl Gpu {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("glyphs"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -230,15 +223,16 @@ impl Gpu {
                     },
                     count: None,
                 },
+                tops_entry(),
             ],
         });
-        let shapes = Shapes::new(&device, &globals, target);
+        let slots = Slots::new(&device);
         let max_atlas = limits.max_texture_dimension_2d.min(MAX_ATLAS_SIZE);
         let first_atlas = FIRST_ATLAS_SIZE.min(max_atlas);
+        let bindings = (&layout, &globals, slots.buffer());
         let gray = Pass::new(
             &device,
-            &layout,
-            &globals,
+            bindings,
             GRAY_SHADER,
             wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
             (wgpu::TextureFormat::R8Unorm, first_atlas),
@@ -247,14 +241,14 @@ impl Gpu {
         let lcd = dual_source.then(|| {
             Pass::new(
                 &device,
-                &layout,
-                &globals,
+                bindings,
                 LCD_SHADER,
                 LCD_BLEND,
                 (wgpu::TextureFormat::Rgba8Unorm, first_atlas),
                 target,
             )
         });
+        let shapes = Shapes::new(&device, &globals, slots.buffer(), target);
         Ok(Gpu {
             device,
             queue,
@@ -269,6 +263,10 @@ impl Gpu {
             gray,
             lcd,
             shapes,
+            slots,
+            held: HashMap::new(),
+            once: Vec::new(),
+            frame: 0,
         })
     }
 
@@ -289,28 +287,46 @@ impl Gpu {
     }
 
     pub(crate) fn prepare(&mut self, scene: &Scene) -> Result<Draws, Error> {
-        let glyphs = loop {
-            if let Some(runs) = self.place(scene)? {
-                break runs;
+        let mut full = false;
+        let mut draws = loop {
+            match self.place(scene, full) {
+                Ok(Some(draws)) => break draws,
+                Ok(None) => full = true,
+                Err(error) => {
+                    self.held.clear();
+                    self.once.clear();
+                    self.slots.clear();
+                    return Err(error);
+                }
             }
         };
-        let shapes = &mut self.shapes;
-        shapes.instances.clear();
-        for row in &scene.rows {
-            for rect in row.backgrounds {
-                shapes.push_rect(rect, row.y);
-            }
-        }
-        let under = 0..shapes.len();
-        for row in &scene.rows {
-            for line in row.decorations {
-                shapes.push_decoration(line, row.y);
-            }
-        }
+        let cursor = &mut self.shapes.cursor;
+        cursor.clear(&self.device, scene.cursor.len());
+        cursor.begin();
         for rect in scene.cursor {
-            shapes.push_rect(rect, 0);
+            push_shape(
+                cursor,
+                rect_bounds(rect),
+                rect.color,
+                (FILL, 0),
+                CURSOR_SLOT,
+            );
         }
-        let over = under.end..shapes.len();
+        draws.cursor = 0..cursor.len();
+        for layer in [
+            &self.gray.layer,
+            &self.shapes.under,
+            &self.shapes.over,
+            &self.shapes.cursor,
+        ] {
+            layer.upload(&self.queue);
+        }
+        if let Some(lcd) = &self.lcd {
+            lcd.layer.upload(&self.queue);
+        }
+        if self.slots.upload(&self.device, &self.queue) {
+            self.bind_tops();
+        }
         let ratios = self.correction.ratios();
         let globals: [f32; GLOBALS_FLOATS] = [
             scene.width as f32,
@@ -324,24 +340,87 @@ impl Gpu {
         ];
         self.queue
             .write_buffer(&self.globals, 0, &floats_to_bytes(&globals));
-        Ok(Draws {
-            under,
-            glyphs,
-            over,
-        })
+        Ok(draws)
     }
 
-    fn place(&mut self, scene: &Scene) -> Result<Option<Runs>, Error> {
-        self.gray.begin_frame();
+    fn place(&mut self, scene: &Scene, full: bool) -> Result<Option<Draws>, Error> {
+        self.frame += 1;
+        let frame = self.frame;
+        self.gray.atlas.begin_frame(full);
         if let Some(lcd) = self.lcd.as_mut() {
-            lcd.begin_frame();
+            lcd.atlas.begin_frame(full);
         }
-        let mut runs: Runs = Vec::new();
-        for (row, glyph) in scene
-            .rows
-            .iter()
-            .flat_map(|row| row.glyphs.iter().map(move |glyph| (row, glyph)))
-        {
+        for held in self.once.drain(..) {
+            self.slots.give(held.slot);
+        }
+        if full {
+            self.held.clear();
+            self.slots.clear();
+            self.clear_layers(scene)?;
+            self.touch(scene);
+        }
+        self.gray.layer.begin();
+        if let Some(lcd) = self.lcd.as_mut() {
+            lcd.layer.begin();
+        }
+        self.shapes.under.begin();
+        self.shapes.over.begin();
+        let mut draws = Draws::default();
+        for row in &scene.rows {
+            if !full
+                && !row.damaged
+                && let Some(held) = self
+                    .held
+                    .get_mut(&row.id)
+                    .filter(|held| held.frame != frame)
+            {
+                held.frame = frame;
+                self.slots.set(held.slot, row.y);
+                draws.add(held);
+                continue;
+            }
+            let seen = self
+                .held
+                .get(&row.id)
+                .is_some_and(|held| held.frame == frame);
+            if !seen && let Some(old) = self.held.remove(&row.id) {
+                self.slots.give(old.slot);
+            }
+            if !full && !self.has_room(&Counts::of(std::slice::from_ref(row))) {
+                return Ok(None);
+            }
+            let Some((held, lasting)) = self.place_row(row, full)? else {
+                return Ok(None);
+            };
+            draws.add(&held);
+            if lasting && !seen {
+                self.held.insert(row.id, held);
+            } else {
+                self.once.push(held);
+            }
+        }
+        let slots = &mut self.slots;
+        self.held.retain(|_, held| {
+            let shown = held.frame == frame;
+            if !shown {
+                slots.give(held.slot);
+            }
+            shown
+        });
+        Ok(Some(draws))
+    }
+
+    fn place_row(&mut self, row: &Row, full: bool) -> Result<Option<(Held, bool)>, Error> {
+        let slot = self.slots.take(row.y);
+        let mut lasting = true;
+        let under = &mut self.shapes.under;
+        let start = under.len();
+        for rect in row.backgrounds {
+            push_shape(under, rect_bounds(rect), rect.color, (FILL, 0), slot);
+        }
+        let under = start..under.len();
+        let mut glyphs: Vec<(Kind, Range<u32>)> = Vec::new();
+        for glyph in row.glyphs {
             let bitmap = &*glyph.bitmap;
             if bitmap.width == 0 || bitmap.height == 0 {
                 continue;
@@ -353,9 +432,18 @@ impl Gpu {
             let fits = bitmap.width <= self.max_atlas && bitmap.height <= self.max_atlas;
             let at = match pass.place(&self.queue, glyph.key, bitmap) {
                 Placement::Kept(at) | Placement::New(at) => at,
+                Placement::Once(at) => {
+                    lasting = false;
+                    at
+                }
+                Placement::Full | Placement::TooMany if !full => return Ok(None),
                 Placement::Full
                     if fits
-                        && pass.grow(&self.device, &self.layout, &self.globals, self.max_atlas) =>
+                        && pass.grow(
+                            &self.device,
+                            (&self.layout, &self.globals, self.slots.buffer()),
+                            self.max_atlas,
+                        ) =>
                 {
                     return Ok(None);
                 }
@@ -368,14 +456,93 @@ impl Gpu {
                     return ATLAS_FULL.into();
                 }
             };
-            let y = glyph.y + row.y;
-            let index = pass.push(glyph.x, y, bitmap, at, premultiplied(glyph.color));
-            match runs.last_mut() {
+            let color = premultiplied(glyph.color);
+            let index = pass.layer.push(glyph_words(glyph, at, color, slot));
+            match glyphs.last_mut() {
                 Some((last, range)) if *last == kind && range.end == index => range.end += 1,
-                _ => runs.push((kind, index..index + 1)),
+                _ => glyphs.push((kind, index..index + 1)),
             }
         }
-        Ok(Some(runs))
+        let over = &mut self.shapes.over;
+        let start = over.len();
+        for line in row.decorations {
+            let style = match line.style {
+                LineStyle::Single => FILL,
+                LineStyle::Double => DOUBLE,
+                LineStyle::Curly => CURLY,
+                LineStyle::Dotted => DOTTED,
+                LineStyle::Dashed => DASHED,
+            };
+            let bounds = line_bounds(line);
+            push_shape(over, bounds, line.color, (style, line.thickness), slot);
+        }
+        let over = start..over.len();
+        let held = Held {
+            slot,
+            under,
+            glyphs,
+            over,
+            frame: self.frame,
+        };
+        Ok(Some((held, lasting)))
+    }
+
+    fn has_room(&self, counts: &Counts) -> bool {
+        self.shapes.under.has_room(counts.under)
+            && self.shapes.over.has_room(counts.over)
+            && self.gray.layer.has_room(counts.gray)
+            && self
+                .lcd
+                .as_ref()
+                .is_none_or(|lcd| lcd.layer.has_room(counts.lcd))
+    }
+
+    fn clear_layers(&mut self, scene: &Scene) -> Result<(), Error> {
+        let counts = Counts::of(&scene.rows);
+        let largest = [counts.under, counts.gray, counts.lcd, counts.over]
+            .into_iter()
+            .max()
+            .unwrap_or(0);
+        if Layer::bytes_for(largest) > self.max_buffer {
+            return TOO_LARGE.into();
+        }
+        self.shapes.under.clear(&self.device, counts.under);
+        self.shapes.over.clear(&self.device, counts.over);
+        self.gray.layer.clear(&self.device, counts.gray);
+        if let Some(lcd) = self.lcd.as_mut() {
+            lcd.layer.clear(&self.device, counts.lcd);
+        }
+        Ok(())
+    }
+
+    fn touch(&mut self, scene: &Scene) {
+        for glyph in scene.rows.iter().flat_map(|row| row.glyphs) {
+            let Some(key) = glyph.key else {
+                continue;
+            };
+            match glyph.bitmap.format {
+                Format::Gray => self.gray.atlas.touch(key),
+                Format::Lcd => {
+                    if let Some(lcd) = self.lcd.as_mut() {
+                        lcd.atlas.touch(key);
+                    }
+                }
+            }
+        }
+    }
+
+    fn bind_tops(&mut self) {
+        let bindings = (&self.layout, &self.globals, self.slots.buffer());
+        self.gray.bind(&self.device, bindings);
+        if let Some(lcd) = self.lcd.as_mut() {
+            lcd.bind(&self.device, bindings);
+        }
+        self.shapes.bind_group = shapes_bind_group(
+            &self.device,
+            &self.shapes.layout,
+            &self.globals,
+            self.slots.buffer(),
+        );
     }
 
     pub(crate) fn encode(
@@ -390,12 +557,6 @@ impl Gpu {
                 label: Some("frame"),
             });
         let background = premultiplied(background);
-        let gray_buffer = self.gray.instance_buffer(&self.device, &self.queue);
-        let lcd_buffer = self
-            .lcd
-            .as_ref()
-            .and_then(|pass| pass.instance_buffer(&self.device, &self.queue));
-        let shape_buffer = self.shapes.instance_buffer(&self.device, &self.queue);
         {
             let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
@@ -416,22 +577,28 @@ impl Gpu {
                 ..Default::default()
             });
             self.shapes
-                .draw(&mut render, shape_buffer.as_ref(), draws.under);
+                .draw(&mut render, &self.shapes.under, &draws.under);
+            let mut bound = None;
             for (kind, range) in draws.glyphs {
-                let (pass, buffer) = match kind {
-                    Kind::Gray => (Some(&self.gray), gray_buffer.as_ref()),
-                    Kind::Lcd => (self.lcd.as_ref(), lcd_buffer.as_ref()),
+                let pass = match kind {
+                    Kind::Gray => &self.gray,
+                    Kind::Lcd => match &self.lcd {
+                        Some(lcd) => lcd,
+                        None => continue,
+                    },
                 };
-                let (Some(pass), Some(buffer)) = (pass, buffer) else {
-                    continue;
-                };
-                render.set_pipeline(&pass.pipeline);
-                render.set_bind_group(0, &pass.bind_group, &[]);
-                render.set_vertex_buffer(0, buffer.slice(..));
+                if bound != Some(kind) {
+                    render.set_pipeline(&pass.pipeline);
+                    render.set_bind_group(0, &pass.bind_group, &[]);
+                    render.set_vertex_buffer(0, pass.layer.buffer().slice(..));
+                    bound = Some(kind);
+                }
                 render.draw(0..4, range);
             }
             self.shapes
-                .draw(&mut render, shape_buffer.as_ref(), draws.over);
+                .draw(&mut render, &self.shapes.over, &draws.over);
+            self.shapes
+                .draw(&mut render, &self.shapes.cursor, &[draws.cursor]);
         }
         encoder
     }
@@ -508,31 +675,59 @@ impl Gpu {
     }
 }
 
+impl Counts {
+    fn of(rows: &[Row]) -> Counts {
+        let mut counts = Counts {
+            under: 0,
+            gray: 0,
+            lcd: 0,
+            over: 0,
+        };
+        for row in rows {
+            counts.under += row.backgrounds.len();
+            counts.over += row.decorations.len();
+            for glyph in row.glyphs {
+                match glyph.bitmap.format {
+                    Format::Gray => counts.gray += 1,
+                    Format::Lcd => counts.lcd += 1,
+                }
+            }
+        }
+        counts
+    }
+}
+
+type Bindings<'a> = (
+    &'a wgpu::BindGroupLayout,
+    &'a wgpu::Buffer,
+    &'a wgpu::Buffer,
+);
+
 impl Pass {
     fn new(
         device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        globals: &wgpu::Buffer,
+        bindings: Bindings,
         source: &str,
         blend: wgpu::BlendState,
         (format, size): (wgpu::TextureFormat, u32),
         target: wgpu::TextureFormat,
     ) -> Self {
         let texture = atlas_texture(device, format, size);
-        let bind_group = atlas_bind_group(device, layout, globals, &texture);
+        let bind_group = atlas_bind_group(device, bindings, &texture);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("glyphs"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("glyphs"),
-            bind_group_layouts: &[Some(layout)],
+            bind_group_layouts: &[Some(bindings.0)],
             ..Default::default()
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4,
             1 => Float32x2,
             2 => Float32x4,
+            3 => Uint32,
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("glyphs"),
@@ -542,7 +737,7 @@ impl Pass {
                 entry_point: Some("vs_main"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: (INSTANCE_FLOATS * 4) as u64,
+                    array_stride: INSTANCE_STRIDE,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &attributes,
                 })],
@@ -572,30 +767,23 @@ impl Pass {
             texture,
             bind_group,
             atlas: Atlas::new(size),
-            instances: Vec::new(),
+            layer: Layer::new(device, "glyphs"),
         }
     }
 
-    fn begin_frame(&mut self) {
-        self.atlas.begin_frame();
-        self.instances.clear();
+    fn bind(&mut self, device: &wgpu::Device, bindings: Bindings) {
+        self.bind_group = atlas_bind_group(device, bindings, &self.texture);
     }
 
     fn place(&mut self, queue: &wgpu::Queue, key: Option<GlyphKey>, bitmap: &Bitmap) -> Placement {
         let placement = self.atlas.place(key, bitmap.width, bitmap.height);
-        if let Placement::New(at) = placement {
+        if let Placement::New(at) | Placement::Once(at) = placement {
             self.upload(queue, bitmap, at);
         }
         placement
     }
 
-    fn grow(
-        &mut self,
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        globals: &wgpu::Buffer,
-        max: u32,
-    ) -> bool {
+    fn grow(&mut self, device: &wgpu::Device, bindings: Bindings, max: u32) -> bool {
         let size = self.atlas.size();
         if size >= max {
             return false;
@@ -607,7 +795,7 @@ impl Pass {
             tracing::trace!(%error, size, "no GPU memory for a larger glyph atlas");
             return false;
         }
-        self.bind_group = atlas_bind_group(device, layout, globals, &texture);
+        self.bind_group = atlas_bind_group(device, bindings, &texture);
         self.texture = texture;
         self.atlas = Atlas::new(size);
         tracing::trace!(size, "the glyph atlas grows");
@@ -649,60 +837,20 @@ impl Pass {
             },
         );
     }
-
-    fn push(&mut self, x: i32, y: i32, bitmap: &Bitmap, at: (u32, u32), color: [f32; 4]) -> u32 {
-        let index = (self.instances.len() / INSTANCE_FLOATS) as u32;
-        self.instances.extend_from_slice(&[
-            x as f32,
-            y as f32,
-            bitmap.width as f32,
-            bitmap.height as f32,
-            at.0 as f32,
-            at.1 as f32,
-        ]);
-        self.instances.extend_from_slice(&color);
-        index
-    }
-
-    fn instance_buffer(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Buffer> {
-        if self.instances.is_empty() {
-            return None;
-        }
-        let bytes = floats_to_bytes(&self.instances);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("instances"),
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&buffer, 0, &bytes);
-        Some(buffer)
-    }
 }
 
 impl Shapes {
-    fn new(device: &wgpu::Device, globals: &wgpu::Buffer, target: wgpu::TextureFormat) -> Self {
+    fn new(
+        device: &wgpu::Device,
+        globals: &wgpu::Buffer,
+        tops: &wgpu::Buffer,
+        target: wgpu::TextureFormat,
+    ) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shapes"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[uniform_entry(wgpu::ShaderStages::VERTEX), tops_entry()],
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("shapes"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals.as_entire_binding(),
-            }],
-        });
+        let bind_group = shapes_bind_group(device, &layout, globals, tops);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shapes"),
             source: wgpu::ShaderSource::Wgsl(SHAPES_SHADER.into()),
@@ -716,6 +864,7 @@ impl Shapes {
             0 => Float32x4,
             1 => Float32x4,
             2 => Uint32x2,
+            3 => Uint32,
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("shapes"),
@@ -725,7 +874,7 @@ impl Shapes {
                 entry_point: Some("vs_main"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: SHAPE_BYTES as u64,
+                    array_stride: INSTANCE_STRIDE,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &attributes,
                 })],
@@ -751,78 +900,105 @@ impl Shapes {
         });
         Shapes {
             pipeline,
+            layout,
             bind_group,
-            instances: Vec::new(),
+            under: Layer::new(device, "backgrounds"),
+            over: Layer::new(device, "decorations"),
+            cursor: Layer::new(device, "cursor"),
         }
     }
 
-    fn len(&self) -> u32 {
-        (self.instances.len() / SHAPE_BYTES) as u32
-    }
-
-    fn push_rect(&mut self, rect: &Rect, top: i32) {
-        let bounds = (rect.x, rect.y + top, rect.width, rect.height);
-        self.push(bounds, rect.color, FILL, 0);
-    }
-
-    fn push_decoration(&mut self, line: &Decoration, top: i32) {
-        let style = match line.style {
-            LineStyle::Single => FILL,
-            LineStyle::Double => DOUBLE,
-            LineStyle::Curly => CURLY,
-            LineStyle::Dotted => DOTTED,
-            LineStyle::Dashed => DASHED,
-        };
-        let bounds = (line.x, line.y + top, line.width, line.height);
-        self.push(bounds, line.color, style, line.thickness);
-    }
-
-    fn push(
-        &mut self,
-        (x, y, width, height): (i32, i32, u32, u32),
-        color: Rgba,
-        style: u32,
-        thickness: u32,
-    ) {
-        if width == 0 || height == 0 {
+    fn draw(&self, render: &mut wgpu::RenderPass<'_>, layer: &Layer, ranges: &[Range<u32>]) {
+        if ranges.iter().all(Range::is_empty) {
             return;
         }
-        let floats = [x as f32, y as f32, width as f32, height as f32];
-        let color = premultiplied(color);
-        for value in floats.iter().chain(&color) {
-            self.instances.extend_from_slice(&value.to_ne_bytes());
-        }
-        self.instances.extend_from_slice(&style.to_ne_bytes());
-        self.instances.extend_from_slice(&thickness.to_ne_bytes());
-    }
-
-    fn instance_buffer(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Buffer> {
-        if self.instances.is_empty() {
-            return None;
-        }
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("shapes"),
-            size: self.instances.len() as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&buffer, 0, &self.instances);
-        Some(buffer)
-    }
-
-    fn draw(
-        &self,
-        render: &mut wgpu::RenderPass<'_>,
-        buffer: Option<&wgpu::Buffer>,
-        range: Range<u32>,
-    ) {
-        let Some(buffer) = buffer.filter(|_| !range.is_empty()) else {
-            return;
-        };
         render.set_pipeline(&self.pipeline);
         render.set_bind_group(0, &self.bind_group, &[]);
-        render.set_vertex_buffer(0, buffer.slice(..));
-        render.draw(0..4, range);
+        render.set_vertex_buffer(0, layer.buffer().slice(..));
+        for range in ranges.iter().filter(|range| !range.is_empty()) {
+            render.draw(0..4, range.clone());
+        }
+    }
+}
+
+fn rect_bounds(rect: &Rect) -> (i32, i32, u32, u32) {
+    (rect.x, rect.y, rect.width, rect.height)
+}
+
+fn line_bounds(line: &Decoration) -> (i32, i32, u32, u32) {
+    (line.x, line.y, line.width, line.height)
+}
+
+fn push_shape(
+    layer: &mut Layer,
+    (x, y, width, height): (i32, i32, u32, u32),
+    color: Rgba,
+    (style, thickness): (u32, u32),
+    slot: u32,
+) {
+    if width == 0 || height == 0 {
+        return;
+    }
+    let [r, g, b, a] = premultiplied(color);
+    layer.push([
+        (x as f32).to_bits(),
+        (y as f32).to_bits(),
+        (width as f32).to_bits(),
+        (height as f32).to_bits(),
+        r.to_bits(),
+        g.to_bits(),
+        b.to_bits(),
+        a.to_bits(),
+        style,
+        thickness,
+        slot,
+    ]);
+}
+
+fn glyph_words(
+    glyph: &rappel_ui::Glyph,
+    (u, v): (u32, u32),
+    [r, g, b, a]: [f32; 4],
+    slot: u32,
+) -> [u32; INSTANCE_WORDS] {
+    [
+        (glyph.x as f32).to_bits(),
+        (glyph.y as f32).to_bits(),
+        (glyph.bitmap.width as f32).to_bits(),
+        (glyph.bitmap.height as f32).to_bits(),
+        (u as f32).to_bits(),
+        (v as f32).to_bits(),
+        r.to_bits(),
+        g.to_bits(),
+        b.to_bits(),
+        a.to_bits(),
+        slot,
+    ]
+}
+
+fn uniform_entry(visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: 0,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn tops_entry() -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: 2,
+        visibility: wgpu::ShaderStages::VERTEX,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
     }
 }
 
@@ -845,8 +1021,7 @@ fn atlas_texture(device: &wgpu::Device, format: wgpu::TextureFormat, size: u32) 
 
 fn atlas_bind_group(
     device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    globals: &wgpu::Buffer,
+    (layout, globals, tops): Bindings,
     texture: &wgpu::Texture,
 ) -> wgpu::BindGroup {
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -861,6 +1036,32 @@ fn atlas_bind_group(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: tops.as_entire_binding(),
+            },
+        ],
+    })
+}
+
+fn shapes_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    globals: &wgpu::Buffer,
+    tops: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("shapes"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: tops.as_entire_binding(),
             },
         ],
     })
@@ -987,6 +1188,73 @@ mod tests {
         // The glyph wider than the first atlas doubles it.
         draw(&mut renderer, FIRST_ATLAS_SIZE + 1).unwrap();
         assert_eq!(renderer.gpu.gray.atlas.size(), 2 * FIRST_ATLAS_SIZE);
+    }
+
+    // Exercises what each frame appends to the instance buffers.
+    // Simulates two rows of a fill and three keyed glyphs, drawn first in
+    // full, then without damage, then with the second row damaged.
+    #[test]
+    fn appends_only_the_damaged_rows() {
+        let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        let options = RenderOptions {
+            pixels: 17.0,
+            antialias: Antialias::Gray,
+            hint_style: HintStyle::Slight,
+            lcd_filter: LcdFilter::Default,
+        };
+        let bitmap = Rc::new(Bitmap {
+            format: Format::Gray,
+            width: 2,
+            height: 2,
+            left: 0,
+            top: 0,
+            data: vec![255; 4],
+        });
+        let glyphs: Vec<Glyph> = (0..3)
+            .map(|glyph| Glyph {
+                x: 3 * glyph as i32,
+                y: 0,
+                key: Some(GlyphKey::new(&face, glyph, &options, 0)),
+                bitmap: bitmap.clone(),
+                color: Rgba::opaque(255, 255, 255),
+            })
+            .collect();
+        let fills = [Rect {
+            x: 0,
+            y: 0,
+            width: 8,
+            height: 4,
+            color: Rgba::opaque(0, 0, 255),
+        }];
+        let scene = |damaged: [bool; 2]| Scene {
+            width: 8,
+            height: 8,
+            rows: (0..2)
+                .map(|row| Row {
+                    id: row as u64,
+                    y: 4 * row as i32,
+                    damaged: damaged[row],
+                    backgrounds: &fills,
+                    glyphs: &glyphs,
+                    decorations: &[],
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let appended = |renderer: &Renderer| {
+            let gpu = &renderer.gpu;
+            (gpu.gray.layer.len(), gpu.shapes.under.len())
+        };
+        let mut renderer = software();
+        // The first frame appends both rows.
+        renderer.draw(&scene([true, true])).unwrap();
+        assert_eq!(appended(&renderer), (6, 2));
+        // A frame without damage appends nothing.
+        renderer.draw(&scene([false, false])).unwrap();
+        assert_eq!(appended(&renderer), (6, 2));
+        // A damaged row is appended again.
+        renderer.draw(&scene([false, true])).unwrap();
+        assert_eq!(appended(&renderer), (9, 3));
     }
 
     // Exercises the cap on the glyphs of an atlas.

@@ -6,6 +6,7 @@ struct Globals {
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
+@group(0) @binding(2) var<storage, read> tops: array<f32>;
 
 fn corner_of(index: u32) -> vec2<f32> {
     return vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u));
