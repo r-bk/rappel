@@ -15,6 +15,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   so the background of the scene shows through it, and every fill the
   terminal view adds is opaque. The binary gives the background of the
   scene its opacity.
+- A decoration fills its box with strokes `thickness` px thick: one
+  stroke for `Single`, one at the top and one at the bottom for `Double`,
+  a wave for `Curly`, and dots or dashes for `Dotted` and `Dashed`. The
+  terminal view gives each cell decorations of its own, so a pattern
+  starts again in every cell.
 - A glyph that cannot be drawn is left out of the scene. `Fonts`
   remembers a face that FreeType cannot set up, so its failure is logged
   once.

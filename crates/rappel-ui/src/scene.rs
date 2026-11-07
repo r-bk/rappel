@@ -30,6 +30,26 @@ pub struct Rect {
     pub color: Rgba,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineStyle {
+    Single,
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Decoration {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub thickness: u32,
+    pub style: LineStyle,
+    pub color: Rgba,
+}
+
 #[derive(Default)]
 pub struct Scene<'a> {
     pub width: u32,
@@ -37,4 +57,5 @@ pub struct Scene<'a> {
     pub background: Rgba,
     pub backgrounds: Vec<Rect>,
     pub glyphs: Vec<Glyph<'a>>,
+    pub decorations: Vec<Decoration>,
 }
