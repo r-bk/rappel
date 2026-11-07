@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+etagere = "0.3"
 rappel-text = { path = "../rappel-text" }
 rappel-ui = { path = "../rappel-ui" }
 raw-window-handle = "0.6"

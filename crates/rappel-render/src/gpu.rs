@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     future::Future,
     ops::Range,
     pin::pin,
@@ -7,12 +6,18 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use rappel_text::{Bitmap, Format};
+use rappel_text::{Bitmap, Format, GlyphKey};
 use rappel_ui::{Rgba, Scene};
 
-use crate::{Correction, Error, atlas::Shelves, errors::kind::*, premultiplied};
+use crate::{
+    Correction, Error,
+    atlas::{Atlas, Placement},
+    errors::kind::*,
+    premultiplied,
+};
 
-const ATLAS_SIZE: u32 = 1024;
+const FIRST_ATLAS_SIZE: u32 = 1024;
+const MAX_ATLAS_SIZE: u32 = 4096;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const INSTANCE_FLOATS: usize = 10;
 const GLOBALS_FLOATS: usize = 8;
@@ -53,15 +58,14 @@ pub struct Frame {
 
 struct Pass {
     pipeline: wgpu::RenderPipeline,
+    format: wgpu::TextureFormat,
     texture: wgpu::Texture,
     bind_group: wgpu::BindGroup,
-    shelves: Shelves,
+    atlas: Atlas,
     instances: Vec<f32>,
 }
 
-type Uploads<'a> = HashMap<(Kind, u32, u32, &'a [u8]), (u32, u32)>;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Gray,
     Lcd,
@@ -80,8 +84,10 @@ pub(crate) struct Gpu {
     software: bool,
     max_size: u32,
     max_buffer: u64,
+    max_atlas: u32,
     correction: Correction,
     globals: wgpu::Buffer,
+    layout: wgpu::BindGroupLayout,
     gray: Pass,
     lcd: Option<Pass>,
 }
@@ -201,13 +207,15 @@ impl Gpu {
                 },
             ],
         });
+        let max_atlas = limits.max_texture_dimension_2d.min(MAX_ATLAS_SIZE);
+        let first_atlas = FIRST_ATLAS_SIZE.min(max_atlas);
         let gray = Pass::new(
             &device,
             &layout,
             &globals,
             GRAY_SHADER,
             wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
-            wgpu::TextureFormat::R8Unorm,
+            (wgpu::TextureFormat::R8Unorm, first_atlas),
             target,
         );
         let lcd = dual_source.then(|| {
@@ -217,7 +225,7 @@ impl Gpu {
                 &globals,
                 LCD_SHADER,
                 LCD_BLEND,
-                wgpu::TextureFormat::Rgba8Unorm,
+                (wgpu::TextureFormat::Rgba8Unorm, first_atlas),
                 target,
             )
         });
@@ -228,8 +236,10 @@ impl Gpu {
             software: info.device_type == wgpu::DeviceType::Cpu,
             max_size: limits.max_texture_dimension_2d,
             max_buffer: limits.max_buffer_size,
+            max_atlas,
             correction,
             globals,
+            layout,
             gray,
             lcd,
         })
@@ -252,36 +262,11 @@ impl Gpu {
     }
 
     pub(crate) fn prepare(&mut self, scene: &Scene) -> Result<Runs, Error> {
-        self.gray.reset();
-        if let Some(lcd) = self.lcd.as_mut() {
-            lcd.reset();
-        }
-        let mut uploaded: Uploads = HashMap::new();
-        let mut runs: Runs = Vec::new();
-        for glyph in &scene.glyphs {
-            let bitmap = glyph.bitmap;
-            if bitmap.width == 0 || bitmap.height == 0 {
-                continue;
+        let runs = loop {
+            if let Some(runs) = self.place(scene)? {
+                break runs;
             }
-            let (kind, pass) = match bitmap.format {
-                Format::Gray => (Kind::Gray, &mut self.gray),
-                Format::Lcd => (Kind::Lcd, self.lcd.as_mut().ok_or(NO_DUAL_SOURCE)?),
-            };
-            let key = (kind, bitmap.width, bitmap.height, bitmap.data.as_slice());
-            let at = match uploaded.get(&key) {
-                Some(&at) => at,
-                None => {
-                    let at = pass.upload(&self.queue, bitmap)?;
-                    uploaded.insert(key, at);
-                    at
-                }
-            };
-            let index = pass.push(glyph.x, glyph.y, bitmap, at, premultiplied(glyph.color));
-            match runs.last_mut() {
-                Some((last, range)) if *last == kind && range.end == index => range.end += 1,
-                _ => runs.push((kind, index..index + 1)),
-            }
-        }
+        };
         let ratios = self.correction.ratios();
         let globals: [f32; GLOBALS_FLOATS] = [
             scene.width as f32,
@@ -296,6 +281,48 @@ impl Gpu {
         self.queue
             .write_buffer(&self.globals, 0, &floats_to_bytes(&globals));
         Ok(runs)
+    }
+
+    fn place(&mut self, scene: &Scene) -> Result<Option<Runs>, Error> {
+        self.gray.begin_frame();
+        if let Some(lcd) = self.lcd.as_mut() {
+            lcd.begin_frame();
+        }
+        let mut runs: Runs = Vec::new();
+        for glyph in &scene.glyphs {
+            let bitmap = glyph.bitmap;
+            if bitmap.width == 0 || bitmap.height == 0 {
+                continue;
+            }
+            let (kind, pass) = match bitmap.format {
+                Format::Gray => (Kind::Gray, &mut self.gray),
+                Format::Lcd => (Kind::Lcd, self.lcd.as_mut().ok_or(NO_DUAL_SOURCE)?),
+            };
+            let fits = bitmap.width <= self.max_atlas && bitmap.height <= self.max_atlas;
+            let at = match pass.place(&self.queue, glyph.key, bitmap) {
+                Placement::Kept(at) | Placement::New(at) => at,
+                Placement::Full
+                    if fits
+                        && pass.grow(&self.device, &self.layout, &self.globals, self.max_atlas) =>
+                {
+                    return Ok(None);
+                }
+                Placement::Full | Placement::TooMany => {
+                    tracing::trace!(
+                        width = bitmap.width,
+                        height = bitmap.height,
+                        "the glyph atlas is full"
+                    );
+                    return ATLAS_FULL.into();
+                }
+            };
+            let index = pass.push(glyph.x, glyph.y, bitmap, at, premultiplied(glyph.color));
+            match runs.last_mut() {
+                Some((last, range)) if *last == kind && range.end == index => range.end += 1,
+                _ => runs.push((kind, index..index + 1)),
+            }
+        }
+        Ok(Some(runs))
     }
 
     pub(crate) fn encode(
@@ -430,38 +457,11 @@ impl Pass {
         globals: &wgpu::Buffer,
         source: &str,
         blend: wgpu::BlendState,
-        format: wgpu::TextureFormat,
+        (format, size): (wgpu::TextureFormat, u32),
         target: wgpu::TextureFormat,
     ) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("atlas"),
-            size: wgpu::Extent3d {
-                width: ATLAS_SIZE,
-                height: ATLAS_SIZE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("glyphs"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: globals.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-            ],
-        });
+        let texture = atlas_texture(device, format, size);
+        let bind_group = atlas_bind_group(device, layout, globals, &texture);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("glyphs"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -510,23 +510,53 @@ impl Pass {
         });
         Pass {
             pipeline,
+            format,
             texture,
             bind_group,
-            shelves: Shelves::new(ATLAS_SIZE, ATLAS_SIZE),
+            atlas: Atlas::new(size),
             instances: Vec::new(),
         }
     }
 
-    fn reset(&mut self) {
-        self.shelves.clear();
+    fn begin_frame(&mut self) {
+        self.atlas.begin_frame();
         self.instances.clear();
     }
 
-    fn upload(&mut self, queue: &wgpu::Queue, bitmap: &Bitmap) -> Result<(u32, u32), Error> {
-        let (u, v) = self
-            .shelves
-            .allocate(bitmap.width, bitmap.height)
-            .ok_or(ATLAS_FULL)?;
+    fn place(&mut self, queue: &wgpu::Queue, key: Option<GlyphKey>, bitmap: &Bitmap) -> Placement {
+        let placement = self.atlas.place(key, bitmap.width, bitmap.height);
+        if let Placement::New(at) = placement {
+            self.upload(queue, bitmap, at);
+        }
+        placement
+    }
+
+    fn grow(
+        &mut self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        globals: &wgpu::Buffer,
+        max: u32,
+    ) -> bool {
+        let size = self.atlas.size();
+        if size >= max {
+            return false;
+        }
+        let size = (size * 2).min(max);
+        let scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let texture = atlas_texture(device, self.format, size);
+        if let Some(error) = block_on(scope.pop()) {
+            tracing::trace!(%error, size, "no GPU memory for a larger glyph atlas");
+            return false;
+        }
+        self.bind_group = atlas_bind_group(device, layout, globals, &texture);
+        self.texture = texture;
+        self.atlas = Atlas::new(size);
+        tracing::trace!(size, "the glyph atlas grows");
+        true
+    }
+
+    fn upload(&self, queue: &wgpu::Queue, bitmap: &Bitmap, (u, v): (u32, u32)) {
         let expanded: Vec<u8>;
         let (data, bytes_per_pixel) = match bitmap.format {
             Format::Gray => (bitmap.data.as_slice(), 1),
@@ -560,7 +590,6 @@ impl Pass {
                 depth_or_array_layers: 1,
             },
         );
-        Ok((u, v))
     }
 
     fn push(&mut self, x: i32, y: i32, bitmap: &Bitmap, at: (u32, u32), color: [f32; 4]) -> u32 {
@@ -591,6 +620,46 @@ impl Pass {
         queue.write_buffer(&buffer, 0, &bytes);
         Some(buffer)
     }
+}
+
+fn atlas_texture(device: &wgpu::Device, format: wgpu::TextureFormat, size: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("atlas"),
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+fn atlas_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    globals: &wgpu::Buffer,
+    texture: &wgpu::Texture,
+) -> wgpu::BindGroup {
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("glyphs"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+        ],
+    })
 }
 
 pub(crate) fn instance() -> wgpu::Instance {
@@ -639,5 +708,111 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
             return output;
         }
         std::thread::yield_now();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use rappel_text::{Antialias, Face, HintStyle, LcdFilter, RenderOptions};
+    use rappel_ui::Glyph;
+
+    use super::*;
+    use crate::atlas::MAX_GLYPHS;
+
+    const ADWAITA_MONO: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../rappel-text/fixtures/fonts/AdwaitaMono-Regular.ttf"
+    );
+
+    fn software() -> Renderer {
+        Renderer::new(RendererOptions {
+            software: true,
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    fn draw(renderer: &mut Renderer, width: u32) -> Result<Frame, Error> {
+        let bitmap = Bitmap {
+            format: Format::Gray,
+            width,
+            height: 1,
+            left: 0,
+            top: 0,
+            data: vec![255; width as usize],
+        };
+        let glyph = Glyph {
+            x: 0,
+            y: 0,
+            key: None,
+            bitmap: &bitmap,
+            color: Rgba::opaque(255, 255, 255),
+        };
+        renderer.draw(&Scene {
+            width: 8,
+            height: 8,
+            glyphs: vec![glyph],
+            ..Default::default()
+        })
+    }
+
+    // Exercises when an atlas grows.
+    // Simulates on lavapipe a glyph wider than the largest atlas, and then
+    // one wider than the first atlas.
+    #[test]
+    fn grows_the_atlas_only_for_a_glyph_that_fits_the_largest() {
+        let mut renderer = software();
+        // The glyph too wide for any atlas is refused, and the atlas keeps
+        // its size.
+        let error = draw(&mut renderer, MAX_ATLAS_SIZE + 1).err().unwrap();
+        assert_eq!(error.kind(), ATLAS_FULL);
+        assert_eq!(renderer.gpu.gray.atlas.size(), FIRST_ATLAS_SIZE);
+        // The glyph wider than the first atlas doubles it.
+        draw(&mut renderer, FIRST_ATLAS_SIZE + 1).unwrap();
+        assert_eq!(renderer.gpu.gray.atlas.size(), 2 * FIRST_ATLAS_SIZE);
+    }
+
+    // Exercises the cap on the glyphs of an atlas.
+    // Simulates on lavapipe a frame of more distinct one-pixel glyphs than
+    // the cap, which a larger atlas would not hold either.
+    #[test]
+    fn does_not_grow_the_atlas_for_the_cap_on_glyphs() {
+        let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        let options = RenderOptions {
+            pixels: 17.0,
+            antialias: Antialias::Gray,
+            hint_style: HintStyle::Slight,
+            lcd_filter: LcdFilter::Default,
+        };
+        let bitmap = Bitmap {
+            format: Format::Gray,
+            width: 1,
+            height: 1,
+            left: 0,
+            top: 0,
+            data: vec![255],
+        };
+        let glyphs = (0..=MAX_GLYPHS as u32)
+            .map(|glyph| Glyph {
+                x: 0,
+                y: 0,
+                key: Some(GlyphKey::new(&face, glyph, &options, 0)),
+                bitmap: &bitmap,
+                color: Rgba::opaque(255, 255, 255),
+            })
+            .collect();
+        let mut renderer = software();
+        // The frame is refused, and the atlas keeps its size.
+        let scene = Scene {
+            width: 8,
+            height: 8,
+            glyphs,
+            ..Default::default()
+        };
+        let error = renderer.draw(&scene).err().unwrap();
+        assert_eq!(error.kind(), ATLAS_FULL);
+        assert_eq!(renderer.gpu.gray.atlas.size(), FIRST_ATLAS_SIZE);
     }
 }
