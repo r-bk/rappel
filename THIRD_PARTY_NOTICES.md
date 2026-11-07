@@ -64,6 +64,8 @@
   - `src/terminal/color.zig` and `src/config/Config.zig`. Their default
     palette, foreground and background are copied to
     `crates/rappel-ui/src/palette.rs`.
+  - `src/renderer/generic.zig`. Its rules for the colors of cells and of
+    the cursor are adapted in `crates/rappel-ui/src/terminal.rs`.
 - License: MIT
 - Copyright and license:
 

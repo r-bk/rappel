@@ -79,6 +79,7 @@ fn scene(glyphs: Vec<Glyph<'_>>, background: Rgba) -> Scene<'_> {
         height: HEIGHT,
         background,
         glyphs,
+        ..Default::default()
     }
 }
 
@@ -379,6 +380,7 @@ fn refuses_scenes_it_cannot_draw() {
         height: 10,
         background: DARK,
         glyphs: Vec::new(),
+        ..Default::default()
     };
     let error = renderer.draw(&empty).err().unwrap();
     assert_eq!(error.kind(), EMPTY_SCENE);
@@ -388,6 +390,7 @@ fn refuses_scenes_it_cannot_draw() {
         height: 10,
         background: DARK,
         glyphs: Vec::new(),
+        ..Default::default()
     };
     let error = renderer.draw(&wide).err().unwrap();
     assert_eq!(error.kind(), TOO_LARGE);
@@ -404,6 +407,7 @@ fn draws_a_scene_as_wide_as_a_monitor() {
         height: 24,
         background: DARK,
         glyphs: line(&bitmaps, 2500, WHITE),
+        ..Default::default()
     };
     let frame = renderer.draw(&scene).unwrap();
     assert_eq!(frame.pixels.len(), 2560 * 24 * 4);

@@ -1,6 +1,6 @@
 use rappel_text::Bitmap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rgba {
     pub r: u8,
     pub g: u8,
@@ -21,9 +21,20 @@ pub struct Glyph<'a> {
     pub color: Rgba,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub color: Rgba,
+}
+
+#[derive(Default)]
 pub struct Scene<'a> {
     pub width: u32,
     pub height: u32,
     pub background: Rgba,
+    pub backgrounds: Vec<Rect>,
     pub glyphs: Vec<Glyph<'a>>,
 }

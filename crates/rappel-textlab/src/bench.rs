@@ -76,6 +76,7 @@ pub fn bench(
                 color: Rgba::opaque(255, 255, 255),
             })
             .collect(),
+        ..Default::default()
     };
     let start = Instant::now();
     let mut renderer = match Renderer::new(RendererOptions {

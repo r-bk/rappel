@@ -1,7 +1,8 @@
 # rappel-ui
 
-The scene that `rappel-render` draws, and the glyphs placed in it (vision
-6.1). The root `AGENTS.md` applies; these invariants add to it.
+The scene that `rappel-render` draws, the glyphs placed in it, and the
+terminal view that builds it from the row snapshots of `rappel-vt`
+(vision 6.1). The root `AGENTS.md` applies; these invariants add to it.
 
 - No GPU, no windowing and no threads. The only IO is what `rappel-text`
   does to find and read fonts.
@@ -9,8 +10,17 @@ The scene that `rappel-render` draws, and the glyphs placed in it (vision
   later, `rappel-sysmon` and `rappel-config` (vision 6.2).
 - The scene is in device pixels. Colors are straight, not premultiplied;
   `rappel-render` premultiplies them.
+- Building a scene never panics, whatever a snapshot holds.
+- The palette is opaque. A cell with the default background adds no fill,
+  so the background of the scene shows through it, and every fill the
+  terminal view adds is opaque. The binary gives the background of the
+  scene its opacity.
+- A glyph that cannot be drawn is left out of the scene. `Fonts`
+  remembers a face that FreeType cannot set up, so its failure is logged
+  once.
 - `Fonts` returns the errors of `rappel-text` as they are: rappel-ui has
   no errors of its own, and tighterror refuses an error module whose only
   category wraps another crate's errors.
-- `Fonts` remembers a face that FreeType cannot set up, so its failure is
-  logged once.
+- The tests of the terminal view compare inline insta snapshots of its
+  layout, which needs no fonts. Update them with `cargo insta` or by hand,
+  and read the diff.
