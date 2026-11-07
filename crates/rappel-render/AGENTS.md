@@ -15,6 +15,19 @@ add to it.
   bitmap is the `NO_DUAL_SOURCE` error.
 - Subpixel coverage blends into the target as component alpha, the alpha
   channel included, so it stays subpixel over a translucent background.
+- A frame draws the cell backgrounds, then the glyphs, the decorations
+  and the cursor shapes. Backgrounds, decorations and cursor shapes go
+  through one pipeline, which covers the box of each by its style:
+  - a fill or a single line: the whole box;
+  - a double line: `thickness` px at the top and at the bottom;
+  - a curly line: a band `thickness` px wide around one period of a
+    cosine, low at both ends and high in the middle;
+  - a dotted line: as many equal parts at least twice `thickness` wide as
+    fit, with a dot `thickness` px wide in the middle of each;
+  - a dashed line: two halves, with a dash a quarter of the box long in
+    the middle of each.
+
+  Dots and dashes start and end on whole pixels.
 - Glyphs stay in the atlases from one frame to the next: one atlas for each
   format, shared by all scales, which the glyph keys of the scene tell
   apart. A glyph found under its key is not uploaded again, whatever bytes

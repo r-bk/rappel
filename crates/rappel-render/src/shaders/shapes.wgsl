@@ -1,0 +1,68 @@
+const DOUBLE: u32 = 1u;
+const CURLY: u32 = 2u;
+const DOTTED: u32 = 3u;
+const DASHED: u32 = 4u;
+const PI: f32 = 3.14159265358979;
+
+struct Shape {
+    @location(0) rect: vec4<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) style: vec2<u32>,
+};
+
+struct Varyings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) rect: vec4<f32>,
+    @location(1) @interpolate(flat) color: vec4<f32>,
+    @location(2) @interpolate(flat) style: vec2<u32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32, shape: Shape) -> Varyings {
+    var out: Varyings;
+    out.position = clip_position(shape.rect.xy + corner_of(index) * shape.rect.zw);
+    out.rect = shape.rect;
+    out.color = shape.color;
+    out.style = shape.style;
+    return out;
+}
+
+fn in_parts(x: f32, width: u32, parts: u32, length: u32) -> f32 {
+    let i = i32(x);
+    let w = i32(width);
+    let n = i32(parts);
+    let l = i32(length);
+    let k = min((2 * i + 1) * n / (2 * w), n - 1);
+    let start = max(2 * k * w + w - l * n + n, 0) / (2 * n);
+    return select(0.0, 1.0, i >= start && i < start + l);
+}
+
+fn coverage(local: vec2<f32>, size: vec2<f32>, style: u32, strokes: u32) -> f32 {
+    let thickness = f32(strokes);
+    let width = u32(size.x);
+    if style == DOUBLE {
+        return select(0.0, 1.0, local.y < thickness || local.y > size.y - thickness);
+    }
+    if style == CURLY {
+        let amplitude = max(size.y - thickness, 0.0);
+        let phase = 2.0 * PI * local.x / size.x;
+        let center = thickness / 2.0 + amplitude * (1.0 + cos(phase)) / 2.0;
+        let slope = -amplitude * PI / size.x * sin(phase);
+        let distance = abs(local.y - center) / sqrt(1.0 + slope * slope);
+        return saturate(thickness / 2.0 + 0.5 - distance);
+    }
+    if style == DOTTED {
+        return in_parts(local.x, width, max(width / (2u * strokes), 1u), strokes);
+    }
+    if style == DASHED {
+        return in_parts(local.x, width, 2u, max((width + 2u) / 4u, 1u));
+    }
+    return 1.0;
+}
+
+@fragment
+fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
+    let local = in.position.xy - in.rect.xy;
+    let strokes = max(in.style.y, 1u);
+    return in.color * coverage(local, in.rect.zw, in.style.x, strokes);
+}
