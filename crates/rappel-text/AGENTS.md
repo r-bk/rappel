@@ -23,6 +23,11 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   `FreeType` is not `Send`: each thread that draws glyphs makes its own.
 - A `GlyphKey` names a face by its id, which each load gets anew: to the
   caches, two loads of one file are two faces.
+- `GlyphCache` holds no more bytes than its limit when it returns: past the
+  limit it drops the least recently used glyphs, down to three quarters of
+  it. It keeps a glyph that failed to render too, so that the failure is
+  not tried again on every frame. Its bitmaps are shared, so a bitmap it
+  drops stays whole for whoever still holds it.
 - Golden images under `tests/snapshots/` come from the skrifa rasterizer,
   which is pure Rust and draws the same on every machine. Regenerate them
   with `RAPPEL_BLESS=1 cargo test -p rappel-text`, look at the images, and

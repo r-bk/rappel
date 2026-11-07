@@ -12,7 +12,7 @@ pub mod errors {
     tighterror::include_errors!(errors);
 }
 
-pub use cache::GlyphKey;
+pub use cache::{GlyphCache, GlyphKey};
 pub use chain::FontChain;
 pub use discovery::{Candidate, Discovery, FontQuery, HintStyle, LcdFilter, Match, Slant, Weight};
 pub use errors::Error;
