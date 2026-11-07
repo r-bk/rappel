@@ -14,6 +14,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   snapshot, which stays the same while the row scrolls. What a row holds
   is placed from its top, so that a scrolled row keeps its content. Only
   the cursor shapes lie outside the rows.
+- A row that is not damaged holds what it held in the last scene with its
+  id. The terminal view keeps the layout and the glyphs of each row by its
+  id, and lays out again only the rows that the snapshot marks damaged,
+  the rows that a block cursor enters or leaves, and every row when the
+  scale, the cell metrics or reverse video change. It reads the damage
+  of each snapshot only once, so it must see every snapshot taken into
+  the same `Snapshot`.
 - Building a scene never panics, whatever a snapshot holds.
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the

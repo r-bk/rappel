@@ -1,4 +1,4 @@
-use std::{f64::consts::PI, ops::Range};
+use std::{collections::HashMap, f64::consts::PI, ops::Range};
 
 use rappel_text::{CellMetrics, Error, Strokes};
 use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, Style, Underline};
@@ -12,6 +12,7 @@ const FAINT_ALPHA: u8 = 128;
 pub struct TerminalView {
     palette: Palette,
     focused: bool,
+    scale: Option<f64>,
     layout: Layout,
     text: String,
     placed: Vec<Placed>,
@@ -22,6 +23,16 @@ struct Layout {
     background: Rgba,
     rows: Vec<RowLayout>,
     cursor: Vec<Rect>,
+    kept: HashMap<u64, RowLayout>,
+    context: Option<Context>,
+    block: Option<(u64, Range<usize>)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Context {
+    cell: CellMetrics,
+    strokes: Strokes,
+    reverse_video: bool,
 }
 
 #[derive(Default)]
@@ -70,6 +81,7 @@ impl TerminalView {
         TerminalView {
             palette,
             focused: true,
+            scale: None,
             layout: Layout::default(),
             text: String::new(),
             placed: Vec::new(),
@@ -87,15 +99,22 @@ impl TerminalView {
         scale: f64,
         (width, height): (u32, u32),
     ) -> Result<Scene<'_>, Error> {
-        let cell = fonts.cell(scale)?;
-        let strokes = fonts.strokes(scale)?;
+        let metrics = fonts
+            .cell(scale)
+            .and_then(|cell| Ok((cell, fonts.strokes(scale)?)));
+        let (cell, strokes) = metrics.inspect_err(|_| self.layout.context = None)?;
         let TerminalView {
             palette,
             focused,
+            scale: laid_out,
             layout,
             text,
             placed,
         } = self;
+        if *laid_out != Some(scale) {
+            *laid_out = Some(scale);
+            layout.context = None;
+        }
         layout.build(snapshot, (cell, strokes), palette, *focused);
         for (row, cells) in layout.rows.iter_mut().zip(snapshot.rows()) {
             if !row.damaged {
@@ -165,18 +184,44 @@ impl Layout {
             }
         };
         self.background = defaults.background;
+        let context = Context {
+            cell,
+            strokes,
+            reverse_video: snapshot.reverse_video(),
+        };
+        let all = self.context.replace(context) != Some(context);
         let shape = snapshot.cursor().shape;
         let cells = cursor_cells(snapshot);
         let block = cells
             .clone()
             .filter(|_| focused && shape == CursorShape::Block);
+        let block_row = block.as_ref().and_then(|(line, cols)| {
+            let row = snapshot.rows().get(*line)?;
+            Some((row.id(), cols.clone()))
+        });
+        let before = std::mem::replace(&mut self.block, block_row);
+        let moved = before != self.block;
+        let holds_block = |id: u64| {
+            [&before, &self.block]
+                .iter()
+                .any(|block| block.as_ref().is_some_and(|(row, _)| *row == id))
+        };
         let (width, height) = (cell.width as i32, cell.height as i32);
-        self.rows
-            .resize_with(snapshot.rows().len(), RowLayout::default);
-        for ((r, row), out) in snapshot.rows().iter().enumerate().zip(&mut self.rows) {
+        self.kept
+            .extend(self.rows.drain(..).map(|row| (row.id, row)));
+        for (r, row) in snapshot.rows().iter().enumerate() {
+            let kept = self.kept.remove(&row.id());
+            let damaged =
+                all || row.damaged() || kept.is_none() || (moved && holds_block(row.id()));
+            let mut out = kept.unwrap_or_default();
             out.id = row.id();
             out.top = r as i32 * height;
-            out.damaged = true;
+            out.damaged = damaged;
+            self.rows.push(out);
+            if !damaged {
+                continue;
+            }
+            let out = self.rows.last_mut().expect("a row was just pushed");
             out.backgrounds.clear();
             out.texts.clear();
             out.decorations.clear();
@@ -249,6 +294,7 @@ impl Layout {
             }
             out.backgrounds.extend(run);
         }
+        self.kept.clear();
         if let Some((row, cols)) = cells {
             let x = cols.start as i32 * width;
             let top = row as i32 * height;
@@ -429,6 +475,28 @@ mod tests {
         let mut snap = Snapshot::default();
         term.snapshot(&mut snap);
         snap
+    }
+
+    struct Frames {
+        snap: Snapshot,
+        layout: Layout,
+    }
+
+    impl Frames {
+        fn new() -> Frames {
+            Frames {
+                snap: Snapshot::default(),
+                layout: Layout::default(),
+            }
+        }
+
+        fn build(&mut self, term: &mut Terminal, cell: CellMetrics, focused: bool) -> Vec<bool> {
+            term.snapshot(&mut self.snap);
+            let palette = Palette::default();
+            self.layout
+                .build(&self.snap, (cell, STROKES), &palette, focused);
+            self.layout.rows.iter().map(|row| row.damaged).collect()
+        }
     }
 
     fn lay_out(term: &mut Terminal, focused: bool) -> (Snapshot, Layout) {
@@ -887,6 +955,88 @@ mod tests {
         assert_eq!((stripes.curly.y, stripes.curly.height), (0, 4));
     }
 
+    // Exercises the rows that the terminal view lays out again.
+    // Simulates a shell that prints on the second of three rows, with the
+    // cursor hidden, between frames that change nothing.
+    #[test]
+    fn lays_out_only_the_damaged_rows() {
+        let mut term = terminal(4, 3, &format!("{HIDE_CURSOR}a\r\nb\r\nc"));
+        let mut frames = Frames::new();
+        // The first frame lays out every row.
+        assert_eq!(frames.build(&mut term, CELL, true), [true; 3]);
+        // A frame without changes lays out none, and keeps their text.
+        assert_eq!(frames.build(&mut term, CELL, true), [false; 3]);
+        assert_eq!(frames.layout.rows[1].texts.len(), 1);
+        // A letter printed on the second row lays out that row only.
+        term.advance(b"\x1b[2;2Hx");
+        assert_eq!(frames.build(&mut term, CELL, true), [false, true, false]);
+        assert_eq!(frames.layout.rows[1].texts.len(), 2);
+    }
+
+    // Exercises rows that scroll.
+    // Simulates a line feed on the last of three rows, which moves the
+    // rows up and brings in a new one at the bottom.
+    #[test]
+    fn keeps_the_layout_of_scrolled_rows() {
+        let mut term = terminal(4, 3, &format!("{HIDE_CURSOR}a\r\nb\r\nc"));
+        let mut frames = Frames::new();
+        frames.build(&mut term, CELL, true);
+        let ids: Vec<u64> = frames.layout.rows.iter().map(|row| row.id).collect();
+        // Print a letter on a new row.
+        term.advance(b"\r\nd");
+        // The rows of b and c keep their layout, one row higher, and only
+        // the new row is laid out.
+        assert_eq!(frames.build(&mut term, CELL, true), [false, false, true]);
+        let rows = &frames.layout.rows;
+        assert_eq!((rows[0].id, rows[1].id), (ids[1], ids[2]));
+        let tops: Vec<i32> = rows.iter().map(|row| row.top).collect();
+        assert_eq!(tops, [0, 20, 40]);
+        assert!(rows.iter().all(|row| row.texts.len() == 1));
+    }
+
+    // Exercises the rows that a block cursor leaves and enters.
+    // Simulates the cursor moving from the first row to the third, and the
+    // window losing the focus, which turns the block into a hollow box.
+    #[test]
+    fn lays_out_the_rows_of_the_block_cursor() {
+        let mut term = terminal(4, 3, "a\r\nb\r\nc\x1b[1;1H");
+        let mut frames = Frames::new();
+        frames.build(&mut term, CELL, true);
+        // Moving the cursor lays out the row it left and the row it
+        // entered.
+        term.advance(b"\x1b[3;1H");
+        assert_eq!(frames.build(&mut term, CELL, true), [true, false, true]);
+        // Moving it within its row lays out that row.
+        term.advance(b"\x1b[3;2H");
+        assert_eq!(frames.build(&mut term, CELL, true), [false, false, true]);
+        // Losing the focus lays out the row whose cell lost its fill, and
+        // nothing more on the next frame.
+        assert_eq!(frames.build(&mut term, CELL, false), [false, false, true]);
+        assert_eq!(frames.build(&mut term, CELL, false), [false; 3]);
+    }
+
+    // Exercises the changes that lay out every row.
+    // Simulates DECSCNM, which swaps the default colors, and cells of
+    // another size, as at another scale.
+    #[test]
+    fn lays_out_every_row_after_a_change_of_colors_or_size() {
+        let mut term = terminal(4, 3, &format!("{HIDE_CURSOR}a\r\nb\r\nc"));
+        let mut frames = Frames::new();
+        frames.build(&mut term, CELL, true);
+        // Reverse video lays out every row.
+        term.advance(b"\x1b[?5h");
+        assert_eq!(frames.build(&mut term, CELL, true), [true; 3]);
+        assert_eq!(frames.build(&mut term, CELL, true), [false; 3]);
+        // So do larger cells, whose rows lie lower.
+        let large = CellMetrics {
+            width: 20,
+            height: 40,
+            ascent: 30,
+        };
+        assert_eq!(frames.build(&mut term, large, true), [true; 3]);
+        assert_eq!(frames.layout.rows[2].top, 80);
+    }
+
     // Exercises the scene with real glyphs.
     // Simulates two red letters and a space at 13 pt in the machine's
     // monospace font, at scale 1; skipped when fontconfig is missing.
@@ -899,7 +1049,7 @@ mod tests {
         let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[31ma b"));
-        let snap = snapshot(&mut term);
+        let mut snap = snapshot(&mut term);
         let mut view = TerminalView::new(Palette::default());
         let scene = view.scene(&snap, &mut fonts, 1.0, (400, 300)).unwrap();
         // The scene has the given size and the palette's background.
@@ -918,5 +1068,16 @@ mod tests {
             assert!((left - 1..left + cell.width as i32).contains(&glyph.x));
             assert!((0..cell.height as i32).contains(&glyph.y));
         }
+        // The next frame keeps the glyphs of the row, which is not
+        // damaged.
+        term.snapshot(&mut snap);
+        let scene = view.scene(&snap, &mut fonts, 1.0, (400, 300)).unwrap();
+        assert!(!scene.rows[0].damaged);
+        assert_eq!(scene.rows[0].glyphs.len(), 2);
+        let height = scene.rows[0].glyphs[0].bitmap.height;
+        // At another scale, the row is placed again with larger glyphs.
+        let scene = view.scene(&snap, &mut fonts, 2.0, (800, 600)).unwrap();
+        assert!(scene.rows[0].damaged);
+        assert!(scene.rows[0].glyphs[0].bitmap.height > height);
     }
 }
