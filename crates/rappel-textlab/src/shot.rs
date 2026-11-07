@@ -240,6 +240,7 @@ pub fn shot(sample: &Sample, options: &ShotOptions) -> Result<Image, Error> {
                 .map(|p| Glyph {
                     x: p.x,
                     y: p.y,
+                    key: None,
                     bitmap: &p.bitmap,
                     color: options.foreground,
                 })

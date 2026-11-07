@@ -117,6 +117,7 @@ impl TerminalView {
                 .map(|(placed, &color)| Glyph {
                     x: placed.x,
                     y: placed.y,
+                    key: placed.key,
                     bitmap: &placed.bitmap,
                     color,
                 })

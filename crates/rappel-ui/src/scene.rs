@@ -1,4 +1,4 @@
-use rappel_text::Bitmap;
+use rappel_text::{Bitmap, GlyphKey};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rgba {
@@ -17,6 +17,7 @@ impl Rgba {
 pub struct Glyph<'a> {
     pub x: i32,
     pub y: i32,
+    pub key: Option<GlyphKey>,
     pub bitmap: &'a Bitmap,
     pub color: Rgba,
 }

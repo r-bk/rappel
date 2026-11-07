@@ -72,6 +72,7 @@ pub fn bench(
             .map(|p| rappel_ui::Glyph {
                 x: p.x,
                 y: p.y,
+                key: None,
                 bitmap: &p.bitmap,
                 color: Rgba::opaque(255, 255, 255),
             })
