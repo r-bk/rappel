@@ -278,6 +278,7 @@ classDiagram
     class Glyph {
         +i32 x
         +i32 y
+        +Option~GlyphKey~ key
         +Bitmap bitmap
         +Rgba color
     }
@@ -301,8 +302,9 @@ classDiagram
 - `background` is the color of the whole band, with its opacity.
 - `backgrounds` are the cells whose background differs from it, with the
   selection and a block cursor already applied as colors.
-- `glyphs` say where each bitmap goes and in which color. The bitmap itself
-  stays in the glyph cache; the scene only points to it.
+- `glyphs` say where each bitmap goes and in which color, with its glyph
+  key. The bitmap itself stays in the glyph cache; the scene only points to
+  it.
 - `decorations` are underlines, overlines and strikeouts.
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
   underline, and the hollow box of a window without the focus.
@@ -321,9 +323,14 @@ rappel uses it). It is the only crate that talks to the GPU.
 
 1. **Put the bitmaps in atlases.** The GPU draws from textures in its own
    memory, so the glyph bitmaps are copied from the glyph cache into
-   atlases of 1024 by 1024 pixels: one with a byte per pixel for grayscale
-   glyphs, and one with four bytes per pixel for subpixel glyphs
-   (`Pass::upload` in `crates/rappel-render/src/gpu.rs`).
+   atlases: one with a byte per pixel for grayscale glyphs, and one with
+   four bytes per pixel for subpixel glyphs. A glyph stays in its atlas for
+   the frames that follow, which find it by its glyph key, so only new
+   glyphs are copied. A full atlas drops the glyphs that were drawn longest
+   ago. An atlas starts at 1024 by 1024 pixels and doubles, up to 4096,
+   when one frame needs more room than it has. One set of atlases serves
+   every scale, because the key holds the size (`Atlas` in
+   `crates/rappel-render/src/atlas.rs`).
 2. **One rectangle per glyph.** Each glyph becomes an instance: its place
    and size on the screen, its place in the atlas, and its color, ten
    numbers in all. The list of instances is copied to GPU memory too, and
@@ -353,10 +360,6 @@ rappel uses it). It is the only crate that talks to the GPU.
 Tests use it on lavapipe, Mesa's software Vulkan driver, so that their
 results do not depend on the GPU of the machine, and `rappel-textlab` uses
 it to write PNG files.
-
-> Not built yet: the atlases are emptied at the start of every frame, so
-> each frame uploads every glyph it draws. Plan step 10 keeps the glyphs in
-> them from one frame to the next.
 
 ## 6. Showing the image
 
@@ -546,7 +549,7 @@ flowchart LR
 | scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the bitmaps |
 | instance lists   | `Pass`, `rappel-render`     | heap                                | 40 bytes per glyph, made for each frame    |
 | staging memory   | wgpu                        | GPU memory the CPU can write        | holds each copy until the GPU takes it     |
-| atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 MiB gray and 4 MiB subpixel              |
+| atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel     |
 | instance buffers | `Pass`, `rappel-render`     | GPU memory                          | a new one for each frame                   |
 | swapchain images | Mesa, asked by wgpu         | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel          |
 
@@ -639,7 +642,7 @@ sequenceDiagram
     end
     UI-->>Main: Scene
     Main->>Render: present(scene)
-    Render->>Render: put the bitmaps in the atlases
+    Render->>Render: put the new bitmaps in the atlases
     Render->>Mesa: ask for a free image of the band
     Render->>Mesa: draw commands, then present
     Mesa->>Shell: attach the image, commit the band
