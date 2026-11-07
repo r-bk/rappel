@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use rappel_text::{Bitmap, GlyphKey};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -14,11 +16,12 @@ impl Rgba {
     }
 }
 
-pub struct Glyph<'a> {
+#[derive(Clone)]
+pub struct Glyph {
     pub x: i32,
     pub y: i32,
     pub key: Option<GlyphKey>,
-    pub bitmap: &'a Bitmap,
+    pub bitmap: Rc<Bitmap>,
     pub color: Rgba,
 }
 
@@ -51,13 +54,21 @@ pub struct Decoration {
     pub color: Rgba,
 }
 
+#[derive(Clone, Copy)]
+pub struct Row<'a> {
+    pub id: u64,
+    pub y: i32,
+    pub damaged: bool,
+    pub backgrounds: &'a [Rect],
+    pub glyphs: &'a [Glyph],
+    pub decorations: &'a [Decoration],
+}
+
 #[derive(Default)]
 pub struct Scene<'a> {
     pub width: u32,
     pub height: u32,
     pub background: Rgba,
-    pub backgrounds: Vec<Rect>,
-    pub glyphs: Vec<Glyph<'a>>,
-    pub decorations: Vec<Decoration>,
-    pub cursor: Vec<Rect>,
+    pub rows: Vec<Row<'a>>,
+    pub cursor: &'a [Rect],
 }

@@ -1,11 +1,11 @@
-use std::{f64::consts::PI, path::Path};
+use std::{f64::consts::PI, path::Path, rc::Rc};
 
 use rappel_render::{Correction, Frame, Renderer, RendererOptions, errors::kind::*};
 use rappel_text::{
     Antialias, Bitmap, Face, Format, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions,
     Shaper, Skrifa,
 };
-use rappel_ui::{Decoration, Glyph, LineStyle, Rect, Rgba, Scene};
+use rappel_ui::{Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};
 
 const ADWAITA_MONO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -43,7 +43,36 @@ fn renderer_with(correction: Correction) -> Renderer {
     renderer
 }
 
-fn bitmaps(text: &str, antialias: Antialias) -> Vec<Bitmap> {
+struct Drawing {
+    width: u32,
+    height: u32,
+    background: Rgba,
+    backgrounds: Vec<Rect>,
+    glyphs: Vec<Glyph>,
+    decorations: Vec<Decoration>,
+    cursor: Vec<Rect>,
+}
+
+impl Drawing {
+    fn scene(&self) -> Scene<'_> {
+        Scene {
+            width: self.width,
+            height: self.height,
+            background: self.background,
+            rows: vec![Row {
+                id: 0,
+                y: 0,
+                damaged: true,
+                backgrounds: &self.backgrounds,
+                glyphs: &self.glyphs,
+                decorations: &self.decorations,
+            }],
+            cursor: &self.cursor,
+        }
+    }
+}
+
+fn bitmaps(text: &str, antialias: Antialias) -> Vec<Rc<Bitmap>> {
     let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
     let mut skrifa = Skrifa::new(
         &face,
@@ -58,11 +87,11 @@ fn bitmaps(text: &str, antialias: Antialias) -> Vec<Bitmap> {
     let mut shaper = Shaper::default();
     text.chars()
         .flat_map(|ch| shaper.shape(&face, &ch.to_string()).unwrap().to_vec())
-        .map(|glyph| skrifa.render(glyph.glyph, 0).unwrap())
+        .map(|glyph| Rc::new(skrifa.render(glyph.glyph, 0).unwrap()))
         .collect()
 }
 
-fn line(bitmaps: &[Bitmap], x: i32, color: Rgba) -> Vec<Glyph<'_>> {
+fn line(bitmaps: &[Rc<Bitmap>], x: i32, color: Rgba) -> Vec<Glyph> {
     bitmaps
         .iter()
         .enumerate()
@@ -70,7 +99,7 @@ fn line(bitmaps: &[Bitmap], x: i32, color: Rgba) -> Vec<Glyph<'_>> {
             x: x + 10 * i as i32 + bitmap.left,
             y: 22 - bitmap.top,
             key: None,
-            bitmap,
+            bitmap: bitmap.clone(),
             color,
         })
         .collect()
@@ -89,46 +118,48 @@ fn keys(count: u32) -> Vec<GlyphKey> {
         .collect()
 }
 
-fn square(size: u32, fill: impl Fn(u32, u32) -> u8) -> Bitmap {
-    Bitmap {
+fn square(size: u32, fill: impl Fn(u32, u32) -> u8) -> Rc<Bitmap> {
+    Rc::new(Bitmap {
         format: Format::Gray,
         width: size,
         height: size,
         left: 0,
         top: 0,
         data: (0..size * size).map(|i| fill(i % size, i / size)).collect(),
-    }
+    })
 }
 
-fn lcd_square(size: u32, fill: impl Fn(u32, u32) -> u8) -> Bitmap {
+fn lcd_square(size: u32, fill: impl Fn(u32, u32) -> u8) -> Rc<Bitmap> {
     let row = size * 3;
-    Bitmap {
+    Rc::new(Bitmap {
         format: Format::Lcd,
         width: size,
         height: size,
         left: 0,
         top: 0,
         data: (0..row * size).map(|i| fill(i % row, i / row)).collect(),
-    }
+    })
 }
 
-fn at(x: i32, y: i32, key: Option<GlyphKey>, bitmap: &Bitmap) -> Glyph<'_> {
+fn at(x: i32, y: i32, key: Option<GlyphKey>, bitmap: &Rc<Bitmap>) -> Glyph {
     Glyph {
         x,
         y,
         key,
-        bitmap,
+        bitmap: bitmap.clone(),
         color: WHITE,
     }
 }
 
-fn scene(glyphs: Vec<Glyph<'_>>, background: Rgba) -> Scene<'_> {
-    Scene {
+fn drawing(glyphs: Vec<Glyph>, background: Rgba) -> Drawing {
+    Drawing {
         width: WIDTH,
         height: HEIGHT,
         background,
+        backgrounds: Vec::new(),
         glyphs,
-        ..Default::default()
+        decorations: Vec::new(),
+        cursor: Vec::new(),
     }
 }
 
@@ -195,10 +226,10 @@ fn line_coverage(line: &Decoration, column: i64, y: f64) -> f64 {
     }
 }
 
-fn fill(rect: &Rect) -> Decoration {
+fn fill(rect: &Rect, top: i32) -> Decoration {
     Decoration {
         x: rect.x,
-        y: rect.y,
+        y: top + rect.y,
         width: rect.width,
         height: rect.height,
         thickness: 0,
@@ -231,16 +262,22 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
     let mut pixels: Vec<u8> = (0..scene.width * scene.height)
         .flat_map(|_| background.map(|v| (v * 255.0).round() as u8))
         .collect();
-    for rect in &scene.backgrounds {
-        blend_line(&mut pixels, scene, &fill(rect));
+    for row in &scene.rows {
+        for rect in row.backgrounds {
+            blend_line(&mut pixels, scene, &fill(rect, row.y));
+        }
     }
-    for glyph in &scene.glyphs {
+    for (row, glyph) in scene
+        .rows
+        .iter()
+        .flat_map(|row| row.glyphs.iter().map(move |glyph| (row, glyph)))
+    {
         let color = premultiplied(glyph.color);
-        let bitmap = glyph.bitmap;
+        let bitmap = &*glyph.bitmap;
         let channels = bitmap.format.bytes_per_pixel();
         for y in 0..bitmap.height as i32 {
             for x in 0..bitmap.width as i32 {
-                let (tx, ty) = (glyph.x + x, glyph.y + y);
+                let (tx, ty) = (glyph.x + x, row.y + glyph.y + y);
                 if tx < 0 || ty < 0 || tx >= scene.width as i32 || ty >= scene.height as i32 {
                     continue;
                 }
@@ -260,11 +297,17 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
             }
         }
     }
-    for line in &scene.decorations {
-        blend_line(&mut pixels, scene, line);
+    for row in &scene.rows {
+        for line in row.decorations {
+            let line = Decoration {
+                y: row.y + line.y,
+                ..*line
+            };
+            blend_line(&mut pixels, scene, &line);
+        }
     }
-    for rect in &scene.cursor {
-        blend_line(&mut pixels, scene, &fill(rect));
+    for rect in scene.cursor {
+        blend_line(&mut pixels, scene, &fill(rect, 0));
     }
     pixels
 }
@@ -327,7 +370,8 @@ fn assert_blended(frame: &Frame, scene: &Scene, blend: &Blend) {
 fn draws_grayscale_text_like_the_reference() {
     // Draw a few letters.
     let bitmaps = bitmaps("Ag|", Antialias::Gray);
-    let scene = scene(line(&bitmaps, 4, WHITE), DARK);
+    let drawing = drawing(line(&bitmaps, 4, WHITE), DARK);
+    let scene = drawing.scene();
     // Every channel is within one step of the reference.
     assert_close(&renderer().draw(&scene).unwrap(), &scene);
 }
@@ -341,7 +385,8 @@ fn draws_subpixel_text_like_the_reference() {
     assert!(renderer.draws_subpixel());
     // Draw a few letters.
     let bitmaps = bitmaps("Ag|", Antialias::Subpixel);
-    let scene = scene(line(&bitmaps, 4, WHITE), DARK);
+    let drawing = drawing(line(&bitmaps, 4, WHITE), DARK);
+    let scene = drawing.scene();
     // Every channel is within one step of the reference.
     assert_close(&renderer.draw(&scene).unwrap(), &scene);
 }
@@ -363,7 +408,8 @@ fn draws_colored_and_translucent_text() {
         let bitmaps = bitmaps("Ag", antialias);
         let mut glyphs = line(&bitmaps, 2, green);
         glyphs.extend(line(&bitmaps, 30, faded));
-        let scene = scene(glyphs, DARK);
+        let drawing = drawing(glyphs, DARK);
+        let scene = drawing.scene();
         // Every channel is within one step of the reference.
         assert_close(&renderer().draw(&scene).unwrap(), &scene);
     }
@@ -382,7 +428,8 @@ fn keeps_subpixel_text_over_a_translucent_background() {
         b: 0,
         a: 186,
     };
-    let scene = scene(line(&bitmaps, 4, WHITE), background);
+    let drawing = drawing(line(&bitmaps, 4, WHITE), background);
+    let scene = drawing.scene();
     let frame = renderer().draw(&scene).unwrap();
     // Color and alpha follow the reference, and a covered pixel turns
     // more opaque than the background.
@@ -431,7 +478,8 @@ fn corrects_contrast_and_gamma_like_the_reference() {
             (faded, LIGHT),
         ] {
             // Draw the letters with the correction on.
-            let scene = scene(line(&bitmaps, 4, foreground), background);
+            let drawing = drawing(line(&bitmaps, 4, foreground), background);
+            let scene = drawing.scene();
             let frame = renderer.draw(&scene).unwrap();
             // Every channel is within one step of the corrected reference,
             // and the correction changed the text.
@@ -468,7 +516,8 @@ fn keeps_scene_order_across_formats() {
     let mut glyphs = line(&gray, 10, Rgba::opaque(255, 0, 0));
     glyphs.extend(line(&lcd, 11, Rgba::opaque(0, 255, 0)));
     glyphs.extend(line(&gray, 12, Rgba::opaque(0, 0, 255)));
-    let scene = scene(glyphs, DARK);
+    let drawing = drawing(glyphs, DARK);
+    let scene = drawing.scene();
     // The result matches blending them one after the other.
     assert_close(&renderer().draw(&scene).unwrap(), &scene);
 }
@@ -479,24 +528,25 @@ fn keeps_scene_order_across_formats() {
 fn clips_glyphs_at_the_edges() {
     // Letters cut by the left, top and right edges, and an empty bitmap.
     let bitmaps = bitmaps("Ag|", Antialias::Gray);
-    let empty = Bitmap::empty(Format::Gray);
+    let empty = Rc::new(Bitmap::empty(Format::Gray));
     let mut glyphs = line(&bitmaps, -6, WHITE);
     glyphs.extend(line(&bitmaps, WIDTH as i32 - 12, WHITE));
     glyphs.push(Glyph {
         x: 20,
         y: -10,
         key: None,
-        bitmap: &bitmaps[0],
+        bitmap: bitmaps[0].clone(),
         color: WHITE,
     });
     glyphs.push(Glyph {
         x: 5,
         y: 5,
         key: None,
-        bitmap: &empty,
+        bitmap: empty,
         color: WHITE,
     });
-    let scene = scene(glyphs, DARK);
+    let drawing = drawing(glyphs, DARK);
+    let scene = drawing.scene();
     // Only the visible parts are drawn.
     assert_close(&renderer().draw(&scene).unwrap(), &scene);
 }
@@ -525,14 +575,15 @@ fn draws_cell_backgrounds_under_the_glyphs() {
         for background in [DARK, glass] {
             // Draw the letters over the fills.
             let bitmaps = bitmaps("Ag", antialias);
-            let mut scene = scene(line(&bitmaps, 4, WHITE), background);
-            scene.backgrounds = vec![
+            let mut drawing = drawing(line(&bitmaps, 4, WHITE), background);
+            drawing.backgrounds = vec![
                 rect(4, 4, (10, 20), red),
                 rect(14, 4, (10, 20), blue),
                 rect(WIDTH as i32 - 6, -4, (10, 10), WHITE),
                 rect(30, 4, (0, 20), red),
                 rect(30, 4, (10, 0), red),
             ];
+            let scene = drawing.scene();
             let frame = renderer().draw(&scene).unwrap();
             // The frame matches the reference, where the glyphs cover the
             // fills; a fill shows in full where no glyph covers it, and the
@@ -568,9 +619,9 @@ fn draws_decorations_over_the_glyphs() {
         // A row of letters, and under each one a line of the next style,
         // half of them faint.
         let bitmaps = bitmaps("Agjy|", Antialias::Gray);
-        let mut scene = Scene {
+        let mut drawing = Drawing {
             width: 72,
-            ..scene(line(&bitmaps, 2, WHITE), DARK)
+            ..drawing(line(&bitmaps, 2, WHITE), DARK)
         };
         let curly = (f64::from(width) / PI).ceil() as u32 + thickness;
         for (i, &(style, strokes)) in styles.iter().enumerate() {
@@ -584,8 +635,9 @@ fn draws_decorations_over_the_glyphs() {
             if i % 2 == 1 {
                 line.color = faint;
             }
-            scene.decorations.push(line);
+            drawing.decorations.push(line);
         }
+        let scene = drawing.scene();
         // Every channel is within one step of the reference.
         assert_close(&renderer().draw(&scene).unwrap(), &scene);
     }
@@ -597,13 +649,14 @@ fn draws_decorations_over_the_glyphs() {
 // rather than from the reference.
 #[test]
 fn draws_the_patterns_of_the_lines() {
-    let mut scene = scene(Vec::new(), BLACK);
-    scene.decorations = vec![
+    let mut drawing = drawing(Vec::new(), BLACK);
+    drawing.decorations = vec![
         underline(0, 0, (10, 1), 1, LineStyle::Dotted),
         underline(10, 0, (10, 1), 1, LineStyle::Dashed),
         underline(20, 0, (10, 3), 1, LineStyle::Double),
         underline(30, 0, (10, 5), 1, LineStyle::Curly),
     ];
+    let scene = drawing.scene();
     let frame = renderer().draw(&scene).unwrap();
     let lit = |x, y| pixel(&frame, x, y)[1] > 200;
     // Five dots, one in each pair of pixels.
@@ -628,22 +681,49 @@ fn draws_cursor_shapes_over_the_decorations() {
     let green = Rgba::opaque(0x4e, 0x9a, 0x06);
     // Draw two letters, the first one underlined in green.
     let bitmaps = bitmaps("Ag", Antialias::Gray);
-    let mut scene = scene(line(&bitmaps, 4, WHITE), DARK);
+    let mut drawing = drawing(line(&bitmaps, 4, WHITE), DARK);
     let mut green_line = underline(4, 24, (10, 1), 1, LineStyle::Single);
     green_line.color = green;
-    scene.decorations.push(green_line);
-    scene.cursor = vec![
+    drawing.decorations.push(green_line);
+    drawing.cursor = vec![
         rect(4, 6, (1, 20), cursor),
         rect(14, 6, (10, 1), cursor),
         rect(14, 25, (10, 1), cursor),
         rect(14, 7, (1, 18), cursor),
         rect(23, 7, (1, 18), cursor),
     ];
+    let scene = drawing.scene();
     let frame = renderer().draw(&scene).unwrap();
     // The frame matches the reference, and the bar covers the underline.
     assert_close(&frame, &scene);
     assert_eq!(pixel(&frame, 4, 24), [0xc5, 0xc8, 0xc6, 255]);
     assert_eq!(pixel(&frame, 5, 24), [0x4e, 0x9a, 0x06, 255]);
+}
+
+// Exercises rows placed at their own tops.
+// Simulates two terminal rows that hold the same letters, fills and
+// underlines from their own tops, the second one 16 px lower, and a cursor
+// placed in the frame.
+#[test]
+fn draws_each_row_from_its_top() {
+    let bitmaps = bitmaps("Ag", Antialias::Gray);
+    let mut drawing = drawing(line(&bitmaps, 4, WHITE), DARK);
+    drawing.glyphs.iter_mut().for_each(|glyph| glyph.y -= 10);
+    drawing.backgrounds = vec![rect(4, 0, (10, 16), Rgba::opaque(0xcc, 0x66, 0x66))];
+    drawing.decorations = vec![underline(14, 14, (10, 1), 1, LineStyle::Dotted)];
+    drawing.cursor = vec![rect(24, 18, (1, 14), LIGHT)];
+    let mut scene = drawing.scene();
+    let first = scene.rows[0];
+    scene.rows.push(Row {
+        id: 1,
+        y: 16,
+        ..first
+    });
+    let frame = renderer().draw(&scene).unwrap();
+    // The frame matches the reference, and the fill of the second row
+    // starts 16 px below the first one.
+    assert_close(&frame, &scene);
+    assert_eq!(pixel(&frame, 5, 16), [0xcc, 0x66, 0x66, 255]);
 }
 
 // Exercises a glyph that the atlas keeps from one frame to the next.
@@ -665,22 +745,23 @@ fn uploads_only_the_glyphs_missing_from_the_atlas() {
     for (first, other) in firsts.iter().zip(&others) {
         let mut renderer = renderer();
         // The first frame draws both glyphs from the first bytes.
-        let drawn = scene(
+        let drawn = drawing(
             vec![at(4, 10, Some(key), first), at(30, 10, None, first)],
             DARK,
         );
+        let drawn = drawn.scene();
         assert_close(&renderer.draw(&drawn).unwrap(), &drawn);
         // The next frame draws the glyph with the key from the first
         // bytes, and the other one from the new bytes.
-        let given = scene(
+        let given = drawing(
             vec![at(4, 10, Some(key), other), at(30, 10, None, other)],
             DARK,
         );
-        let shown = scene(
+        let shown = drawing(
             vec![at(4, 10, Some(key), first), at(30, 10, None, other)],
             DARK,
         );
-        assert_close(&renderer.draw(&given).unwrap(), &shown);
+        assert_close(&renderer.draw(&given.scene()).unwrap(), &shown.scene());
     }
 }
 
@@ -691,35 +772,35 @@ fn uploads_only_the_glyphs_missing_from_the_atlas() {
 #[test]
 fn uploads_an_evicted_glyph_again() {
     let keys = keys(40);
-    let glyphs: Vec<Bitmap> = (0..40)
+    let glyphs: Vec<Rc<Bitmap>> = (0..40)
         .map(|i| square(200, move |x, y| ((i * 5 + x + y) % 256) as u8))
         .collect();
     let mut renderer = renderer();
     // Each frame draws its own glyph.
     for (&key, bitmap) in keys.iter().zip(&glyphs) {
         renderer
-            .draw(&scene(vec![at(0, 0, Some(key), bitmap)], DARK))
+            .draw(&drawing(vec![at(0, 0, Some(key), bitmap)], DARK).scene())
             .unwrap();
     }
     // The last glyph is still in the atlas and keeps its first bytes; the
     // first one was evicted, so its new bytes are uploaded. Each shows in
     // its own half of the frame.
     let other = square(200, |x, y| ((x * 3 + y * 7) % 256) as u8);
-    let given = scene(
+    let given = drawing(
         vec![
             at(-168, 0, Some(keys[39]), &other),
             at(32, 0, Some(keys[0]), &other),
         ],
         DARK,
     );
-    let shown = scene(
+    let shown = drawing(
         vec![
             at(-168, 0, Some(keys[39]), &glyphs[39]),
             at(32, 0, Some(keys[0]), &other),
         ],
         DARK,
     );
-    assert_close(&renderer.draw(&given).unwrap(), &shown);
+    assert_close(&renderer.draw(&given.scene()).unwrap(), &shown.scene());
 }
 
 // Exercises a frame whose glyphs do not fit in the first atlas.
@@ -731,7 +812,7 @@ fn uploads_an_evicted_glyph_again() {
 fn grows_the_atlas_for_a_frame_that_fills_it() {
     let keys = keys(41);
     let lcd = lcd_square(8, |x, y| (x * 9 + y * 5) as u8);
-    let glyphs: Vec<Bitmap> = (0..40)
+    let glyphs: Vec<Rc<Bitmap>> = (0..40)
         .map(|i| {
             square(200, move |x, y| {
                 if x < 8 && y < 8 {
@@ -748,13 +829,12 @@ fn grows_the_atlas_for_a_frame_that_fills_it() {
         .zip(&glyphs)
         .enumerate()
         .map(|(i, (&key, bitmap))| at(8 * i as i32, 0, Some(key), bitmap));
-    let scene = Scene {
+    let drawing = Drawing {
         width: 336,
         height: 8,
-        background: DARK,
-        glyphs: subpixel.into_iter().chain(grayscale).collect(),
-        ..Default::default()
+        ..drawing(subpixel.into_iter().chain(grayscale).collect(), DARK)
     };
+    let scene = drawing.scene();
     let mut renderer = renderer();
     // Both frames match the reference.
     assert_close(&renderer.draw(&scene).unwrap(), &scene);
@@ -766,29 +846,30 @@ fn grows_the_atlas_for_a_frame_that_fills_it() {
 // atlas holds, a glyph wider than that atlas, and then ordinary text.
 #[test]
 fn reports_a_full_atlas() {
-    let large: Vec<Bitmap> = (0..17).map(|i| square(1000, move |_, _| i)).collect();
-    let wide = Bitmap {
+    let large: Vec<Rc<Bitmap>> = (0..17).map(|i| square(1000, move |_, _| i)).collect();
+    let wide = Rc::new(Bitmap {
         format: Format::Gray,
         width: 4097,
         height: 1,
         left: 0,
         top: 0,
         data: vec![255; 4097],
-    };
+    });
     let mut renderer = renderer();
     // The frame of large glyphs is refused.
     let glyphs = large.iter().map(|bitmap| at(0, 0, None, bitmap)).collect();
-    let error = renderer.draw(&scene(glyphs, DARK)).err().unwrap();
+    let error = renderer.draw(&drawing(glyphs, DARK).scene()).err().unwrap();
     assert_eq!(error.kind(), ATLAS_FULL);
     // So is the wide glyph.
     let error = renderer
-        .draw(&scene(vec![at(0, 0, None, &wide)], DARK))
+        .draw(&drawing(vec![at(0, 0, None, &wide)], DARK).scene())
         .err()
         .unwrap();
     assert_eq!(error.kind(), ATLAS_FULL);
     // The renderer still draws text afterwards.
     let text = bitmaps("Ag|", Antialias::Gray);
-    let scene = scene(line(&text, 4, WHITE), DARK);
+    let drawing = drawing(line(&text, 4, WHITE), DARK);
+    let scene = drawing.scene();
     assert_close(&renderer.draw(&scene).unwrap(), &scene);
 }
 
@@ -803,7 +884,6 @@ fn refuses_scenes_it_cannot_draw() {
         width: 0,
         height: 10,
         background: DARK,
-        glyphs: Vec::new(),
         ..Default::default()
     };
     let error = renderer.draw(&empty).err().unwrap();
@@ -813,7 +893,6 @@ fn refuses_scenes_it_cannot_draw() {
         width: renderer.max_size() + 1,
         height: 10,
         background: DARK,
-        glyphs: Vec::new(),
         ..Default::default()
     };
     let error = renderer.draw(&wide).err().unwrap();
@@ -826,13 +905,11 @@ fn refuses_scenes_it_cannot_draw() {
 fn draws_a_scene_as_wide_as_a_monitor() {
     let mut renderer = renderer();
     let bitmaps = bitmaps("A", Antialias::Gray);
-    let scene = Scene {
+    let drawing = Drawing {
         width: 2560,
         height: 24,
-        background: DARK,
-        glyphs: line(&bitmaps, 2500, WHITE),
-        ..Default::default()
+        ..drawing(line(&bitmaps, 2500, WHITE), DARK)
     };
-    let frame = renderer.draw(&scene).unwrap();
+    let frame = renderer.draw(&drawing.scene()).unwrap();
     assert_eq!(frame.pixels.len(), 2560 * 24 * 4);
 }

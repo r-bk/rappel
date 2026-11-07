@@ -1,6 +1,7 @@
 use std::{
     fs::File,
     os::unix::{fs::FileExt, net::UnixStream},
+    rc::Rc,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -13,7 +14,7 @@ use rappel_render::{
     Correction, Presented, Renderer, RendererOptions, WindowRenderer, errors::kind::*,
 };
 use rappel_text::{Bitmap, Format};
-use rappel_ui::{Glyph, Rgba, Scene};
+use rappel_ui::{Glyph, Rgba, Row, Scene};
 use rappel_unsafe::WaylandSurfaceHandle;
 use wayland_client::{
     Connection, EventQueue, QueueHandle, delegate_noop,
@@ -331,7 +332,7 @@ fn options() -> RendererOptions {
     }
 }
 
-fn bitmaps() -> [Bitmap; 2] {
+fn bitmaps() -> [Rc<Bitmap>; 2] {
     let gray = Bitmap {
         format: Format::Gray,
         width: 6,
@@ -348,44 +349,55 @@ fn bitmaps() -> [Bitmap; 2] {
         top: 0,
         data: (0..96).map(|i| (40 + i * 2) as u8).collect(),
     };
-    [gray, lcd]
+    [Rc::new(gray), Rc::new(lcd)]
 }
 
-fn scene(width: u32, height: u32, bitmaps: &[Bitmap; 2]) -> Scene<'_> {
+fn glyphs(width: u32, height: u32, bitmaps: &[Rc<Bitmap>; 2]) -> Vec<Glyph> {
     let [gray, lcd] = bitmaps;
+    vec![
+        Glyph {
+            x: 3,
+            y: 4,
+            key: None,
+            bitmap: gray.clone(),
+            color: Rgba::opaque(255, 255, 255),
+        },
+        Glyph {
+            x: 12,
+            y: 4,
+            key: None,
+            bitmap: lcd.clone(),
+            color: Rgba::opaque(0xf0, 0xc0, 0x40),
+        },
+        Glyph {
+            x: width as i32 - 4,
+            y: height as i32 - 6,
+            key: None,
+            bitmap: gray.clone(),
+            color: Rgba {
+                r: 0,
+                g: 255,
+                b: 0,
+                a: 0x80,
+            },
+        },
+    ]
+}
+
+fn scene(width: u32, height: u32, glyphs: &[Glyph]) -> Scene<'_> {
     Scene {
         width,
         height,
         background: TRANSLUCENT,
-        glyphs: vec![
-            Glyph {
-                x: 3,
-                y: 4,
-                key: None,
-                bitmap: gray,
-                color: Rgba::opaque(255, 255, 255),
-            },
-            Glyph {
-                x: 12,
-                y: 4,
-                key: None,
-                bitmap: lcd,
-                color: Rgba::opaque(0xf0, 0xc0, 0x40),
-            },
-            Glyph {
-                x: width as i32 - 4,
-                y: height as i32 - 6,
-                key: None,
-                bitmap: gray,
-                color: Rgba {
-                    r: 0,
-                    g: 255,
-                    b: 0,
-                    a: 0x80,
-                },
-            },
-        ],
-        ..Default::default()
+        rows: vec![Row {
+            id: 0,
+            y: 0,
+            damaged: true,
+            backgrounds: &[],
+            glyphs,
+            decorations: &[],
+        }],
+        cursor: &[],
     }
 }
 
@@ -401,8 +413,8 @@ fn presents_what_it_draws_offscreen() {
     assert!(renderer.draws_subpixel());
     assert!(renderer.draws_translucent());
     // Present a scene of glyphs on a translucent background.
-    let bitmaps = bitmaps();
-    let scene = scene(64, 32, &bitmaps);
+    let glyphs = glyphs(64, 32, &bitmaps());
+    let scene = scene(64, 32, &glyphs);
     assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
     // The compositor gets the frame the offscreen renderer draws, with its
     // alpha.
@@ -422,7 +434,8 @@ fn follows_the_size_of_the_scene() {
     let bitmaps = bitmaps();
     for (width, height) in [(64, 32), (40, 48), (64, 32)] {
         // Present a scene of the next size.
-        let scene = scene(width, height, &bitmaps);
+        let glyphs = glyphs(width, height, &bitmaps);
+        let scene = scene(width, height, &glyphs);
         assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
         // The compositor gets a frame of that size, drawn in full.
         let shot = compositor.shot(width, height);
@@ -442,7 +455,6 @@ fn refuses_scenes_it_cannot_present() {
         width: 0,
         height: 10,
         background: TRANSLUCENT,
-        glyphs: Vec::new(),
         ..Default::default()
     };
     let error = renderer.present(&empty).err().unwrap();
@@ -452,7 +464,6 @@ fn refuses_scenes_it_cannot_present() {
         width: renderer.max_size() + 1,
         height: 10,
         background: TRANSLUCENT,
-        glyphs: Vec::new(),
         ..Default::default()
     };
     let error = renderer.present(&wide).err().unwrap();
@@ -469,6 +480,7 @@ fn reports_a_lost_surface() {
     drop(compositor);
     // Presenting is an error, not a crash.
     let bitmaps = bitmaps();
-    let error = renderer.present(&scene(64, 32, &bitmaps)).err().unwrap();
+    let glyphs = glyphs(64, 32, &bitmaps);
+    let error = renderer.present(&scene(64, 32, &glyphs)).err().unwrap();
     assert_eq!(error.kind(), SURFACE_LOST);
 }

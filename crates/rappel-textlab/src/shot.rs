@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, hash_map::Entry},
     path::PathBuf,
+    rc::Rc,
 };
 
 use rappel_render::{Correction, Renderer, RendererOptions};
@@ -8,7 +9,7 @@ use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Face, FontChain, FontQuery, Format, FreeType,
     HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper, Skrifa, Slant, Weight, cell_metrics,
 };
-use rappel_ui::{Glyph, Rgba, Scene};
+use rappel_ui::{Glyph, Rgba, Row, Scene};
 
 use crate::{
     errors::Error,
@@ -231,23 +232,8 @@ pub fn shot(sample: &Sample, options: &ShotOptions) -> Result<Image, Error> {
             correction: options.correction,
             ..Default::default()
         })?;
-        let scene = Scene {
-            width,
-            height,
-            background: options.background,
-            glyphs: placed
-                .iter()
-                .map(|p| Glyph {
-                    x: p.x,
-                    y: p.y,
-                    key: None,
-                    bitmap: &p.bitmap,
-                    color: options.foreground,
-                })
-                .collect(),
-            ..Default::default()
-        };
-        let frame = renderer.draw(&scene)?;
+        let glyphs = glyphs(&placed, options.foreground);
+        let frame = renderer.draw(&scene((width, height), options.background, &glyphs))?;
         Ok(unpremultiply(Image {
             width: frame.width,
             height: frame.height,
@@ -272,6 +258,36 @@ fn premultiplied(color: Rgba) -> [f64; 4] {
         f64::from(color.b) / 255.0 * a,
         a,
     ]
+}
+
+pub fn glyphs(placed: &[Placed], color: Rgba) -> Vec<Glyph> {
+    placed
+        .iter()
+        .map(|p| Glyph {
+            x: p.x,
+            y: p.y,
+            key: None,
+            bitmap: Rc::new(p.bitmap.clone()),
+            color,
+        })
+        .collect()
+}
+
+pub fn scene((width, height): (u32, u32), background: Rgba, glyphs: &[Glyph]) -> Scene<'_> {
+    Scene {
+        width,
+        height,
+        background,
+        rows: vec![Row {
+            id: 0,
+            y: 0,
+            damaged: true,
+            backgrounds: &[],
+            glyphs,
+            decorations: &[],
+        }],
+        cursor: &[],
+    }
 }
 
 pub fn composite(
