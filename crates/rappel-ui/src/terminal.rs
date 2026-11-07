@@ -22,6 +22,7 @@ struct Layout {
     backgrounds: Vec<Rect>,
     texts: Vec<Text>,
     decorations: Vec<Decoration>,
+    cursor: Vec<Rect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,6 +122,7 @@ impl TerminalView {
                 })
                 .collect(),
             decorations: self.layout.decorations.clone(),
+            cursor: self.layout.cursor.clone(),
         })
     }
 }
@@ -136,6 +138,7 @@ impl Layout {
         self.backgrounds.clear();
         self.texts.clear();
         self.decorations.clear();
+        self.cursor.clear();
         let stripes = Stripes::new(cell, strokes);
         let defaults = if snapshot.reverse_video() {
             Defaults {
@@ -149,9 +152,11 @@ impl Layout {
             }
         };
         self.background = defaults.background;
-        let cursor = snapshot.cursor();
-        let block =
-            cursor_cells(snapshot).filter(|_| focused && cursor.shape == CursorShape::Block);
+        let shape = snapshot.cursor().shape;
+        let cells = cursor_cells(snapshot);
+        let block = cells
+            .clone()
+            .filter(|_| focused && shape == CursorShape::Block);
         let (width, height) = (cell.width as i32, cell.height as i32);
         for (r, row) in snapshot.rows().iter().enumerate() {
             let top = r as i32 * height;
@@ -224,6 +229,40 @@ impl Layout {
                 }
             }
             self.backgrounds.extend(run);
+        }
+        if let Some((row, cols)) = cells {
+            let x = cols.start as i32 * width;
+            let top = row as i32 * height;
+            let wide = cols.len() as u32 * cell.width;
+            let thickness = strokes.underline.thickness;
+            let rect = |x, y, width, height| Rect {
+                x,
+                y,
+                width,
+                height,
+                color: defaults.foreground,
+            };
+            match (focused, shape) {
+                (true, CursorShape::Block) => {}
+                (true, CursorShape::Bar) => self.cursor.push(rect(x, top, thickness, cell.height)),
+                (true, CursorShape::Underline) => {
+                    let y = top + stripes.underline.y as i32;
+                    self.cursor.push(rect(x, y, wide, thickness));
+                }
+                (false, _) => {
+                    let side = cell.height.saturating_sub(2 * thickness);
+                    let bottom = top + cell.height.saturating_sub(thickness) as i32;
+                    let right = x + wide.saturating_sub(thickness) as i32;
+                    let below = top + thickness as i32;
+                    self.cursor.extend([
+                        rect(x, top, wide, thickness),
+                        rect(x, bottom, wide, thickness),
+                        rect(x, below, thickness, side),
+                        rect(right, below, thickness, side),
+                    ]);
+                    self.cursor.retain(|rect| rect.height > 0);
+                }
+            }
         }
     }
 }
@@ -417,6 +456,18 @@ mod tests {
             )
             .unwrap();
         }
+        for rect in &layout.cursor {
+            writeln!(
+                out,
+                "cursor {},{} {}x{} {}",
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                hex(rect.color)
+            )
+            .unwrap();
+        }
         for text in &layout.texts {
             let mut content = String::new();
             snap.rows()[text.row].cells()[text.col].push_text(&mut content);
@@ -559,11 +610,11 @@ mod tests {
         assert_eq!(dump(&mut term, true), first);
     }
 
-    // Exercises the cases that draw no block cursor.
-    // Simulates a terminal without the focus, a cursor hidden by DECTCEM,
-    // a bar cursor set by DECSCUSR and a view scrolled back.
+    // Exercises the cases that fill no cell for the cursor.
+    // Simulates a terminal without the focus and a bar cursor set by
+    // DECSCUSR.
     #[test]
-    fn draws_no_block_without_focus_or_a_visible_block() {
+    fn fills_the_cursor_cell_only_for_a_focused_block() {
         let filled =
             |term: &mut Terminal, focused| !lay_out(term, focused).1.backgrounds.is_empty();
         // A focused terminal fills the cursor cell.
@@ -571,13 +622,81 @@ mod tests {
         assert!(filled(&mut term, true));
         // Without the focus it does not.
         assert!(!filled(&mut term, false));
-        // Nor with the cursor hidden, or a bar cursor.
-        assert!(!filled(&mut terminal(4, 2, HIDE_CURSOR), true));
+        // Nor with a bar cursor.
         assert!(!filled(&mut terminal(4, 2, "\x1b[6 q"), true));
-        // Nor with the cursor's row scrolled out of the view.
-        let mut term = terminal(4, 2, "1\r\n2\r\n3\r\n4");
-        term.scroll_view_up(2);
-        assert!(!filled(&mut term, true));
+    }
+
+    // Exercises the cursor shapes that DECSCUSR sets in a focused
+    // terminal.
+    // Simulates a bar cursor after two letters, then an underline cursor
+    // on a wide character, in a cell whose underline is 1 px thick.
+    #[test]
+    fn draws_bar_and_underline_cursors_over_the_cell() {
+        // The bar is as thick as the underline, at the left edge of the
+        // cell, and leaves the cell colors alone.
+        let mut term = terminal(4, 1, "\x1b[6 qab");
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #282c34
+        cursor 20,0 1x20 #ffffff
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:1 at 10,15 "b" Regular #ffffff
+        "#);
+        // The underline lies where an underline does, across both cells of
+        // a wide character.
+        let mut term = terminal(4, 1, "\x1b[4 q\u{4e2d}\r");
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #282c34
+        cursor 0,17 20x1 #ffffff
+        text 0:0 at 0,15 "\u{4e2d}" Regular #ffffff
+        "#);
+    }
+
+    // Exercises the cursor of a terminal without the focus.
+    // Simulates a bar cursor on a letter and a block cursor on a wide
+    // character, in reverse video.
+    #[test]
+    fn draws_a_hollow_box_without_focus() {
+        // Whatever the shape, the cursor is a frame as thick as the
+        // underline around the cell.
+        let mut term = terminal(4, 1, "\x1b[6 qa\r");
+        insta::assert_snapshot!(dump(&mut term, false), @r#"
+        background #282c34
+        cursor 0,0 10x1 #ffffff
+        cursor 0,19 10x1 #ffffff
+        cursor 0,1 1x18 #ffffff
+        cursor 9,1 1x18 #ffffff
+        text 0:0 at 0,15 "a" Regular #ffffff
+        "#);
+        // Around a wide character it frames both cells, in the default
+        // foreground of reverse video.
+        let mut term = terminal(4, 1, "\x1b[?5h\u{4e2d}\r");
+        insta::assert_snapshot!(dump(&mut term, false), @r#"
+        background #ffffff
+        cursor 0,0 20x1 #282c34
+        cursor 0,19 20x1 #282c34
+        cursor 0,1 1x18 #282c34
+        cursor 19,1 1x18 #282c34
+        text 0:0 at 0,15 "\u{4e2d}" Regular #282c34
+        "#);
+    }
+
+    // Exercises the cases that draw no cursor at all.
+    // Simulates a cursor hidden by DECTCEM and a view scrolled back, with
+    // and without the focus.
+    #[test]
+    fn draws_no_cursor_when_it_is_hidden() {
+        let shown = |term: &mut Terminal, focused| {
+            let (_, layout) = lay_out(term, focused);
+            !layout.cursor.is_empty() || !layout.backgrounds.is_empty()
+        };
+        for focused in [true, false] {
+            // DECTCEM hides the cursor.
+            assert!(!shown(&mut terminal(4, 2, HIDE_CURSOR), focused));
+            // So does a view scrolled away from the cursor's row.
+            let mut term = terminal(4, 2, "1\r\n2\r\n3\r\n4");
+            term.scroll_view_up(2);
+            assert!(!shown(&mut term, focused));
+        }
     }
 
     // Exercises DECSCNM.

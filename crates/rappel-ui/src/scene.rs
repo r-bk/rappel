@@ -58,4 +58,5 @@ pub struct Scene<'a> {
     pub backgrounds: Vec<Rect>,
     pub glyphs: Vec<Glyph<'a>>,
     pub decorations: Vec<Decoration>,
+    pub cursor: Vec<Rect>,
 }

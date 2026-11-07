@@ -67,8 +67,10 @@
   - `src/renderer/generic.zig`. Its rules for the colors of cells and of
     the cursor are adapted in `crates/rappel-ui/src/terminal.rs`.
   - `src/font/sprite/draw/special.zig`. Its placement of underlines,
-    strikeouts and overlines in a cell is adapted in
+    strikeouts, overlines and cursor shapes in a cell is adapted in
     `crates/rappel-ui/src/terminal.rs`.
+  - `src/renderer/cursor.zig`. Its hollow cursor for a terminal without
+    the focus is adapted in `crates/rappel-ui/src/terminal.rs`.
 - License: MIT
 - Copyright and license:
 
