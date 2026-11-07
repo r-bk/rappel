@@ -10,10 +10,10 @@ use std::{
 };
 
 use rappel_render::{
-    Correction, Glyph, Presented, Renderer, RendererOptions, Rgba, Scene, WindowRenderer,
-    errors::kind::*,
+    Correction, Presented, Renderer, RendererOptions, WindowRenderer, errors::kind::*,
 };
 use rappel_text::{Bitmap, Format};
+use rappel_ui::{Glyph, Rgba, Scene};
 use rappel_unsafe::WaylandSurfaceHandle;
 use wayland_client::{
     Connection, EventQueue, QueueHandle, delegate_noop,

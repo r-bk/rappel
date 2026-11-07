@@ -11,7 +11,8 @@ use std::{
 
 use rappel_harness::{Error, Session, SessionOptions, Window, reference};
 use rappel_linux::{Event, Platform, PlatformOptions};
-use rappel_render::{Correction, RendererOptions, Rgba, Scene, WindowRenderer};
+use rappel_render::{Correction, RendererOptions, WindowRenderer};
+use rappel_ui::{Rgba, Scene};
 use wayland_client::Connection;
 
 const APP_ID: &str = "io.rbk.rappel";

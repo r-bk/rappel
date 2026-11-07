@@ -3,12 +3,13 @@ use std::{
     path::PathBuf,
 };
 
-use rappel_render::{Correction, Glyph, Renderer, RendererOptions, Rgba, Scene};
+use rappel_render::{Correction, Renderer, RendererOptions};
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Face, FontChain, FontQuery, Format, FreeType,
     HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa, Slant, Weight, cell_metrics,
     shape_cell,
 };
+use rappel_ui::{Glyph, Rgba, Scene};
 
 use crate::{
     errors::Error,

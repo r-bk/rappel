@@ -219,11 +219,13 @@ rappel (bin)
   |                   |               +-- rappel-sysmon   history
   |                   +-- rappel-text   glyph bitmaps
   +-- rappel-pty
+  +-- rappel-ui          scene types
   +-- rappel-config      read by every crate that has options, except rappel-vt
 
 rappel-textlab (developer tool)
   +-- rappel-render
   +-- rappel-text
+  +-- rappel-ui
 
 rappel-harness (developer tool)
   no workspace crate: it runs the binaries it tests

@@ -8,8 +8,9 @@ use std::{
 };
 
 use rappel_text::{Bitmap, Format};
+use rappel_ui::{Rgba, Scene};
 
-use crate::{Correction, Error, Rgba, Scene, atlas::Shelves, errors::kind::*};
+use crate::{Correction, Error, atlas::Shelves, errors::kind::*, premultiplied};
 
 const ATLAS_SIZE: u32 = 1024;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -275,7 +276,7 @@ impl Gpu {
                     at
                 }
             };
-            let index = pass.push(glyph.x, glyph.y, bitmap, at, glyph.color.premultiplied());
+            let index = pass.push(glyph.x, glyph.y, bitmap, at, premultiplied(glyph.color));
             match runs.last_mut() {
                 Some((last, range)) if *last == kind && range.end == index => range.end += 1,
                 _ => runs.push((kind, index..index + 1)),
@@ -308,7 +309,7 @@ impl Gpu {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        let background = background.premultiplied();
+        let background = premultiplied(background);
         let gray_buffer = self.gray.instance_buffer(&self.device, &self.queue);
         let lcd_buffer = self
             .lcd

@@ -1,0 +1,13 @@
+[package]
+name = "rappel-ui"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rappel-text = { path = "../rappel-text" }
+
+[lints]
+workspace = true

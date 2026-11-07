@@ -10,6 +10,7 @@ publish = false
 png = "0.18"
 rappel-render = { path = "../rappel-render" }
 rappel-text = { path = "../rappel-text" }
+rappel-ui = { path = "../rappel-ui" }
 tighterror = "0.0.24"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = [

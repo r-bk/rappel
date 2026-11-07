@@ -1,9 +1,10 @@
 use std::time::{Duration, Instant};
 
-use rappel_render::{Renderer, RendererOptions, Rgba};
+use rappel_render::{Renderer, RendererOptions};
 use rappel_text::{
     Antialias, Face, FreeType, HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa,
 };
+use rappel_ui::Rgba;
 
 use crate::{
     errors::Error,
@@ -62,13 +63,13 @@ pub fn bench(
             ..options.clone()
         },
     )?;
-    let scene = rappel_render::Scene {
+    let scene = rappel_ui::Scene {
         width,
         height,
         background: Rgba::opaque(0, 0, 0),
         glyphs: placed
             .iter()
-            .map(|p| rappel_render::Glyph {
+            .map(|p| rappel_ui::Glyph {
                 x: p.x,
                 y: p.y,
                 bitmap: &p.bitmap,

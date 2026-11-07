@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 rappel-text = { path = "../rappel-text" }
+rappel-ui = { path = "../rappel-ui" }
 raw-window-handle = "0.6"
 tighterror = "0.0.24"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
