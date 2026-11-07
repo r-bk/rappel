@@ -23,6 +23,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - A glyph that cannot be drawn is left out of the scene. `Fonts`
   remembers a face that FreeType cannot set up, so its failure is logged
   once.
+- `Fonts` keeps the glyphs it drew, at every scale, in a cache of 32 MiB,
+  so the terminal view rasterizes a glyph once rather than on every
+  frame.
 - `Fonts` returns the errors of `rappel-text` as they are: rappel-ui has
   no errors of its own, and tighterror refuses an error module whose only
   category wraps another crate's errors.
