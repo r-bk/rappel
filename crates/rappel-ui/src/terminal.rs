@@ -1,9 +1,9 @@
-use std::ops::Range;
+use std::{f64::consts::PI, ops::Range};
 
-use rappel_text::{CellMetrics, Error};
-use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, Style};
+use rappel_text::{CellMetrics, Error, Strokes};
+use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, Style, Underline};
 
-use crate::{FontStyle, Fonts, Glyph, Palette, Placed, Rect, Rgba, Scene};
+use crate::{Decoration, FontStyle, Fonts, Glyph, LineStyle, Palette, Placed, Rect, Rgba, Scene};
 
 const FAINT_ALPHA: u8 = 128;
 
@@ -21,6 +21,7 @@ struct Layout {
     background: Rgba,
     backgrounds: Vec<Rect>,
     texts: Vec<Text>,
+    decorations: Vec<Decoration>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +32,21 @@ struct Text {
     baseline: i32,
     style: FontStyle,
     color: Rgba,
+}
+
+#[derive(Clone, Copy)]
+struct Stripe {
+    y: u32,
+    height: u32,
+    thickness: u32,
+}
+
+struct Stripes {
+    underline: Stripe,
+    double: Stripe,
+    curly: Stripe,
+    strikeout: Stripe,
+    overline: Stripe,
 }
 
 #[derive(Clone, Copy)]
@@ -63,8 +79,9 @@ impl TerminalView {
         (width, height): (u32, u32),
     ) -> Result<Scene<'_>, Error> {
         let cell = fonts.cell(scale)?;
+        let strokes = fonts.strokes(scale)?;
         self.layout
-            .build(snapshot, cell, &self.palette, self.focused);
+            .build(snapshot, (cell, strokes), &self.palette, self.focused);
         self.placed.clear();
         self.colors.clear();
         for text in &self.layout.texts {
@@ -103,14 +120,23 @@ impl TerminalView {
                     color,
                 })
                 .collect(),
+            decorations: self.layout.decorations.clone(),
         })
     }
 }
 
 impl Layout {
-    fn build(&mut self, snapshot: &Snapshot, cell: CellMetrics, palette: &Palette, focused: bool) {
+    fn build(
+        &mut self,
+        snapshot: &Snapshot,
+        (cell, strokes): (CellMetrics, Strokes),
+        palette: &Palette,
+        focused: bool,
+    ) {
         self.backgrounds.clear();
         self.texts.clear();
+        self.decorations.clear();
+        let stripes = Stripes::new(cell, strokes);
         let defaults = if snapshot.reverse_video() {
             Defaults {
                 foreground: palette.background,
@@ -154,6 +180,38 @@ impl Layout {
                         });
                     }
                 }
+                if !style.attrs.contains(Attrs::HIDDEN) {
+                    let underline = if in_cursor {
+                        color
+                    } else {
+                        palette
+                            .color(style.underline_color)
+                            .map_or(color, |underline| Rgba {
+                                a: color.a,
+                                ..underline
+                            })
+                    };
+                    let line = |stripe: Stripe, style, color| Decoration {
+                        x,
+                        y: top + stripe.y as i32,
+                        width: cell.width,
+                        height: stripe.height,
+                        thickness: stripe.thickness,
+                        style,
+                        color,
+                    };
+                    if let Some((stripe, line_style)) = stripes.underline(style.underline) {
+                        self.decorations.push(line(stripe, line_style, underline));
+                    }
+                    if style.attrs.contains(Attrs::OVERLINE) {
+                        self.decorations
+                            .push(line(stripes.overline, LineStyle::Single, color));
+                    }
+                    if style.attrs.contains(Attrs::STRIKE) {
+                        self.decorations
+                            .push(line(stripes.strikeout, LineStyle::Single, color));
+                    }
+                }
                 if drawn(content) {
                     self.texts.push(Text {
                         row: r,
@@ -166,6 +224,54 @@ impl Layout {
                 }
             }
             self.backgrounds.extend(run);
+        }
+    }
+}
+
+impl Stripes {
+    fn new(cell: CellMetrics, strokes: Strokes) -> Stripes {
+        let height = cell.height;
+        let (top, thickness) = (strokes.underline.top, strokes.underline.thickness);
+        let double = (3 * thickness).min(height);
+        let amplitude = (f64::from(cell.width) / PI).ceil() as u32;
+        let curly = (amplitude + thickness).min(height);
+        Stripes {
+            underline: Stripe {
+                y: top,
+                height: thickness,
+                thickness,
+            },
+            double: Stripe {
+                y: top.saturating_sub(thickness).min(height - double),
+                height: double,
+                thickness,
+            },
+            curly: Stripe {
+                y: top.min(height - curly),
+                height: curly,
+                thickness,
+            },
+            strikeout: Stripe {
+                y: strokes.strikeout.top,
+                height: strokes.strikeout.thickness,
+                thickness: strokes.strikeout.thickness,
+            },
+            overline: Stripe {
+                y: 0,
+                height: thickness,
+                thickness,
+            },
+        }
+    }
+
+    fn underline(&self, underline: Underline) -> Option<(Stripe, LineStyle)> {
+        match underline {
+            Underline::None => None,
+            Underline::Single => Some((self.underline, LineStyle::Single)),
+            Underline::Double => Some((self.double, LineStyle::Double)),
+            Underline::Curly => Some((self.curly, LineStyle::Curly)),
+            Underline::Dotted => Some((self.underline, LineStyle::Dotted)),
+            Underline::Dashed => Some((self.underline, LineStyle::Dashed)),
         }
     }
 }
@@ -233,7 +339,7 @@ fn font_style(attrs: Attrs) -> FontStyle {
 mod tests {
     use std::fmt::Write;
 
-    use rappel_text::{Antialias, Discovery};
+    use rappel_text::{Antialias, Discovery, Stroke};
     use rappel_vt::{SelectionKind, Terminal};
 
     use super::*;
@@ -242,6 +348,16 @@ mod tests {
         width: 10,
         height: 20,
         ascent: 15,
+    };
+    const STROKES: Strokes = Strokes {
+        underline: Stroke {
+            top: 17,
+            thickness: 1,
+        },
+        strikeout: Stroke {
+            top: 9,
+            thickness: 1,
+        },
     };
     const HIDE_CURSOR: &str = "\x1b[?25l";
 
@@ -260,7 +376,7 @@ mod tests {
     fn lay_out(term: &mut Terminal, focused: bool) -> (Snapshot, Layout) {
         let snap = snapshot(term);
         let mut layout = Layout::default();
-        layout.build(&snap, CELL, &Palette::default(), focused);
+        layout.build(&snap, (CELL, STROKES), &Palette::default(), focused);
         (snap, layout)
     }
 
@@ -284,6 +400,20 @@ mod tests {
                 rect.width,
                 rect.height,
                 hex(rect.color)
+            )
+            .unwrap();
+        }
+        for line in &layout.decorations {
+            writeln!(
+                out,
+                "line {},{} {}x{} by {} {:?} {}",
+                line.x,
+                line.y,
+                line.width,
+                line.height,
+                line.thickness,
+                line.style,
+                hex(line.color)
             )
             .unwrap();
         }
@@ -492,6 +622,120 @@ mod tests {
         text 0:0 at 0,15 "\u{4e2d}" Regular #ffffff
         text 0:2 at 20,15 "e\u{301}" Regular #ffffff
         "#);
+    }
+
+    // Exercises the five underline styles of SGR 4.
+    // Simulates a letter in each style, in a cell of 10x20 px whose
+    // underline is 1 px thick with its top 17 px from the top of the cell.
+    #[test]
+    fn underlines_cells_in_each_style() {
+        let mut term = terminal(
+            8,
+            1,
+            &format!("{HIDE_CURSOR}\x1b[4ma\x1b[4:2mb\x1b[4:3mc\x1b[4:4md\x1b[4:5me"),
+        );
+        // A double underline spans three strokes from 16 px, a curly one
+        // the 4 px of its wave plus a stroke, raised to end at the bottom
+        // of the cell; dotted and dashed lines lie where a single one does.
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #282c34
+        line 0,17 10x1 by 1 Single #ffffff
+        line 10,16 10x3 by 1 Double #ffffff
+        line 20,15 10x5 by 1 Curly #ffffff
+        line 30,17 10x1 by 1 Dotted #ffffff
+        line 40,17 10x1 by 1 Dashed #ffffff
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:1 at 10,15 "b" Regular #ffffff
+        text 0:2 at 20,15 "c" Regular #ffffff
+        text 0:3 at 30,15 "d" Regular #ffffff
+        text 0:4 at 40,15 "e" Regular #ffffff
+        "#);
+    }
+
+    // Exercises the colors of decorations.
+    // Simulates an underline colored by SGR 58 on red text, a faint one
+    // with the same color, and one without SGR 58; then the cursor on the
+    // first letter.
+    #[test]
+    fn colors_decorations_like_their_text_unless_sgr_58_says_otherwise() {
+        let mut term = terminal(
+            8,
+            2,
+            &format!("{HIDE_CURSOR}\x1b[31;4;58;5;4ma\x1b[2mb\x1b[22;59mc\x1b[2;1H"),
+        );
+        // SGR 58 colors the underline blue, at the alpha of faint text;
+        // without it the underline takes the color of the text.
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #282c34
+        line 0,17 10x1 by 1 Single #81a2be
+        line 10,17 10x1 by 1 Single #81a2be/80
+        line 20,17 10x1 by 1 Single #cc6666
+        text 0:0 at 0,15 "a" Regular #cc6666
+        text 0:1 at 10,15 "b" Regular #cc6666/80
+        text 0:2 at 20,15 "c" Regular #cc6666
+        "#);
+        // Under the cursor the underline takes the text color of the
+        // cursor.
+        term.advance(b"\x1b[?25h\x1b[1;1H");
+        let (_, layout) = lay_out(&mut term, true);
+        assert_eq!(layout.decorations[0].color, Palette::default().background);
+    }
+
+    // Exercises SGR 9 and SGR 53.
+    // Simulates a struck letter and an overlined one.
+    #[test]
+    fn strikes_and_overlines_cells() {
+        let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[9ma\x1b[29;53mb"));
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #282c34
+        line 0,9 10x1 by 1 Single #ffffff
+        line 10,0 10x1 by 1 Single #ffffff
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:1 at 10,15 "b" Regular #ffffff
+        "#);
+    }
+
+    // Exercises decorations on cells without glyphs.
+    // Simulates an underlined space and wide character, and hidden text
+    // that is underlined and struck.
+    #[test]
+    fn decorates_every_cell_but_hidden_ones() {
+        let mut term = terminal(8, 1, &format!("{HIDE_CURSOR}\x1b[4m \u{4e2d}\x1b[8;9mx"));
+        // The space and both halves of the wide character are underlined;
+        // the hidden letter has neither glyph nor lines.
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #282c34
+        line 0,17 10x1 by 1 Single #ffffff
+        line 10,17 10x1 by 1 Single #ffffff
+        line 20,17 10x1 by 1 Single #ffffff
+        text 0:1 at 10,15 "\u{4e2d}" Regular #ffffff
+        "#);
+    }
+
+    // Exercises decorations in cells too short for them.
+    // Simulates a cell of 10x4 px with a 2 px underline at its bottom.
+    #[test]
+    fn keeps_decorations_inside_short_cells() {
+        let cell = CellMetrics {
+            width: 10,
+            height: 4,
+            ascent: 3,
+        };
+        let stroke = Stroke {
+            top: 2,
+            thickness: 2,
+        };
+        let stripes = Stripes::new(
+            cell,
+            Strokes {
+                underline: stroke,
+                strikeout: stroke,
+            },
+        );
+        // A double underline would need 6 px: it takes the 4 px of the
+        // cell. A curly one, 4 px of wave and 2 of stroke, does too.
+        assert_eq!((stripes.double.y, stripes.double.height), (0, 4));
+        assert_eq!((stripes.curly.y, stripes.curly.height), (0, 4));
     }
 
     // Exercises the scene with real glyphs.

@@ -2,8 +2,8 @@ use std::{collections::HashMap, path::PathBuf};
 
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, FreeType,
-    HintStyle, LcdFilter, Rasterizer, RenderOptions, Slant, Weight, cell_metrics,
-    errors::ErrorKind, shape_cell,
+    HintStyle, LcdFilter, Rasterizer, RenderOptions, Slant, Strokes, Weight, cell_metrics,
+    errors::ErrorKind, shape_cell, strokes,
 };
 
 const DPI: f64 = 96.0;
@@ -36,6 +36,7 @@ struct Size {
     pixels: f64,
     render: RenderOptions,
     cell: CellMetrics,
+    strokes: Strokes,
     rasterizers: HashMap<(PathBuf, u32), Result<FreeType, ErrorKind>>,
 }
 
@@ -69,6 +70,14 @@ impl Fonts {
     }
 
     pub fn cell(&mut self, scale: f64) -> Result<CellMetrics, Error> {
+        Ok(self.size(scale)?.cell)
+    }
+
+    pub fn strokes(&mut self, scale: f64) -> Result<Strokes, Error> {
+        Ok(self.size(scale)?.strokes)
+    }
+
+    fn size(&mut self, scale: f64) -> Result<&mut Size, Error> {
         let Fonts {
             chains,
             points,
@@ -77,10 +86,9 @@ impl Fonts {
             size,
             ..
         } = self;
-        Ok(sized(size, scale, || {
+        sized(size, scale, || {
             Size::new(chains[0].primary(), *points, *antialias, *lcd_filter, scale)
-        })?
-        .cell)
+        })
     }
 
     pub fn place(
@@ -146,6 +154,7 @@ impl Size {
             pixels,
             render,
             cell,
+            strokes: strokes(primary, pixels, cell),
             rasterizers,
         })
     }
