@@ -1,0 +1,29 @@
+[package]
+name = "rappel-pty"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+pty-process = "0.5"
+rustix = { version = "1", default-features = false, features = [
+    "std",
+    "termios",
+] }
+tighterror = "0.0.24"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+rustix = { version = "1", default-features = false, features = [
+    "event",
+    "process",
+    "std",
+] }
+
+[build-dependencies]
+tighterror-build = "0.0.24"
+
+[lints]
+workspace = true

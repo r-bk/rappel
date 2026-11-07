@@ -1,0 +1,209 @@
+use std::{
+    ffi::OsString,
+    os::fd::{AsFd, BorrowedFd},
+    sync::{Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
+use rappel_pty::{Error, Output, Shell, Size, errors::kind::SPAWN_FAILED};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    process::{Pid, PidfdFlags, pidfd_open},
+};
+
+static SPAWN: Mutex<()> = Mutex::new(());
+
+const SIZE: Size = Size { cols: 80, rows: 24 };
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+// Starts a program as the shell, with PATH and the given variables only. The
+// lock keeps spawns apart: pty-process sets close-on-exec on a new master
+// only after it opens it, so a fork in another test in between would keep
+// that master open.
+fn try_spawn(program: &str, vars: &[(&str, &str)]) -> Result<Shell, Error> {
+    let mut env: Vec<(OsString, OsString)> = vec![("SHELL".into(), program.into())];
+    env.extend(std::env::var_os("PATH").map(|path| ("PATH".into(), path)));
+    env.extend(
+        vars.iter()
+            .map(|&(name, value)| (name.into(), value.into())),
+    );
+    let _spawning = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
+    Shell::spawn(env, SIZE)
+}
+
+fn spawn_program(program: &str, vars: &[(&str, &str)]) -> Shell {
+    try_spawn(program, vars).unwrap()
+}
+
+fn spawn() -> Shell {
+    spawn_program("/bin/sh", &[])
+}
+
+fn ready(fd: BorrowedFd<'_>, flags: PollFlags, deadline: Instant) -> bool {
+    let timeout = Timespec::try_from(deadline.saturating_duration_since(Instant::now())).unwrap();
+    let mut fds = [PollFd::new(&fd, flags)];
+    poll(&mut fds, Some(&timeout)).unwrap() > 0
+}
+
+fn type_line(shell: &Shell, line: &str) {
+    let line = format!("{line}\n");
+    let mut rest = line.as_bytes();
+    let deadline = Instant::now() + TIMEOUT;
+    while !rest.is_empty() {
+        assert!(
+            ready(shell.master(), PollFlags::OUT, deadline),
+            "the PTY takes no input"
+        );
+        let n = shell.write(rest).unwrap();
+        rest = &rest[n..];
+    }
+}
+
+// Reads the output of the shell until it holds `needle`. A command that
+// prints `<$(...)>` makes the needle `<result>`, which the echo of the
+// command itself does not hold.
+fn expect(shell: &Shell, needle: &str) {
+    let deadline = Instant::now() + TIMEOUT;
+    let mut seen = Vec::new();
+    let mut buf = [0; 4096];
+    while !String::from_utf8_lossy(&seen).contains(needle) {
+        let text = String::from_utf8_lossy(&seen);
+        assert!(
+            ready(shell.master(), PollFlags::IN, deadline),
+            "no {needle:?} in {text:?}"
+        );
+        match shell.read(&mut buf).unwrap() {
+            Output::Bytes(n) => seen.extend_from_slice(&buf[..n]),
+            Output::Empty => {}
+            Output::Closed => panic!("the PTY closed before {needle:?} came in {text:?}"),
+        }
+    }
+}
+
+// Exercises the start of a shell. Simulates a shell that asks its terminal
+// for its size.
+#[test]
+fn the_shell_starts_on_a_pty_of_the_given_size() {
+    // Start /bin/sh on a PTY of 80 columns and 24 rows.
+    let shell = spawn();
+    // Print the size of the terminal, rows first.
+    type_line(&shell, r#"echo "<$(stty size)>""#);
+    expect(&shell, "<24 80>");
+}
+
+// Exercises a resize. Simulates a window that grows while its shell runs.
+#[test]
+fn a_resize_reaches_the_shell() {
+    let shell = spawn();
+    // Give the PTY 100 columns and 30 rows.
+    shell
+        .resize(Size {
+            cols: 100,
+            rows: 30,
+        })
+        .unwrap();
+    // Check that the shell sees the new size.
+    type_line(&shell, r#"echo "<$(stty size)>""#);
+    expect(&shell, "<30 100>");
+}
+
+// Exercises the modes of a new PTY. Simulates a shell that reads them, as
+// the kernel does when it erases a character in canonical mode.
+#[test]
+fn the_pty_has_iutf8_set() {
+    let shell = spawn();
+    // Count the words of `stty -a` that are `iutf8`: stty prints `-iutf8`
+    // when the mode is off.
+    type_line(
+        &shell,
+        r#"echo "<$(stty -a | tr ' ' '\n' | grep -cx iutf8)>""#,
+    );
+    expect(&shell, "<1>");
+}
+
+// Exercises the signal mask that the shell inherits. Simulates a spawn from
+// a thread that blocks no signal, as the binary's main thread.
+#[test]
+fn the_shell_blocks_no_signal() {
+    let shell = spawn();
+    // Print the blocked signals of a child of the shell.
+    type_line(&shell, r#"echo "<$(grep SigBlk /proc/self/status)>""#);
+    expect(&shell, "<SigBlk:\t0000000000000000>");
+}
+
+// Exercises a read with nothing waiting. Simulates a program that prints
+// nothing until it gets input.
+#[test]
+fn a_read_with_nothing_waiting_returns_at_once() {
+    // Run cat, which prints nothing before it reads a line.
+    let shell = spawn_program("/bin/cat", &[]);
+    // Read from the PTY: a blocking master would hang here.
+    let mut buf = [0; 64];
+    assert_eq!(shell.read(&mut buf).unwrap(), Output::Empty);
+}
+
+// Exercises a write to a PTY whose buffers are full. Simulates a large
+// paste into a program that stopped reading its input.
+#[test]
+fn a_write_to_a_full_pty_takes_nothing() {
+    let shell = spawn();
+    // Turn off the line buffering and the echo of the terminal, say so, and
+    // sleep without reading.
+    type_line(&shell, r#"stty raw -echo; echo "<$((6 * 7))>"; sleep 5"#);
+    expect(&shell, "<42>");
+    // Write until the PTY takes nothing, giving up after 1 MiB.
+    let chunk = [b'x'; 1024];
+    assert!((0..1024).any(|_| shell.write(&chunk).unwrap() == 0));
+}
+
+// Exercises the end of the output, and a write after it. Simulates a
+// shell that exits while nothing else holds its terminal open, and a reply
+// to a query that it sent before.
+#[test]
+fn a_read_after_the_shell_exits_reports_closed() {
+    let shell = spawn();
+    // Leave the shell, the only process on the terminal.
+    type_line(&shell, "exit");
+    // Read until the PTY reports that every fd of its terminal is closed.
+    let deadline = Instant::now() + TIMEOUT;
+    let mut buf = [0; 4096];
+    loop {
+        assert!(
+            ready(shell.master(), PollFlags::IN, deadline),
+            "the PTY did not close"
+        );
+        if shell.read(&mut buf).unwrap() == Output::Closed {
+            break;
+        }
+    }
+    // Write a late reply: the master takes it, since the kernel counts the
+    // open master as a user of the terminal.
+    assert_eq!(shell.write(b"x").unwrap(), 1);
+}
+
+// Exercises dropping a shell. Simulates closing the window of a shell that
+// still runs.
+#[test]
+fn dropping_the_shell_hangs_it_up() {
+    let shell = spawn();
+    // Watch the process of the shell with a pidfd of the test's own.
+    let pid = Pid::from_raw(i32::try_from(shell.pid()).unwrap()).unwrap();
+    let pidfd = pidfd_open(pid, PidfdFlags::empty()).unwrap();
+    // Drop the shell, which closes the master, and wait for the process to
+    // exit.
+    drop(shell);
+    assert!(ready(
+        pidfd.as_fd(),
+        PollFlags::IN,
+        Instant::now() + TIMEOUT
+    ));
+}
+
+// Exercises a shell that cannot start. Simulates a SHELL that names a
+// program that is not installed.
+#[test]
+fn a_missing_shell_fails_to_spawn() {
+    // Spawn a program that does not exist and check the kind of the error.
+    let error = try_spawn("/nonexistent/rappel/shell", &[]).err().unwrap();
+    assert_eq!(error.kind(), SPAWN_FAILED);
+}

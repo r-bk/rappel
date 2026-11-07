@@ -4,6 +4,7 @@ members = [
     "crates/rappel",
     "crates/rappel-harness",
     "crates/rappel-linux",
+    "crates/rappel-pty",
     "crates/rappel-render",
     "crates/rappel-text",
     "crates/rappel-textlab",
