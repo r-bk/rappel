@@ -22,11 +22,13 @@ const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const INSTANCE_FLOATS: usize = 10;
 const GLOBALS_FLOATS: usize = 8;
 const GRAY_SHADER: &str = concat!(
+    include_str!("shaders/globals.wgsl"),
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/gray.wgsl")
 );
 const LCD_SHADER: &str = concat!(
     "enable dual_source_blending;\n",
+    include_str!("shaders/globals.wgsl"),
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/lcd.wgsl")
 );
