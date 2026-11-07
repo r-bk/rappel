@@ -10,6 +10,7 @@ publish = false
 nix = { version = "0.31", features = ["user"] }
 pty-process = "0.5"
 rustix = { version = "1", default-features = false, features = [
+    "process",
     "std",
     "termios",
 ] }

@@ -3,6 +3,8 @@ module errors {
         error OPEN_FAILED display="a PTY cannot be opened"
         error SETUP_FAILED display="the PTY cannot be set up"
         error SPAWN_FAILED display="the shell cannot be started"
+        error PIDFD_FAILED display="the exit of the shell cannot be watched"
+        error WAIT_FAILED display="the exit status of the shell cannot be read"
         error READ_FAILED display="reading from the PTY failed"
         error WRITE_FAILED display="writing to the PTY failed"
         error RESIZE_FAILED display="the PTY cannot be resized"
