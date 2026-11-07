@@ -17,6 +17,8 @@ pub struct Grid {
     background: Rgba,
     layout: Option<Layout>,
     lines: Vec<Vec<Glyph>>,
+    damaged: Vec<bool>,
+    color: Option<Rgba>,
     typed: Option<char>,
     placed: Vec<Placed>,
 }
@@ -36,6 +38,7 @@ impl Grid {
         };
         let rows = parse(SAMPLE);
         let lines = vec![Vec::new(); rows.len() + 1];
+        let damaged = vec![true; lines.len()];
         Ok(Grid {
             rows,
             fonts: Fonts::new(FAMILY, POINTS, antialias)?,
@@ -47,6 +50,8 @@ impl Grid {
             },
             layout: None,
             lines,
+            damaged,
+            color: None,
             typed: None,
             placed: Vec::new(),
         })
@@ -75,25 +80,36 @@ impl Grid {
             _ => self.lay_out(scale)?,
         };
         let color = faded(FOREGROUND, level);
-        for glyph in self.lines.iter_mut().flatten() {
-            glyph.color = color;
+        if self.color.replace(color) != Some(color) {
+            self.damaged.fill(true);
         }
+        let Grid {
+            background,
+            lines,
+            damaged,
+            ..
+        } = self;
         let top = layout.cell.height as i32;
         Ok(Scene {
             width: device(width, scale),
             height: device(height, scale),
-            background: faded(self.background, level),
-            rows: self
-                .lines
-                .iter()
+            background: faded(*background, level),
+            rows: lines
+                .iter_mut()
+                .zip(damaged.iter_mut())
                 .enumerate()
-                .map(|(row, glyphs)| Row {
-                    id: row as u64,
-                    y: row as i32 * top,
-                    damaged: true,
-                    backgrounds: &[],
-                    glyphs,
-                    decorations: &[],
+                .map(|(row, (glyphs, damaged))| {
+                    if *damaged {
+                        glyphs.iter_mut().for_each(|glyph| glyph.color = color);
+                    }
+                    Row {
+                        id: row as u64,
+                        y: row as i32 * top,
+                        damaged: std::mem::take(damaged),
+                        backgrounds: &[],
+                        glyphs,
+                        decorations: &[],
+                    }
                 })
                 .collect(),
             cursor: &[],
@@ -112,6 +128,7 @@ impl Grid {
             }
             self.lines[row] = glyphs(&mut self.placed);
         }
+        self.damaged.fill(true);
         self.layout = Some(layout);
         self.place_typed(layout);
         Ok(layout)
@@ -134,6 +151,7 @@ impl Grid {
         }
         let typed = self.rows.len();
         self.lines[typed] = glyphs(&mut self.placed);
+        self.damaged[typed] = true;
     }
 }
 
@@ -406,6 +424,39 @@ mod tests {
             glyphs(&grid.scene(800, 300, 1.0, 1.0).unwrap()).len(),
             count
         );
+    }
+
+    // Exercises which rows of the sample a scene marks damaged.
+    // Simulates a first scene, a scene without changes, a typed key, a
+    // step of a fade and a change of scale.
+    #[test]
+    fn marks_only_the_changed_rows_damaged() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        fn damaged(grid: &mut Grid, scale: f64, level: f64) -> Vec<u64> {
+            let scene = grid.scene(800, 300, scale, level).unwrap();
+            scene
+                .rows
+                .iter()
+                .filter(|row| row.damaged)
+                .map(|row| row.id)
+                .collect()
+        }
+        let mut grid = Grid::new(u8::MAX, false).unwrap();
+        // The first scene damages the eleven rows of the sample and the
+        // row of the typed key.
+        assert_eq!(damaged(&mut grid, 1.0, 1.0), (0..12).collect::<Vec<_>>());
+        // A scene without changes damages none.
+        assert!(damaged(&mut grid, 1.0, 1.0).is_empty());
+        // A typed key damages its own row.
+        assert!(grid.type_text("a"));
+        assert_eq!(damaged(&mut grid, 1.0, 1.0), [11]);
+        // A step of a fade changes every color, and a scale every glyph.
+        assert_eq!(damaged(&mut grid, 1.0, 0.5).len(), 12);
+        assert_eq!(damaged(&mut grid, 2.0, 0.5).len(), 12);
+        assert!(damaged(&mut grid, 2.0, 0.5).is_empty());
     }
 
     // Exercises the scene of the grid during a fade.
