@@ -56,10 +56,14 @@
 
 - Project: Ghostty, https://github.com/ghostty-org/ghostty
 - Commit: `83fb95624b0439ee660c2679b43b38c8b63769cd`, tag v1.4.0
-- Files: `src/font/Metrics.zig` and `src/font/face/freetype.zig`. Their
-  estimates of the underline and strikeout that a font does not state,
-  and their handling of a zero thickness, are adapted in
-  `crates/rappel-text/src/metrics.rs`.
+- Files:
+  - `src/font/Metrics.zig` and `src/font/face/freetype.zig`. Their
+    estimates of the underline and strikeout that a font does not state,
+    and their handling of a zero thickness, are adapted in
+    `crates/rappel-text/src/metrics.rs`.
+  - `src/terminal/color.zig` and `src/config/Config.zig`. Their default
+    palette, foreground and background are copied to
+    `crates/rappel-ui/src/palette.rs`.
 - License: MIT
 - Copyright and license:
 
