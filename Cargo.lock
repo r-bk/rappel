@@ -1266,6 +1266,7 @@ name = "rappel-ui"
 version = "0.0.0"
 dependencies = [
  "rappel-text",
+ "rappel-vt",
 ]
 
 [[package]]

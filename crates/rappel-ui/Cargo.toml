@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 rappel-text = { path = "../rappel-text" }
+rappel-vt = { path = "../rappel-vt" }
 
 [lints]
 workspace = true
