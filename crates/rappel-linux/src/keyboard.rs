@@ -1,6 +1,10 @@
-use std::{env, ffi::OsString, fs::File, os::unix::fs::FileExt};
+use std::{env, ffi::OsString, fs::File, os::unix::fs::FileExt, time::Duration};
 
 use rappel_vt::{Key, KeyAction, KeyEvent, KeypadKey, MediaKey, ModifierKey, Mods};
+use smithay_client_toolkit::reexports::calloop::{
+    LoopHandle, RegistrationToken,
+    timer::{TimeoutAction, Timer},
+};
 use xkbcommon::xkb::{
     self, Keycode, Keysym,
     compose::{self, FeedResult, Status},
@@ -27,6 +31,12 @@ pub(crate) struct Keys {
     compose: Option<compose::State>,
     layout: Option<Layout>,
     held: Vec<Held>,
+    repeat: Option<(Duration, Duration)>,
+}
+
+pub(crate) struct Repeat<S: 'static> {
+    handle: LoopHandle<'static, S>,
+    running: Option<(u32, RegistrationToken)>,
 }
 
 struct Layout {
@@ -68,6 +78,7 @@ impl Keys {
             context,
             layout: None,
             held: Vec::new(),
+            repeat: None,
         }
     }
 
@@ -106,6 +117,25 @@ impl Keys {
                 .state
                 .update_mask(depressed, latched, locked, 0, 0, group);
         }
+    }
+
+    pub(crate) fn set_repeat(&mut self, rate: i32, delay: i32) {
+        self.repeat = u32::try_from(rate)
+            .ok()
+            .filter(|&rate| rate > 0)
+            .map(|rate| {
+                let delay = Duration::from_millis(u64::try_from(delay).unwrap_or(0));
+                (delay, Duration::from_secs(1) / rate)
+            });
+    }
+
+    pub(crate) fn repeat_after(&self, code: u32) -> Option<(Duration, Duration)> {
+        self.layout
+            .as_ref()?
+            .keymap
+            .key_repeats(keycode(code)?)
+            .then_some(self.repeat)
+            .flatten()
     }
 
     pub(crate) fn leave(&mut self) {
@@ -223,6 +253,65 @@ impl Keys {
                     })
                     .is_some_and(|own| own.contains(mods))
         })
+    }
+}
+
+impl<S: 'static> Repeat<S> {
+    pub(crate) fn new(handle: LoopHandle<'static, S>) -> Repeat<S> {
+        Repeat {
+            handle,
+            running: None,
+        }
+    }
+
+    pub(crate) fn press(
+        &mut self,
+        keys: &mut Keys,
+        code: u32,
+        tick: impl FnMut(&mut S) -> bool + 'static,
+    ) -> Option<KeyEvent> {
+        let event = keys.press(code);
+        if let Some(every) = keys.repeat_after(code) {
+            self.start(code, every, tick);
+        }
+        event
+    }
+
+    pub(crate) fn release(&mut self, keys: &mut Keys, code: u32) -> Option<KeyEvent> {
+        self.stop_key(code);
+        keys.release(code)
+    }
+
+    fn start(
+        &mut self,
+        code: u32,
+        (delay, interval): (Duration, Duration),
+        mut tick: impl FnMut(&mut S) -> bool + 'static,
+    ) {
+        self.stop();
+        let timer = Timer::from_duration(delay);
+        match self.handle.insert_source(timer, move |_, _, state| {
+            if tick(state) {
+                TimeoutAction::ToDuration(interval)
+            } else {
+                TimeoutAction::Drop
+            }
+        }) {
+            Ok(token) => self.running = Some((code, token)),
+            Err(error) => tracing::warn!(%error, "rappel cannot repeat the key"),
+        }
+    }
+
+    fn stop_key(&mut self, code: u32) {
+        if self.running.is_some_and(|(running, _)| running == code) {
+            self.stop();
+        }
+    }
+
+    pub(crate) fn stop(&mut self) {
+        if let Some((_, token)) = self.running.take() {
+            self.handle.remove(token);
+        }
     }
 }
 
@@ -455,7 +544,12 @@ fn base(code: u32) -> Option<char> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Seek, SeekFrom, Write};
+    use std::{
+        io::{Seek, SeekFrom, Write},
+        time::Instant,
+    };
+
+    use smithay_client_toolkit::reexports::calloop::EventLoop;
 
     use super::*;
 
@@ -845,6 +939,135 @@ mod tests {
         compositor.press(KEY_A);
         compositor.keys.leave();
         assert_eq!(compositor.release(KEY_A), None);
+    }
+
+    // Exercises when rappel repeats a key itself.
+    // Simulates the compositor giving no rate, as Mutter does for
+    // wl_keyboard version 10, then a rate of 25 keys a second after 600
+    // ms, and a key that repeats, Shift, which does not, and a dead key.
+    #[test]
+    fn repeats_keys_itself_only_at_the_rate_of_the_compositor() {
+        let mut compositor = Compositor::new("de", "");
+        let every = (Duration::from_millis(600), Duration::from_millis(40));
+        // Without a rate rappel leaves the repeats to the compositor.
+        assert_eq!(compositor.keys.repeat_after(KEY_A), None);
+        compositor.keys.set_repeat(0, 600);
+        assert_eq!(compositor.keys.repeat_after(KEY_A), None);
+        // With one, a key that the keymap repeats repeats after the delay,
+        // and Shift does not.
+        compositor.keys.set_repeat(25, 600);
+        assert_eq!(compositor.keys.repeat_after(KEY_A), Some(every));
+        assert_eq!(compositor.keys.repeat_after(KEY_LEFTSHIFT), None);
+        // A dead key repeats as the keymap says, but its repeats give
+        // nothing.
+        assert_eq!(compositor.keys.repeat_after(KEY_EQUAL), Some(every));
+        compositor.press(KEY_EQUAL);
+        assert_eq!(compositor.keys.repeat(KEY_EQUAL), None);
+    }
+
+    // Exercises the timer of the repeats.
+    // Simulates a key repeated three times until it is released, a
+    // repeat stopped before its delay, and a repeat that the release of
+    // another key leaves running.
+    #[test]
+    fn ticks_after_the_delay_at_the_interval_until_stopped() {
+        #[derive(Default)]
+        struct Ticks(Vec<Instant>);
+        let mut event_loop: EventLoop<Ticks> = EventLoop::try_new().unwrap();
+        let mut repeat = Repeat::new(event_loop.handle());
+        let every = (Duration::from_millis(50), Duration::from_millis(10));
+        let mut run = |ticks: &mut Ticks, time: Duration| {
+            let end = Instant::now() + time;
+            while Instant::now() < end {
+                event_loop
+                    .dispatch(Some(Duration::from_millis(1)), ticks)
+                    .unwrap();
+            }
+        };
+        // The first tick comes after the delay, the next ones after the
+        // interval, until the tick says the key is no longer held.
+        let start = Instant::now();
+        let mut ticks = Ticks::default();
+        repeat.start(KEY_A, every, |ticks: &mut Ticks| {
+            ticks.0.push(Instant::now());
+            ticks.0.len() < 3
+        });
+        run(&mut ticks, Duration::from_millis(200));
+        assert_eq!(ticks.0.len(), 3);
+        assert!(ticks.0[0] - start >= every.0);
+        assert!(ticks.0[1] - ticks.0[0] >= every.1);
+        assert!(ticks.0[2] - ticks.0[1] >= every.1);
+        // A repeat stopped before its delay never ticks.
+        let mut ticks = Ticks::default();
+        repeat.start(KEY_A, every, |ticks: &mut Ticks| {
+            ticks.0.push(Instant::now());
+            true
+        });
+        repeat.stop();
+        run(&mut ticks, Duration::from_millis(100));
+        assert!(ticks.0.is_empty());
+        // The release of another key leaves the repeat running, and the
+        // release of its own key stops it.
+        repeat.start(KEY_A, every, |ticks: &mut Ticks| {
+            ticks.0.push(Instant::now());
+            true
+        });
+        repeat.stop_key(KEY_E);
+        run(&mut ticks, Duration::from_millis(100));
+        assert!(!ticks.0.is_empty());
+        repeat.stop_key(KEY_A);
+        let count = ticks.0.len();
+        run(&mut ticks, Duration::from_millis(50));
+        assert_eq!(ticks.0.len(), count);
+    }
+
+    // Exercises which key rappel repeats.
+    // Simulates a rate of 100 keys a second after 20 ms, a held key,
+    // Shift pressed while it repeats, then a second key pressed, and the
+    // release of both.
+    #[test]
+    fn repeats_the_last_key_pressed_that_repeats_until_its_release() {
+        let mut compositor = Compositor::new("us", "");
+        compositor.keys.set_repeat(100, 20);
+        let mut event_loop: EventLoop<Vec<u32>> = EventLoop::try_new().unwrap();
+        let mut repeat = Repeat::new(event_loop.handle());
+        let mut run = |ticks: &mut Vec<u32>, wanted: usize| {
+            ticks.clear();
+            let time = if wanted > 0 { 1000 } else { 60 };
+            let end = Instant::now() + Duration::from_millis(time);
+            while Instant::now() < end && (wanted == 0 || ticks.len() < wanted) {
+                event_loop
+                    .dispatch(Some(Duration::from_millis(1)), ticks)
+                    .unwrap();
+            }
+        };
+        let tick = |code| {
+            move |ticks: &mut Vec<u32>| {
+                ticks.push(code);
+                true
+            }
+        };
+        let mut ticks = Vec::new();
+        // A held key repeats.
+        let a = repeat.press(&mut compositor.keys, KEY_A, tick(KEY_A));
+        assert!(a.is_some());
+        run(&mut ticks, 3);
+        assert_eq!(ticks, [KEY_A; 3]);
+        // Shift, which does not repeat, leaves the repeat running.
+        repeat.press(&mut compositor.keys, KEY_LEFTSHIFT, tick(KEY_LEFTSHIFT));
+        run(&mut ticks, 3);
+        assert_eq!(ticks, [KEY_A; 3]);
+        repeat.release(&mut compositor.keys, KEY_LEFTSHIFT);
+        // A second key that repeats takes the repeat over, and the release
+        // of the first key leaves it running.
+        repeat.press(&mut compositor.keys, KEY_E, tick(KEY_E));
+        repeat.release(&mut compositor.keys, KEY_A);
+        run(&mut ticks, 3);
+        assert_eq!(ticks, [KEY_E; 3]);
+        // The release of the key that repeats stops the repeat.
+        assert!(repeat.release(&mut compositor.keys, KEY_E).is_some());
+        run(&mut ticks, 0);
+        assert!(ticks.is_empty());
     }
 
     // Exercises reading the keymap that the compositor sends.

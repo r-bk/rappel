@@ -8,7 +8,7 @@ use smithay_client_toolkit::{
     dispatch2::Dispatch2,
     output::{OutputHandler, OutputState},
     reexports::{
-        calloop::{EventLoop, channel},
+        calloop::{EventLoop, LoopHandle, channel},
         calloop_wayland_source::WaylandSource,
     },
     registry::{ProvidesRegistryState, RegistryState},
@@ -50,7 +50,7 @@ use wayland_protocols::{
 use crate::{
     Error,
     errors::kind::*,
-    keyboard::Keys,
+    keyboard::{Keys, Repeat},
     portal::{self, Shortcut},
 };
 
@@ -92,6 +92,7 @@ struct State {
     viewporter: WpViewporter,
     fractional_manager: Option<WpFractionalScaleManagerV1>,
     qh: QueueHandle<State>,
+    handle: LoopHandle<'static, State>,
     app_id: String,
     title: String,
     monitor: Option<String>,
@@ -113,6 +114,7 @@ struct Keyboard {
     seat: WlSeat,
     keyboard: WlKeyboard,
     keys: Keys,
+    repeat: Repeat<State>,
 }
 
 struct Toplevel {
@@ -282,6 +284,7 @@ impl Platform {
             viewporter,
             fractional_manager,
             qh,
+            handle: event_loop.handle(),
             app_id: options.app_id.clone(),
             title: options.title.clone(),
             monitor: options.monitor.clone(),
@@ -548,6 +551,7 @@ impl SeatHandler for State {
             seat,
             keyboard,
             keys: Keys::new(),
+            repeat: Repeat::new(self.handle.clone()),
         });
     }
 
@@ -569,8 +573,23 @@ impl SeatHandler for State {
 }
 
 impl State {
+    fn repeat_key(&mut self, code: u32) -> bool {
+        match self
+            .keyboard
+            .as_ref()
+            .and_then(|keyboard| keyboard.keys.repeat(code))
+        {
+            Some(event) => {
+                self.events.push(Event::Key(event));
+                true
+            }
+            None => false,
+        }
+    }
+
     fn release_keyboard(&mut self, seat: &WlSeat) {
-        if let Some(keyboard) = self.keyboard.take_if(|keyboard| keyboard.seat == *seat) {
+        if let Some(mut keyboard) = self.keyboard.take_if(|keyboard| keyboard.seat == *seat) {
+            keyboard.repeat.stop();
             keyboard.keyboard.release();
         }
     }
@@ -623,6 +642,7 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
         let keys = &mut keyboard.keys;
         let event = match event {
             wl_keyboard::Event::Keymap { format, fd, size } => {
+                keyboard.repeat.stop();
                 if format == WEnum::Value(KeymapFormat::XkbV1) {
                     keys.read_keymap(fd.into(), size);
                 } else {
@@ -634,6 +654,7 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
                 None
             }
             wl_keyboard::Event::Leave { .. } => {
+                keyboard.repeat.stop();
                 keys.leave();
                 None
             }
@@ -642,11 +663,19 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
                 state: WEnum::Value(key_state),
                 ..
             } => match key_state {
-                KeyState::Pressed => keys.press(key),
+                KeyState::Pressed => {
+                    let tick = move |state: &mut State| state.repeat_key(key);
+                    keyboard.repeat.press(keys, key, tick)
+                }
                 KeyState::Repeated => keys.repeat(key),
-                KeyState::Released => keys.release(key),
+                KeyState::Released => keyboard.repeat.release(keys, key),
                 _ => None,
             },
+            wl_keyboard::Event::RepeatInfo { rate, delay } => {
+                keyboard.repeat.stop();
+                keys.set_repeat(rate, delay);
+                None
+            }
             wl_keyboard::Event::Modifiers {
                 mods_depressed,
                 mods_latched,
