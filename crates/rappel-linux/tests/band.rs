@@ -2,7 +2,7 @@ use std::{
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread::{self, JoinHandle},
@@ -13,6 +13,7 @@ use rappel_harness::{Error, Session, SessionOptions, Window, reference};
 use rappel_linux::{Event, Platform, PlatformOptions};
 use rappel_render::{Correction, RendererOptions, WindowRenderer};
 use rappel_ui::{Rgba, Scene};
+use rappel_vt::{Key, KeyAction, KeyEvent, ModifierKey, Mods};
 use wayland_client::Connection;
 
 const APP_ID: &str = "io.rbk.rappel";
@@ -25,6 +26,7 @@ const TRANSLUCENT: Rgba = Rgba {
 };
 const BAND_HEIGHT: f64 = 0.3;
 const KEY_A: u32 = 30;
+const KEY_LEFTSHIFT: u32 = 42;
 
 fn logs() {
     let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
@@ -39,7 +41,7 @@ struct Band {
     stop: Arc<AtomicBool>,
     frames: Arc<AtomicU32>,
     focused: Arc<AtomicBool>,
-    typed: Arc<AtomicU32>,
+    keys: Arc<Mutex<Vec<KeyEvent>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -51,8 +53,8 @@ impl Band {
         let counted = frames.clone();
         let focused = Arc::new(AtomicBool::new(false));
         let focus = focused.clone();
-        let typed = Arc::new(AtomicU32::new(0));
-        let keys = typed.clone();
+        let keys = Arc::new(Mutex::new(Vec::new()));
+        let read = keys.clone();
         let thread = thread::spawn(move || {
             let options = PlatformOptions {
                 app_id: APP_ID.to_owned(),
@@ -91,11 +93,7 @@ impl Band {
                             counted.fetch_add(1, Ordering::Relaxed);
                         }
                         Event::Focus(has) => focus.store(has, Ordering::Relaxed),
-                        Event::Key { text } => {
-                            if text.as_deref() == Some("a") {
-                                keys.fetch_add(1, Ordering::Relaxed);
-                            }
-                        }
+                        Event::Key(event) => read.lock().unwrap().push(event),
                         Event::Close | Event::Hotkey { .. } => {}
                     }
                 }
@@ -106,13 +104,23 @@ impl Band {
             stop,
             frames,
             focused,
-            typed,
+            keys,
             thread: Some(thread),
         }
     }
 }
 
 impl Band {
+    fn keys(&self, action: KeyAction) -> Vec<KeyEvent> {
+        self.keys
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| event.action == action)
+            .cloned()
+            .collect()
+    }
+
     fn check(&self) {
         assert!(
             self.thread
@@ -167,7 +175,8 @@ fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error> {
 // toplevel lets both the picture and the clicks through, while the band
 // takes its clicks. The band's own frame callback reports when its frame
 // was shown, rappel learns when it loses and regains the focus, and it
-// reads the text of a key typed into it, and of a key held down.
+// reads a key typed into it with its release, a key held down, and a key
+// typed with Shift.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_band_over_a_click_through_toplevel() {
@@ -270,24 +279,66 @@ fn shows_the_band_over_a_click_through_toplevel() {
             Ok(band.focused.load(Ordering::Relaxed).then_some(()))
         })
         .unwrap();
-    // A key typed now reaches rappel with its text.
+    // A key typed now reaches rappel with its text, and its release
+    // follows.
     session.press_key(KEY_A).unwrap();
+    let a = KeyEvent {
+        key: Key::Char('a'),
+        action: KeyAction::Press,
+        mods: Mods::default(),
+        consumed: Mods::SHIFT | Mods::CAPS_LOCK,
+        text: "a".to_owned(),
+        base: Some('a'),
+    };
     session
-        .wait_for("rappel to read the key", |_| {
+        .wait_for("rappel to read the key and its release", |_| {
             band.check();
-            Ok((band.typed.load(Ordering::Relaxed) > 0).then_some(()))
+            Ok((!band.keys(KeyAction::Release).is_empty()).then_some(()))
         })
         .unwrap();
-    // A key held down reaches rappel with its text once more when it goes
-    // down, and again each time GNOME Shell repeats it.
+    assert_eq!(band.keys(KeyAction::Press), std::slice::from_ref(&a));
+    // A key held down reaches rappel again each time GNOME Shell repeats
+    // it, with the text of its press.
     session.hold_key(KEY_A).unwrap();
-    session
+    let repeats = session
         .wait_for("rappel to read the repeated key", |_| {
             band.check();
-            Ok((band.typed.load(Ordering::Relaxed) > 2).then_some(()))
+            let repeats = band.keys(KeyAction::Repeat);
+            Ok((repeats.len() > 1).then_some(repeats))
         })
         .unwrap();
     session.release_key(KEY_A).unwrap();
+    let repeat = KeyEvent {
+        action: KeyAction::Repeat,
+        ..a.clone()
+    };
+    assert!(repeats.iter().all(|event| *event == repeat));
+    // With Shift held, the key gives its shifted text, with Shift among
+    // its modifiers, and Shift itself comes as a key with its modifier.
+    band.keys.lock().unwrap().clear();
+    session.hold_key(KEY_LEFTSHIFT).unwrap();
+    session.press_key(KEY_A).unwrap();
+    session.release_key(KEY_LEFTSHIFT).unwrap();
+    session
+        .wait_for("rappel to read the release of Shift", |_| {
+            band.check();
+            Ok((band.keys(KeyAction::Release).len() > 1).then_some(()))
+        })
+        .unwrap();
+    let shift = KeyEvent {
+        key: Key::Modifier(ModifierKey::LeftShift),
+        action: KeyAction::Press,
+        mods: Mods::SHIFT,
+        consumed: Mods::default(),
+        text: String::new(),
+        base: None,
+    };
+    let shifted = KeyEvent {
+        mods: Mods::SHIFT,
+        text: "A".to_owned(),
+        ..a
+    };
+    assert_eq!(band.keys(KeyAction::Press), [shift, shifted]);
 }
 
 fn premultiplied(color: Rgba) -> [u8; 3] {

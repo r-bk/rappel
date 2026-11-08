@@ -1,6 +1,7 @@
 use std::{os::unix::net::UnixStream, path::Path, time::Duration};
 
 use rappel_unsafe::WaylandSurfaceHandle;
+use rappel_vt::KeyEvent;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
     delegate_dispatch2, delegate_registry,
@@ -12,10 +13,7 @@ use smithay_client_toolkit::{
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
-    seat::{
-        Capability, SeatHandler, SeatState,
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
-    },
+    seat::{Capability, SeatHandler, SeatState},
     shell::{
         WaylandSurface,
         xdg::{
@@ -25,11 +23,11 @@ use smithay_client_toolkit::{
     },
 };
 use wayland_client::{
-    Connection, Proxy, QueueHandle,
+    Connection, Proxy, QueueHandle, WEnum,
     globals::registry_queue_init,
     protocol::{
         wl_buffer::WlBuffer,
-        wl_keyboard::WlKeyboard,
+        wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
         wl_output::{self, WlOutput},
         wl_seat::WlSeat,
         wl_subcompositor::WlSubcompositor,
@@ -52,6 +50,7 @@ use wayland_protocols::{
 use crate::{
     Error,
     errors::kind::*,
+    keyboard::Keys,
     portal::{self, Shortcut},
 };
 
@@ -73,7 +72,7 @@ pub enum Event {
     Close,
     Hotkey { token: Option<String> },
     Focus(bool),
-    Key { text: Option<String> },
+    Key(KeyEvent),
 }
 
 pub struct Platform {
@@ -113,7 +112,7 @@ struct State {
 struct Keyboard {
     seat: WlSeat,
     keyboard: WlKeyboard,
-    pressed: Option<KeyEvent>,
+    keys: Keys,
 }
 
 struct Toplevel {
@@ -544,16 +543,12 @@ impl SeatHandler for State {
         if capability != Capability::Keyboard || self.keyboard.is_some() {
             return;
         }
-        match self.seats.get_keyboard(qh, &seat, None) {
-            Ok(keyboard) => {
-                self.keyboard = Some(Keyboard {
-                    seat,
-                    keyboard,
-                    pressed: None,
-                })
-            }
-            Err(error) => tracing::warn!(%error, "rappel cannot read the keyboard"),
-        }
+        let keyboard = seat.get_keyboard(qh, KeyboardEvents);
+        self.keyboard = Some(Keyboard {
+            seat,
+            keyboard,
+            keys: Keys::new(),
+        });
     }
 
     fn remove_capability(
@@ -581,94 +576,6 @@ impl State {
     }
 }
 
-impl KeyboardHandler for State {
-    fn enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlKeyboard,
-        _: &WlSurface,
-        _: u32,
-        _: &[u32],
-        _: &[Keysym],
-    ) {
-    }
-
-    fn leave(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlKeyboard,
-        _: &WlSurface,
-        _: u32,
-    ) {
-        if let Some(keyboard) = &mut self.keyboard {
-            keyboard.pressed = None;
-        }
-    }
-
-    fn press_key(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlKeyboard,
-        _: u32,
-        event: KeyEvent,
-    ) {
-        if let Some(keyboard) = &mut self.keyboard {
-            keyboard.pressed = Some(event.clone());
-        }
-        self.events.push(Event::Key { text: event.utf8 });
-    }
-
-    fn repeat_key(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlKeyboard,
-        _: u32,
-        event: KeyEvent,
-    ) {
-        if let Some(pressed) = self
-            .keyboard
-            .as_ref()
-            .and_then(|keyboard| keyboard.pressed.as_ref())
-            .filter(|pressed| pressed.raw_code == event.raw_code)
-        {
-            self.events.push(Event::Key {
-                text: pressed.utf8.clone(),
-            });
-        }
-    }
-
-    fn release_key(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlKeyboard,
-        _: u32,
-        event: KeyEvent,
-    ) {
-        if let Some(keyboard) = &mut self.keyboard {
-            keyboard
-                .pressed
-                .take_if(|pressed| pressed.raw_code == event.raw_code);
-        }
-    }
-
-    fn update_modifiers(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlKeyboard,
-        _: u32,
-        _: Modifiers,
-        _: RawModifiers,
-        _: u32,
-    ) {
-    }
-}
-
 impl OutputHandler for State {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.outputs
@@ -693,6 +600,69 @@ struct Ignore;
 
 impl<I: Proxy> Dispatch2<I, State> for Ignore {
     fn event(&self, _: &mut State, _: &I, _: I::Event, _: &Connection, _: &QueueHandle<State>) {}
+}
+
+struct KeyboardEvents;
+
+impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
+    fn event(
+        &self,
+        state: &mut State,
+        proxy: &WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        let Some(keyboard) = state
+            .keyboard
+            .as_mut()
+            .filter(|keyboard| keyboard.keyboard == *proxy)
+        else {
+            return;
+        };
+        let keys = &mut keyboard.keys;
+        let event = match event {
+            wl_keyboard::Event::Keymap { format, fd, size } => {
+                if format == WEnum::Value(KeymapFormat::XkbV1) {
+                    keys.read_keymap(fd.into(), size);
+                } else {
+                    tracing::warn!(
+                        ?format,
+                        "rappel cannot read the keymap format of the compositor"
+                    );
+                }
+                None
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                keys.leave();
+                None
+            }
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(key_state),
+                ..
+            } => match key_state {
+                KeyState::Pressed => keys.press(key),
+                KeyState::Repeated => keys.repeat(key),
+                KeyState::Released => keys.release(key),
+                _ => None,
+            },
+            wl_keyboard::Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => {
+                keys.set_modifiers(mods_depressed, mods_latched, mods_locked, group);
+                None
+            }
+            _ => None,
+        };
+        if let Some(event) = event {
+            state.events.push(Event::Key(event));
+        }
+    }
 }
 
 struct Scale;

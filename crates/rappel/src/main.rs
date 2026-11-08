@@ -13,6 +13,7 @@ use std::{
 
 use rappel_linux::{Event, Platform, PlatformOptions, Shortcut};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
+use rappel_vt::{KeyAction, KeyEvent, Mods};
 
 use crate::{
     args::Options,
@@ -113,8 +114,8 @@ fn run(options: &Options) -> Result<(), Error> {
                         platform.activate(token);
                     }
                 }
-                Event::Key { text } => {
-                    if text.is_some_and(|text| grid.type_text(&text)) {
+                Event::Key(event) => {
+                    if typed(&event).is_some_and(|text| grid.type_text(text)) {
                         pending = true;
                     }
                 }
@@ -159,6 +160,13 @@ fn run(options: &Options) -> Result<(), Error> {
     }
 }
 
+fn typed(event: &KeyEvent) -> Option<&str> {
+    let command = [Mods::CTRL, Mods::ALT, Mods::SUPER, Mods::HYPER, Mods::META]
+        .into_iter()
+        .any(|m| event.mods.contains(m) && !event.consumed.contains(m));
+    (event.action != KeyAction::Release && !command).then_some(event.text.as_str())
+}
+
 fn timeout(
     now: Instant,
     pending: bool,
@@ -179,7 +187,39 @@ fn timeout(
 mod tests {
     use std::path::Path;
 
+    use rappel_vt::Key;
+
     use super::*;
+
+    // Exercises which keys the sample takes the text of.
+    // Simulates presses, repeats and releases, with and without modifiers
+    // that the layout did not consume.
+    #[test]
+    fn types_the_text_of_keys_without_commands() {
+        let key = |action, mods, consumed, text: &str| KeyEvent {
+            key: Key::Char('a'),
+            action,
+            mods,
+            consumed,
+            text: text.to_owned(),
+            base: Some('a'),
+        };
+        let none = Mods::default();
+        // Presses and repeats give their text, releases none.
+        assert_eq!(typed(&key(KeyAction::Press, none, none, "a")), Some("a"));
+        assert_eq!(typed(&key(KeyAction::Repeat, none, none, "a")), Some("a"));
+        assert_eq!(typed(&key(KeyAction::Release, none, none, "a")), None);
+        // Shift and the locks leave the text as it is.
+        let shift = Mods::SHIFT | Mods::CAPS_LOCK;
+        assert_eq!(typed(&key(KeyAction::Press, shift, none, "A")), Some("A"));
+        // Ctrl, Alt, Super, Hyper and Meta make a command of the key.
+        for command in [Mods::CTRL, Mods::ALT, Mods::SUPER, Mods::HYPER, Mods::META] {
+            assert_eq!(typed(&key(KeyAction::Press, command, none, "a")), None);
+        }
+        // A modifier that the layout consumed to give the text does not.
+        let alt = key(KeyAction::Press, Mods::ALT, Mods::ALT, "\u{e5}");
+        assert_eq!(typed(&alt), Some("\u{e5}"));
+    }
 
     // Exercises the desktop file that comes with rappel.
     // Simulates GNOME matching the window's app ID with the file's name,

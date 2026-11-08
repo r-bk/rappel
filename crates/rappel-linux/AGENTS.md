@@ -1,8 +1,8 @@
 # rappel-linux
 
 The platform layer on Linux (vision 7, 8): Wayland through
-smithay-client-toolkit and calloop. The root `AGENTS.md` applies; these
-invariants add to it.
+smithay-client-toolkit and calloop, and the keyboard through xkbcommon.
+The root `AGENTS.md` applies; these invariants add to it.
 
 - The band's `wl_surface` lives as long as the process. `band_handle` hands
   its pointer to wgpu through `rappel-unsafe`, whose rule is that nothing
@@ -14,6 +14,13 @@ invariants add to it.
 - rappel requests the band's frame callbacks itself. Mesa creates the fifo
   and commit-timing objects of the band's swapchain, and a second one is a
   protocol error, so this crate never creates them.
+- rappel handles `wl_keyboard` itself with xkbcommon, not through the
+  keyboard of sctk. It reads the keymap with `read_exact_at`, which leaves
+  alone the offset of the file that Mutter shares between its clients,
+  and compiles it from a string, because `Keymap::new_from_fd` is unsafe.
+- A repeat or a release reaches the binary only after a press that
+  rappel reported. It keeps the key of that press, and takes the
+  modifiers held at its time.
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`.
 - The hotkey runs on a D-Bus thread, the only async code here. Its tests
