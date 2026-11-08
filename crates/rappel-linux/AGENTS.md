@@ -21,6 +21,8 @@ The root `AGENTS.md` applies; these invariants add to it.
 - A repeat or a release reaches the binary only after a press that
   rappel reported. It keeps the key of that press, and takes the
   modifiers held at its time.
+- rappel repeats keys itself only when the compositor gives a rate, and
+  repeats the last key pressed that the keymap repeats, as Mutter does.
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`.
 - The hotkey runs on a D-Bus thread, the only async code here. Its tests
