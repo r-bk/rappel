@@ -16,5 +16,6 @@ invariants add to it.
 - Every test that starts a session is `#[ignore]`, so that the check builds
   it but does not run it; `cargo xtask harness` runs it.
 - Async code runs only inside `zbus::block_on`. No tokio.
-- `org.gnome.Shell.Eval` and `--unsafe-mode` are private to GNOME Shell.
-  Check them again on every GNOME update.
+- `org.gnome.Shell.Eval` and `--unsafe-mode` are private to GNOME Shell,
+  and so are the members of `Main.layoutManager` that a session waits on
+  when it starts. Check them again on every GNOME update.
