@@ -469,7 +469,12 @@ impl Session {
                 f64::from(options.width) / 2.0,
                 f64::from(options.height) / 2.0,
             ),
-        )
+        )?;
+        self.wait_for("GNOME Shell to apply its struts", |session| {
+            let applied: bool =
+                session.eval("Main.layoutManager._updateRegionIdle === undefined")?;
+            Ok(applied.then_some(()))
+        })
     }
 
     fn start_bus(&mut self, name: &'static str, config: &str) -> Result<String, Error> {

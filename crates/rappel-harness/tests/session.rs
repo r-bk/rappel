@@ -31,6 +31,16 @@ fn starts_and_stops_an_isolated_shell() {
     })
     .unwrap();
     let dir = session.dir().to_owned();
+    // The work area already leaves out the top bar, whose strut GNOME Shell
+    // applies only at a redraw after its start-up.
+    let [top, bar]: [i32; 2] = session
+        .eval(
+            "const p = Main.layoutManager.panelBox;
+            [Main.layoutManager.getWorkAreaForMonitor(0).y, p.y + p.height]",
+        )
+        .unwrap();
+    assert!(bar > 0);
+    assert_eq!(top, bar);
     // The shell has that monitor, has left the overview and shows no window.
     let monitors: Vec<[i32; 4]> = session
         .eval(
