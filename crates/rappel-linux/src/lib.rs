@@ -1,3 +1,4 @@
+mod keyboard;
 mod portal;
 mod wayland;
 
