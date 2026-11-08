@@ -18,6 +18,7 @@ architecture and the roadmap.
 | `docs/plans/`        | work plans                                     |
 | `docs/sequences.md`  | the escape sequences that rappel handles       |
 | `docs/rendering.md`  | how rappel draws, for beginners                |
+| `docs/keyboard.md`   | how rappel reads the keyboard, for beginners   |
 | `xtask/`             | the local check pipeline, run as `cargo xtask` |
 | `.githooks/`         | git hooks, enabled by `cargo xtask hooks`      |
 | `deny.toml`          | dependency policy, checked by cargo-deny       |
@@ -348,4 +349,8 @@ The fast path skipped C1 controls inside UTF-8 sequences.
 - `docs/rendering.md` explains to beginners how rappel draws today. A change
   to what it describes, such as the passes, the atlas, the surfaces, the
   Wayland protocols or the threads, updates it in the same pull request.
+- `docs/keyboard.md` explains to beginners how rappel reads the keyboard
+  today. A change to what it describes, such as the keymap, compose, the
+  repeats, the key events, their encoding or the hotkey, updates it in the
+  same pull request.
 - `CHANGELOG.md` starts with the first release, together with its rules.

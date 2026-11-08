@@ -1,0 +1,703 @@
+# How rappel reads the keyboard
+
+This guide is for readers new to keyboard input. It follows a key from the
+keyboard to the bytes that a program in the terminal reads, and names the
+crate and the code that does each step. It covers Linux with GNOME, the
+only platform rappel runs on so far. The decisions behind each step, and
+their sources, are in the decision table of `docs/plans/terminal.md`, and
+the bytes that each key sends are listed in `docs/sequences.md`; the guide
+points to both. `docs/rendering.md` tells the other half: how rappel draws.
+
+rappel is in milestone M3 (vision 21). Today a key types a character into
+the fixed sample text of the band, and the shell arrives in step 13 of the
+terminal plan; "plan step" below means a step of that plan. Where a part is
+not built yet, the guide says so.
+
+## The path in one picture
+
+```mermaid
+flowchart LR
+    keyboard["keyboard"]
+    kernel["Linux kernel"]
+    gnome["GNOME Shell<br/>libinput, xkbcommon"]
+    linux["rappel-linux<br/>xkbcommon"]
+    main["rappel main loop"]
+    vt["rappel-vt<br/>the encoding"]
+    program["the shell<br/>(from plan step 13)"]
+    keyboard -->|a key goes down| kernel
+    kernel -->|key code| gnome
+    gnome -->|"keymap, keys, modifiers<br/>over Wayland"| linux
+    linux -->|KeyEvent| main
+    main -->|KeyEvent| vt
+    vt -->|bytes| main
+    main -->|bytes, through the PTY| program
+```
+
+| Part                       | Done by                               | What comes out                                     |
+| -------------------------- | ------------------------------------- | -------------------------------------------------- |
+| 1. Read the key            | the kernel and GNOME Shell            | a key code                                         |
+| 2. Describe the keys       | GNOME Shell, over Wayland             | the keymap                                         |
+| 3. Keep the state          | GNOME Shell, copied by `rappel-linux` | the layout and the modifiers in use                |
+| 4. Find what the key means | `rappel-linux`                        | a `KeyEvent`: the key, its text and its modifiers  |
+| 5. Compose                 | `rappel-linux`                        | one character from a dead key and the key after it |
+| 6. Repeat                  | GNOME Shell, or `rappel-linux`        | the repeats of a held key                          |
+| 7. Encode                  | `rappel-vt`                           | the bytes that the program reads                   |
+
+## Words used here
+
+| Word             | Meaning                                                                                                                                                          |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| key code         | the number of a key, from the kernel. It names the place of the key, not what is printed on it                                                                   |
+| keymap           | a text that says what each key gives in each layout and level, which keys are modifiers, and which modifiers pick which level                                    |
+| XKB              | the X Keyboard Extension. Its keymaps describe keyboards on Wayland too                                                                                          |
+| xkbcommon        | the library that compiles XKB keymaps and keeps the state of a keyboard. GNOME Shell and rappel both use it                                                      |
+| layout           | one arrangement of characters on the keys, such as US or German. A keymap can hold several, which XKB calls groups                                               |
+| keysym           | a number that names what a key gives: a character such as `a`, or a function such as `Left` or `Escape`                                                          |
+| level            | one of the keysyms of a key in a layout. The modifiers held pick it: the 2 key of a US layout gives 2 at the first level, and @ at the second, with Shift        |
+| modifier         | a key held to change what other keys give or mean, such as Shift, Ctrl, Alt or Super. Caps Lock and Num Lock are modifiers that stay on after a press: they lock |
+| real modifier    | one of the eight modifier bits of XKB: Shift, Lock, Control, and Mod1 to Mod5                                                                                    |
+| virtual modifier | a modifier with a name, such as Alt, Super or NumLock, which the keymap puts on real modifiers                                                                   |
+| dead key         | a key that types nothing itself but changes the key after it, such as an acute accent that turns e into e with an acute, U+00E9                                  |
+| compose          | joining a sequence of keys into one character, as a dead key does                                                                                                |
+| focus            | the window that gets the keys. GNOME gives it to one window at a time                                                                                            |
+| seat             | a group of keyboards, pointers and touch devices, with one keyboard focus and one pointer focus, as Wayland defines it                                           |
+| escape sequence  | bytes that start with `ESC` (0x1b) and carry a message, such as which key was pressed                                                                            |
+| CSI, SS3         | the two starts of the escape sequences of keys: `ESC [` and `ESC O`                                                                                              |
+| PTY              | the pseudo-terminal that joins rappel and the shell. What rappel writes to it, the shell reads as typed                                                          |
+
+Sources for the words of XKB: the documentation of
+[key codes](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L85-L113),
+[keysyms](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L116-L153),
+[layouts](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L156-L183),
+[levels](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L188-L199),
+[modifiers](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L202-L226)
+and [compose](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon-compose.h#L29-L61)
+in libxkbcommon, the real modifiers in the `modifier_map` lines of
+xkeyboard-config's
+[pc symbols](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.46/symbols/pc#L29-L56),
+and the [seat](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2004-L2010)
+of the Wayland protocol.
+
+## GNOME Shell and rappel
+
+rappel never reads a keyboard device. GNOME Shell does, and passes the keys
+to the window that has the focus, over the Wayland connection, through a
+`wl_keyboard` object
+([wl_keyboard](https://wayland.app/protocols/wayland#wl_keyboard)).
+
+What GNOME Shell does for rappel:
+
+- **It reads the keyboards.** Mutter, the library GNOME Shell is built on,
+  reads them through libinput
+  ([meta-seat-impl.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/native/meta-seat-impl.c#L2425)).
+  One `wl_keyboard` stands for all the keyboards of the seat
+  ([wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2578-L2592)).
+- **It keeps the state of the keyboard**: which keys are down, which
+  modifiers are on, and which layout is in use (part 3).
+- **It sends the keymap** when rappel creates its `wl_keyboard`, and again
+  when the keymap changes
+  ([meta-wayland-keyboard.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-keyboard.c#L786),
+  [L147-L156](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-keyboard.c#L147-L156)).
+- **It gives the keys to one window**, the one with the focus, at its
+  toplevel surface
+  ([meta-wayland.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland.c#L485-L495)).
+  It sends `enter` when the focus comes, `leave` when it goes, and keys
+  only in between
+  ([wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2674-L2704)).
+- **It sends each press and release** with the key code of the kernel,
+  and after a key that changes the modifiers, the new modifiers (part 3).
+- **It repeats a held key.** On GNOME 50 and 51 it sends the repeats
+  itself (part 6).
+- **It sends the hotkey**, through the GlobalShortcuts portal rather than
+  `wl_keyboard`, also while rappel is hidden
+  ([The hotkey](#the-hotkey)).
+
+What rappel does:
+
+- **It keeps a copy of the state.** It compiles the keymap with xkbcommon,
+  and sets its state from the modifiers that GNOME Shell sends (parts 2
+  and 3).
+- **It works out what each key means**: which key it is, the text it
+  types and the modifiers held (part 4).
+- **It composes dead keys** (part 5).
+- **It repeats keys** on a compositor that leaves the repeats to it
+  (part 6).
+- **It encodes each key** for the program in the terminal, in the form
+  that the program asked for (part 7).
+
+All of it runs on the main thread of rappel, in its calloop event loop
+(vision 7). The hotkey alone comes on a thread of its own.
+
+## 1. The key code
+
+Each key has a number, its key code, which names its place on the
+keyboard, not what is printed on it. The Linux kernel lists the codes in
+`input-event-codes.h`: `KEY_A`, 30, is the key that shows A on a US
+keyboard, whatever layout is in use
+([input-event-codes.h](https://github.com/torvalds/linux/blob/v6.17/include/uapi/linux/input-event-codes.h#L105)).
+The Y key, `KEY_Y`, 21, types y with a US layout and z with a German one:
+the code stays the same, and only the layout changes what the key gives.
+
+GNOME Shell passes the code as it is in each `wl_keyboard.key` event. XKB
+keymaps, which come from X11, number the keys of Linux 8 higher than the
+kernel does, so rappel adds 8 before it asks xkbcommon about a key
+(`keycode` in `crates/rappel-linux/src/keyboard.rs`;
+[wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2594-L2603),
+[xkbcommon.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L99-L109)).
+
+## 2. The keymap
+
+The keymap is a text in the format of XKB. It describes every key: the
+keysyms it gives at each level of each layout, and which modifiers it
+sets. The US layout of xkeyboard-config holds, among others, these two
+lines
+([us](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.46/symbols/us#L10),
+[L35](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.46/symbols/us#L35)):
+
+```text
+key <AE02> {[ 2, at ]};
+key <AC01> {[ a, A ]};
+```
+
+`<AC01>` is the name of the key with the code `KEY_A`, 38 in XKB
+([evdev](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.46/keycodes/evdev#L39)),
+and the keysyms between the brackets are its levels: `a` at the first,
+`A` at the second. The German layout gives `<AD06>`, the key of `KEY_Y`,
+the keysyms `z` and `Z`, and two more at the levels that AltGr picks
+([de](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.46/symbols/de#L18)).
+
+GNOME Shell sends the keymap as a `wl_keyboard.keymap` event: a file
+descriptor and a size
+([wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2605-L2617)).
+The file is a sealed memory file that Mutter hands to every client of
+`wl_keyboard` version 7 or later, so a client that moves its read offset
+moves it for the others
+([meta-wayland-keyboard.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-keyboard.c#L126-L129),
+[mtk-anonymous-file.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/mtk/mtk/mtk-anonymous-file.c#L295-302)).
+`Keys::read_keymap` in `crates/rappel-linux/src/keyboard.rs` therefore:
+
+1. reads the file from offset 0 with `read_exact_at`, which leaves the
+   offset alone;
+2. cuts the text at its first NUL byte, which ends the keymap;
+3. compiles it with `Keymap::new_from_string`. The crate's
+   `Keymap::new_from_fd`, which maps the file, is unsafe, and rappel keeps
+   unsafe code in `rappel-unsafe` only (vision 6.3).
+
+A keymap that cannot be read or compiled leaves rappel without keys until
+the next one, with a warning in the log. Keys that come before the first
+keymap are dropped.
+
+## 3. The state: modifiers and layouts
+
+GNOME Shell holds the state of the keyboard: which keys are down, which
+modifiers are on, and which layout is in use. xkbcommon calls the
+compositor the server and the program a client: the server feeds the keys
+into its state and sends the result, and the client copies it
+([xkbcommon.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L1843-L1866)).
+
+So rappel never feeds its keys into its own state. After each key that
+changes the modifiers, GNOME Shell sends a `wl_keyboard.modifiers` event
+with four numbers, and rappel puts them into its `xkb::State`
+(`Keys::set_modifiers`;
+[wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2706-L2727)):
+
+| Number    | What it holds                                               | Example                                      |
+| --------- | ----------------------------------------------------------- | -------------------------------------------- |
+| depressed | the modifiers whose keys are held down                      | Shift, while it is held                      |
+| latched   | the modifiers that apply to the next key only               | Shift, after a key that latches it           |
+| locked    | the modifiers that stay on until their key is pressed again | Caps Lock, Num Lock                          |
+| group     | the layout in use, counted from 0                           | 1, after a switch from US to a second layout |
+
+Sources for the meanings:
+[xkbcommon.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L1882-L1895).
+
+### Levels
+
+The state picks the level of each key, and so its keysym
+([xkbcommon.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L188-L199)).
+These come from the tests in `keyboard.rs`:
+
+| Key code  | Layout  | Held        | Keysym        | Text   |
+| --------- | ------- | ----------- | ------------- | ------ |
+| `KEY_A`   | US      | nothing     | `a`           | a      |
+| `KEY_A`   | US      | Shift       | `A`           | A      |
+| `KEY_Y`   | German  | nothing     | `z`           | z      |
+| `KEY_Q`   | German  | AltGr       | `at`          | @      |
+| `KEY_C`   | Russian | nothing     | `Cyrillic_es` | U+0441 |
+| `KEY_KP1` | US      | nothing     | `KP_End`      | none   |
+| `KEY_KP1` | US      | Num Lock on | `KP_1`        | 1      |
+
+The German layout puts @ at the third level of the Q key, and AltGr picks
+that level
+([latin](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.46/symbols/latin#L19),
+[de](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.46/symbols/de#L4-L37)).
+
+### Modifiers
+
+XKB has eight real modifiers: Shift, Lock, Control and Mod1 to Mod5. The
+names that programs know, such as Alt and Super, are virtual modifiers,
+which the keymap puts on real ones. In the pc symbols of
+xkeyboard-config, Alt and Meta are on Mod1, Num Lock on Mod2, Super on
+Mod4, and AltGr on Mod5
+([pc](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.46/symbols/pc#L29-L56)).
+
+A `KeyEvent` carries the eight modifiers of the kitty keyboard protocol
+(`Mods` in `crates/rappel-vt/src/mods.rs`). When the keymap comes,
+rappel finds the real modifiers under each of them, by switching real
+modifiers on and off in a state of its own and asking xkbcommon which
+names it reports (`modifiers` in `keyboard.rs`):
+
+| Modifier of the protocol | Its name in the keymap | Real modifier in the pc symbols                             |
+| ------------------------ | ---------------------- | ----------------------------------------------------------- |
+| Shift                    | `Shift`                | Shift                                                       |
+| Alt                      | `Alt`, else `Mod1`     | Mod1                                                        |
+| Ctrl                     | `Control`              | Control                                                     |
+| Super                    | `Super`, else `Mod4`   | Mod4                                                        |
+| Hyper                    | `Hyper`                | none, unless an option of xkeyboard-config adds it          |
+| Meta                     | `Meta`                 | Mod1, which Alt has already, so rappel does not report Meta |
+| Caps Lock                | `Lock`                 | Lock                                                        |
+| Num Lock                 | `NumLock`, else `Mod2` | Mod2                                                        |
+
+A modifier counts only on the real modifiers that no modifier above it in
+the table uses. Otherwise every Alt would come with Meta, since xkbcommon
+may report a virtual modifier as on when another one on the same real
+modifier is
+([xkbcommon.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L2232-L2235);
+plan decision "Hyper and Meta count only on a real modifier"). AltGr has
+no bit in the protocol: it only picks levels.
+
+## 4. What a key means: the KeyEvent
+
+For each key event, rappel builds a `KeyEvent` of `rappel-vt`
+(`Keys::press` and `Keys::event` in `keyboard.rs`, `KeyEvent` in
+`crates/rappel-vt/src/keys.rs`). It carries what the kitty keyboard
+protocol needs (plan step 12):
+
+```mermaid
+classDiagram
+    class KeyEvent {
+        +Key key
+        +KeyAction action
+        +Mods mods
+        +Mods consumed
+        +String text
+        +Option~char~ base
+    }
+    class Key {
+        <<enumeration>>
+        Char(char)
+        Escape, Enter, Tab, Backspace
+        Left, Right, Up, Down, Home, End
+        Insert, Delete, PageUp, PageDown
+        F(u8)
+        Keypad(KeypadKey)
+        Media(MediaKey)
+        Modifier(ModifierKey)
+        CapsLock, NumLock, ScrollLock
+        Menu, PrintScreen, Pause
+    }
+    class KeyAction {
+        <<enumeration>>
+        Press
+        Repeat
+        Release
+    }
+    KeyEvent *-- Key
+    KeyEvent *-- KeyAction
+```
+
+- **`key`** says which key it is, whatever the modifiers held: Ctrl+a and
+  Ctrl+Shift+a are both the key a, with other modifiers. rappel looks in
+  this order (`key` in `keyboard.rs`):
+  1. a key of the keypad, by the keysym of the level held, since Num Lock
+     picks between the digits and the moves;
+  2. a function key, such as Escape, Enter, the arrows, F1 to F35, the
+     media keys and the modifier keys, by the keysym of the first level,
+     then of the level held;
+  3. the character of the first level, then of the level held.
+
+  So Shift+a is the key a, Shift+Tab, whose keysym is `ISO_Left_Tab`, is
+  still Tab, and AltGr+q on a German layout is the key q, as in Ghostty
+  (plan decision "The key of a `KeyEvent` is the keysym at the first
+  level").
+- **`text`** is what the key types: the characters of the keysyms at the
+  level held, or nothing when one of them is a control character. Enter,
+  Tab, Escape and Backspace type nothing here. Ctrl+c has the text c:
+  xkbcommon would give the control character 0x03 that Ctrl makes
+  ([xkbcommon.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L586-L595)),
+  which the encoding of part 7 makes itself where it needs it.
+- **`mods`** are the modifiers of the protocol that are on. A modifier key
+  carries its own modifier on its press, though GNOME Shell sets it only
+  after the key, and its release keeps it while another key of the same
+  modifier is held, as the protocol asks (plan decision "A modifier key
+  sets its own modifier").
+- **`consumed`** are the modifiers that may change the keysym of this key,
+  as xkbcommon reports them
+  ([xkbcommon.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L2338-L2396)).
+  For a letter of the US layout they are Shift and Caps Lock. They tell
+  the encoding of part 7 that Shift made the A of Shift+a, rather than
+  asking for a shortcut.
+- **`base`** is the key at the same place on the US PC-101 layout, which
+  the kitty protocol can report, so that shortcuts work on any layout
+  ([keyboard-protocol.rst](https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L170-L174)).
+  rappel takes it from a table by key code (`base` in `keyboard.rs`).
+- **`action`** is a press, a repeat (part 6) or a release.
+
+Examples, from the tests in `keyboard.rs`:
+
+| Keys typed            | Layout  | `key`                 | `text` | `mods`      | `base` |
+| --------------------- | ------- | --------------------- | ------ | ----------- | ------ |
+| a                     | US      | `Char('a')`           | a      | none        | a      |
+| Shift+a               | US      | `Char('a')`           | A      | Shift       | a      |
+| a, Caps Lock on       | US      | `Char('a')`           | A      | Caps Lock   | a      |
+| Ctrl+c                | US      | `Char('c')`           | c      | Ctrl        | c      |
+| Ctrl+Shift+1          | US      | `Char('1')`           | !      | Ctrl, Shift | 1      |
+| Shift+Tab             | US      | `Tab`                 | none   | Shift       | none   |
+| 1 of the keypad       | US      | `Keypad(End)`         | none   | none        | none   |
+| the same, Num Lock on | US      | `Keypad(One)`         | 1      | Num Lock    | none   |
+| Left Shift            | US      | `Modifier(LeftShift)` | none   | Shift       | none   |
+| Y                     | German  | `Char('z')`           | z      | none        | y      |
+| AltGr+q               | German  | `Char('q')`           | @      | none        | q      |
+| C                     | Russian | `Char('\u{441}')`     | U+0441 | none        | c      |
+
+## 5. Dead keys and compose
+
+On a German layout, the key left of Backspace, `KEY_EQUAL`, gives the
+keysym `dead_acute` at its first level
+([de](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.46/symbols/de#L15)).
+It types nothing. The next key decides: e makes e with an acute, U+00E9,
+and a key that no sequence continues with cancels it. A compose table lists
+such sequences; libxkbcommon reads it, and a compose state follows the keys
+through it
+([xkbcommon-compose.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon-compose.h#L29-L61)).
+
+`Keys::press` feeds the keysym of each press to the compose state, and
+acts on what it answers:
+
+| Answer    | What rappel does                                                                   |
+| --------- | ---------------------------------------------------------------------------------- |
+| composing | the key starts or continues a sequence: no event                                   |
+| composed  | the press of the last key carries the composed text, with its own key: `e`, U+00E9 |
+| cancelled | the key ends the sequence without a match: no event, and none for its release      |
+| nothing   | the key is not part of a sequence: its event as usual                              |
+
+Only presses go through compose. The release of e, and its repeats, carry
+its own text e. A sequence also ends when the focus leaves, so that a dead
+key typed before does not join the first key after the focus comes back
+(plan decision "A key that ends a compose sequence without a match is
+dropped").
+
+The table depends on the locale. rappel takes it from `LC_ALL`, else
+`LC_CTYPE`, else `LANG`, else `C`, as libxkbcommon suggests (`locale` in
+`keyboard.rs`;
+[xkbcommon-compose.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon-compose.h#L132-L176)).
+libxkbcommon then looks for the user's own Compose file, named by
+`XCOMPOSEFILE`, or at `$XDG_CONFIG_HOME/XCompose` or `~/.XCompose`,
+before the file of the system for that locale
+([xkbcommon-compose.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon-compose.h#L180-L218)).
+Without a table, rappel says so in the log, and dead keys do not compose.
+
+rappel composes itself because GNOME Shell passes keys through an input
+method only for a client that enables text-input-v3
+([meta-wayland-text-input.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-text-input.c#L1166-1190)).
+
+> Not built yet: input methods, such as those for Chinese or Japanese,
+> come through text-input-v3 in M6 (vision 1.1, 21).
+
+## 6. Repeats
+
+A held key types again and again, after a delay. Wayland lets either side
+do it:
+
+- **The program repeats.** The compositor sends `repeat_info` with a rate,
+  in keys per second, and a delay, in milliseconds, and the program
+  repeats the key with a timer of its own
+  ([wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2737-L2756)).
+- **The compositor repeats.** Since version 10 of `wl_keyboard`, it can
+  send a rate of 0, then a `key` event in the state `repeated` for each
+  repeat
+  ([wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2657-L2704)).
+
+GNOME 50 and 51 do the second. The links below point to Mutter 51, and
+Mutter 50 has the same code
+([meta-wayland-versions.h](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.0/src/wayland/meta-wayland-versions.h#L38),
+[meta-wayland-keyboard.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.0/src/wayland/meta-wayland-keyboard.c#L805-L806)).
+Mutter offers `wl_seat` in version 10
+([meta-wayland-versions.h](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-versions.h#L38)),
+smithay-client-toolkit binds it in any version up to 10
+([mod.rs](https://github.com/Smithay/client-toolkit/blob/v0.21.1/src/seat/mod.rs#L99)),
+and Mutter gives the `wl_keyboard` the version of the seat
+([meta-wayland-keyboard.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-keyboard.c#L781-L782)).
+To a `wl_keyboard` of version 10, Mutter sends a rate of 0, and the
+repeats as `repeated` key events
+([L375-L409](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-keyboard.c#L375-L409),
+[L276-L294](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-keyboard.c#L276-L294)).
+A harness test checks that a held key reaches rappel as repeats
+(`crates/rappel-linux/tests/band.rs`).
+
+```mermaid
+sequenceDiagram
+    participant Shell as GNOME Shell
+    participant Linux as rappel-linux
+    participant Main as rappel main loop
+    Shell->>Linux: repeat_info: rate 0
+    Shell->>Linux: key 30 pressed
+    Linux->>Main: KeyEvent a, Press, text a
+    Note over Shell: after the delay
+    loop while the key is held
+        Shell->>Linux: key 30 repeated
+        Linux->>Main: KeyEvent a, Repeat, text a
+    end
+    Shell->>Linux: key 30 released
+    Linux->>Main: KeyEvent a, Release
+```
+
+A repeat keeps the key of its press, and takes the modifiers and the text
+of its own time: Shift pressed while a repeats makes the next repeats A
+(`Keys::repeat`). A release keeps the key of its press too, so a key of
+the keypad pressed as End is released as End, even when Num Lock changed
+meanwhile.
+
+On a compositor that gives a rate, `Repeat` in `keyboard.rs` repeats the
+key itself, with a timer in the main loop. The first repeat comes after
+the delay, the next ones every 1 / rate seconds. It repeats the last key
+pressed that the keymap repeats, as Mutter's own repeat does
+([meta-seat-impl.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/native/meta-seat-impl.c#L694-718)):
+
+- the keymap says which keys repeat; Shift, for one, does not
+  ([xkbcommon.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon.h#L1770-L1785));
+- a key that does not repeat, such as Shift pressed meanwhile, leaves the
+  repeat running;
+- a second key that repeats takes the repeat over;
+- the release of the key that repeats stops it, and so do the focus
+  leaving, a new keymap and a new `repeat_info`.
+
+rappel reports a repeat or a release only for a key whose press it
+reported. A key held when the focus came is in the list of the `enter`
+event, but the protocol tells programs not to make presses of that list
+([wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2619-L2638)),
+and a key that compose took has no event either. Their releases would
+reach a program as the end of a press it never saw.
+
+## 7. From a KeyEvent to bytes
+
+A program in a terminal reads keys as bytes. `Terminal::encode_key` in
+`crates/rappel-vt/src/terminal.rs` turns a `KeyEvent` into them
+(`encode` in `crates/rappel-vt/src/keys.rs`). It picks the form that the
+program asked for, with escape sequences that the program printed earlier:
+
+- **The kitty keyboard protocol**, while the program has set any of its
+  flags, such as with `CSI > 1 u`. The primary and the alternate screen
+  each keep a stack of flags of their own, as the protocol asks
+  ([keyboard-protocol.rst](https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L281-L339)).
+- **The legacy forms** otherwise: those of xterm, changed by the modes of
+  the cursor keys (DECCKM) and the keypad and by modifyOtherKeys, and the
+  CSI u form of fixterms for the Ctrl combinations that have no other. A
+  release sends nothing.
+
+The kitty protocol was made because the legacy forms are ambiguous and
+incomplete: they carry no repeats or releases, few modifiers, and an `ESC`
+alone looks like the start of a sequence
+([keyboard-protocol.rst](https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L4-L26)).
+
+| Keys typed | Legacy                          | Kitty, flag 1  |
+| ---------- | ------------------------------- | -------------- |
+| a          | `a`                             | `a`            |
+| Shift+a    | `A`                             | `A`            |
+| Ctrl+c     | 0x03                            | `CSI 99 ; 5 u` |
+| Alt+a      | `ESC a`                         | `CSI 97 ; 3 u` |
+| Escape     | `ESC`                           | `CSI 27 u`     |
+| Enter      | `CR`                            | `CR`           |
+| Up         | `CSI A`, or `SS3 A` with DECCKM | `CSI A`        |
+| Ctrl+Up    | `CSI 1 ; 5 A`                   | `CSI 1 ; 5 A`  |
+| F5         | `CSI 15 ~`                      | `CSI 15 ~`     |
+
+The number after the `;` is 1 plus the sum of the modifiers: Shift 1,
+Alt 2, Ctrl 4, and so on. `docs/sequences.md` lists every form, under
+"Keys" and "The kitty keyboard protocol", with the reason for each.
+
+`encode_key` takes from the `KeyEvent` what each form needs:
+
+- the **text** for the keys that type, and with Alt the text after `ESC`;
+- the **key**, for the code of a CSI form: 99 is the code point of c, so
+  Ctrl+c and Ctrl+Shift+c have the same code;
+- the **consumed** modifiers, so that under the kitty protocol Shift+a
+  sends A rather than a CSI form, and an Alt that the layout used to make
+  a character adds no `ESC`;
+- the **base** key, for Ctrl on a layout whose letters are not ASCII: Ctrl
+  with the C key of a Russian layout sends 0x03, as on a US one. Flag 4 of
+  the kitty protocol also reports it, after the code of the key, as in
+  `CSI code : shifted : base u`;
+- the **action**, for the repeats and releases that flag 2 of the kitty
+  protocol reports.
+
+> Not built yet: today the binary does not encode keys. It takes the text
+> of a press or a repeat without Ctrl, Alt, Super, Hyper or Meta, unless
+> the layout consumed them, and the sample draws its first character
+> (`typed` in `crates/rappel/src/main.rs`, `Grid::type_text` in
+> `crates/rappel/src/grid.rs`). From plan step 13 the main loop encodes
+> each key at once and queues the bytes for the IO thread, which writes
+> them to the PTY, without waiting for a frame (`docs/rendering.md`,
+> threads). Plan step 14 adds keys of rappel's own, Ctrl+Shift+C and
+> Ctrl+Shift+V for the clipboard, and M6 brings key bindings (vision 21).
+
+## The focus
+
+GNOME Shell sends keys only to the window with the keyboard focus. rappel
+holds it on its toplevel surface, not on the band (`docs/rendering.md`,
+part 6).
+
+- **When the focus leaves**, the protocol forgets which keys are down
+  ([wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2640-L2655)).
+  rappel stops its repeat (`KeyboardEvents` in
+  `crates/rappel-linux/src/wayland.rs`), then ends a compose sequence and
+  forgets the keys it saw pressed (`Keys::leave`). A key held while the
+  focus leaves gets no release.
+- **The binary learns about the focus from the window**, not from
+  `wl_keyboard`: GNOME Shell marks the window activated in its configure
+  events, and `rappel-linux` passes the change on as `Event::Focus`
+  (`configure` in `crates/rappel-linux/src/wayland.rs`). The binary uses
+  it to decide whether the hotkey hides the window or gives it the focus
+  (`Toggle::hotkey` in `crates/rappel/src/toggle.rs`).
+
+> Not built yet: from plan step 13 the binary also tells `rappel-vt` about
+> the focus, which reports it to a program that set mode 1004
+> (`docs/sequences.md`, modes).
+
+## The hotkey
+
+The hotkey that shows and hides rappel does not come through `wl_keyboard`,
+which sends keys only to the window with the focus. It comes from the
+GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
+8.5):
+
+1. At start, the binary binds a shortcut with the ID `toggle` and the
+   preferred trigger F11 (`HOTKEY` and `HOTKEY_TRIGGER` in
+   `crates/rappel/src/main.rs`). GNOME asks the user to confirm a
+   shortcut whose ID it has not stored yet.
+2. The D-Bus thread of `rappel-linux` waits for the portal's `Activated`
+   signal, sent when the key goes down, and `Deactivated`, sent when it
+   comes up (`crates/rappel-linux/src/portal.rs`).
+3. The portal sends `Activated` again for every repeat of a held key.
+   rappel takes the first one, and ignores the rest until `Deactivated`
+   (`Repeats` in `portal.rs`), so a held hotkey toggles once.
+4. Each `Activated` carries an activation token, which the thread sends to
+   the main loop as `Event::Hotkey`. The binary shows the window with it,
+   and GNOME Shell gives the window the focus (`Platform::activate`).
+
+## One key press, step by step
+
+Shift, then a, on GNOME 50 or 51 with a US layout. From plan step 13 the
+main loop passes the key to `rappel-vt` in place of the sample:
+
+```mermaid
+sequenceDiagram
+    participant Kernel as Linux kernel
+    participant Shell as GNOME Shell
+    participant Linux as rappel-linux
+    participant Main as rappel main loop
+    participant VT as rappel-vt
+    Kernel->>Shell: KEY_LEFTSHIFT down
+    Shell->>Linux: key 42 pressed
+    Linux->>Main: KeyEvent LeftShift, Press, mods Shift
+    Shell->>Linux: modifiers: Shift depressed
+    Linux->>Linux: set the state: Shift on
+    Kernel->>Shell: KEY_A down
+    Shell->>Linux: key 30 pressed
+    Linux->>Linux: keysym A at the second level, no compose sequence
+    Linux->>Main: KeyEvent a, Press, text A, mods Shift
+    alt today
+        Main->>Main: the sample draws A
+    else from plan step 13
+        Main->>VT: encode_key
+        VT-->>Main: the byte of A
+        Main->>Main: queue it for the IO thread and the PTY
+    end
+    Kernel->>Shell: KEY_A up
+    Shell->>Linux: key 30 released
+    Linux->>Main: KeyEvent a, Release, mods Shift
+```
+
+## The main types
+
+```mermaid
+classDiagram
+    class Platform {
+        <<rappel-linux>>
+        +dispatch(timeout) Vec~Event~
+        +bind_hotkey(shortcut)
+    }
+    class Event {
+        <<rappel-linux>>
+        Key(KeyEvent)
+        Focus(bool)
+        Hotkey(token)
+    }
+    class KeyboardEvents {
+        <<rappel-linux>>
+        the handler of wl_keyboard events
+    }
+    class Keys {
+        <<rappel-linux>>
+        +read_keymap(file, size)
+        +set_modifiers(depressed, latched, locked, group)
+        +set_repeat(rate, delay)
+        +press(code) Option~KeyEvent~
+        +repeat(code) Option~KeyEvent~
+        +release(code) Option~KeyEvent~
+        +leave()
+    }
+    class Repeat {
+        <<rappel-linux>>
+        +press(keys, code, tick) Option~KeyEvent~
+        +release(keys, code) Option~KeyEvent~
+        +stop()
+    }
+    class Layout {
+        <<rappel-linux>>
+        keymap
+        state
+        modifiers
+    }
+    class KeyEvent {
+        <<rappel-vt>>
+    }
+    class Terminal {
+        <<rappel-vt>>
+        +encode_key(event, out)
+    }
+    Platform ..> Event : gives
+    KeyboardEvents ..> Keys : feeds
+    KeyboardEvents ..> Repeat : passes presses and releases
+    Repeat ..> Keys : passes presses and releases
+    Keys *-- Layout : from the keymap
+    Keys ..> KeyEvent : builds
+    Event *-- KeyEvent
+    Terminal ..> KeyEvent : encodes
+```
+
+- `KeyboardEvents` takes the `wl_keyboard` events in
+  `crates/rappel-linux/src/wayland.rs` and hands them to `Keys` and
+  `Repeat`.
+- `Keys` holds the xkbcommon context, the compose state, the `Layout` of
+  the current keymap, the keys it saw pressed, and the repeat rate.
+- `Layout` holds the keymap, the state that mirrors GNOME Shell's, and the
+  real modifiers under each modifier of the protocol.
+- `Terminal` keeps the modes and the kitty flags that decide the encoding.
+
+The rules that this code keeps are in the `AGENTS.md` files of
+`rappel-linux` and `rappel-vt`, and in the root `AGENTS.md`, which forbids
+unsafe code outside `rappel-unsafe` and any log of what the user types.
+
+## Read next
+
+- `docs/sequences.md`, "Keys" and "The kitty keyboard protocol", for every
+  byte that a key sends.
+- `docs/plans/terminal.md`: steps 6, 12 and 13, and the decision table,
+  for the reasons and their sources.
+- Vision 7 for the threads, 8.5 for the hotkey, and 11 for the terminal
+  core.
+- The [kitty keyboard protocol](https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1)
+  and the [wl_keyboard](https://wayland.app/protocols/wayland#wl_keyboard)
+  interface.
+- `docs/rendering.md` for what happens on screen after a key.

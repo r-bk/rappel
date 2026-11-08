@@ -340,6 +340,9 @@ frame
 
 ## 8. Platform layer: Wayland
 
+`docs/keyboard.md` explains the keyboard to readers new to it, from a key
+press to the bytes that the shell reads.
+
 ### 8.1 Protocols
 
 Used on Mutter 50 and 51, all listed as supported in

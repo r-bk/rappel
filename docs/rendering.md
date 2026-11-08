@@ -795,5 +795,6 @@ joins them all (vision 6.2).
   rendering and 10 for text.
 - ADR 0001 for the text stack, and ADR 0003 for wgpu and the choice of GPU.
 - `docs/plans/text.md` and `docs/plans/terminal.md` for the steps.
+- `docs/keyboard.md` for the keys, from the keyboard to the shell.
 - The `AGENTS.md` files of `rappel-text`, `rappel-ui` and `rappel-render`
   for the rules each crate keeps.
