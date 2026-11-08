@@ -13,7 +13,9 @@ applies; these invariants add to it.
   that thread blocks no signal (terminal plan). The shell inherits the
   signal mask of the spawning thread, and pty-process sets close-on-exec
   on a new master only after it opens it, so a fork on another thread in
-  between keeps that master open in the child.
+  between keeps that master open in the child. The descriptors that rappel
+  inherited without close-on-exec stay open in the shell too: no safe call
+  closes them (terminal plan).
 - `Shell::pidfd` turns readable when the shell exits, and
   `Shell::try_wait` then reaps it. The end of the output on the master is
   no sign of the exit: a job of the shell may keep the terminal open.
