@@ -8,10 +8,10 @@ their sources, are in the decision table of `docs/plans/terminal.md`, and
 the bytes that each key sends are listed in `docs/sequences.md`; the guide
 points to both. `docs/rendering.md` tells the other half: how rappel draws.
 
-rappel is in milestone M3 (vision 21). Today a key types a character into
-the fixed sample text of the band, and the shell arrives in step 13 of the
-terminal plan; "plan step" below means a step of that plan. Where a part is
-not built yet, the guide says so.
+rappel is in milestone M3 (vision 21). Today a key goes to the shell that
+runs in the band, and the terminal plan, `docs/plans/terminal.md`, brings
+the rest of the milestone; "plan step" below means a step of that plan.
+Where a part is not built yet, the guide says so.
 
 ## The path in one picture
 
@@ -23,7 +23,7 @@ flowchart LR
     linux["rappel-linux<br/>xkbcommon"]
     main["rappel main loop"]
     vt["rappel-vt<br/>the encoding"]
-    program["the shell<br/>(from plan step 13)"]
+    program["the shell"]
     keyboard -->|a key goes down| kernel
     kernel -->|key code| gnome
     gnome -->|"keymap, keys, modifiers<br/>over Wayland"| linux
@@ -531,14 +531,13 @@ Alt 2, Ctrl 4, and so on. `docs/sequences.md` lists every form, under
 - the **action**, for the repeats and releases that flag 2 of the kitty
   protocol reports.
 
-> Not built yet: today the binary does not encode keys. It takes the text
-> of a press or a repeat without Ctrl, Alt, Super, Hyper or Meta, unless
-> the layout consumed them, and the sample draws its first character
-> (`typed` in `crates/rappel/src/main.rs`, `Grid::type_text` in
-> `crates/rappel/src/grid.rs`). From plan step 13 the main loop encodes
-> each key at once and queues the bytes for the IO thread, which writes
-> them to the PTY, without waiting for a frame (`docs/rendering.md`,
-> threads). Plan step 14 adds keys of rappel's own, Ctrl+Shift+C and
+The main loop encodes each key at once and queues the bytes for the IO
+thread, which writes them to the PTY, without waiting for a frame
+(`Io::send_key` in `crates/rappel/src/io.rs`, `docs/rendering.md`,
+threads). The line discipline of the PTY may echo them, and the shell
+reads them.
+
+> Not built yet: plan step 14 adds keys of rappel's own, Ctrl+Shift+C and
 > Ctrl+Shift+V for the clipboard, and M6 brings key bindings (vision 21).
 
 ## The focus
@@ -559,10 +558,10 @@ part 6).
   (`configure` in `crates/rappel-linux/src/wayland.rs`). The binary uses
   it to decide whether the hotkey hides the window or gives it the focus
   (`Toggle::hotkey` in `crates/rappel/src/toggle.rs`).
-
-> Not built yet: from plan step 13 the binary also tells `rappel-vt` about
-> the focus, which reports it to a program that set mode 1004
-> (`docs/sequences.md`, modes).
+- **The binary tells `rappel-vt` about the focus** (`Io::set_focus`),
+  which reports it to a program that set mode 1004
+  (`docs/sequences.md`, modes), and draws the cursor as a hollow box while
+  the focus is away.
 
 ## The hotkey
 
@@ -587,8 +586,8 @@ GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
 
 ## One key press, step by step
 
-Shift, then a, on GNOME 50 or 51 with a US layout. From plan step 13 the
-main loop passes the key to `rappel-vt` in place of the sample:
+Shift, then a, on GNOME 50 or 51 with a US layout, while the shell waits
+for a command:
 
 ```mermaid
 sequenceDiagram
@@ -606,13 +605,9 @@ sequenceDiagram
     Shell->>Linux: key 30 pressed
     Linux->>Linux: keysym A at the second level, no compose sequence
     Linux->>Main: KeyEvent a, Press, text A, mods Shift
-    alt today
-        Main->>Main: the sample draws A
-    else from plan step 13
-        Main->>VT: encode_key
-        VT-->>Main: the byte of A
-        Main->>Main: queue it for the IO thread and the PTY
-    end
+    Main->>VT: encode_key
+    VT-->>Main: the byte of A
+    Main->>Main: queue it for the IO thread and the PTY
     Kernel->>Shell: KEY_A up
     Shell->>Linux: key 30 released
     Linux->>Main: KeyEvent a, Release, mods Shift

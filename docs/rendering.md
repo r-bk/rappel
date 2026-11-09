@@ -6,10 +6,10 @@ does each step. It covers Linux with GNOME, the only platform rappel runs on
 so far. The decisions behind each step, and their sources, are in
 `docs/vision.md`; the guide points to its sections.
 
-rappel is in milestone M3 (vision 21). Today the band shows a fixed sample
-text, and the shell arrives in step 13 of the terminal plan,
-`docs/plans/terminal.md`; "plan step" below means a step of that plan.
-Where a part is not built yet, the guide says so.
+rappel is in milestone M3 (vision 21). Today the band runs a shell, and the
+terminal plan, `docs/plans/terminal.md`, brings the rest of the milestone;
+"plan step" below means a step of that plan. Where a part is not built yet,
+the guide says so.
 
 ## The path in one picture
 
@@ -160,12 +160,8 @@ shell prints. Everything after it only draws.
 
 The drawing side never reads the grid while the shell writes to it. It
 copies the rows that changed since the last frame, the damage, into a
-snapshot under a short lock (`Terminal::snapshot`, vision 7).
-
-> Not built yet: the binary draws a fixed sample
-> (`rappel-textlab/fixtures/sample.txt`, in `crates/rappel/src/grid.rs`).
-> `rappel-vt` and the terminal view of part 4 are done and tested, and plan
-> step 13 joins them to a shell.
+snapshot under a short lock (`Terminal::snapshot`, vision 7). The IO thread
+of the binary feeds `rappel-vt` what the shell prints ([Threads](#threads)).
 
 ## 2. Sizes: logical pixels, device pixels and the scale
 
@@ -180,13 +176,17 @@ and passes it on with the scale as an `Event::Configure`.
 rappel then works in device pixels only:
 
 - The image of the band is its logical size times the scale, rounded
-  (`device` in `crates/rappel/src/grid.rs`).
+  (`device` in `crates/rappel/src/main.rs`).
 - The font size in pixels is the size in points x 96 / 72 x the scale
   (`Size::new` in `crates/rappel-ui/src/fonts.rs`). Ubuntu Mono 13 is 17.33
   pixels at scale 1 and 21.67 at scale 1.25.
 - A cell is a whole number of device pixels wide and high
   (`cell_metrics` in `crates/rappel-text/src/metrics.rs`), so the edges of
   cells fall on the edges of pixels and never blur (vision 10.4).
+- The grid has as many columns and rows as whole cells fit in the band
+  (`grid` in `crates/rappel/src/main.rs`). What is left at the right and at
+  the bottom shows the background of the band. A new size or scale resizes
+  the grid of `rappel-vt` first, then the PTY, which tells the shell.
 
 Last, rappel tells GNOME the logical size of the image through a viewport
 (`wp_viewport.set_destination`), which is how the protocol asks a program
@@ -263,6 +263,7 @@ classDiagram
         +u32 width
         +u32 height
         +Rgba background
+        +f32 opacity
         +Vec~Row~ rows
         +Rect[] cursor
     }
@@ -308,6 +309,9 @@ classDiagram
 ```
 
 - `background` is the color of the whole band, with its opacity.
+- `opacity` fades the whole scene, its background included. The binary
+  lowers it while the band fades in or out, and `rappel-render` applies it
+  in its shaders, so a fade copies no row to the GPU again.
 - `rows` hold what each row of the terminal draws. A row has the id of its
   row in `rappel-vt`, which stays the same while the row scrolls, and its
   top `y`. What it holds is placed from that top, so a row that scrolls
@@ -346,15 +350,17 @@ rappel uses it). It is the only crate that talks to the GPU.
 2. **One rectangle per glyph.** Each glyph becomes an instance: its place
    in its row and its size, its place in the atlas, its color, and the
    slot of its row, eleven numbers in all. The GPU draws many instances in
-   one call. The vertex shader adds the top of the row to the place, puts
-   the four corners of each rectangle on the screen, and the fragment
+   one call. The vertex shader adds the top of the row to the place,
+   scales the color by the opacity of the scene, puts the four corners of
+   each rectangle on the screen, and the fragment
    shader runs for every pixel inside it, reads the coverage from the atlas
    and returns the color times the coverage (`shaders/common.wgsl`,
    `gray.wgsl`). An optional contrast and gamma correction can change the
    coverage first; it is off by default (vision 10.3).
 3. **Draw the rest as rectangles too.** Cell backgrounds, decorations and
-   cursor shapes are instances of another shader, which needs no atlas: it
-   decides from a style which pixels of the rectangle to cover
+   cursor shapes are instances of another shader, which needs no atlas and
+   scales its colors the same way: it decides from a style which pixels of
+   the rectangle to cover
    (`shaders/shapes.wgsl`). A fill covers them all. A double line covers a
    stroke at the top and one at the bottom, a dotted or dashed line
    covers whole pixels in an even pattern, and a curly line covers the
@@ -435,9 +441,16 @@ its alpha, and the monitor shows the result at its next refresh.
 - **Transparency.** When the driver offers premultiplied alpha, the band
   can be translucent. Otherwise rappel draws it opaque (vision 9).
 - **When rappel draws.** It draws when something changed: a new size or
-  scale, or a key typed in the sample. While the band fades in or out, it
-  asks GNOME Shell for a frame callback, which says when the next frame is
-  wanted (`Platform::request_frame`).
+  scale, the output of the shell, the focus, or a step of a fade. Before
+  each frame it asks GNOME Shell for a frame callback, which says when the
+  next frame is wanted (`Platform::request_frame`), and it draws the next
+  frame only once the callback comes, or after 50 ms. A flood of output
+  then draws at most once per refresh of the monitor (vision 7).
+- **Synchronized output.** A program can ask the terminal to show a
+  change only once it is complete, with mode 2026. While the mode is set,
+  rappel takes no snapshot and draws nothing, for at most a second, as
+  Ghostty does
+  ([Thread.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/Thread.zig#L36-L38)).
 
 ### How the image reaches GNOME Shell
 
@@ -579,7 +592,7 @@ flowchart LR
 
 | What             | Type, crate                 | Memory                              | Size and life                                    |
 | ---------------- | --------------------------- | ----------------------------------- | ------------------------------------------------ |
-| terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it from plan step 13        |
+| terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it                          |
 | snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows that the main thread copied             |
 | font files       | `Face`, `rappel-text`       | heap                                | read whole; FreeType reads the font there        |
 | glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                     |
@@ -620,7 +633,7 @@ flowchart LR
     subgraph rappel["rappel"]
         main["main thread<br/>event loop, scene, drawing"]
         dbus["D-Bus thread<br/>the hotkey"]
-        io["IO thread<br/>the shell's output<br/>(from plan step 13)"]
+        io["IO thread<br/>the shell's output"]
         grid[("terminal state<br/>behind a fair lock")]
     end
     gnome <-->|Wayland| main
@@ -632,11 +645,11 @@ flowchart LR
     io -->|wakes| main
 ```
 
-| Thread | Started by                       | What it does                                                                                                                                                                                                                                                                                    |
-| ------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| main   | the OS, when rappel starts       | Runs the event loop, calloop: the Wayland events of GNOME Shell, the hotkey's tokens and the timeouts. Builds the scene and draws it: parts 2 to 6 all run here                                                                                                                                 |
-| D-Bus  | `rappel-linux` (`portal::spawn`) | Registers rappel with the portal and binds the hotkey through the GlobalShortcuts portal, then waits for it to be pressed. Passes each activation token to the main loop over a channel, which wakes the loop                                                                                   |
-| IO     | the binary, from plan step 13    | Owns the PTY that `rappel-pty` opens, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints and parses it into the terminal state, in capped batches under a fair lock, then wakes the main loop. Writes the keys and pastes that the main loop queued for the shell |
+| Thread | Started by                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| main   | the OS, when rappel starts       | Runs the event loop, calloop: the Wayland events of GNOME Shell, the hotkey's tokens, the wake-ups of the IO thread and the timeouts. Starts the shell, encodes the keys, builds the scene and draws it: parts 2 to 6 all run here                                                                                                                                                                                                    |
+| D-Bus  | `rappel-linux` (`portal::spawn`) | Registers rappel with the portal and binds the hotkey through the GlobalShortcuts portal, then waits for it to be pressed. Passes each activation token to the main loop over a channel, which wakes the loop                                                                                                                                                                                                                         |
+| IO     | the binary (`Io::start`)         | Owns the shell that `rappel-pty` starts on a PTY, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints, up to 64 KiB at a time, and parses each read into the terminal state under a fair lock, then wakes the main loop while the band shows. Writes to the shell the keys that the main loop encoded and the replies of `rappel-vt`. Tells the main loop when the shell exits, and rappel exits with it |
 
 - **The main thread never parses.** It copies the rows that changed under a
   short lock, so a flood of output cannot freeze the band. The lock is
@@ -650,9 +663,6 @@ flowchart LR
   tabs of M5 bring one for each tab (vision 7, 21).
 - **Libraries may start threads of their own.** zbus, for example, can
   start short-lived helper threads (vision 7).
-
-> Not built yet: the IO thread comes with the shell in plan step 13. Today
-> rappel runs the main thread and the D-Bus thread.
 
 ## One frame, step by step
 
@@ -691,11 +701,9 @@ sequenceDiagram
     Note over Shell: the monitor shows it at its next refresh
 ```
 
-Today the scene comes from the sample in `crates/rappel/src/grid.rs`, which
-keeps its glyphs until the scale changes, so its other frames skip the
-loop. From plan step 13 the terminal view builds the scene from a snapshot
-of `rappel-vt`, and goes through the loop for the cells of the rows that
-changed, with the glyphs from the cache.
+Other frames go through the loop only for the cells of the rows that
+changed since the last snapshot, and mostly find their glyphs in the
+cache.
 
 ## The main types
 
@@ -714,6 +722,12 @@ classDiagram
         Key
         Hotkey
         Close
+        Wake
+    }
+    class Io {
+        <<the binary>>
+        +send_key(event)
+        +snapshot(snapshot, take) bool
     }
     class Terminal {
         <<rappel-vt>>
@@ -770,6 +784,7 @@ classDiagram
         +draw(scene) Frame
     }
     Platform ..> Event : gives
+    Io *-- Terminal : behind a fair lock
     Terminal ..> Snapshot : fills
     TerminalView ..> Snapshot : reads
     TerminalView ..> Fonts : places glyphs with
