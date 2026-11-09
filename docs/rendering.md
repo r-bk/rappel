@@ -170,6 +170,47 @@ copies the rows that changed since the last frame, the damage, into a
 snapshot under a short lock (`Terminal::snapshot`, vision 7). The IO thread
 of the binary feeds `rappel-vt` what the shell prints ([Threads](#threads)).
 
+### From bytes to cells
+
+The shell prints bytes. The `vte` crate decodes them as UTF-8, and a byte
+that is not UTF-8 becomes U+FFFD, the replacement character
+(`docs/sequences.md`). `rappel-vt` then decides, for each character, how
+many cells it takes and whether it joins a cell already written
+(`print_char` in `crates/rappel-vt/src/terminal.rs`, and
+`crates/rappel-vt/src/cluster.rs`):
+
+- **The line drawing set.** When a program selects DEC Special Graphics
+  with `ESC ( 0`, letters turn into lines first: `q` into U+2500, for
+  example (`docs/sequences.md`).
+- **The width.** The unicode-width crate gives each character its width
+  from Unicode's tables: 0 for a combining accent, 2 for a wide character
+  such as a CJK one or U+1F600, a smiling face, and 1 for most others
+  ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L92-L124)).
+  A character that Unicode calls ambiguous, wide in East Asian text and
+  narrow in other text, takes one cell
+  ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L207-L209)).
+  rappel caps the width at two cells. It drops a character that has no
+  width, a control, and a character of width 0 that joins no cell, such as
+  a combining accent right after a control or an escape sequence.
+- **Grapheme clusters.** What a reader sees as one character can be
+  several: a letter and a combining accent, or emoji joined by U+200D, the
+  zero width joiner. Unicode calls such a group a grapheme cluster
+  ([UAX #29](https://www.unicode.org/reports/tr29/)). While mode 2027 is
+  on, as it is unless a program turns it off, a character that continues
+  the cluster of the character printed just before it joins that
+  character's cell. A cell keeps up to 32 characters and drops the ones
+  after them. With mode 2027 off, only a character of width 0 joins.
+- **The width of a cluster** is the width of its first character, with two
+  exceptions that widen a one-cell cluster to two. One is variation
+  selector 16 (U+FE0F) right after a character that has an emoji look,
+  such as U+2764, a heart. It asks for that look
+  ([UTS #51](https://www.unicode.org/reports/tr51/#Emoji_Variation_Sequences)),
+  which unicode-width makes two cells wide
+  ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L61)).
+  After a letter it changes nothing. The other is a second regional
+  indicator, which makes a flag of the two
+  ([UTS #51](https://www.unicode.org/reports/tr51/#Flags)).
+
 ## 2. Sizes: logical pixels, device pixels and the scale
 
 GNOME tells rappel two things: the size of its window in logical pixels,
@@ -216,7 +257,8 @@ steps:
    font file for a family name such as `Ubuntu Mono`, a weight and a slant
    (`Discovery` in `crates/rappel-text/src/discovery.rs`). When that font
    lacks a character, such as a CJK one, fontconfig names a font that has it,
-   and `FontChain` remembers the answer for that character.
+   and `FontChain` remembers the answer for that character
+   ([Characters the font lacks](#characters-the-font-lacks)).
 2. **Shape.** harfrust, the Rust port of HarfBuzz (vision 10.2), turns the
    text of the cell into glyph numbers and their positions (`Shaper`). Each
    cell is shaped alone, so no ligature joins two cells.
@@ -233,6 +275,74 @@ steps:
    So `GlyphCache` keeps up to 32 MiB of finished bitmaps, found by a glyph
    key: the font, the glyph number, the size, the shift and the render
    options. A glyph is drawn once and taken from the cache after that.
+
+### Characters the font lacks
+
+No font has every character, and the main font, the one picked for the
+family name in step 1, is no exception: Ubuntu Mono has neither CJK
+characters nor emoji. `FontChain` finds a font for each character
+(`FontChain::face_for` in `crates/rappel-text/src/chain.rs`):
+
+1. When the cmap of the font, its table from characters to glyphs, has the
+   character, the font draws it.
+2. Otherwise `Discovery::covering` asks fontconfig for the same family,
+   weight, slant and size, and for the character. fontconfig ranks the
+   fonts it knows, and having the character weighs more than the family
+   name
+   ([fcmatch.c](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/src/fcmatch.c#L321-L331)).
+   `fc-match 'Ubuntu Mono:charset=4e2d'` asks fontconfig the same for
+   U+4E2D, without the weight, slant and size, and prints the font it names
+   ([fc-match](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/fc-match/fc-match.sgml#L106-L109)).
+3. `FontChain` remembers the answer for that character, and loads each
+   font once, however many characters it serves. A font that fails to load
+   is not tried again.
+
+Bold, italic and bold italic text have chains of their own, so the font
+for a bold character is asked for in bold. rappel asks for TrueType and
+CFF fonts only. When fontconfig still names a font in another format,
+rappel keeps the main font for the character (`Discovery`), as when no
+font has it.
+
+When no font has the character, fontconfig still names a font, one that
+lacks it. `FontChain` checks the cmap of that font and keeps the main font,
+and the shaper gives glyph 0, the glyph each font has for a missing
+character. The OpenType specification recommends an empty box for it, or a
+box with a question mark or a cross in it
+([OpenType](https://learn.microsoft.com/en-us/typography/opentype/spec/recom#glyph-0-the-notdef-glyph)).
+
+The font of a cell is the font of its first character, and harfrust shapes
+the whole cluster in it. So a combining accent that this font lacks shows
+as glyph 0, and emoji joined by U+200D that the font cannot draw as one
+glyph show as their parts, one after another.
+
+A glyph from another font is drawn at the size in pixels of the main font,
+from the left edge of its cell, on the baseline of the main font
+(`Fonts::place` in `crates/rappel-ui/src/fonts.rs`). Cells keep the size
+that the main font gives them (part 2). rappel does not shrink, center or
+cut a glyph to fit its cells, so a glyph wider than its cells reaches into
+the next one.
+
+When FreeType cannot set a font up at the size of the text, or cannot
+draw a glyph, the cell shows no glyph (`TerminalView::scene`). rappel
+remembers a font that FreeType could not set up, and does not try it again
+at that scale (`crates/rappel-ui/AGENTS.md`). A font with bitmaps of a few
+sizes and no outlines fails at any other size
+([ttdriver.c](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/src/truetype/ttdriver.c#L349-L413)).
+
+> Not built yet: color emoji (vision 1.1 and 9). rappel draws glyphs in the
+> color of the text only, and does not ask fontconfig for color. An emoji
+> that a font with outlines has, such as DejaVu Sans, is drawn like a
+> letter. An emoji that only a color font has can leave its cell empty:
+> Noto Color Emoji, for one, holds its emoji as color bitmaps
+> ([noto-emoji](https://github.com/googlefonts/noto-emoji/blob/07f4da8b2217c125fc7aff00a92dac2ffaf60caf/README.md#L19))
+> and has no outlines. Even a bitmap of the right size would come out gray,
+> because FreeType gives color only with `FT_LOAD_COLOR`, which rappel does
+> not pass
+> ([freetype.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/freetype.h#L3419-L3428)).
+
+> Not built yet: box drawing, block elements, braille and the other
+> symbols that plan step 15 lists come from fonts too, so their lines can
+> break between cells and rows. That step draws them in code.
 
 ### Grayscale and subpixel text
 
