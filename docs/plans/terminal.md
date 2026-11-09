@@ -9,12 +9,15 @@ window mode, and that passes the basics of vttest (vision 21). It adds the
 terminal state on top of the vte parser, the PTY and the shell, the
 keyboard and the mouse, selection, the clipboard, scrollback, and a window
 mode with minimal client-side decorations. It also measures what M2 could
-not: the key latency through a PTY, and frame pacing (ADR 0003).
+not: the key latency through a PTY, and frame pacing (ADR 0003). It
+measures the throughput too, against Ptyxis, foot and Alacritty, and
+removes the costs that its profiles show, to bring rappel on par with foot
+and Alacritty (vision 17).
 
 ## What
 
-Nineteen pull requests in eighteen steps, stacked where one builds on
-another:
+At least twenty pull requests in nineteen steps, stacked where one builds
+on another:
 
 1. **Plan.** This file, the scope of M3 and M5 in vision 21, the cap on OSC
    strings in vision 11, the selection in vision 6.1, the keymap in vision
@@ -164,17 +167,36 @@ another:
     and the surface rule of `rappel-unsafe` covers its `wl_surface` too;
     `crates/rappel-linux/AGENTS.md` changes with it. Harness tests check
     moving, resizing and closing.
-17. **Measurements.** The harness measures the key latency of rappel, foot
-    and Alacritty, each running `cat > /dev/null` (rappel through a script
-    given as `SHELL`), and their frame pacing while their output changes
-    faster than the monitor refreshes. A cost that wgpu adds reopens its
-    decision in a new ADR (ADR 0003).
-18. **vttest.** The basics pass: menus 1, 2, 3, 6, 8 and 10, and in menu 11
+17. **Measurements.** The harness measures rappel, Ptyxis, which draws
+    with VTE, foot and Alacritty, on the same machine: their key latency,
+    each running `cat > /dev/null` (rappel through a script given as
+    `SHELL`), their frame pacing while their output changes faster than
+    the monitor refreshes, and their throughput, which vtebench takes as
+    the speed at which each reads its PTY. perf profiles a release build of
+    rappel with debug info on the same work, to show where its time goes. A
+    cost that wgpu adds reopens its decision in a new ADR (ADR 0003). This
+    plan records the results, and vision 17 says what on par means, from
+    the spread of the runs.
+18. **Performance.** rappel's throughput and key latency come on par with
+    those of foot and Alacritty (vision 17). Each change removes a cost
+    that the profiles of step 17 show, in a pull request of its own, whose
+    message gives the benchmarks before and after it, and this plan
+    records them. A cost that wgpu adds goes to the ADR of step 17
+    instead. Steps 3 and 4 point at costs that no profile has confirmed
+    yet: the work of the grid for each character, about 11 of the 14.8 ns
+    that ASCII takes; the grapheme check past U+02FF, about 10 ns per
+    character; and the scrollback, 220 to 290 ns per line, about half of
+    it in cache misses. ADR 0003 measured the key latency 1.0 to 1.4 ms
+    behind in M2, before rappel had a PTY; step 17 measures it again
+    through one. Where a gap stays, this plan records what keeps rappel
+    from closing it.
+19. **vttest.** The basics pass: menus 1, 2, 3, 6, 8 and 10, and in menu 11
     the VT220 items DECTCEM, ECH and DECSTR, run as `vttest -u 24x80.80`.
     This plan records the result and is marked done.
 
-Before 3 the maintainer installs cargo-fuzz, and before 18 vttest.
-CONTRIBUTING.md lists both.
+Before 3 the maintainer installs cargo-fuzz, before 17 vtebench and perf,
+and before 19 vttest. CONTRIBUTING.md lists them, and foot and Alacritty,
+which M2 measured already.
 
 ## Crates
 
@@ -353,7 +375,10 @@ CONTRIBUTING.md lists both.
 | A double click on the strip maximizes                                                                                                                                                                           | `action-double-click-titlebar` and the other settings of vision 8.7 come with the live settings of M5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | The font stays Ubuntu Mono 13 and the cursor does not blink                                                                                                                                                     | `monospace-font-name` and `cursor-blink` come through the Settings portal with the live settings of M5 (vision 14)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | The key latency is measured with every terminal running `cat > /dev/null`                                                                                                                                       | In M2 the kernel echoed keys for foot and Alacritty, while rappel drew them itself (window plan); with a PTY rappel takes the same path. rappel runs it through a script given as `SHELL`, as the harness gave it `VK_DRIVER_FILES` in M2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| The vttest basics are the menus and items of step 18                                                                                                                                                            | They cover what a VT100 and VT220 text terminal shows. They leave out double-size characters, the interactive keyboard test, VT52 mode, the VT100's hardware bugs, 8-bit controls, the printer, soft fonts, DECUDK and VT320 and later. `24x80.80` keeps vttest at 80 columns, because rappel does not switch to 132                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Step 17 measures Ptyxis next to foot and Alacritty                                                                                                                                                              | The maintainer compares rappel with VTE, and rappel is to replace Ptyxis for daily work (vision 21). Ptyxis draws with VTE, the library of Guake too, at 0.84 on the maintainer's machine (ADR 0001)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Throughput is measured with vtebench                                                                                                                                                                            | Vision 17 names vtebench. It times only how fast a terminal reads its PTY, as its README warns ([README.md](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/README.md)), which takes what steps 3 and 4 measured inside `rappel-vt`, and the read of the PTY, the IO thread and its lock too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Performance work starts from a profile, and each change carries the benchmarks before and after it                                                                                                              | The numbers of steps 3 and 4 say how long the whole takes, not where the time goes, and a change that moves no benchmark only adds code                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| The vttest basics are the menus and items of step 19                                                                                                                                                            | They cover what a VT100 and VT220 text terminal shows. They leave out double-size characters, the interactive keyboard test, VT52 mode, the VT100's hardware bugs, 8-bit controls, the printer, soft fonts, DECUDK and VT320 and later. `24x80.80` keeps vttest at 80 columns, because rappel does not switch to 132                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Measurements
 
@@ -529,4 +554,5 @@ draw one of its glyphs at 13 pt.
 - [ ] Smooth scrolling
 - [ ] Window mode
 - [ ] Measurements
+- [ ] Performance
 - [ ] vttest
