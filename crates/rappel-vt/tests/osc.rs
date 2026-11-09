@@ -42,6 +42,23 @@ fn only_the_newest_title_waits() {
     assert_eq!(events(&mut term, b"\x1b]2;d\x07"), [title("d")]);
 }
 
+// Exercises the check for waiting events: it holds from the event until
+// the take, and a sequence that queues nothing leaves it false.
+// Simulates the IO thread of the binary, which wakes the main loop when an
+// event waits.
+#[test]
+fn tells_whether_events_wait() {
+    let mut term = Terminal::new(10, 3);
+    // Printing text queues no event.
+    term.advance(b"text");
+    assert!(!term.has_events());
+    // A title waits until it is taken.
+    term.advance(b"\x1b]2;t\x07");
+    assert!(term.has_events());
+    term.take_events(&mut Vec::new());
+    assert!(!term.has_events());
+}
+
 // Exercises the size of a Terminal, which holds the OSC buffer of 64 KiB:
 // a debug build creates one on a stack of 512 KiB, a quarter of what std
 // gives a new thread.

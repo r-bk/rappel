@@ -70,6 +70,10 @@ impl Terminal {
         out.append(&mut self.state.events);
     }
 
+    pub fn has_events(&self) -> bool {
+        !self.state.events.is_empty()
+    }
+
     pub fn encode_key(&self, event: &KeyEvent, out: &mut Vec<u8>) {
         let flags = self.state.kitty().current();
         keys::encode(event, &self.state.keys, flags, out);
