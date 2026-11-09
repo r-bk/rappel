@@ -110,8 +110,8 @@ impl Io {
         })
     }
 
-    pub fn send_key(&self, event: &KeyEvent) {
-        self.update(|terminal, input| terminal.encode_key(event, input));
+    pub fn send_key(&self, event: &KeyEvent) -> bool {
+        self.update(|terminal, input| encode_key(terminal, event, input))
     }
 
     pub fn update<T>(&self, change: impl FnOnce(&mut Terminal, &mut Vec<u8>) -> T) -> T {
@@ -170,6 +170,16 @@ impl Io {
             Err(error) => tracing::warn!(%error, "cannot wake the IO thread"),
         }
     }
+}
+
+fn encode_key(terminal: &mut Terminal, event: &KeyEvent, input: &mut Vec<u8>) -> bool {
+    let before = input.len();
+    terminal.encode_key(event, input);
+    let scrolled = input.len() > before && terminal.view_offset() > 0;
+    if scrolled {
+        terminal.scroll_view_to_bottom();
+    }
+    scrolled
 }
 
 fn run(shell: Shell, shared: &FairMutex<Shared>, wake: &OwnedFd, waker: &impl Fn()) {
@@ -287,7 +297,7 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use rappel_vt::{Key, KeyAction, Mods};
+    use rappel_vt::{Key, KeyAction, ModifierKey, Mods};
 
     use super::*;
 
@@ -541,5 +551,43 @@ mod tests {
         shared.terminal.advance(b"\x1b[c");
         assert!(shared.queue_replies());
         assert_eq!(shared.input, DA1_REPLY);
+    }
+
+    // Exercises the jump to the bottom when a key goes to the shell.
+    // Simulates a user who scrolled back and then presses Shift, which
+    // sends nothing, and then types a letter.
+    #[test]
+    fn jumps_to_the_bottom_when_a_key_sends_bytes() {
+        let mut terminal = Terminal::new(10, 3);
+        for line in 1..=10 {
+            terminal.advance(format!("{line}\r\n").as_bytes());
+        }
+        terminal.scroll_view_up(4);
+        let mut input = Vec::new();
+        let key = |key, text: &str| KeyEvent {
+            key,
+            action: KeyAction::Press,
+            mods: Mods::default(),
+            consumed: Mods::default(),
+            text: text.to_owned(),
+            base: None,
+        };
+        // A key that sends nothing leaves the view where it is.
+        let shift = key(Key::Modifier(ModifierKey::LeftShift), "");
+        assert!(!encode_key(&mut terminal, &shift, &mut input));
+        assert_eq!(terminal.view_offset(), 4);
+        // A letter goes to the shell and brings the view to the bottom.
+        assert!(encode_key(
+            &mut terminal,
+            &key(Key::Char('a'), "a"),
+            &mut input
+        ));
+        assert_eq!((terminal.view_offset(), input.as_slice()), (0, &b"a"[..]));
+        // At the bottom, a letter asks for no frame of its own.
+        assert!(!encode_key(
+            &mut terminal,
+            &key(Key::Char('b'), "b"),
+            &mut input
+        ));
     }
 }

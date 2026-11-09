@@ -1,5 +1,7 @@
 use rappel_linux::{PointerEvent, PointerKind};
-use rappel_vt::{Mods, MouseAction, MouseButton, MouseEvent, Terminal};
+use rappel_vt::{Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, MouseEvent, Terminal};
+
+const ROWS_PER_STEP: usize = 3;
 
 pub struct Pointer {
     cell: (f64, f64),
@@ -43,7 +45,12 @@ impl Pointer {
         }
     }
 
-    pub fn handle(&mut self, event: &PointerEvent, terminal: &mut Terminal, input: &mut Vec<u8>) {
+    pub fn handle(
+        &mut self,
+        event: &PointerEvent,
+        terminal: &mut Terminal,
+        input: &mut Vec<u8>,
+    ) -> bool {
         let (row, col) = self.cell_at(event.x, event.y, terminal);
         self.tracking = terminal.mouse_tracking();
         let reports = self.reports(event);
@@ -66,6 +73,7 @@ impl Pointer {
                 if reports {
                     report(MouseAction::Press, Some(button));
                 }
+                false
             }
             PointerKind::Release(button) => {
                 if self.held.is_some_and(|held| held.button == button) {
@@ -74,9 +82,11 @@ impl Pointer {
                 if reports {
                     report(MouseAction::Release, Some(button));
                 }
+                false
             }
             PointerKind::Motion if reports => {
                 report(MouseAction::Motion, self.held.map(|held| held.button));
+                false
             }
             PointerKind::Wheel { x, y } if reports => {
                 for (steps, back, forth) in [
@@ -88,9 +98,25 @@ impl Pointer {
                         report(MouseAction::Press, Some(button));
                     }
                 }
+                false
             }
-            PointerKind::Motion | PointerKind::Wheel { .. } => {}
-            PointerKind::Enter | PointerKind::Leave => {}
+            PointerKind::Wheel { y, .. } if terminal.alternate_screen() => {
+                let key = if y < 0 { Key::Up } else { Key::Down };
+                for _ in 0..rows(y) {
+                    terminal.encode_key(&arrow(key), input);
+                }
+                false
+            }
+            PointerKind::Wheel { y, .. } => {
+                let before = terminal.view_offset();
+                if y < 0 {
+                    terminal.scroll_view_up(rows(y));
+                } else {
+                    terminal.scroll_view_down(rows(y));
+                }
+                terminal.view_offset() != before
+            }
+            PointerKind::Motion | PointerKind::Enter | PointerKind::Leave => false,
         }
     }
 
@@ -110,6 +136,21 @@ impl Pointer {
             index(y, self.cell.1, terminal.rows()),
             index(x, self.cell.0, terminal.cols()),
         )
+    }
+}
+
+fn rows(steps: i32) -> usize {
+    usize::try_from(steps.unsigned_abs()).unwrap_or(usize::MAX) * ROWS_PER_STEP
+}
+
+fn arrow(key: Key) -> KeyEvent {
+    KeyEvent {
+        key,
+        action: KeyAction::Press,
+        mods: Mods::default(),
+        consumed: Mods::default(),
+        text: String::new(),
+        base: None,
     }
 }
 
@@ -140,6 +181,10 @@ mod tests {
             pointer.handle(event, terminal, &mut input);
         }
         String::from_utf8(input).unwrap()
+    }
+
+    fn wheel(steps: i32) -> PointerEvent {
+        at(PointerKind::Wheel { x: 0, y: steps }, 0, 0, Mods::default())
     }
 
     // Exercises the reports of the pointer to a program that asks for them.
@@ -195,6 +240,47 @@ mod tests {
         // With Shift held, nothing is reported.
         let shifted = [at(PointerKind::Press(left), 2, 1, Mods::SHIFT)];
         assert_eq!(sent(&mut pointer, &mut terminal, &shifted), "");
+    }
+
+    // Exercises the wheel over a program that does not ask for the pointer.
+    // Simulates a shell whose output filled the scrollback, scrolled back
+    // and forth by the wheel, and less on the alternate screen, which
+    // scrolls by the cursor keys that the wheel turns into, in both modes
+    // of those keys.
+    #[test]
+    fn scrolls_the_scrollback_with_the_wheel() {
+        let mut terminal = Terminal::new(10, 3);
+        let mut pointer = pointer();
+        let mut input = Vec::new();
+        for line in 1..=10 {
+            terminal.advance(format!("{line}\r\n").as_bytes());
+        }
+        // A step up moves the view three rows back, and asks for a frame.
+        assert!(pointer.handle(&wheel(-1), &mut terminal, &mut input));
+        assert_eq!(terminal.view_offset(), 3);
+        // The view stops at the oldest row kept.
+        assert!(pointer.handle(&wheel(-5), &mut terminal, &mut input));
+        assert_eq!(terminal.view_offset(), 8);
+        assert!(!pointer.handle(&wheel(-1), &mut terminal, &mut input));
+        // Steps down move it forward, down to the screen.
+        assert!(pointer.handle(&wheel(2), &mut terminal, &mut input));
+        assert_eq!(terminal.view_offset(), 2);
+        assert!(pointer.handle(&wheel(1), &mut terminal, &mut input));
+        assert_eq!(terminal.view_offset(), 0);
+        assert!(input.is_empty());
+        // On the alternate screen a step sends three cursor keys.
+        terminal.advance(b"\x1b[?1049h");
+        let keys = [wheel(1), wheel(-1)];
+        assert_eq!(
+            sent(&mut pointer, &mut terminal, &keys),
+            "\x1b[B\x1b[B\x1b[B\x1b[A\x1b[A\x1b[A"
+        );
+        // With the cursor keys in application mode, they follow it.
+        terminal.advance(b"\x1b[?1h");
+        assert_eq!(
+            sent(&mut pointer, &mut terminal, &[wheel(-1)]),
+            "\x1bOA\x1bOA\x1bOA"
+        );
     }
 
     // Exercises who gets the gesture of a button: the program or rappel,

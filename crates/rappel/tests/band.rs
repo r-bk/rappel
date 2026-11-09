@@ -19,6 +19,11 @@ const KEY_B: u32 = 48;
 const KEY_M: u32 = 50;
 const KEY_DOT: u32 = 52;
 const EDGE_WIDTH: i32 = 40;
+const LETTERS: [u32; 26] = [
+    30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45,
+    21, 44,
+];
+const KEY_SPACE: u32 = 57;
 
 struct Points {
     block: (u32, u32),
@@ -67,6 +72,45 @@ fn background() -> [u8; 3] {
 
 fn close(a: [u8; 3], b: [u8; 3]) -> bool {
     (0..3).all(|c| a[c].abs_diff(b[c]) <= 2)
+}
+
+fn key(ch: char) -> u32 {
+    match ch {
+        'a'..='z' => LETTERS[usize::from(ch as u8 - b'a')],
+        '1'..='9' => u32::from(ch as u8 - b'1') + 2,
+        '0' => 11,
+        ' ' => KEY_SPACE,
+        '.' => KEY_DOT,
+        '\n' => KEY_ENTER,
+        _ => panic!("no key for {ch:?}"),
+    }
+}
+
+fn type_text(session: &Session, text: &str) {
+    for ch in text.chars() {
+        session.press_key(key(ch)).unwrap();
+    }
+}
+
+fn start_shell(session: &mut Session, points: &Points) -> Client {
+    let sample = sample();
+    let mut path = OsString::from(Path::new(&sample).parent().unwrap());
+    path.push(":/usr/bin:/bin");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", "/bin/sh".into()),
+        ("PATH", path),
+    ];
+    let mut rappel = start_with(session, &[], vars);
+    session
+        .wait_for("the band on screen", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let frame = session.frame()?;
+            let shown = rgb(frame.pixel(points.background.0, points.background.1));
+            Ok(close(shown, background()).then_some(()))
+        })
+        .unwrap();
+    rappel
 }
 
 fn wait_for_band(session: &mut Session, rappel: &mut Client, points: &Points, background: [u8; 3]) {
@@ -227,5 +271,34 @@ fn runs_a_typed_command() {
         session.press_key(key).unwrap();
     }
     // The band shows the sample.
+    wait_for_band(&mut session, &mut rappel, &points, background());
+}
+
+// Exercises the wheel over the band on GNOME Shell.
+// Simulates a user who runs the sample script, then a command whose output
+// pushes the sample into the scrollback, and turns the wheel up until the
+// sample shows again.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn scrolls_back_with_the_wheel() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    let mut rappel = start_shell(&mut session, &points);
+    // Run the sample script, let it end, and print a hundred lines.
+    type_text(&session, "sample.sh\n");
+    wait_for_band(&mut session, &mut rappel, &points, background());
+    type_text(&session, "\nseq 100\n");
+    session
+        .wait_for("the sample to leave the band", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let frame = session.frame()?;
+            Ok((rgb(frame.pixel(points.block.0, points.block.1)) != WHITE).then_some(()))
+        })
+        .unwrap();
+    // Turning the wheel up over the band brings the sample back.
+    let (x, y) = (points.background.0, points.background.1);
+    session.move_pointer(f64::from(x), f64::from(y)).unwrap();
+    session.scroll(-50).unwrap();
     wait_for_band(&mut session, &mut rappel, &points, background());
 }

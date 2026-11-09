@@ -182,7 +182,7 @@ fn run(options: &Options) -> Result<(), Error> {
                 }
                 Event::Key(event) => {
                     if let Some(io) = &io {
-                        io.send_key(&event);
+                        pending |= io.send_key(&event);
                     }
                 }
                 Event::Hotkey { token: None } => {
@@ -195,10 +195,11 @@ fn run(options: &Options) -> Result<(), Error> {
                         continue;
                     }
                     if let Some(io) = &io {
-                        let tracking = io.update(|terminal, input| {
-                            pointer.handle(&event, terminal, input);
-                            terminal.mouse_tracking()
+                        let (redraw, tracking) = io.update(|terminal, input| {
+                            let redraw = pointer.handle(&event, terminal, input);
+                            (redraw, terminal.mouse_tracking())
                         });
+                        pending |= redraw;
                         platform.set_pointer_shape(pointer_shape(tracking));
                     }
                 }
