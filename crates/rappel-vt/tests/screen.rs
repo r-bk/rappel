@@ -40,6 +40,25 @@ fn alternate_screen_1049() {
     ));
 }
 
+// Exercises the binary's view of which screen is active: the alternate
+// screen of modes 47, 1047 and 1049, and the primary screen after each.
+// Simulates vim or less starting and quitting, which the binary needs to
+// know to turn the wheel into cursor keys.
+#[test]
+fn tells_whether_the_alternate_screen_is_active() {
+    let mut term = Terminal::new(6, 3);
+    // A new terminal shows the primary screen.
+    assert!(!term.alternate_screen());
+    for mode in ["47", "1047", "1049"] {
+        // Setting the mode shows the alternate screen.
+        term.advance(format!("\x1b[?{mode}h").as_bytes());
+        assert!(term.alternate_screen(), "mode {mode} set");
+        // Resetting it shows the primary screen again.
+        term.advance(format!("\x1b[?{mode}l").as_bytes());
+        assert!(!term.alternate_screen(), "mode {mode} reset");
+    }
+}
+
 // Exercises mode 47: the alternate screen keeps its content between uses and
 // the cursor is not saved.
 // Simulates old programs that use the xterm 47 mode.

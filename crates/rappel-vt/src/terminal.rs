@@ -96,6 +96,10 @@ impl Terminal {
         self.state.modes.synchronized
     }
 
+    pub fn alternate_screen(&self) -> bool {
+        self.state.alternate_active
+    }
+
     pub fn set_focus(&mut self, focused: bool) {
         if self.state.focused != focused {
             self.state.focused = focused;
