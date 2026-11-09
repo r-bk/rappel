@@ -26,10 +26,15 @@ architecture and the roadmap.
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
 in `crates/<name>/`. A crate gets its own `AGENTS.md` with its invariants
-when it is created, and a `CLAUDE.md` next to it that holds `@AGENTS.md`:
-with a root `CLAUDE.md` present, Claude Code reads nested `CLAUDE.md` files
-but not nested `AGENTS.md` files
+when it is created.
+
+From version 2.1.281 on, Claude Code reads these `AGENTS.md` files itself
+([memory docs](https://code.claude.com/docs/en/memory#when-agents-md-support-is-unavailable)),
+unless a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the
+working directory or above it
 ([memory docs](https://code.claude.com/docs/en/memory#when-claude-code-reads-agents-md)).
+So add none of them, not even an untracked `CLAUDE.local.md`. Personal
+instructions go to `~/.claude/CLAUDE.md`, which does not count.
 
 ## Commands
 
@@ -131,7 +136,7 @@ The title is `topic: subject`.
   | `xtask`                                                                                          | the check pipeline                                                 |
   | `cargo`                                                                                          | workspace files: manifests, toolchain pin, editor and git settings |
   | `deps`                                                                                           | dependency updates                                                 |
-  | `docs`                                                                                           | `docs/`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`               |
+  | `docs`                                                                                           | `docs/`, `AGENTS.md`, `CONTRIBUTING.md`                            |
   | `github`                                                                                         | GitHub settings in `.github/`                                      |
 
 - A commit that changes no behaviour adds `coding:` as a second topic:
