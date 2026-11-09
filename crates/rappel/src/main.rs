@@ -187,7 +187,7 @@ fn run(options: &Options) -> Result<(), Error> {
                         "the hotkey came without an activation token, so rappel ignores it"
                     );
                 }
-                Event::Pointer(_) => {}
+                Event::Pointer(_) | Event::Paste(_) => {}
                 Event::Wake => {
                     if let Some(io) = &io {
                         let state = io.state()?;

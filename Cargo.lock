@@ -1218,6 +1218,7 @@ dependencies = [
  "rappel-ui",
  "rappel-unsafe",
  "rappel-vt",
+ "rustix",
  "smithay-client-toolkit",
  "tighterror",
  "tighterror-build",

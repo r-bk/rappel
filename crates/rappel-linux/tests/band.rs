@@ -6,11 +6,11 @@ use std::{
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use rappel_harness::{Error, Session, SessionOptions, Window, reference};
-use rappel_linux::{Event, Platform, PlatformOptions, PointerEvent, PointerKind};
+use rappel_linux::{Event, Platform, PlatformOptions, PointerEvent, PointerKind, Selection};
 use rappel_render::{Correction, RendererOptions, WindowRenderer};
 use rappel_ui::{Rgba, Scene};
 use rappel_vt::{Key, KeyAction, KeyEvent, ModifierKey, Mods, MouseButton};
@@ -45,7 +45,16 @@ struct Band {
     focused: Arc<AtomicBool>,
     keys: Arc<Mutex<Vec<KeyEvent>>>,
     pointer: Arc<Mutex<Vec<PointerEvent>>>,
+    requests: Arc<Mutex<Vec<Request>>>,
+    pasted: Arc<Mutex<Vec<String>>>,
+    waited: Arc<Mutex<Option<Duration>>>,
     thread: Option<JoinHandle<()>>,
+}
+
+enum Request {
+    Copy(Selection, &'static str),
+    Paste(Selection),
+    PasteAndWait(Selection),
 }
 
 impl Band {
@@ -60,6 +69,12 @@ impl Band {
         let read = keys.clone();
         let pointer = Arc::new(Mutex::new(Vec::new()));
         let pointed = pointer.clone();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let requested = requests.clone();
+        let pasted = Arc::new(Mutex::new(Vec::new()));
+        let paste = pasted.clone();
+        let waited = Arc::new(Mutex::new(None));
+        let wait = waited.clone();
         let thread = thread::spawn(move || {
             let options = PlatformOptions {
                 app_id: APP_ID.to_owned(),
@@ -77,7 +92,22 @@ impl Band {
             assert!(color.a == u8::MAX || renderer.draws_translucent());
             platform.set_opaque(opaque);
             while !stopped.load(Ordering::Relaxed) {
-                let events = platform.dispatch(Some(Duration::from_millis(10))).unwrap();
+                let mut timeout = Duration::from_millis(10);
+                for request in requested.lock().unwrap().drain(..) {
+                    match request {
+                        Request::Copy(selection, text) => platform.copy(selection, text.to_owned()),
+                        Request::Paste(selection) => platform.paste(selection),
+                        Request::PasteAndWait(selection) => {
+                            platform.paste(selection);
+                            timeout = Duration::from_secs(5);
+                        }
+                    }
+                }
+                let start = Instant::now();
+                let events = platform.dispatch(Some(timeout)).unwrap();
+                if timeout > Duration::from_millis(10) {
+                    *wait.lock().unwrap() = Some(start.elapsed());
+                }
                 for event in events {
                     match event {
                         Event::Configure {
@@ -100,6 +130,7 @@ impl Band {
                         Event::Focus(has) => focus.store(has, Ordering::Relaxed),
                         Event::Key(event) => read.lock().unwrap().push(event),
                         Event::Pointer(event) => pointed.lock().unwrap().push(event),
+                        Event::Paste(text) => paste.lock().unwrap().push(text),
                         Event::Close | Event::Hotkey { .. } | Event::Wake => {}
                     }
                 }
@@ -112,6 +143,9 @@ impl Band {
             focused,
             keys,
             pointer,
+            requests,
+            pasted,
+            waited,
             thread: Some(thread),
         }
     }
@@ -126,6 +160,14 @@ impl Band {
             .filter(|event| event.action == action)
             .cloned()
             .collect()
+    }
+
+    fn request(&self, request: Request) {
+        self.requests.lock().unwrap().push(request);
+    }
+
+    fn pasted(&self) -> Vec<String> {
+        self.pasted.lock().unwrap().clone()
     }
 
     fn pointer(&self) -> Vec<PointerEvent> {
@@ -456,6 +498,111 @@ fn reads_the_pointer_over_the_band() {
     let steps: Vec<PointerEvent> = band.pointer();
     assert_eq!(steps[0], wheel(1));
     assert!(steps[1..] == [wheel(-2)] || steps[1..] == [wheel(-1), wheel(-1)]);
+}
+
+// Exercises the clipboard and the primary selection on GNOME Shell.
+// Simulates rappel copying text after a key press, which gives it the
+// serial that Mutter asks for, another client reading that text, a second
+// copy before any other input, rappel pasting it back from both
+// selections without waiting for an event, pasting text that another
+// client copied, and emptying the clipboard after another key press.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn copies_and_pastes_through_the_compositor() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start rappel, wait until it has the focus, and type a key.
+    let band = Band::start(session.wayland_socket(), BAND_COLOR, false);
+    session
+        .wait_for("rappel to get the focus", |session| {
+            band.check();
+            focused(session, APP_ID)
+        })
+        .unwrap();
+    let typed = |session: &mut Session, count: usize| {
+        session.press_key(KEY_A).unwrap();
+        session
+            .wait_for("rappel to read the key", |_| {
+                band.check();
+                Ok((band.keys(KeyAction::Release).len() >= count).then_some(()))
+            })
+            .unwrap();
+    };
+    typed(&mut session, 1);
+    // Text that rappel copies reaches another client of the clipboard.
+    band.request(Request::Copy(Selection::Clipboard, "copied by rappel"));
+    session
+        .wait_for("the copied text", |session| {
+            band.check();
+            Ok(session
+                .clipboard()
+                .ok()
+                .filter(|text| text == "copied by rappel"))
+        })
+        .unwrap();
+    // A second copy with no input since the first, which Mutter would
+    // ignore as a new selection, replaces the text that the clipboard
+    // offers.
+    band.request(Request::Copy(Selection::Clipboard, "copied again"));
+    session
+        .wait_for("the text copied again", |session| {
+            band.check();
+            Ok(session
+                .clipboard()
+                .ok()
+                .filter(|text| text == "copied again"))
+        })
+        .unwrap();
+    // rappel pastes it back from the clipboard, without waiting for the
+    // next event of the compositor.
+    band.request(Request::PasteAndWait(Selection::Clipboard));
+    session
+        .wait_for("the pasted text", |_| {
+            band.check();
+            Ok((band.pasted() == ["copied again"]).then_some(()))
+        })
+        .unwrap();
+    let waited = band.waited.lock().unwrap().unwrap();
+    assert!(
+        waited < Duration::from_secs(1),
+        "the paste waited {waited:?}"
+    );
+    // Text copied to the primary selection pastes from there at once,
+    // before Mutter offers it back.
+    band.request(Request::Copy(Selection::Primary, "selected in rappel"));
+    band.request(Request::Paste(Selection::Primary));
+    session
+        .wait_for("the pasted primary selection", |_| {
+            band.check();
+            Ok((band.pasted().len() == 2).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(band.pasted()[1], "selected in rappel");
+    // Text that another client copies pastes into rappel through a pipe,
+    // once Mutter has offered it.
+    session.set_clipboard("copied elsewhere").unwrap();
+    session
+        .wait_for("the text of another client", |_| {
+            band.check();
+            if band.pasted().len() < 3 {
+                band.request(Request::Paste(Selection::Clipboard));
+            }
+            Ok(band.pasted().get(2).cloned())
+        })
+        .map(|text| assert_eq!(text, "copied elsewhere"))
+        .unwrap();
+    // Empty text, copied after a new key press, empties the clipboard.
+    typed(&mut session, 2);
+    band.request(Request::Copy(Selection::Clipboard, ""));
+    session
+        .wait_for("the clipboard to empty", |session| {
+            band.check();
+            Ok(session
+                .clipboard()
+                .is_ok_and(|text| text.is_empty())
+                .then_some(()))
+        })
+        .unwrap();
 }
 
 fn premultiplied(color: Rgba) -> [u8; 3] {

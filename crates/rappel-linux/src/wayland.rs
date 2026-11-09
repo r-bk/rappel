@@ -1,12 +1,23 @@
-use std::{os::unix::net::UnixStream, path::Path, time::Duration};
+use std::{os::unix::net::UnixStream, path::Path, rc::Rc, time::Duration};
 
 use rappel_unsafe::WaylandSurfaceHandle;
 use rappel_vt::{KeyEvent, Mods};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
+    data_device_manager::{
+        DataDeviceManagerState, WritePipe,
+        data_device::{DataDevice, DataDeviceHandler},
+        data_offer::{DataOfferHandler, DragOffer},
+        data_source::{CopyPasteSource, DataSourceHandler},
+    },
     delegate_dispatch2, delegate_registry,
     dispatch2::Dispatch2,
     output::{OutputHandler, OutputState},
+    primary_selection::{
+        PrimarySelectionManagerState,
+        device::{PrimarySelectionDevice, PrimarySelectionDeviceHandler},
+        selection::{PrimarySelectionSource, PrimarySelectionSourceHandler},
+    },
     reexports::{
         calloop::{
             EventLoop, LoopHandle, channel,
@@ -33,6 +44,9 @@ use wayland_client::{
     globals::registry_queue_init,
     protocol::{
         wl_buffer::WlBuffer,
+        wl_data_device::WlDataDevice,
+        wl_data_device_manager::DndAction,
+        wl_data_source::WlDataSource,
         wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
         wl_output::{self, WlOutput},
         wl_pointer::WlPointer,
@@ -52,6 +66,10 @@ use wayland_protocols::{
             wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
             wp_fractional_scale_v1::{self, WpFractionalScaleV1},
         },
+        primary_selection::zv1::client::{
+            zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1,
+            zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
+        },
         single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
         viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
@@ -60,6 +78,7 @@ use wayland_protocols::{
 
 use crate::{
     Error,
+    clipboard::{self, OFFERED, Selection},
     errors::kind::*,
     keyboard::{Keys, Repeat},
     pointer::{self, PointerEvent, PointerKind, PointerShape, Wheel},
@@ -86,6 +105,7 @@ pub enum Event {
     Focus(bool),
     Key(KeyEvent),
     Pointer(PointerEvent),
+    Paste(String),
     Wake,
 }
 
@@ -112,6 +132,11 @@ struct State {
     pointer: Option<Pointer>,
     cursor_shapes: Option<WpCursorShapeManagerV1>,
     shape: PointerShape,
+    data_devices: Option<DataDeviceManagerState>,
+    primary_devices: Option<PrimarySelectionManagerState>,
+    clipboard: Option<Owned<CopyPasteSource>>,
+    primary: Option<Owned<PrimarySelectionSource>>,
+    serial: Option<u32>,
     compositor: CompositorState,
     subcompositor: WlSubcompositor,
     xdg_shell: XdgShell,
@@ -141,6 +166,14 @@ struct Keyboard {
     keyboard: WlKeyboard,
     keys: Keys,
     repeat: Repeat<State>,
+    clipboard: Option<DataDevice>,
+    primary: Option<PrimarySelectionDevice>,
+}
+
+struct Owned<S> {
+    source: S,
+    text: Rc<[u8]>,
+    serial: u32,
 }
 
 struct Pointer {
@@ -243,6 +276,14 @@ impl Platform {
         self.state.show_shape();
     }
 
+    pub fn copy(&mut self, selection: Selection, text: String) {
+        self.state.copy(selection, text);
+    }
+
+    pub fn paste(&mut self, selection: Selection) {
+        self.state.paste(selection);
+    }
+
     pub fn unmap(&mut self) {
         self.state.toplevel = None;
         if self.state.focused {
@@ -277,6 +318,11 @@ impl Platform {
 
     pub fn dispatch(&mut self, timeout: Option<Duration>) -> Result<Vec<Event>, Error> {
         let _ = self.connection.flush();
+        let timeout = if self.state.events.is_empty() {
+            timeout
+        } else {
+            Some(Duration::ZERO)
+        };
         self.event_loop
             .dispatch(timeout, &mut self.state)
             .map_err(|error| {
@@ -324,6 +370,14 @@ impl Platform {
         }
         let activation: Option<XdgActivationV1> = globals.bind(&qh, 1..=1, Ignore).ok();
         let cursor_shapes: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, Ignore).ok();
+        let data_devices = DataDeviceManagerState::bind(&globals, &qh).ok();
+        if data_devices.is_none() {
+            tracing::info!("the compositor lacks a clipboard, so rappel cannot copy or paste");
+        }
+        let primary_devices = PrimarySelectionManagerState::bind(&globals, &qh).ok();
+        if primary_devices.is_none() {
+            tracing::info!("the compositor lacks the primary selection");
+        }
         if cursor_shapes.is_none() {
             tracing::info!(
                 "the compositor lacks cursor-shape, so rappel leaves the pointer as it is"
@@ -342,6 +396,11 @@ impl Platform {
             pointer: None,
             cursor_shapes,
             shape: PointerShape::default(),
+            data_devices,
+            primary_devices,
+            clipboard: None,
+            primary: None,
+            serial: None,
             compositor,
             subcompositor,
             xdg_shell,
@@ -610,11 +669,21 @@ impl SeatHandler for State {
         match capability {
             Capability::Keyboard if self.keyboard.is_none() => {
                 let keyboard = seat.get_keyboard(qh, KeyboardEvents);
+                let clipboard = self
+                    .data_devices
+                    .as_ref()
+                    .map(|devices| devices.get_data_device(qh, &seat));
+                let primary = self
+                    .primary_devices
+                    .as_ref()
+                    .map(|devices| devices.get_selection_device(qh, &seat));
                 self.keyboard = Some(Keyboard {
                     seat,
                     keyboard,
                     keys: Keys::new(),
                     repeat: Repeat::new(self.handle.clone()),
+                    clipboard,
+                    primary,
                 });
             }
             Capability::Pointer if self.pointer.is_none() => {
@@ -721,6 +790,241 @@ impl State {
     }
 }
 
+impl State {
+    fn copy(&mut self, selection: Selection, text: String) {
+        let (Some(keyboard), Some(serial)) = (&self.keyboard, self.serial) else {
+            tracing::info!("rappel has had no input yet, so it cannot copy");
+            return;
+        };
+        let text: Rc<[u8]> = text.into_bytes().into();
+        match selection {
+            Selection::Clipboard => {
+                let (Some(devices), Some(device)) = (&self.data_devices, &keyboard.clipboard)
+                else {
+                    return;
+                };
+                if let Some(owned) = self
+                    .clipboard
+                    .as_mut()
+                    .filter(|owned| !clipboard::newer(serial, owned.serial))
+                {
+                    owned.text = text;
+                    return;
+                }
+                if text.is_empty() {
+                    device.unset_selection(serial);
+                    self.clipboard = None;
+                    return;
+                }
+                let source = devices.create_copy_paste_source(&self.qh, OFFERED);
+                source.set_selection(device, serial);
+                self.clipboard = Some(Owned {
+                    source,
+                    text,
+                    serial,
+                });
+            }
+            Selection::Primary => {
+                let (Some(devices), Some(device)) = (&self.primary_devices, &keyboard.primary)
+                else {
+                    return;
+                };
+                if let Some(owned) = self
+                    .primary
+                    .as_mut()
+                    .filter(|owned| !clipboard::newer(serial, owned.serial))
+                {
+                    owned.text = text;
+                    return;
+                }
+                if text.is_empty() {
+                    device.unset_selection(serial);
+                    self.primary = None;
+                    return;
+                }
+                let source = devices.create_selection_source(&self.qh, OFFERED);
+                source.set_selection(device, serial);
+                self.primary = Some(Owned {
+                    source,
+                    text,
+                    serial,
+                });
+            }
+        }
+    }
+
+    fn paste(&mut self, selection: Selection) {
+        let own = match selection {
+            Selection::Clipboard => self.clipboard.as_ref().map(|owned| &owned.text),
+            Selection::Primary => self.primary.as_ref().map(|owned| &owned.text),
+        };
+        if let Some(text) = own {
+            let text = String::from_utf8_lossy(text).into_owned();
+            self.events.push(Event::Paste(text));
+            return;
+        }
+        let keyboard = self.keyboard.as_ref();
+        let received = match selection {
+            Selection::Clipboard => keyboard
+                .and_then(|keyboard| keyboard.clipboard.as_ref())
+                .and_then(|device| device.data().selection_offer())
+                .and_then(|offer| {
+                    let mime = offer.with_mime_types(clipboard::preferred)?;
+                    Some(offer.receive(mime.to_owned()).map_err(|e| e.to_string()))
+                }),
+            Selection::Primary => keyboard
+                .and_then(|keyboard| keyboard.primary.as_ref())
+                .and_then(|device| device.data().selection_offer())
+                .and_then(|offer| {
+                    let mime = offer.with_mime_types(clipboard::preferred)?;
+                    Some(offer.receive(mime.to_owned()).map_err(|e| e.to_string()))
+                }),
+        };
+        match received {
+            None => tracing::info!(?selection, "there is no text to paste"),
+            Some(Err(error)) => tracing::warn!(%error, "rappel cannot read the pasted text"),
+            Some(Ok(pipe)) => {
+                clipboard::receive(&self.handle, pipe.into(), |state: &mut State, text| {
+                    state.events.push(Event::Paste(text));
+                })
+            }
+        }
+    }
+
+    fn send(&self, text: Option<&Rc<[u8]>>, pipe: WritePipe) {
+        if let Some(text) = text {
+            clipboard::send(&self.handle, pipe.into(), text.clone());
+        }
+    }
+}
+
+impl DataDeviceHandler for State {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlDataDevice,
+        _: f64,
+        _: f64,
+        _: &WlSurface,
+    ) {
+    }
+
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+
+    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+
+    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+}
+
+impl DataOfferHandler for State {
+    fn source_actions(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &mut DragOffer,
+        _: DndAction,
+    ) {
+    }
+
+    fn selected_action(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &mut DragOffer,
+        _: DndAction,
+    ) {
+    }
+}
+
+impl DataSourceHandler for State {
+    fn accept_mime(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlDataSource,
+        _: Option<String>,
+    ) {
+    }
+
+    fn send_request(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &WlDataSource,
+        _: String,
+        pipe: WritePipe,
+    ) {
+        let text = self
+            .clipboard
+            .as_ref()
+            .filter(|owned| owned.source.inner() == source)
+            .map(|owned| &owned.text);
+        self.send(text, pipe);
+    }
+
+    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        if let Some(owned) = &self.clipboard
+            && owned.source.inner() == source
+        {
+            self.clipboard = None;
+        } else {
+            source.destroy();
+        }
+    }
+
+    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+
+    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+
+    fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
+}
+
+impl PrimarySelectionDeviceHandler for State {
+    fn selection(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &ZwpPrimarySelectionDeviceV1,
+    ) {
+    }
+}
+
+impl PrimarySelectionSourceHandler for State {
+    fn send_request(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &ZwpPrimarySelectionSourceV1,
+        _: String,
+        pipe: WritePipe,
+    ) {
+        let text = self
+            .primary
+            .as_ref()
+            .filter(|owned| owned.source.inner() == source)
+            .map(|owned| &owned.text);
+        self.send(text, pipe);
+    }
+
+    fn cancelled(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &ZwpPrimarySelectionSourceV1,
+    ) {
+        if let Some(owned) = &self.primary
+            && owned.source.inner() == source
+        {
+            self.primary = None;
+        } else {
+            source.destroy();
+        }
+    }
+}
+
 impl PointerHandler for State {
     fn pointer_frame(
         &mut self,
@@ -752,14 +1056,20 @@ impl PointerHandler for State {
                     PointerKind::Leave
                 }
                 PointerEventKind::Motion { .. } => PointerKind::Motion,
-                PointerEventKind::Press { button, .. } => match pointer::button(button) {
-                    Some(button) => PointerKind::Press(button),
-                    None => continue,
-                },
-                PointerEventKind::Release { button, .. } => match pointer::button(button) {
-                    Some(button) => PointerKind::Release(button),
-                    None => continue,
-                },
+                PointerEventKind::Press { button, serial, .. } => {
+                    self.serial = Some(serial);
+                    match pointer::button(button) {
+                        Some(button) => PointerKind::Press(button),
+                        None => continue,
+                    }
+                }
+                PointerEventKind::Release { button, serial, .. } => {
+                    self.serial = Some(serial);
+                    match pointer::button(button) {
+                        Some(button) => PointerKind::Release(button),
+                        None => continue,
+                    }
+                }
                 PointerEventKind::Axis {
                     horizontal,
                     vertical,
@@ -835,6 +1145,10 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
                 }
                 None
             }
+            wl_keyboard::Event::Enter { serial, .. } => {
+                state.serial = Some(serial);
+                None
+            }
             wl_keyboard::Event::Leave { .. } => {
                 keyboard.repeat.stop();
                 keys.leave();
@@ -843,28 +1157,33 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
             wl_keyboard::Event::Key {
                 key,
                 state: WEnum::Value(key_state),
+                serial,
                 ..
-            } => match key_state {
-                KeyState::Pressed => {
-                    let tick = move |state: &mut State| state.repeat_key(key);
-                    keyboard.repeat.press(keys, key, tick)
+            } => {
+                state.serial = Some(serial);
+                match key_state {
+                    KeyState::Pressed => {
+                        let tick = move |state: &mut State| state.repeat_key(key);
+                        keyboard.repeat.press(keys, key, tick)
+                    }
+                    KeyState::Repeated => keys.repeat(key),
+                    KeyState::Released => keyboard.repeat.release(keys, key),
+                    _ => None,
                 }
-                KeyState::Repeated => keys.repeat(key),
-                KeyState::Released => keyboard.repeat.release(keys, key),
-                _ => None,
-            },
+            }
             wl_keyboard::Event::RepeatInfo { rate, delay } => {
                 keyboard.repeat.stop();
                 keys.set_repeat(rate, delay);
                 None
             }
             wl_keyboard::Event::Modifiers {
+                serial,
                 mods_depressed,
                 mods_latched,
                 mods_locked,
                 group,
-                ..
             } => {
+                state.serial = Some(serial);
                 keys.set_modifiers(mods_depressed, mods_latched, mods_locked, group);
                 None
             }

@@ -1,3 +1,4 @@
+mod clipboard;
 mod keyboard;
 mod pointer;
 mod portal;
@@ -7,6 +8,7 @@ pub mod errors {
     tighterror::include_errors!(errors);
 }
 
+pub use clipboard::Selection;
 pub use errors::Error;
 pub use pointer::{PointerEvent, PointerKind, PointerShape};
 pub use portal::Shortcut;
