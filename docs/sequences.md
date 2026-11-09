@@ -250,7 +250,13 @@ the PTY.
 ### Mouse
 
 While mode 1000, 1002 or 1003 is set, the program gets the mouse, and the
-binary passes mouse events to `rappel-vt` rather than select text.
+binary passes mouse events to `rappel-vt` rather than select text. A
+press with Shift held stays with rappel, which selects, and the motion
+and the release of a button go where its press went. Without a mode, on
+the alternate screen, the binary turns a step of the wheel into three Up
+or Down keys, as xterm does while its Alternate Scroll mode, 1007, is set
+([xterm][x3017]). rappel does not handle mode 1007, so the keys always
+come.
 
 - A report carries a button code: 0, 1 and 2 for the left, middle and
   right button, 64 to 67 for the wheel up, down, right and left, and
@@ -559,6 +565,7 @@ same input different forms, and what rappel does.
 [x2821]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2821
 [x2970]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2970
 [x3006]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3006
+[x3017]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3017-L3020
 [x3023]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3023
 [x3091]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3091
 [x3116]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3116

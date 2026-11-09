@@ -351,7 +351,7 @@ Used on Mutter 50 and 51, all listed as supported in
 
 - xdg-shell, subcompositor, viewporter, fractional-scale
 - single-pixel-buffer
-- xdg-activation, cursor-shape
+- xdg-activation, cursor-shape, primary-selection
 - presentation-time, fifo, commit-timing. On the band, fifo and
   commit-timing come only through Mesa's Vulkan drivers, which create both
   for every surface they present to; a second one from rappel would be a

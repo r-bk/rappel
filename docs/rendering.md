@@ -102,8 +102,18 @@ What GNOME Shell does for rappel:
 - **It paces the frames.** When rappel asks, it sends a frame callback,
   which says when the next frame is wanted (part 6).
 - **It passes the input.** It sends rappel the keys while rappel's window
-  has the focus, and the clicks on the band. Clicks elsewhere go to the
-  windows below (part 6).
+  has the focus, and the pointer over the band: its moves, its buttons and
+  the steps of the wheel. Clicks elsewhere go to the windows below
+  (part 6).
+- **It shows the pointer** in the shape rappel asks for: the text cursor,
+  or the arrow while a program in the terminal takes the mouse
+  ([cursor-shape](https://wayland.app/protocols/cursor-shape-v1)).
+- **It carries the clipboard and the primary selection.** It tells rappel
+  what they hold, and passes text between rappel and other programs
+  through pipes. rappel serves its end of each pipe from its event loop
+  without waiting on it, so a slow program cannot freeze the band
+  ([wl_data_device](https://wayland.app/protocols/wayland#wl_data_device),
+  [primary selection](https://wayland.app/protocols/primary-selection-unstable-v1)).
 - **It gives the focus.** It gives the window the focus when rappel shows
   it with the token of the hotkey, and tells rappel when the focus comes
   and goes (vision 8.4).
@@ -145,9 +155,6 @@ or keep it out of the dash and alt-tab. rappel comes close with a
 maximized, transparent window and draws the band inside it (vision 8.4).
 The hotkey does not come from GNOME Shell either: the GlobalShortcuts
 portal sends it over D-Bus ([Threads](#threads), vision 8.5).
-
-> Not built yet: rappel reads only the keys. Plan step 14 brings the
-> pointer and the clipboard.
 
 ## 1. The text: cells in a grid
 
@@ -645,11 +652,11 @@ flowchart LR
     io -->|wakes| main
 ```
 
-| Thread | Started by                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| main   | the OS, when rappel starts       | Runs the event loop, calloop: the Wayland events of GNOME Shell, the hotkey's tokens, the wake-ups of the IO thread and the timeouts. Starts the shell, encodes the keys, builds the scene and draws it: parts 2 to 6 all run here                                                                                                                                                                                                    |
-| D-Bus  | `rappel-linux` (`portal::spawn`) | Registers rappel with the portal and binds the hotkey through the GlobalShortcuts portal, then waits for it to be pressed. Passes each activation token to the main loop over a channel, which wakes the loop                                                                                                                                                                                                                         |
-| IO     | the binary (`Io::start`)         | Owns the shell that `rappel-pty` starts on a PTY, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints, up to 64 KiB at a time, and parses each read into the terminal state under a fair lock, then wakes the main loop while the band shows. Writes to the shell the keys that the main loop encoded and the replies of `rappel-vt`. Tells the main loop when the shell exits, and rappel exits with it |
+| Thread | Started by                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| main   | the OS, when rappel starts       | Runs the event loop, calloop: the Wayland events of GNOME Shell, the hotkey's tokens, the wake-ups of the IO thread and the timeouts. Starts the shell, encodes the keys and the pointer, copies and pastes, builds the scene and draws it: parts 2 to 6 all run here                                                                                                                                                                                                               |
+| D-Bus  | `rappel-linux` (`portal::spawn`) | Registers rappel with the portal and binds the hotkey through the GlobalShortcuts portal, then waits for it to be pressed. Passes each activation token to the main loop over a channel, which wakes the loop                                                                                                                                                                                                                                                                       |
+| IO     | the binary (`Io::start`)         | Owns the shell that `rappel-pty` starts on a PTY, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints, up to 64 KiB at a time, and parses each read into the terminal state under a fair lock, then wakes the main loop while the band shows or an event, such as a clipboard write, waits. Writes to the shell the keys that the main loop encoded and the replies of `rappel-vt`. Tells the main loop when the shell exits, and rappel exits with it |
 
 - **The main thread never parses.** It copies the rows that changed under a
   short lock, so a flood of output cannot freeze the band. The lock is
