@@ -8,7 +8,10 @@ use smithay_client_toolkit::{
     dispatch2::Dispatch2,
     output::{OutputHandler, OutputState},
     reexports::{
-        calloop::{EventLoop, LoopHandle, channel},
+        calloop::{
+            EventLoop, LoopHandle, channel,
+            ping::{Ping, make_ping},
+        },
         calloop_wayland_source::WaylandSource,
     },
     registry::{ProvidesRegistryState, RegistryState},
@@ -73,6 +76,16 @@ pub enum Event {
     Hotkey { token: Option<String> },
     Focus(bool),
     Key(KeyEvent),
+    Wake,
+}
+
+#[derive(Clone, Debug)]
+pub struct Waker(Ping);
+
+impl Waker {
+    pub fn wake(&self) {
+        self.0.ping();
+    }
 }
 
 pub struct Platform {
@@ -182,6 +195,21 @@ impl Platform {
             })?;
         portal::spawn(self.state.app_id.clone(), shortcut, sender);
         Ok(())
+    }
+
+    pub fn waker(&mut self) -> Result<Waker, Error> {
+        let (ping, source) = make_ping().map_err(|error| {
+            tracing::warn!(%error, "cannot make a waker for the event loop");
+            NO_EVENT_LOOP
+        })?;
+        self.event_loop
+            .handle()
+            .insert_source(source, |(), &mut (), state| state.events.push(Event::Wake))
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot add the waker to the event loop");
+                NO_EVENT_LOOP
+            })?;
+        Ok(Waker(ping))
     }
 
     pub fn map(&mut self) {

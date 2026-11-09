@@ -124,6 +124,7 @@ fn run(options: &Options) -> Result<(), Error> {
                         "the hotkey came without an activation token, so rappel ignores it"
                     );
                 }
+                Event::Wake => {}
             }
         }
         let now = Instant::now();
