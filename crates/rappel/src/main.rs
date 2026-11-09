@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rappel_linux::{Event, Platform, PlatformOptions, PointerShape, Shortcut};
+use rappel_linux::{Event, Platform, PlatformOptions, PointerShape, Selection, Shortcut};
 use rappel_pty::{Shell, Size};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
@@ -195,12 +195,15 @@ fn run(options: &Options) -> Result<(), Error> {
                         continue;
                     }
                     if let Some(io) = &io {
-                        let (redraw, tracking) = io.update(|terminal, input| {
-                            let redraw = pointer.handle(&event, terminal, input);
-                            (redraw, terminal.mouse_tracking())
+                        let (outcome, tracking) = io.update(|terminal, input| {
+                            let outcome = pointer.handle(&event, Instant::now(), terminal, input);
+                            (outcome, terminal.mouse_tracking())
                         });
-                        pending |= redraw;
+                        pending |= outcome.redraw;
                         platform.set_pointer_shape(pointer_shape(tracking));
+                        if let Some(text) = outcome.copy {
+                            platform.copy(Selection::Primary, text);
+                        }
                     }
                 }
                 Event::Paste(_) => {}

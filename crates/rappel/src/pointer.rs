@@ -1,12 +1,40 @@
+use std::time::{Duration, Instant};
+
 use rappel_linux::{PointerEvent, PointerKind};
-use rappel_vt::{Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, MouseEvent, Terminal};
+use rappel_vt::{
+    Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, MouseEvent, SelectionKind, Terminal,
+};
 
 const ROWS_PER_STEP: usize = 3;
+const REPEAT: Duration = Duration::from_millis(500);
+const MAX_CLICKS: u8 = 3;
 
 pub struct Pointer {
     cell: (f64, f64),
     held: Option<Held>,
     tracking: bool,
+    clicks: Clicks,
+    drag: Drag,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    pub redraw: bool,
+    pub copy: Option<String>,
+}
+
+#[derive(Default)]
+struct Clicks {
+    count: u8,
+    at: Option<Instant>,
+    from: (f64, f64),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Drag {
+    Off,
+    Pending((u16, u16)),
+    Selecting((u16, u16)),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +49,8 @@ impl Pointer {
             cell: (1.0, 1.0),
             held: None,
             tracking: false,
+            clicks: Clicks::default(),
+            drag: Drag::Off,
         }
     }
 
@@ -38,6 +68,7 @@ impl Pointer {
             PointerKind::Enter => true,
             PointerKind::Leave => {
                 self.held = None;
+                self.drag = Drag::Off;
                 true
             }
             PointerKind::Motion => !self.tracking && self.held.is_none(),
@@ -48,12 +79,95 @@ impl Pointer {
     pub fn handle(
         &mut self,
         event: &PointerEvent,
+        now: Instant,
+        terminal: &mut Terminal,
+        input: &mut Vec<u8>,
+    ) -> Outcome {
+        let cell = self.cell_at(event.x, event.y, terminal);
+        self.tracking = terminal.mouse_tracking();
+        let reports = self.reports(event);
+        let outcome = match event.kind {
+            PointerKind::Press(MouseButton::Left) if !reports => {
+                let count = self.clicks.press(now, (event.x, event.y), self.cell.0);
+                self.select(count, cell, terminal)
+            }
+            PointerKind::Release(MouseButton::Left) => self.end_drag(terminal),
+            PointerKind::Motion
+                if !reports
+                    && self
+                        .held
+                        .is_some_and(|held| held.button == MouseButton::Left) =>
+            {
+                self.drag_to(cell, terminal)
+            }
+            _ => Outcome::default(),
+        };
+        let redraw = self.forward(event, cell, reports, terminal, input);
+        Outcome {
+            redraw: outcome.redraw || redraw,
+            ..outcome
+        }
+    }
+
+    fn select(&mut self, count: u8, (row, col): (u16, u16), terminal: &mut Terminal) -> Outcome {
+        match count {
+            1 => {
+                terminal.clear_selection();
+                self.drag = Drag::Pending((row, col));
+            }
+            2 | 3 => {
+                let kind = if count == 2 {
+                    SelectionKind::Words
+                } else {
+                    SelectionKind::Lines
+                };
+                terminal.select(row, col, kind);
+                self.drag = Drag::Selecting((row, col));
+            }
+            _ => {}
+        }
+        Outcome {
+            redraw: true,
+            copy: None,
+        }
+    }
+
+    fn drag_to(&mut self, cell: (u16, u16), terminal: &mut Terminal) -> Outcome {
+        match self.drag {
+            Drag::Pending(from) if from != cell => {
+                terminal.select(from.0, from.1, SelectionKind::Cells);
+            }
+            Drag::Selecting(last) if last != cell => {}
+            Drag::Off | Drag::Pending(_) | Drag::Selecting(_) => return Outcome::default(),
+        }
+        terminal.extend_selection(cell.0, cell.1);
+        self.drag = Drag::Selecting(cell);
+        Outcome {
+            redraw: true,
+            copy: None,
+        }
+    }
+
+    fn end_drag(&mut self, terminal: &Terminal) -> Outcome {
+        let selecting = matches!(self.drag, Drag::Selecting(_));
+        self.drag = Drag::Off;
+        Outcome {
+            redraw: false,
+            copy: selecting
+                .then(|| terminal.selection_text())
+                .flatten()
+                .filter(|text| !text.is_empty()),
+        }
+    }
+
+    fn forward(
+        &mut self,
+        event: &PointerEvent,
+        (row, col): (u16, u16),
+        reports: bool,
         terminal: &mut Terminal,
         input: &mut Vec<u8>,
     ) -> bool {
-        let (row, col) = self.cell_at(event.x, event.y, terminal);
-        self.tracking = terminal.mouse_tracking();
-        let reports = self.reports(event);
         let mut report = |action, button| {
             let mouse = MouseEvent {
                 action,
@@ -139,8 +253,27 @@ impl Pointer {
     }
 }
 
+impl Clicks {
+    fn press(&mut self, now: Instant, at: (f64, f64), reach: f64) -> u8 {
+        let soon = self
+            .at
+            .is_some_and(|before| now.saturating_duration_since(before) <= REPEAT);
+        let near = (at.0 - self.from.0).hypot(at.1 - self.from.1) <= reach;
+        if self.count > 0 && soon && near {
+            self.count = (self.count + 1).min(MAX_CLICKS);
+        } else {
+            self.count = 1;
+            self.from = at;
+        }
+        self.at = Some(now);
+        self.count
+    }
+}
+
 fn rows(steps: i32) -> usize {
-    usize::try_from(steps.unsigned_abs()).unwrap_or(usize::MAX) * ROWS_PER_STEP
+    usize::try_from(steps.unsigned_abs())
+        .unwrap_or(usize::MAX)
+        .saturating_mul(ROWS_PER_STEP)
 }
 
 fn arrow(key: Key) -> KeyEvent {
@@ -178,7 +311,7 @@ mod tests {
     fn sent(pointer: &mut Pointer, terminal: &mut Terminal, events: &[PointerEvent]) -> String {
         let mut input = Vec::new();
         for event in events {
-            pointer.handle(event, terminal, &mut input);
+            pointer.handle(event, Instant::now(), terminal, &mut input);
         }
         String::from_utf8(input).unwrap()
     }
@@ -255,17 +388,22 @@ mod tests {
         for line in 1..=10 {
             terminal.advance(format!("{line}\r\n").as_bytes());
         }
+        let mut turn = |steps, terminal: &mut Terminal| {
+            pointer
+                .handle(&wheel(steps), Instant::now(), terminal, &mut input)
+                .redraw
+        };
         // A step up moves the view three rows back, and asks for a frame.
-        assert!(pointer.handle(&wheel(-1), &mut terminal, &mut input));
+        assert!(turn(-1, &mut terminal));
         assert_eq!(terminal.view_offset(), 3);
         // The view stops at the oldest row kept.
-        assert!(pointer.handle(&wheel(-5), &mut terminal, &mut input));
+        assert!(turn(-5, &mut terminal));
         assert_eq!(terminal.view_offset(), 8);
-        assert!(!pointer.handle(&wheel(-1), &mut terminal, &mut input));
+        assert!(!turn(-1, &mut terminal));
         // Steps down move it forward, down to the screen.
-        assert!(pointer.handle(&wheel(2), &mut terminal, &mut input));
+        assert!(turn(2, &mut terminal));
         assert_eq!(terminal.view_offset(), 2);
-        assert!(pointer.handle(&wheel(1), &mut terminal, &mut input));
+        assert!(turn(1, &mut terminal));
         assert_eq!(terminal.view_offset(), 0);
         assert!(input.is_empty());
         // On the alternate screen a step sends three cursor keys.
@@ -281,6 +419,88 @@ mod tests {
             sent(&mut pointer, &mut terminal, &[wheel(-1)]),
             "\x1bOA\x1bOA\x1bOA"
         );
+    }
+
+    fn copied(
+        pointer: &mut Pointer,
+        terminal: &mut Terminal,
+        start: Instant,
+        events: &[(PointerEvent, Duration)],
+    ) -> Option<String> {
+        let mut input = Vec::new();
+        let mut copy = None;
+        for (event, after) in events {
+            let outcome = pointer.handle(event, start + *after, terminal, &mut input);
+            copy = outcome.copy.or(copy);
+        }
+        assert!(input.is_empty());
+        copy
+    }
+
+    fn click(col: u16, row: u16, after: u64, mods: Mods) -> [(PointerEvent, Duration); 2] {
+        let after = Duration::from_millis(after);
+        let left = MouseButton::Left;
+        [
+            (at(PointerKind::Press(left), col, row, mods), after),
+            (at(PointerKind::Release(left), col, row, mods), after),
+        ]
+    }
+
+    // Exercises selecting text with the pointer, which copies the text to
+    // the primary selection when the button comes up.
+    // Simulates a drag across a word, a click that clears the selection,
+    // double and triple clicks, clicks too slow or too far apart to count
+    // as one, a fourth quick click, and a drag with Shift held over a
+    // program that asks for the pointer.
+    #[test]
+    fn selects_text_with_drags_and_clicks() {
+        let mut terminal = Terminal::new(20, 3);
+        terminal.advance(b"hello world\r\nsecond line");
+        let mut pointer = pointer();
+        let start = Instant::now();
+        let none = Mods::default();
+        let left = MouseButton::Left;
+        let drag = |mods| {
+            [
+                (at(PointerKind::Press(left), 0, 0, mods), Duration::ZERO),
+                (at(PointerKind::Motion, 2, 0, mods), Duration::ZERO),
+                (at(PointerKind::Motion, 4, 0, mods), Duration::ZERO),
+                (at(PointerKind::Release(left), 4, 0, mods), Duration::ZERO),
+            ]
+        };
+        // A drag selects the cells it crosses.
+        let copy = copied(&mut pointer, &mut terminal, start, &drag(none));
+        assert_eq!(copy.as_deref(), Some("hello"));
+        // A click alone clears the selection and copies nothing.
+        let copy = copied(&mut pointer, &mut terminal, start, &click(2, 1, 1000, none));
+        assert_eq!((copy, terminal.selection_text()), (None, None));
+        // A double click selects a word.
+        let double = [click(7, 0, 2000, none), click(8, 0, 2200, none)].concat();
+        let copy = copied(&mut pointer, &mut terminal, start, &double);
+        assert_eq!(copy.as_deref(), Some("world"));
+        // A triple click selects the line.
+        let triple = [
+            click(1, 1, 3000, none),
+            click(1, 1, 3300, none),
+            click(1, 1, 3600, none),
+        ]
+        .concat();
+        let copy = copied(&mut pointer, &mut terminal, start, &triple);
+        assert_eq!(copy.as_deref(), Some("second line\n"));
+        // A fourth quick click still selects the line.
+        let copy = copied(&mut pointer, &mut terminal, start, &click(1, 1, 3900, none));
+        assert_eq!(copy.as_deref(), Some("second line\n"));
+        // A second click after half a second starts over.
+        let slow = [click(7, 0, 5000, none), click(7, 0, 5600, none)].concat();
+        assert_eq!(copied(&mut pointer, &mut terminal, start, &slow), None);
+        // So does a second click more than a cell away from the first.
+        let far = [click(7, 0, 7000, none), click(9, 0, 7100, none)].concat();
+        assert_eq!(copied(&mut pointer, &mut terminal, start, &far), None);
+        // With Shift held, a program that asks for the pointer gets nothing,
+        // and the drag selects.
+        terminal.advance(b"\x1b[?1000h");
+        let copy = copied(&mut pointer, &mut terminal, start, &drag(Mods::SHIFT));
+        assert_eq!(copy.as_deref(), Some("hello"));
     }
 
     // Exercises who gets the gesture of a button: the program or rappel,
@@ -338,5 +558,41 @@ mod tests {
         // A motion after it carries no button, which mode 1002 drops.
         let motion = [at(PointerKind::Motion, 3, 1, none)];
         assert_eq!(sent(&mut pointer, &mut terminal, &motion), "");
+    }
+
+    // Exercises the end of a selecting drag: the release of its button, or
+    // the pointer leaving.
+    // Simulates Shift let go early in a drag that selects over tmux, and
+    // the band hiding in the middle of a drag.
+    #[test]
+    fn keeps_selecting_until_the_button_comes_up_or_the_pointer_leaves() {
+        let mut terminal = Terminal::new(20, 3);
+        terminal.advance(b"hello world\r\nsecond line\x1b[?1002h");
+        let mut pointer = pointer();
+        let start = Instant::now();
+        let left = MouseButton::Left;
+        let none = Mods::default();
+        let now = Duration::ZERO;
+        // A drag that Shift started selects to its end, with Shift let go
+        // before the motion and the release, and sends nothing.
+        let drag = [
+            (at(PointerKind::Press(left), 0, 0, Mods::SHIFT), now),
+            (at(PointerKind::Motion, 4, 0, none), now),
+            (at(PointerKind::Release(left), 4, 0, none), now),
+        ];
+        let copy = copied(&mut pointer, &mut terminal, start, &drag);
+        assert_eq!(copy.as_deref(), Some("hello"));
+        // A drag that the pointer leaves extends no more after it.
+        terminal.advance(b"\x1b[?1002l");
+        let later = Duration::from_secs(1);
+        let begun = [
+            (at(PointerKind::Press(left), 0, 1, none), later),
+            (at(PointerKind::Motion, 3, 1, none), later),
+        ];
+        copied(&mut pointer, &mut terminal, start, &begun);
+        assert!(pointer.without_terminal(&at(PointerKind::Leave, 3, 1, none)));
+        let after = [(at(PointerKind::Motion, 9, 1, none), later)];
+        copied(&mut pointer, &mut terminal, start, &after);
+        assert_eq!(terminal.selection_text().as_deref(), Some("seco"));
     }
 }
