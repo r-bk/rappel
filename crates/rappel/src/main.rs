@@ -18,7 +18,7 @@ use rappel_pty::{Shell, Size};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
 use rappel_ui::{Fonts, Palette, Rgba, TerminalView};
-use rappel_vt::{ColorScheme, Colors, Snapshot, Terminal};
+use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
     args::Options,
@@ -238,6 +238,11 @@ fn run(options: &Options) -> Result<(), Error> {
                         pending |= state.damaged;
                         pointer.set_tracking(state.tracking);
                         platform.set_pointer_shape(pointer_shape(state.tracking));
+                        for event in state.events {
+                            if let rappel_vt::Event::Copy { target, text } = event {
+                                copy(&mut platform, focused, target, text);
+                            }
+                        }
                     }
                 }
             }
@@ -330,6 +335,20 @@ fn grid(fonts: &mut Fonts, (width, height, scale): (u32, u32, f64)) -> Result<Si
         cols: count(device(width, scale), cell.width),
         rows: count(device(height, scale), cell.height),
     })
+}
+
+fn copy(platform: &mut Platform, focused: bool, target: CopyTarget, text: String) {
+    if !focused {
+        tracing::info!(
+            "a program wrote the clipboard while rappel had no focus, so rappel drops it"
+        );
+        return;
+    }
+    let selection = match target {
+        CopyTarget::Clipboard => Selection::Clipboard,
+        CopyTarget::Primary => Selection::Primary,
+    };
+    platform.copy(selection, text);
 }
 
 fn pointer_shape(tracking: bool) -> PointerShape {

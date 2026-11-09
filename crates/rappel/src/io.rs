@@ -8,7 +8,7 @@ use std::{
 
 use parking_lot::FairMutex;
 use rappel_pty::{Output, Shell, Size};
-use rappel_vt::{KeyEvent, Snapshot, Terminal};
+use rappel_vt::{Event, KeyEvent, Snapshot, Terminal};
 use rustix::{
     event::{EventfdFlags, PollFd, PollFlags, eventfd, poll},
     io::Errno,
@@ -28,6 +28,7 @@ pub struct Io {
 pub struct State {
     pub damaged: bool,
     pub tracking: bool,
+    pub events: Vec<Event>,
     pub exited: Option<ExitStatus>,
 }
 
@@ -103,9 +104,12 @@ impl Io {
         if let Some(error) = shared.failed.take() {
             return Err(error);
         }
+        let mut events = Vec::new();
+        shared.terminal.take_events(&mut events);
         Ok(State {
             damaged: shared.damaged,
             tracking: shared.terminal.mouse_tracking(),
+            events,
             exited: shared.exited,
         })
     }
@@ -287,9 +291,9 @@ fn read(
         state.terminal.advance(&buf[..count]);
         state.queue_replies();
         state.damaged = true;
-        let visible = state.visible;
+        let wake = state.visible || state.terminal.has_events();
         drop(state);
-        if visible {
+        if wake {
             waker();
         }
     }
@@ -308,7 +312,7 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use rappel_vt::{Key, KeyAction, ModifierKey, Mods};
+    use rappel_vt::{CopyTarget, Key, KeyAction, ModifierKey, Mods};
 
     use super::*;
 
@@ -486,6 +490,29 @@ mod tests {
         assert!(state.damaged);
         assert!(running.io.snapshot(&mut running.snapshot, |_| true));
         assert!(lines(&running.snapshot).iter().any(|line| line == "hidden"));
+    }
+
+    // Exercises the wakes of a hidden band for events.
+    // Simulates a program that writes the clipboard through OSC 52 while
+    // the band is hidden: the write wakes the main loop, which takes it.
+    #[test]
+    fn wakes_a_hidden_band_for_a_clipboard_write() {
+        let mut running = Running::start();
+        // Hide the band once the shell is idle at its prompt.
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        running.io.set_visible(false);
+        // Write "hi" to the clipboard.
+        running.type_text("printf '\\033]52;c;aGk=\\007'\r");
+        // The write wakes the main loop, and waits for it in the state.
+        running.woken.recv_timeout(WAIT).unwrap();
+        let copy = Event::Copy {
+            target: CopyTarget::Clipboard,
+            text: "hi".to_owned(),
+        };
+        assert_eq!(running.io.state().unwrap().events, [copy]);
+        // It is taken once.
+        assert_eq!(running.io.state().unwrap().events, []);
     }
 
     // Exercises a snapshot that synchronized output holds back.
