@@ -462,7 +462,8 @@ mod tests {
 
     // Exercises a snapshot that synchronized output holds back.
     // Simulates a program that sets mode 2026: the snapshot sees the mode,
-    // takes nothing, and leaves the damage for the next one.
+    // takes nothing, and leaves the damage for the next one, which comes
+    // once the shell has printed its prompt.
     #[test]
     fn keeps_the_damage_of_a_held_snapshot() {
         let mut running = Running::start();
@@ -482,7 +483,9 @@ mod tests {
             let left = deadline.saturating_duration_since(Instant::now());
             assert!(running.woken.recv_timeout(left).is_ok(), "no mode 2026");
         }
-        // The held snapshot left the damage, and the next one takes it.
+        // The held snapshot left the damage, and the next one, once the
+        // shell is quiet, takes it.
+        running.wait_until_quiet();
         assert!(running.io.state().unwrap().damaged);
         assert!(running.io.snapshot(&mut running.snapshot, |_| true));
         assert!(!running.io.state().unwrap().damaged);
