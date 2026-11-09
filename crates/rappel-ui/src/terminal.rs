@@ -145,6 +145,7 @@ impl TerminalView {
             width,
             height,
             background: layout.background,
+            opacity: 1.0,
             rows: layout
                 .rows
                 .iter()

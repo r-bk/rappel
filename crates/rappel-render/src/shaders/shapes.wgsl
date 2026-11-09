@@ -24,7 +24,7 @@ fn vs_main(@builtin(vertex_index) index: u32, shape: Shape) -> Varyings {
     var out: Varyings;
     out.position = clip_position(rect.xy + corner_of(index) * rect.zw);
     out.rect = rect;
-    out.color = shape.color;
+    out.color = shape.color * globals.opacity;
     out.style = shape.style;
     return out;
 }

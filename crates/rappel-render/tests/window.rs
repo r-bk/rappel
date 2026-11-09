@@ -389,6 +389,7 @@ fn scene(width: u32, height: u32, glyphs: &[Glyph]) -> Scene<'_> {
         width,
         height,
         background: TRANSLUCENT,
+        opacity: 1.0,
         rows: vec![Row {
             id: 0,
             y: 0,

@@ -4,7 +4,9 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use crate::{
     Error, RendererOptions,
     errors::kind::*,
+    faded,
     gpu::{self, Gpu},
+    opacity,
 };
 
 const WINDOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
@@ -103,8 +105,8 @@ impl WindowRenderer {
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let background = background(scene.background, self.draws_translucent());
-        let encoder = self.gpu.encode(draws, &view, background);
+        let clear = clear(scene, self.draws_translucent());
+        let encoder = self.gpu.encode(draws, &view, clear);
         self.gpu.queue.submit([encoder.finish()]);
         self.gpu.queue.present(frame);
         Ok(Presented::Shown)
@@ -174,11 +176,17 @@ fn choose(
     Some((present_mode, alpha_mode))
 }
 
-fn background(color: Rgba, translucent: bool) -> Rgba {
+fn clear(scene: &Scene, translucent: bool) -> [f32; 4] {
     if translucent {
-        color
+        faded(scene.background, opacity(scene))
     } else {
-        Rgba { a: 255, ..color }
+        faded(
+            Rgba {
+                a: 255,
+                ..scene.background
+            },
+            1.0,
+        )
     }
 }
 
@@ -190,9 +198,9 @@ mod tests {
         TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm},
     };
 
-    use rappel_ui::Rgba;
+    use rappel_ui::{Rgba, Scene};
 
-    use super::{background, choose};
+    use super::{choose, clear};
 
     // Exercises the choice of format, present mode and alpha mode.
     // Simulates Mesa on Wayland, which lists an sRGB format first and offers
@@ -235,17 +243,23 @@ mod tests {
     }
 
     // Exercises the background of a window without premultiplied alpha.
-    // Simulates a band with opacity below 1 on such a window, which must
-    // be drawn opaque, and on one with premultiplied alpha.
+    // Simulates a band with opacity below 1 halfway through a fade on such
+    // a window, which must be drawn opaque, and on one with premultiplied
+    // alpha, where the fade scales the premultiplied background.
     #[test]
     fn draws_the_background_opaque_without_premultiplied_alpha() {
-        let color = Rgba {
-            r: 0x30,
-            g: 0x40,
-            b: 0x50,
-            a: 0x80,
+        let scene = Scene {
+            background: Rgba {
+                r: 0xff,
+                g: 0,
+                b: 0,
+                a: 0x80,
+            },
+            opacity: 0.5,
+            ..Scene::default()
         };
-        assert_eq!(background(color, false), Rgba::opaque(0x30, 0x40, 0x50));
-        assert_eq!(background(color, true), color);
+        let a = 128.0 / 255.0;
+        assert_eq!(clear(&scene, false), [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(clear(&scene, true), [0.5 * a, 0.0, 0.0, 0.5 * a]);
     }
 }

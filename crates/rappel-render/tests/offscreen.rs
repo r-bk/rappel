@@ -47,6 +47,7 @@ struct Drawing {
     width: u32,
     height: u32,
     background: Rgba,
+    opacity: f32,
     backgrounds: Vec<Rect>,
     glyphs: Vec<Glyph>,
     decorations: Vec<Decoration>,
@@ -59,6 +60,7 @@ impl Drawing {
             width: self.width,
             height: self.height,
             background: self.background,
+            opacity: self.opacity,
             rows: vec![Row {
                 id: 0,
                 y: 0,
@@ -85,6 +87,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
         width: WIDTH,
         height: HEIGHT,
         background: DARK,
+        opacity: 1.0,
         rows: rows
             .iter()
             .map(|row| Row {
@@ -201,6 +204,7 @@ fn drawing(glyphs: Vec<Glyph>, background: Rgba) -> Drawing {
         width: WIDTH,
         height: HEIGHT,
         background,
+        opacity: 1.0,
         backgrounds: Vec::new(),
         glyphs,
         decorations: Vec::new(),
@@ -283,8 +287,12 @@ fn fill(rect: &Rect, top: i32) -> Decoration {
     }
 }
 
+fn faded(color: Rgba, scene: &Scene) -> [f64; 4] {
+    premultiplied(color).map(|channel| channel * f64::from(scene.opacity))
+}
+
 fn blend_line(pixels: &mut [u8], scene: &Scene, line: &Decoration) {
-    let color = premultiplied(line.color);
+    let color = faded(line.color, scene);
     for y in 0..line.height as i32 {
         for x in 0..line.width as i32 {
             let (tx, ty) = (line.x + x, line.y + y);
@@ -303,7 +311,7 @@ fn blend_line(pixels: &mut [u8], scene: &Scene, line: &Decoration) {
 }
 
 fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
-    let background = premultiplied(scene.background);
+    let background = faded(scene.background, scene);
     let mut pixels: Vec<u8> = (0..scene.width * scene.height)
         .flat_map(|_| background.map(|v| (v * 255.0).round() as u8))
         .collect();
@@ -317,7 +325,7 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
         .iter()
         .flat_map(|row| row.glyphs.iter().map(move |glyph| (row, glyph)))
     {
-        let color = premultiplied(glyph.color);
+        let color = faded(glyph.color, scene);
         let bitmap = &*glyph.bitmap;
         let channels = bitmap.format.bytes_per_pixel();
         for y in 0..bitmap.height as i32 {
@@ -769,6 +777,43 @@ fn draws_each_row_from_its_top() {
     // starts 16 px below the first one.
     assert_close(&frame, &scene);
     assert_eq!(pixel(&frame, 5, 16), [0xcc, 0x66, 0x66, 255]);
+}
+
+// Exercises the opacity of a scene.
+// Simulates a step of the band's fade: a frame of a fill, grayscale and
+// subpixel letters, a decoration and a cursor over a translucent
+// background, then the same rows kept at 40 percent opacity, which scales
+// every color, the background included, without placing a row again.
+#[test]
+fn fades_the_whole_scene_by_its_opacity() {
+    let keys = keys(4);
+    let mut glyphs = line(&bitmaps("Ag", Antialias::Gray), 4, WHITE);
+    glyphs.extend(line(&bitmaps("Ag", Antialias::Subpixel), 30, LIGHT));
+    for (glyph, &key) in glyphs.iter_mut().zip(&keys) {
+        glyph.key = Some(key);
+    }
+    let background = Rgba {
+        r: 0x28,
+        g: 0x2c,
+        b: 0x34,
+        a: 204,
+    };
+    let mut drawing = drawing(glyphs, background);
+    drawing.backgrounds = vec![rect(58, 4, (6, 24), Rgba::opaque(0xcc, 0x66, 0x66))];
+    drawing.decorations = vec![underline(4, 24, (20, 1), 1, LineStyle::Single)];
+    drawing.cursor = vec![rect(50, 6, (8, 20), LIGHT)];
+    let mut renderer = renderer();
+    // The first frame draws the scene at full opacity.
+    let scene = drawing.scene();
+    assert_close(&renderer.draw(&scene).unwrap(), &scene);
+    // The next frame keeps the row and fades all of it.
+    drawing.opacity = 0.4;
+    let mut faded = drawing.scene();
+    faded.rows[0].damaged = false;
+    let frame = renderer.draw(&faded).unwrap();
+    assert_close(&frame, &drawing.scene());
+    // The background keeps 40 percent of its alpha.
+    assert_eq!(pixel(&frame, WIDTH - 1, HEIGHT - 1)[3], 82);
 }
 
 // Exercises rows that the renderer keeps from one frame to the next.

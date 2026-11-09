@@ -64,11 +64,24 @@ pub struct Row<'a> {
     pub decorations: &'a [Decoration],
 }
 
-#[derive(Default)]
 pub struct Scene<'a> {
     pub width: u32,
     pub height: u32,
     pub background: Rgba,
+    pub opacity: f32,
     pub rows: Vec<Row<'a>>,
     pub cursor: &'a [Rect],
+}
+
+impl Default for Scene<'_> {
+    fn default() -> Self {
+        Scene {
+            width: 0,
+            height: 0,
+            background: Rgba::default(),
+            opacity: 1.0,
+            rows: Vec::new(),
+            cursor: &[],
+        }
+    }
 }

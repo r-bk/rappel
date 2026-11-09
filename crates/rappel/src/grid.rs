@@ -94,6 +94,7 @@ impl Grid {
             width: device(width, scale),
             height: device(height, scale),
             background: faded(*background, level),
+            opacity: 1.0,
             rows: lines
                 .iter_mut()
                 .zip(damaged.iter_mut())

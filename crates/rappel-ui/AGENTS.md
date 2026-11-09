@@ -25,7 +25,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the
   terminal view adds is opaque. The binary gives the background of the
-  scene its opacity.
+  scene its opacity, and fades the whole scene through `Scene::opacity`,
+  which the terminal view leaves at 1.
 - A decoration fills its box with strokes `thickness` px thick: one
   stroke for `Single`, one at the top and one at the bottom for `Double`,
   a wave for `Curly`, and dots or dashes for `Dotted` and `Dashed`. The

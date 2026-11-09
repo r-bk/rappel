@@ -14,7 +14,7 @@ use crate::{
     Correction, Error,
     atlas::{Atlas, Placement},
     errors::kind::*,
-    premultiplied,
+    faded, opacity, premultiplied,
     rows::{Draws, Held, INSTANCE_WORDS, Kind, Layer, Slots},
 };
 
@@ -171,7 +171,8 @@ impl Renderer {
             view_formats: &[],
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let encoder = self.gpu.encode(draws, &view, scene.background);
+        let clear = faded(scene.background, opacity(scene));
+        let encoder = self.gpu.encode(draws, &view, clear);
         self.gpu
             .read_back(encoder, &target, scene.width, scene.height)
     }
@@ -332,7 +333,7 @@ impl Gpu {
             scene.width as f32,
             scene.height as f32,
             self.correction.contrast,
-            0.0,
+            opacity(scene),
             ratios[0],
             ratios[1],
             ratios[2],
@@ -549,14 +550,13 @@ impl Gpu {
         &self,
         draws: Draws,
         view: &wgpu::TextureView,
-        background: Rgba,
+        clear: [f32; 4],
     ) -> wgpu::CommandEncoder {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        let background = premultiplied(background);
         {
             let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
@@ -566,10 +566,10 @@ impl Gpu {
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(background[0]),
-                            g: f64::from(background[1]),
-                            b: f64::from(background[2]),
-                            a: f64::from(background[3]),
+                            r: f64::from(clear[0]),
+                            g: f64::from(clear[1]),
+                            b: f64::from(clear[2]),
+                            a: f64::from(clear[3]),
                         }),
                         store: wgpu::StoreOp::Store,
                     },
