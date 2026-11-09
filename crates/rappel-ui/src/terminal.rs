@@ -588,11 +588,11 @@ mod tests {
     fn draws_text_in_the_default_colors() {
         let mut term = terminal(8, 2, &format!("{HIDE_CURSOR}ab c\r\nd"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        text 0:0 at 0,15 "a" Regular #e6edf3
-        text 0:1 at 10,15 "b" Regular #e6edf3
-        text 0:3 at 30,15 "c" Regular #e6edf3
-        text 1:0 at 0,35 "d" Regular #e6edf3
+        background #000000
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:1 at 10,15 "b" Regular #ffffff
+        text 0:3 at 30,15 "c" Regular #ffffff
+        text 1:0 at 0,35 "d" Regular #ffffff
         "#);
     }
 
@@ -605,18 +605,18 @@ mod tests {
         let mut term = terminal(
             8,
             1,
-            &format!("{HIDE_CURSOR}\x1b[41mab\x1b[42mc\x1b[m d\x1b[48;2;13;17;23me"),
+            &format!("{HIDE_CURSOR}\x1b[41mab\x1b[42mc\x1b[m d\x1b[48;2;0;0;0me"),
         );
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        fill 0,0 20x20 #ff7b72
-        fill 20,0 10x20 #3fb950
-        fill 50,0 10x20 #0d1117
-        text 0:0 at 0,15 "a" Regular #e6edf3
-        text 0:1 at 10,15 "b" Regular #e6edf3
-        text 0:2 at 20,15 "c" Regular #e6edf3
-        text 0:4 at 40,15 "d" Regular #e6edf3
-        text 0:5 at 50,15 "e" Regular #e6edf3
+        background #000000
+        fill 0,0 20x20 #cc0000
+        fill 20,0 10x20 #4e9a06
+        fill 50,0 10x20 #000000
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:1 at 10,15 "b" Regular #ffffff
+        text 0:2 at 20,15 "c" Regular #ffffff
+        text 0:4 at 40,15 "d" Regular #ffffff
+        text 0:5 at 50,15 "e" Regular #ffffff
         "#);
     }
 
@@ -627,11 +627,11 @@ mod tests {
     fn swaps_the_colors_of_inverse_cells() {
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[7mA\x1b[31;42mB"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        fill 0,0 10x20 #e6edf3
-        fill 10,0 10x20 #ff7b72
-        text 0:0 at 0,15 "A" Regular #0d1117
-        text 0:1 at 10,15 "B" Regular #3fb950
+        background #000000
+        fill 0,0 10x20 #ffffff
+        fill 10,0 10x20 #cc0000
+        text 0:0 at 0,15 "A" Regular #000000
+        text 0:1 at 10,15 "B" Regular #4e9a06
         "#);
     }
 
@@ -648,13 +648,13 @@ mod tests {
         term.select(0, 0, SelectionKind::Cells);
         term.extend_selection(0, 3);
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        fill 0,0 40x20 #e6edf3
-        text 0:0 at 0,15 "h" Regular #0d1117
-        text 0:1 at 10,15 "e" Regular #0d1117
-        text 0:2 at 20,15 "l" Regular #0d1117
-        text 0:3 at 30,15 "l" Regular #0d1117
-        text 0:4 at 40,15 "o" Regular #e6edf3
+        background #000000
+        fill 0,0 40x20 #ffffff
+        text 0:0 at 0,15 "h" Regular #000000
+        text 0:1 at 10,15 "e" Regular #000000
+        text 0:2 at 20,15 "l" Regular #000000
+        text 0:3 at 30,15 "l" Regular #000000
+        text 0:4 at 40,15 "o" Regular #ffffff
         "#);
     }
 
@@ -669,21 +669,21 @@ mod tests {
         // and the default background as its text color, over the
         // selection and without the fading of SGR 2.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        fill 0,0 10x20 #e6edf3
-        fill 10,0 10x20 #ff7b72
-        text 0:0 at 0,15 "a" Regular #0d1117
-        text 0:1 at 10,15 "b" Regular #e6edf3/80
+        background #000000
+        fill 0,0 10x20 #ffffff
+        fill 10,0 10x20 #cc0000
+        text 0:0 at 0,15 "a" Regular #000000
+        text 0:1 at 10,15 "b" Regular #ffffff/80
         "#);
         // On an empty cell the cursor is a filled cell.
         term.clear_selection();
         term.advance(b"\x1b[3G");
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        fill 0,0 20x20 #ff7b72
-        fill 20,0 10x20 #e6edf3
-        text 0:0 at 0,15 "a" Regular #e6edf3/80
-        text 0:1 at 10,15 "b" Regular #e6edf3/80
+        background #000000
+        fill 0,0 20x20 #cc0000
+        fill 20,0 10x20 #ffffff
+        text 0:0 at 0,15 "a" Regular #ffffff/80
+        text 0:1 at 10,15 "b" Regular #ffffff/80
         "#);
     }
 
@@ -695,9 +695,9 @@ mod tests {
         let mut term = terminal(4, 1, "\u{4e2d}\r");
         let first = dump(&mut term, true);
         insta::assert_snapshot!(first, @r#"
-        background #0d1117
-        fill 0,0 20x20 #e6edf3
-        text 0:0 at 0,15 "\u{4e2d}" Regular #0d1117
+        background #000000
+        fill 0,0 20x20 #ffffff
+        text 0:0 at 0,15 "\u{4e2d}" Regular #000000
         "#);
         // On the second cell the cursor still covers both.
         term.advance(b"\x1b[2G");
@@ -732,18 +732,18 @@ mod tests {
         // cell, and leaves the cell colors alone.
         let mut term = terminal(4, 1, "\x1b[6 qab");
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        cursor 20,0 1x20 #e6edf3
-        text 0:0 at 0,15 "a" Regular #e6edf3
-        text 0:1 at 10,15 "b" Regular #e6edf3
+        background #000000
+        cursor 20,0 1x20 #ffffff
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:1 at 10,15 "b" Regular #ffffff
         "#);
         // The underline lies where an underline does, across both cells of
         // a wide character.
         let mut term = terminal(4, 1, "\x1b[4 q\u{4e2d}\r");
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        cursor 0,17 20x1 #e6edf3
-        text 0:0 at 0,15 "\u{4e2d}" Regular #e6edf3
+        background #000000
+        cursor 0,17 20x1 #ffffff
+        text 0:0 at 0,15 "\u{4e2d}" Regular #ffffff
         "#);
     }
 
@@ -756,23 +756,23 @@ mod tests {
         // underline around the cell.
         let mut term = terminal(4, 1, "\x1b[6 qa\r");
         insta::assert_snapshot!(dump(&mut term, false), @r#"
-        background #0d1117
-        cursor 0,0 10x1 #e6edf3
-        cursor 0,19 10x1 #e6edf3
-        cursor 0,1 1x18 #e6edf3
-        cursor 9,1 1x18 #e6edf3
-        text 0:0 at 0,15 "a" Regular #e6edf3
+        background #000000
+        cursor 0,0 10x1 #ffffff
+        cursor 0,19 10x1 #ffffff
+        cursor 0,1 1x18 #ffffff
+        cursor 9,1 1x18 #ffffff
+        text 0:0 at 0,15 "a" Regular #ffffff
         "#);
         // Around a wide character it frames both cells, in the default
         // foreground of reverse video.
         let mut term = terminal(4, 1, "\x1b[?5h\u{4e2d}\r");
         insta::assert_snapshot!(dump(&mut term, false), @r#"
-        background #e6edf3
-        cursor 0,0 20x1 #0d1117
-        cursor 0,19 20x1 #0d1117
-        cursor 0,1 1x18 #0d1117
-        cursor 19,1 1x18 #0d1117
-        text 0:0 at 0,15 "\u{4e2d}" Regular #0d1117
+        background #ffffff
+        cursor 0,0 20x1 #000000
+        cursor 0,19 20x1 #000000
+        cursor 0,1 1x18 #000000
+        cursor 19,1 1x18 #000000
+        text 0:0 at 0,15 "\u{4e2d}" Regular #000000
         "#);
     }
 
@@ -801,9 +801,9 @@ mod tests {
     fn swaps_the_default_colors_in_reverse_video() {
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[?5ha\x1b[31mb"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #e6edf3
-        text 0:0 at 0,15 "a" Regular #0d1117
-        text 0:1 at 10,15 "b" Regular #ff7b72
+        background #ffffff
+        text 0:0 at 0,15 "a" Regular #000000
+        text 0:1 at 10,15 "b" Regular #cc0000
         "#);
     }
 
@@ -818,11 +818,11 @@ mod tests {
         );
         // The hidden letter draws no glyph.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        text 0:0 at 0,15 "a" Regular #e6edf3/80
-        text 0:2 at 20,15 "c" Bold #e6edf3
-        text 0:3 at 30,15 "d" Italic #e6edf3
-        text 0:4 at 40,15 "e" BoldItalic #e6edf3
+        background #000000
+        text 0:0 at 0,15 "a" Regular #ffffff/80
+        text 0:2 at 20,15 "c" Bold #ffffff
+        text 0:3 at 30,15 "d" Italic #ffffff
+        text 0:4 at 40,15 "e" BoldItalic #ffffff
         "#);
     }
 
@@ -833,9 +833,9 @@ mod tests {
     fn draws_a_wide_character_and_a_cluster_once() {
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\u{4e2d}e\u{301}"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        text 0:0 at 0,15 "\u{4e2d}" Regular #e6edf3
-        text 0:2 at 20,15 "e\u{301}" Regular #e6edf3
+        background #000000
+        text 0:0 at 0,15 "\u{4e2d}" Regular #ffffff
+        text 0:2 at 20,15 "e\u{301}" Regular #ffffff
         "#);
     }
 
@@ -853,17 +853,17 @@ mod tests {
         // the 4 px of its wave plus a stroke, raised to end at the bottom
         // of the cell; dotted and dashed lines lie where a single one does.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        line 0,17 10x1 by 1 Single #e6edf3
-        line 10,16 10x3 by 1 Double #e6edf3
-        line 20,15 10x5 by 1 Curly #e6edf3
-        line 30,17 10x1 by 1 Dotted #e6edf3
-        line 40,17 10x1 by 1 Dashed #e6edf3
-        text 0:0 at 0,15 "a" Regular #e6edf3
-        text 0:1 at 10,15 "b" Regular #e6edf3
-        text 0:2 at 20,15 "c" Regular #e6edf3
-        text 0:3 at 30,15 "d" Regular #e6edf3
-        text 0:4 at 40,15 "e" Regular #e6edf3
+        background #000000
+        line 0,17 10x1 by 1 Single #ffffff
+        line 10,16 10x3 by 1 Double #ffffff
+        line 20,15 10x5 by 1 Curly #ffffff
+        line 30,17 10x1 by 1 Dotted #ffffff
+        line 40,17 10x1 by 1 Dashed #ffffff
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:1 at 10,15 "b" Regular #ffffff
+        text 0:2 at 20,15 "c" Regular #ffffff
+        text 0:3 at 30,15 "d" Regular #ffffff
+        text 0:4 at 40,15 "e" Regular #ffffff
         "#);
     }
 
@@ -881,13 +881,13 @@ mod tests {
         // SGR 58 colors the underline blue, at the alpha of faint text;
         // without it the underline takes the color of the text.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        line 0,17 10x1 by 1 Single #58a6ff
-        line 10,17 10x1 by 1 Single #58a6ff/80
-        line 20,17 10x1 by 1 Single #ff7b72
-        text 0:0 at 0,15 "a" Regular #ff7b72
-        text 0:1 at 10,15 "b" Regular #ff7b72/80
-        text 0:2 at 20,15 "c" Regular #ff7b72
+        background #000000
+        line 0,17 10x1 by 1 Single #3465a4
+        line 10,17 10x1 by 1 Single #3465a4/80
+        line 20,17 10x1 by 1 Single #cc0000
+        text 0:0 at 0,15 "a" Regular #cc0000
+        text 0:1 at 10,15 "b" Regular #cc0000/80
+        text 0:2 at 20,15 "c" Regular #cc0000
         "#);
         // Under the cursor the underline takes the text color of the
         // cursor.
@@ -905,11 +905,11 @@ mod tests {
     fn strikes_and_overlines_cells() {
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[9ma\x1b[29;53mb"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        line 0,9 10x1 by 1 Single #e6edf3
-        line 10,0 10x1 by 1 Single #e6edf3
-        text 0:0 at 0,15 "a" Regular #e6edf3
-        text 0:1 at 10,15 "b" Regular #e6edf3
+        background #000000
+        line 0,9 10x1 by 1 Single #ffffff
+        line 10,0 10x1 by 1 Single #ffffff
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:1 at 10,15 "b" Regular #ffffff
         "#);
     }
 
@@ -922,11 +922,11 @@ mod tests {
         // The space and both halves of the wide character are underlined;
         // the hidden letter has neither glyph nor lines.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #0d1117
-        line 0,17 10x1 by 1 Single #e6edf3
-        line 10,17 10x1 by 1 Single #e6edf3
-        line 20,17 10x1 by 1 Single #e6edf3
-        text 0:1 at 10,15 "\u{4e2d}" Regular #e6edf3
+        background #000000
+        line 0,17 10x1 by 1 Single #ffffff
+        line 10,17 10x1 by 1 Single #ffffff
+        line 20,17 10x1 by 1 Single #ffffff
+        text 0:1 at 10,15 "\u{4e2d}" Regular #ffffff
         "#);
     }
 
