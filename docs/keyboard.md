@@ -535,10 +535,16 @@ The main loop encodes each key at once and queues the bytes for the IO
 thread, which writes them to the PTY, without waiting for a frame
 (`Io::send_key` in `crates/rappel/src/io.rs`, `docs/rendering.md`,
 threads). The line discipline of the PTY may echo them, and the shell
-reads them.
+reads them. A key that sends bytes also brings a view scrolled back into
+the scrollback to the bottom.
 
-> Not built yet: plan step 14 adds keys of rappel's own, Ctrl+Shift+C and
-> Ctrl+Shift+V for the clipboard, and M6 brings key bindings (vision 21).
+rappel keeps two keys for itself: Ctrl+Shift+C copies the selection to
+the clipboard, and Ctrl+Shift+V pastes the clipboard. Neither key, nor
+its repeats and its release, reaches the shell. On a layout whose letters
+are not ASCII, the base key decides, as it does for Ctrl (`binding` in
+`crates/rappel/src/bindings.rs`).
+
+> Not built yet: M6 brings key bindings that the user sets (vision 21).
 
 ## The focus
 
@@ -549,9 +555,11 @@ part 6).
 - **When the focus leaves**, the protocol forgets which keys are down
   ([wayland.xml](https://gitlab.freedesktop.org/wayland/wayland/-/blob/f2ecaa61a3a82944ae069de5413104ab7ba2109f/protocol/wayland.xml#L2640-L2655)).
   rappel stops its repeat (`KeyboardEvents` in
-  `crates/rappel-linux/src/wayland.rs`), then ends a compose sequence and
-  forgets the keys it saw pressed (`Keys::leave`). A key held while the
-  focus leaves gets no release.
+  `crates/rappel-linux/src/wayland.rs`), then ends a compose sequence,
+  forgets the keys it saw pressed and drops the modifiers held, keeping
+  the locks (`Keys::leave`). A key held while the focus leaves gets no
+  release. The pointer takes its modifiers from the keyboard, so a click
+  on the band after Alt+Tab carries no Alt.
 - **The binary learns about the focus from the window**, not from
   `wl_keyboard`: GNOME Shell marks the window activated in its configure
   events, and `rappel-linux` passes the change on as `Event::Focus`
