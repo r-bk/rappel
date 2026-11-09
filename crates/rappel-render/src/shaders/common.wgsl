@@ -20,7 +20,7 @@ fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> Varyings {
     let origin = instance.rect.xy + vec2<f32>(0.0, tops[instance.slot]);
     out.position = clip_position(origin + corner * instance.rect.zw);
     out.texel = instance.texel + corner * instance.rect.zw;
-    out.color = instance.color;
+    out.color = instance.color * globals.opacity;
     return out;
 }
 

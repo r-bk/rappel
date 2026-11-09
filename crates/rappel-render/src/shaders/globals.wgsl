@@ -1,7 +1,7 @@
 struct Globals {
     size: vec2<f32>,
     contrast: f32,
-    pad: f32,
+    opacity: f32,
     ratios: vec4<f32>,
 };
 

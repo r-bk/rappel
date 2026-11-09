@@ -13,7 +13,15 @@ pub use errors::Error;
 pub use gpu::{Frame, Renderer, RendererOptions};
 pub use window::{Presented, WindowRenderer};
 
-use rappel_ui::Rgba;
+use rappel_ui::{Rgba, Scene};
+
+fn opacity(scene: &Scene) -> f32 {
+    scene.opacity.clamp(0.0, 1.0)
+}
+
+fn faded(color: Rgba, opacity: f32) -> [f32; 4] {
+    premultiplied(color).map(|channel| channel * opacity)
+}
 
 fn premultiplied(color: Rgba) -> [f32; 4] {
     let a = f32::from(color.a) / 255.0;
