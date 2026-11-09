@@ -3,13 +3,16 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, DirBuilder, File, Permissions},
     future::{Future, poll_fn},
-    io::{BufRead, BufReader, ErrorKind},
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    io::{BufRead, BufReader, ErrorKind, Read, Write},
+    os::{
+        fd::OwnedFd,
+        unix::fs::{DirBuilderExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
-    pin::pin,
+    pin::{Pin, pin},
     process::{Child, Command, Stdio},
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::{self, RecvTimeoutError},
     },
@@ -20,6 +23,7 @@ use std::{
 
 use rustix::process::{Pid, Signal, getuid, kill_process};
 use serde::{Deserialize, de::DeserializeOwned};
+use zbus::export::futures_core::Stream;
 
 use crate::{
     Area, Error, Frame,
@@ -35,7 +39,9 @@ const SCREEN_CAST: &str = "org.gnome.Mutter.ScreenCast";
 const CAST_SESSION: &str = "org.gnome.Mutter.ScreenCast.Session";
 const REMOTE_DESKTOP: &str = "org.gnome.Mutter.RemoteDesktop";
 const REMOTE_SESSION: &str = "org.gnome.Mutter.RemoteDesktop.Session";
-const BUTTON_LEFT: i32 = 0x110;
+const BUTTON_LEFT: u32 = 0x110;
+const VERTICAL: u32 = 0;
+const TEXT_UTF8: &str = "text/plain;charset=utf-8";
 const KEY_LEFTSHIFT: u32 = 42;
 const SESSION_ID: &str = "1";
 const KEYFILE: &str = "\
@@ -123,6 +129,7 @@ pub struct Session {
 struct Remote {
     session: zbus::OwnedObjectPath,
     stream: zbus::OwnedObjectPath,
+    offered: Arc<Mutex<String>>,
 }
 
 impl Session {
@@ -263,12 +270,65 @@ impl Session {
     }
 
     pub fn click(&self, x: f64, y: f64) -> Result<(), Error> {
+        self.move_pointer(x, y)?;
+        self.hold_button(BUTTON_LEFT)?;
+        self.release_button(BUTTON_LEFT)
+    }
+
+    pub fn move_pointer(&self, x: f64, y: f64) -> Result<(), Error> {
         let stream = self.remote()?.stream.to_string();
-        self.input("NotifyPointerMotionAbsolute", &(stream.as_str(), x, y))?;
-        for pressed in [true, false] {
-            self.input("NotifyPointerButton", &(BUTTON_LEFT, pressed))?;
-        }
+        self.input("NotifyPointerMotionAbsolute", &(stream.as_str(), x, y))
+    }
+
+    pub fn hold_button(&self, code: u32) -> Result<(), Error> {
+        self.button(code, true)
+    }
+
+    pub fn release_button(&self, code: u32) -> Result<(), Error> {
+        self.button(code, false)
+    }
+
+    pub fn scroll(&self, steps: i32) -> Result<(), Error> {
+        self.input("NotifyPointerAxisDiscrete", &(VERTICAL, steps))
+    }
+
+    pub fn set_clipboard(&self, text: &str) -> Result<(), Error> {
+        let remote = self.remote()?;
+        *remote
+            .offered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = text.to_owned();
+        let options = HashMap::from([("mime-types", zbus::Variant::from(vec![TEXT_UTF8]))]);
+        let session = remote.session.to_string();
+        self.call(
+            REMOTE_DESKTOP,
+            &session,
+            REMOTE_SESSION,
+            "SetSelection",
+            &(options,),
+        )?;
         Ok(())
+    }
+
+    pub fn clipboard(&self) -> Result<String, Error> {
+        let session = self.remote()?.session.to_string();
+        let reply = self.call(
+            REMOTE_DESKTOP,
+            &session,
+            REMOTE_SESSION,
+            "SelectionRead",
+            &(TEXT_UTF8,),
+        )?;
+        let fd: zbus::OwnedFd = reply.body().deserialize().map_err(bad_reply)?;
+        read_to_end(OwnedFd::from(fd), READY_TIMEOUT)
+    }
+
+    fn button(&self, code: u32, pressed: bool) -> Result<(), Error> {
+        let code = i32::try_from(code).map_err(|_| {
+            tracing::info!(code, "the button code does not fit the D-Bus call");
+            BAD_REPLY
+        })?;
+        self.input("NotifyPointerButton", &(code, pressed))
     }
 
     fn input<B>(&self, method: &str, body: &B) -> Result<(), Error>
@@ -336,7 +396,32 @@ impl Session {
             "Start",
             &(),
         )?;
-        Ok(Remote { session, stream })
+        let options: HashMap<&str, zbus::Variant> = HashMap::new();
+        self.call(
+            REMOTE_DESKTOP,
+            session.as_str(),
+            REMOTE_SESSION,
+            "EnableClipboard",
+            &(options,),
+        )?;
+        let bus = self.bus.clone().ok_or(NOT_READY)?;
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(REMOTE_SESSION)
+            .member("SelectionTransfer")
+            .path(session.as_str())
+            .build()
+            .map_err(bus_failed)?;
+        let transfers = zbus::block_on(zbus::MessageStream::for_match_rule(rule, &bus, None))
+            .map_err(bus_failed)?;
+        let offered = Arc::new(Mutex::new(String::new()));
+        let serving = (session.clone(), offered.clone());
+        thread::spawn(move || serve_clipboard(&bus, transfers, &serving.0, &serving.1));
+        Ok(Remote {
+            session,
+            stream,
+            offered,
+        })
     }
 
     pub fn wait_for<T>(
@@ -867,6 +952,81 @@ where
             BUS_FAILED.into()
         },
     )
+}
+
+fn serve_clipboard(
+    bus: &zbus::Connection,
+    mut transfers: zbus::MessageStream,
+    session: &zbus::OwnedObjectPath,
+    offered: &Mutex<String>,
+) {
+    let path = session.as_str();
+    zbus::block_on(async {
+        while let Some(Ok(message)) = poll_fn(|cx| Pin::new(&mut transfers).poll_next(cx)).await {
+            let Ok((_, serial)) = message.body().deserialize::<(String, u32)>() else {
+                continue;
+            };
+            let text = offered
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            let reply = bus
+                .call_method(
+                    Some(REMOTE_DESKTOP),
+                    path,
+                    Some(REMOTE_SESSION),
+                    "SelectionWrite",
+                    &(serial,),
+                )
+                .await;
+            let written = match reply {
+                Ok(reply) => reply.body().deserialize::<zbus::OwnedFd>().is_ok_and(|fd| {
+                    File::from(OwnedFd::from(fd))
+                        .write_all(text.as_bytes())
+                        .is_ok()
+                }),
+                Err(error) => {
+                    tracing::info!(%error, "the clipboard cannot be written");
+                    false
+                }
+            };
+            let _ = bus
+                .call_method(
+                    Some(REMOTE_DESKTOP),
+                    path,
+                    Some(REMOTE_SESSION),
+                    "SelectionWriteDone",
+                    &(serial, written),
+                )
+                .await;
+        }
+    });
+}
+
+fn read_to_end(fd: OwnedFd, timeout: Duration) -> Result<String, Error> {
+    let failed = |error: std::io::Error| {
+        tracing::info!(%error, "the clipboard cannot be read");
+        BAD_REPLY
+    };
+    let flags = rustix::fs::fcntl_getfl(&fd).map_err(|e| failed(e.into()))?;
+    rustix::fs::fcntl_setfl(&fd, flags | rustix::fs::OFlags::NONBLOCK)
+        .map_err(|e| failed(e.into()))?;
+    let mut file = File::from(fd);
+    let mut bytes = Vec::new();
+    let deadline = Instant::now() + timeout;
+    loop {
+        match file.read_to_end(&mut bytes) {
+            Ok(_) => break,
+            Err(error) if error.kind() == ErrorKind::WouldBlock && Instant::now() < deadline => {
+                thread::sleep(POLL);
+            }
+            Err(error) => return Err(failed(error).into()),
+        }
+    }
+    String::from_utf8(bytes).map_err(|error| {
+        tracing::info!(%error, "the clipboard holds no UTF-8 text");
+        BAD_REPLY.into()
+    })
 }
 
 fn bus_failed(error: zbus::Error) -> Error {
