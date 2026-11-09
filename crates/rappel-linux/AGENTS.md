@@ -23,6 +23,13 @@ The root `AGENTS.md` applies; these invariants add to it.
   modifiers held at its time.
 - rappel repeats keys itself only when the compositor gives a rate, and
   repeats the last key pressed that the keymap repeats, as Mutter does.
+- The pipes of the clipboard and the primary selection are non-blocking,
+  and the event loop serves them: rappel never waits on another program.
+- rappel sets a selection with the serial of its newest input event.
+  Mutter ignores a selection whose serial is not newer than that of the
+  one it has, so while rappel owns a selection and has no newer serial, a
+  copy replaces the text of its source instead: dropping the old source
+  for a new one that Mutter ignores would empty the selection.
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`.
 - The hotkey runs on a D-Bus thread, the only async code here. Its tests
