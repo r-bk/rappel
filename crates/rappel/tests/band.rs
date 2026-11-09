@@ -4,7 +4,8 @@ use std::{ffi::OsString, path::Path};
 
 use common::{lavapipe, logged, logs, sample, session, start, start_with};
 use rappel_harness::{Client, Error, Frame, Session};
-use rappel_ui::Palette;
+use rappel_text::Antialias;
+use rappel_ui::{Fonts, Palette};
 
 const BAND_HEIGHT: f64 = 0.5;
 const WHITE: [u8; 3] = [255, 255, 255];
@@ -19,13 +20,20 @@ const KEY_B: u32 = 48;
 const KEY_M: u32 = 50;
 const KEY_DOT: u32 = 52;
 const EDGE_WIDTH: i32 = 40;
+const FAMILY: &str = "Ubuntu Mono";
+const POINTS: f64 = 13.0;
 const LETTERS: [u32; 26] = [
     30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45,
     21, 44,
 ];
 const KEY_SPACE: u32 = 57;
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_LEFTSHIFT: u32 = 42;
+const BTN_LEFT: u32 = 0x110;
+const BTN_MIDDLE: u32 = 0x112;
 
 struct Points {
+    origin: (f64, f64),
     block: (u32, u32),
     background: (u32, u32),
     edge: [u32; 4],
@@ -40,6 +48,7 @@ fn points(session: &Session) -> Points {
         .unwrap();
     let band_height = (f64::from(area[3]) * BAND_HEIGHT).round() as i32;
     Points {
+        origin: (f64::from(area[0]), f64::from(area[1])),
         block: ((area[0] + 3) as u32, (area[1] + 3) as u32),
         background: (
             (area[0] + area[2] - 20) as u32,
@@ -92,6 +101,20 @@ fn type_text(session: &Session, text: &str) {
     }
 }
 
+fn cell() -> (f64, f64) {
+    let mut fonts = Fonts::new(FAMILY, POINTS, Antialias::Gray).unwrap();
+    let cell = fonts.cell(1.0).unwrap();
+    (f64::from(cell.width), f64::from(cell.height))
+}
+
+fn middle_of(points: &Points, col: u16, row: u16) -> (f64, f64) {
+    let (width, height) = cell();
+    (
+        points.origin.0 + (f64::from(col) + 0.5) * width,
+        points.origin.1 + (f64::from(row) + 0.5) * height,
+    )
+}
+
 fn start_shell(session: &mut Session, points: &Points) -> Client {
     let sample = sample();
     let mut path = OsString::from(Path::new(&sample).parent().unwrap());
@@ -111,6 +134,43 @@ fn start_shell(session: &mut Session, points: &Points) -> Client {
         })
         .unwrap();
     rappel
+}
+
+fn wait_for_text(session: &mut Session, rappel: &mut Client, points: &Points, row: u16) {
+    let (width, height) = cell();
+    let top = points.origin.1 + f64::from(row) * height;
+    let area = [
+        points.origin.0 as u32,
+        top as u32,
+        (points.origin.0 + 9.0 * width) as u32,
+        (top + height) as u32,
+    ];
+    session
+        .wait_for("text in the row", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let pixels = crop(&session.frame()?, area);
+            Ok(pixels
+                .iter()
+                .any(|&pixel| !close(pixel, background()))
+                .then_some(()))
+        })
+        .unwrap();
+}
+
+fn double_click(session: &Session, (x, y): (f64, f64)) {
+    session.move_pointer(x, y).unwrap();
+    for _ in 0..2 {
+        session.hold_button(BTN_LEFT).unwrap();
+        session.release_button(BTN_LEFT).unwrap();
+    }
+}
+
+fn press_with_ctrl_shift(session: &Session, code: u32) {
+    session.hold_key(KEY_LEFTCTRL).unwrap();
+    session.hold_key(KEY_LEFTSHIFT).unwrap();
+    session.press_key(code).unwrap();
+    session.release_key(KEY_LEFTSHIFT).unwrap();
+    session.release_key(KEY_LEFTCTRL).unwrap();
 }
 
 fn wait_for_band(session: &mut Session, rappel: &mut Client, points: &Points, background: [u8; 3]) {
@@ -300,5 +360,73 @@ fn scrolls_back_with_the_wheel() {
     let (x, y) = (points.background.0, points.background.1);
     session.move_pointer(f64::from(x), f64::from(y)).unwrap();
     session.scroll(-50).unwrap();
+    wait_for_band(&mut session, &mut rappel, &points, background());
+}
+
+// Exercises copying and pasting through the clipboard on GNOME Shell.
+// Simulates a user who echoes the name of the sample script, double-clicks
+// it, copies it with Ctrl+Shift+C, which another client then reads from
+// the clipboard, and pastes it with Ctrl+Shift+V as a command.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn copies_a_word_and_pastes_it() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    let mut rappel = start_shell(&mut session, &points);
+    // Print the name of the script in the second row, and select it.
+    type_text(&session, "echo sample.sh\n");
+    wait_for_text(&mut session, &mut rappel, &points, 1);
+    double_click(&session, middle_of(&points, 1, 1));
+    // Ctrl+Shift+C copies it to the clipboard.
+    press_with_ctrl_shift(&session, LETTERS[2]);
+    session
+        .wait_for("the copied name", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(session.clipboard().ok().filter(|text| text == "sample.sh"))
+        })
+        .unwrap();
+    // Ctrl+Shift+V pastes it, and Enter runs it.
+    press_with_ctrl_shift(&session, LETTERS[21]);
+    session.press_key(KEY_ENTER).unwrap();
+    wait_for_band(&mut session, &mut rappel, &points, background());
+}
+
+// Exercises pasting text that another client copied, on GNOME Shell.
+// Simulates a user who copies the name of the sample script in another
+// program and pastes it into the shell with Ctrl+Shift+V as a command.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn pastes_text_from_another_client() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    let mut rappel = start_shell(&mut session, &points);
+    // Another client copies the name of the script.
+    session.set_clipboard("sample.sh").unwrap();
+    // Ctrl+Shift+V pastes it, and Enter runs it.
+    press_with_ctrl_shift(&session, LETTERS[21]);
+    session.press_key(KEY_ENTER).unwrap();
+    wait_for_band(&mut session, &mut rappel, &points, background());
+}
+
+// Exercises the primary selection on GNOME Shell.
+// Simulates a user who echoes the name of the sample script, double-clicks
+// it, and pastes it with a middle click as a command.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn pastes_the_selection_with_a_middle_click() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    let mut rappel = start_shell(&mut session, &points);
+    // Print the name of the script in the second row, and select it.
+    type_text(&session, "echo sample.sh\n");
+    wait_for_text(&mut session, &mut rappel, &points, 1);
+    double_click(&session, middle_of(&points, 1, 1));
+    // A middle click pastes it, and Enter runs it.
+    session.hold_button(BTN_MIDDLE).unwrap();
+    session.release_button(BTN_MIDDLE).unwrap();
+    session.press_key(KEY_ENTER).unwrap();
     wait_for_band(&mut session, &mut rappel, &points, background());
 }

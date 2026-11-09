@@ -114,6 +114,10 @@ impl Io {
         self.update(|terminal, input| encode_key(terminal, event, input))
     }
 
+    pub fn paste(&self, text: &str) -> bool {
+        self.update(|terminal, input| encode_paste(terminal, text, input))
+    }
+
     pub fn update<T>(&self, change: impl FnOnce(&mut Terminal, &mut Vec<u8>) -> T) -> T {
         let mut shared = self.shared.lock();
         let Shared {
@@ -179,6 +183,13 @@ fn encode_key(terminal: &mut Terminal, event: &KeyEvent, input: &mut Vec<u8>) ->
     if scrolled {
         terminal.scroll_view_to_bottom();
     }
+    scrolled
+}
+
+fn encode_paste(terminal: &mut Terminal, text: &str, input: &mut Vec<u8>) -> bool {
+    terminal.encode_paste(text, input);
+    let scrolled = terminal.view_offset() > 0;
+    terminal.scroll_view_to_bottom();
     scrolled
 }
 
@@ -589,5 +600,26 @@ mod tests {
             &key(Key::Char('b'), "b"),
             &mut input
         ));
+    }
+
+    // Exercises the jump to the bottom when text is pasted.
+    // Simulates a user who scrolled back and pastes a command, which brings
+    // the view back as in Ghostty.
+    #[test]
+    fn jumps_to_the_bottom_on_a_paste() {
+        let mut terminal = Terminal::new(10, 3);
+        for line in 1..=10 {
+            terminal.advance(format!("{line}\r\n").as_bytes());
+        }
+        terminal.scroll_view_up(4);
+        let mut input = Vec::new();
+        // The paste goes to the shell and brings the view to the bottom.
+        assert!(encode_paste(&mut terminal, "ls\n", &mut input));
+        assert_eq!(
+            (terminal.view_offset(), input.as_slice()),
+            (0, &b"ls\r"[..])
+        );
+        // At the bottom, a paste asks for no frame of its own.
+        assert!(!encode_paste(&mut terminal, "ls", &mut input));
     }
 }
