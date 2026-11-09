@@ -8,7 +8,6 @@ use rappel_text::Antialias;
 use rappel_ui::{Fonts, Palette};
 
 const BAND_HEIGHT: f64 = 0.5;
-const WHITE: [u8; 3] = [255, 255, 255];
 const KEY_E: u32 = 18;
 const KEY_P: u32 = 25;
 const KEY_ENTER: u32 = 28;
@@ -72,6 +71,11 @@ fn crop(frame: &Frame, [left, top, right, bottom]: [u32; 4]) -> Vec<[u8; 3]> {
 
 fn rgb(pixel: [u8; 4]) -> [u8; 3] {
     [pixel[0], pixel[1], pixel[2]]
+}
+
+fn foreground() -> [u8; 3] {
+    let color = Palette::default().foreground;
+    [color.r, color.g, color.b]
 }
 
 fn background() -> [u8; 3] {
@@ -182,15 +186,15 @@ fn wait_for_band(session: &mut Session, rappel: &mut Client, points: &Points, ba
             let frame = session.frame()?;
             let block = rgb(frame.pixel(points.block.0, points.block.1));
             let shown = rgb(frame.pixel(points.background.0, points.background.1));
-            Ok((block == WHITE && close(shown, background)).then_some(()))
+            Ok((block == foreground() && close(shown, background)).then_some(()))
         })
         .unwrap();
 }
 
 // Exercises the rappel binary at its default opacity on GNOME Shell.
 // Simulates rappel started without options on a shell that prints the
-// sample: the band shows it in white on the opaque background of the
-// palette at the top of the work area.
+// sample: the band shows it in the foreground of the palette on its
+// opaque background at the top of the work area.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_sample_on_an_opaque_band() {
@@ -199,8 +203,8 @@ fn shows_the_sample_on_an_opaque_band() {
     let points = points(&session);
     // Start rappel and wait until it has the focus.
     let mut rappel = start(&mut session, &[]);
-    // The sample's top-left full block is white, and the band's background
-    // right of the sample has the color of the palette.
+    // The sample's top-left full block has the foreground of the palette,
+    // and the band's background right of the sample its background.
     wait_for_band(&mut session, &mut rappel, &points, background());
     // rappel drew with lavapipe, as the test asked.
     assert!(logged(session.dir(), "software=true"));
@@ -228,8 +232,8 @@ fn draws_with_the_gpu_that_mesa_lists_first() {
 
 // Exercises the rappel binary with a translucent band on GNOME Shell.
 // Simulates rappel started with --opacity 0.8: the sample stays opaque
-// white, while the band's background lets a fifth of the desktop
-// through.
+// in the foreground of the palette, while the band's background lets a
+// fifth of the desktop through.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_sample_on_a_translucent_band() {
@@ -245,8 +249,9 @@ fn shows_the_sample_on_a_translucent_band() {
     assert!(desktop.iter().any(|&c| c >= 32), "the desktop is too dark");
     // Start rappel at 80 percent opacity, which is an alpha of 204.
     let mut rappel = start(&mut session, &["--opacity", "0.8"]);
-    // The sample's top-left full block is white, and the background shows
-    // the color of the palette at an alpha of 204 over the desktop.
+    // The sample's top-left full block has the foreground of the palette,
+    // and the background shows its background at an alpha of 204 over the
+    // desktop.
     let color = background();
     let through = std::array::from_fn(|c| {
         ((f64::from(color[c]) * 204.0 + f64::from(desktop[c]) * 51.0) / 255.0).round() as u8
@@ -324,7 +329,10 @@ fn runs_a_typed_command() {
         })
         .unwrap();
     let frame = session.frame().unwrap();
-    assert_ne!(rgb(frame.pixel(points.block.0, points.block.1)), WHITE);
+    assert_ne!(
+        rgb(frame.pixel(points.block.0, points.block.1)),
+        foreground()
+    );
     // Type the name of the script and press Enter.
     let keys = [
         KEY_S, KEY_A, KEY_M, KEY_P, KEY_L, KEY_E, KEY_DOT, KEY_S, KEY_H, KEY_ENTER,
@@ -355,7 +363,7 @@ fn scrolls_back_with_the_wheel() {
         .wait_for("the sample to leave the band", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
             let frame = session.frame()?;
-            Ok((rgb(frame.pixel(points.block.0, points.block.1)) != WHITE).then_some(()))
+            Ok((rgb(frame.pixel(points.block.0, points.block.1)) != foreground()).then_some(()))
         })
         .unwrap();
     // Turning the wheel up over the band brings the sample back.

@@ -4,13 +4,18 @@ use std::{os::unix::net::UnixStream, thread};
 
 use common::{APP_ID, focused, logged, logs, session, start};
 use rappel_harness::{Client, Error, Session, Window, reference};
+use rappel_ui::Palette;
 use wayland_client::Connection;
 
 const KEY_F11: u32 = 87;
-const WHITE: [u8; 3] = [255, 255, 255];
 
 fn rgb(pixel: [u8; 4]) -> [u8; 3] {
     [pixel[0], pixel[1], pixel[2]]
+}
+
+fn foreground() -> [u8; 3] {
+    let color = Palette::default().foreground;
+    [color.r, color.g, color.b]
 }
 
 fn close(a: [u8; 3], b: [u8; 3]) -> bool {
@@ -45,7 +50,11 @@ impl Band {
         let window = rappel_window(session).unwrap().unwrap();
         let block = ((window.x + 3) as u32, (window.y + 3) as u32);
         let desktop = rgb(desktop.pixel(block.0, block.1));
-        assert_ne!(desktop, WHITE, "the desktop is white under the block");
+        assert_ne!(
+            desktop,
+            foreground(),
+            "the desktop has the color of the sample under the block"
+        );
         let mut band = Band {
             rappel,
             window,
@@ -63,7 +72,7 @@ impl Band {
                 assert!(!self.rappel.has_exited(), "rappel exited");
                 let focused = focused(session, APP_ID)?.is_some_and(|window| !window.minimized);
                 let shown = rgb(session.frame()?.pixel(self.block.0, self.block.1));
-                Ok((focused && shown == WHITE).then_some(()))
+                Ok((focused && shown == foreground()).then_some(()))
             })
             .unwrap();
     }
