@@ -118,6 +118,8 @@ fn middle_of(points: &Points, col: u16, row: u16) -> (f64, f64) {
 fn start_shell(session: &mut Session, points: &Points) -> Client {
     let sample = sample();
     let mut path = OsString::from(Path::new(&sample).parent().unwrap());
+    path.push(":");
+    path.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"));
     path.push(":/usr/bin:/bin");
     let vars = [
         ("VK_DRIVER_FILES", lavapipe()),
@@ -429,4 +431,28 @@ fn pastes_the_selection_with_a_middle_click() {
     session.release_button(BTN_MIDDLE).unwrap();
     session.press_key(KEY_ENTER).unwrap();
     wait_for_band(&mut session, &mut rappel, &points, background());
+}
+
+// Exercises a program that copies through OSC 52 on GNOME Shell.
+// Simulates a script that writes text to the clipboard with OSC 52 while
+// rappel has the focus: another client reads that text.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn writes_the_clipboard_for_a_program() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    let mut rappel = start_shell(&mut session, &points);
+    // Run the script that copies.
+    type_text(&session, "copy.sh\n");
+    // Another client reads the text from the clipboard.
+    session
+        .wait_for("the copied text", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(session
+                .clipboard()
+                .ok()
+                .filter(|text| text == "copied by a program"))
+        })
+        .unwrap();
 }
