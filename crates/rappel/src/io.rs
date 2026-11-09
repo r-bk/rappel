@@ -27,6 +27,7 @@ pub struct Io {
 
 pub struct State {
     pub damaged: bool,
+    pub tracking: bool,
     pub exited: Option<ExitStatus>,
 }
 
@@ -104,22 +105,28 @@ impl Io {
         }
         Ok(State {
             damaged: shared.damaged,
+            tracking: shared.terminal.mouse_tracking(),
             exited: shared.exited,
         })
     }
 
     pub fn send_key(&self, event: &KeyEvent) {
+        self.update(|terminal, input| terminal.encode_key(event, input));
+    }
+
+    pub fn update<T>(&self, change: impl FnOnce(&mut Terminal, &mut Vec<u8>) -> T) -> T {
         let mut shared = self.shared.lock();
         let Shared {
             terminal, input, ..
         } = &mut *shared;
         let before = input.len();
-        terminal.encode_key(event, input);
+        let result = change(terminal, input);
         let sent = input.len() > before;
         drop(shared);
         if sent {
             self.notify();
         }
+        result
     }
 
     pub fn set_focus(&self, focused: bool) {
