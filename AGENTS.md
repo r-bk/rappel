@@ -98,7 +98,9 @@ but not nested `AGENTS.md` files
 - A step that needs an unmerged pull request is stacked on it with
   `gh stack`.
 - Review your own pull request when you open it, and fold the fixes into the
-  commits before asking anyone else to review.
+  commits before asking anyone else to review. An agent leaves the review to
+  a sub-agent that gets only the pull request number or branch name and
+  reviews the change against these rules.
 - Only the maintainer decides when a pull request is merged. Agents never
   merge on their own.
 
@@ -339,8 +341,9 @@ The fast path skipped C1 controls inside UTF-8 sequences.
 - An ADR goes to `docs/adr/NNNN-short-title.md`, starting from
   `docs/adr/0000-template.md`. An accepted ADR is not edited, except for its
   status line when a new ADR supersedes it.
-- A plan goes to `docs/plans/<topic>.md`. It says why and what, lists hidden
-  behaviour changes, and is kept in sync with the work.
+- A plan goes to `docs/plans/<topic>.md` and is committed with the work it
+  plans. It says why and what, lists hidden behaviour changes, and is kept in
+  sync with the work. A plan that an agent writes elsewhere is a draft of it.
 - Docs follow the commit language rules: ASCII, simple words, and a link to
   the source of every external fact.
 - Markdown tables are aligned in the source too: pad every cell so that the
