@@ -34,7 +34,13 @@ pub fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error>
         .find(|window| window.app_id == app_id && window.focused))
 }
 
-fn lavapipe() -> OsString {
+pub fn sample() -> OsString {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../rappel-textlab/fixtures/sample.sh")
+        .into_os_string()
+}
+
+pub fn lavapipe() -> OsString {
     fs::read_dir(VULKAN_DRIVERS)
         .unwrap()
         .filter_map(Result::ok)
@@ -45,11 +51,19 @@ fn lavapipe() -> OsString {
 }
 
 pub fn start(session: &mut Session, args: &[&str]) -> Client {
-    start_with(session, args, ("VK_DRIVER_FILES", lavapipe()))
+    start_with(
+        session,
+        args,
+        [("VK_DRIVER_FILES", lavapipe()), ("SHELL", sample())],
+    )
 }
 
-pub fn start_with(session: &mut Session, args: &[&str], var: (&'static str, OsString)) -> Client {
-    let env = [var, ("RAPPEL_LOG", "info".into())];
+pub fn start_with(
+    session: &mut Session,
+    args: &[&str],
+    vars: impl IntoIterator<Item = (&'static str, OsString)>,
+) -> Client {
+    let env = vars.into_iter().chain([("RAPPEL_LOG", "info".into())]);
     let mut rappel = session
         .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), args, env)
         .unwrap();

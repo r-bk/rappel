@@ -9,7 +9,8 @@ applies; these invariants add to it.
 - The sample lives in `fixtures/sample.txt`. `fixtures/sample.sh` prints it
   in a terminal for a screenshot: `@b` and `@i` lines become bold and
   italic, and the corner full blocks are the registration marks `compare`
-  finds the grid by.
+  finds the grid by. The harness tests of the binary run it as rappel's
+  shell, so a change to it reaches them too.
 - Glyphs are placed as VTE places them: left-aligned in their cell on the
   shared baseline, overflowing to the right when wider. `--layout gtk4`
   measures cells at scale 1 and places glyphs at quarter-pixel phases, as

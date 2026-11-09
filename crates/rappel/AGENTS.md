@@ -3,12 +3,35 @@
 The binary (vision 6.1): it wires the library crates together. The root
 `AGENTS.md` applies; these invariants add to it.
 
-- Until it runs a shell, it draws the textlab sample,
-  `crates/rappel-textlab/fixtures/sample.txt`, and below it the character
-  typed last, as the window plan says.
+- The band runs the shell that `rappel-pty` starts once the first
+  configure gives the size of the grid, and rappel exits when that shell
+  exits.
+- The main thread spawns the shell, as it spawns every child of rappel
+  (`crates/rappel-pty/AGENTS.md`), and hands it to the IO thread, which
+  owns it from then on.
+- Only the IO thread parses what the shell prints, one read at a time
+  under the fair lock of the terminal, and it writes to the PTY the keys
+  that the main loop encoded and the replies of `rappel-vt`. The main loop
+  takes the lock only briefly: to encode keys, set the focus and the
+  visibility, resize the grid, read the state of the thread and take
+  snapshots.
+- The bytes for the shell wait in a queue. A reply that would take it past
+  `QUEUE_LIMIT` is dropped whole, so a program that prints queries and
+  reads no input cannot fill the memory. Keys are never dropped.
+- The IO thread wakes the main loop after a read only while the band is
+  visible, and always when the shell exits or the thread fails. A panic of
+  the thread reaches the main loop as an error, as a failure does.
+- The main loop asks for a frame callback before every present, and
+  presents again only once it comes, or after `FRAME_WAIT`. While
+  synchronized output is set, it takes no snapshot and presents nothing,
+  for at most `SYNC_TIMEOUT`.
 - The app ID `io.rbk.rappel` names the window and the desktop file in
   `data/`, so the two change together (vision 16).
 - Logs go to stderr. `RAPPEL_LOG` sets the filter, and the default is
   `warn`. Release builds compile `debug` and `trace` out (vision 16.1).
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
-  `#[ignore]`.
+  `#[ignore]`. They give rappel its shell through `SHELL`, never the
+  developer's own: the tests that read the sample run
+  `crates/rappel-textlab/fixtures/sample.sh`.
+- Unit tests spawn `/bin/sh` with a small environment, one at a time
+  under a lock, for the reasons `crates/rappel-pty/AGENTS.md` gives.

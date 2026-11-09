@@ -1,0 +1,532 @@
+use std::{
+    os::fd::OwnedFd,
+    panic::{self, AssertUnwindSafe},
+    process::ExitStatus,
+    sync::Arc,
+    thread,
+};
+
+use parking_lot::FairMutex;
+use rappel_pty::{Output, Shell, Size};
+use rappel_vt::{KeyEvent, Snapshot, Terminal};
+use rustix::{
+    event::{EventfdFlags, PollFd, PollFlags, eventfd, poll},
+    io::Errno,
+};
+
+use crate::{Error, errors::kind::*};
+
+const READ_SIZE: usize = 64 << 10;
+const READS_PER_WAKE: usize = 4;
+const QUEUE_LIMIT: usize = 64 << 10;
+
+pub struct Io {
+    shared: Arc<FairMutex<Shared>>,
+    wake: Arc<OwnedFd>,
+}
+
+pub struct State {
+    pub damaged: bool,
+    pub exited: Option<ExitStatus>,
+}
+
+struct Shared {
+    terminal: Terminal,
+    input: Vec<u8>,
+    size: Option<Size>,
+    damaged: bool,
+    visible: bool,
+    exited: Option<ExitStatus>,
+    failed: Option<Error>,
+    dropping: bool,
+}
+
+impl Shared {
+    fn new(terminal: Terminal) -> Shared {
+        Shared {
+            terminal,
+            input: Vec::new(),
+            size: None,
+            damaged: true,
+            visible: true,
+            exited: None,
+            failed: None,
+            dropping: false,
+        }
+    }
+
+    fn queue_replies(&mut self) -> bool {
+        let before = self.input.len();
+        self.terminal.take_replies(&mut self.input);
+        if self.input.len() <= QUEUE_LIMIT {
+            self.dropping = false;
+            return self.input.len() > before;
+        }
+        self.input.truncate(before);
+        if !self.dropping {
+            self.dropping = true;
+            tracing::info!("the shell reads no input, so rappel drops the replies of the terminal");
+        }
+        false
+    }
+}
+
+impl Io {
+    pub fn start(
+        shell: Shell,
+        terminal: Terminal,
+        waker: impl Fn() + Send + 'static,
+    ) -> Result<Io, Error> {
+        let wake = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).map_err(|error| {
+            tracing::warn!(%error, "cannot make an eventfd for the IO thread");
+            NO_EVENTFD
+        })?;
+        let wake = Arc::new(wake);
+        let shared = Arc::new(FairMutex::new(Shared::new(terminal)));
+        let io = Io {
+            shared: shared.clone(),
+            wake: wake.clone(),
+        };
+        thread::Builder::new()
+            .name("io".to_owned())
+            .spawn(move || run(shell, &shared, &wake, &waker))
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot start the IO thread");
+                NO_THREAD
+            })?;
+        Ok(io)
+    }
+
+    pub fn state(&self) -> Result<State, Error> {
+        let mut shared = self.shared.lock();
+        if let Some(error) = shared.failed.take() {
+            return Err(error);
+        }
+        Ok(State {
+            damaged: shared.damaged,
+            exited: shared.exited,
+        })
+    }
+
+    pub fn send_key(&self, event: &KeyEvent) {
+        let mut shared = self.shared.lock();
+        let Shared {
+            terminal, input, ..
+        } = &mut *shared;
+        let before = input.len();
+        terminal.encode_key(event, input);
+        let sent = input.len() > before;
+        drop(shared);
+        if sent {
+            self.notify();
+        }
+    }
+
+    pub fn set_focus(&self, focused: bool) {
+        let mut shared = self.shared.lock();
+        shared.terminal.set_focus(focused);
+        let sent = shared.queue_replies();
+        drop(shared);
+        if sent {
+            self.notify();
+        }
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        self.shared.lock().visible = visible;
+    }
+
+    pub fn resize(&self, cols: u16, rows: u16) {
+        let mut shared = self.shared.lock();
+        shared.terminal.resize(cols, rows);
+        shared.size = Some(Size {
+            cols: shared.terminal.cols(),
+            rows: shared.terminal.rows(),
+        });
+        drop(shared);
+        self.notify();
+    }
+
+    pub fn snapshot(&self, snapshot: &mut Snapshot, take: impl FnOnce(bool) -> bool) -> bool {
+        let mut shared = self.shared.lock();
+        if !take(shared.terminal.synchronized_output()) {
+            return false;
+        }
+        shared.terminal.snapshot(snapshot);
+        shared.damaged = false;
+        true
+    }
+
+    fn notify(&self) {
+        match rustix::io::write(&*self.wake, &1u64.to_ne_bytes()) {
+            Ok(_) | Err(Errno::AGAIN) => {}
+            Err(error) => tracing::warn!(%error, "cannot wake the IO thread"),
+        }
+    }
+}
+
+fn run(shell: Shell, shared: &FairMutex<Shared>, wake: &OwnedFd, waker: &impl Fn()) {
+    let serving = AssertUnwindSafe(|| serve(shell, shared, wake, waker));
+    let end = panic::catch_unwind(serving).unwrap_or_else(|_| {
+        tracing::warn!("the IO thread panicked");
+        PANICKED.into()
+    });
+    let mut state = shared.lock();
+    match end {
+        Ok(status) => state.exited = Some(status),
+        Err(error) => state.failed = Some(error),
+    }
+    drop(state);
+    waker();
+}
+
+fn serve(
+    mut shell: Shell,
+    shared: &FairMutex<Shared>,
+    wake: &OwnedFd,
+    waker: &impl Fn(),
+) -> Result<ExitStatus, Error> {
+    let mut buf = vec![0; READ_SIZE];
+    let mut output = Vec::new();
+    let mut open = true;
+    loop {
+        let size = {
+            let mut shared = shared.lock();
+            if output.is_empty() {
+                output.append(&mut shared.input);
+            }
+            shared.size.take()
+        };
+        if let Some(size) = size {
+            shell.resize(size)?;
+        }
+        if !open {
+            output.clear();
+        } else if !output.is_empty() {
+            let written = shell.write(&output)?;
+            output.drain(..written);
+        }
+        let master = if output.is_empty() {
+            PollFlags::IN
+        } else {
+            PollFlags::IN | PollFlags::OUT
+        };
+        let mut fds = [
+            PollFd::new(wake, PollFlags::IN),
+            PollFd::from_borrowed_fd(shell.pidfd(), PollFlags::IN),
+            PollFd::from_borrowed_fd(shell.master(), master),
+        ];
+        let polled = if open { &mut fds[..] } else { &mut fds[..2] };
+        match poll(polled, None) {
+            Ok(_) => {}
+            Err(Errno::INTR) => continue,
+            Err(error) => {
+                tracing::warn!(%error, "cannot poll the shell");
+                return POLL_FAILED.into();
+            }
+        }
+        let [woken, exited, readable] = fds.map(|fd| fd.revents());
+        if woken.contains(PollFlags::IN) {
+            let _ = rustix::io::read(wake, &mut [0u8; 8]);
+        }
+        if !exited.is_empty()
+            && let Some(status) = shell.try_wait()?
+        {
+            return Ok(status);
+        }
+        if open && readable.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR) {
+            open = read(&shell, &mut buf, shared, waker)?;
+        }
+    }
+}
+
+fn read(
+    shell: &Shell,
+    buf: &mut [u8],
+    shared: &FairMutex<Shared>,
+    waker: &impl Fn(),
+) -> Result<bool, Error> {
+    for _ in 0..READS_PER_WAKE {
+        let count = match shell.read(buf)? {
+            Output::Bytes(count) => count,
+            Output::Empty => return Ok(true),
+            Output::Closed => return Ok(false),
+        };
+        let mut state = shared.lock();
+        state.terminal.advance(&buf[..count]);
+        state.queue_replies();
+        state.damaged = true;
+        let visible = state.visible;
+        drop(state);
+        if visible {
+            waker();
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        ffi::OsString,
+        sync::{
+            Mutex,
+            atomic::{AtomicBool, Ordering},
+            mpsc::{self, Receiver},
+        },
+        time::{Duration, Instant},
+    };
+
+    use rappel_vt::{Key, KeyAction, Mods};
+
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(10);
+    const QUIET: Duration = Duration::from_millis(300);
+    const DA1_REPLY: &[u8] = b"\x1b[?62;22;52c";
+
+    static SPAWN: Mutex<()> = Mutex::new(());
+
+    struct Running {
+        io: Io,
+        woken: Receiver<()>,
+        panic_next: Arc<AtomicBool>,
+        snapshot: Snapshot,
+    }
+
+    impl Running {
+        fn start() -> Running {
+            let env: [(OsString, OsString); 3] = [
+                ("SHELL".into(), "/bin/sh".into()),
+                ("PATH".into(), "/usr/bin:/bin".into()),
+                ("LANG".into(), "C.UTF-8".into()),
+            ];
+            let size = Size { cols: 80, rows: 24 };
+            let shell = {
+                let _spawning = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
+                Shell::spawn(env, size).unwrap()
+            };
+            let (sender, woken) = mpsc::channel();
+            let panic_next = Arc::new(AtomicBool::new(false));
+            let panics = panic_next.clone();
+            let terminal = Terminal::new(size.cols, size.rows);
+            let io = Io::start(shell, terminal, move || {
+                assert!(!panics.swap(false, Ordering::Relaxed), "a wake that panics");
+                let _ = sender.send(());
+            })
+            .unwrap();
+            Running {
+                io,
+                woken,
+                panic_next,
+                snapshot: Snapshot::default(),
+            }
+        }
+
+        fn type_text(&self, text: &str) {
+            for ch in text.chars() {
+                let key = if ch == '\r' {
+                    Key::Enter
+                } else {
+                    Key::Char(ch)
+                };
+                let text = if ch == '\r' {
+                    String::new()
+                } else {
+                    ch.to_string()
+                };
+                self.io.send_key(&KeyEvent {
+                    key,
+                    action: KeyAction::Press,
+                    mods: Mods::default(),
+                    consumed: Mods::default(),
+                    text,
+                    base: None,
+                });
+            }
+        }
+
+        fn wait_for(&mut self, what: &str, mut done: impl FnMut(&State, &Snapshot) -> bool) {
+            let deadline = Instant::now() + WAIT;
+            loop {
+                let state = self.io.state().unwrap();
+                assert!(self.io.snapshot(&mut self.snapshot, |_| true));
+                if done(&state, &self.snapshot) {
+                    return;
+                }
+                let left = deadline.saturating_duration_since(Instant::now());
+                assert!(
+                    self.woken.recv_timeout(left).is_ok(),
+                    "timed out waiting for {what}"
+                );
+            }
+        }
+
+        fn wait_for_prompt(&mut self) {
+            self.wait_for("the prompt", |_, snapshot| {
+                lines(snapshot).iter().any(|line| line == "$")
+            });
+        }
+
+        fn wait_until_quiet(&self) {
+            while self.woken.recv_timeout(QUIET).is_ok() {}
+        }
+    }
+
+    fn lines(snapshot: &Snapshot) -> Vec<String> {
+        snapshot
+            .rows()
+            .iter()
+            .map(|row| {
+                let mut line = String::new();
+                row.cells()
+                    .iter()
+                    .for_each(|cell| cell.push_text(&mut line));
+                line.trim_end().to_owned()
+            })
+            .collect()
+    }
+
+    // Exercises the IO thread with a shell.
+    // Simulates a user who types a command into /bin/sh and reads its
+    // output, then types `exit 3`, which ends the shell.
+    #[test]
+    fn runs_typed_commands_and_reports_the_exit() {
+        let mut running = Running::start();
+        // The output of a typed command reaches the terminal.
+        running.type_text("echo $((6 * 7))\r");
+        running.wait_for("the output of echo", |_, snapshot| {
+            lines(snapshot).iter().any(|line| line == "42")
+        });
+        // The exit of the shell is reported with its status.
+        running.type_text("exit 3\r");
+        running.wait_for("the exit of the shell", |state, _| {
+            state.exited.is_some_and(|status| status.code() == Some(3))
+        });
+    }
+
+    // Exercises the replies of the terminal.
+    // Simulates a program that queries the device attributes: the reply
+    // reaches the PTY, whose line discipline echoes it into the terminal
+    // while the shell waits for its next command.
+    #[test]
+    fn writes_the_replies_of_the_terminal_to_the_shell() {
+        let mut running = Running::start();
+        // Print the query of the primary device attributes.
+        running.type_text("printf '\\033[c'\r");
+        // The reply comes back as input, echoed with its escape as ^[.
+        running.wait_for("the echoed reply", |_, snapshot| {
+            lines(snapshot)
+                .iter()
+                .any(|line| line.contains("^[[?62;22;52c"))
+        });
+    }
+
+    // Exercises a resize of the grid.
+    // Simulates a band that grows: the shell reads the new size from the
+    // PTY.
+    #[test]
+    fn resizes_the_pty_after_the_grid() {
+        let mut running = Running::start();
+        // Resize the grid, then ask the shell for the size of its terminal.
+        running.io.resize(100, 30);
+        running.type_text("stty size\r");
+        running.wait_for("the new size", |_, snapshot| {
+            snapshot.rows().len() == 30 && lines(snapshot).iter().any(|line| line == "30 100")
+        });
+    }
+
+    // Exercises the wakes of a hidden band.
+    // Simulates a shell that prints and then exits while the band is
+    // hidden: its output wakes nothing, its exit wakes the main loop.
+    #[test]
+    fn wakes_a_hidden_band_only_for_the_exit() {
+        let mut running = Running::start();
+        // Hide the band once the shell is idle at its prompt.
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        running.io.set_visible(false);
+        // Print a word and exit.
+        running.type_text("echo hidden; exit 5\r");
+        // The first wake comes with the exit, and the output was parsed.
+        running.woken.recv_timeout(WAIT).unwrap();
+        let state = running.io.state().unwrap();
+        assert_eq!(state.exited.and_then(|status| status.code()), Some(5));
+        assert!(state.damaged);
+        assert!(running.io.snapshot(&mut running.snapshot, |_| true));
+        assert!(lines(&running.snapshot).iter().any(|line| line == "hidden"));
+    }
+
+    // Exercises a snapshot that synchronized output holds back.
+    // Simulates a program that sets mode 2026: the snapshot sees the mode,
+    // takes nothing, and leaves the damage for the next one.
+    #[test]
+    fn keeps_the_damage_of_a_held_snapshot() {
+        let mut running = Running::start();
+        // Set the mode, and wait until a snapshot sees it.
+        running.type_text("printf '\\033[?2026h'\r");
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let mut synchronized = false;
+            let taken = running.io.snapshot(&mut running.snapshot, |mode| {
+                synchronized = mode;
+                !mode
+            });
+            if synchronized {
+                assert!(!taken);
+                break;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(running.woken.recv_timeout(left).is_ok(), "no mode 2026");
+        }
+        // The held snapshot left the damage, and the next one takes it.
+        assert!(running.io.state().unwrap().damaged);
+        assert!(running.io.snapshot(&mut running.snapshot, |_| true));
+        assert!(!running.io.state().unwrap().damaged);
+    }
+
+    // Exercises a panic of the IO thread.
+    // Simulates a bug that panics while the thread handles the output of
+    // the shell: the main loop gets an error rather than a band that never
+    // changes again.
+    #[test]
+    fn reports_a_panic_of_the_io_thread() {
+        let mut running = Running::start();
+        // Make the next wake panic once the shell is idle, and type a key,
+        // whose echo wakes.
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        running.panic_next.store(true, Ordering::Relaxed);
+        running.type_text("x");
+        // The thread reports the panic and wakes the main loop.
+        running.woken.recv_timeout(WAIT).unwrap();
+        let error = running.io.state().err().unwrap();
+        assert_eq!(error.kind(), PANICKED);
+    }
+
+    // Exercises the limit of the queue of bytes for the shell.
+    // Simulates a program that prints device queries and reads no input,
+    // so that the replies pile up in front of keys that it has not read.
+    #[test]
+    fn drops_the_replies_past_the_limit_of_the_queue() {
+        let mut shared = Shared::new(Terminal::new(80, 24));
+        // A query below the limit gets its reply queued.
+        shared.terminal.advance(b"\x1b[c");
+        assert!(shared.queue_replies());
+        assert_eq!(shared.input, DA1_REPLY);
+        // With the queue close to the limit, a reply that would pass it is
+        // dropped whole, and rappel-vt keeps none.
+        shared.input.resize(QUEUE_LIMIT - 4, b'x');
+        shared.terminal.advance(b"\x1b[c\x1b[c");
+        assert!(!shared.queue_replies());
+        assert_eq!(shared.input.len(), QUEUE_LIMIT - 4);
+        let mut left = Vec::new();
+        shared.terminal.take_replies(&mut left);
+        assert!(left.is_empty());
+        // Once the shell has read its input, replies are queued again.
+        shared.input.clear();
+        shared.terminal.advance(b"\x1b[c");
+        assert!(shared.queue_replies());
+        assert_eq!(shared.input, DA1_REPLY);
+    }
+}

@@ -4,10 +4,22 @@ module errors {
         error NO_VALUE display="an option has no value"
         error BAD_VALUE display="an option has a wrong value"
     }
+    category Io {
+        error NO_EVENTFD display="the IO thread cannot be woken"
+        error NO_THREAD display="the IO thread cannot be started"
+        error POLL_FAILED display="the IO thread cannot poll the shell"
+        error PANICKED display="the IO thread panicked"
+    }
     category Linux {
         spec {
             wrap-error-type rappel_linux::errors::Error
             wrap-kind-type rappel_linux::errors::ErrorKind
+        }
+    }
+    category Pty {
+        spec {
+            wrap-error-type rappel_pty::errors::Error
+            wrap-kind-type rappel_pty::errors::ErrorKind
         }
     }
     category Render {

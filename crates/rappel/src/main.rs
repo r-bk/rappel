@@ -1,5 +1,5 @@
 mod args;
-mod grid;
+mod io;
 mod toggle;
 
 mod errors {
@@ -12,23 +12,55 @@ use std::{
 };
 
 use rappel_linux::{Event, Platform, PlatformOptions, Shortcut};
+use rappel_pty::{Shell, Size};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
-use rappel_vt::{KeyAction, KeyEvent, Mods};
+use rappel_text::Antialias;
+use rappel_ui::{Fonts, Palette, Rgba, TerminalView};
+use rappel_vt::{ColorScheme, Colors, Snapshot, Terminal};
 
 use crate::{
     args::Options,
     errors::{Error, category},
-    grid::Grid,
+    io::Io,
     toggle::{MAP, Step, Toggle, UNMINIMIZE},
 };
 
 const APP_ID: &str = "io.rbk.rappel";
 const BAND_HEIGHT: f64 = 0.5;
+const FAMILY: &str = "Ubuntu Mono";
+const POINTS: f64 = 13.0;
 const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
+const SYNC_TIMEOUT: Duration = Duration::from_secs(1);
 const HOTKEY: &str = "toggle";
 const HOTKEY_TRIGGER: &str = "F11";
 const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--remap] [--monitor <connector>]";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sync {
+    Off,
+    Holding(Instant),
+    Expired,
+}
+
+impl Sync {
+    fn allows(&mut self, synchronized: bool, now: Instant) -> bool {
+        *self = match (*self, synchronized) {
+            (_, false) => Sync::Off,
+            (Sync::Off, true) => Sync::Holding(now + SYNC_TIMEOUT),
+            (Sync::Holding(until), true) if now >= until => Sync::Expired,
+            (sync, true) => sync,
+        };
+        !matches!(self, Sync::Holding(_))
+    }
+
+    fn deadline(self) -> Option<Instant> {
+        match self {
+            Sync::Holding(until) => Some(until),
+            Sync::Off | Sync::Expired => None,
+        }
+    }
+}
 
 fn main() -> ExitCode {
     let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
@@ -67,7 +99,7 @@ fn run(options: &Options) -> Result<(), Error> {
         "the band is drawn by this GPU"
     );
     let alpha = if renderer.draws_translucent() {
-        grid::alpha(options.opacity)
+        alpha(options.opacity)
     } else {
         if options.opacity < 1.0 {
             tracing::warn!(
@@ -79,7 +111,20 @@ fn run(options: &Options) -> Result<(), Error> {
     };
     let mut opaque = alpha == u8::MAX;
     platform.set_opaque(opaque);
-    let mut grid = Grid::new(alpha, renderer.draws_subpixel())?;
+    let antialias = if renderer.draws_subpixel() {
+        Antialias::Subpixel
+    } else {
+        Antialias::Gray
+    };
+    let mut fonts = Fonts::new(FAMILY, POINTS, antialias)?;
+    let palette = Palette::default();
+    let colors = Colors {
+        foreground: rgb(palette.foreground),
+        background: rgb(palette.background),
+        scheme: ColorScheme::Dark,
+    };
+    let mut view = TerminalView::new(palette);
+    let waker = platform.waker()?;
     platform.bind_hotkey(Shortcut {
         id: HOTKEY.to_owned(),
         description: "Show and hide rappel".to_owned(),
@@ -87,7 +132,14 @@ fn run(options: &Options) -> Result<(), Error> {
     })?;
     let mut toggle = Toggle::new(if options.remap { MAP } else { UNMINIMIZE });
     let mut focused = false;
+    view.set_focus(focused);
     let mut size = None;
+    let mut resized = false;
+    let mut cells = None;
+    let mut io: Option<Io> = None;
+    let mut snapshot = Snapshot::default();
+    let mut sync = Sync::Off;
+    let mut visible = true;
     let mut pending = false;
     let mut awaited: Option<Instant> = None;
     loop {
@@ -95,7 +147,7 @@ fn run(options: &Options) -> Result<(), Error> {
             Instant::now(),
             pending && awaited.is_none(),
             awaited,
-            toggle.deadline(),
+            [toggle.deadline(), sync.deadline()],
         );
         for event in platform.dispatch(timeout)? {
             match event {
@@ -105,12 +157,18 @@ fn run(options: &Options) -> Result<(), Error> {
                     scale,
                 } => {
                     size = Some((width, height, scale));
+                    resized = true;
                     pending = true;
                 }
                 Event::Frame => awaited = None,
                 Event::Focus(has) => {
                     focused = has;
                     toggle.focus(Instant::now(), has);
+                    view.set_focus(has);
+                    if let Some(io) = &io {
+                        io.set_focus(has);
+                    }
+                    pending = true;
                 }
                 Event::Close => return Ok(()),
                 Event::Hotkey { token: Some(token) } => {
@@ -120,8 +178,8 @@ fn run(options: &Options) -> Result<(), Error> {
                     }
                 }
                 Event::Key(event) => {
-                    if typed(&event).is_some_and(|text| grid.type_text(text)) {
-                        pending = true;
+                    if let Some(io) = &io {
+                        io.send_key(&event);
                     }
                 }
                 Event::Hotkey { token: None } => {
@@ -129,7 +187,28 @@ fn run(options: &Options) -> Result<(), Error> {
                         "the hotkey came without an activation token, so rappel ignores it"
                     );
                 }
-                Event::Wake => {}
+                Event::Wake => {
+                    if let Some(io) = &io {
+                        let state = io.state()?;
+                        if let Some(status) = state.exited {
+                            tracing::info!(%status, "the shell exited, so rappel exits");
+                            return Ok(());
+                        }
+                        pending |= state.damaged;
+                    }
+                }
+            }
+        }
+        if let (true, Some(band)) = (std::mem::take(&mut resized), size) {
+            let grid = grid(&mut fonts, band)?;
+            if cells.replace(grid) != Some(grid) {
+                match &io {
+                    Some(io) => io.resize(grid.cols, grid.rows),
+                    None => {
+                        let waker = waker.clone();
+                        io = Some(start(grid, colors, focused, move || waker.wake())?);
+                    }
+                }
             }
         }
         let now = Instant::now();
@@ -142,45 +221,96 @@ fn run(options: &Options) -> Result<(), Error> {
                 Step::Hide => platform.minimize(),
             }
         }
-        if toggle.is_hidden() {
+        let shown = !toggle.is_hidden();
+        if shown != visible {
+            visible = shown;
+            if let Some(io) = &io {
+                io.set_visible(visible);
+            }
+        }
+        if sync.deadline().is_some_and(|until| now >= until) {
+            pending = true;
+        }
+        if !visible {
             pending = false;
         }
-        if let (true, None, Some((width, height, scale))) = (pending, awaited, size) {
-            let level = toggle.level(now);
-            let wanted = alpha == u8::MAX && level == 1.0;
-            if wanted != opaque {
-                platform.set_opaque(wanted);
-                opaque = wanted;
-            }
-            let scene = grid.scene(width, height, scale, level)?;
-            platform.request_frame();
-            pending = renderer.present(&scene)? == Presented::Skipped;
-            if !pending {
-                awaited = Some(now);
-            }
+        let (Some(io), Some((width, height, scale)), true, None) = (&io, size, pending, awaited)
+        else {
+            continue;
+        };
+        if !io.snapshot(&mut snapshot, |synchronized| sync.allows(synchronized, now)) {
+            pending = false;
+            continue;
+        }
+        let level = toggle.level(now);
+        let wanted = alpha == u8::MAX && level == 1.0;
+        if wanted != opaque {
+            platform.set_opaque(wanted);
+            opaque = wanted;
+        }
+        let device = (device(width, scale), device(height, scale));
+        let mut scene = view.scene(&snapshot, &mut fonts, scale, device)?;
+        scene.background.a = alpha;
+        scene.opacity = level as f32;
+        platform.request_frame();
+        pending = renderer.present(&scene)? == Presented::Skipped;
+        if !pending {
+            awaited = Some(now);
         }
     }
 }
 
-fn typed(event: &KeyEvent) -> Option<&str> {
-    let command = [Mods::CTRL, Mods::ALT, Mods::SUPER, Mods::HYPER, Mods::META]
-        .into_iter()
-        .any(|m| event.mods.contains(m) && !event.consumed.contains(m));
-    (event.action != KeyAction::Release && !command).then_some(event.text.as_str())
+fn start(
+    grid: Size,
+    colors: Colors,
+    focused: bool,
+    waker: impl Fn() + Send + 'static,
+) -> Result<Io, Error> {
+    let mut terminal = Terminal::new(grid.cols, grid.rows);
+    terminal.set_colors(colors);
+    terminal.set_focus(focused);
+    let size = Size {
+        cols: terminal.cols(),
+        rows: terminal.rows(),
+    };
+    let shell = Shell::spawn(std::env::vars_os(), size)?;
+    tracing::info!(pid = shell.pid(), "the shell started");
+    Io::start(shell, terminal, waker)
+}
+
+fn grid(fonts: &mut Fonts, (width, height, scale): (u32, u32, f64)) -> Result<Size, Error> {
+    let cell = fonts.cell(scale)?;
+    let count = |pixels: u32, cell: u32| u16::try_from(pixels / cell.max(1)).unwrap_or(u16::MAX);
+    Ok(Size {
+        cols: count(device(width, scale), cell.width),
+        rows: count(device(height, scale), cell.height),
+    })
+}
+
+fn alpha(opacity: f64) -> u8 {
+    (opacity * f64::from(u8::MAX)).round() as u8
+}
+
+fn rgb(color: Rgba) -> [u8; 3] {
+    [color.r, color.g, color.b]
+}
+
+fn device(logical: u32, scale: f64) -> u32 {
+    (f64::from(logical) * scale).round() as u32
 }
 
 fn timeout(
     now: Instant,
     retry: bool,
     awaited: Option<Instant>,
-    deadline: Option<Instant>,
+    deadlines: [Option<Instant>; 2],
 ) -> Option<Duration> {
     [
         retry.then_some(RETRY),
         awaited.map(|at| (at + FRAME_WAIT).saturating_duration_since(now)),
-        deadline.map(|at| at.saturating_duration_since(now)),
     ]
     .into_iter()
+    .chain(deadlines.map(|at| at.map(|at| at.saturating_duration_since(now))))
     .flatten()
     .min()
 }
@@ -189,38 +319,74 @@ fn timeout(
 mod tests {
     use std::path::Path;
 
-    use rappel_vt::Key;
-
     use super::*;
 
-    // Exercises which keys the sample takes the text of.
-    // Simulates presses, repeats and releases, with and without modifiers
-    // that the layout did not consume.
+    // Exercises how long synchronized output holds frames back.
+    // Simulates a program that sets mode 2026 and resets it within the
+    // timeout, and one that keeps it set past the timeout.
     #[test]
-    fn types_the_text_of_keys_without_commands() {
-        let key = |action, mods, consumed, text: &str| KeyEvent {
-            key: Key::Char('a'),
-            action,
-            mods,
-            consumed,
-            text: text.to_owned(),
-            base: Some('a'),
-        };
-        let none = Mods::default();
-        // Presses and repeats give their text, releases none.
-        assert_eq!(typed(&key(KeyAction::Press, none, none, "a")), Some("a"));
-        assert_eq!(typed(&key(KeyAction::Repeat, none, none, "a")), Some("a"));
-        assert_eq!(typed(&key(KeyAction::Release, none, none, "a")), None);
-        // Shift and the locks leave the text as it is.
-        let shift = Mods::SHIFT | Mods::CAPS_LOCK;
-        assert_eq!(typed(&key(KeyAction::Press, shift, none, "A")), Some("A"));
-        // Ctrl, Alt, Super, Hyper and Meta make a command of the key.
-        for command in [Mods::CTRL, Mods::ALT, Mods::SUPER, Mods::HYPER, Mods::META] {
-            assert_eq!(typed(&key(KeyAction::Press, command, none, "a")), None);
-        }
-        // A modifier that the layout consumed to give the text does not.
-        let alt = key(KeyAction::Press, Mods::ALT, Mods::ALT, "\u{e5}");
-        assert_eq!(typed(&alt), Some("\u{e5}"));
+    fn holds_frames_during_synchronized_output_until_a_timeout() {
+        let start = Instant::now();
+        let mut sync = Sync::Off;
+        // Without the mode, every frame is drawn.
+        assert!(sync.allows(false, start));
+        assert_eq!(sync.deadline(), None);
+        // Setting the mode holds frames until the timeout.
+        assert!(!sync.allows(true, start));
+        assert_eq!(sync.deadline(), Some(start + SYNC_TIMEOUT));
+        assert!(!sync.allows(true, start + SYNC_TIMEOUT / 2));
+        // Resetting the mode draws at once.
+        assert!(sync.allows(false, start + SYNC_TIMEOUT / 2));
+        assert_eq!(sync, Sync::Off);
+        // A mode kept set past the timeout no longer holds frames, until
+        // it is reset and set again.
+        let later = start + SYNC_TIMEOUT;
+        assert!(!sync.allows(true, later));
+        assert!(sync.allows(true, later + SYNC_TIMEOUT));
+        assert!(sync.allows(true, later + SYNC_TIMEOUT * 3));
+        assert_eq!(sync.deadline(), None);
+        assert!(sync.allows(false, later + SYNC_TIMEOUT * 3));
+        assert!(!sync.allows(true, later + SYNC_TIMEOUT * 4));
+    }
+
+    // Exercises how long the main loop waits for its next event.
+    // Simulates a frame to retry, a frame callback awaited, the end of a
+    // wait before a fade and the end of synchronized output.
+    #[test]
+    fn waits_for_the_nearest_deadline() {
+        let now = Instant::now();
+        // Nothing to wait for waits for events alone.
+        assert_eq!(timeout(now, false, None, [None, None]), None);
+        // A frame to retry comes back soon.
+        assert_eq!(timeout(now, true, None, [None, None]), Some(RETRY));
+        // An awaited frame callback is waited for at most FRAME_WAIT.
+        let awaited = Some(now - Duration::from_millis(10));
+        assert_eq!(
+            timeout(now, false, awaited, [None, None]),
+            Some(FRAME_WAIT - Duration::from_millis(10))
+        );
+        // The nearest of the deadlines wins, and a past one is due now.
+        let deadlines = [
+            Some(now + Duration::from_millis(5)),
+            Some(now + SYNC_TIMEOUT),
+        ];
+        assert_eq!(
+            timeout(now, true, awaited, deadlines),
+            Some(Duration::from_millis(5))
+        );
+        assert_eq!(
+            timeout(now, false, None, [None, Some(now - RETRY)]),
+            Some(Duration::ZERO)
+        );
+    }
+
+    // Exercises the alpha of the background of the band.
+    // Simulates the opacity option at both ends and at 80 percent.
+    #[test]
+    fn turns_the_opacity_into_an_alpha() {
+        assert_eq!(alpha(0.0), 0);
+        assert_eq!(alpha(0.8), 204);
+        assert_eq!(alpha(1.0), u8::MAX);
     }
 
     // Exercises the desktop file that comes with rappel.
