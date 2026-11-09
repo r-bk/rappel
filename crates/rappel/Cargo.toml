@@ -7,11 +7,17 @@ license.workspace = true
 publish = false
 
 [dependencies]
+parking_lot = "0.12"
 rappel-linux = { path = "../rappel-linux" }
+rappel-pty = { path = "../rappel-pty" }
 rappel-render = { path = "../rappel-render" }
 rappel-text = { path = "../rappel-text" }
 rappel-ui = { path = "../rappel-ui" }
 rappel-vt = { path = "../rappel-vt" }
+rustix = { version = "1", default-features = false, features = [
+    "event",
+    "std",
+] }
 tighterror = "0.0.24"
 tracing = { version = "0.1", default-features = false, features = [
     "std",

@@ -1,12 +1,23 @@
 mod common;
 
-use common::{logged, logs, session, start, start_with};
+use std::{ffi::OsString, path::Path};
+
+use common::{lavapipe, logged, logs, sample, session, start, start_with};
 use rappel_harness::{Client, Error, Frame, Session};
+use rappel_ui::Palette;
 
 const BAND_HEIGHT: f64 = 0.5;
 const WHITE: [u8; 3] = [255, 255, 255];
+const KEY_E: u32 = 18;
+const KEY_P: u32 = 25;
+const KEY_ENTER: u32 = 28;
 const KEY_A: u32 = 30;
+const KEY_S: u32 = 31;
+const KEY_H: u32 = 35;
+const KEY_L: u32 = 38;
 const KEY_B: u32 = 48;
+const KEY_M: u32 = 50;
+const KEY_DOT: u32 = 52;
 const EDGE_WIDTH: i32 = 40;
 
 struct Points {
@@ -49,6 +60,15 @@ fn rgb(pixel: [u8; 4]) -> [u8; 3] {
     [pixel[0], pixel[1], pixel[2]]
 }
 
+fn background() -> [u8; 3] {
+    let color = Palette::default().background;
+    [color.r, color.g, color.b]
+}
+
+fn close(a: [u8; 3], b: [u8; 3]) -> bool {
+    (0..3).all(|c| a[c].abs_diff(b[c]) <= 2)
+}
+
 fn wait_for_band(session: &mut Session, rappel: &mut Client, points: &Points, background: [u8; 3]) {
     session
         .wait_for("the sample on screen", |session| {
@@ -56,15 +76,15 @@ fn wait_for_band(session: &mut Session, rappel: &mut Client, points: &Points, ba
             let frame = session.frame()?;
             let block = rgb(frame.pixel(points.block.0, points.block.1));
             let shown = rgb(frame.pixel(points.background.0, points.background.1));
-            let close = (0..3).all(|c| shown[c].abs_diff(background[c]) <= 2);
-            Ok((block == WHITE && close).then_some(()))
+            Ok((block == WHITE && close(shown, background)).then_some(()))
         })
         .unwrap();
 }
 
 // Exercises the rappel binary at its default opacity on GNOME Shell.
-// Simulates rappel started without options: the band shows the sample in
-// white on an opaque black background at the top of the work area.
+// Simulates rappel started without options on a shell that prints the
+// sample: the band shows it in white on the opaque background of the
+// palette at the top of the work area.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_sample_on_an_opaque_band() {
@@ -74,8 +94,8 @@ fn shows_the_sample_on_an_opaque_band() {
     // Start rappel and wait until it has the focus.
     let mut rappel = start(&mut session, &[]);
     // The sample's top-left full block is white, and the band's background
-    // right of the sample is black.
-    wait_for_band(&mut session, &mut rappel, &points, [0, 0, 0]);
+    // right of the sample has the color of the palette.
+    wait_for_band(&mut session, &mut rappel, &points, background());
     // rappel drew with lavapipe, as the test asked.
     assert!(logged(session.dir(), "software=true"));
 }
@@ -92,16 +112,17 @@ fn draws_with_the_gpu_that_mesa_lists_first() {
     let mut session = session(1);
     let points = points(&session);
     // Start rappel with every Vulkan driver, and lavapipe listed first.
-    let mut rappel = start_with(&mut session, &[], ("MESA_VK_DEVICE_SELECT", "cpu".into()));
+    let vars = [("MESA_VK_DEVICE_SELECT", "cpu".into()), ("SHELL", sample())];
+    let mut rappel = start_with(&mut session, &[], vars);
     // The band shows the sample.
-    wait_for_band(&mut session, &mut rappel, &points, [0, 0, 0]);
+    wait_for_band(&mut session, &mut rappel, &points, background());
     // rappel drew with lavapipe.
     assert!(logged(session.dir(), "software=true"));
 }
 
 // Exercises the rappel binary with a translucent band on GNOME Shell.
 // Simulates rappel started with --opacity 0.8: the sample stays opaque
-// white, while the band's black background lets a fifth of the desktop
+// white, while the band's background lets a fifth of the desktop
 // through.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
@@ -119,26 +140,30 @@ fn shows_the_sample_on_a_translucent_band() {
     // Start rappel at 80 percent opacity, which is an alpha of 204.
     let mut rappel = start(&mut session, &["--opacity", "0.8"]);
     // The sample's top-left full block is white, and the background shows
-    // the desktop scaled by 1 - 204 / 255.
-    let through = desktop.map(|c| (f64::from(c) * 51.0 / 255.0).round() as u8);
+    // the color of the palette at an alpha of 204 over the desktop.
+    let color = background();
+    let through = std::array::from_fn(|c| {
+        ((f64::from(color[c]) * 204.0 + f64::from(desktop[c]) * 51.0) / 255.0).round() as u8
+    });
     wait_for_band(&mut session, &mut rappel, &points, through);
     // rappel drew with lavapipe, as the test asked.
     assert!(logged(session.dir(), "software=true"));
 }
 
-// Exercises drawing a typed key into the band on GNOME Shell.
+// Exercises keys typed into the shell of the band on GNOME Shell.
 // Simulates a user who types a key while rappel has the focus, and then
-// another one: each shows at the band's left edge below the sample, in
-// place of the one before.
+// another one, while the sample script waits for a line: the terminal
+// echoes each key at the band's left edge below the sample, after the
+// one before.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
-fn draws_the_typed_key() {
+fn echoes_the_typed_keys() {
     logs();
     let mut session = session(1);
     let points = points(&session);
     // Start rappel and wait until the band shows the sample.
     let mut rappel = start(&mut session, &[]);
-    wait_for_band(&mut session, &mut rappel, &points, [0, 0, 0]);
+    wait_for_band(&mut session, &mut rappel, &points, background());
     let mut edge = |session: &Session| -> Result<Vec<[u8; 3]>, Error> {
         assert!(!rappel.has_exited(), "rappel exited");
         Ok(crop(&session.frame()?, points.edge))
@@ -160,4 +185,47 @@ fn draws_the_typed_key() {
             Ok((now != typed && now != before).then_some(()))
         })
         .unwrap();
+}
+
+// Exercises a command typed into the shell of the band on GNOME Shell.
+// Simulates a user who types the name of the sample script at the prompt
+// of /bin/sh, with the script's directory in PATH, and presses Enter: the
+// script clears the screen and prints the sample.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn runs_a_typed_command() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    // Start rappel on /bin/sh, which finds the sample script in PATH.
+    let sample = sample();
+    let dir = Path::new(&sample).parent().unwrap();
+    let mut path = OsString::from(dir);
+    path.push(":/usr/bin:/bin");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", "/bin/sh".into()),
+        ("PATH", path),
+    ];
+    let mut rappel = start_with(&mut session, &[], vars);
+    // The band shows the prompt and no block yet.
+    session
+        .wait_for("the band on screen", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let frame = session.frame()?;
+            let shown = rgb(frame.pixel(points.background.0, points.background.1));
+            Ok(close(shown, background()).then_some(()))
+        })
+        .unwrap();
+    let frame = session.frame().unwrap();
+    assert_ne!(rgb(frame.pixel(points.block.0, points.block.1)), WHITE);
+    // Type the name of the script and press Enter.
+    let keys = [
+        KEY_S, KEY_A, KEY_M, KEY_P, KEY_L, KEY_E, KEY_DOT, KEY_S, KEY_H, KEY_ENTER,
+    ];
+    for key in keys {
+        session.press_key(key).unwrap();
+    }
+    // The band shows the sample.
+    wait_for_band(&mut session, &mut rappel, &points, background());
 }
