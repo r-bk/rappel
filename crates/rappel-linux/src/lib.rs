@@ -1,4 +1,5 @@
 mod keyboard;
+mod pointer;
 mod portal;
 mod wayland;
 
@@ -7,5 +8,6 @@ pub mod errors {
 }
 
 pub use errors::Error;
+pub use pointer::{PointerEvent, PointerKind, PointerShape};
 pub use portal::Shortcut;
 pub use wayland::{Event, Platform, PlatformOptions, Waker};

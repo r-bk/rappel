@@ -1,7 +1,7 @@
 use std::{os::unix::net::UnixStream, path::Path, time::Duration};
 
 use rappel_unsafe::WaylandSurfaceHandle;
-use rappel_vt::KeyEvent;
+use rappel_vt::{KeyEvent, Mods};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
     delegate_dispatch2, delegate_registry,
@@ -16,7 +16,10 @@ use smithay_client_toolkit::{
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
-    seat::{Capability, SeatHandler, SeatState},
+    seat::{
+        Capability, SeatHandler, SeatState,
+        pointer::{self as seat_pointer, PointerEventKind, PointerHandler},
+    },
     shell::{
         WaylandSurface,
         xdg::{
@@ -32,6 +35,7 @@ use wayland_client::{
         wl_buffer::WlBuffer,
         wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
         wl_output::{self, WlOutput},
+        wl_pointer::WlPointer,
         wl_seat::WlSeat,
         wl_subcompositor::WlSubcompositor,
         wl_subsurface::WlSubsurface,
@@ -40,6 +44,10 @@ use wayland_client::{
 };
 use wayland_protocols::{
     wp::{
+        cursor_shape::v1::client::{
+            wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
+            wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
+        },
         fractional_scale::v1::client::{
             wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
             wp_fractional_scale_v1::{self, WpFractionalScaleV1},
@@ -54,6 +62,7 @@ use crate::{
     Error,
     errors::kind::*,
     keyboard::{Keys, Repeat},
+    pointer::{self, PointerEvent, PointerKind, PointerShape, Wheel},
     portal::{self, Shortcut},
 };
 
@@ -76,6 +85,7 @@ pub enum Event {
     Hotkey { token: Option<String> },
     Focus(bool),
     Key(KeyEvent),
+    Pointer(PointerEvent),
     Wake,
 }
 
@@ -99,6 +109,9 @@ struct State {
     outputs: OutputState,
     seats: SeatState,
     keyboard: Option<Keyboard>,
+    pointer: Option<Pointer>,
+    cursor_shapes: Option<WpCursorShapeManagerV1>,
+    shape: PointerShape,
     compositor: CompositorState,
     subcompositor: WlSubcompositor,
     xdg_shell: XdgShell,
@@ -128,6 +141,15 @@ struct Keyboard {
     keyboard: WlKeyboard,
     keys: Keys,
     repeat: Repeat<State>,
+}
+
+struct Pointer {
+    seat: WlSeat,
+    pointer: WlPointer,
+    shape: Option<WpCursorShapeDeviceV1>,
+    entered: Option<u32>,
+    shown: Option<PointerShape>,
+    wheel: Wheel,
 }
 
 struct Toplevel {
@@ -216,6 +238,11 @@ impl Platform {
         self.state.map();
     }
 
+    pub fn set_pointer_shape(&mut self, shape: PointerShape) {
+        self.state.shape = shape;
+        self.state.show_shape();
+    }
+
     pub fn unmap(&mut self) {
         self.state.toplevel = None;
         if self.state.focused {
@@ -296,6 +323,12 @@ impl Platform {
             );
         }
         let activation: Option<XdgActivationV1> = globals.bind(&qh, 1..=1, Ignore).ok();
+        let cursor_shapes: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, Ignore).ok();
+        if cursor_shapes.is_none() {
+            tracing::info!(
+                "the compositor lacks cursor-shape, so rappel leaves the pointer as it is"
+            );
+        }
 
         let band = compositor.create_surface(&qh);
         let band_viewport = viewporter.get_viewport(&band, &qh, Ignore);
@@ -306,6 +339,9 @@ impl Platform {
             outputs: OutputState::new(&globals, &qh),
             seats: SeatState::new(&globals, &qh),
             keyboard: None,
+            pointer: None,
+            cursor_shapes,
+            shape: PointerShape::default(),
             compositor,
             subcompositor,
             xdg_shell,
@@ -571,16 +607,39 @@ impl SeatHandler for State {
         seat: WlSeat,
         capability: Capability,
     ) {
-        if capability != Capability::Keyboard || self.keyboard.is_some() {
-            return;
+        match capability {
+            Capability::Keyboard if self.keyboard.is_none() => {
+                let keyboard = seat.get_keyboard(qh, KeyboardEvents);
+                self.keyboard = Some(Keyboard {
+                    seat,
+                    keyboard,
+                    keys: Keys::new(),
+                    repeat: Repeat::new(self.handle.clone()),
+                });
+            }
+            Capability::Pointer if self.pointer.is_none() => {
+                let pointer = match self.seats.get_pointer(qh, &seat) {
+                    Ok(pointer) => pointer,
+                    Err(error) => {
+                        tracing::warn!(%error, "rappel cannot use the pointer of the seat");
+                        return;
+                    }
+                };
+                let shape = self
+                    .cursor_shapes
+                    .as_ref()
+                    .map(|shapes| shapes.get_pointer(&pointer, qh, Ignore));
+                self.pointer = Some(Pointer {
+                    seat,
+                    pointer,
+                    shape,
+                    entered: None,
+                    shown: None,
+                    wheel: Wheel::default(),
+                });
+            }
+            _ => {}
         }
-        let keyboard = seat.get_keyboard(qh, KeyboardEvents);
-        self.keyboard = Some(Keyboard {
-            seat,
-            keyboard,
-            keys: Keys::new(),
-            repeat: Repeat::new(self.handle.clone()),
-        });
     }
 
     fn remove_capability(
@@ -590,13 +649,16 @@ impl SeatHandler for State {
         seat: WlSeat,
         capability: Capability,
     ) {
-        if capability == Capability::Keyboard {
-            self.release_keyboard(&seat);
+        match capability {
+            Capability::Keyboard => self.release_keyboard(&seat),
+            Capability::Pointer => self.release_pointer(&seat),
+            _ => {}
         }
     }
 
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, seat: WlSeat) {
         self.release_keyboard(&seat);
+        self.release_pointer(&seat);
     }
 }
 
@@ -619,6 +681,98 @@ impl State {
         if let Some(mut keyboard) = self.keyboard.take_if(|keyboard| keyboard.seat == *seat) {
             keyboard.repeat.stop();
             keyboard.keyboard.release();
+        }
+    }
+
+    fn release_pointer(&mut self, seat: &WlSeat) {
+        if let Some(pointer) = self.pointer.take_if(|pointer| pointer.seat == *seat) {
+            if let Some(shape) = pointer.shape {
+                shape.destroy();
+            }
+            pointer.pointer.release();
+        }
+    }
+
+    fn mods(&self) -> Mods {
+        self.keyboard
+            .as_ref()
+            .map_or_else(Mods::default, |keyboard| keyboard.keys.mods())
+    }
+
+    fn show_shape(&mut self) {
+        let wanted = self.shape;
+        let Some(pointer) = &mut self.pointer else {
+            return;
+        };
+        let (Some(device), Some(serial)) = (&pointer.shape, pointer.entered) else {
+            return;
+        };
+        if pointer.shown == Some(wanted) {
+            return;
+        }
+        pointer.shown = Some(wanted);
+        device.set_shape(
+            serial,
+            match wanted {
+                PointerShape::Text => Shape::Text,
+                PointerShape::Arrow => Shape::Default,
+            },
+        );
+    }
+}
+
+impl PointerHandler for State {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        proxy: &WlPointer,
+        events: &[seat_pointer::PointerEvent],
+    ) {
+        for event in events {
+            let Some(pointer) = self
+                .pointer
+                .as_mut()
+                .filter(|pointer| pointer.pointer == *proxy)
+            else {
+                return;
+            };
+            if event.surface != self.band {
+                continue;
+            }
+            let kind = match event.kind {
+                PointerEventKind::Enter { serial } => {
+                    pointer.entered = Some(serial);
+                    pointer.shown = None;
+                    self.show_shape();
+                    PointerKind::Enter
+                }
+                PointerEventKind::Leave { .. } => {
+                    pointer.entered = None;
+                    PointerKind::Leave
+                }
+                PointerEventKind::Motion { .. } => PointerKind::Motion,
+                PointerEventKind::Press { button, .. } => match pointer::button(button) {
+                    Some(button) => PointerKind::Press(button),
+                    None => continue,
+                },
+                PointerEventKind::Release { button, .. } => match pointer::button(button) {
+                    Some(button) => PointerKind::Release(button),
+                    None => continue,
+                },
+                PointerEventKind::Axis {
+                    horizontal,
+                    vertical,
+                    ..
+                } => match pointer.wheel.steps(&horizontal, &vertical) {
+                    (0, 0) => continue,
+                    (x, y) => PointerKind::Wheel { x, y },
+                },
+            };
+            let (x, y) = event.position;
+            let mods = self.mods();
+            self.events
+                .push(Event::Pointer(PointerEvent { kind, x, y, mods }));
         }
     }
 }
