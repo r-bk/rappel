@@ -91,7 +91,12 @@ fn run(options: &Options) -> Result<(), Error> {
     let mut pending = false;
     let mut awaited: Option<Instant> = None;
     loop {
-        let timeout = timeout(Instant::now(), pending, awaited, toggle.deadline());
+        let timeout = timeout(
+            Instant::now(),
+            pending && awaited.is_none(),
+            awaited,
+            toggle.deadline(),
+        );
         for event in platform.dispatch(timeout)? {
             match event {
                 Event::Configure {
@@ -128,15 +133,11 @@ fn run(options: &Options) -> Result<(), Error> {
             }
         }
         let now = Instant::now();
-        let mut animated = false;
         if awaited.is_none_or(|at| now >= at + FRAME_WAIT) {
             awaited = None;
             match toggle.step(now) {
                 Step::Idle => {}
-                Step::Draw => {
-                    pending = true;
-                    animated = true;
-                }
+                Step::Draw => pending = true,
                 Step::Hide if options.remap => platform.unmap(),
                 Step::Hide => platform.minimize(),
             }
@@ -144,19 +145,19 @@ fn run(options: &Options) -> Result<(), Error> {
         if toggle.is_hidden() {
             pending = false;
         }
-        if let (true, Some((width, height, scale))) = (pending, size) {
+        if let (true, None, Some((width, height, scale))) = (pending, awaited, size) {
             let level = toggle.level(now);
             let wanted = alpha == u8::MAX && level == 1.0;
             if wanted != opaque {
                 platform.set_opaque(wanted);
                 opaque = wanted;
             }
-            if animated {
-                platform.request_frame();
+            let scene = grid.scene(width, height, scale, level)?;
+            platform.request_frame();
+            pending = renderer.present(&scene)? == Presented::Skipped;
+            if !pending {
                 awaited = Some(now);
             }
-            let scene = grid.scene(width, height, scale, level)?;
-            pending = renderer.present(&scene)? == Presented::Skipped;
         }
     }
 }
@@ -170,12 +171,12 @@ fn typed(event: &KeyEvent) -> Option<&str> {
 
 fn timeout(
     now: Instant,
-    pending: bool,
+    retry: bool,
     awaited: Option<Instant>,
     deadline: Option<Instant>,
 ) -> Option<Duration> {
     [
-        pending.then_some(RETRY),
+        retry.then_some(RETRY),
         awaited.map(|at| (at + FRAME_WAIT).saturating_duration_since(now)),
         deadline.map(|at| at.saturating_duration_since(now)),
     ]
