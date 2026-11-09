@@ -232,6 +232,9 @@ fn serve(
         if !exited.is_empty()
             && let Some(status) = shell.try_wait()?
         {
+            if open {
+                let _ = read(&shell, &mut buf, shared, waker);
+            }
             return Ok(status);
         }
         if open && readable.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR) {
