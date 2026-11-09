@@ -12,9 +12,9 @@ The binary (vision 6.1): it wires the library crates together. The root
 - Only the IO thread parses what the shell prints, one read at a time
   under the fair lock of the terminal, and it writes to the PTY the keys
   that the main loop encoded and the replies of `rappel-vt`. The main loop
-  takes the lock only briefly: to encode keys, set the focus and the
-  visibility, resize the grid, read the state of the thread and take
-  snapshots.
+  takes the lock only briefly: to encode keys, handle the pointer, set the
+  focus and the visibility, resize the grid, read the state of the thread
+  and take snapshots.
 - The bytes for the shell wait in a queue. A reply that would take it past
   `QUEUE_LIMIT` is dropped whole, so a program that prints queries and
   reads no input cannot fill the memory. Keys are never dropped.

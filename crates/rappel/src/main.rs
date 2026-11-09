@@ -1,5 +1,6 @@
 mod args;
 mod io;
+mod pointer;
 mod toggle;
 
 mod errors {
@@ -11,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rappel_linux::{Event, Platform, PlatformOptions, Shortcut};
+use rappel_linux::{Event, Platform, PlatformOptions, PointerShape, Shortcut};
 use rappel_pty::{Shell, Size};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
@@ -22,6 +23,7 @@ use crate::{
     args::Options,
     errors::{Error, category},
     io::Io,
+    pointer::Pointer,
     toggle::{MAP, Step, Toggle, UNMINIMIZE},
 };
 
@@ -137,6 +139,7 @@ fn run(options: &Options) -> Result<(), Error> {
     let mut resized = false;
     let mut cells = None;
     let mut io: Option<Io> = None;
+    let mut pointer = Pointer::new();
     let mut snapshot = Snapshot::default();
     let mut sync = Sync::Off;
     let mut visible = true;
@@ -187,7 +190,19 @@ fn run(options: &Options) -> Result<(), Error> {
                         "the hotkey came without an activation token, so rappel ignores it"
                     );
                 }
-                Event::Pointer(_) | Event::Paste(_) => {}
+                Event::Pointer(event) => {
+                    if pointer.without_terminal(&event) {
+                        continue;
+                    }
+                    if let Some(io) = &io {
+                        let tracking = io.update(|terminal, input| {
+                            pointer.handle(&event, terminal, input);
+                            terminal.mouse_tracking()
+                        });
+                        platform.set_pointer_shape(pointer_shape(tracking));
+                    }
+                }
+                Event::Paste(_) => {}
                 Event::Wake => {
                     if let Some(io) = &io {
                         let state = io.state()?;
@@ -196,11 +211,15 @@ fn run(options: &Options) -> Result<(), Error> {
                             return Ok(());
                         }
                         pending |= state.damaged;
+                        pointer.set_tracking(state.tracking);
+                        platform.set_pointer_shape(pointer_shape(state.tracking));
                     }
                 }
             }
         }
         if let (true, Some(band)) = (std::mem::take(&mut resized), size) {
+            let cell = fonts.cell(band.2)?;
+            pointer.set_cell((cell.width, cell.height), band.2);
             let grid = grid(&mut fonts, band)?;
             if cells.replace(grid) != Some(grid) {
                 match &io {
@@ -286,6 +305,14 @@ fn grid(fonts: &mut Fonts, (width, height, scale): (u32, u32, f64)) -> Result<Si
         cols: count(device(width, scale), cell.width),
         rows: count(device(height, scale), cell.height),
     })
+}
+
+fn pointer_shape(tracking: bool) -> PointerShape {
+    if tracking {
+        PointerShape::Arrow
+    } else {
+        PointerShape::Text
+    }
 }
 
 fn alpha(opacity: f64) -> u8 {
