@@ -10,10 +10,10 @@ use std::{
 };
 
 use rappel_harness::{Error, Session, SessionOptions, Window, reference};
-use rappel_linux::{Event, Platform, PlatformOptions};
+use rappel_linux::{Event, Platform, PlatformOptions, PointerEvent, PointerKind};
 use rappel_render::{Correction, RendererOptions, WindowRenderer};
 use rappel_ui::{Rgba, Scene};
-use rappel_vt::{Key, KeyAction, KeyEvent, ModifierKey, Mods};
+use rappel_vt::{Key, KeyAction, KeyEvent, ModifierKey, Mods, MouseButton};
 use wayland_client::Connection;
 
 const APP_ID: &str = "io.rbk.rappel";
@@ -27,6 +27,8 @@ const TRANSLUCENT: Rgba = Rgba {
 const BAND_HEIGHT: f64 = 0.3;
 const KEY_A: u32 = 30;
 const KEY_LEFTSHIFT: u32 = 42;
+const BTN_LEFT: u32 = 0x110;
+const BTN_SIDE: u32 = 0x113;
 
 fn logs() {
     let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
@@ -42,6 +44,7 @@ struct Band {
     frames: Arc<AtomicU32>,
     focused: Arc<AtomicBool>,
     keys: Arc<Mutex<Vec<KeyEvent>>>,
+    pointer: Arc<Mutex<Vec<PointerEvent>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -55,6 +58,8 @@ impl Band {
         let focus = focused.clone();
         let keys = Arc::new(Mutex::new(Vec::new()));
         let read = keys.clone();
+        let pointer = Arc::new(Mutex::new(Vec::new()));
+        let pointed = pointer.clone();
         let thread = thread::spawn(move || {
             let options = PlatformOptions {
                 app_id: APP_ID.to_owned(),
@@ -94,6 +99,7 @@ impl Band {
                         }
                         Event::Focus(has) => focus.store(has, Ordering::Relaxed),
                         Event::Key(event) => read.lock().unwrap().push(event),
+                        Event::Pointer(event) => pointed.lock().unwrap().push(event),
                         Event::Close | Event::Hotkey { .. } | Event::Wake => {}
                     }
                 }
@@ -105,6 +111,7 @@ impl Band {
             frames,
             focused,
             keys,
+            pointer,
             thread: Some(thread),
         }
     }
@@ -119,6 +126,10 @@ impl Band {
             .filter(|event| event.action == action)
             .cloned()
             .collect()
+    }
+
+    fn pointer(&self) -> Vec<PointerEvent> {
+        self.pointer.lock().unwrap().clone()
     }
 
     fn check(&self) {
@@ -339,6 +350,112 @@ fn shows_the_band_over_a_click_through_toplevel() {
         ..a
     };
     assert_eq!(band.keys(KeyAction::Press), [shift, shifted]);
+}
+
+// Exercises the pointer over the band on GNOME Shell.
+// Simulates a user who moves the mouse into the band, drags with the left
+// button, clicks a side button with Shift held, and turns the wheel down
+// one notch and up two: rappel reads each event at its place in the band,
+// with the modifiers held, and the wheel in whole steps.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn reads_the_pointer_over_the_band() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start rappel and wait until it has the focus and its band shows.
+    let band = Band::start(session.wayland_socket(), BAND_COLOR, false);
+    session
+        .wait_for("rappel to get the focus", |session| {
+            band.check();
+            focused(session, APP_ID)
+        })
+        .unwrap();
+    let area: [i32; 4] = session
+        .eval(
+            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
+            [a.x, a.y, a.width, a.height]",
+        )
+        .unwrap();
+    let (left, top) = (f64::from(area[0]), f64::from(area[1]));
+    session
+        .wait_for("the band on screen", |session| {
+            band.check();
+            let color = session
+                .frame()?
+                .pixel(area[0] as u32 + 100, area[1] as u32 + 50);
+            Ok((color == [BAND_COLOR.r, BAND_COLOR.g, BAND_COLOR.b, 255]).then_some(()))
+        })
+        .unwrap();
+    let wait = |session: &mut Session, what: &str, count: usize| {
+        session
+            .wait_for(what, |_| {
+                band.check();
+                Ok((band.pointer().len() >= count).then_some(()))
+            })
+            .unwrap();
+    };
+    let event = |kind, x, y, mods| PointerEvent { kind, x, y, mods };
+    let none = Mods::default();
+    // Moving the mouse into the band enters it at the place of the pointer.
+    session.move_pointer(left + 100.0, top + 50.0).unwrap();
+    wait(&mut session, "the pointer to enter", 1);
+    assert_eq!(
+        band.pointer()[0],
+        event(PointerKind::Enter, 100.0, 50.0, none)
+    );
+    // A drag gives the press, the motion and the release, each at its
+    // place.
+    band.pointer.lock().unwrap().clear();
+    session.hold_button(BTN_LEFT).unwrap();
+    session.move_pointer(left + 160.0, top + 70.0).unwrap();
+    session.release_button(BTN_LEFT).unwrap();
+    wait(&mut session, "the drag", 3);
+    let left_button = MouseButton::Left;
+    assert_eq!(
+        band.pointer(),
+        [
+            event(PointerKind::Press(left_button), 100.0, 50.0, none),
+            event(PointerKind::Motion, 160.0, 70.0, none),
+            event(PointerKind::Release(left_button), 160.0, 70.0, none),
+        ]
+    );
+    // A side button clicked with Shift held is the back button, with Shift.
+    band.pointer.lock().unwrap().clear();
+    session.hold_key(KEY_LEFTSHIFT).unwrap();
+    session.hold_button(BTN_SIDE).unwrap();
+    session.release_button(BTN_SIDE).unwrap();
+    session.release_key(KEY_LEFTSHIFT).unwrap();
+    wait(&mut session, "the side button", 2);
+    let back = MouseButton::Back;
+    assert_eq!(
+        band.pointer(),
+        [
+            event(PointerKind::Press(back), 160.0, 70.0, Mods::SHIFT),
+            event(PointerKind::Release(back), 160.0, 70.0, Mods::SHIFT),
+        ]
+    );
+    // A notch down is one step down, and two notches up are two steps up.
+    band.pointer.lock().unwrap().clear();
+    session.scroll(1).unwrap();
+    session.scroll(-2).unwrap();
+    session
+        .wait_for("the wheel", |_| {
+            band.check();
+            let steps: i32 = band
+                .pointer()
+                .iter()
+                .map(|event| match event.kind {
+                    PointerKind::Wheel { x: 0, y } => y.abs(),
+                    _ => 0,
+                })
+                .sum();
+            Ok((steps >= 3).then_some(()))
+        })
+        .unwrap();
+    let wheel = |y| event(PointerKind::Wheel { x: 0, y }, 160.0, 70.0, none);
+    let steps: Vec<PointerEvent> = band.pointer();
+    assert_eq!(steps[0], wheel(1));
+    assert!(steps[1..] == [wheel(-2)] || steps[1..] == [wheel(-1), wheel(-1)]);
 }
 
 fn premultiplied(color: Rgba) -> [u8; 3] {

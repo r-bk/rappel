@@ -143,6 +143,17 @@ impl Keys {
             compose.reset();
         }
         self.held.clear();
+        if let Some(layout) = &mut self.layout {
+            let locked = layout.state.serialize_mods(xkb::STATE_MODS_LOCKED);
+            let group = layout.state.serialize_layout(xkb::STATE_LAYOUT_LOCKED);
+            layout.state.update_mask(0, 0, locked, 0, 0, group);
+        }
+    }
+
+    pub(crate) fn mods(&self) -> Mods {
+        self.layout.as_ref().map_or_else(Mods::default, |layout| {
+            layout.mods_of(layout.state.serialize_mods(xkb::STATE_MODS_EFFECTIVE))
+        })
     }
 
     pub(crate) fn press(&mut self, code: u32) -> Option<KeyEvent> {
@@ -939,6 +950,27 @@ mod tests {
         compositor.press(KEY_A);
         compositor.keys.leave();
         assert_eq!(compositor.release(KEY_A), None);
+    }
+
+    // Exercises the modifiers that go with pointer events.
+    // Simulates Shift and Ctrl held while the pointer moves, Caps Lock
+    // locked, and the focus leaving while both keys are held.
+    #[test]
+    fn gives_the_modifiers_held_for_the_pointer() {
+        let mut compositor = Compositor::new("us", "");
+        // Nothing held gives no modifier.
+        assert_eq!(compositor.keys.mods(), Mods::default());
+        // Shift and Ctrl held count, and so does Caps Lock locked.
+        compositor.press(KEY_LEFTSHIFT);
+        compositor.press(KEY_LEFTCTRL);
+        compositor.tap(KEY_CAPSLOCK);
+        assert_eq!(
+            compositor.keys.mods(),
+            Mods::SHIFT | Mods::CTRL | Mods::CAPS_LOCK
+        );
+        // Losing the focus drops the keys held and keeps the lock.
+        compositor.keys.leave();
+        assert_eq!(compositor.keys.mods(), Mods::CAPS_LOCK);
     }
 
     // Exercises when rappel repeats a key itself.
