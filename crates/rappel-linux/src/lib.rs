@@ -8,4 +8,4 @@ pub mod errors {
 
 pub use errors::Error;
 pub use portal::Shortcut;
-pub use wayland::{Event, Platform, PlatformOptions};
+pub use wayland::{Event, Platform, PlatformOptions, Waker};

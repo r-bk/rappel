@@ -94,7 +94,7 @@ impl Band {
                         }
                         Event::Focus(has) => focus.store(has, Ordering::Relaxed),
                         Event::Key(event) => read.lock().unwrap().push(event),
-                        Event::Close | Event::Hotkey { .. } => {}
+                        Event::Close | Event::Hotkey { .. } | Event::Wake => {}
                     }
                 }
             }
@@ -402,4 +402,42 @@ fn paints_the_opaque_region_of_the_band_without_blending() {
                 .then_some(()))
         })
         .unwrap();
+}
+
+// Exercises the waker of the event loop.
+// Simulates another thread, such as the one that reads the output of the
+// shell, waking the event loop twice while it waits for the compositor.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn wakes_the_event_loop_from_another_thread() {
+    logs();
+    let session = Session::start(SessionOptions::default()).unwrap();
+    // Connect to the compositor, make a waker, and let the events of the
+    // start-up pass.
+    let options = PlatformOptions {
+        app_id: APP_ID.to_owned(),
+        title: "rappel".to_owned(),
+        band_height: BAND_HEIGHT,
+        monitor: None,
+    };
+    let mut platform = Platform::connect_to(&session.wayland_socket(), &options).unwrap();
+    let waker = platform.waker().unwrap();
+    let wakes = |events: Vec<Event>| events.iter().filter(|e| **e == Event::Wake).count();
+    while !platform
+        .dispatch(Some(Duration::from_millis(200)))
+        .unwrap()
+        .is_empty()
+    {}
+    // Two wakes from another thread end the next dispatch with one event.
+    thread::spawn(move || {
+        waker.wake();
+        waker.wake();
+    })
+    .join()
+    .unwrap();
+    let events = platform.dispatch(Some(Duration::from_secs(5))).unwrap();
+    assert_eq!(wakes(events), 1);
+    // Without a wake, the next dispatch gives none.
+    let events = platform.dispatch(Some(Duration::from_millis(200))).unwrap();
+    assert_eq!(wakes(events), 0);
 }
