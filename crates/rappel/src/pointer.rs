@@ -21,6 +21,7 @@ pub struct Pointer {
 pub struct Outcome {
     pub redraw: bool,
     pub copy: Option<String>,
+    pub paste: bool,
 }
 
 #[derive(Default)]
@@ -91,6 +92,10 @@ impl Pointer {
                 let count = self.clicks.press(now, (event.x, event.y), self.cell.0);
                 self.select(count, cell, terminal)
             }
+            PointerKind::Press(MouseButton::Middle) if !reports => Outcome {
+                paste: true,
+                ..Outcome::default()
+            },
             PointerKind::Release(MouseButton::Left) => self.end_drag(terminal),
             PointerKind::Motion
                 if !reports
@@ -128,7 +133,7 @@ impl Pointer {
         }
         Outcome {
             redraw: true,
-            copy: None,
+            ..Outcome::default()
         }
     }
 
@@ -144,7 +149,7 @@ impl Pointer {
         self.drag = Drag::Selecting(cell);
         Outcome {
             redraw: true,
-            copy: None,
+            ..Outcome::default()
         }
     }
 
@@ -152,11 +157,11 @@ impl Pointer {
         let selecting = matches!(self.drag, Drag::Selecting(_));
         self.drag = Drag::Off;
         Outcome {
-            redraw: false,
             copy: selecting
                 .then(|| terminal.selection_text())
                 .flatten()
                 .filter(|text| !text.is_empty()),
+            ..Outcome::default()
         }
     }
 
@@ -501,6 +506,30 @@ mod tests {
         terminal.advance(b"\x1b[?1000h");
         let copy = copied(&mut pointer, &mut terminal, start, &drag(Mods::SHIFT));
         assert_eq!(copy.as_deref(), Some("hello"));
+    }
+
+    // Exercises the middle button, which pastes the primary selection.
+    // Simulates a middle click over a shell, over a program that asks for
+    // the pointer, and over that program with Shift held.
+    #[test]
+    fn pastes_the_primary_selection_on_a_middle_click() {
+        let mut terminal = Terminal::new(20, 3);
+        let mut pointer = pointer();
+        let mut input = Vec::new();
+        let middle = |mods| at(PointerKind::Press(MouseButton::Middle), 1, 1, mods);
+        let mut press = |mods, terminal: &mut Terminal| {
+            pointer
+                .handle(&middle(mods), Instant::now(), terminal, &mut input)
+                .paste
+        };
+        // Over a shell, the click pastes.
+        assert!(press(Mods::default(), &mut terminal));
+        // A program that asks for the pointer gets the click instead.
+        terminal.advance(b"\x1b[?1000h");
+        assert!(!press(Mods::default(), &mut terminal));
+        // With Shift held, the click pastes again.
+        assert!(press(Mods::SHIFT, &mut terminal));
+        assert_eq!(input, b"\x1b[M!\"\"");
     }
 
     // Exercises who gets the gesture of a button: the program or rappel,

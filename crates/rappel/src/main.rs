@@ -1,4 +1,5 @@
 mod args;
+mod bindings;
 mod io;
 mod pointer;
 mod toggle;
@@ -21,6 +22,7 @@ use rappel_vt::{ColorScheme, Colors, Snapshot, Terminal};
 
 use crate::{
     args::Options,
+    bindings::{Binding, Bindings},
     errors::{Error, category},
     io::Io,
     pointer::Pointer,
@@ -140,6 +142,7 @@ fn run(options: &Options) -> Result<(), Error> {
     let mut cells = None;
     let mut io: Option<Io> = None;
     let mut pointer = Pointer::new();
+    let mut bindings = Bindings::default();
     let mut snapshot = Snapshot::default();
     let mut sync = Sync::Off;
     let mut visible = true;
@@ -181,8 +184,19 @@ fn run(options: &Options) -> Result<(), Error> {
                     }
                 }
                 Event::Key(event) => {
-                    if let Some(io) = &io {
-                        pending |= io.send_key(&event);
+                    let Some(io) = &io else {
+                        continue;
+                    };
+                    match bindings.take(&event) {
+                        Some(Binding::Copy) => {
+                            let text = io.update(|terminal, _| terminal.selection_text());
+                            if let Some(text) = text.filter(|text| !text.is_empty()) {
+                                platform.copy(Selection::Clipboard, text);
+                            }
+                        }
+                        Some(Binding::Paste) => platform.paste(Selection::Clipboard),
+                        Some(Binding::Held) => {}
+                        None => pending |= io.send_key(&event),
                     }
                 }
                 Event::Hotkey { token: None } => {
@@ -204,9 +218,16 @@ fn run(options: &Options) -> Result<(), Error> {
                         if let Some(text) = outcome.copy {
                             platform.copy(Selection::Primary, text);
                         }
+                        if outcome.paste {
+                            platform.paste(Selection::Primary);
+                        }
                     }
                 }
-                Event::Paste(_) => {}
+                Event::Paste(text) => {
+                    if let Some(io) = &io {
+                        pending |= io.paste(&text);
+                    }
+                }
                 Event::Wake => {
                     if let Some(io) = &io {
                         let state = io.state()?;
