@@ -38,9 +38,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - `Fonts` keeps the glyphs it drew, at every scale, in a cache of 32 MiB,
   so the terminal view rasterizes a glyph once rather than on every
   frame.
+- A cell that holds one character that `rappel-text` draws itself, with
+  nothing combined with it, gets that drawing in place of a glyph of the
+  font, in bold and italic too.
 - A glyph that `Fonts` places carries its `GlyphKey` into the scene, so
   that `rappel-render` finds it in its atlas without reading the bitmap.
-  A bitmap that no font drew has no key.
+  So does a glyph that `rappel-text` drew. A bitmap made elsewhere has no
+  key.
 - `Fonts` returns the errors of `rappel-text` as they are: rappel-ui has
   no errors of its own, and tighterror refuses an error module whose only
   category wraps another crate's errors.
