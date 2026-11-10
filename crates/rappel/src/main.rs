@@ -101,6 +101,7 @@ fn main() -> ExitCode {
 }
 
 fn run(options: &Options) -> Result<(), Error> {
+    let instance = Instance::default();
     let mut platform = Platform::connect(&PlatformOptions {
         app_id: APP_ID.to_owned(),
         title: TITLE.to_owned(),
@@ -108,7 +109,6 @@ fn run(options: &Options) -> Result<(), Error> {
         monitor: options.monitor.clone(),
         window: options.window,
     })?;
-    let instance = Instance::default();
     let mut renderer = WindowRenderer::new(
         &instance,
         RendererOptions::default(),
