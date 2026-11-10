@@ -340,10 +340,6 @@ sizes and no outlines fails at any other size
 > not pass
 > ([freetype.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/freetype.h#L3419-L3428)).
 
-> Not built yet: the symbols for legacy computing come from fonts, so
-> their shapes can break between cells and rows. Plan step 15 draws them
-> in code too.
-
 ### Characters rappel draws itself
 
 A glyph of a font need not reach the edges of its cell, so the lines of a
@@ -352,20 +348,24 @@ In the band, a vertical line broke by a pixel or two at every row. So
 `rappel-text` draws some characters itself, to the size of the cell
 (vision 10.4; `draw` in `crates/rappel-text/src/drawn/mod.rs`):
 
-| Characters       | What                                               |
-| ---------------- | -------------------------------------------------- |
-| U+2500 to U+257F | box drawing: lines, corners, dashes, arcs          |
-| U+2580 to U+259F | block elements: halves, eighths, quadrants, shades |
-| U+2800 to U+28FF | braille: two columns of four dots                  |
-| U+E0B0 to U+E0BF | the Powerline separators: triangles, half circles  |
-| U+E0D2, U+E0D4   | Powerline separators parted across the middle      |
-| U+23BA to U+23BD | the scan lines of the DEC line drawing set         |
+| Characters         | What                                                     |
+| ------------------ | -------------------------------------------------------- |
+| U+2500 to U+257F   | box drawing: lines, corners, dashes, arcs                |
+| U+2580 to U+259F   | block elements: halves, eighths, quadrants, shades       |
+| U+2800 to U+28FF   | braille: two columns of four dots                        |
+| U+E0B0 to U+E0BF   | the Powerline separators: triangles, half circles        |
+| U+E0D2, U+E0D4     | Powerline separators parted across the middle            |
+| U+1FB00 to U+1FBAF | symbols for legacy computing: sextants, mosaics, eighths |
+| U+1FBBD to U+1FBBF | symbols for legacy computing: inverted diagonals         |
+| U+1FBCE to U+1FBEF | symbols for legacy computing: thirds, diagonals, circles |
+| U+23BA to U+23BD   | the scan lines of the DEC line drawing set               |
 
 1. **Draw on a canvas.** The canvas is the cell with a margin of a quarter
    of the cell on each side, for the diagonals that reach past its
    corners. Lines, blocks and dots are rectangles on whole pixels. Arcs,
-   diagonals, triangles and half circles are paths that zeno, the
-   rasterizer of the skrifa backend, antialiases. The coverage is gray,
+   diagonals, triangles and circles are paths that zeno, the rasterizer
+   of the skrifa backend, antialiases. A few symbols for legacy computing
+   invert a shape, to cover the rest of the cell. The coverage is gray,
    with either antialiasing.
 2. **Make the lines as thick as in Guake.** A light line is a fifth of the
    cell width, at least a pixel, and a heavy one two pixels more. A double
