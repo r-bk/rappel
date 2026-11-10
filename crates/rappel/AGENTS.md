@@ -11,7 +11,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   does not go with the options that place and hide the band. A strip
   above the terminal shows the title that the shell sets, which the window
   takes as its title too. The pointer above the terminal is the strip's,
-  unless it holds a button pressed in the terminal.
+  unless it holds a button pressed in the terminal, and a press on the
+  strip keeps the pointer until its release, also below the strip. The
+  strip acts as a title bar, with GTK's thresholds: a drag moves the window, a double
+  click toggles its maximized state, a right click opens the window menu,
+  and the close button ends rappel.
 - The main thread spawns the shell, as it spawns every child of rappel
   (`crates/rappel-pty/AGENTS.md`), and hands it to the IO thread, which
   owns it from then on.

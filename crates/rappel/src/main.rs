@@ -2,6 +2,7 @@ mod args;
 mod bindings;
 mod io;
 mod pointer;
+mod strip;
 mod toggle;
 
 mod errors {
@@ -13,7 +14,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rappel_linux::{Event, Platform, PlatformOptions, PointerShape, Selection, Shortcut};
+use rappel_linux::{
+    Event, Platform, PlatformOptions, PointerKind, PointerShape, Selection, Shortcut,
+};
 use rappel_pty::{Shell, Size};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
@@ -26,6 +29,7 @@ use crate::{
     errors::{Error, category},
     io::Io,
     pointer::Pointer,
+    strip::{Action, Button, Strip},
     toggle::{MAP, Step, Toggle, UNMINIMIZE},
 };
 
@@ -133,6 +137,7 @@ fn run(options: &Options) -> Result<(), Error> {
     }
     let mut focused = false;
     let mut strip = options.window.then(|| StripView::new(TITLE, focused));
+    let mut strip_input = Strip::default();
     let mut over_strip = false;
     let palette = Palette::default();
     let colors = Colors {
@@ -222,7 +227,20 @@ fn run(options: &Options) -> Result<(), Error> {
                     );
                 }
                 Event::Pointer(event) => {
-                    over_strip = pointer.above_terminal(&event);
+                    let leave = event.kind == PointerKind::Leave;
+                    let on_strip =
+                        !leave && (strip_input.holds() || pointer.above_terminal(&event));
+                    if strip.is_some() && (on_strip || leave) {
+                        let close = close_button(size);
+                        match strip_input.handle(&event, Instant::now(), close) {
+                            Some(Action::Move) => platform.start_move(),
+                            Some(Action::ToggleMaximized) => platform.toggle_maximized(),
+                            Some(Action::Menu { x, y }) => platform.show_window_menu(x, y),
+                            Some(Action::Close) => return Ok(()),
+                            None => {}
+                        }
+                    }
+                    over_strip = on_strip;
                     platform.set_pointer_shape(pointer_shape(over_strip, pointer.tracking()));
                     if over_strip {
                         continue;
@@ -388,6 +406,20 @@ fn grid(
         cols: count(device(width, scale), cell.width),
         rows: count(device(height, scale).saturating_sub(top), cell.height),
     })
+}
+
+fn close_button(size: Option<(u32, u32, f64)>) -> Button {
+    let Some((width, _, scale)) = size else {
+        return Button::default();
+    };
+    let area = StripView::close_button(scale, device(width, scale));
+    let logical = |pixels: f64| pixels / scale;
+    Button {
+        x: logical(f64::from(area.x)),
+        y: logical(f64::from(area.y)),
+        width: logical(f64::from(area.width)),
+        height: logical(f64::from(area.height)),
+    }
 }
 
 fn strip_height(strip: Option<&StripView>, scale: f64) -> u32 {
