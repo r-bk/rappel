@@ -30,6 +30,7 @@ pub struct Runs {
     pub starts: usize,
     pub keys: usize,
     pub gap: Duration,
+    pub pause: Duration,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -57,7 +58,7 @@ pub fn measure(session: &mut Session, subject: &Subject, runs: &Runs) -> Result<
     thread::sleep(SETTLE);
     close(session, client, subject)?;
     for _ in 0..runs.starts {
-        thread::sleep(QUIET);
+        thread::sleep(runs.pause);
         let area = window_area(&window, bounds);
         report.starts.push(start(session, subject, area)?);
     }

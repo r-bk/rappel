@@ -13,10 +13,11 @@ use rappel_harness::{
 };
 
 const USAGE: &str = "usage: measure [--rappel PATH] [--foot PATH] [--alacritty PATH] \
-                     [--starts N] [--keys N]";
+                     [--starts N] [--keys N] [--pause MS]";
 const RAPPEL_ID: &str = "io.rbk.rappel";
 const CAT: [&str; 3] = ["sh", "-c", "cat > /dev/null"];
 const GAP: Duration = Duration::from_millis(157);
+const PAUSE: Duration = Duration::from_millis(300);
 const ADAPTER: &str = "the band is drawn by this GPU";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -56,6 +57,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             starts: 5,
             keys: 40,
             gap: GAP,
+            pause: PAUSE,
         },
     };
     while let Some(flag) = args.next() {
@@ -66,6 +68,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             "--alacritty" => options.alacritty = Some(value.into()),
             "--starts" => options.runs.starts = value.to_str()?.parse().ok()?,
             "--keys" => options.runs.keys = value.to_str()?.parse().ok()?,
+            "--pause" => options.runs.pause = Duration::from_millis(value.to_str()?.parse().ok()?),
             _ => return None,
         }
     }
@@ -202,9 +205,9 @@ mod tests {
     }
 
     // Exercises the command line of the measure binary.
-    // Simulates a run without options, one that names every terminal and
-    // the counts, and lines with a flag that is unknown, lacks its value
-    // or has a count that is not a number.
+    // Simulates a run without options, one that names every terminal, the
+    // counts and the pause, and lines with a flag that is unknown, lacks
+    // its value or has a count that is not a number.
     #[test]
     fn reads_the_terminals_and_the_counts() {
         // Without options, only the reference client runs, with the
@@ -215,6 +218,7 @@ mod tests {
             (None, None, None)
         );
         assert_eq!((options.runs.starts, options.runs.keys), (5, 40));
+        assert_eq!(options.runs.pause, Duration::from_millis(300));
         // Each flag sets its terminal or its count.
         let options = parse(args(&[
             "--rappel",
@@ -227,12 +231,15 @@ mod tests {
             "3",
             "--keys",
             "10",
+            "--pause",
+            "6000",
         ]))
         .unwrap();
         assert_eq!(options.rappel, Some(PathBuf::from("/r")));
         assert_eq!(options.foot, Some(PathBuf::from("/f")));
         assert_eq!(options.alacritty, Some(PathBuf::from("/a")));
         assert_eq!((options.runs.starts, options.runs.keys), (3, 10));
+        assert_eq!(options.runs.pause, Duration::from_secs(6));
         // A wrong command line gives no options.
         assert_eq!(parse(args(&["--terminal", "/t"])), None);
         assert_eq!(parse(args(&["--foot"])), None);
