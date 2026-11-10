@@ -80,6 +80,8 @@
     `crates/rappel-text/src/drawn/blocks.rs`.
   - `src/font/sprite/draw/braille.zig`. Its braille is adapted in
     `crates/rappel-text/src/drawn/braille.rs`.
+  - `src/font/sprite/draw/powerline.zig`. Its Powerline separators are
+    adapted in `crates/rappel-text/src/drawn/powerline.rs`.
 - License: MIT
 - Copyright and license:
 

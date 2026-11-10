@@ -38,6 +38,10 @@ impl Canvas {
         }
     }
 
+    pub(super) fn fill(&mut self, path: &[Command]) {
+        self.paint(Mask::new(path));
+    }
+
     pub(super) fn stroke(&mut self, path: &[Command], width: f32) {
         let mut mask = Mask::new(path);
         mask.style(Stroke::new(width));
@@ -52,6 +56,12 @@ impl Canvas {
         for (pixel, cover) in self.data.iter_mut().zip(coverage) {
             let under = u32::from(*pixel) * (255 - u32::from(cover));
             *pixel = (u32::from(cover) + (under + 127) / 255) as u8;
+        }
+    }
+
+    pub(super) fn flip_horizontal(&mut self) {
+        for row in self.data.chunks_exact_mut(self.stride) {
+            row.reverse();
         }
     }
 
@@ -123,6 +133,21 @@ mod tests {
         // under it; the rest keeps its half coverage.
         assert_eq!((bitmap.left, bitmap.top), (0, 0));
         assert_eq!(bitmap.data, [128, 128, 255, 255, 255, 255]);
+    }
+
+    // Exercises the mirror image of a canvas.
+    // Simulates a box at the left edge of a cell of 8x8 px that reaches
+    // into the margin on the left.
+    #[test]
+    fn flips_drawings_around_the_middle_of_the_cell() {
+        // Fill from 1 px left of the cell to 3 px into it, then flip.
+        let mut canvas = Canvas::new(8, 8);
+        canvas.rect(-1, 0, 3, 1, 255);
+        canvas.flip_horizontal();
+        // The box now ends 1 px right of the cell and starts 3 px into it
+        // from the right.
+        let bitmap = canvas.into_bitmap();
+        assert_eq!((bitmap.left, bitmap.width), (5, 4));
     }
 
     // Exercises a canvas on which nothing is drawn.

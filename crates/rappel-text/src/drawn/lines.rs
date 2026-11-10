@@ -34,12 +34,16 @@ struct Thickness {
 
 impl Thickness {
     fn of(canvas: &Canvas) -> Thickness {
-        let light = (canvas.width / 5).max(1);
+        let light = light(canvas);
         Thickness {
             light,
             heavy: light + 2,
         }
     }
+}
+
+pub(super) fn light(canvas: &Canvas) -> u32 {
+    (canvas.width / 5).max(1)
 }
 
 pub(super) fn draw(ch: char, canvas: &mut Canvas) {
@@ -456,11 +460,11 @@ fn diagonal(canvas: &mut Canvas, thickness: u32, rising: bool) {
     canvas.stroke(&path, thickness as f32);
 }
 
-fn diagonal_up(canvas: &mut Canvas, thickness: u32) {
+pub(super) fn diagonal_up(canvas: &mut Canvas, thickness: u32) {
     diagonal(canvas, thickness, true);
 }
 
-fn diagonal_down(canvas: &mut Canvas, thickness: u32) {
+pub(super) fn diagonal_down(canvas: &mut Canvas, thickness: u32) {
     diagonal(canvas, thickness, false);
 }
 

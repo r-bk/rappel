@@ -2,6 +2,7 @@ mod blocks;
 mod braille;
 mod canvas;
 mod lines;
+mod powerline;
 
 use canvas::Canvas;
 
@@ -12,7 +13,12 @@ const MAX_CELL: u32 = 4096;
 pub fn is_drawn(ch: char) -> bool {
     matches!(
         ch,
-        '\u{23ba}'..='\u{23bd}' | '\u{2500}'..='\u{259f}' | '\u{2800}'..='\u{28ff}'
+        '\u{23ba}'..='\u{23bd}'
+            | '\u{2500}'..='\u{259f}'
+            | '\u{2800}'..='\u{28ff}'
+            | '\u{e0b0}'..='\u{e0bf}'
+            | '\u{e0d2}'
+            | '\u{e0d4}'
     )
 }
 
@@ -24,6 +30,7 @@ pub fn draw(ch: char, width: u32, height: u32) -> Bitmap {
     match ch {
         '\u{2580}'..='\u{259f}' => blocks::draw(ch, &mut canvas),
         '\u{2800}'..='\u{28ff}' => braille::draw(ch, &mut canvas),
+        '\u{e0b0}'..='\u{e0d4}' => powerline::draw(ch, &mut canvas),
         _ => lines::draw(ch, &mut canvas),
     }
     canvas.into_bitmap()
@@ -437,6 +444,148 @@ mod tests {
         }
     }
 
+    // Exercises the solid Powerline separators.
+    // Simulates the triangles and half circles that end and start the
+    // segments of a prompt, at cell sizes from 5x11 to 19x41 px.
+    #[test]
+    fn fills_powerline_separators_along_their_flat_edges() {
+        for cell in CELLS {
+            let (width, height) = cell;
+            let (right, bottom) = (width as i32 - 1, height as i32 - 1);
+            let (left, top) = (0, 0);
+            let shapes = [
+                ('\u{e0b0}', [Some(left), None]),
+                ('\u{e0b2}', [Some(right), None]),
+                ('\u{e0b4}', [Some(left), None]),
+                ('\u{e0b6}', [Some(right), None]),
+                ('\u{e0b8}', [Some(left), Some(bottom)]),
+                ('\u{e0ba}', [Some(right), Some(bottom)]),
+                ('\u{e0bc}', [Some(left), Some(top)]),
+                ('\u{e0be}', [Some(right), Some(top)]),
+            ];
+            for (ch, [column, row]) in shapes {
+                let at = format!("U+{:04X} in {width}x{height}", ch as u32);
+                let drawn = Drawn::new(ch, cell);
+                // A flat edge is covered all along, fully in its middle,
+                // so the shape meets the background of the next cell.
+                if let Some(x) = column {
+                    assert!((0..height as i32).all(|y| drawn.alpha(x, y) > 0), "{at}");
+                    assert_eq!(drawn.alpha(x, height as i32 / 2), 255, "{at}");
+                }
+                if let Some(y) = row {
+                    assert!((0..width as i32).all(|x| drawn.alpha(x, y) > 0), "{at}");
+                    assert_eq!(drawn.alpha(width as i32 / 2, y), 255, "{at}");
+                }
+                // The shape stays inside its cell.
+                assert!(drawn.inside(), "{at}");
+            }
+        }
+    }
+
+    // Exercises the Powerline separators drawn as lines.
+    // Simulates the thin half circles and chevrons between segments of
+    // the same color, at several cell sizes.
+    #[test]
+    fn draws_powerline_outlines_on_the_solid_shapes() {
+        for cell in CELLS {
+            let (width, height) = cell;
+            let (right, bottom) = (width as i32 - 1, height as i32 - 1);
+            let middle = height as i32 / 2;
+            // A thin half circle lies on the solid one, inside its cell,
+            // and reaches the top and the bottom of its flat edge. In the
+            // middle row it covers the light line at the round edge, and
+            // nothing just inside that line.
+            let light = light(width) as i32;
+            let halves = [
+                ('\u{e0b5}', '\u{e0b4}', 0, right, right - light),
+                ('\u{e0b7}', '\u{e0b6}', right, 0, light),
+            ];
+            for (outline, solid, flat, round, inner) in halves {
+                let (outline, solid) = (Drawn::new(outline, cell), Drawn::new(solid, cell));
+                for y in 0..height as i32 {
+                    for x in 0..width as i32 {
+                        assert!(outline.alpha(x, y) <= solid.alpha(x, y).saturating_add(8));
+                    }
+                }
+                assert!(outline.inside());
+                assert!(outline.alpha(flat, 0) > 0 && outline.alpha(flat, bottom) > 0);
+                assert_eq!(outline.alpha(round, middle), 255);
+                assert_eq!(outline.alpha(inner, middle), 0);
+            }
+            // A chevron runs from the corners of one side to the middle of
+            // the other.
+            let chevron = Drawn::new('\u{e0b1}', cell);
+            assert!(chevron.alpha(0, 0) > 0 && chevron.alpha(0, bottom) > 0);
+            assert!(chevron.alpha(right, middle) > 0);
+            let chevron = Drawn::new('\u{e0b3}', cell);
+            assert!(chevron.alpha(right, 0) > 0 && chevron.alpha(right, bottom) > 0);
+            assert!(chevron.alpha(0, middle) > 0);
+        }
+    }
+
+    // Exercises the Powerline separators that mirror others.
+    // Simulates each pair of separators that point in opposite
+    // directions, at several cell sizes.
+    #[test]
+    fn mirrors_the_separators_that_point_the_other_way() {
+        // Each separator next to the one that points the other way.
+        let pairs = [
+            ('\u{e0b1}', '\u{e0b3}'),
+            ('\u{e0b4}', '\u{e0b6}'),
+            ('\u{e0b5}', '\u{e0b7}'),
+            ('\u{e0d2}', '\u{e0d4}'),
+        ];
+        for cell in CELLS {
+            let (width, height) = (cell.0 as i32, cell.1 as i32);
+            for (one, other) in pairs {
+                // Each pixel of one, the margin around the cell included,
+                // is the pixel of the other mirrored around the middle.
+                let (one, other) = (Drawn::new(one, cell), Drawn::new(other, cell));
+                for y in -height..2 * height {
+                    for x in -width..2 * width {
+                        assert_eq!(one.alpha(x, y), other.alpha(width - 1 - x, y));
+                    }
+                }
+            }
+        }
+    }
+
+    // Exercises the Powerline separators drawn as diagonal lines.
+    // Simulates the four of them, which match the diagonals of box
+    // drawing, at several cell sizes.
+    #[test]
+    fn draws_the_diagonal_separators_as_box_drawing_does() {
+        for (width, height) in CELLS {
+            // U+E0B9 and U+E0BF fall from the top left as U+2572 does.
+            let falling = draw('\u{2572}', width, height);
+            assert_eq!(draw('\u{e0b9}', width, height), falling);
+            assert_eq!(draw('\u{e0bf}', width, height), falling);
+            // U+E0BB and U+E0BD rise from the bottom left as U+2571 does.
+            let rising = draw('\u{2571}', width, height);
+            assert_eq!(draw('\u{e0bb}', width, height), rising);
+            assert_eq!(draw('\u{e0bd}', width, height), rising);
+        }
+    }
+
+    // Exercises the separator U+E0D2, two trapezoids.
+    // Simulates it at several cell sizes.
+    #[test]
+    fn parts_the_trapezoids_with_a_light_gap() {
+        for cell in CELLS {
+            let (width, height) = cell;
+            let trapezoids = Drawn::new('\u{e0d2}', cell);
+            // Its two pieces cover the top and the bottom of its flat
+            // edge.
+            assert_eq!(trapezoids.alpha(0, 0), 255);
+            assert_eq!(trapezoids.alpha(0, height as i32 - 1), 255);
+            // A gap as thick as a light line parts them in the middle.
+            let gap: u32 = (0..height as i32)
+                .map(|y| 255 - u32::from(trapezoids.alpha(0, y)))
+                .sum();
+            assert_eq!((f64::from(gap) / 255.0).round() as u32, light(width));
+        }
+    }
+
     // Exercises cells too small or too large to draw in.
     // Simulates every drawn character in cells of 1 and 2 px, in a cell
     // without a width, and in one wider than an atlas.
@@ -444,7 +593,8 @@ mod tests {
     fn draws_in_any_cell_without_panicking() {
         let all = ('\u{23ba}'..='\u{23bd}')
             .chain('\u{2500}'..='\u{259f}')
-            .chain('\u{2800}'..='\u{28ff}');
+            .chain('\u{2800}'..='\u{28ff}')
+            .chain('\u{e0b0}'..='\u{e0d4}');
         for ch in all {
             for (width, height) in [(1, 1), (1, 2), (2, 1), (2, 3), (4, 2)] {
                 draw(ch, width, height);
@@ -476,11 +626,13 @@ mod tests {
     #[test]
     fn draws_only_its_own_ranges() {
         let drawn = [
-            '\u{23ba}', '\u{23bd}', '\u{2500}', '\u{259f}', '\u{2800}', '\u{28ff}',
+            '\u{23ba}', '\u{23bd}', '\u{2500}', '\u{259f}', '\u{2800}', '\u{28ff}', '\u{e0b0}',
+            '\u{e0bf}', '\u{e0d2}', '\u{e0d4}',
         ];
         assert!(drawn.into_iter().all(is_drawn));
         let fonts = [
-            '\u{23b9}', '\u{23be}', '\u{24ff}', '\u{25a0}', '\u{27ff}', '\u{2900}', 'a',
+            '\u{23b9}', '\u{23be}', '\u{24ff}', '\u{25a0}', '\u{27ff}', '\u{2900}', '\u{e0af}',
+            '\u{e0c0}', '\u{e0d3}', '\u{e0d5}', 'a',
         ];
         assert!(!fonts.into_iter().any(is_drawn));
         assert_eq!(draw('a', 9, 20), Bitmap::empty(Format::Gray));
