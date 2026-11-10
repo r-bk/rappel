@@ -1,0 +1,331 @@
+mod canvas;
+mod lines;
+
+use canvas::Canvas;
+
+use crate::{Bitmap, Format};
+
+const MAX_CELL: u32 = 4096;
+
+pub fn is_drawn(ch: char) -> bool {
+    matches!(ch, '\u{23ba}'..='\u{23bd}' | '\u{2500}'..='\u{257f}')
+}
+
+pub fn draw(ch: char, width: u32, height: u32) -> Bitmap {
+    if !is_drawn(ch) || width == 0 || height == 0 || width > MAX_CELL || height > MAX_CELL {
+        return Bitmap::empty(Format::Gray);
+    }
+    let mut canvas = Canvas::new(width, height);
+    lines::draw(ch, &mut canvas);
+    canvas.into_bitmap()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ops::Range;
+
+    use super::{
+        lines::{Style, lines},
+        *,
+    };
+
+    const CELLS: [(u32, u32); 6] = [(5, 11), (7, 15), (8, 17), (9, 20), (10, 21), (19, 41)];
+
+    struct Drawn {
+        bitmap: Bitmap,
+        width: u32,
+        height: u32,
+    }
+
+    impl Drawn {
+        fn new(ch: char, (width, height): (u32, u32)) -> Drawn {
+            Drawn {
+                bitmap: draw(ch, width, height),
+                width,
+                height,
+            }
+        }
+
+        fn alpha(&self, x: i32, y: i32) -> u8 {
+            let (x, y) = (x - self.bitmap.left, y + self.bitmap.top);
+            let (width, height) = (self.bitmap.width as i32, self.bitmap.height as i32);
+            if !(0..width).contains(&x) || !(0..height).contains(&y) {
+                return 0;
+            }
+            self.bitmap.data[(y * width + x) as usize]
+        }
+
+        fn row(&self, y: u32) -> Vec<u32> {
+            (0..self.width)
+                .filter(|&x| self.alpha(x as i32, y as i32) == 255)
+                .collect()
+        }
+
+        fn column(&self, x: u32) -> Vec<u32> {
+            (0..self.height)
+                .filter(|&y| self.alpha(x as i32, y as i32) == 255)
+                .collect()
+        }
+
+        fn runs_in_row(&self, y: u32) -> Vec<Range<u32>> {
+            runs(&self.row(y))
+        }
+
+        fn runs_in_column(&self, x: u32) -> Vec<Range<u32>> {
+            runs(&self.column(x))
+        }
+
+        fn inside(&self) -> bool {
+            let bitmap = &self.bitmap;
+            bitmap.left >= 0
+                && bitmap.top <= 0
+                && bitmap.left + bitmap.width as i32 <= self.width as i32
+                && bitmap.height as i32 - bitmap.top <= self.height as i32
+        }
+    }
+
+    fn runs(lit: &[u32]) -> Vec<Range<u32>> {
+        let mut runs: Vec<Range<u32>> = Vec::new();
+        for &at in lit {
+            match runs.last_mut() {
+                Some(run) if run.end == at => run.end += 1,
+                _ => runs.push(at..at + 1),
+            }
+        }
+        runs
+    }
+
+    fn light(width: u32) -> u32 {
+        (width / 5).max(1)
+    }
+
+    fn stroke(style: Style, size: u32, width: u32) -> Vec<u32> {
+        let light = light(width);
+        let start = size.saturating_sub(light) / 2;
+        match style {
+            Style::None => Vec::new(),
+            Style::Light => (start..start + light).collect(),
+            Style::Heavy => {
+                let start = size.saturating_sub(light + 2) / 2;
+                (start..start + light + 2).collect()
+            }
+            Style::Double => (start - light..start)
+                .chain(start + light..start + 2 * light)
+                .collect(),
+        }
+    }
+
+    // Exercises the lines of box drawing at the edges of a cell.
+    // Simulates every character of U+2500 to U+257F made of lines from the
+    // middle to the edges, at cell sizes from 5x11 to 19x41 px.
+    #[test]
+    fn reaches_the_edges_of_the_cell_with_each_line() {
+        for cell in CELLS {
+            let (width, height) = cell;
+            for ch in '\u{2500}'..='\u{257f}' {
+                let Some(lines) = lines(ch) else {
+                    continue;
+                };
+                let drawn = Drawn::new(ch, cell);
+                let at = format!("U+{:04X} in {width}x{height}", ch as u32);
+                // Each line covers the same pixels at its edge as the line
+                // of its style in the next cell, so that the two join.
+                assert_eq!(drawn.row(0), stroke(lines.up, width, width), "{at}");
+                let bottom = drawn.row(height - 1);
+                assert_eq!(bottom, stroke(lines.down, width, width), "{at}");
+                assert_eq!(drawn.column(0), stroke(lines.left, height, width), "{at}");
+                let right = drawn.column(width - 1);
+                assert_eq!(right, stroke(lines.right, height, width), "{at}");
+                // Straight lines stay inside the cell.
+                assert!(drawn.inside(), "{at}");
+            }
+        }
+    }
+
+    // Exercises the thickness of the lines.
+    // Simulates cells 9, 10 and 19 px wide, as Ubuntu Mono gives at 13, 15
+    // and 26 points.
+    #[test]
+    fn makes_lines_a_fifth_of_the_cell_wide() {
+        for ((width, height), light) in [((9, 20), 1), ((10, 21), 2), ((19, 41), 3)] {
+            // A light line is a fifth of the width, rounded down.
+            let vertical = Drawn::new('\u{2502}', (width, height));
+            assert_eq!(vertical.runs_in_row(0).len(), 1);
+            assert_eq!(vertical.runs_in_row(0)[0].len() as u32, light);
+            // A heavy one is 2 px thicker.
+            let heavy = Drawn::new('\u{2503}', (width, height));
+            assert_eq!(heavy.runs_in_row(0)[0].len() as u32, light + 2);
+            // A double one is two light lines a light line apart.
+            let double = Drawn::new('\u{2551}', (width, height));
+            let runs = double.runs_in_row(0);
+            assert_eq!(runs.len(), 2);
+            assert_eq!(runs[0].len() as u32, light);
+            assert_eq!(runs[1].start - runs[0].end, light);
+        }
+    }
+
+    // Exercises the dashed lines of box drawing.
+    // Simulates rows of dashed lines, each cell drawn alone, at several
+    // cell sizes.
+    #[test]
+    fn spaces_dashes_evenly_across_cells() {
+        let horizontal = [('\u{2504}', 3), ('\u{2508}', 4), ('\u{254c}', 2)];
+        let vertical = [('\u{2506}', 3), ('\u{250a}', 4), ('\u{254e}', 2)];
+        for cell in CELLS {
+            let (width, height) = cell;
+            let middle = height.saturating_sub(light(width)) / 2;
+            for (ch, count) in horizontal {
+                let runs = Drawn::new(ch, cell).runs_in_row(middle);
+                // A cell without a pixel for each dash and each gap gets a
+                // solid line.
+                if width < 2 * count as u32 {
+                    assert_eq!(runs.len(), 1, "U+{:04X}", ch as u32);
+                    assert_eq!(runs[0], 0..width, "U+{:04X}", ch as u32);
+                    continue;
+                }
+                // Otherwise the row of the line holds one run per dash.
+                assert_eq!(runs.len(), count, "U+{:04X}", ch as u32);
+                // The gaps at both edges add up to the gap between dashes,
+                // so the gap where two cells meet matches the others.
+                let gap = runs[1].start - runs[0].end;
+                assert_eq!(runs[0].start + width - runs[count - 1].end, gap);
+            }
+            let center = width.saturating_sub(light(width)) / 2;
+            for (ch, count) in vertical {
+                // Vertical dashes start at the top of the cell and leave a
+                // whole gap at its bottom.
+                let runs = Drawn::new(ch, cell).runs_in_column(center);
+                assert_eq!(runs.len(), count, "U+{:04X}", ch as u32);
+                let gap = runs[1].start - runs[0].end;
+                assert_eq!(runs[0].start, 0);
+                assert_eq!(height - runs[count - 1].end, gap);
+            }
+        }
+    }
+
+    // Exercises the arcs of box drawing.
+    // Simulates the four rounded corners of a frame at several cell sizes.
+    #[test]
+    fn ends_arcs_where_straight_lines_meet_them() {
+        for cell in CELLS {
+            let (width, height) = cell;
+            let (right, bottom) = (width as i32 - 1, height as i32 - 1);
+            let vertical = Drawn::new('\u{2502}', cell).row(0);
+            let horizontal = Drawn::new('\u{2500}', cell).column(0);
+            // The ends of each arc cover the pixels of the straight lines
+            // at the same edges. The curve ends at a side edge, where it is
+            // not quite flat yet, so it covers them a little less there.
+            let ends = [
+                ('\u{256d}', bottom, right),
+                ('\u{256e}', bottom, 0),
+                ('\u{256f}', 0, 0),
+                ('\u{2570}', 0, right),
+            ];
+            for (ch, y, x) in ends {
+                let arc = Drawn::new(ch, cell);
+                let row: Vec<u8> = (0..width as i32).map(|x| arc.alpha(x, y)).collect();
+                let column: Vec<u8> = (0..height as i32).map(|y| arc.alpha(x, y)).collect();
+                assert_eq!(covered(&row, 255), vertical, "U+{:04X}", ch as u32);
+                assert_eq!(covered(&column, 224), horizontal, "U+{:04X}", ch as u32);
+            }
+        }
+    }
+
+    fn covered(alphas: &[u8], least: u8) -> Vec<u32> {
+        (0..alphas.len() as u32)
+            .filter(|&at| alphas[at as usize] >= least)
+            .collect()
+    }
+
+    // Exercises the diagonals of box drawing.
+    // Simulates both diagonals and their cross at several cell sizes.
+    #[test]
+    fn runs_diagonals_corner_to_corner() {
+        for cell in CELLS {
+            let (right, bottom) = (cell.0 as i32 - 1, cell.1 as i32 - 1);
+            // The rising diagonal covers the bottom left and top right
+            // corners and leaves the other two.
+            let rising = Drawn::new('\u{2571}', cell);
+            assert!(rising.alpha(0, bottom) > 0 && rising.alpha(right, 0) > 0);
+            assert!(rising.alpha(0, 0) == 0 && rising.alpha(right, bottom) == 0);
+            // The falling one does the opposite.
+            let falling = Drawn::new('\u{2572}', cell);
+            assert!(falling.alpha(0, 0) > 0 && falling.alpha(right, bottom) > 0);
+            assert!(falling.alpha(0, bottom) == 0 && falling.alpha(right, 0) == 0);
+            // The cross covers all four.
+            let cross = Drawn::new('\u{2573}', cell);
+            let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)];
+            assert!(corners.iter().all(|&(x, y)| cross.alpha(x, y) > 0));
+        }
+    }
+
+    // Exercises the scan lines of the DEC line drawing set.
+    // Simulates scan lines 1, 3, 7 and 9 next to U+2500, which is scan
+    // line 5, at several cell sizes.
+    #[test]
+    fn spreads_the_scan_lines_over_the_cell() {
+        for cell in CELLS {
+            let (width, height) = cell;
+            let light = light(width);
+            let top = |ch: char| {
+                let drawn = Drawn::new(ch, cell);
+                let rows = drawn.runs_in_column(0);
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].len() as u32, light);
+                // Each scan line spans the whole cell.
+                assert_eq!(drawn.row(rows[0].start).len() as u32, width);
+                rows[0].start
+            };
+            let tops = ['\u{23ba}', '\u{23bb}', '\u{2500}', '\u{23bc}', '\u{23bd}'].map(top);
+            // Scan line 1 lies at the top of the cell and 9 at its bottom.
+            assert_eq!(tops[0], 0);
+            assert_eq!(tops[4], height - light);
+            // The gaps between them differ by at most a pixel.
+            let gaps: Vec<u32> = tops.windows(2).map(|pair| pair[1] - pair[0]).collect();
+            let (least, most) = (gaps.iter().min().unwrap(), gaps.iter().max().unwrap());
+            assert!(most - least <= 1, "{gaps:?} in {width}x{height}");
+        }
+    }
+
+    // Exercises cells too small or too large to draw in.
+    // Simulates every drawn character in cells of 1 and 2 px, in a cell
+    // without a width, and in one wider than an atlas.
+    #[test]
+    fn draws_in_any_cell_without_panicking() {
+        let all = ('\u{23ba}'..='\u{23bd}').chain('\u{2500}'..='\u{257f}');
+        for ch in all {
+            for (width, height) in [(1, 1), (1, 2), (2, 1), (2, 3), (4, 2)] {
+                draw(ch, width, height);
+            }
+            assert_eq!(draw(ch, 0, 20), Bitmap::empty(Format::Gray));
+            assert_eq!(draw(ch, MAX_CELL + 1, 20), Bitmap::empty(Format::Gray));
+        }
+    }
+
+    // Exercises every character that rappel draws itself.
+    // Simulates each of them in a cell of 9x20 px, as Ubuntu Mono gives at
+    // 13 points.
+    #[test]
+    fn draws_something_for_every_character_it_names() {
+        for ch in (char::MIN..=char::MAX).filter(|&ch| is_drawn(ch)) {
+            let bitmap = draw(ch, 9, 20);
+            assert!(
+                bitmap.data.iter().any(|&alpha| alpha > 0),
+                "U+{:04X}",
+                ch as u32
+            );
+        }
+    }
+
+    // Exercises the characters that rappel draws itself.
+    // Simulates the characters at the ends of each drawn range, and those
+    // just outside them, which fonts draw.
+    #[test]
+    fn draws_only_its_own_ranges() {
+        let drawn = ['\u{23ba}', '\u{23bd}', '\u{2500}', '\u{257f}'];
+        assert!(drawn.into_iter().all(is_drawn));
+        let fonts = ['\u{23b9}', '\u{23be}', '\u{24ff}', 'a'];
+        assert!(!fonts.into_iter().any(is_drawn));
+        assert_eq!(draw('a', 9, 20), Bitmap::empty(Format::Gray));
+    }
+}

@@ -70,6 +70,12 @@
     `crates/rappel-ui/src/terminal.rs`.
   - `src/renderer/cursor.zig`. Its hollow cursor for a terminal without
     the focus is adapted in `crates/rappel-ui/src/terminal.rs`.
+  - `src/font/sprite/canvas.zig` and `src/font/sprite/Face.zig`. Their
+    canvas with a margin of a quarter of the cell on each side, and the
+    trimming of what is drawn on it, are adapted in
+    `crates/rappel-text/src/drawn/canvas.rs`.
+  - `src/font/sprite/draw/box.zig` and `src/font/sprite/draw/common.zig`.
+    Their box drawing is adapted in `crates/rappel-text/src/drawn/lines.rs`.
 - License: MIT
 - Copyright and license:
 
