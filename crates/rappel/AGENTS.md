@@ -20,6 +20,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   draws it, except while the window is maximized or fullscreen. On a GPU
   without premultiplied alpha the window has no margin, and a resize
   starts 5 px inside its edges.
+- `run` makes the GPU instance before it connects to Wayland, so that it
+  drops the instance last, after the window has left the screen: closing
+  a GPU can take seconds (terminal plan).
 - The main thread spawns the shell, as it spawns every child of rappel
   (`crates/rappel-pty/AGENTS.md`), and hands it to the IO thread, which
   owns it from then on.
