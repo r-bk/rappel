@@ -4,16 +4,20 @@ The platform layer on Linux (vision 7, 8): Wayland through
 smithay-client-toolkit and calloop, and the keyboard through xkbcommon.
 The root `AGENTS.md` applies; these invariants add to it.
 
-- The band's `wl_surface` lives as long as the process. `band_handle` hands
+- The `wl_surface` that rappel draws into lives as long as the process:
+  the band, or in window mode the toplevel's own. `surface_handle` hands
   its pointer to wgpu through `rappel-unsafe`, whose rule is that nothing
   destroys a surface while something made from its handle lives. Nothing
-  here destroys it; a new toplevel gets the band through a new
-  `wl_subsurface`.
-- The toplevel shows one transparent pixel and takes no input; the band
-  carries what rappel draws and its input.
-- rappel requests the band's frame callbacks itself. Mesa creates the fifo
-  and commit-timing objects of the band's swapchain, and a second one is a
-  protocol error, so this crate never creates them.
+  here destroys it: a new toplevel gets the band through a new
+  `wl_subsurface`, and in window mode the toplevel is never unmapped, and
+  is left in place when the platform is dropped.
+- With the band, the toplevel shows one transparent pixel and takes no
+  input; the band carries what rappel draws and its input. In window
+  mode the toplevel carries both.
+- rappel requests the frame callbacks of the surface it draws into
+  itself. Mesa creates the fifo and commit-timing objects of its
+  swapchain, and a second one is a protocol error, so this crate never
+  creates them.
 - rappel handles `wl_keyboard` itself with xkbcommon, not through the
   keyboard of sctk. It reads the keymap with `read_exact_at`, which leaves
   alone the offset of the file that Mutter shares between its clients,
