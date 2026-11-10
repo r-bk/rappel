@@ -78,6 +78,8 @@
     Their box drawing is adapted in `crates/rappel-text/src/drawn/lines.rs`.
   - `src/font/sprite/draw/block.zig`. Its block elements are adapted in
     `crates/rappel-text/src/drawn/blocks.rs`.
+  - `src/font/sprite/draw/braille.zig`. Its braille is adapted in
+    `crates/rappel-text/src/drawn/braille.rs`.
 - License: MIT
 - Copyright and license:
 
