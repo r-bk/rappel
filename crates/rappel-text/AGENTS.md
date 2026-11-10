@@ -22,7 +22,8 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
 - A rasterizer holds one face at one size with one set of render options.
   `FreeType` is not `Send`: each thread that draws glyphs makes its own.
 - A `GlyphKey` names a face by its id, which each load gets anew: to the
-  caches, two loads of one file are two faces.
+  caches, two loads of one file are two faces. The key of a drawn glyph
+  names its character and the size of its cell.
 - `GlyphCache` holds no more bytes than its limit when it returns: past the
   limit it drops the least recently used glyphs, down to three quarters of
   it. It keeps a glyph that failed to render too, so that the failure is
