@@ -28,14 +28,14 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   it. It keeps a glyph that failed to render too, so that the failure is
   not tried again on every frame. Its bitmaps are shared, so a bitmap it
   drops stays whole for whoever still holds it.
-- Box drawing and the scan lines U+23BA to U+23BD are drawn in code, to
-  the size of the cell, so that their lines join across cells and rows
-  (vision 10.4): `is_drawn` names the characters and `draw` draws them,
-  in gray. A drawn bitmap is placed from the top left corner of its cell,
-  not from a baseline: `left` counts from the left edge of the cell, and
-  `top` is how far above its top edge the bitmap starts. `draw` never
-  panics, and gives an empty bitmap for a cell without pixels or one
-  larger than 4096 px on a side.
+- Box drawing, block elements and the scan lines U+23BA to U+23BD are
+  drawn in code, to the size of the cell, so that they join across cells
+  and rows (vision 10.4): `is_drawn` names the characters and `draw`
+  draws them, in gray. A drawn bitmap is placed from the top left corner
+  of its cell, not from a baseline: `left` counts from the left edge of
+  the cell, and `top` is how far above its top edge the bitmap starts.
+  `draw` never panics, and gives an empty bitmap for a cell without
+  pixels or one larger than 4096 px on a side.
 - Golden images under `tests/snapshots/` come from the skrifa rasterizer,
   which is pure Rust and draws the same on every machine. Regenerate them
   with `RAPPEL_BLESS=1 cargo test -p rappel-text`, look at the images, and
