@@ -15,7 +15,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   strip keeps the pointer until its release, also below the strip. The
   strip acts as a title bar, with GTK's thresholds: a drag moves the window, a double
   click toggles its maximized state, a right click opens the window menu,
-  and the close button ends rappel.
+  and the close button ends rappel. Around the window a transparent
+  margin of 12 px takes the resize, with corners 24 px long, as GTK
+  draws it, except while the window is maximized or fullscreen. On a GPU
+  without premultiplied alpha the window has no margin, and a resize
+  starts 5 px inside its edges.
 - The main thread spawns the shell, as it spawns every child of rappel
   (`crates/rappel-pty/AGENTS.md`), and hands it to the IO thread, which
   owns it from then on.
