@@ -1,6 +1,6 @@
 mod common;
 
-use std::{ffi::OsString, path::Path};
+use std::{ffi::OsString, ops::Range, path::Path};
 
 use common::{lavapipe, logged, logs, sample, session, start, start_with};
 use rappel_harness::{Client, Error, Frame, Session};
@@ -142,13 +142,19 @@ fn start_shell(session: &mut Session, points: &Points) -> Client {
     rappel
 }
 
-fn wait_for_text(session: &mut Session, rappel: &mut Client, points: &Points, row: u16) {
+fn wait_for_text(
+    session: &mut Session,
+    rappel: &mut Client,
+    points: &Points,
+    cols: Range<u16>,
+    row: u16,
+) {
     let (width, height) = cell();
     let top = points.origin.1 + f64::from(row) * height;
     let area = [
-        points.origin.0 as u32,
+        (points.origin.0 + f64::from(cols.start) * width) as u32,
         top as u32,
-        (points.origin.0 + 9.0 * width) as u32,
+        (points.origin.0 + f64::from(cols.end) * width) as u32,
         (top + height) as u32,
     ];
     session
@@ -386,7 +392,7 @@ fn copies_a_word_and_pastes_it() {
     let mut rappel = start_shell(&mut session, &points);
     // Print the name of the script in the second row, and select it.
     type_text(&session, "echo sample.sh\n");
-    wait_for_text(&mut session, &mut rappel, &points, 1);
+    wait_for_text(&mut session, &mut rappel, &points, 0..9, 1);
     double_click(&session, middle_of(&points, 1, 1));
     // Ctrl+Shift+C copies it to the clipboard.
     press_with_ctrl_shift(&session, LETTERS[2]);
@@ -396,8 +402,11 @@ fn copies_a_word_and_pastes_it() {
             Ok(session.clipboard().ok().filter(|text| text == "sample.sh"))
         })
         .unwrap();
-    // Ctrl+Shift+V pastes it, and Enter runs it.
+    // Ctrl+Shift+V pastes it after the prompt of the third row, and Enter
+    // runs it once its last letter shows in the eleventh cell. A key
+    // pressed right after a paste can reach the shell before the text.
     press_with_ctrl_shift(&session, LETTERS[21]);
+    wait_for_text(&mut session, &mut rappel, &points, 10..11, 2);
     session.press_key(KEY_ENTER).unwrap();
     wait_for_band(&mut session, &mut rappel, &points, background());
 }
@@ -414,8 +423,11 @@ fn pastes_text_from_another_client() {
     let mut rappel = start_shell(&mut session, &points);
     // Another client copies the name of the script.
     session.set_clipboard("sample.sh").unwrap();
-    // Ctrl+Shift+V pastes it, and Enter runs it.
+    // Ctrl+Shift+V pastes it after the prompt, and Enter runs it once its
+    // last letter shows in the eleventh cell. A key pressed right after a
+    // paste can reach the shell before the text.
     press_with_ctrl_shift(&session, LETTERS[21]);
+    wait_for_text(&mut session, &mut rappel, &points, 10..11, 0);
     session.press_key(KEY_ENTER).unwrap();
     wait_for_band(&mut session, &mut rappel, &points, background());
 }
@@ -432,11 +444,14 @@ fn pastes_the_selection_with_a_middle_click() {
     let mut rappel = start_shell(&mut session, &points);
     // Print the name of the script in the second row, and select it.
     type_text(&session, "echo sample.sh\n");
-    wait_for_text(&mut session, &mut rappel, &points, 1);
+    wait_for_text(&mut session, &mut rappel, &points, 0..9, 1);
     double_click(&session, middle_of(&points, 1, 1));
-    // A middle click pastes it, and Enter runs it.
+    // A middle click pastes it after the prompt of the third row, and Enter
+    // runs it once its last letter shows in the eleventh cell. A key
+    // pressed right after a paste can reach the shell before the text.
     session.hold_button(BTN_MIDDLE).unwrap();
     session.release_button(BTN_MIDDLE).unwrap();
+    wait_for_text(&mut session, &mut rappel, &points, 10..11, 2);
     session.press_key(KEY_ENTER).unwrap();
     wait_for_band(&mut session, &mut rappel, &points, background());
 }
