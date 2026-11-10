@@ -14,7 +14,7 @@ pub struct Pointer {
     cell: (f64, f64),
     row_height: u32,
     scale: f64,
-    top: f64,
+    origin: (f64, f64),
     swipe: Swipe,
     held: Option<Held>,
     tracking: bool,
@@ -62,7 +62,7 @@ impl Pointer {
             cell: (1.0, 1.0),
             row_height: 1,
             scale: 1.0,
-            top: 0.0,
+            origin: (0.0, 0.0),
             swipe: Swipe::default(),
             held: None,
             tracking: false,
@@ -82,8 +82,8 @@ impl Pointer {
         self.tracking = tracking;
     }
 
-    pub fn set_top(&mut self, top: f64) {
-        self.top = top;
+    pub fn set_origin(&mut self, origin: (f64, f64)) {
+        self.origin = origin;
     }
 
     pub fn tracking(&self) -> bool {
@@ -91,7 +91,7 @@ impl Pointer {
     }
 
     pub fn above_terminal(&self, event: &PointerEvent) -> bool {
-        event.kind != PointerKind::Leave && event.y < self.top && self.held.is_none()
+        event.kind != PointerKind::Leave && event.y < self.origin.1 && self.held.is_none()
     }
 
     pub fn without_terminal(&mut self, event: &PointerEvent) -> bool {
@@ -118,7 +118,8 @@ impl Pointer {
         terminal: &mut Terminal,
         input: &mut Vec<u8>,
     ) -> Outcome {
-        let cell = self.cell_at(event.x, event.y - self.top, terminal);
+        let (left, top) = self.origin;
+        let cell = self.cell_at(event.x - left, event.y - top, terminal);
         self.tracking = terminal.mouse_tracking();
         let reports = self.reports(event);
         let outcome = match event.kind {
@@ -422,18 +423,20 @@ mod tests {
     }
 
     // Exercises the pointer over a terminal below the strip of window mode.
-    // Simulates a strip 37 px tall: a click in it, and a drag that starts
-    // in the terminal and goes up into the strip.
+    // Simulates a strip 37 px tall inside a margin of 12 px: a click in
+    // the strip, and a drag that starts in the terminal and goes up into
+    // the strip.
     #[test]
     fn leaves_the_strip_to_the_window() {
         let mut terminal = Terminal::new(20, 5);
         terminal.advance(b"one two");
         let mut pointer = pointer();
-        pointer.set_top(37.0);
+        pointer.set_origin((12.0, 49.0));
         let none = Mods::default();
         let left = MouseButton::Left;
         let below = |kind, col, row| PointerEvent {
-            y: at(kind, col, row, none).y + 37.0,
+            x: at(kind, col, row, none).x + 12.0,
+            y: at(kind, col, row, none).y + 49.0,
             ..at(kind, col, row, none)
         };
         // A press, a wheel and an enter in the strip are not the
