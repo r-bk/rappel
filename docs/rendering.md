@@ -437,6 +437,7 @@ classDiagram
         +Option~Area~ area
         +Vec~Row~ rows
         +Rect[] cursor
+        +Vec~Row~ strips
     }
     class Row {
         +u64 id
@@ -513,6 +514,11 @@ classDiagram
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
   underline, and the hollow box of a window without the focus. They are
   placed in the band, outside the rows.
+- `strips` are rows outside the terminal: in window mode, the strip at
+  the top with the title of the shell and a close button (`StripView` in
+  `crates/rappel-ui/src/strip.rs`). The offset does not move them and the
+  area does not cut them. The terminal view lays the terminal out below
+  the strip, at the place in the scene that the binary gives it.
 
 The scene holds nothing of the GPU, so tests check it without one, and
 `rappel-ui` never depends on the GPU (vision 6.2).
@@ -567,7 +573,8 @@ rappel uses it). It is the only crate that talks to the GPU.
    are drawn before any glyph. An underline crosses that tail, and a bar
    cursor stays visible on an underlined cell. The passes draw only inside
    the area of the scene, which a scissor rectangle cuts out, while the
-   background covers the whole image.
+   background covers the whole image. The strips come last, over the whole
+   image, in the same order of fills, glyphs and decorations.
 6. **Blend.** The GPU mixes that color into the image that is already
    there: new = color x coverage + old x (1 - alpha x coverage). Glyphs are
    drawn in the order of the scene, so a glyph drawn over another covers
