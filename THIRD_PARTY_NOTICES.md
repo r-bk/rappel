@@ -110,7 +110,8 @@
     is copied to `crates/rappel-render/src/correction.rs`.
   - `src/cascadia/TerminalSettingsModel/defaults.json`. The 16 colors and
     the background of its Tango Dark scheme are copied to
-    `crates/rappel-ui/src/palette.rs`.
+    `crates/rappel-ui/src/palette.rs`, where colors 1 to 7 are moved a
+    fifth of the way to colors 9 to 15.
 - License: MIT
 - Copyright and license:
 
