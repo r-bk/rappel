@@ -30,6 +30,19 @@ pub enum PointerShape {
     #[default]
     Text,
     Arrow,
+    Resize(Edge),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
 }
 
 pub(crate) fn button(code: u32) -> Option<MouseButton> {

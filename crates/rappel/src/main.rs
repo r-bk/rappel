@@ -180,6 +180,7 @@ fn run(options: &Options) -> Result<(), Error> {
                     width,
                     height,
                     scale,
+                    ..
                 } => {
                     size = Some((width, height, scale));
                     resized = true;

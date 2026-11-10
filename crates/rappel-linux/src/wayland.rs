@@ -34,7 +34,7 @@ use smithay_client_toolkit::{
     shell::{
         WaylandSurface,
         xdg::{
-            XdgShell,
+            XdgShell, XdgSurface,
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
         },
     },
@@ -73,7 +73,10 @@ use wayland_protocols::{
         single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
         viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
-    xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1,
+    xdg::{
+        activation::v1::client::xdg_activation_v1::XdgActivationV1,
+        shell::client::xdg_toplevel::ResizeEdge,
+    },
 };
 
 use crate::{
@@ -81,7 +84,7 @@ use crate::{
     clipboard::{self, OFFERED, Selection},
     errors::kind::*,
     keyboard::{Keys, Repeat},
-    pointer::{self, PointerEvent, PointerKind, PointerShape, Wheel},
+    pointer::{self, Edge, PointerEvent, PointerKind, PointerShape, Wheel},
     portal::{self, Shortcut},
 };
 
@@ -100,10 +103,18 @@ pub struct PlatformOptions {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    Configure { width: u32, height: u32, scale: f64 },
+    Configure {
+        width: u32,
+        height: u32,
+        scale: f64,
+        margin: u32,
+        resizable: bool,
+    },
     Frame,
     Close,
-    Hotkey { token: Option<String> },
+    Hotkey {
+        token: Option<String>,
+    },
     Focus(bool),
     Key(KeyEvent),
     Pointer(PointerEvent),
@@ -155,10 +166,13 @@ struct State {
     activation: Option<XdgActivationV1>,
     focused: bool,
     maximized: bool,
+    fullscreen: bool,
+    tiled: bool,
+    margin: u32,
     size: Option<(u32, u32)>,
     window_size: Option<(u32, u32)>,
     scale: f64,
-    drawn_size: Option<(u32, u32, f64)>,
+    drawn: Option<Drawn>,
     opaque: bool,
     events: Vec<Event>,
 }
@@ -186,6 +200,15 @@ struct Pointer {
     pressed: Option<u32>,
     shown: Option<PointerShape>,
     wheel: Wheel,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Drawn {
+    width: u32,
+    height: u32,
+    scale: f64,
+    margin: u32,
+    resizable: bool,
 }
 
 struct Band {
@@ -243,6 +266,19 @@ impl Platform {
 
     pub fn set_window_size(&mut self, width: u32, height: u32) {
         self.state.window_size = Some((width.max(1), height.max(1)));
+    }
+
+    pub fn set_min_size(&self, width: u32, height: u32) {
+        if let Some(toplevel) = &self.state.toplevel {
+            toplevel.window.set_min_size(Some((width, height)));
+        }
+    }
+
+    pub fn set_margin(&mut self, margin: u32) {
+        self.state.margin = margin;
+        if let Some((width, height)) = self.state.size {
+            self.state.resize(width, height);
+        }
     }
 
     pub fn set_title(&mut self, title: &str) {
@@ -329,6 +365,22 @@ impl Platform {
         if let Some((toplevel, seat, serial)) = self.state.grab() {
             let at = (x.round() as i32, y.round() as i32);
             toplevel.window.show_window_menu(seat, serial, at);
+        }
+    }
+
+    pub fn start_resize(&self, edge: Edge) {
+        if let Some((toplevel, seat, serial)) = self.state.grab() {
+            let edge = match edge {
+                Edge::Top => ResizeEdge::Top,
+                Edge::Bottom => ResizeEdge::Bottom,
+                Edge::Left => ResizeEdge::Left,
+                Edge::Right => ResizeEdge::Right,
+                Edge::TopLeft => ResizeEdge::TopLeft,
+                Edge::TopRight => ResizeEdge::TopRight,
+                Edge::BottomLeft => ResizeEdge::BottomLeft,
+                Edge::BottomRight => ResizeEdge::BottomRight,
+            };
+            toplevel.window.resize(seat, serial, edge);
         }
     }
 
@@ -471,10 +523,13 @@ impl Platform {
             activation,
             focused: false,
             maximized: false,
+            fullscreen: false,
+            tiled: false,
+            margin: 0,
             size: None,
             window_size: None,
             scale: 1.0,
-            drawn_size: None,
+            drawn: None,
             opaque: false,
             events: Vec::new(),
         };
@@ -578,13 +633,19 @@ impl State {
     }
 
     fn resize(&mut self, width: u32, height: u32) {
+        let margin = self.margin();
         let Some(toplevel) = &mut self.toplevel else {
             return;
         };
         self.size = Some((width, height));
         toplevel
             .viewport
-            .set_destination(width as i32, height as i32);
+            .set_destination((width + 2 * margin) as i32, (height + 2 * margin) as i32);
+        if self.band.is_none() {
+            toplevel
+                .window
+                .set_window_geometry(margin, margin, width, height);
+        }
         if let Some(band) = &self.band {
             if !toplevel.attached {
                 toplevel.attached = true;
@@ -599,19 +660,37 @@ impl State {
         self.update_drawn();
     }
 
+    fn margin(&self) -> u32 {
+        if self.band.is_some() || self.maximized || self.fullscreen {
+            0
+        } else {
+            self.margin
+        }
+    }
+
     fn update_drawn(&mut self) {
         let Some((width, height)) = self.size else {
             return;
         };
-        let height = match &self.band {
-            Some(band) => ((f64::from(height) * band.height).round() as u32).max(1),
-            None => height,
+        let margin = self.margin();
+        let (width, height) = match &self.band {
+            Some(band) => (
+                width,
+                ((f64::from(height) * band.height).round() as u32).max(1),
+            ),
+            None => (width + 2 * margin, height + 2 * margin),
         };
-        let drawn = (width, height, self.scale);
-        if self.drawn_size == Some(drawn) {
+        let drawn = Drawn {
+            width,
+            height,
+            scale: self.scale,
+            margin,
+            resizable: self.band.is_none() && !self.maximized && !self.fullscreen && !self.tiled,
+        };
+        if self.drawn == Some(drawn) {
             return;
         }
-        self.drawn_size = Some(drawn);
+        self.drawn = Some(drawn);
         if let Some(band) = &self.band {
             band.viewport.set_destination(width as i32, height as i32);
         }
@@ -620,14 +699,18 @@ impl State {
             width,
             height,
             scale: self.scale,
+            margin,
+            resizable: drawn.resizable,
         });
     }
 
     fn update_opaque_region(&self) {
-        let region = match self.drawn_size {
-            Some((width, height, _)) if self.opaque => Region::new(&self.compositor)
-                .ok()
-                .inspect(|region| region.add(0, 0, width as i32, height as i32)),
+        let region = match self.drawn {
+            Some(drawn) if self.opaque => Region::new(&self.compositor).ok().inspect(|region| {
+                let inside = |size: u32| size.saturating_sub(2 * drawn.margin) as i32;
+                let at = drawn.margin as i32;
+                region.add(at, at, inside(drawn.width), inside(drawn.height));
+            }),
             _ => None,
         };
         self.surface
@@ -653,6 +736,11 @@ impl WindowHandler for State {
             _ => self.size.or(self.window_size).unwrap_or(FALLBACK_SIZE),
         };
         self.maximized = configure.is_maximized();
+        self.fullscreen = configure.is_fullscreen();
+        self.tiled = configure.is_tiled_left()
+            || configure.is_tiled_right()
+            || configure.is_tiled_top()
+            || configure.is_tiled_bottom();
         self.resize(width, height);
         if configure.is_activated() != self.focused {
             self.focused = configure.is_activated();
@@ -873,6 +961,14 @@ impl State {
             match wanted {
                 PointerShape::Text => Shape::Text,
                 PointerShape::Arrow => Shape::Default,
+                PointerShape::Resize(Edge::Top) => Shape::NResize,
+                PointerShape::Resize(Edge::Bottom) => Shape::SResize,
+                PointerShape::Resize(Edge::Left) => Shape::WResize,
+                PointerShape::Resize(Edge::Right) => Shape::EResize,
+                PointerShape::Resize(Edge::TopLeft) => Shape::NwResize,
+                PointerShape::Resize(Edge::TopRight) => Shape::NeResize,
+                PointerShape::Resize(Edge::BottomLeft) => Shape::SwResize,
+                PointerShape::Resize(Edge::BottomRight) => Shape::SeResize,
             },
         );
     }
