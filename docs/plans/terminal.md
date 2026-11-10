@@ -581,7 +581,7 @@ draw one of its glyphs at 13 pt.
 - [x] Shell in the band
 - [x] Pointer, selection and clipboard
 - [x] Box drawing and block elements
-- [ ] Braille
+- [x] Braille
 - [ ] Powerline separators
 - [ ] Symbols for legacy computing
 - [ ] Smooth scrolling
