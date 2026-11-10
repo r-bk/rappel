@@ -31,6 +31,9 @@ The root `AGENTS.md` applies; these invariants add to it.
   any other source, such as a touchpad, as its distance in logical
   pixels. A scroll without a source counts as a wheel when it carries
   steps, since Wayland leaves the source optional.
+- The title of the window keeps at most 1024 bytes of the title it is
+  given, cut at a character: libwayland drops the connection on a message
+  of more than 4096 bytes, and a program may set a longer title.
 - The pipes of the clipboard and the primary selection are non-blocking,
   and the event loop serves them: rappel never waits on another program.
 - rappel sets a selection with the serial of its newest input event.
