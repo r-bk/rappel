@@ -396,9 +396,10 @@ fn shows_the_band_over_a_click_through_toplevel() {
 
 // Exercises the pointer over the band on GNOME Shell.
 // Simulates a user who moves the mouse into the band, drags with the left
-// button, clicks a side button with Shift held, and turns the wheel down
-// one notch and up two: rappel reads each event at its place in the band,
-// with the modifiers held, and the wheel in whole steps.
+// button, clicks a side button with Shift held, turns the wheel down one
+// notch and up two, and scrolls down with two fingers on a touchpad:
+// rappel reads each event at its place in the band, with the modifiers
+// held, the wheel in whole steps and the touchpad in logical pixels.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn reads_the_pointer_over_the_band() {
@@ -498,6 +499,12 @@ fn reads_the_pointer_over_the_band() {
     let steps: Vec<PointerEvent> = band.pointer();
     assert_eq!(steps[0], wheel(1));
     assert!(steps[1..] == [wheel(-2)] || steps[1..] == [wheel(-1), wheel(-1)]);
+    // The touchpad gives the distance of the fingers.
+    band.pointer.lock().unwrap().clear();
+    session.scroll_by(12.5).unwrap();
+    wait(&mut session, "the touchpad", 1);
+    let swipe = PointerKind::Scroll { x: 0.0, y: 12.5 };
+    assert_eq!(band.pointer(), [event(swipe, 160.0, 70.0, none)]);
 }
 
 // Exercises the clipboard and the primary selection on GNOME Shell.

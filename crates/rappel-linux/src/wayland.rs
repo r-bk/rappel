@@ -1073,10 +1073,11 @@ impl PointerHandler for State {
                 PointerEventKind::Axis {
                     horizontal,
                     vertical,
+                    source,
                     ..
-                } => match pointer.wheel.steps(&horizontal, &vertical) {
-                    (0, 0) => continue,
-                    (x, y) => PointerKind::Wheel { x, y },
+                } => match pointer.wheel.scroll(source, &horizontal, &vertical) {
+                    Some(kind) => kind,
+                    None => continue,
                 },
             };
             let (x, y) = event.position;

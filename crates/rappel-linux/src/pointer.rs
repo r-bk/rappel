@@ -1,6 +1,7 @@
 use rappel_vt::{Mods, MouseButton};
-use smithay_client_toolkit::seat::pointer::{
-    AxisScroll, BTN_EXTRA, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE,
+use smithay_client_toolkit::{
+    reexports::client::protocol::wl_pointer::AxisSource,
+    seat::pointer::{AxisScroll, BTN_EXTRA, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE},
 };
 
 const STEP: i32 = 120;
@@ -13,7 +14,7 @@ pub struct PointerEvent {
     pub mods: Mods,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PointerKind {
     Enter,
     Leave,
@@ -21,6 +22,7 @@ pub enum PointerKind {
     Press(MouseButton),
     Release(MouseButton),
     Wheel { x: i32, y: i32 },
+    Scroll { x: f64, y: f64 },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,7 +50,29 @@ pub(crate) struct Wheel {
 }
 
 impl Wheel {
-    pub(crate) fn steps(&mut self, horizontal: &AxisScroll, vertical: &AxisScroll) -> (i32, i32) {
+    pub(crate) fn scroll(
+        &mut self,
+        source: Option<AxisSource>,
+        horizontal: &AxisScroll,
+        vertical: &AxisScroll,
+    ) -> Option<PointerKind> {
+        let stepped = |axis: &AxisScroll| axis.value120 != 0 || axis.discrete != 0;
+        let wheel = match source {
+            Some(AxisSource::Wheel | AxisSource::WheelTilt) => true,
+            Some(_) => false,
+            None => stepped(horizontal) || stepped(vertical),
+        };
+        if wheel {
+            return match self.steps(horizontal, vertical) {
+                (0, 0) => None,
+                (x, y) => Some(PointerKind::Wheel { x, y }),
+            };
+        }
+        let (x, y) = (horizontal.absolute, vertical.absolute);
+        (x != 0.0 || y != 0.0).then_some(PointerKind::Scroll { x, y })
+    }
+
+    fn steps(&mut self, horizontal: &AxisScroll, vertical: &AxisScroll) -> (i32, i32) {
         (add(&mut self.x, horizontal), add(&mut self.y, vertical))
     }
 }
@@ -112,6 +136,60 @@ mod tests {
             ..AxisScroll::default()
         };
         assert_eq!(wheel_state.steps(&finger, &finger), (0, 0));
+    }
+
+    // Exercises the source of a scroll: a wheel gives steps, and every
+    // other source its distance.
+    // Simulates a notch of a wheel, which also sends a distance of 10, a
+    // tilt of the wheel, a touchpad, a trackpoint that scrolls by a
+    // button, a touchpad whose fingers lift, and a seat that sends no
+    // source, with steps and without.
+    #[test]
+    fn passes_on_the_distance_of_sources_that_are_not_a_wheel() {
+        let none = AxisScroll::default();
+        let moved = |absolute: f64, value120: i32| AxisScroll {
+            absolute,
+            value120,
+            ..AxisScroll::default()
+        };
+        let mut state = Wheel::default();
+        let mut scroll =
+            |source, horizontal, vertical| state.scroll(source, &horizontal, &vertical);
+        // A wheel gives its steps and drops its distance, tilted too.
+        let notch = moved(10.0, 120);
+        assert_eq!(
+            scroll(Some(AxisSource::Wheel), none, notch),
+            Some(PointerKind::Wheel { x: 0, y: 1 })
+        );
+        assert_eq!(
+            scroll(Some(AxisSource::WheelTilt), notch, none),
+            Some(PointerKind::Wheel { x: 1, y: 0 })
+        );
+        // A touchpad and a trackpoint give their distance.
+        assert_eq!(
+            scroll(Some(AxisSource::Finger), moved(-1.5, 0), moved(12.5, 0)),
+            Some(PointerKind::Scroll { x: -1.5, y: 12.5 })
+        );
+        assert_eq!(
+            scroll(Some(AxisSource::Continuous), none, moved(-3.0, 0)),
+            Some(PointerKind::Scroll { x: 0.0, y: -3.0 })
+        );
+        // Lifting the fingers moves nothing.
+        let stop = AxisScroll {
+            stop: true,
+            ..AxisScroll::default()
+        };
+        assert_eq!(scroll(Some(AxisSource::Finger), none, stop), None);
+        // Without a source, steps make a wheel and a distance alone does
+        // not.
+        assert_eq!(
+            scroll(None, none, notch),
+            Some(PointerKind::Wheel { x: 0, y: 1 })
+        );
+        assert_eq!(
+            scroll(None, none, moved(4.0, 0)),
+            Some(PointerKind::Scroll { x: 0.0, y: 4.0 })
+        );
     }
 
     // Exercises the buttons that reach the binary.
