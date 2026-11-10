@@ -11,7 +11,7 @@ use std::{
 
 use rappel_harness::{Error, Session, SessionOptions, Window, reference};
 use rappel_linux::{Event, Platform, PlatformOptions, PointerEvent, PointerKind, Selection};
-use rappel_render::{Correction, RendererOptions, WindowRenderer};
+use rappel_render::{Correction, Instance, RendererOptions, WindowRenderer};
 use rappel_ui::{Rgba, Scene};
 use rappel_vt::{Key, KeyAction, KeyEvent, ModifierKey, Mods, MouseButton};
 use wayland_client::Connection;
@@ -101,8 +101,12 @@ impl Band {
                 software: true,
                 correction: Correction::NONE,
             };
-            let mut renderer =
-                WindowRenderer::new(renderer_options, platform.surface_handle().unwrap()).unwrap();
+            let mut renderer = WindowRenderer::new(
+                &Instance::default(),
+                renderer_options,
+                platform.surface_handle().unwrap(),
+            )
+            .unwrap();
             assert!(color.a == u8::MAX || renderer.draws_translucent());
             platform.set_opaque(opaque);
             while !stopped.load(Ordering::Relaxed) {

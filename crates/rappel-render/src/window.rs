@@ -17,6 +17,14 @@ pub enum Presented {
     Skipped,
 }
 
+pub struct Instance(wgpu::Instance);
+
+impl Default for Instance {
+    fn default() -> Self {
+        Instance(gpu::instance())
+    }
+}
+
 pub struct WindowRenderer {
     gpu: Gpu,
     surface: wgpu::Surface<'static>,
@@ -25,17 +33,16 @@ pub struct WindowRenderer {
 }
 
 impl WindowRenderer {
-    pub fn new<W>(options: RendererOptions, window: W) -> Result<Self, Error>
+    pub fn new<W>(instance: &Instance, options: RendererOptions, window: W) -> Result<Self, Error>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
         let correction = options.correction.check()?;
-        let instance = gpu::instance();
-        let surface = instance.create_surface(window).map_err(|error| {
+        let surface = instance.0.create_surface(window).map_err(|error| {
             tracing::warn!(%error, "cannot make a GPU surface for the window");
             NO_SURFACE
         })?;
-        let adapter = gpu::adapter(&instance, options.software, Some(&surface))?;
+        let adapter = gpu::adapter(&instance.0, options.software, Some(&surface))?;
         let caps = surface.get_capabilities(&adapter);
         let Some((present_mode, alpha_mode)) =
             choose(&caps.formats, &caps.present_modes, &caps.alpha_modes)
