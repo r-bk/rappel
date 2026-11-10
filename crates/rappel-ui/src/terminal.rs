@@ -34,6 +34,7 @@ struct Context {
     cell: CellMetrics,
     strokes: Strokes,
     reverse_video: bool,
+    left: i32,
 }
 
 #[derive(Default)]
@@ -99,6 +100,7 @@ impl TerminalView {
         fonts: &mut Fonts,
         scale: f64,
         (width, height): (u32, u32),
+        place: Area,
     ) -> Result<Scene<'_>, Error> {
         let metrics = fonts
             .cell(scale)
@@ -116,7 +118,8 @@ impl TerminalView {
             *laid_out = Some(scale);
             layout.context = None;
         }
-        layout.build(snapshot, (cell, strokes), palette, *focused);
+        let origin = (place.x, place.y);
+        layout.build(snapshot, (cell, strokes), origin, palette, *focused);
         for (row, cells) in layout.rows.iter_mut().zip(snapshot.rows()) {
             if !row.damaged {
                 continue;
@@ -148,7 +151,7 @@ impl TerminalView {
             background: layout.background,
             opacity: 1.0,
             offset: layout.offset,
-            area: Some(area((width, height), cell)),
+            area: Some(area(place, cell)),
             rows: layout
                 .rows
                 .iter()
@@ -172,6 +175,7 @@ impl Layout {
         &mut self,
         snapshot: &Snapshot,
         (cell, strokes): (CellMetrics, Strokes),
+        (left, top): (i32, i32),
         palette: &Palette,
         focused: bool,
     ) {
@@ -194,6 +198,7 @@ impl Layout {
             cell,
             strokes,
             reverse_video: snapshot.reverse_video(),
+            left,
         };
         let all = self.context.replace(context) != Some(context);
         let shape = snapshot.cursor().shape;
@@ -221,7 +226,7 @@ impl Layout {
                 all || row.damaged() || kept.is_none() || (moved && holds_block(row.id()));
             let mut out = kept.unwrap_or_default();
             out.id = row.id();
-            out.top = r as i32 * height;
+            out.top = top + r as i32 * height;
             out.damaged = damaged;
             self.rows.push(out);
             if !damaged {
@@ -234,7 +239,7 @@ impl Layout {
             let selected = row.selected();
             let mut run: Option<Rect> = None;
             for (c, content) in row.cells().iter().enumerate() {
-                let x = c as i32 * width;
+                let x = left + c as i32 * width;
                 let in_selection = selected
                     .as_ref()
                     .is_some_and(|range| range.contains(&(c as u16)));
@@ -302,8 +307,8 @@ impl Layout {
         }
         self.kept.clear();
         if let Some((row, cols)) = cells {
-            let x = cols.start as i32 * width;
-            let top = row as i32 * height;
+            let x = left + cols.start as i32 * width;
+            let top = top + row as i32 * height;
             let wide = cols.len() as u32 * cell.width;
             let thickness = strokes.underline.thickness;
             let rect = |x, y, width, height| Rect {
@@ -415,13 +420,11 @@ pub fn row_offset(fraction: f32, row_height: u32) -> u32 {
     (fraction.clamp(0.0, 1.0) * row_height as f32).round() as u32
 }
 
-fn area((width, height): (u32, u32), cell: CellMetrics) -> Area {
+fn area(place: Area, cell: CellMetrics) -> Area {
     let row = cell.height.max(1);
     Area {
-        x: 0,
-        y: 0,
-        width,
-        height: (height / row).max(1) * row,
+        height: (place.height / row).max(1) * row,
+        ..place
     }
 }
 
@@ -500,6 +503,7 @@ mod tests {
     struct Frames {
         snap: Snapshot,
         layout: Layout,
+        origin: (i32, i32),
     }
 
     impl Frames {
@@ -507,6 +511,7 @@ mod tests {
             Frames {
                 snap: Snapshot::default(),
                 layout: Layout::default(),
+                origin: (0, 0),
             }
         }
 
@@ -514,16 +519,30 @@ mod tests {
             term.snapshot(&mut self.snap);
             let palette = Palette::default();
             self.layout
-                .build(&self.snap, (cell, STROKES), &palette, focused);
+                .build(&self.snap, (cell, STROKES), self.origin, &palette, focused);
             self.layout.rows.iter().map(|row| row.damaged).collect()
         }
     }
 
     fn lay_out(term: &mut Terminal, focused: bool) -> (Snapshot, Layout) {
+        lay_out_at(term, focused, (0, 0))
+    }
+
+    fn lay_out_at(term: &mut Terminal, focused: bool, origin: (i32, i32)) -> (Snapshot, Layout) {
         let snap = snapshot(term);
         let mut layout = Layout::default();
-        layout.build(&snap, (CELL, STROKES), &Palette::default(), focused);
+        let palette = Palette::default();
+        layout.build(&snap, (CELL, STROKES), origin, &palette, focused);
         (snap, layout)
+    }
+
+    fn whole(width: u32, height: u32) -> Area {
+        Area {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }
     }
 
     fn hex(color: Rgba) -> String {
@@ -535,7 +554,11 @@ mod tests {
     }
 
     fn dump(term: &mut Terminal, focused: bool) -> String {
-        let (snap, layout) = lay_out(term, focused);
+        dump_at(term, focused, (0, 0))
+    }
+
+    fn dump_at(term: &mut Terminal, focused: bool, origin: (i32, i32)) -> String {
+        let (snap, layout) = lay_out_at(term, focused, origin);
         let mut out = format!("background {}\n", hex(layout.background));
         if layout.offset > 0 {
             writeln!(out, "offset {}", layout.offset).unwrap();
@@ -1060,6 +1083,43 @@ mod tests {
         assert_eq!(frames.layout.rows[2].top, 80);
     }
 
+    // Exercises a terminal placed below a strip and right of a margin.
+    // Simulates a shell that printed a word in red on a white background
+    // and left the cursor on the second row, laid out 5 px from the left
+    // and 37 px from the top.
+    #[test]
+    fn lays_out_the_terminal_at_its_place() {
+        let mut term = terminal(4, 2, "\x1b[31;47mab\x1b[m\r\n");
+        insta::assert_snapshot!(dump_at(&mut term, false, (5, 37)), @r#"
+        background #000000
+        fill 5,37 20x20 #d8dcd5
+        cursor 5,57 10x1 #ffffff
+        cursor 5,76 10x1 #ffffff
+        cursor 5,58 1x18 #ffffff
+        cursor 14,58 1x18 #ffffff
+        text 0:0 at 5,52 "a" Regular #d30808
+        text 0:1 at 15,52 "b" Regular #d30808
+        "#);
+    }
+
+    // Exercises the changes of place that lay out every row.
+    // Simulates a terminal that moves down, as below a strip, and then to
+    // the side, as inside a margin.
+    #[test]
+    fn lays_out_every_row_only_when_the_terminal_moves_to_the_side() {
+        let mut term = terminal(4, 2, &format!("{HIDE_CURSOR}a\r\nb"));
+        let mut frames = Frames::new();
+        frames.build(&mut term, CELL, true);
+        // Moving down moves the tops of the rows, and lays out none.
+        frames.origin = (0, 37);
+        assert_eq!(frames.build(&mut term, CELL, true), [false; 2]);
+        assert_eq!(frames.layout.rows[1].top, 57);
+        // Moving to the side lays out every row, whose cells move with it.
+        frames.origin = (12, 37);
+        assert_eq!(frames.build(&mut term, CELL, true), [true; 2]);
+        assert_eq!(frames.layout.rows[0].texts[0].x, 12);
+    }
+
     // Exercises the offset of a view scrolled by pixels.
     // Simulates a shell that printed five lines on three rows, scrolled
     // back a quarter of a row: the view holds four rows that move up by
@@ -1100,19 +1160,32 @@ mod tests {
     fn clips_the_scene_to_the_rows_that_fit() {
         // The area takes the whole width and the two rows, not the 10 px
         // below them.
-        let shown = Area {
+        let band = |width, height| Area {
             x: 0,
             y: 0,
-            width: 100,
-            height: 40,
+            width,
+            height,
         };
-        assert_eq!(area((100, 50), CELL), shown);
+        assert_eq!(area(band(100, 50), CELL), band(100, 40));
         // A band shorter than a row keeps its one row, which the band
         // cuts.
-        assert_eq!(area((100, 15), CELL).height, 20);
+        assert_eq!(area(band(100, 15), CELL).height, 20);
         // Cells without a height cut nothing.
         let flat = CellMetrics { height: 0, ..CELL };
-        assert_eq!(area((100, 50), flat).height, 50);
+        assert_eq!(area(band(100, 50), flat).height, 50);
+        // A terminal placed below a strip keeps its place.
+        let placed = Area {
+            x: 5,
+            y: 37,
+            ..band(100, 50)
+        };
+        assert_eq!(
+            area(placed, CELL),
+            Area {
+                height: 40,
+                ..placed
+            }
+        );
     }
 
     // Exercises the scene with real glyphs.
@@ -1129,7 +1202,9 @@ mod tests {
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[31ma b"));
         let mut snap = snapshot(&mut term);
         let mut view = TerminalView::new(Palette::default());
-        let scene = view.scene(&snap, &mut fonts, 1.0, (400, 300)).unwrap();
+        let scene = view
+            .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
+            .unwrap();
         // The scene has the given size and the palette's background.
         assert_eq!((scene.width, scene.height), (400, 300));
         assert_eq!(scene.background, Palette::default().background);
@@ -1149,12 +1224,16 @@ mod tests {
         // The next frame keeps the glyphs of the row, which is not
         // damaged.
         term.snapshot(&mut snap);
-        let scene = view.scene(&snap, &mut fonts, 1.0, (400, 300)).unwrap();
+        let scene = view
+            .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
+            .unwrap();
         assert!(!scene.rows[0].damaged);
         assert_eq!(scene.rows[0].glyphs.len(), 2);
         let height = scene.rows[0].glyphs[0].bitmap.height;
         // At another scale, the row is placed again with larger glyphs.
-        let scene = view.scene(&snap, &mut fonts, 2.0, (800, 600)).unwrap();
+        let scene = view
+            .scene(&snap, &mut fonts, 2.0, (800, 600), whole(800, 600))
+            .unwrap();
         assert!(scene.rows[0].damaged);
         assert!(scene.rows[0].glyphs[0].bitmap.height > height);
     }
