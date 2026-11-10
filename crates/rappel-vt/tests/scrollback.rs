@@ -2,7 +2,7 @@ mod common;
 
 use common::dump;
 use insta::assert_snapshot;
-use rappel_vt::{Snapshot, Terminal};
+use rappel_vt::{SelectionKind, Snapshot, Terminal};
 
 fn lines(term: &mut Terminal, n: usize) {
     for i in 0..n {
@@ -65,11 +65,12 @@ fn scrolling_the_view_copies_only_the_rows_scrolled_in() {
     lines(&mut term, 6);
     let mut snap = Snapshot::default();
     term.snapshot(&mut snap);
-    // Scroll back one row and take the next snapshot.
+    // Scroll back one row and take the next snapshot: the row below the
+    // view was the last row of the screen, so it is not new either.
     term.scroll_view_up(1);
     term.snapshot(&mut snap);
     let damaged: Vec<bool> = snap.rows().iter().map(|row| row.damaged()).collect();
-    assert_eq!(damaged, [true, false, false]);
+    assert_eq!(damaged, [true, false, false, false]);
 }
 
 // Exercises which scrolls keep their rows: a region whose top is the first
@@ -153,4 +154,123 @@ fn the_limit_drops_the_oldest_lines() {
     term.advance(b"\r\nmore\r\nmore");
     term.scroll_view_up(10);
     assert_eq!(term.view_offset(), kept);
+}
+
+fn position(term: &Terminal) -> (usize, f32) {
+    (term.view_offset(), term.view_fraction())
+}
+
+fn texts(snap: &Snapshot) -> Vec<String> {
+    snap.rows()
+        .iter()
+        .map(|row| {
+            let mut text = String::new();
+            row.cells()
+                .iter()
+                .for_each(|cell| cell.push_text(&mut text));
+            text.trim_end().to_owned()
+        })
+        .collect()
+}
+
+// Exercises the position of the view in fractions of a row: the view
+// takes the whole rows back from the bottom, rounded up, and the fraction
+// of a row by which its rows move up, and stops at the bottom and at the
+// oldest row.
+// Simulates a touchpad that scrolls back a quarter of a row at a time,
+// then turns down past the bottom, and then up past the oldest row.
+#[test]
+fn the_view_moves_by_fractions_of_a_row() {
+    let mut term = Terminal::new(8, 3);
+    lines(&mut term, 6);
+    // A quarter of a row back starts the view one row back, moved up by
+    // three quarters.
+    term.scroll_view_by(0.25);
+    assert_eq!(position(&term), (1, 0.75));
+    term.scroll_view_by(0.5);
+    assert_eq!(position(&term), (1, 0.25));
+    // A whole row back leaves no fraction.
+    term.scroll_view_by(0.25);
+    assert_eq!(position(&term), (1, 0.0));
+    // Turning down past the bottom stops there, without a fraction.
+    term.scroll_view_by(-0.75);
+    assert_eq!(position(&term), (1, 0.75));
+    term.scroll_view_by(-1.0);
+    assert_eq!(position(&term), (0, 0.0));
+    // Turning up past the oldest row stops on it, without a fraction.
+    term.scroll_view_by(2.5);
+    assert_eq!(position(&term), (3, 0.5));
+    term.scroll_view_by(10.0);
+    assert_eq!(position(&term), (3, 0.0));
+    // A distance that is not a number moves nothing.
+    term.scroll_view_by(f64::NAN);
+    assert_eq!(position(&term), (3, 0.0));
+}
+
+// Exercises the row below a view scrolled back: the snapshot holds it
+// with its fraction, a selection takes its cells, and the cursor shows in
+// it; a view at the bottom has no such row.
+// Simulates a touchpad that scrolls back half a row over a shell whose
+// cursor sits on the first row of the screen, and a click in the half row
+// that shows at the bottom.
+#[test]
+fn the_view_holds_the_row_below_it() {
+    let mut term = Terminal::new(8, 3);
+    lines(&mut term, 4);
+    term.advance(b"\x1b[1;1H");
+    let mut snap = Snapshot::default();
+    // At the bottom the snapshot holds the rows of the screen.
+    term.snapshot(&mut snap);
+    assert_eq!(texts(&snap), ["line 1", "line 2", "line 3"]);
+    // Half a row back it holds one row more, moved up by half a row.
+    term.scroll_view_by(0.5);
+    term.snapshot(&mut snap);
+    assert_eq!(texts(&snap), ["line 0", "line 1", "line 2", "line 3"]);
+    assert_eq!(snap.fraction(), 0.5);
+    // The cursor on the first row of the screen shows in the second.
+    let cursor = snap.cursor();
+    assert_eq!((cursor.row, cursor.visible), (1, true));
+    // A selection in the row below the view takes its cells.
+    term.select(3, 0, SelectionKind::Words);
+    assert_eq!(term.selection_text().as_deref(), Some("line"));
+}
+
+// Exercises the places that drop the fraction of the view: wherever
+// rappel-vt sets the view itself, and a move that stops at the bottom or
+// at the oldest row. Whole rows and output keep it.
+// Simulates a view scrolled back by half a row, then the wheel, output,
+// the end key, a resize, ED 3 and a lower scrollback limit.
+#[test]
+fn setting_the_view_drops_its_fraction() {
+    let mut term = Terminal::new(8, 3);
+    lines(&mut term, 8);
+    // Whole rows keep the fraction, and stop it at either end.
+    term.scroll_view_by(1.5);
+    term.scroll_view_up(1);
+    assert_eq!(position(&term), (3, 0.5));
+    term.scroll_view_down(2);
+    assert_eq!(position(&term), (1, 0.5));
+    term.scroll_view_down(1);
+    assert_eq!(position(&term), (0, 0.0));
+    term.scroll_view_by(4.5);
+    term.scroll_view_up(1);
+    assert_eq!(position(&term), (5, 0.0));
+    // Output moves the view with its lines and keeps the fraction.
+    term.scroll_view_by(-1.5);
+    term.advance(b"\r\nmore");
+    assert_eq!(position(&term), (5, 0.5));
+    // Going to the bottom, a resize and ED 3 drop it.
+    term.scroll_view_to_bottom();
+    assert_eq!(position(&term), (0, 0.0));
+    term.scroll_view_by(2.5);
+    term.resize(8, 2);
+    assert_eq!(term.view_fraction(), 0.0);
+    term.scroll_view_by(0.5);
+    term.advance(b"\x1b[3J");
+    assert_eq!(position(&term), (0, 0.0));
+    // A limit that drops the rows of the view drops it too.
+    lines(&mut term, 8);
+    term.scroll_view_by(4.5);
+    term.set_scrollback_limit(800);
+    assert_eq!(term.view_fraction(), 0.0);
 }

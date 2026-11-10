@@ -3,18 +3,20 @@ source: crates/rappel-vt/tests/selection.rs
 expression: out
 ---
 size 6x2
-cursor 1,5 hidden Block
+cursor 2,5 visible Block
 view 1
  0|one   |
  1|two   |
+ 2|three |
 selected
  1:0-5
 text Some("two\n")
 size 6x2
-cursor 1,4 hidden Block
+cursor 2,4 hidden Block
 view 3
  0|one   |
  1|two   |
+ 2|three |
 selected
  1:0-5
 text Some("two\n")

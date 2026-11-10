@@ -29,7 +29,8 @@ cursor 1,4 visible Block
  1|four  |
 after scrolling back 10
 size 6x2
-cursor 1,4 hidden Block
+cursor 2,4 hidden Block
 view 2
  0|one   |
  1|two   |
+ 2|three |

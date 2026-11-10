@@ -25,7 +25,11 @@ pub fn dump(term: &mut Terminal) -> String {
         out.push_str("reverse video\n");
     }
     if term.view_offset() > 0 {
-        out.push_str(&format!("view {}\n", term.view_offset()));
+        out.push_str(&format!("view {}", term.view_offset()));
+        if snap.fraction() > 0.0 {
+            out.push_str(&format!(" moved up by {} of a row", snap.fraction()));
+        }
+        out.push('\n');
     }
     let mut cells = String::new();
     let mut styles = String::new();

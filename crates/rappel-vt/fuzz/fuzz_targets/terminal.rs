@@ -71,9 +71,14 @@ const BUTTONS: [Option<MouseButton>; 10] = [
 ];
 
 fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
-    let (cols, rows) = (usize::from(term.cols()), usize::from(term.rows()));
+    let scrolled = term.view_offset() > 0;
+    let cols = usize::from(term.cols());
+    let rows = usize::from(term.rows()) + usize::from(scrolled);
     assert_eq!(kept.cursor(), fresh.cursor());
     assert_eq!(kept.reverse_video(), fresh.reverse_video());
+    assert_eq!(kept.fraction(), fresh.fraction());
+    assert!((0.0..1.0).contains(&kept.fraction()));
+    assert!(scrolled || kept.fraction() == 0.0);
     assert_eq!(kept.rows().len(), rows);
     assert_eq!(fresh.rows().len(), rows);
     let cursor = kept.cursor();
@@ -217,25 +222,27 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
             assert!(inner.iter().all(allowed));
         }
         14 => _ = term.mouse_tracking(),
+        15 => term.scroll_view_by(f64::from(i16::from_le_bytes([arg(1), arg(2)])) / 64.0),
         _ => {}
     }
 }
 
 // Exercises the dispatch, the state, resizes, the view, the selection, the
-// replies, the events and the encoding of keys, mouse events and pastes
-// with any bytes: nothing panics, the snapshot kept across reads matches
-// one taken from scratch, every snapshot keeps its invariants: whole rows,
-// wide cells followed by their tails, the cursor on the screen, clusters
-// under their cap and selections inside the rows, replies are ASCII,
-// titles hold no controls, working directories are absolute and hold no
-// NUL, keys are UTF-8, mouse reports have one of their forms, and pastes
-// hold no ESC nor a control that the TTY acts on.
-// Simulates a program that writes anything, read from the PTY in chunks of
-// 1 to 256 bytes, one length per input, on screens from the smallest rappel
+// replies, the events and the encoding of keys, mouse events and pastes with
+// any bytes: nothing panics, the snapshot kept across reads matches one
+// taken from scratch, every snapshot keeps its invariants: whole rows, one
+// more row and a fraction below one row while the view is scrolled back and
+// no fraction at the bottom, wide cells followed by their tails, the cursor
+// on the screen, clusters under their cap and selections inside the rows,
+// replies are ASCII, titles hold no controls, working directories are
+// absolute and hold no NUL, keys are UTF-8, mouse reports have one of their
+// forms, and pastes hold no ESC nor a control that the TTY acts on.
+// Simulates a program that writes anything, read from the PTY in chunks of 1
+// to 256 bytes, one length per input, on screens from the smallest rappel
 // allows up to 127 by 63 cells, under a scrollback limit of up to 255 KiB,
-// while the user resizes the window, scrolls back, jumps between prompts,
-// selects, moves the focus, switches between dark and light, types, uses
-// the mouse and pastes.
+// while the user resizes the window, scrolls back by rows and by fractions
+// of a row, jumps between prompts, selects, moves the focus, switches
+// between dark and light, types, uses the mouse and pastes.
 fuzz_target!(|data: &[u8]| {
     // The first four bytes pick the screen size, the length of a read and
     // the scrollback limit.

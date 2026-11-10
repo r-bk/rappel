@@ -9,11 +9,12 @@ cursor 1,0 visible Block
  1|      |
  2|status|
 size 6x3
-cursor 2,0 hidden Block
+cursor 3,0 visible Block
 view 2
  0|one   |
  1|two   |
  2|three |
+ 3|      |
 region below the top
 size 6x3
 cursor 2,0 visible Block
@@ -43,11 +44,12 @@ cursor 1,3 visible Block
  1|      |
  2|      |
 size 6x3
-cursor 2,3 hidden Block
+cursor 3,3 visible Block
 view 2
  0|one   |
  1|two   |
  2|      |
+ 3|      |
 scroll down
 size 6x3
 cursor 0,3 visible Block

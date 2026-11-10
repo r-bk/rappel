@@ -53,6 +53,7 @@ pub struct Snapshot {
     rows: Vec<SnapshotRow>,
     cursor: SnapshotCursor,
     reverse_video: bool,
+    fraction: f32,
 }
 
 impl Snapshot {
@@ -68,12 +69,17 @@ impl Snapshot {
         self.reverse_video
     }
 
+    pub fn fraction(&self) -> f32 {
+        self.fraction
+    }
+
     pub(crate) fn update<'a>(
         &mut self,
         grid: impl Iterator<Item = (&'a mut Row, Option<Range<u16>>)>,
         cols: usize,
         cursor: SnapshotCursor,
         reverse_video: bool,
+        fraction: f32,
     ) {
         let mut old = std::mem::take(&mut self.rows);
         old.sort_unstable_by_key(|row| row.id);
@@ -100,5 +106,6 @@ impl Snapshot {
         self.rows = rows;
         self.cursor = cursor;
         self.reverse_video = reverse_video;
+        self.fraction = fraction;
     }
 }
