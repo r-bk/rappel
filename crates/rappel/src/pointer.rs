@@ -86,6 +86,10 @@ impl Pointer {
         self.origin = origin;
     }
 
+    pub fn holds(&self) -> bool {
+        self.held.is_some()
+    }
+
     pub fn tracking(&self) -> bool {
         self.tracking
     }

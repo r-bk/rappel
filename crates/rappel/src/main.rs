@@ -28,7 +28,7 @@ use crate::{
     args::Options,
     bindings::{Binding, Bindings},
     errors::{Error, category},
-    frame::Frame,
+    frame::{Frame, Hit, MARGIN},
     io::Io,
     pointer::Pointer,
     strip::{Action, Strip},
@@ -47,6 +47,7 @@ const HOTKEY: &str = "toggle";
 const HOTKEY_TRIGGER: &str = "F11";
 const WINDOW_COLS: u32 = 80;
 const WINDOW_ROWS: u32 = 24;
+const MIN_COLS: u32 = 2;
 const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--remap] [--monitor <connector>]
        rappel --window [--opacity <0 to 1>]";
 
@@ -136,6 +137,11 @@ fn run(options: &Options) -> Result<(), Error> {
         let cell = fonts.cell(1.0)?;
         let height = WINDOW_ROWS * cell.height + StripView::height(1.0);
         platform.set_window_size(WINDOW_COLS * cell.width, height);
+        let min_width = (MIN_COLS * cell.width).max(StripView::min_width(1.0));
+        platform.set_min_size(min_width, StripView::height(1.0) + cell.height);
+        if renderer.draws_translucent() {
+            platform.set_margin(MARGIN);
+        }
     }
     let mut focused = false;
     let mut strip = options.window.then(|| StripView::new(TITLE, focused));
@@ -239,6 +245,23 @@ fn run(options: &Options) -> Result<(), Error> {
                 }
                 Event::Pointer(event) => {
                     let leave = event.kind == PointerKind::Leave;
+                    let held = strip_input.holds() || pointer.holds();
+                    let hit = frame.map_or(
+                        Hit {
+                            content: true,
+                            ..Hit::default()
+                        },
+                        |frame| frame.hit(&event, held),
+                    );
+                    if let (Some(edge), true) = (hit.edge, hit.resize) {
+                        platform.start_resize(edge);
+                    }
+                    let edge = hit.edge.map(PointerShape::Resize);
+                    if !hit.content {
+                        chrome = Some(edge.unwrap_or(PointerShape::Arrow));
+                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        continue;
+                    }
                     let on_strip =
                         !leave && (strip_input.holds() || pointer.above_terminal(&event));
                     if let (Some(frame), true) = (frame, strip.is_some() && (on_strip || leave)) {
@@ -258,7 +281,7 @@ fn run(options: &Options) -> Result<(), Error> {
                             None => {}
                         }
                     }
-                    chrome = on_strip.then_some(PointerShape::Arrow);
+                    chrome = edge.or(on_strip.then_some(PointerShape::Arrow));
                     platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
                     if on_strip {
                         continue;
@@ -373,6 +396,7 @@ fn run(options: &Options) -> Result<(), Error> {
             let row = strip.row(&mut fonts, scale, (area.x, area.y), area.width)?;
             scene.strips.push(row);
         }
+        scene.body = (frame.margin > 0).then(|| frame.body());
         scene.background.a = alpha;
         scene.opacity = level as f32;
         platform.request_frame();

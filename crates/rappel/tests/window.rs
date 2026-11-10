@@ -14,6 +14,8 @@ const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const KEY_ESC: u32 = 1;
+const KEY_LEFT: u32 = 105;
+const KEY_LEFTMETA: u32 = 125;
 
 fn rgb(pixel: [u8; 4]) -> [u8; 3] {
     [pixel[0], pixel[1], pixel[2]]
@@ -230,8 +232,8 @@ fn maximizes_and_opens_the_menu_from_its_strip() {
             }))
         })
         .unwrap();
-    // A right click on the strip opens the window menu, and Escape closes
-    // it.
+    // A right click on the strip opens the window menu where the pointer
+    // is, and Escape closes it.
     let window = shown(&mut session, &mut rappel);
     session
         .move_pointer(f64::from(window.x + 60), f64::from(window.y + 18))
@@ -245,6 +247,10 @@ fn maximizes_and_opens_the_menu_from_its_strip() {
             Ok(session.eval::<bool>(menu)?.then_some(()))
         })
         .unwrap();
+    let at: [f64; 2] = session
+        .eval("Main.wm._windowMenuManager._sourceActor.get_position()")
+        .unwrap();
+    assert_eq!(at, [f64::from(window.x + 60), f64::from(window.y + 18)]);
     session.press_key(KEY_ESC).unwrap();
     session
         .wait_for("the window menu to close", |session| {
@@ -278,4 +284,150 @@ fn closes_from_the_close_button() {
             Ok((rappel.has_exited() && gone).then_some(()))
         })
         .unwrap();
+}
+
+// Exercises the margin of window mode on GNOME Shell.
+// Simulates rappel opening its window over the desktop: the margin of
+// 12 px around it shows the desktop, a drag from the margin at the
+// bottom right corner resizes the window by the drag but not below the
+// smallest window, and a maximized window has no margin, so that its
+// strip reaches the corner of the work area.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn resizes_from_a_transparent_margin() {
+    logs();
+    let mut session = session(1);
+    let desktop = session.frame().unwrap();
+    let mut rappel = start(&mut session, &["--window"]);
+    let before = shown(&mut session, &mut rappel);
+    // The margin left of the window and below it shows the desktop.
+    let frame = session.frame().unwrap();
+    for (x, y) in [
+        (before.x - 6, before.y + 100),
+        (before.x + 100, before.y + before.height + 6),
+    ] {
+        let (x, y) = (x as u32, y as u32);
+        assert_eq!(frame.pixel(x, y), desktop.pixel(x, y));
+    }
+    // A drag from the margin at the bottom right corner resizes the window
+    // by the drag.
+    let corner = (
+        f64::from(before.x + before.width + 6),
+        f64::from(before.y + before.height + 6),
+    );
+    session.move_pointer(corner.0, corner.1).unwrap();
+    session.hold_button(BTN_LEFT).unwrap();
+    for step in 1..=10 {
+        let step = f64::from(step);
+        session
+            .move_pointer(corner.0 + step * 5.0, corner.1 + step * 4.0)
+            .unwrap();
+    }
+    session.release_button(BTN_LEFT).unwrap();
+    let grown = (before.width + 50, before.height + 40);
+    session
+        .wait_for("the window to grow", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.filter(|window| (window.width, window.height) == grown))
+        })
+        .unwrap();
+    // The terminal still starts below the strip, at the left edge.
+    let after = shown(&mut session, &mut rappel);
+    assert_eq!((after.x, after.y), (before.x, before.y));
+    // A drag far up and to the left stops at the smallest window: the
+    // strip with room for its close button, and one row.
+    let corner = (
+        f64::from(after.x + after.width + 6),
+        f64::from(after.y + after.height + 6),
+    );
+    session.move_pointer(corner.0, corner.1).unwrap();
+    session.hold_button(BTN_LEFT).unwrap();
+    for step in 1..=10 {
+        let step = f64::from(step);
+        session
+            .move_pointer(corner.0 - step * 100.0, corner.1 - step * 100.0)
+            .unwrap();
+    }
+    session.release_button(BTN_LEFT).unwrap();
+    let smallest = (38, STRIP_HEIGHT + cell().1);
+    session
+        .wait_for("the smallest window", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(
+                focused(session, APP_ID)?
+                    .filter(|window| (window.width, window.height) == smallest),
+            )
+        })
+        .unwrap();
+    let after = shown(&mut session, &mut rappel);
+    // Maximized by a double click left of the close button, the window
+    // has no margin: the strip starts at the corner of the work area.
+    let area: [i32; 4] = session
+        .eval(
+            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
+            [a.x, a.y, a.width, a.height]",
+        )
+        .unwrap();
+    double_click(&session, (f64::from(after.x + 2), f64::from(after.y + 18)));
+    session
+        .wait_for("the strip at the corner of the work area", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let Some(window) = focused(session, APP_ID)? else {
+                return Ok(None);
+            };
+            let corner = rgb(session.frame()?.pixel(area[0] as u32, area[1] as u32));
+            Ok((maximized(session, &window) && corner == STRIP).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises a tiled window of window mode on GNOME Shell.
+// Simulates Super+Left, which tiles the window to the left half of the
+// work area: the window keeps its margin, as GTK keeps its own, but a drag
+// from the margin at its right no longer resizes it.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn takes_no_resize_while_tiled() {
+    logs();
+    let mut session = session(1);
+    let desktop = session.frame().unwrap();
+    let mut rappel = start(&mut session, &["--window"]);
+    shown(&mut session, &mut rappel);
+    let area: [i32; 4] = session
+        .eval(
+            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
+            [a.x, a.y, a.width, a.height]",
+        )
+        .unwrap();
+    // Super+Left tiles the window to the left half of the work area.
+    session.hold_key(KEY_LEFTMETA).unwrap();
+    session.press_key(KEY_LEFT).unwrap();
+    session.release_key(KEY_LEFTMETA).unwrap();
+    let half = [area[0], area[1], area[2] / 2, area[3]];
+    let tiled = session
+        .wait_for("the window to tile", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?
+                .filter(|window| [window.x, window.y, window.width, window.height] == half))
+        })
+        .unwrap();
+    // The margin right of the window shows the desktop, and a drag from it
+    // leaves the size as it is.
+    let edge = (
+        f64::from(tiled.x + tiled.width + 6),
+        f64::from(tiled.y + tiled.height / 2),
+    );
+    let (x, y) = (edge.0 as u32, edge.1 as u32);
+    assert_eq!(session.frame().unwrap().pixel(x, y), desktop.pixel(x, y));
+    session.move_pointer(edge.0, edge.1).unwrap();
+    session.hold_button(BTN_LEFT).unwrap();
+    for step in 1..=10 {
+        session
+            .move_pointer(edge.0 + f64::from(step) * 10.0, edge.1)
+            .unwrap();
+    }
+    session.release_button(BTN_LEFT).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    let after = focused(&session, APP_ID).unwrap().unwrap();
+    assert_eq!((after.width, after.height), (tiled.width, tiled.height));
 }
