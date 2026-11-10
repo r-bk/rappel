@@ -340,9 +340,45 @@ sizes and no outlines fails at any other size
 > not pass
 > ([freetype.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/freetype.h#L3419-L3428)).
 
-> Not built yet: box drawing, block elements, braille and the other
-> symbols that plan step 15 lists come from fonts too, so their lines can
-> break between cells and rows. That step draws them in code.
+> Not built yet: braille, the Powerline separators and the symbols for
+> legacy computing come from fonts, so their shapes can break between
+> cells and rows. Plan step 15 draws them in code too.
+
+### Characters rappel draws itself
+
+A glyph of a font need not reach the edges of its cell, so the lines of a
+frame drawn with box drawing characters can break between cells and rows.
+In the band, a vertical line broke by a pixel or two at every row. So
+`rappel-text` draws some characters itself, to the size of the cell
+(vision 10.4; `draw` in `crates/rappel-text/src/drawn/mod.rs`):
+
+| Characters       | What                                               |
+| ---------------- | -------------------------------------------------- |
+| U+2500 to U+257F | box drawing: lines, corners, dashes, arcs          |
+| U+2580 to U+259F | block elements: halves, eighths, quadrants, shades |
+| U+23BA to U+23BD | the scan lines of the DEC line drawing set         |
+
+1. **Draw on a canvas.** The canvas is the cell with a margin of a quarter
+   of the cell on each side, for the diagonals that reach past its
+   corners. Lines and blocks are rectangles on whole pixels. Arcs and
+   diagonals are paths that zeno, the rasterizer of the skrifa backend,
+   antialiases. The coverage is gray, with either antialiasing.
+2. **Make the lines as thick as in Guake.** A light line is a fifth of the
+   cell width, at least a pixel, and a heavy one two pixels more. A double
+   line is two light lines with a light line between them. At an edge of
+   the cell, a line covers the same pixels as the same line in the next
+   cell, so the two join.
+3. **Trim it.** The empty rows and columns around the drawing are cut
+   off. The bitmap is placed from the top left corner of its cell, not
+   from the baseline as a glyph of a font is.
+4. **Keep it.** The glyph key of a drawn glyph is its character and the
+   size of the cell, so the glyph cache and the atlases keep it as they
+   keep a glyph of a font.
+
+`Fonts::place` takes the drawing only for a cell that holds the character
+alone, so a box drawing character with an accent combined with it comes
+from the font, with the accent. Bold and italic cells get the same
+drawing.
 
 ### Grayscale and subpixel text
 
@@ -803,6 +839,9 @@ sequenceDiagram
         UI->>Text: shape the text, look up each glyph
         alt glyph in the cache
             Text-->>UI: the cached bitmap
+        else a character that rappel-text draws itself
+            Text->>Text: draw it to the size of the cell
+            Text-->>UI: the new bitmap
         else not drawn yet
             Text->>Text: FreeType rasterizes it
             Text-->>UI: the new bitmap
