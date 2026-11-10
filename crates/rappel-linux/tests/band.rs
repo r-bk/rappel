@@ -56,6 +56,7 @@ enum Request {
     Paste(Selection),
     PasteAndWait(Selection),
     Unmap,
+    Title(&'static str),
 }
 
 impl Band {
@@ -115,6 +116,7 @@ impl Band {
                             timeout = Duration::from_secs(5);
                         }
                         Request::Unmap => platform.unmap(),
+                        Request::Title(title) => platform.set_title(title),
                     }
                 }
                 let start = Instant::now();
@@ -413,7 +415,8 @@ fn shows_the_band_over_a_click_through_toplevel() {
 // than a band on a maximized toplevel: the window takes the size that
 // rappel asks for, shows what rappel draws over all of it, paces the
 // frames with its own frame callbacks, passes rappel the pointer at its
-// place in the window, and stays mapped when rappel asks to unmap it.
+// place in the window, stays mapped when rappel asks to unmap it, and
+// takes the titles that rappel gives it.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn draws_straight_into_a_window() {
@@ -500,6 +503,15 @@ fn draws_straight_into_a_window() {
         .unwrap();
     assert!(focused(&session, APP_ID).unwrap().is_some());
     assert!(band.focused.load(Ordering::Relaxed));
+    // A new title shows as the title of the window.
+    assert_eq!(window.title, "rappel");
+    band.request(Request::Title("vim notes.txt"));
+    session
+        .wait_for("the new title", |session| {
+            band.check();
+            Ok(focused(session, APP_ID)?.filter(|window| window.title == "vim notes.txt"))
+        })
+        .unwrap();
 }
 
 // Exercises the pointer over the band on GNOME Shell.

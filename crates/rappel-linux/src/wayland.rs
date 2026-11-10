@@ -86,6 +86,7 @@ use crate::{
 };
 
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
+const TITLE_BYTES: usize = 1024;
 const SCALE_DENOMINATOR: f64 = 120.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -240,6 +241,14 @@ impl Platform {
 
     pub fn set_window_size(&mut self, width: u32, height: u32) {
         self.state.window_size = Some((width.max(1), height.max(1)));
+    }
+
+    pub fn set_title(&mut self, title: &str) {
+        let title = bounded(title);
+        title.clone_into(&mut self.state.title);
+        if let Some(toplevel) = &self.state.toplevel {
+            toplevel.window.set_title(title.to_owned());
+        }
     }
 
     pub fn set_opaque(&mut self, opaque: bool) {
@@ -1261,3 +1270,27 @@ impl Dispatch2<WpFractionalScaleV1, State> for Scale {
 
 delegate_registry!(State);
 delegate_dispatch2!(State);
+
+fn bounded(title: &str) -> &str {
+    &title[..title.floor_char_boundary(TITLE_BYTES)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Exercises the bound on the title of the window.
+    // Simulates a short title, a long one, and a long one whose bound falls
+    // inside a character of two bytes.
+    #[test]
+    fn bounds_the_title_to_a_whole_character() {
+        // A short title stays as it is.
+        assert_eq!(bounded("vim notes.txt"), "vim notes.txt");
+        // A long title keeps its first 1024 bytes.
+        let long = "a".repeat(5000);
+        assert_eq!(bounded(&long).len(), 1024);
+        // A character across the bound goes whole.
+        let across = format!("{}\u{e9}", "a".repeat(1023));
+        assert_eq!(bounded(&across), "a".repeat(1023));
+    }
+}
