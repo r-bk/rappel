@@ -11,7 +11,7 @@ use std::{
 };
 
 use rappel_render::{
-    Correction, Presented, Renderer, RendererOptions, WindowRenderer, errors::kind::*,
+    Correction, Instance, Presented, Renderer, RendererOptions, WindowRenderer, errors::kind::*,
 };
 use rappel_text::{Bitmap, Format};
 use rappel_ui::{Glyph, Rgba, Row, Scene};
@@ -413,7 +413,7 @@ fn scene(width: u32, height: u32, glyphs: &[Glyph]) -> Scene<'_> {
 fn presents_what_it_draws_offscreen() {
     // Make a renderer for a window of the in-process compositor.
     let (compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
     assert!(renderer.is_software());
     assert!(renderer.draws_subpixel());
     assert!(renderer.draws_translucent());
@@ -434,7 +434,7 @@ fn presents_what_it_draws_offscreen() {
 #[test]
 fn follows_the_size_of_the_scene() {
     let (compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
     let mut offscreen = Renderer::new(options()).unwrap();
     let bitmaps = bitmaps();
     for (width, height) in [(64, 32), (40, 48), (64, 32)] {
@@ -454,7 +454,7 @@ fn follows_the_size_of_the_scene() {
 #[test]
 fn refuses_scenes_it_cannot_present() {
     let (_compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
     // A zero-sized scene is an error, not a crash.
     let empty = Scene {
         width: 0,
@@ -480,7 +480,7 @@ fn refuses_scenes_it_cannot_present() {
 #[test]
 fn reports_a_lost_surface() {
     let (compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
     // Close the compositor's end of the connection.
     drop(compositor);
     // Presenting is an error, not a crash.

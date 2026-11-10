@@ -19,7 +19,7 @@ use rappel_linux::{
     Event, Platform, PlatformOptions, PointerEvent, PointerKind, PointerShape, Selection, Shortcut,
 };
 use rappel_pty::{Shell, Size};
-use rappel_render::{Presented, RendererOptions, WindowRenderer};
+use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
 use rappel_ui::{Fonts, Palette, Rgba, StripView, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
@@ -108,7 +108,12 @@ fn run(options: &Options) -> Result<(), Error> {
         monitor: options.monitor.clone(),
         window: options.window,
     })?;
-    let mut renderer = WindowRenderer::new(RendererOptions::default(), platform.surface_handle()?)?;
+    let instance = Instance::default();
+    let mut renderer = WindowRenderer::new(
+        &instance,
+        RendererOptions::default(),
+        platform.surface_handle()?,
+    )?;
     tracing::info!(
         adapter = renderer.adapter_name(),
         software = renderer.is_software(),
