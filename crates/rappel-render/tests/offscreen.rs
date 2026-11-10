@@ -72,6 +72,7 @@ impl Drawing {
                 decorations: &self.decorations,
             }],
             cursor: &self.cursor,
+            strips: Vec::new(),
         }
     }
 }
@@ -104,6 +105,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
             })
             .collect(),
         cursor: &[],
+        strips: Vec::new(),
     }
 }
 
@@ -320,13 +322,33 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
         .flat_map(|_| background)
         .collect();
     let shift = -(scene.offset as i32);
-    for row in &scene.rows {
-        for rect in row.backgrounds {
-            blend_line(&mut pixels, scene, &fill(rect, row.y + shift));
+    paint(&mut pixels, scene, &scene.rows, shift, blend);
+    for rect in scene.cursor {
+        blend_line(&mut pixels, scene, &fill(rect, shift));
+    }
+    if let Some(area) = scene.area {
+        let inside = |at: u32, start: i32, length: u32| {
+            let at = i64::from(at);
+            at >= i64::from(start) && at < i64::from(start) + i64::from(length)
+        };
+        for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i as u32 % scene.width, i as u32 / scene.width);
+            if !inside(x, area.x, area.width) || !inside(y, area.y, area.height) {
+                *pixel = background;
+            }
         }
     }
-    for (row, glyph) in scene
-        .rows
+    paint(&mut pixels, scene, &scene.strips, 0, blend);
+    pixels
+}
+
+fn paint(pixels: &mut [u8], scene: &Scene, rows: &[Row], shift: i32, blend: &Blend) {
+    for row in rows {
+        for rect in row.backgrounds {
+            blend_line(pixels, scene, &fill(rect, row.y + shift));
+        }
+    }
+    for (row, glyph) in rows
         .iter()
         .flat_map(|row| row.glyphs.iter().map(move |glyph| (row, glyph)))
     {
@@ -355,31 +377,15 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
             }
         }
     }
-    for row in &scene.rows {
+    for row in rows {
         for line in row.decorations {
             let line = Decoration {
                 y: row.y + shift + line.y,
                 ..*line
             };
-            blend_line(&mut pixels, scene, &line);
+            blend_line(pixels, scene, &line);
         }
     }
-    for rect in scene.cursor {
-        blend_line(&mut pixels, scene, &fill(rect, shift));
-    }
-    if let Some(area) = scene.area {
-        let inside = |at: u32, start: i32, length: u32| {
-            let at = i64::from(at);
-            at >= i64::from(start) && at < i64::from(start) + i64::from(length)
-        };
-        for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let (x, y) = (i as u32 % scene.width, i as u32 / scene.width);
-            if !inside(x, area.x, area.width) || !inside(y, area.y, area.height) {
-                *pixel = background;
-            }
-        }
-    }
-    pixels
 }
 
 fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
@@ -1062,6 +1068,72 @@ fn moves_kept_rows_by_the_offset_and_clips_them_to_the_area() {
     );
 }
 
+// Exercises the strips of a scene.
+// Simulates the strip of window mode over a terminal scrolled by pixels:
+// the strip stays where it is while the offset moves the rows of the
+// terminal up, is not cut by the area of the terminal, and keeps its
+// instances from frame to frame under the same id as a row of the
+// terminal.
+#[test]
+fn draws_strips_where_they_are_over_the_whole_frame() {
+    let colors = [
+        Rgba::opaque(0xcc, 0x66, 0x66),
+        Rgba::opaque(0x4e, 0x9a, 0x06),
+    ];
+    let strip_color = Rgba::opaque(0x2e, 0x2e, 0x32);
+    let rgba = |color: Rgba| [color.r, color.g, color.b, color.a];
+    let glyph = square(6, |x, y| (x * 40 + y * 10) as u8);
+    let key = keys(1)[0];
+    let strip = |fill: Rgba| Content {
+        id: 1,
+        y: 0,
+        damaged: true,
+        backgrounds: vec![rect(0, 0, (WIDTH, 10), fill)],
+        glyphs: vec![at(2, 2, Some(key), &glyph)],
+    };
+    fn scene<'a>(rows: &'a [Content], strip: &'a Content) -> Scene<'a> {
+        let as_row = |row: &'a Content| Row {
+            id: row.id,
+            y: row.y,
+            damaged: row.damaged,
+            backgrounds: &row.backgrounds,
+            glyphs: &row.glyphs,
+            decorations: &[],
+        };
+        Scene {
+            offset: 4,
+            area: Some(Area {
+                x: 0,
+                y: 10,
+                width: WIDTH,
+                height: 20,
+            }),
+            strips: vec![as_row(strip)],
+            ..band(rows)
+        }
+    }
+    let rows = |fills: [Rgba; 2]| -> Vec<Content> {
+        (0..2)
+            .map(|i| content(i as u64 + 1, 10 + 10 * i as i32, fills[i], Vec::new()))
+            .collect()
+    };
+    let mut renderer = renderer();
+    // The first frame draws the strip at the top, over the part of the
+    // first row that the offset moves under it.
+    let first = rows(colors);
+    let drawn = strip(strip_color);
+    let frame = renderer.draw(&scene(&first, &drawn)).unwrap();
+    assert_close(&frame, &scene(&first, &drawn));
+    assert_eq!(pixel(&frame, 30, 0), rgba(strip_color));
+    assert_eq!(pixel(&frame, 30, 9), rgba(strip_color));
+    assert_eq!(pixel(&frame, 30, 10), rgba(colors[0]));
+    assert_eq!(pixel(&frame, 30, 16), rgba(colors[1]));
+    // The next frame keeps the strip and the rows that it holds.
+    let given: Vec<Content> = rows([WHITE; 2]).into_iter().map(kept).collect();
+    let frame = renderer.draw(&scene(&given, &kept(strip(WHITE)))).unwrap();
+    assert_close(&frame, &scene(&first, &drawn));
+}
+
 // Exercises a row with a glyph that has no key.
 // Simulates a row of the sample's full blocks, which the renderer places
 // again on every frame, and in the next frame a damaged row whose glyph
@@ -1106,6 +1178,52 @@ fn places_every_row_again_when_its_buffers_are_full() {
         let shown = [top(), dots()];
         assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&shown));
     }
+}
+
+// Exercises a strip that fills the instance buffers.
+// Simulates a strip that turns from one fill into 3000, more than twice
+// the first buffers hold, over a kept row of the terminal, so that the
+// renderer places every row and strip again in buffers large enough for
+// both.
+#[test]
+fn places_strips_again_with_the_rows_in_larger_buffers() {
+    let mut renderer = renderer();
+    let top = || content(1, 16, Rgba::opaque(0xcc, 0x66, 0x66), Vec::new());
+    let strip = |fills: Vec<Rect>| Content {
+        id: 1,
+        y: 0,
+        damaged: true,
+        backgrounds: fills,
+        glyphs: Vec::new(),
+    };
+    fn scene<'a>(rows: &'a [Content], strip: &'a Content) -> Scene<'a> {
+        Scene {
+            strips: vec![Row {
+                id: strip.id,
+                y: strip.y,
+                damaged: strip.damaged,
+                backgrounds: &strip.backgrounds,
+                glyphs: &strip.glyphs,
+                decorations: &[],
+            }],
+            ..band(rows)
+        }
+    }
+    // The first frame draws the row and a strip of one fill.
+    let one = strip(vec![rect(0, 0, (WIDTH, 10), LIGHT)]);
+    let first = [top()];
+    assert_close(
+        &renderer.draw(&scene(&first, &one)).unwrap(),
+        &scene(&first, &one),
+    );
+    // The next frame keeps the row under a strip of 3000 dots.
+    let color = Rgba::opaque(0x4e, 0x9a, 0x06);
+    let dots: Vec<Rect> = (0..3000)
+        .map(|i| rect(i % WIDTH as i32, i / WIDTH as i32 % 10, (1, 1), color))
+        .collect();
+    let many = strip(dots);
+    let frame = renderer.draw(&scene(&[kept(top())], &many)).unwrap();
+    assert_close(&frame, &scene(&first, &many));
 }
 
 // Exercises a full atlas while the renderer keeps rows.

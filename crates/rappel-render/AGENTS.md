@@ -42,6 +42,10 @@ add to it.
   the table of tops, so a scroll by pixels uploads no row. A frame draws
   them only inside the area of the scene, clipped by a scissor; the
   background covers the whole frame.
+- The strips of a scene are rows drawn after the cursor shapes, over the
+  whole frame: the offset does not move them and the area does not clip
+  them. The renderer keeps them as it keeps the rows, under ids of their
+  own, which may repeat those of the rows.
 - A frame that keeps rows never evicts a glyph, because it has not
   touched the glyphs of the rows it keeps. When a glyph would need an
   eviction or a larger atlas, or a row does not fit in its buffer, the

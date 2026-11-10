@@ -15,7 +15,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   is placed from its top, so that a scrolled row keeps its content. Only
   the cursor shapes lie outside the rows. The offset of the scene moves
   the rows and the cursor shapes up, and its area clips them, so that
-  `rappel-render` applies both without the rows changing.
+  `rappel-render` applies both without the rows changing. The strips of
+  the scene are rows that neither touches, drawn over the terminal.
 - The terminal view gives the scene the fraction of a row by which the
   view moves its rows up, rounded to whole device pixels by `row_offset`,
   and the area of the rows that fit the scene, at least one, across its

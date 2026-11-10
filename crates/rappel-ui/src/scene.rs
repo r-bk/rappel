@@ -81,6 +81,7 @@ pub struct Scene<'a> {
     pub area: Option<Area>,
     pub rows: Vec<Row<'a>>,
     pub cursor: &'a [Rect],
+    pub strips: Vec<Row<'a>>,
 }
 
 impl Default for Scene<'_> {
@@ -94,6 +95,7 @@ impl Default for Scene<'_> {
             area: None,
             rows: Vec::new(),
             cursor: &[],
+            strips: Vec::new(),
         }
     }
 }

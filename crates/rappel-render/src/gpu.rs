@@ -99,6 +99,12 @@ pub struct Renderer {
     gpu: Gpu,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Part {
+    Terminal,
+    Strip,
+}
+
 pub(crate) struct Gpu {
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
@@ -114,7 +120,7 @@ pub(crate) struct Gpu {
     lcd: Option<Pass>,
     shapes: Shapes,
     slots: Slots,
-    held: HashMap<u64, Held>,
+    held: HashMap<(Part, u64), Held>,
     once: Vec<Held>,
     frame: u64,
 }
@@ -315,6 +321,7 @@ impl Gpu {
         }
         draws.cursor = 0..cursor.len();
         draws.clip = clip(scene);
+        draws.frame = [scene.width, scene.height];
         self.slots.set(CURSOR_SLOT, shift(scene));
         for layer in [
             &self.gray.layer,
@@ -369,39 +376,13 @@ impl Gpu {
         self.shapes.under.begin();
         self.shapes.over.begin();
         let mut draws = Draws::default();
-        let shift = shift(scene);
-        for row in &scene.rows {
-            let top = row.y.saturating_add(shift);
-            if !full
-                && !row.damaged
-                && let Some(held) = self
-                    .held
-                    .get_mut(&row.id)
-                    .filter(|held| held.frame != frame)
-            {
-                held.frame = frame;
-                self.slots.set(held.slot, top);
-                draws.rows.add(held);
-                continue;
-            }
-            let seen = self
-                .held
-                .get(&row.id)
-                .is_some_and(|held| held.frame == frame);
-            if !seen && let Some(old) = self.held.remove(&row.id) {
-                self.slots.give(old.slot);
-            }
-            if !full && !self.has_room(&Counts::of(std::slice::from_ref(row))) {
+        let parts = [
+            (Part::Terminal, &scene.rows, shift(scene), &mut draws.rows),
+            (Part::Strip, &scene.strips, 0, &mut draws.strips),
+        ];
+        for (part, rows, shift, runs) in parts {
+            if !self.place_rows(part, rows, shift, full, runs)? {
                 return Ok(None);
-            }
-            let Some((held, lasting)) = self.place_row(row, top, full)? else {
-                return Ok(None);
-            };
-            draws.rows.add(&held);
-            if lasting && !seen {
-                self.held.insert(row.id, held);
-            } else {
-                self.once.push(held);
             }
         }
         let slots = &mut self.slots;
@@ -413,6 +394,47 @@ impl Gpu {
             shown
         });
         Ok(Some(draws))
+    }
+
+    fn place_rows(
+        &mut self,
+        part: Part,
+        rows: &[Row],
+        shift: i32,
+        full: bool,
+        runs: &mut Runs,
+    ) -> Result<bool, Error> {
+        let frame = self.frame;
+        for row in rows {
+            let top = row.y.saturating_add(shift);
+            let key = (part, row.id);
+            if !full
+                && !row.damaged
+                && let Some(held) = self.held.get_mut(&key).filter(|held| held.frame != frame)
+            {
+                held.frame = frame;
+                self.slots.set(held.slot, top);
+                runs.add(held);
+                continue;
+            }
+            let seen = self.held.get(&key).is_some_and(|held| held.frame == frame);
+            if !seen && let Some(old) = self.held.remove(&key) {
+                self.slots.give(old.slot);
+            }
+            if !full && !self.has_room(&Counts::of(std::slice::from_ref(row))) {
+                return Ok(false);
+            }
+            let Some((held, lasting)) = self.place_row(row, top, full)? else {
+                return Ok(false);
+            };
+            runs.add(&held);
+            if lasting && !seen {
+                self.held.insert(key, held);
+            } else {
+                self.once.push(held);
+            }
+        }
+        Ok(true)
     }
 
     fn place_row(
@@ -508,7 +530,7 @@ impl Gpu {
     }
 
     fn clear_layers(&mut self, scene: &Scene) -> Result<(), Error> {
-        let counts = Counts::of(&scene.rows);
+        let counts = Counts::of(&scene.rows).and(Counts::of(&scene.strips));
         let largest = [counts.under, counts.gray, counts.lcd, counts.over]
             .into_iter()
             .max()
@@ -526,7 +548,8 @@ impl Gpu {
     }
 
     fn touch(&mut self, scene: &Scene) {
-        for glyph in scene.rows.iter().flat_map(|row| row.glyphs) {
+        let rows = scene.rows.iter().chain(&scene.strips);
+        for glyph in rows.flat_map(|row| row.glyphs) {
             let Some(key) = glyph.key else {
                 continue;
             };
@@ -592,6 +615,9 @@ impl Gpu {
                 self.shapes
                     .draw(&mut render, &self.shapes.cursor, &[draws.cursor]);
             }
+            let [width, height] = draws.frame;
+            render.set_scissor_rect(0, 0, width, height);
+            self.draw_runs(&mut render, &draws.strips);
         }
         encoder
     }
@@ -709,6 +735,15 @@ impl Counts {
             }
         }
         counts
+    }
+
+    fn and(self, other: Counts) -> Counts {
+        Counts {
+            under: self.under + other.under,
+            gray: self.gray + other.gray,
+            lcd: self.lcd + other.lcd,
+            over: self.over + other.over,
+        }
     }
 }
 
