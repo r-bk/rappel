@@ -42,6 +42,10 @@ add to it.
   the table of tops, so a scroll by pixels uploads no row. A frame draws
   them only inside the area of the scene, clipped by a scissor; the
   background covers the whole frame.
+- The body of a scene, when it has one, is the only part of the frame
+  that the background covers, and the frame is clear outside it. The
+  renderer draws the background there as a fill under the rows, which it
+  keeps as it keeps a row.
 - The strips of a scene are rows drawn after the cursor shapes, over the
   whole frame: the offset does not move them and the area does not clip
   them. The renderer keeps them as it keeps the rows, under ids of their

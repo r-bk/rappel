@@ -177,7 +177,9 @@ fn choose(
 }
 
 fn clear(scene: &Scene, translucent: bool) -> [f32; 4] {
-    if translucent {
+    if translucent && scene.body.is_some() {
+        [0.0; 4]
+    } else if translucent {
         faded(scene.background, opacity(scene))
     } else {
         faded(
@@ -261,5 +263,26 @@ mod tests {
         let a = 128.0 / 255.0;
         assert_eq!(clear(&scene, false), [1.0, 0.0, 0.0, 1.0]);
         assert_eq!(clear(&scene, true), [0.5 * a, 0.0, 0.0, 0.5 * a]);
+    }
+
+    // Exercises the clear color of a scene with a body.
+    // Simulates the window of window mode inside its margin, on a GPU with
+    // premultiplied alpha and on one without.
+    #[test]
+    fn clears_to_transparent_around_a_body() {
+        let scene = Scene {
+            background: Rgba::opaque(0xff, 0, 0),
+            body: Some(rappel_ui::Area {
+                x: 12,
+                y: 12,
+                width: 100,
+                height: 50,
+            }),
+            ..Scene::default()
+        };
+        // The margin stays clear where the window can be translucent.
+        assert_eq!(clear(&scene, true), [0.0; 4]);
+        // Without premultiplied alpha the frame stays opaque.
+        assert_eq!(clear(&scene, false), [1.0, 0.0, 0.0, 1.0]);
     }
 }

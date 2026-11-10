@@ -60,6 +60,7 @@ impl Drawing {
             width: self.width,
             height: self.height,
             background: self.background,
+            body: None,
             opacity: self.opacity,
             offset: 0,
             area: None,
@@ -90,6 +91,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
         width: WIDTH,
         height: HEIGHT,
         background: DARK,
+        body: None,
         opacity: 1.0,
         offset: 0,
         area: None,
@@ -318,9 +320,26 @@ fn blend_line(pixels: &mut [u8], scene: &Scene, line: &Decoration) {
 
 fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
     let background = faded(scene.background, scene).map(|v| (v * 255.0).round() as u8);
-    let mut pixels: Vec<u8> = (0..scene.width * scene.height)
-        .flat_map(|_| background)
+    let clear = if scene.body.is_some() {
+        [0; 4]
+    } else {
+        background
+    };
+    let mut base: Vec<u8> = (0..scene.width * scene.height)
+        .flat_map(|_| clear)
         .collect();
+    if let Some(body) = scene.body {
+        let color = scene.background;
+        let rect = Rect {
+            x: body.x,
+            y: body.y,
+            width: body.width,
+            height: body.height,
+            color,
+        };
+        blend_line(&mut base, scene, &fill(&rect, 0));
+    }
+    let mut pixels = base.clone();
     let shift = -(scene.offset as i32);
     paint(&mut pixels, scene, &scene.rows, shift, blend);
     for rect in scene.cursor {
@@ -331,10 +350,11 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
             let at = i64::from(at);
             at >= i64::from(start) && at < i64::from(start) + i64::from(length)
         };
+        let below = base.as_chunks::<4>().0;
         for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = (i as u32 % scene.width, i as u32 / scene.width);
             if !inside(x, area.x, area.width) || !inside(y, area.y, area.height) {
-                *pixel = background;
+                *pixel = below[i];
             }
         }
     }
@@ -1132,6 +1152,71 @@ fn draws_strips_where_they_are_over_the_whole_frame() {
     let given: Vec<Content> = rows([WHITE; 2]).into_iter().map(kept).collect();
     let frame = renderer.draw(&scene(&given, &kept(strip(WHITE)))).unwrap();
     assert_close(&frame, &scene(&first, &drawn));
+}
+
+// Exercises the body of a scene.
+// Simulates the window of window mode inside its transparent margin of
+// 8 px: the background covers only the body, a row of the terminal and a
+// strip are drawn over it, and the margin stays clear, also when the next
+// frame keeps every row; then the body grows and goes away.
+#[test]
+fn draws_the_background_only_inside_the_body() {
+    let body = Area {
+        x: 8,
+        y: 8,
+        width: WIDTH - 16,
+        height: HEIGHT - 16,
+    };
+    let fills = [rect(8, 0, (10, 4), LIGHT)];
+    fn scene<'a>(body: Area, fills: &'a [Rect], damaged: bool) -> Scene<'a> {
+        let row = Row {
+            id: 1,
+            y: 12,
+            damaged,
+            backgrounds: fills,
+            glyphs: &[],
+            decorations: &[],
+        };
+        Scene {
+            body: Some(body),
+            rows: vec![row],
+            strips: vec![Row { y: 8, ..row }],
+            ..band(&[])
+        }
+    }
+    let mut renderer = renderer();
+    for damaged in [true, false] {
+        let frame = renderer.draw(&scene(body, &fills, damaged)).unwrap();
+        assert_close(&frame, &scene(body, &fills, true));
+        // The margin is clear, the body has the background, and the fills
+        // of the row and of the strip lie over it.
+        assert_eq!(pixel(&frame, 2, 2), [0; 4]);
+        assert_eq!(pixel(&frame, WIDTH - 3, HEIGHT - 3), [0; 4]);
+        assert_eq!(pixel(&frame, 30, 20), [DARK.r, DARK.g, DARK.b, 255]);
+        assert_eq!(pixel(&frame, 9, 9), [LIGHT.r, LIGHT.g, LIGHT.b, 255]);
+        assert_eq!(pixel(&frame, 9, 13), [LIGHT.r, LIGHT.g, LIGHT.b, 255]);
+    }
+    // A body that grows, as in a resize, takes its new size, and a scene
+    // without one, as a maximized window, has the background everywhere,
+    // with no fill of the body left over.
+    let grown = Area {
+        width: WIDTH - 8,
+        height: HEIGHT - 8,
+        ..body
+    };
+    let frame = renderer.draw(&scene(grown, &fills, false)).unwrap();
+    assert_close(&frame, &scene(grown, &fills, true));
+    assert_eq!(
+        pixel(&frame, WIDTH - 3, HEIGHT - 3),
+        [DARK.r, DARK.g, DARK.b, 255]
+    );
+    let whole = |damaged| Scene {
+        body: None,
+        ..scene(body, &fills, damaged)
+    };
+    let frame = renderer.draw(&whole(false)).unwrap();
+    assert_close(&frame, &whole(true));
+    assert_eq!(pixel(&frame, 2, 2), [DARK.r, DARK.g, DARK.b, 255]);
 }
 
 // Exercises a row with a glyph that has no key.

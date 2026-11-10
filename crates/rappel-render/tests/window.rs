@@ -389,6 +389,7 @@ fn scene(width: u32, height: u32, glyphs: &[Glyph]) -> Scene<'_> {
         width,
         height,
         background: TRANSLUCENT,
+        body: None,
         opacity: 1.0,
         offset: 0,
         area: None,

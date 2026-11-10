@@ -149,6 +149,7 @@ impl TerminalView {
             width,
             height,
             background: layout.background,
+            body: None,
             opacity: 1.0,
             offset: layout.offset,
             area: Some(area(place, cell)),
