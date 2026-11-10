@@ -29,6 +29,7 @@ use crate::{Error, errors::kind::*};
 pub const APP_ID: &str = "io.rbk.rappel.reference";
 const SIZE: (i32, i32) = (320, 240);
 const COLORS: [u32; 2] = [0xff20_60c0, 0xffe0_a020];
+const KEY_D: u32 = 32;
 
 struct Client {
     shm: WlShm,
@@ -170,10 +171,15 @@ impl Dispatch<WlKeyboard, ()> for Client {
         qh: &QueueHandle<Self>,
     ) {
         if let wl_keyboard::Event::Key {
+            key,
             state: WEnum::Value(wl_keyboard::KeyState::Pressed),
             ..
         } = event
         {
+            if key == KEY_D {
+                client.closed = true;
+                return;
+            }
             client.color = 1 - client.color;
             client.draw(qh);
         }

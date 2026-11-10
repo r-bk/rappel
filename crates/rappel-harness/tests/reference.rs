@@ -6,6 +6,7 @@ use rappel_harness::{Area, Session, SessionOptions, first_change, monotonic, ref
 const FIRST_COLOR: [u8; 4] = [0x20, 0x60, 0xc0, 0xff];
 const SECOND_COLOR: [u8; 4] = [0xe0, 0xa0, 0x20, 0xff];
 const KEY_A: u32 = 30;
+const KEY_D: u32 = 32;
 
 // Exercises a client window in the session.
 // Simulates the reference client mapping its toplevel on an empty desktop.
@@ -99,6 +100,40 @@ fn types_into_the_reference_client() {
         .wait_for("the reference client to change its color", |session| {
             let frame = session.frame()?;
             Ok((frame.pixel(center.0, center.1) == SECOND_COLOR).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises the end of the reference client.
+// Simulates a press of D in the focused reference client, which ends it
+// as Ctrl+D ends cat in a terminal.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn ends_the_reference_client_with_d() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start the reference client and wait until it has the focus.
+    let mut client = session
+        .spawn("reference", env!("CARGO_BIN_EXE_reference"), [""; 0])
+        .unwrap();
+    session
+        .wait_for("the reference client to get the focus", |session| {
+            Ok(session
+                .windows()?
+                .into_iter()
+                .find(|window| window.app_id == APP_ID && window.focused))
+        })
+        .unwrap();
+    // Press the D key.
+    session.press_key(KEY_D).unwrap();
+    // The client ends, and its window leaves the list of windows.
+    session
+        .wait_for("the reference client to end", |session| {
+            let gone = !session
+                .windows()?
+                .iter()
+                .any(|window| window.app_id == APP_ID);
+            Ok((client.has_exited() && gone).then_some(()))
         })
         .unwrap();
 }
