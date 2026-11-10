@@ -582,7 +582,7 @@ draw one of its glyphs at 13 pt.
 - [x] Pointer, selection and clipboard
 - [x] Box drawing and block elements
 - [x] Braille
-- [ ] Powerline separators
+- [x] Powerline separators
 - [ ] Symbols for legacy computing
 - [ ] Smooth scrolling
 - [ ] Window mode
