@@ -12,10 +12,13 @@ use rappel_harness::{
     reference, summary,
 };
 
-const USAGE: &str = "usage: measure [--rappel PATH] [--foot PATH] [--alacritty PATH] \
+const USAGE: &str = "usage: measure [--rappel PATH] [--ptyxis PATH] [--foot PATH] \
+                     [--alacritty PATH] \
                      [--starts N] [--keys N] [--exits N] [--pause MS]";
 const RAPPEL_ID: &str = "io.rbk.rappel";
 const CAT: [&str; 3] = ["sh", "-c", "cat > /dev/null"];
+const PTYXIS_ID: &str = "org.gnome.Ptyxis";
+const PTYXIS_CAT: [&str; 5] = ["-s", "--", "/bin/sh", "-c", "/bin/cat > /dev/null"];
 const GAP: Duration = Duration::from_millis(157);
 const PAUSE: Duration = Duration::from_millis(300);
 const ADAPTER: &str = "the band is drawn by this GPU";
@@ -23,6 +26,7 @@ const ADAPTER: &str = "the band is drawn by this GPU";
 #[derive(Debug, PartialEq, Eq)]
 struct Options {
     rappel: Option<PathBuf>,
+    ptyxis: Option<PathBuf>,
     foot: Option<PathBuf>,
     alacritty: Option<PathBuf>,
     runs: Runs,
@@ -51,6 +55,7 @@ fn main() -> ExitCode {
 fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
     let mut options = Options {
         rappel: None,
+        ptyxis: None,
         foot: None,
         alacritty: None,
         runs: Runs {
@@ -65,6 +70,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
         let value = args.next()?;
         match flag.to_str()? {
             "--rappel" => options.rappel = Some(value.into()),
+            "--ptyxis" => options.ptyxis = Some(value.into()),
             "--foot" => options.foot = Some(value.into()),
             "--alacritty" => options.alacritty = Some(value.into()),
             "--starts" => options.runs.starts = value.to_str()?.parse().ok()?,
@@ -146,6 +152,15 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
             }],
         ));
     }
+    if let Some(ptyxis) = &options.ptyxis {
+        subjects.push((
+            Subject {
+                env: vec![("PATH", OsString::new())],
+                ..terminal("ptyxis", ptyxis, &PTYXIS_CAT, PTYXIS_ID)
+            },
+            Vec::new(),
+        ));
+    }
     if let Some(foot) = &options.foot {
         subjects.push((terminal("foot", foot, &CAT, "foot"), Vec::new()));
     }
@@ -218,10 +233,8 @@ mod tests {
         // Without options, only the reference client runs, with the
         // default counts.
         let options = parse(args(&[])).unwrap();
-        assert_eq!(
-            (options.rappel, options.foot, options.alacritty),
-            (None, None, None)
-        );
+        assert_eq!((options.rappel, options.ptyxis), (None, None));
+        assert_eq!((options.foot, options.alacritty), (None, None));
         assert_eq!((options.runs.starts, options.runs.keys), (5, 40));
         assert_eq!(options.runs.exits, 5);
         assert_eq!(options.runs.pause, Duration::from_millis(300));
@@ -229,6 +242,8 @@ mod tests {
         let options = parse(args(&[
             "--rappel",
             "/r",
+            "--ptyxis",
+            "/p",
             "--foot",
             "/f",
             "--alacritty",
@@ -244,6 +259,7 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(options.rappel, Some(PathBuf::from("/r")));
+        assert_eq!(options.ptyxis, Some(PathBuf::from("/p")));
         assert_eq!(options.foot, Some(PathBuf::from("/f")));
         assert_eq!(options.alacritty, Some(PathBuf::from("/a")));
         assert_eq!((options.runs.starts, options.runs.keys), (3, 10));
@@ -253,6 +269,25 @@ mod tests {
         assert_eq!(parse(args(&["--terminal", "/t"])), None);
         assert_eq!(parse(args(&["--foot"])), None);
         assert_eq!(parse(args(&["--keys", "many"])), None);
+    }
+
+    // Exercises the subject that measures Ptyxis.
+    // Simulates a command line that names Ptyxis: it runs cat without
+    // systemd-run, which the session cannot reach.
+    #[test]
+    fn runs_ptyxis_on_cat_without_a_path() {
+        let options = parse(args(&["--ptyxis", "/p"])).unwrap();
+        let subjects = subjects(&options).unwrap();
+        // Ptyxis follows the reference client.
+        let names: Vec<_> = subjects.iter().map(|(subject, _)| &subject.name).collect();
+        assert_eq!(names, ["reference", "ptyxis"]);
+        // It gets an empty PATH, so that it finds no systemd-run, and its
+        // command by absolute paths.
+        let ptyxis = &subjects[1].0;
+        assert_eq!(ptyxis.program, PathBuf::from("/p"));
+        assert_eq!(ptyxis.env, [("PATH", OsString::new())]);
+        assert_eq!(ptyxis.args, PTYXIS_CAT.map(OsString::from));
+        assert_eq!(ptyxis.app_id, "org.gnome.Ptyxis");
     }
 
     // Exercises reading the GPU that rappel drew with from its log.
