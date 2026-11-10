@@ -23,7 +23,6 @@ pub struct Subject {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Typed {
     Middle,
-    LeftEdge,
     TopHalf,
 }
 
@@ -211,7 +210,6 @@ fn typed_area(window: &Window, typed: Typed, bounds: (u32, u32)) -> Area {
     let (x, y, width, height) = (window.x, window.y, window.width, window.height);
     let rect = match typed {
         Typed::Middle => (x + width / 2 - 8, y + height / 2 - 8, 16, 16),
-        Typed::LeftEdge => (x, y, width.min(64), height / 2),
         Typed::TopHalf => (x, y, width, height / 2),
     };
     area(rect, bounds)
@@ -351,12 +349,11 @@ mod tests {
         };
         let bounds = (1280, 800);
         let rect = |area: Area| (area.x, area.y, area.width, area.height);
-        // The window, its middle, its left edge and its top half.
+        // The window, its middle and its top half.
         let inside = window(100, 50);
         assert_eq!(rect(window_area(&inside, bounds)), (100, 50, 320, 240));
         let typed = |typed| rect(typed_area(&inside, typed, bounds));
         assert_eq!(typed(Typed::Middle), (252, 162, 16, 16));
-        assert_eq!(typed(Typed::LeftEdge), (100, 50, 64, 120));
         assert_eq!(typed(Typed::TopHalf), (100, 50, 320, 120));
         // The parts of a window beyond the monitor are left out.
         let corner = |x, y| rect(window_area(&window(x, y), bounds));

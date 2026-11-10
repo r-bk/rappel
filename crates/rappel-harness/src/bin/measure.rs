@@ -143,7 +143,6 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
         subjects.push((
             Subject {
                 env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", CAT_SHELL.into())],
-                typed: Typed::LeftEdge,
                 ..terminal("rappel", rappel, &[], RAPPEL_ID)
             },
             vec![App {
@@ -285,6 +284,8 @@ mod tests {
         let (rappel, apps) = &subjects[1];
         assert_eq!(rappel.program, PathBuf::from("/r"));
         assert_eq!(apps.len(), 1);
+        // Keys echo along the top of the band, as in the other terminals.
+        assert_eq!(rappel.typed, Typed::TopHalf);
         // Its shell is the script, which can be run.
         assert!(rappel.env.contains(&("SHELL", CAT_SHELL.into())));
         let mode = fs::metadata(CAT_SHELL).unwrap().permissions().mode();
