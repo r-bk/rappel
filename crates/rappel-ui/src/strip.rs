@@ -18,6 +18,7 @@ const BACKDROP_ALPHA: u8 = 128;
 
 struct Shown {
     scale: f64,
+    left: i32,
     width: u32,
     focused: bool,
     title: String,
@@ -50,6 +51,10 @@ impl StripView {
         device(HEIGHT, scale).max(1) as u32
     }
 
+    pub fn min_width(scale: f64) -> u32 {
+        device(BUTTON + 2.0 * BUTTON_RIGHT, scale).max(1) as u32
+    }
+
     pub fn close_button(scale: f64, width: u32) -> Area {
         let size = device(BUTTON, scale).max(1) as u32;
         Area {
@@ -68,9 +73,16 @@ impl StripView {
         self.focused = focused;
     }
 
-    pub fn row(&mut self, fonts: &mut Fonts, scale: f64, width: u32) -> Result<Row<'_>, Error> {
+    pub fn row(
+        &mut self,
+        fonts: &mut Fonts,
+        scale: f64,
+        (left, top): (i32, i32),
+        width: u32,
+    ) -> Result<Row<'_>, Error> {
         self.damaged = !self.shown.as_ref().is_some_and(|shown| {
             shown.scale == scale
+                && shown.left == left
                 && shown.width == width
                 && shown.focused == self.focused
                 && shown.title == self.title
@@ -82,9 +94,16 @@ impl StripView {
                 .map(|shown| shown.title)
                 .unwrap_or_default();
             self.lay_out(fonts, scale, width)?;
+            for rect in &mut self.backgrounds {
+                rect.x += left;
+            }
+            for glyph in &mut self.glyphs {
+                glyph.x += left;
+            }
             title.clone_from(&self.title);
             self.shown = Some(Shown {
                 scale,
+                left,
                 width,
                 focused: self.focused,
                 title,
@@ -92,7 +111,7 @@ impl StripView {
         }
         Ok(Row {
             id: 0,
-            y: 0,
+            y: top,
             damaged: self.damaged,
             backgrounds: &self.backgrounds,
             glyphs: &self.glyphs,
@@ -199,7 +218,7 @@ mod tests {
         };
         let cell = fonts.cell(1.0).unwrap();
         let mut strip = StripView::new("abc", true);
-        let row = strip.row(&mut fonts, 1.0, 400).unwrap();
+        let row = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
         // The strip fills its 37 px with its background, at the top.
         assert_eq!((row.y, row.damaged), (0, true));
         let fill = Rect {
@@ -229,10 +248,36 @@ mod tests {
                 height: 30,
             }
         );
+        // The narrowest strip leaves 4 px on both sides of the button.
+        assert_eq!(StripView::min_width(1.0), 38);
         assert_eq!(cross.key, Some(GlyphKey::drawn(CLOSE, 10, 10)));
         assert_eq!(*cross.bitmap, draw(CLOSE, 10, 10));
         let (left, top) = (cross.bitmap.left, cross.bitmap.top);
         assert_eq!((cross.x, cross.y), (376 + left, 13 - top));
+    }
+
+    // Exercises the place of the strip in the scene.
+    // Simulates the strip of a window inside a margin of 12 px, which moves
+    // it 12 px down and to the right, and then a margin that goes, as when
+    // the window is maximized.
+    #[test]
+    fn lays_out_the_strip_at_its_place() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let mut strip = StripView::new("abc", true);
+        let at = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
+        let (x, cross) = (at.backgrounds[0].x, at.glyphs.last().unwrap().x);
+        // Inside the margin the strip lies 12 px lower and further right,
+        // with all it holds, and is laid out again.
+        let placed = strip.row(&mut fonts, 1.0, (12, 12), 400).unwrap();
+        assert!(placed.damaged);
+        assert_eq!(placed.y, 12);
+        assert_eq!(placed.backgrounds[0].x, x + 12);
+        assert_eq!(placed.glyphs.last().unwrap().x, cross + 12);
+        // Back at the edge of the window, it lies where it was.
+        let back = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
+        assert_eq!((back.y, back.backgrounds[0].x), (0, x));
     }
 
     // Exercises a title too long for the strip.
@@ -247,7 +292,7 @@ mod tests {
         };
         let end = StripView::close_button(1.0, 400).x - 12;
         let mut strip = StripView::new(&"a".repeat(100), true);
-        let row = strip.row(&mut fonts, 1.0, 400).unwrap();
+        let row = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
         let (_, title) = row.glyphs.split_last().unwrap();
         let shown = title.len();
         assert!(shown > 0 && shown < 100);
@@ -260,7 +305,7 @@ mod tests {
         // A huge title shows as many letters, and the strip stops placing
         // them one past the room.
         strip.set_title(&"a".repeat(100_000));
-        strip.row(&mut fonts, 1.0, 400).unwrap();
+        strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
         assert!(strip.placed.capacity() <= 2 * shown + 2);
         assert_eq!(strip.glyphs.len(), shown + 1);
     }
@@ -273,7 +318,7 @@ mod tests {
             return;
         };
         let mut strip = StripView::new("rappel", false);
-        let row = strip.row(&mut fonts, 1.0, 400).unwrap();
+        let row = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
         assert_eq!(row.backgrounds[0].color, BACKDROP);
         assert!(
             row.glyphs
@@ -293,7 +338,7 @@ mod tests {
         let mut strip = StripView::new("rappel", true);
         let fonts = &mut fonts;
         let damaged = |strip: &mut StripView, fonts: &mut Fonts, scale, width| {
-            strip.row(fonts, scale, width).unwrap().damaged
+            strip.row(fonts, scale, (0, 0), width).unwrap().damaged
         };
         // The first frame lays the strip out, and the next one keeps it.
         assert!(damaged(&mut strip, fonts, 1.0, 400));
@@ -307,13 +352,13 @@ mod tests {
         // to half.
         strip.set_focus(false);
         assert!(damaged(&mut strip, fonts, 1.0, 400));
-        let row = strip.row(fonts, 1.0, 400).unwrap();
+        let row = strip.row(fonts, 1.0, (0, 0), 400).unwrap();
         assert_eq!(row.backgrounds[0].color, BACKDROP);
         assert!(row.glyphs.iter().all(|glyph| glyph.color.a == 128));
         // A new width or scale lays it out again, twice as tall at scale 2.
         assert!(damaged(&mut strip, fonts, 1.0, 500));
         assert!(damaged(&mut strip, fonts, 2.0, 500));
-        let row = strip.row(fonts, 2.0, 500).unwrap();
+        let row = strip.row(fonts, 2.0, (0, 0), 500).unwrap();
         assert_eq!(row.backgrounds[0].height, 74);
     }
 }
