@@ -27,6 +27,7 @@ fn measures_the_reference_client() {
         starts: 2,
         keys: 6,
         gap: Duration::from_millis(157),
+        pause: Duration::from_millis(300),
     };
     let report = measure(&mut session, &subject, &runs).unwrap();
     // Every start and every key took between nothing and a second, no key
