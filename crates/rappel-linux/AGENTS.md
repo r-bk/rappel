@@ -23,6 +23,10 @@ The root `AGENTS.md` applies; these invariants add to it.
   modifiers held at its time.
 - rappel repeats keys itself only when the compositor gives a rate, and
   repeats the last key pressed that the keymap repeats, as Mutter does.
+- A scroll of a wheel reaches the binary in whole steps, and a scroll of
+  any other source, such as a touchpad, as its distance in logical
+  pixels. A scroll without a source counts as a wheel when it carries
+  steps, since Wayland leaves the source optional.
 - The pipes of the clipboard and the primary selection are non-blocking,
   and the event loop serves them: rappel never waits on another program.
 - rappel sets a selection with the serial of its newest input event.

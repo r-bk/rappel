@@ -73,6 +73,7 @@ impl Pointer {
                 true
             }
             PointerKind::Motion => !self.tracking && self.held.is_none(),
+            PointerKind::Scroll { .. } => true,
             PointerKind::Press(_) | PointerKind::Release(_) | PointerKind::Wheel { .. } => false,
         }
     }
@@ -235,7 +236,10 @@ impl Pointer {
                 }
                 terminal.view_offset() != before
             }
-            PointerKind::Motion | PointerKind::Enter | PointerKind::Leave => false,
+            PointerKind::Motion
+            | PointerKind::Enter
+            | PointerKind::Leave
+            | PointerKind::Scroll { .. } => false,
         }
     }
 
