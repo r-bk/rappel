@@ -93,7 +93,8 @@ What GNOME Shell does for rappel:
 
 - **It places the window.** rappel asks for a maximized window, and GNOME
   Shell fits it to the work area of the monitor under the pointer, on the
-  active workspace (vision 8.4).
+  active workspace (vision 8.4). The window of `rappel --window` is not
+  maximized, and GNOME Shell places it as any other (part 6).
 - **It gives the size and the scale**: the size of the window in logical
   pixels, and the scale of its monitor (part 2).
 - **It shows the band.** It mixes the image of the band over the windows
@@ -102,9 +103,10 @@ What GNOME Shell does for rappel:
 - **It paces the frames.** When rappel asks, it sends a frame callback,
   which says when the next frame is wanted (part 6).
 - **It passes the input.** It sends rappel the keys while rappel's window
-  has the focus, and the pointer over the band: its moves, its buttons,
-  the steps of the wheel and how far two fingers move on a touchpad.
-  Clicks elsewhere go to the windows below (part 6).
+  has the focus, and the pointer over the band, or over the window of
+  `rappel --window`: its moves, its buttons, the steps of the wheel and
+  how far two fingers move on a touchpad. Clicks elsewhere go to the
+  windows below (part 6).
 - **It shows the pointer** in the shape rappel asks for: the text cursor,
   or the arrow while a program in the terminal takes the mouse
   ([cursor-shape](https://wayland.app/protocols/cursor-shape-v1)).
@@ -127,17 +129,20 @@ What GNOME Shell does for rappel:
 What rappel does for GNOME Shell:
 
 - **It describes its window**: one toplevel with an app ID and a title,
-  and the band as a subsurface on it (part 6).
+  and the band as a subsurface on it, or in window mode the toplevel
+  alone (part 6).
 - **It answers each new size.** It acknowledges the size and commits the
-  window at that size. smithay-client-toolkit sends the acknowledgement
+  window at that size; in window mode the next frame commits it.
+  smithay-client-toolkit sends the acknowledgement
   ([xdg_surface.configure](https://wayland.app/protocols/xdg-shell#xdg_surface:event:configure),
   [inner.rs](https://github.com/Smithay/client-toolkit/blob/v0.21.1/src/shell/xdg/window/inner.rs#L75-L79)).
 - **It hands over its frames without copying them**: each image of the
   swapchain once, as a dma-buf, then 52 bytes of requests for each frame
   ([How the image reaches GNOME Shell](#how-the-image-reaches-gnome-shell)).
 - **It says what GNOME Shell may skip.** The input region of the toplevel
-  is empty, so clicks pass through it. While the band is opaque, its opaque
-  region says so, and GNOME Shell need not draw what lies behind it
+  that holds the band is empty, so clicks pass through it. While the band
+  is opaque, its opaque region says so, and GNOME Shell need not draw what
+  lies behind it
   ([set_opaque_region](https://wayland.app/protocols/wayland#wl_surface:request:set_opaque_region)).
 - **It gives the logical size of its image** through a viewport, so that
   GNOME Shell shows it pixel for pixel, without scaling it (part 2).
@@ -586,7 +591,7 @@ it to write PNG files.
 
 ## 6. Showing the image
 
-rappel's window is made of two surfaces (vision 8.2):
+In drop-down mode rappel's window is made of two surfaces (vision 8.2):
 
 ```mermaid
 flowchart TB
@@ -612,10 +617,16 @@ flowchart TB
   wgpu draws only there, so a frame costs the size of the band, not of the
   whole window.
 
+`rappel --window` opens a window of one surface instead: wgpu draws
+straight into the toplevel, which takes the clicks too, and GNOME Shell
+places it as it places any window (vision 8.7). It opens 80 by 24 cells
+in size and binds no hotkey. Every frame there covers the whole window.
+
 To show a frame, wgpu asks Mesa's Vulkan driver for a free image of the
-band surface, draws into it and presents it (`WindowRenderer::present` in
-`crates/rappel-render/src/window.rs`). Mesa then hands the image to GNOME
-Shell, as [How the image reaches GNOME Shell](#how-the-image-reaches-gnome-shell)
+surface it draws into, draws into it and presents it
+(`WindowRenderer::present` in `crates/rappel-render/src/window.rs`). Mesa
+then hands the image to GNOME Shell, as
+[How the image reaches GNOME Shell](#how-the-image-reaches-gnome-shell)
 describes. GNOME Shell puts the band over the windows below it, mixing by
 its alpha, and the monitor shows the result at its next refresh.
 

@@ -9,7 +9,8 @@ the bytes that each key sends are listed in `docs/sequences.md`; the guide
 points to both. `docs/rendering.md` tells the other half: how rappel draws.
 
 rappel is in milestone M3 (vision 21). Today a key goes to the shell that
-runs in the band, and the terminal plan, `docs/plans/terminal.md`, brings
+runs in the band, or in the window of `rappel --window`, and the terminal
+plan, `docs/plans/terminal.md`, brings
 the rest of the milestone; "plan step" below means a step of that plan.
 Where a part is not built yet, the guide says so.
 
@@ -581,7 +582,8 @@ GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
 1. At start, the binary binds a shortcut with the ID `toggle` and the
    preferred trigger F11 (`HOTKEY` and `HOTKEY_TRIGGER` in
    `crates/rappel/src/main.rs`). GNOME asks the user to confirm a
-   shortcut whose ID it has not stored yet.
+   shortcut whose ID it has not stored yet. `rappel --window` binds none,
+   since GNOME shows and hides its window as any other.
 2. The D-Bus thread of `rappel-linux` waits for the portal's `Activated`
    signal, sent when the key goes down, and `Deactivated`, sent when it
    comes up (`crates/rappel-linux/src/portal.rs`).
