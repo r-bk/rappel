@@ -21,6 +21,7 @@ pub struct TerminalView {
 #[derive(Default)]
 struct Layout {
     background: Rgba,
+    offset: u32,
     rows: Vec<RowLayout>,
     cursor: Vec<Rect>,
     kept: HashMap<u64, RowLayout>,
@@ -146,7 +147,7 @@ impl TerminalView {
             height,
             background: layout.background,
             opacity: 1.0,
-            offset: 0,
+            offset: layout.offset,
             area: Some(area((width, height), cell)),
             rows: layout
                 .rows
@@ -187,6 +188,7 @@ impl Layout {
             }
         };
         self.background = defaults.background;
+        self.offset = row_offset(snapshot.fraction(), cell.height);
         let context = Context {
             cell,
             strokes,
@@ -408,6 +410,10 @@ fn colors(
     (color, fill)
 }
 
+pub fn row_offset(fraction: f32, row_height: u32) -> u32 {
+    (fraction.clamp(0.0, 1.0) * row_height as f32).round() as u32
+}
+
 fn area((width, height): (u32, u32), cell: CellMetrics) -> Area {
     let row = cell.height.max(1);
     Area {
@@ -530,6 +536,9 @@ mod tests {
     fn dump(term: &mut Terminal, focused: bool) -> String {
         let (snap, layout) = lay_out(term, focused);
         let mut out = format!("background {}\n", hex(layout.background));
+        if layout.offset > 0 {
+            writeln!(out, "offset {}", layout.offset).unwrap();
+        }
         for row in &layout.rows {
             for rect in &row.backgrounds {
                 writeln!(
@@ -1048,6 +1057,38 @@ mod tests {
         };
         assert_eq!(frames.build(&mut term, large, true), [true; 3]);
         assert_eq!(frames.layout.rows[2].top, 80);
+    }
+
+    // Exercises the offset of a view scrolled by pixels.
+    // Simulates a shell that printed five lines on three rows, scrolled
+    // back a quarter of a row: the view holds four rows that move up by
+    // three quarters of a row, which the cells 20 px tall make 15 px.
+    #[test]
+    fn moves_the_rows_up_by_the_fraction_of_the_view() {
+        let mut term = terminal(4, 3, &format!("{HIDE_CURSOR}a\r\nb\r\nc\r\nd\r\ne"));
+        term.scroll_view_by(0.25);
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #000000
+        offset 15
+        text 0:0 at 0,15 "b" Regular #ffffff
+        text 1:0 at 0,35 "c" Regular #ffffff
+        text 2:0 at 0,55 "d" Regular #ffffff
+        text 3:0 at 0,75 "e" Regular #ffffff
+        "#);
+    }
+
+    // Exercises the rounding of the offset to whole pixels.
+    // Simulates cells 20 px and 17 px tall, fractions that round down and
+    // up, and fractions out of range, which take the nearest end.
+    #[test]
+    fn rounds_the_offset_to_whole_pixels() {
+        assert_eq!(row_offset(0.0, 20), 0);
+        assert_eq!(row_offset(0.74, 20), 15);
+        assert_eq!(row_offset(0.5, 17), 9);
+        assert_eq!(row_offset(0.47, 17), 8);
+        assert_eq!(row_offset(-1.0, 20), 0);
+        assert_eq!(row_offset(2.0, 20), 20);
+        assert_eq!(row_offset(f32::NAN, 20), 0);
     }
 
     // Exercises the area that the scene clips to.
