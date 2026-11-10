@@ -4,7 +4,7 @@ use rappel_text::{CellMetrics, Error, Strokes};
 use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, Style, Underline};
 
 use crate::{
-    Decoration, FontStyle, Fonts, Glyph, LineStyle, Palette, Placed, Rect, Rgba, Row, Scene,
+    Area, Decoration, FontStyle, Fonts, Glyph, LineStyle, Palette, Placed, Rect, Rgba, Row, Scene,
 };
 
 const FAINT_ALPHA: u8 = 128;
@@ -147,7 +147,7 @@ impl TerminalView {
             background: layout.background,
             opacity: 1.0,
             offset: 0,
-            area: None,
+            area: Some(area((width, height), cell)),
             rows: layout
                 .rows
                 .iter()
@@ -406,6 +406,16 @@ fn colors(
         color.a = FAINT_ALPHA;
     }
     (color, fill)
+}
+
+fn area((width, height): (u32, u32), cell: CellMetrics) -> Area {
+    let row = cell.height.max(1);
+    Area {
+        x: 0,
+        y: 0,
+        width,
+        height: (height / row).max(1) * row,
+    }
 }
 
 fn cursor_cells(snapshot: &Snapshot) -> Option<(usize, Range<usize>)> {
@@ -1038,6 +1048,29 @@ mod tests {
         };
         assert_eq!(frames.build(&mut term, large, true), [true; 3]);
         assert_eq!(frames.layout.rows[2].top, 80);
+    }
+
+    // Exercises the area that the scene clips to.
+    // Simulates a band 100 px wide and 50 px tall, which holds two rows of
+    // cells 20 px tall, a band shorter than a row, and cells without a
+    // height.
+    #[test]
+    fn clips_the_scene_to_the_rows_that_fit() {
+        // The area takes the whole width and the two rows, not the 10 px
+        // below them.
+        let shown = Area {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 40,
+        };
+        assert_eq!(area((100, 50), CELL), shown);
+        // A band shorter than a row keeps its one row, which the band
+        // cuts.
+        assert_eq!(area((100, 15), CELL).height, 20);
+        // Cells without a height cut nothing.
+        let flat = CellMetrics { height: 0, ..CELL };
+        assert_eq!(area((100, 50), flat).height, 50);
     }
 
     // Exercises the scene with real glyphs.
