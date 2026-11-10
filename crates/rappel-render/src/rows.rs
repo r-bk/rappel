@@ -37,11 +37,16 @@ pub(crate) struct Held {
 
 #[derive(Default)]
 pub(crate) struct Draws {
+    pub(crate) rows: Runs,
+    pub(crate) cursor: Range<u32>,
+    pub(crate) clip: [u32; 4],
+}
+
+#[derive(Default)]
+pub(crate) struct Runs {
     pub(crate) under: Vec<Range<u32>>,
     pub(crate) glyphs: Vec<(Kind, Range<u32>)>,
     pub(crate) over: Vec<Range<u32>>,
-    pub(crate) cursor: Range<u32>,
-    pub(crate) clip: [u32; 4],
 }
 
 impl Layer {
@@ -155,7 +160,7 @@ impl Slots {
     }
 }
 
-impl Draws {
+impl Runs {
     pub(crate) fn add(&mut self, held: &Held) {
         extend(&mut self.under, held.under.clone());
         for (kind, range) in &held.glyphs {
@@ -212,31 +217,31 @@ mod tests {
         }
     }
 
-    // Exercises the draws that rows add.
+    // Exercises the runs of draws that rows add.
     // Simulates a row placed after the row before it, which continues its
     // ranges, and a row kept from an earlier frame, whose ranges lie
     // elsewhere.
     #[test]
     fn merges_ranges_that_follow_each_other() {
-        let mut draws = Draws::default();
+        let mut runs = Runs::default();
         // Two rows placed one after the other give one range of each
         // kind, and a glyph of another format starts a run of its own.
-        draws.add(&held(0..2, vec![(Kind::Gray, 0..5)], 0..1));
-        draws.add(&held(
+        runs.add(&held(0..2, vec![(Kind::Gray, 0..5)], 0..1));
+        runs.add(&held(
             2..3,
             vec![(Kind::Gray, 5..9), (Kind::Lcd, 0..1)],
             1..1,
         ));
-        assert_eq!((draws.under.len(), draws.under[0].clone()), (1, 0..3));
-        assert_eq!(draws.glyphs, [(Kind::Gray, 0..9), (Kind::Lcd, 0..1)]);
-        assert_eq!((draws.over.len(), draws.over[0].clone()), (1, 0..1));
+        assert_eq!((runs.under.len(), runs.under[0].clone()), (1, 0..3));
+        assert_eq!(runs.glyphs, [(Kind::Gray, 0..9), (Kind::Lcd, 0..1)]);
+        assert_eq!((runs.over.len(), runs.over[0].clone()), (1, 0..1));
         // A kept row adds ranges of its own.
-        draws.add(&held(10..11, vec![(Kind::Lcd, 4..6)], 7..8));
-        assert_eq!(draws.under, [0..3, 10..11]);
+        runs.add(&held(10..11, vec![(Kind::Lcd, 4..6)], 7..8));
+        assert_eq!(runs.under, [0..3, 10..11]);
         assert_eq!(
-            draws.glyphs,
+            runs.glyphs,
             [(Kind::Gray, 0..9), (Kind::Lcd, 0..1), (Kind::Lcd, 4..6)]
         );
-        assert_eq!(draws.over, [0..1, 7..8]);
+        assert_eq!(runs.over, [0..1, 7..8]);
     }
 }

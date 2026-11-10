@@ -15,7 +15,7 @@ use crate::{
     atlas::{Atlas, Placement},
     errors::kind::*,
     faded, opacity, premultiplied,
-    rows::{Draws, Held, INSTANCE_WORDS, Kind, Layer, Slots},
+    rows::{Draws, Held, INSTANCE_WORDS, Kind, Layer, Runs, Slots},
 };
 
 const FIRST_ATLAS_SIZE: u32 = 1024;
@@ -381,7 +381,7 @@ impl Gpu {
             {
                 held.frame = frame;
                 self.slots.set(held.slot, top);
-                draws.add(held);
+                draws.rows.add(held);
                 continue;
             }
             let seen = self
@@ -397,7 +397,7 @@ impl Gpu {
             let Some((held, lasting)) = self.place_row(row, top, full)? else {
                 return Ok(None);
             };
-            draws.add(&held);
+            draws.rows.add(&held);
             if lasting && !seen {
                 self.held.insert(row.id, held);
             } else {
@@ -588,32 +588,34 @@ impl Gpu {
             let [x, y, width, height] = draws.clip;
             if width > 0 && height > 0 {
                 render.set_scissor_rect(x, y, width, height);
-                self.shapes
-                    .draw(&mut render, &self.shapes.under, &draws.under);
-                let mut bound = None;
-                for (kind, range) in draws.glyphs {
-                    let pass = match kind {
-                        Kind::Gray => &self.gray,
-                        Kind::Lcd => match &self.lcd {
-                            Some(lcd) => lcd,
-                            None => continue,
-                        },
-                    };
-                    if bound != Some(kind) {
-                        render.set_pipeline(&pass.pipeline);
-                        render.set_bind_group(0, &pass.bind_group, &[]);
-                        render.set_vertex_buffer(0, pass.layer.buffer().slice(..));
-                        bound = Some(kind);
-                    }
-                    render.draw(0..4, range);
-                }
-                self.shapes
-                    .draw(&mut render, &self.shapes.over, &draws.over);
+                self.draw_runs(&mut render, &draws.rows);
                 self.shapes
                     .draw(&mut render, &self.shapes.cursor, &[draws.cursor]);
             }
         }
         encoder
+    }
+
+    fn draw_runs(&self, render: &mut wgpu::RenderPass<'_>, runs: &Runs) {
+        self.shapes.draw(render, &self.shapes.under, &runs.under);
+        let mut bound = None;
+        for (kind, range) in &runs.glyphs {
+            let pass = match kind {
+                Kind::Gray => &self.gray,
+                Kind::Lcd => match &self.lcd {
+                    Some(lcd) => lcd,
+                    None => continue,
+                },
+            };
+            if bound != Some(*kind) {
+                render.set_pipeline(&pass.pipeline);
+                render.set_bind_group(0, &pass.bind_group, &[]);
+                render.set_vertex_buffer(0, pass.layer.buffer().slice(..));
+                bound = Some(*kind);
+            }
+            render.draw(0..4, range.clone());
+        }
+        self.shapes.draw(render, &self.shapes.over, &runs.over);
     }
 
     fn read_back(
