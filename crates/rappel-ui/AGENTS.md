@@ -31,6 +31,14 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   change. A move of its place up or down changes only the tops. It reads
   the damage of each snapshot only once, so it must see every snapshot
   taken into the same `Snapshot`.
+- The strip of window mode, `StripView`, takes the sizes and colors of
+  the default title bar of libadwaita in its dark style: 37 px tall, its
+  title in the middle in the bold terminal font, and a close button at the
+  right, which fade while the window lacks the focus. Each character of
+  the title comes from the font that covers it, and the title stops before
+  the close button; the strip places no more of it than fits, since a
+  program may set a title of 64 KiB. The strip is laid out again only when
+  its title, the focus, the width or the scale change.
 - Building a scene never panics, whatever a snapshot holds.
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the

@@ -102,11 +102,11 @@ impl Fonts {
         scale: f64,
         text: &str,
         style: FontStyle,
-        (left, baseline): (i32, i32),
+        (left, baseline): (f64, i32),
         placed: &mut Vec<Placed>,
-    ) -> Result<(), Error> {
+    ) -> Result<f64, Error> {
         let Some(first) = text.chars().next() else {
-            return Ok(());
+            return Ok(0.0);
         };
         let Fonts {
             discovery,
@@ -130,18 +130,18 @@ impl Fonts {
             let key = GlyphKey::drawn(first, width, height);
             let bitmap = glyphs.glyph(key, || Ok(draw(first, width, height)))?;
             placed.push(Placed {
-                x: left + bitmap.left,
+                x: left.round() as i32 + bitmap.left,
                 y: baseline - ascent as i32 - bitmap.top,
                 key: Some(key),
                 bitmap,
             });
-            return Ok(());
+            return Ok(f64::from(width));
         }
         let face = chains[style as usize].face_for(discovery, first);
         let units = size.pixels / f64::from(face.font().units_per_em());
         let mut pen = 0.0;
         for glyph in shaper.shape(face, text)? {
-            let (x, phase) = phase_of(f64::from(left) + (pen + f64::from(glyph.x_offset)) * units);
+            let (x, phase) = phase_of(left + (pen + f64::from(glyph.x_offset)) * units);
             let key = GlyphKey::new(face, glyph.glyph, &size.render, phase);
             let bitmap = glyphs.glyph(key, || {
                 rasterizer(&mut size.rasterizers, face, &size.render)?.render(glyph.glyph, phase)
@@ -155,7 +155,7 @@ impl Fonts {
             });
             pen += f64::from(glyph.x_advance);
         }
-        Ok(())
+        Ok(pen * units)
     }
 }
 
@@ -297,7 +297,7 @@ mod tests {
         let mut place = |scale| {
             let mut placed = Vec::new();
             fonts
-                .place(scale, "a", FontStyle::Regular, (0, 20), &mut placed)
+                .place(scale, "a", FontStyle::Regular, (0.0, 20), &mut placed)
                 .unwrap();
             placed.remove(0)
         };
@@ -315,6 +315,31 @@ mod tests {
         assert_eq!(again.key, first.key);
     }
 
+    // Exercises the advance of a placed text.
+    // Simulates a letter and two letters of the machine's monospace font
+    // at 13 pt, placed from a left that falls between two pixels; skipped
+    // when fontconfig is missing.
+    #[test]
+    fn returns_how_far_a_text_advances() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray).unwrap();
+        let cell = fonts.cell(1.0).unwrap();
+        let mut placed = Vec::new();
+        let mut advance = |text| {
+            fonts
+                .place(1.0, text, FontStyle::Regular, (10.5, 20), &mut placed)
+                .unwrap()
+        };
+        // A letter advances by about the width of a cell, which is its
+        // advance rounded, and two letters by twice as much.
+        let one = advance("a");
+        assert!((one - f64::from(cell.width)).abs() < 1.0);
+        assert_eq!(advance("ab"), 2.0 * one);
+    }
+
     // Exercises the glyphs that rappel-text draws itself.
     // Simulates a vertical line of box drawing in a bold cell, which the
     // font of the machine could draw too, and the same line with an accent
@@ -329,15 +354,17 @@ mod tests {
         let cell = fonts.cell(1.0).unwrap();
         let mut place = |text| {
             let mut placed = Vec::new();
-            let at = (30, 20 + cell.ascent as i32);
-            fonts
+            let at = (30.0, 20 + cell.ascent as i32);
+            let advance = fonts
                 .place(1.0, text, FontStyle::Bold, at, &mut placed)
                 .unwrap();
-            placed
+            (placed, advance)
         };
         // The line alone is drawn in code, from the top of its cell to its
         // bottom, under the key of the drawing.
-        let line = place("\u{2502}").remove(0);
+        let (mut line, advance) = place("\u{2502}");
+        let line = line.remove(0);
+        assert_eq!(advance, f64::from(cell.width));
         assert_eq!(
             line.key,
             Some(GlyphKey::drawn('\u{2502}', cell.width, cell.height))
@@ -347,7 +374,7 @@ mod tests {
         assert_eq!(*line.bitmap, draw('\u{2502}', cell.width, cell.height));
         // With an accent, the cluster comes from the font, which shapes
         // the two together.
-        let accented = place("\u{2502}\u{301}");
+        let (accented, _) = place("\u{2502}\u{301}");
         assert!(!accented.is_empty());
         assert!(accented.iter().all(|glyph| glyph.key != line.key));
     }

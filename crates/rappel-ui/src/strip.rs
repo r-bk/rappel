@@ -1,0 +1,319 @@
+use std::rc::Rc;
+
+use rappel_text::{Error, GlyphKey, draw};
+
+use crate::{Area, FontStyle, Fonts, Glyph, Placed, Rect, Rgba, Row};
+
+const HEIGHT: f64 = 37.0;
+const BUTTON: f64 = 30.0;
+const BUTTON_TOP: f64 = 3.0;
+const BUTTON_RIGHT: f64 = 4.0;
+const ICON: f64 = 10.0;
+const PADDING: f64 = 12.0;
+const CLOSE: char = '\u{2573}';
+const BACKGROUND: Rgba = Rgba::opaque(0x2e, 0x2e, 0x32);
+const BACKDROP: Rgba = Rgba::opaque(0x22, 0x22, 0x26);
+const FOREGROUND: Rgba = Rgba::opaque(0xff, 0xff, 0xff);
+const BACKDROP_ALPHA: u8 = 128;
+
+struct Shown {
+    scale: f64,
+    width: u32,
+    focused: bool,
+    title: String,
+}
+
+pub struct StripView {
+    title: String,
+    focused: bool,
+    shown: Option<Shown>,
+    damaged: bool,
+    backgrounds: Vec<Rect>,
+    glyphs: Vec<Glyph>,
+    placed: Vec<Placed>,
+}
+
+impl StripView {
+    pub fn new(title: &str, focused: bool) -> Self {
+        StripView {
+            title: title.to_owned(),
+            focused,
+            shown: None,
+            damaged: true,
+            backgrounds: Vec::new(),
+            glyphs: Vec::new(),
+            placed: Vec::new(),
+        }
+    }
+
+    pub fn height(scale: f64) -> u32 {
+        device(HEIGHT, scale).max(1) as u32
+    }
+
+    pub fn close_button(scale: f64, width: u32) -> Area {
+        let size = device(BUTTON, scale).max(1) as u32;
+        Area {
+            x: width as i32 - device(BUTTON_RIGHT, scale) - size as i32,
+            y: device(BUTTON_TOP, scale),
+            width: size,
+            height: size,
+        }
+    }
+
+    pub fn set_title(&mut self, title: &str) {
+        title.clone_into(&mut self.title);
+    }
+
+    pub fn set_focus(&mut self, focused: bool) {
+        self.focused = focused;
+    }
+
+    pub fn row(&mut self, fonts: &mut Fonts, scale: f64, width: u32) -> Result<Row<'_>, Error> {
+        self.damaged = !self.shown.as_ref().is_some_and(|shown| {
+            shown.scale == scale
+                && shown.width == width
+                && shown.focused == self.focused
+                && shown.title == self.title
+        });
+        if self.damaged {
+            let mut title = self
+                .shown
+                .take()
+                .map(|shown| shown.title)
+                .unwrap_or_default();
+            self.lay_out(fonts, scale, width)?;
+            title.clone_from(&self.title);
+            self.shown = Some(Shown {
+                scale,
+                width,
+                focused: self.focused,
+                title,
+            });
+        }
+        Ok(Row {
+            id: 0,
+            y: 0,
+            damaged: self.damaged,
+            backgrounds: &self.backgrounds,
+            glyphs: &self.glyphs,
+            decorations: &[],
+        })
+    }
+
+    fn lay_out(&mut self, fonts: &mut Fonts, scale: f64, width: u32) -> Result<(), Error> {
+        let height = Self::height(scale);
+        let (background, color) = if self.focused {
+            (BACKGROUND, FOREGROUND)
+        } else {
+            (
+                BACKDROP,
+                Rgba {
+                    a: BACKDROP_ALPHA,
+                    ..FOREGROUND
+                },
+            )
+        };
+        self.backgrounds.clear();
+        self.backgrounds.push(Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            color: background,
+        });
+        self.glyphs.clear();
+        let button = Self::close_button(scale, width);
+        let padding = device(PADDING, scale);
+        let cell = fonts.cell(scale)?;
+        let baseline = (height as i32 - cell.height as i32) / 2 + cell.ascent as i32;
+        let end = button.x - padding;
+        let room = f64::from(end - padding);
+        self.placed.clear();
+        let mut pen = 0.0;
+        let mut text = [0; 4];
+        for ch in self.title.chars() {
+            if pen > room {
+                break;
+            }
+            let ch = ch.encode_utf8(&mut text);
+            let before = self.placed.len();
+            let at = (pen, baseline);
+            match fonts.place(scale, ch, FontStyle::Bold, at, &mut self.placed) {
+                Ok(advance) => pen += advance,
+                Err(_) => self.placed.truncate(before),
+            }
+        }
+        let centered = ((f64::from(width) - pen) / 2.0).round() as i32;
+        let left = centered.min(end - pen.ceil() as i32).max(padding);
+        self.glyphs.extend(
+            self.placed
+                .drain(..)
+                .map(|glyph| Glyph {
+                    x: left + glyph.x,
+                    y: glyph.y,
+                    key: glyph.key,
+                    bitmap: glyph.bitmap,
+                    color,
+                })
+                .filter(|glyph| glyph.x + glyph.bitmap.width as i32 <= end),
+        );
+        let icon = device(ICON, scale).max(1) as u32;
+        let bitmap = Rc::new(draw(CLOSE, icon, icon));
+        let inset = (button.width as i32 - icon as i32) / 2;
+        self.glyphs.push(Glyph {
+            x: button.x + inset + bitmap.left,
+            y: button.y + inset - bitmap.top,
+            key: Some(GlyphKey::drawn(CLOSE, icon, icon)),
+            bitmap,
+            color,
+        });
+        Ok(())
+    }
+}
+
+fn device(logical: f64, scale: f64) -> i32 {
+    (logical * scale).round() as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use rappel_text::{Antialias, Discovery};
+
+    use super::*;
+
+    fn fonts() -> Option<Fonts> {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return None;
+        }
+        Some(Fonts::new("monospace", 13.0, Antialias::Gray).unwrap())
+    }
+
+    // Exercises the layout of the strip of window mode.
+    // Simulates a window 400 px wide at scale 1 whose shell set a short
+    // title; skipped when fontconfig is missing.
+    #[test]
+    fn lays_out_the_title_and_the_close_button() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let cell = fonts.cell(1.0).unwrap();
+        let mut strip = StripView::new("abc", true);
+        let row = strip.row(&mut fonts, 1.0, 400).unwrap();
+        // The strip fills its 37 px with its background, at the top.
+        assert_eq!((row.y, row.damaged), (0, true));
+        let fill = Rect {
+            x: 0,
+            y: 0,
+            width: 400,
+            height: 37,
+            color: BACKGROUND,
+        };
+        assert_eq!(row.backgrounds, [fill]);
+        // The title comes first, in the middle of the strip, and the cross
+        // of the close button last.
+        let (cross, title) = row.glyphs.split_last().unwrap();
+        assert_eq!(title.len(), 3);
+        let middle = 200 - (3 * cell.width as i32) / 2;
+        assert!((title[0].x - middle).abs() <= 2);
+        assert!(title.iter().all(|glyph| glyph.color == FOREGROUND));
+        // The cross is drawn in code in a box of 10 px in the middle of
+        // the button, which is 30 px wide and 4 px from the right edge.
+        let button = StripView::close_button(1.0, 400);
+        assert_eq!(
+            button,
+            Area {
+                x: 366,
+                y: 3,
+                width: 30,
+                height: 30,
+            }
+        );
+        assert_eq!(cross.key, Some(GlyphKey::drawn(CLOSE, 10, 10)));
+        assert_eq!(*cross.bitmap, draw(CLOSE, 10, 10));
+        let (left, top) = (cross.bitmap.left, cross.bitmap.top);
+        assert_eq!((cross.x, cross.y), (376 + left, 13 - top));
+    }
+
+    // Exercises a title too long for the strip.
+    // Simulates a title of 100 letters in a window 400 px wide, and one of
+    // 100,000, as a program may set: the title starts at the padding on
+    // the left and stops before the close button, and the strip places no
+    // more of it than fits.
+    #[test]
+    fn cuts_a_long_title_before_the_close_button() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let end = StripView::close_button(1.0, 400).x - 12;
+        let mut strip = StripView::new(&"a".repeat(100), true);
+        let row = strip.row(&mut fonts, 1.0, 400).unwrap();
+        let (_, title) = row.glyphs.split_last().unwrap();
+        let shown = title.len();
+        assert!(shown > 0 && shown < 100);
+        assert!((12..14).contains(&title[0].x));
+        assert!(
+            title
+                .iter()
+                .all(|glyph| glyph.x + glyph.bitmap.width as i32 <= end)
+        );
+        // A huge title shows as many letters, and the strip stops placing
+        // them one past the room.
+        strip.set_title(&"a".repeat(100_000));
+        strip.row(&mut fonts, 1.0, 400).unwrap();
+        assert!(strip.placed.capacity() <= 2 * shown + 2);
+        assert_eq!(strip.glyphs.len(), shown + 1);
+    }
+
+    // Exercises the strip of a window that opens without the focus.
+    // Simulates a window that GNOME Shell maps behind another.
+    #[test]
+    fn starts_in_the_look_of_the_focus_it_is_given() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let mut strip = StripView::new("rappel", false);
+        let row = strip.row(&mut fonts, 1.0, 400).unwrap();
+        assert_eq!(row.backgrounds[0].color, BACKDROP);
+        assert!(
+            row.glyphs
+                .iter()
+                .all(|glyph| glyph.color.a == BACKDROP_ALPHA)
+        );
+    }
+
+    // Exercises when the strip is laid out again.
+    // Simulates frames with nothing new, a new title, the same title set
+    // again, the loss of the focus, a wider window and another scale.
+    #[test]
+    fn lays_out_the_strip_again_only_when_it_changes() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let mut strip = StripView::new("rappel", true);
+        let fonts = &mut fonts;
+        let damaged = |strip: &mut StripView, fonts: &mut Fonts, scale, width| {
+            strip.row(fonts, scale, width).unwrap().damaged
+        };
+        // The first frame lays the strip out, and the next one keeps it.
+        assert!(damaged(&mut strip, fonts, 1.0, 400));
+        assert!(!damaged(&mut strip, fonts, 1.0, 400));
+        // A new title lays it out again, the same one does not.
+        strip.set_title("vim");
+        assert!(damaged(&mut strip, fonts, 1.0, 400));
+        strip.set_title("vim");
+        assert!(!damaged(&mut strip, fonts, 1.0, 400));
+        // Without the focus the strip darkens and its title and cross fade
+        // to half.
+        strip.set_focus(false);
+        assert!(damaged(&mut strip, fonts, 1.0, 400));
+        let row = strip.row(fonts, 1.0, 400).unwrap();
+        assert_eq!(row.backgrounds[0].color, BACKDROP);
+        assert!(row.glyphs.iter().all(|glyph| glyph.color.a == 128));
+        // A new width or scale lays it out again, twice as tall at scale 2.
+        assert!(damaged(&mut strip, fonts, 1.0, 500));
+        assert!(damaged(&mut strip, fonts, 2.0, 500));
+        let row = strip.row(fonts, 2.0, 500).unwrap();
+        assert_eq!(row.backgrounds[0].height, 74);
+    }
+}

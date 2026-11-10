@@ -132,7 +132,7 @@ impl TerminalView {
                 text.clear();
                 content.push_text(text);
                 placed.clear();
-                let at = (drawn.x, drawn.baseline);
+                let at = (f64::from(drawn.x), drawn.baseline);
                 if fonts.place(scale, text, drawn.style, at, placed).is_err() {
                     continue;
                 }

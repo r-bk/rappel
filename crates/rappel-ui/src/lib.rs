@@ -1,9 +1,11 @@
 mod fonts;
 mod palette;
 mod scene;
+mod strip;
 mod terminal;
 
 pub use fonts::{FontStyle, Fonts, Placed};
 pub use palette::Palette;
 pub use scene::{Area, Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};
+pub use strip::StripView;
 pub use terminal::{TerminalView, row_offset};
