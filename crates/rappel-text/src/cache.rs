@@ -8,19 +8,29 @@ use crate::{
 const SLOT_BYTES: usize = size_of::<GlyphKey>() + size_of::<Slot>() + size_of::<Bitmap>();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct GlyphKey {
-    face: FaceId,
-    glyph: u32,
-    size: u32,
-    x_phase: u8,
-    antialias: Antialias,
-    hint_style: HintStyle,
-    lcd_filter: LcdFilter,
+pub struct GlyphKey(Key);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Font {
+        face: FaceId,
+        glyph: u32,
+        size: u32,
+        x_phase: u8,
+        antialias: Antialias,
+        hint_style: HintStyle,
+        lcd_filter: LcdFilter,
+    },
+    Drawn {
+        ch: char,
+        width: u32,
+        height: u32,
+    },
 }
 
 impl GlyphKey {
     pub fn new(face: &Face, glyph: u32, options: &RenderOptions, x_phase: u8) -> Self {
-        GlyphKey {
+        GlyphKey(Key::Font {
             face: face.id(),
             glyph,
             size: (options.pixels * 64.0).round() as u32,
@@ -28,7 +38,11 @@ impl GlyphKey {
             antialias: options.antialias,
             hint_style: options.hint_style,
             lcd_filter: options.lcd_filter,
-        }
+        })
+    }
+
+    pub fn drawn(ch: char, width: u32, height: u32) -> Self {
+        GlyphKey(Key::Drawn { ch, width, height })
     }
 }
 
@@ -202,6 +216,25 @@ mod tests {
                 },
                 0,
             ),
+        ];
+        for other in changed {
+            assert_ne!(other, key);
+        }
+    }
+
+    // Exercises the keys of glyphs that rappel-text draws itself.
+    // Simulates a vertical line drawn again in the same cell, in a cell of
+    // another width or height, and another character in the same cell.
+    #[test]
+    fn names_a_drawn_glyph_by_its_character_and_cell() {
+        // The same character in a cell of the same size has the same key.
+        let key = GlyphKey::drawn('\u{2502}', 9, 20);
+        assert_eq!(GlyphKey::drawn('\u{2502}', 9, 20), key);
+        // Another character, width or height has another one.
+        let changed = [
+            GlyphKey::drawn('\u{2503}', 9, 20),
+            GlyphKey::drawn('\u{2502}', 10, 20),
+            GlyphKey::drawn('\u{2502}', 9, 21),
         ];
         for other in changed {
             assert_ne!(other, key);
