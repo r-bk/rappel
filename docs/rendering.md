@@ -125,10 +125,11 @@ What GNOME Shell does for rappel:
 - **It asks rappel to close** when the user closes the window, and rappel
   quits
   ([xdg_toplevel.close](https://wayland.app/protocols/xdg-shell#xdg_toplevel:event:close)).
-- **It moves and maximizes the window of `rappel --window`**, and opens
-  its window menu, when rappel asks on a drag, a double click or a right
-  click on its strip
+- **It moves, resizes and maximizes the window of `rappel --window`**,
+  and opens its window menu, when rappel asks on a drag, a double click
+  or a right click on its strip, or a drag from its margin
   ([xdg_toplevel.move](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:move),
+  [resize](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:resize),
   [show_window_menu](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:show_window_menu)).
 
 What rappel does for GNOME Shell:
@@ -437,6 +438,7 @@ classDiagram
         +u32 width
         +u32 height
         +Rgba background
+        +Option~Area~ body
         +f32 opacity
         +u32 offset
         +Option~Area~ area
@@ -493,6 +495,9 @@ classDiagram
 ```
 
 - `background` is the color of the whole band, with its opacity.
+- `body`, when the scene has one, is the only part that the background
+  covers, and the image stays clear outside it: in window mode, the window
+  inside its transparent margin.
 - `opacity` fades the whole scene, its background included. The binary
   lowers it while the band fades in or out, and `rappel-render` applies it
   in its shaders, so a fade copies no row to the GPU again.
@@ -578,8 +583,10 @@ rappel uses it). It is the only crate that talks to the GPU.
    are drawn before any glyph. An underline crosses that tail, and a bar
    cursor stays visible on an underlined cell. The passes draw only inside
    the area of the scene, which a scissor rectangle cuts out, while the
-   background covers the whole image. The strips come last, over the whole
-   image, in the same order of fills, glyphs and decorations.
+   background covers the whole image. A scene with a body clears the
+   image to transparent instead, and draws the background over the body
+   as a fill, first. The strips come last, over the whole image, in the
+   same order of fills, glyphs and decorations.
 6. **Blend.** The GPU mixes that color into the image that is already
    there: new = color x coverage + old x (1 - alpha x coverage). Glyphs are
    drawn in the order of the scene, so a glyph drawn over another covers
@@ -633,6 +640,11 @@ flowchart TB
 straight into the toplevel, which takes the clicks too, and GNOME Shell
 places it as it places any window (vision 8.7). It opens 80 by 24 cells
 in size and binds no hotkey. Every frame there covers the whole window.
+A transparent margin of 12 px around it takes the pointer for a resize,
+as GTK draws it, except while the window is maximized or fullscreen. The
+window geometry leaves the margin out, so GNOME Shell places and tiles
+the window by what shows
+([set_window_geometry](https://wayland.app/protocols/xdg-shell#xdg_surface:request:set_window_geometry)).
 
 To show a frame, wgpu asks Mesa's Vulkan driver for a free image of the
 surface it draws into, draws into it and presents it
