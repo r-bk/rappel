@@ -34,6 +34,14 @@ pub struct Rect {
     pub color: Rgba,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineStyle {
     Single,
@@ -69,6 +77,8 @@ pub struct Scene<'a> {
     pub height: u32,
     pub background: Rgba,
     pub opacity: f32,
+    pub offset: u32,
+    pub area: Option<Area>,
     pub rows: Vec<Row<'a>>,
     pub cursor: &'a [Rect],
 }
@@ -80,6 +90,8 @@ impl Default for Scene<'_> {
             height: 0,
             background: Rgba::default(),
             opacity: 1.0,
+            offset: 0,
+            area: None,
             rows: Vec::new(),
             cursor: &[],
         }

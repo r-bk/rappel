@@ -13,7 +13,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The scene holds rows, each with its top and the id of its row in the
   snapshot, which stays the same while the row scrolls. What a row holds
   is placed from its top, so that a scrolled row keeps its content. Only
-  the cursor shapes lie outside the rows.
+  the cursor shapes lie outside the rows. The offset of the scene moves
+  the rows and the cursor shapes up, and its area clips them, so that
+  `rappel-render` applies both without the rows changing.
 - A row that is not damaged holds what it held in the last scene with its
   id. The terminal view keeps the layout and the glyphs of each row by its
   id, and lays out again only the rows that the snapshot marks damaged,

@@ -314,6 +314,8 @@ impl Gpu {
             );
         }
         draws.cursor = 0..cursor.len();
+        draws.clip = clip(scene);
+        self.slots.set(CURSOR_SLOT, shift(scene));
         for layer in [
             &self.gray.layer,
             &self.shapes.under,
@@ -367,7 +369,9 @@ impl Gpu {
         self.shapes.under.begin();
         self.shapes.over.begin();
         let mut draws = Draws::default();
+        let shift = shift(scene);
         for row in &scene.rows {
+            let top = row.y.saturating_add(shift);
             if !full
                 && !row.damaged
                 && let Some(held) = self
@@ -376,7 +380,7 @@ impl Gpu {
                     .filter(|held| held.frame != frame)
             {
                 held.frame = frame;
-                self.slots.set(held.slot, row.y);
+                self.slots.set(held.slot, top);
                 draws.add(held);
                 continue;
             }
@@ -390,7 +394,7 @@ impl Gpu {
             if !full && !self.has_room(&Counts::of(std::slice::from_ref(row))) {
                 return Ok(None);
             }
-            let Some((held, lasting)) = self.place_row(row, full)? else {
+            let Some((held, lasting)) = self.place_row(row, top, full)? else {
                 return Ok(None);
             };
             draws.add(&held);
@@ -411,8 +415,13 @@ impl Gpu {
         Ok(Some(draws))
     }
 
-    fn place_row(&mut self, row: &Row, full: bool) -> Result<Option<(Held, bool)>, Error> {
-        let slot = self.slots.take(row.y);
+    fn place_row(
+        &mut self,
+        row: &Row,
+        top: i32,
+        full: bool,
+    ) -> Result<Option<(Held, bool)>, Error> {
+        let slot = self.slots.take(top);
         let mut lasting = true;
         let under = &mut self.shapes.under;
         let start = under.len();
@@ -576,29 +585,33 @@ impl Gpu {
                 })],
                 ..Default::default()
             });
-            self.shapes
-                .draw(&mut render, &self.shapes.under, &draws.under);
-            let mut bound = None;
-            for (kind, range) in draws.glyphs {
-                let pass = match kind {
-                    Kind::Gray => &self.gray,
-                    Kind::Lcd => match &self.lcd {
-                        Some(lcd) => lcd,
-                        None => continue,
-                    },
-                };
-                if bound != Some(kind) {
-                    render.set_pipeline(&pass.pipeline);
-                    render.set_bind_group(0, &pass.bind_group, &[]);
-                    render.set_vertex_buffer(0, pass.layer.buffer().slice(..));
-                    bound = Some(kind);
+            let [x, y, width, height] = draws.clip;
+            if width > 0 && height > 0 {
+                render.set_scissor_rect(x, y, width, height);
+                self.shapes
+                    .draw(&mut render, &self.shapes.under, &draws.under);
+                let mut bound = None;
+                for (kind, range) in draws.glyphs {
+                    let pass = match kind {
+                        Kind::Gray => &self.gray,
+                        Kind::Lcd => match &self.lcd {
+                            Some(lcd) => lcd,
+                            None => continue,
+                        },
+                    };
+                    if bound != Some(kind) {
+                        render.set_pipeline(&pass.pipeline);
+                        render.set_bind_group(0, &pass.bind_group, &[]);
+                        render.set_vertex_buffer(0, pass.layer.buffer().slice(..));
+                        bound = Some(kind);
+                    }
+                    render.draw(0..4, range);
                 }
-                render.draw(0..4, range);
+                self.shapes
+                    .draw(&mut render, &self.shapes.over, &draws.over);
+                self.shapes
+                    .draw(&mut render, &self.shapes.cursor, &[draws.cursor]);
             }
-            self.shapes
-                .draw(&mut render, &self.shapes.over, &draws.over);
-            self.shapes
-                .draw(&mut render, &self.shapes.cursor, &[draws.cursor]);
         }
         encoder
     }
@@ -921,6 +934,25 @@ impl Shapes {
     }
 }
 
+fn shift(scene: &Scene) -> i32 {
+    -i32::try_from(scene.offset).unwrap_or(i32::MAX)
+}
+
+fn clip(scene: &Scene) -> [u32; 4] {
+    let Some(area) = scene.area else {
+        return [0, 0, scene.width, scene.height];
+    };
+    let span = |start: i32, length: u32, size: u32| {
+        let size = i64::from(size);
+        let from = i64::from(start).clamp(0, size);
+        let to = (i64::from(start) + i64::from(length)).clamp(0, size);
+        (from as u32, (to - from) as u32)
+    };
+    let (x, width) = span(area.x, area.width, scene.width);
+    let (y, height) = span(area.y, area.height, scene.height);
+    [x, y, width, height]
+}
+
 fn rect_bounds(rect: &Rect) -> (i32, i32, u32, u32) {
     (rect.x, rect.y, rect.width, rect.height)
 }
@@ -1121,7 +1153,7 @@ mod tests {
     use std::{path::Path, rc::Rc};
 
     use rappel_text::{Antialias, Face, HintStyle, LcdFilter, RenderOptions};
-    use rappel_ui::{Glyph, Row};
+    use rappel_ui::{Area, Glyph, Row};
 
     use super::*;
     use crate::atlas::MAX_GLYPHS;
@@ -1172,6 +1204,34 @@ mod tests {
             rows: vec![row(&[glyph])],
             ..Default::default()
         })
+    }
+
+    // Exercises the scissor rectangle that a frame draws in.
+    // Simulates a scene 64 by 32 px without an area, with one inside it,
+    // one that starts above and left of the frame, one that crosses its
+    // right and bottom edges, one outside it and one without a width.
+    #[test]
+    fn clips_the_area_to_the_frame() {
+        let scene = |area| Scene {
+            width: 64,
+            height: 32,
+            area,
+            ..Default::default()
+        };
+        let area = |x, y, width, height| {
+            Some(Area {
+                x,
+                y,
+                width,
+                height,
+            })
+        };
+        assert_eq!(clip(&scene(None)), [0, 0, 64, 32]);
+        assert_eq!(clip(&scene(area(4, 2, 10, 20))), [4, 2, 10, 20]);
+        assert_eq!(clip(&scene(area(-4, -2, 10, 20))), [0, 0, 6, 18]);
+        assert_eq!(clip(&scene(area(60, 30, 10, 20))), [60, 30, 4, 2]);
+        assert_eq!(clip(&scene(area(70, 40, 10, 20))), [64, 32, 0, 0]);
+        assert_eq!(clip(&scene(area(4, 2, 0, 20))), [4, 2, 0, 20]);
     }
 
     // Exercises when an atlas grows.

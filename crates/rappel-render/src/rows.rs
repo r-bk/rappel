@@ -41,6 +41,7 @@ pub(crate) struct Draws {
     pub(crate) glyphs: Vec<(Kind, Range<u32>)>,
     pub(crate) over: Vec<Range<u32>>,
     pub(crate) cursor: Range<u32>,
+    pub(crate) clip: [u32; 4],
 }
 
 impl Layer {

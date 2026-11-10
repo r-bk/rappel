@@ -5,7 +5,7 @@ use rappel_text::{
     Antialias, Bitmap, Face, Format, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions,
     Shaper, Skrifa,
 };
-use rappel_ui::{Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};
+use rappel_ui::{Area, Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};
 
 const ADWAITA_MONO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -61,6 +61,8 @@ impl Drawing {
             height: self.height,
             background: self.background,
             opacity: self.opacity,
+            offset: 0,
+            area: None,
             rows: vec![Row {
                 id: 0,
                 y: 0,
@@ -88,6 +90,8 @@ fn band(rows: &[Content]) -> Scene<'_> {
         height: HEIGHT,
         background: DARK,
         opacity: 1.0,
+        offset: 0,
+        area: None,
         rows: rows
             .iter()
             .map(|row| Row {
@@ -311,13 +315,14 @@ fn blend_line(pixels: &mut [u8], scene: &Scene, line: &Decoration) {
 }
 
 fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
-    let background = faded(scene.background, scene);
+    let background = faded(scene.background, scene).map(|v| (v * 255.0).round() as u8);
     let mut pixels: Vec<u8> = (0..scene.width * scene.height)
-        .flat_map(|_| background.map(|v| (v * 255.0).round() as u8))
+        .flat_map(|_| background)
         .collect();
+    let shift = -(scene.offset as i32);
     for row in &scene.rows {
         for rect in row.backgrounds {
-            blend_line(&mut pixels, scene, &fill(rect, row.y));
+            blend_line(&mut pixels, scene, &fill(rect, row.y + shift));
         }
     }
     for (row, glyph) in scene
@@ -330,7 +335,7 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
         let channels = bitmap.format.bytes_per_pixel();
         for y in 0..bitmap.height as i32 {
             for x in 0..bitmap.width as i32 {
-                let (tx, ty) = (glyph.x + x, row.y + glyph.y + y);
+                let (tx, ty) = (glyph.x + x, row.y + shift + glyph.y + y);
                 if tx < 0 || ty < 0 || tx >= scene.width as i32 || ty >= scene.height as i32 {
                     continue;
                 }
@@ -353,14 +358,26 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
     for row in &scene.rows {
         for line in row.decorations {
             let line = Decoration {
-                y: row.y + line.y,
+                y: row.y + shift + line.y,
                 ..*line
             };
             blend_line(&mut pixels, scene, &line);
         }
     }
     for rect in scene.cursor {
-        blend_line(&mut pixels, scene, &fill(rect, 0));
+        blend_line(&mut pixels, scene, &fill(rect, shift));
+    }
+    if let Some(area) = scene.area {
+        let inside = |at: u32, start: i32, length: u32| {
+            let at = i64::from(at);
+            at >= i64::from(start) && at < i64::from(start) + i64::from(length)
+        };
+        for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i as u32 % scene.width, i as u32 / scene.width);
+            if !inside(x, area.x, area.width) || !inside(y, area.y, area.height) {
+                *pixel = background;
+            }
+        }
     }
     pixels
 }
@@ -983,6 +1000,66 @@ fn moves_kept_rows_to_their_new_tops() {
         content(4, 20, colors[3], Vec::new()),
     ];
     assert_close(&renderer.draw(&band(&given)).unwrap(), &band(&shown));
+}
+
+// Exercises the offset and the area of a scene.
+// Simulates a view scrolled by pixels: three rows 10 px tall that the
+// renderer keeps, moved up 4 px and cut at 24 px with the cursor in the
+// second row, then cut by an area below the frame. The kept rows come
+// with other colors, which they do not take.
+#[test]
+fn moves_kept_rows_by_the_offset_and_clips_them_to_the_area() {
+    let colors = [
+        Rgba::opaque(0xcc, 0x66, 0x66),
+        Rgba::opaque(0x4e, 0x9a, 0x06),
+        Rgba::opaque(0x81, 0xa2, 0xbe),
+    ];
+    let rgba = |color: Rgba| [color.r, color.g, color.b, color.a];
+    let rows = |fills: [Rgba; 3]| -> Vec<Content> {
+        (0..3)
+            .map(|i| content(i as u64 + 1, 10 * i as i32, fills[i], Vec::new()))
+            .collect()
+    };
+    let cursor = [rect(10, 10, (2, 10), LIGHT)];
+    fn moved<'a>(rows: &'a [Content], cursor: &'a [Rect], area: Area) -> Scene<'a> {
+        Scene {
+            offset: 4,
+            area: Some(area),
+            cursor,
+            ..band(rows)
+        }
+    }
+    let cut = Area {
+        x: 0,
+        y: 0,
+        width: WIDTH,
+        height: 24,
+    };
+    let mut renderer = renderer();
+    // The first frame draws the three rows where they are.
+    let first = rows(colors);
+    renderer.draw(&band(&first)).unwrap();
+    // The next frame moves the kept rows and the cursor up and cuts them
+    // at the area.
+    let given: Vec<Content> = rows([WHITE; 3]).into_iter().map(kept).collect();
+    let frame = renderer.draw(&moved(&given, &cursor, cut)).unwrap();
+    assert_close(&frame, &moved(&first, &cursor, cut));
+    assert_eq!(pixel(&frame, 0, 0), rgba(colors[0]));
+    assert_eq!(pixel(&frame, 0, 6), rgba(colors[1]));
+    assert_eq!(pixel(&frame, 0, 23), rgba(colors[2]));
+    assert_eq!(pixel(&frame, 0, 24), rgba(DARK));
+    assert_eq!(pixel(&frame, 10, 6), rgba(LIGHT));
+    // An area below the frame leaves only the background.
+    let below = Area { y: 40, ..cut };
+    let frame = renderer.draw(&moved(&given, &cursor, below)).unwrap();
+    assert!(
+        frame
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| *pixel == rgba(DARK))
+    );
 }
 
 // Exercises a row with a glyph that has no key.
