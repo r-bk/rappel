@@ -1,8 +1,14 @@
 mod common;
 
-use std::{ffi::OsString, ops::Range, path::Path};
+use std::{
+    ffi::OsString,
+    ops::Range,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
-use common::{lavapipe, logged, logs, sample, session, start, start_with};
+use common::{APP_ID, lavapipe, logged, logs, sample, session, start, start_with};
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::Antialias;
 use rappel_ui::{Fonts, Palette};
@@ -28,6 +34,8 @@ const LETTERS: [u32; 26] = [
 const KEY_SPACE: u32 = 57;
 const KEY_LEFTCTRL: u32 = 29;
 const KEY_LEFTSHIFT: u32 = 42;
+const IDLE: Duration = Duration::from_secs(6);
+const LEAVE_TIME: Duration = Duration::from_secs(1);
 const BTN_LEFT: u32 = 0x110;
 const BTN_MIDDLE: u32 = 0x112;
 
@@ -348,6 +356,53 @@ fn runs_a_typed_command() {
     }
     // The band shows the sample.
     wait_for_band(&mut session, &mut rappel, &points, background());
+}
+
+// Exercises the exit of rappel on GNOME Shell, with every Vulkan driver
+// of the machine.
+// Simulates a user who types exit into the shell of a band that has
+// stayed idle longer than nouveau keeps an idle NVIDIA GPU powered. On a
+// machine with such a GPU, Vulkan opened it at start-up, and closing it
+// powers it up again, which takes about 2 s: the band leaves the screen
+// before that, and rappel ends after it.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn leaves_the_screen_at_once_when_the_shell_exits() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    // Start rappel on /bin/sh with every Vulkan driver, and wait until the
+    // band shows its prompt.
+    let mut rappel = start_with(&mut session, &[], [("SHELL", "/bin/sh".into())]);
+    session
+        .wait_for("the band on screen", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let frame = session.frame()?;
+            let shown = rgb(frame.pixel(points.background.0, points.background.1));
+            Ok(close(shown, background()).then_some(()))
+        })
+        .unwrap();
+    // Leave the band idle past the 5 s after which nouveau powers an idle
+    // GPU down.
+    thread::sleep(IDLE);
+    // Type exit, then press Enter.
+    type_text(&session, "exit");
+    let pressed = Instant::now();
+    session.press_key(KEY_ENTER).unwrap();
+    // The band leaves the list of windows within a second.
+    session
+        .wait_for("the band to leave", |session| {
+            let windows = session.windows()?;
+            Ok((!windows.iter().any(|window| window.app_id == APP_ID)).then_some(()))
+        })
+        .unwrap();
+    let elapsed = pressed.elapsed();
+    assert!(elapsed < LEAVE_TIME, "the band left after {elapsed:?}");
+    // rappel then ends on its own, and without an error.
+    let status = session
+        .wait_for("rappel to end", |_| Ok(rappel.exit_status()))
+        .unwrap();
+    assert!(status.success(), "rappel ended with {status}");
 }
 
 // Exercises the wheel over the band on GNOME Shell.
