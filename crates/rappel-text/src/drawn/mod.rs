@@ -1,3 +1,4 @@
+mod blocks;
 mod canvas;
 mod lines;
 
@@ -8,7 +9,7 @@ use crate::{Bitmap, Format};
 const MAX_CELL: u32 = 4096;
 
 pub fn is_drawn(ch: char) -> bool {
-    matches!(ch, '\u{23ba}'..='\u{23bd}' | '\u{2500}'..='\u{257f}')
+    matches!(ch, '\u{23ba}'..='\u{23bd}' | '\u{2500}'..='\u{259f}')
 }
 
 pub fn draw(ch: char, width: u32, height: u32) -> Bitmap {
@@ -16,7 +17,10 @@ pub fn draw(ch: char, width: u32, height: u32) -> Bitmap {
         return Bitmap::empty(Format::Gray);
     }
     let mut canvas = Canvas::new(width, height);
-    lines::draw(ch, &mut canvas);
+    match ch {
+        '\u{2580}'..='\u{259f}' => blocks::draw(ch, &mut canvas),
+        _ => lines::draw(ch, &mut canvas),
+    }
     canvas.into_bitmap()
 }
 
@@ -287,12 +291,95 @@ mod tests {
         }
     }
 
+    // Exercises the block elements at the edges of a cell.
+    // Simulates the full block, the shades, and halves and eighths of a
+    // cell, at cell sizes from 5x11 to 19x41 px.
+    #[test]
+    fn fills_blocks_to_the_edges_of_the_cell() {
+        for cell in CELLS {
+            let (width, height) = cell;
+            let all_rows: Vec<u32> = (0..height).collect();
+            let all_columns: Vec<u32> = (0..width).collect();
+            // The full block and the shades cover the whole cell, the
+            // shades at a quarter, a half and three quarters.
+            let shades = [
+                ('\u{2588}', 255),
+                ('\u{2591}', 64),
+                ('\u{2592}', 128),
+                ('\u{2593}', 192),
+            ];
+            for (ch, alpha) in shades {
+                let drawn = Drawn::new(ch, cell);
+                assert!(drawn.inside());
+                assert_eq!((drawn.bitmap.width, drawn.bitmap.height), cell);
+                assert!(drawn.bitmap.data.iter().all(|&value| value == alpha));
+            }
+            // An upper and a lower half block in the same column cover the
+            // cell between them, and so do a left and a right half block.
+            let mut rows = Drawn::new('\u{2580}', cell).column(0);
+            rows.extend(Drawn::new('\u{2584}', cell).column(0));
+            rows.sort_unstable();
+            rows.dedup();
+            assert_eq!(rows, all_rows);
+            let mut columns = Drawn::new('\u{258c}', cell).row(0);
+            columns.extend(Drawn::new('\u{2590}', cell).row(0));
+            columns.sort_unstable();
+            columns.dedup();
+            assert_eq!(columns, all_columns);
+            // Each lower block fills its eighths of the cell from the
+            // bottom, across the whole width.
+            for eighths in 1..=7 {
+                let ch = char::from_u32(0x2580 + eighths).unwrap();
+                let drawn = Drawn::new(ch, cell);
+                let rows = (f64::from(height) * f64::from(eighths) / 8.0).round() as u32;
+                assert_eq!(drawn.column(0), (height - rows..height).collect::<Vec<_>>());
+                assert_eq!(drawn.row(height - 1), all_columns);
+            }
+            // Each left block fills its eighths of the cell from the left,
+            // across the whole height.
+            for (ch, eighths) in ('\u{2589}'..='\u{258f}').zip((1..=7).rev()) {
+                let drawn = Drawn::new(ch, cell);
+                let columns = (f64::from(width) * f64::from(eighths) / 8.0).round() as u32;
+                assert_eq!(drawn.row(0), (0..columns).collect::<Vec<_>>());
+                assert_eq!(drawn.column(0), all_rows);
+            }
+        }
+    }
+
+    // Exercises the quadrants of the block elements.
+    // Simulates every character of U+2596 to U+259F at several cell sizes.
+    #[test]
+    fn fills_the_quadrants_that_each_character_names() {
+        let named = [
+            ('\u{2596}', [false, false, true, false]),
+            ('\u{2597}', [false, false, false, true]),
+            ('\u{2598}', [true, false, false, false]),
+            ('\u{2599}', [true, false, true, true]),
+            ('\u{259a}', [true, false, false, true]),
+            ('\u{259b}', [true, true, true, false]),
+            ('\u{259c}', [true, true, false, true]),
+            ('\u{259d}', [false, true, false, false]),
+            ('\u{259e}', [false, true, true, false]),
+            ('\u{259f}', [false, true, true, true]),
+        ];
+        for cell in CELLS {
+            let (right, bottom) = (cell.0 as i32 - 1, cell.1 as i32 - 1);
+            let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)];
+            for (ch, quads) in named {
+                // Each corner of the cell is covered when its quadrant is.
+                let drawn = Drawn::new(ch, cell);
+                let lit = corners.map(|(x, y)| drawn.alpha(x, y) == 255);
+                assert_eq!(lit, quads, "U+{:04X}", ch as u32);
+            }
+        }
+    }
+
     // Exercises cells too small or too large to draw in.
     // Simulates every drawn character in cells of 1 and 2 px, in a cell
     // without a width, and in one wider than an atlas.
     #[test]
     fn draws_in_any_cell_without_panicking() {
-        let all = ('\u{23ba}'..='\u{23bd}').chain('\u{2500}'..='\u{257f}');
+        let all = ('\u{23ba}'..='\u{23bd}').chain('\u{2500}'..='\u{259f}');
         for ch in all {
             for (width, height) in [(1, 1), (1, 2), (2, 1), (2, 3), (4, 2)] {
                 draw(ch, width, height);
@@ -322,9 +409,9 @@ mod tests {
     // just outside them, which fonts draw.
     #[test]
     fn draws_only_its_own_ranges() {
-        let drawn = ['\u{23ba}', '\u{23bd}', '\u{2500}', '\u{257f}'];
+        let drawn = ['\u{23ba}', '\u{23bd}', '\u{2500}', '\u{259f}'];
         assert!(drawn.into_iter().all(is_drawn));
-        let fonts = ['\u{23b9}', '\u{23be}', '\u{24ff}', 'a'];
+        let fonts = ['\u{23b9}', '\u{23be}', '\u{24ff}', '\u{25a0}', 'a'];
         assert!(!fonts.into_iter().any(is_drawn));
         assert_eq!(draw('a', 9, 20), Bitmap::empty(Format::Gray));
     }

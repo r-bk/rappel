@@ -76,6 +76,8 @@
     `crates/rappel-text/src/drawn/canvas.rs`.
   - `src/font/sprite/draw/box.zig` and `src/font/sprite/draw/common.zig`.
     Their box drawing is adapted in `crates/rappel-text/src/drawn/lines.rs`.
+  - `src/font/sprite/draw/block.zig`. Its block elements are adapted in
+    `crates/rappel-text/src/drawn/blocks.rs`.
 - License: MIT
 - Copyright and license:
 
