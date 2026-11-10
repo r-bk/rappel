@@ -3,7 +3,7 @@ use std::{collections::HashMap, path::PathBuf, rc::Rc};
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, FreeType,
     GlyphCache, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper, Slant, Strokes,
-    Weight, cell_metrics, errors::ErrorKind, strokes,
+    Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, strokes,
 };
 
 const DPI: f64 = 96.0;
@@ -121,6 +121,22 @@ impl Fonts {
         let size = sized(size, scale, || {
             Size::new(chains[0].primary(), *points, *antialias, *lcd_filter, scale)
         })?;
+        if text.len() == first.len_utf8() && is_drawn(first) {
+            let CellMetrics {
+                width,
+                height,
+                ascent,
+            } = size.cell;
+            let key = GlyphKey::drawn(first, width, height);
+            let bitmap = glyphs.glyph(key, || Ok(draw(first, width, height)))?;
+            placed.push(Placed {
+                x: left + bitmap.left,
+                y: baseline - ascent as i32 - bitmap.top,
+                key: Some(key),
+                bitmap,
+            });
+            return Ok(());
+        }
         let face = chains[style as usize].face_for(discovery, first);
         let units = size.pixels / f64::from(face.font().units_per_em());
         let mut pen = 0.0;
@@ -297,5 +313,42 @@ mod tests {
         let again = place(1.0);
         assert!(Rc::ptr_eq(&again.bitmap, &first.bitmap));
         assert_eq!(again.key, first.key);
+    }
+
+    // Exercises the glyphs that rappel-text draws itself.
+    // Simulates a vertical line of box drawing in a bold cell, which the
+    // font of the machine could draw too, and the same line with an accent
+    // combined with it; skipped when fontconfig is missing.
+    #[test]
+    fn places_drawn_glyphs_from_the_top_of_the_cell() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray).unwrap();
+        let cell = fonts.cell(1.0).unwrap();
+        let mut place = |text| {
+            let mut placed = Vec::new();
+            let at = (30, 20 + cell.ascent as i32);
+            fonts
+                .place(1.0, text, FontStyle::Bold, at, &mut placed)
+                .unwrap();
+            placed
+        };
+        // The line alone is drawn in code, from the top of its cell to its
+        // bottom, under the key of the drawing.
+        let line = place("\u{2502}").remove(0);
+        assert_eq!(
+            line.key,
+            Some(GlyphKey::drawn('\u{2502}', cell.width, cell.height))
+        );
+        assert_eq!((line.y, line.bitmap.height), (20, cell.height));
+        assert!((30..30 + cell.width as i32).contains(&line.x));
+        assert_eq!(*line.bitmap, draw('\u{2502}', cell.width, cell.height));
+        // With an accent, the cluster comes from the font, which shapes
+        // the two together.
+        let accented = place("\u{2502}\u{301}");
+        assert!(!accented.is_empty());
+        assert!(accented.iter().all(|glyph| glyph.key != line.key));
     }
 }

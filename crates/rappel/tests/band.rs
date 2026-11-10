@@ -464,3 +464,57 @@ fn writes_the_clipboard_for_a_program() {
         })
         .unwrap();
 }
+
+// Exercises box drawing, which rappel draws itself, on GNOME Shell.
+// Simulates a program that prints a light vertical line in the first
+// column of eight rows, as the frame of a table does: the line runs from
+// the top of the first row to the bottom of the last without a gap.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn draws_a_vertical_line_without_gaps() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    // Start rappel on a script that prints the line and waits.
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lines.sh");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into_os_string()),
+    ];
+    let mut rappel = start_with(&mut session, &[], vars);
+    session
+        .wait_for("the band on screen", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let frame = session.frame()?;
+            let shown = rgb(frame.pixel(points.background.0, points.background.1));
+            Ok(close(shown, background()).then_some(()))
+        })
+        .unwrap();
+    let (width, height) = cell();
+    let (left, top) = (points.origin.0 as u32, points.origin.1 as u32);
+    let (right, bottom) = (left + width as u32, top + (8.0 * height) as u32);
+    // Wait until the last row shows its part of the line.
+    let last = [left, bottom - height as u32, right, bottom];
+    session
+        .wait_for("the line in the last row", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let pixels = crop(&session.frame()?, last);
+            Ok(pixels
+                .iter()
+                .any(|&pixel| close(pixel, foreground()))
+                .then_some(()))
+        })
+        .unwrap();
+    // The columns that the line covers in the middle of the first row
+    // show the foreground from the top of the first row to the bottom of
+    // the last.
+    let frame = session.frame().unwrap();
+    let lit = |x: u32, y: u32| close(rgb(frame.pixel(x, y)), foreground());
+    let middle = top + (height / 2.0) as u32;
+    let columns: Vec<u32> = (left..right).filter(|&x| lit(x, middle)).collect();
+    assert!(!columns.is_empty(), "no line in the first row");
+    for x in columns {
+        let gaps: Vec<u32> = (top..bottom).filter(|&y| !lit(x, y)).collect();
+        assert!(gaps.is_empty(), "gaps in column {x} at rows {gaps:?}");
+    }
+}
