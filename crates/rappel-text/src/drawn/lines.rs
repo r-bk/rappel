@@ -205,6 +205,10 @@ pub(super) fn lines(ch: char) -> Option<Lines> {
     })
 }
 
+pub(super) fn draw_lines(canvas: &mut Canvas, lines: Lines) {
+    lines_char(canvas, Thickness::of(canvas), lines);
+}
+
 fn lines_char(canvas: &mut Canvas, thickness: Thickness, lines: Lines) {
     use Style::{Double, Heavy, Light, None};
     let (width, height) = (canvas.width, canvas.height);

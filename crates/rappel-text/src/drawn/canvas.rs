@@ -39,23 +39,47 @@ impl Canvas {
     }
 
     pub(super) fn fill(&mut self, path: &[Command]) {
-        self.paint(Mask::new(path));
+        self.paint(Mask::new(path), 255);
+    }
+
+    pub(super) fn fill_shade(&mut self, path: &[Command], alpha: u8) {
+        self.paint(Mask::new(path), alpha);
     }
 
     pub(super) fn stroke(&mut self, path: &[Command], width: f32) {
         let mut mask = Mask::new(path);
         mask.style(Stroke::new(width));
-        self.paint(mask);
+        self.paint(mask, 255);
     }
 
-    fn paint(&mut self, mut mask: Mask<'_, '_, &[Command]>) {
+    fn paint(&mut self, mut mask: Mask<'_, '_, &[Command]>, alpha: u8) {
         let mut coverage = vec![0; self.data.len()];
         mask.size(self.stride as u32, self.rows as u32)
             .offset([self.pad_x as f32, self.pad_y as f32])
             .render_into(&mut coverage, None);
         for (pixel, cover) in self.data.iter_mut().zip(coverage) {
-            let under = u32::from(*pixel) * (255 - u32::from(cover));
-            *pixel = (u32::from(cover) + (under + 127) / 255) as u8;
+            let cover = (u32::from(cover) * u32::from(alpha) + 127) / 255;
+            let under = u32::from(*pixel) * (255 - cover);
+            *pixel = (cover + (under + 127) / 255) as u8;
+        }
+    }
+
+    pub(super) fn invert(&mut self) {
+        for alpha in &mut self.data {
+            *alpha = 255 - *alpha;
+        }
+        self.clip_to_cell();
+    }
+
+    pub(super) fn clip_to_cell(&mut self) {
+        let columns = self.pad_x as usize..(self.pad_x + self.width) as usize;
+        let rows = self.pad_y as usize..(self.pad_y + self.height) as usize;
+        for (y, row) in self.data.chunks_exact_mut(self.stride).enumerate() {
+            for (x, alpha) in row.iter_mut().enumerate() {
+                if !rows.contains(&y) || !columns.contains(&x) {
+                    *alpha = 0;
+                }
+            }
         }
     }
 
@@ -148,6 +172,21 @@ mod tests {
         // from the right.
         let bitmap = canvas.into_bitmap();
         assert_eq!((bitmap.left, bitmap.width), (5, 4));
+    }
+
+    // Exercises the inverse of a canvas.
+    // Simulates a box that covers the left half of a cell of 8x8 px and
+    // reaches into the margin, inverted.
+    #[test]
+    fn inverts_the_cell_and_drops_the_margin() {
+        // Fill from 2 px left of the cell to its middle, then invert.
+        let mut canvas = Canvas::new(8, 8);
+        canvas.rect(-2, 0, 4, 8, 255);
+        canvas.invert();
+        // The right half of the cell is left, and nothing outside it.
+        let bitmap = canvas.into_bitmap();
+        assert_eq!((bitmap.left, bitmap.top), (4, 0));
+        assert_eq!((bitmap.width, bitmap.height), (4, 8));
     }
 
     // Exercises a canvas on which nothing is drawn.

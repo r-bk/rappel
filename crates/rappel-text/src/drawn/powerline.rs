@@ -7,7 +7,7 @@ use super::{
     lines::{diagonal_down, diagonal_up, light},
 };
 
-const ARC: f32 = (SQRT_2 - 1.0) * 4.0 / 3.0;
+pub(super) const ARC: f32 = (SQRT_2 - 1.0) * 4.0 / 3.0;
 
 pub(super) fn draw(ch: char, canvas: &mut Canvas) {
     let (w, h) = (canvas.width as f32, canvas.height as f32);
@@ -45,7 +45,7 @@ pub(super) fn draw(ch: char, canvas: &mut Canvas) {
     }
 }
 
-fn polygon(points: &[(f32, f32)]) -> Vec<Command> {
+pub(super) fn polygon(points: &[(f32, f32)]) -> Vec<Command> {
     let mut path: Vec<Command> = points
         .iter()
         .enumerate()
