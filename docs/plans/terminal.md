@@ -435,6 +435,7 @@ which M2 measured already.
 | Throughput is measured with vtebench                                                                                                                                                                            | Vision 17 names vtebench. It times only how fast a terminal reads its PTY, as its README warns ([README.md](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/README.md)), which takes what steps 3 and 4 measured inside `rappel-vt`, and the read of the PTY, the IO thread and its lock too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Performance work starts from a profile, and each change carries the benchmarks before and after it                                                                                                              | The numbers of steps 3 and 4 say how long the whole takes, not where the time goes, and a change that moves no benchmark only adds code                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | The vttest basics are the menus and items of step 20                                                                                                                                                            | They cover what a VT100 and VT220 text terminal shows. They leave out double-size characters, the interactive keyboard test, VT52 mode, the VT100's hardware bugs, 8-bit controls, the printer, soft fonts, DECUDK and VT320 and later. `24x80.80` keeps vttest at 80 columns, because rappel does not switch to 132                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| rappel makes its GPU instance before it connects to Wayland, so that it drops the instance once its window has left the screen                                                                                  | NVK, the Vulkan driver for NVIDIA GPUs on nouveau, opens its GPU in every Vulkan instance ([nvk_wsi.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/nouveau/vulkan/nvk_wsi.c#L25-L30)) and closes it with the instance ([nvkmd_nouveau_pdev.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_pdev.c#L147-L148)). nouveau powers an idle GPU down after 5 s ([nouveau_drm.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/nouveau/nouveau_drm.c#L686)) and up again for a close ([L1291](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/nouveau/nouveau_drm.c#L1291)), which takes about 2 s on the maintainer's laptop. The window leaves with the Wayland connection, which the wgpu surface keeps open (`rappel-unsafe`)                                                                                                                                                                      |
 
 ## Measurements
 
@@ -510,6 +511,21 @@ terminal, which is 221 by 53.
 Shaping an ASCII cell of Adwaita Mono took 2.9 us with a plan made for
 it, and takes 0.19 us with a kept plan. FreeType takes 3.4 to 4.8 us to
 draw one of its glyphs at 13 pt.
+
+Step 18 timed the exit of rappel in the harness, in a release build on
+the maintainer's laptop, whose NVIDIA GPU runs on nouveau next to the
+Intel Arc GPU that rappel draws on: from the Enter after `exit` to the
+band leaving the list of windows, and to the end of rappel itself. Each
+range covers two to five runs.
+
+| rappel idle before Enter | Band gone, before | Band gone, after | rappel ended, after |
+| ------------------------ | ----------------- | ---------------- | ------------------- |
+| 2 s                      | 15 to 20 ms       | 14 ms            | 16 to 20 ms         |
+| 15 s                     | 1935 to 1994 ms   | 13 to 16 ms      | 1966 to 1983 ms     |
+
+Before, the shell ended 3.5 ms after the Enter, and closing the NVIDIA
+GPU took nearly all the rest. Now rappel closes it after the band has
+gone.
 
 ## Hidden behaviour changes
 
@@ -607,6 +623,10 @@ draw one of its glyphs at 13 pt.
 - On a GPU without premultiplied alpha, a left press within 5 px of the
   edges of the window of window mode resizes it, where it would select
   or reach a program that asks for the pointer.
+- From step 18 rappel makes its GPU instance before it connects to
+  Wayland, and lives on after its window has left the screen while it
+  drops the instance: about 2 s on a machine with an NVIDIA GPU on
+  nouveau that has been idle for 5 s.
 
 ## Progress
 
