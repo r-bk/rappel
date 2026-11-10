@@ -41,6 +41,7 @@ const REMOTE_DESKTOP: &str = "org.gnome.Mutter.RemoteDesktop";
 const REMOTE_SESSION: &str = "org.gnome.Mutter.RemoteDesktop.Session";
 const BUTTON_LEFT: u32 = 0x110;
 const VERTICAL: u32 = 0;
+const SOURCE_FINGER: u32 = 4;
 const TEXT_UTF8: &str = "text/plain;charset=utf-8";
 const KEY_LEFTSHIFT: u32 = 42;
 const SESSION_ID: &str = "1";
@@ -290,6 +291,10 @@ impl Session {
 
     pub fn scroll(&self, steps: i32) -> Result<(), Error> {
         self.input("NotifyPointerAxisDiscrete", &(VERTICAL, steps))
+    }
+
+    pub fn scroll_by(&self, distance: f64) -> Result<(), Error> {
+        self.input("NotifyPointerAxis", &(0.0, distance, SOURCE_FINGER))
     }
 
     pub fn set_clipboard(&self, text: &str) -> Result<(), Error> {
