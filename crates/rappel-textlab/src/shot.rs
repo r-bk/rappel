@@ -279,6 +279,8 @@ pub fn scene((width, height): (u32, u32), background: Rgba, glyphs: &[Glyph]) ->
         height,
         background,
         opacity: 1.0,
+        offset: 0,
+        area: None,
         rows: vec![Row {
             id: 0,
             y: 0,

@@ -38,6 +38,10 @@ add to it.
   only its top and only damaged rows are uploaded (vision 9). Rows are
   drawn in the order of the scene. A row with a glyph placed for its
   frame only is placed again on every frame.
+- The offset of a scene moves its rows and its cursor shapes up through
+  the table of tops, so a scroll by pixels uploads no row. A frame draws
+  them only inside the area of the scene, clipped by a scissor; the
+  background covers the whole frame.
 - A frame that keeps rows never evicts a glyph, because it has not
   touched the glyphs of the rows it keeps. When a glyph would need an
   eviction or a larger atlas, or a row does not fit in its buffer, the
