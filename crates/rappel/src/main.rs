@@ -17,7 +17,7 @@ use rappel_linux::{Event, Platform, PlatformOptions, PointerShape, Selection, Sh
 use rappel_pty::{Shell, Size};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
-use rappel_ui::{Area, Fonts, Palette, Rgba, TerminalView};
+use rappel_ui::{Area, Fonts, Palette, Rgba, StripView, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
@@ -30,6 +30,7 @@ use crate::{
 };
 
 const APP_ID: &str = "io.rbk.rappel";
+const TITLE: &str = "rappel";
 const BAND_HEIGHT: f64 = 0.5;
 const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
@@ -95,7 +96,7 @@ fn main() -> ExitCode {
 fn run(options: &Options) -> Result<(), Error> {
     let mut platform = Platform::connect(&PlatformOptions {
         app_id: APP_ID.to_owned(),
-        title: "rappel".to_owned(),
+        title: TITLE.to_owned(),
         band_height: BAND_HEIGHT,
         monitor: options.monitor.clone(),
         window: options.window,
@@ -127,8 +128,12 @@ fn run(options: &Options) -> Result<(), Error> {
     let mut fonts = Fonts::new(FAMILY, POINTS, antialias)?;
     if options.window {
         let cell = fonts.cell(1.0)?;
-        platform.set_window_size(WINDOW_COLS * cell.width, WINDOW_ROWS * cell.height);
+        let height = WINDOW_ROWS * cell.height + StripView::height(1.0);
+        platform.set_window_size(WINDOW_COLS * cell.width, height);
     }
+    let mut focused = false;
+    let mut strip = options.window.then(|| StripView::new(TITLE, focused));
+    let mut over_strip = false;
     let palette = Palette::default();
     let colors = Colors {
         foreground: rgb(palette.foreground),
@@ -145,7 +150,6 @@ fn run(options: &Options) -> Result<(), Error> {
         })?;
     }
     let mut toggle = Toggle::new(if options.remap { MAP } else { UNMINIMIZE });
-    let mut focused = false;
     view.set_focus(focused);
     let mut size = None;
     let mut resized = false;
@@ -179,6 +183,9 @@ fn run(options: &Options) -> Result<(), Error> {
                 Event::Frame => awaited = None,
                 Event::Focus(has) => {
                     focused = has;
+                    if let Some(strip) = &mut strip {
+                        strip.set_focus(has);
+                    }
                     toggle.focus(Instant::now(), has);
                     view.set_focus(has);
                     if let Some(io) = &io {
@@ -215,6 +222,11 @@ fn run(options: &Options) -> Result<(), Error> {
                     );
                 }
                 Event::Pointer(event) => {
+                    over_strip = pointer.above_terminal(&event);
+                    platform.set_pointer_shape(pointer_shape(over_strip, pointer.tracking()));
+                    if over_strip {
+                        continue;
+                    }
                     if pointer.without_terminal(&event) {
                         continue;
                     }
@@ -224,7 +236,7 @@ fn run(options: &Options) -> Result<(), Error> {
                             (outcome, terminal.mouse_tracking())
                         });
                         pending |= outcome.redraw;
-                        platform.set_pointer_shape(pointer_shape(tracking));
+                        platform.set_pointer_shape(pointer_shape(over_strip, tracking));
                         if let Some(text) = outcome.copy {
                             platform.copy(Selection::Primary, text);
                         }
@@ -247,10 +259,20 @@ fn run(options: &Options) -> Result<(), Error> {
                         }
                         pending |= state.damaged;
                         pointer.set_tracking(state.tracking);
-                        platform.set_pointer_shape(pointer_shape(state.tracking));
+                        platform.set_pointer_shape(pointer_shape(over_strip, state.tracking));
                         for event in state.events {
-                            if let rappel_vt::Event::Copy { target, text } = event {
-                                copy(&mut platform, focused, target, text);
+                            match event {
+                                rappel_vt::Event::Copy { target, text } => {
+                                    copy(&mut platform, focused, target, text);
+                                }
+                                rappel_vt::Event::Title(title) => {
+                                    if let Some(strip) = &mut strip {
+                                        strip.set_title(&title);
+                                        platform.set_title(&title);
+                                        pending = true;
+                                    }
+                                }
+                                rappel_vt::Event::WorkingDirectory { .. } => {}
                             }
                         }
                     }
@@ -260,7 +282,9 @@ fn run(options: &Options) -> Result<(), Error> {
         if let (true, Some(band)) = (std::mem::take(&mut resized), size) {
             let cell = fonts.cell(band.2)?;
             pointer.set_cell((cell.width, cell.height), band.2);
-            let grid = grid(&mut fonts, band)?;
+            let top = strip_height(strip.as_ref(), band.2);
+            pointer.set_top(f64::from(top) / band.2);
+            let grid = grid(&mut fonts, band, top)?;
             if cells.replace(grid) != Some(grid) {
                 match &io {
                     Some(io) => io.resize(grid.cols, grid.rows),
@@ -309,13 +333,17 @@ fn run(options: &Options) -> Result<(), Error> {
             opaque = wanted;
         }
         let device = (device(width, scale), device(height, scale));
+        let top = strip_height(strip.as_ref(), scale);
         let place = Area {
             x: 0,
-            y: 0,
+            y: top as i32,
             width: device.0,
-            height: device.1,
+            height: device.1.saturating_sub(top),
         };
         let mut scene = view.scene(&snapshot, &mut fonts, scale, device, place)?;
+        if let Some(strip) = &mut strip {
+            scene.strips.push(strip.row(&mut fonts, scale, device.0)?);
+        }
         scene.background.a = alpha;
         scene.opacity = level as f32;
         platform.request_frame();
@@ -349,13 +377,21 @@ fn start(
     Io::start(shell, terminal, waker)
 }
 
-fn grid(fonts: &mut Fonts, (width, height, scale): (u32, u32, f64)) -> Result<Size, Error> {
+fn grid(
+    fonts: &mut Fonts,
+    (width, height, scale): (u32, u32, f64),
+    top: u32,
+) -> Result<Size, Error> {
     let cell = fonts.cell(scale)?;
     let count = |pixels: u32, cell: u32| u16::try_from(pixels / cell.max(1)).unwrap_or(u16::MAX);
     Ok(Size {
         cols: count(device(width, scale), cell.width),
-        rows: count(device(height, scale), cell.height),
+        rows: count(device(height, scale).saturating_sub(top), cell.height),
     })
+}
+
+fn strip_height(strip: Option<&StripView>, scale: f64) -> u32 {
+    strip.map_or(0, |_| StripView::height(scale))
 }
 
 fn copy(platform: &mut Platform, focused: bool, target: CopyTarget, text: String) {
@@ -372,8 +408,8 @@ fn copy(platform: &mut Platform, focused: bool, target: CopyTarget, text: String
     platform.copy(selection, text);
 }
 
-fn pointer_shape(tracking: bool) -> PointerShape {
-    if tracking {
+fn pointer_shape(over_strip: bool, tracking: bool) -> PointerShape {
+    if over_strip || tracking {
         PointerShape::Arrow
     } else {
         PointerShape::Text
