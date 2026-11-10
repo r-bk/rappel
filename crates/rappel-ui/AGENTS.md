@@ -17,18 +17,20 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   the rows and the cursor shapes up, and its area clips them, so that
   `rappel-render` applies both without the rows changing. The strips of
   the scene are rows that neither touches, drawn over the terminal.
-- The terminal view gives the scene the fraction of a row by which the
-  view moves its rows up, rounded to whole device pixels by `row_offset`,
-  and the area of the rows that fit the scene, at least one, across its
-  whole width: nothing reaches the strip below the last row, while a
-  glyph may still reach into the strip at the right.
+- The terminal view lays the terminal out at the place in the scene that
+  the binary gives it. It gives the scene the fraction of a row by which
+  the view moves its rows up, rounded to whole device pixels by
+  `row_offset`, and the area of the rows that fit that place, at least
+  one, across its whole width: nothing reaches the strip below the last
+  row, while a glyph may still reach into the strip at the right.
 - A row that is not damaged holds what it held in the last scene with its
   id. The terminal view keeps the layout and the glyphs of each row by its
   id, and lays out again only the rows that the snapshot marks damaged,
   the rows that a block cursor enters or leaves, and every row when the
-  scale, the cell metrics or reverse video change. It reads the damage
-  of each snapshot only once, so it must see every snapshot taken into
-  the same `Snapshot`.
+  scale, the cell metrics, reverse video or the left of its place
+  change. A move of its place up or down changes only the tops. It reads
+  the damage of each snapshot only once, so it must see every snapshot
+  taken into the same `Snapshot`.
 - Building a scene never panics, whatever a snapshot holds.
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the

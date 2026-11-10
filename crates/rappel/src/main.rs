@@ -17,7 +17,7 @@ use rappel_linux::{Event, Platform, PlatformOptions, PointerShape, Selection, Sh
 use rappel_pty::{Shell, Size};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
-use rappel_ui::{Fonts, Palette, Rgba, TerminalView};
+use rappel_ui::{Area, Fonts, Palette, Rgba, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
@@ -309,7 +309,13 @@ fn run(options: &Options) -> Result<(), Error> {
             opaque = wanted;
         }
         let device = (device(width, scale), device(height, scale));
-        let mut scene = view.scene(&snapshot, &mut fonts, scale, device)?;
+        let place = Area {
+            x: 0,
+            y: 0,
+            width: device.0,
+            height: device.1,
+        };
+        let mut scene = view.scene(&snapshot, &mut fonts, scale, device, place)?;
         scene.background.a = alpha;
         scene.opacity = level as f32;
         platform.request_frame();
