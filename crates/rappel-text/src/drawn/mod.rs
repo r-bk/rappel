@@ -1,4 +1,5 @@
 mod blocks;
+mod braille;
 mod canvas;
 mod lines;
 
@@ -9,7 +10,10 @@ use crate::{Bitmap, Format};
 const MAX_CELL: u32 = 4096;
 
 pub fn is_drawn(ch: char) -> bool {
-    matches!(ch, '\u{23ba}'..='\u{23bd}' | '\u{2500}'..='\u{259f}')
+    matches!(
+        ch,
+        '\u{23ba}'..='\u{23bd}' | '\u{2500}'..='\u{259f}' | '\u{2800}'..='\u{28ff}'
+    )
 }
 
 pub fn draw(ch: char, width: u32, height: u32) -> Bitmap {
@@ -19,6 +23,7 @@ pub fn draw(ch: char, width: u32, height: u32) -> Bitmap {
     let mut canvas = Canvas::new(width, height);
     match ch {
         '\u{2580}'..='\u{259f}' => blocks::draw(ch, &mut canvas),
+        '\u{2800}'..='\u{28ff}' => braille::draw(ch, &mut canvas),
         _ => lines::draw(ch, &mut canvas),
     }
     canvas.into_bitmap()
@@ -374,12 +379,72 @@ mod tests {
         }
     }
 
+    // Exercises the dots of braille.
+    // Simulates each of the eight dots alone, at cell sizes from 5x11 to
+    // 19x41 px.
+    #[test]
+    fn places_each_braille_dot_where_its_bit_says() {
+        for cell in CELLS {
+            let dots: Vec<(i32, i32, u32)> = (0..8)
+                .map(|bit| {
+                    // Each dot alone is one square inside the cell.
+                    let drawn = Drawn::new(char::from_u32(0x2800 + (1 << bit)).unwrap(), cell);
+                    let bitmap = &drawn.bitmap;
+                    assert!(drawn.inside());
+                    assert_eq!(bitmap.width, bitmap.height);
+                    assert!(bitmap.data.iter().all(|&alpha| alpha == 255));
+                    (bitmap.left, -bitmap.top, bitmap.width)
+                })
+                .collect();
+            // All dots have the same size.
+            assert!(dots.iter().all(|dot| dot.2 == dots[0].2));
+            // Dots 1, 2, 3 and 7 form the left column from the top down,
+            // and dots 4, 5, 6 and 8 the right one, with rows that match.
+            let (left, right) = ([0, 1, 2, 6], [3, 4, 5, 7]);
+            for (l, r) in left.into_iter().zip(right) {
+                assert_eq!(dots[l].0, dots[0].0);
+                assert_eq!(dots[r].0, dots[3].0);
+                assert!(dots[r].0 > dots[l].0 + dots[l].2 as i32);
+                assert_eq!(dots[l].1, dots[r].1);
+            }
+            for pair in left.windows(2) {
+                assert!(dots[pair[1]].1 > dots[pair[0]].1 + dots[0].2 as i32);
+            }
+        }
+    }
+
+    // Exercises the braille patterns with no dot and with all of them.
+    // Simulates the blank pattern, which leaves the cell empty, and the
+    // full one, at several cell sizes.
+    #[test]
+    fn draws_every_dot_of_a_pattern() {
+        for cell in CELLS {
+            assert_eq!(
+                draw('\u{2800}', cell.0, cell.1),
+                Bitmap::empty(Format::Gray)
+            );
+            // The full pattern covers as many pixels as its eight dots.
+            let full = Drawn::new('\u{28ff}', cell);
+            let dot = Drawn::new('\u{2801}', cell).bitmap.data.len();
+            let lit = full
+                .bitmap
+                .data
+                .iter()
+                .filter(|&&alpha| alpha == 255)
+                .count();
+            assert_eq!(lit, 8 * dot);
+            assert!(full.inside());
+        }
+    }
+
     // Exercises cells too small or too large to draw in.
     // Simulates every drawn character in cells of 1 and 2 px, in a cell
     // without a width, and in one wider than an atlas.
     #[test]
     fn draws_in_any_cell_without_panicking() {
-        let all = ('\u{23ba}'..='\u{23bd}').chain('\u{2500}'..='\u{259f}');
+        let all = ('\u{23ba}'..='\u{23bd}')
+            .chain('\u{2500}'..='\u{259f}')
+            .chain('\u{2800}'..='\u{28ff}');
         for ch in all {
             for (width, height) in [(1, 1), (1, 2), (2, 1), (2, 3), (4, 2)] {
                 draw(ch, width, height);
@@ -391,10 +456,11 @@ mod tests {
 
     // Exercises every character that rappel draws itself.
     // Simulates each of them in a cell of 9x20 px, as Ubuntu Mono gives at
-    // 13 points.
+    // 13 points, except the braille pattern without dots.
     #[test]
     fn draws_something_for_every_character_it_names() {
-        for ch in (char::MIN..=char::MAX).filter(|&ch| is_drawn(ch)) {
+        let blank = |ch| ch == '\u{2800}';
+        for ch in (char::MIN..=char::MAX).filter(|&ch| is_drawn(ch) && !blank(ch)) {
             let bitmap = draw(ch, 9, 20);
             assert!(
                 bitmap.data.iter().any(|&alpha| alpha > 0),
@@ -409,9 +475,13 @@ mod tests {
     // just outside them, which fonts draw.
     #[test]
     fn draws_only_its_own_ranges() {
-        let drawn = ['\u{23ba}', '\u{23bd}', '\u{2500}', '\u{259f}'];
+        let drawn = [
+            '\u{23ba}', '\u{23bd}', '\u{2500}', '\u{259f}', '\u{2800}', '\u{28ff}',
+        ];
         assert!(drawn.into_iter().all(is_drawn));
-        let fonts = ['\u{23b9}', '\u{23be}', '\u{24ff}', '\u{25a0}', 'a'];
+        let fonts = [
+            '\u{23b9}', '\u{23be}', '\u{24ff}', '\u{25a0}', '\u{27ff}', '\u{2900}', 'a',
+        ];
         assert!(!fonts.into_iter().any(is_drawn));
         assert_eq!(draw('a', 9, 20), Bitmap::empty(Format::Gray));
     }
