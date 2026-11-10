@@ -10,6 +10,7 @@ The only crate allowed to contain unsafe code (vision 6.3). The root
 - `WaylandSurfaceHandle` hands out the raw pointer of a `wl_surface`. Nothing
   may destroy that surface while something made from the handle, such as a
   wgpu surface, still lives. In rappel that binds `rappel-linux` and the
-  band's surface.
+  surface that rappel draws into: the band's, or in window mode the
+  toplevel's.
 - libwayland-client is loaded at run time (`dlopen`), so building needs
   nothing from it.

@@ -55,10 +55,19 @@ enum Request {
     Copy(Selection, &'static str),
     Paste(Selection),
     PasteAndWait(Selection),
+    Unmap,
 }
 
 impl Band {
     fn start(socket: PathBuf, color: Rgba, opaque: bool) -> Band {
+        Band::run(socket, color, opaque, None)
+    }
+
+    fn window(socket: PathBuf, color: Rgba, size: (u32, u32)) -> Band {
+        Band::run(socket, color, true, Some(size))
+    }
+
+    fn run(socket: PathBuf, color: Rgba, opaque: bool, window: Option<(u32, u32)>) -> Band {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         let frames = Arc::new(AtomicU32::new(0));
@@ -81,14 +90,18 @@ impl Band {
                 title: "rappel".to_owned(),
                 band_height: BAND_HEIGHT,
                 monitor: None,
+                window: window.is_some(),
             };
             let mut platform = Platform::connect_to(&socket, &options).unwrap();
+            if let Some((width, height)) = window {
+                platform.set_window_size(width, height);
+            }
             let renderer_options = RendererOptions {
                 software: true,
                 correction: Correction::NONE,
             };
             let mut renderer =
-                WindowRenderer::new(renderer_options, platform.band_handle().unwrap()).unwrap();
+                WindowRenderer::new(renderer_options, platform.surface_handle().unwrap()).unwrap();
             assert!(color.a == u8::MAX || renderer.draws_translucent());
             platform.set_opaque(opaque);
             while !stopped.load(Ordering::Relaxed) {
@@ -101,6 +114,7 @@ impl Band {
                             platform.paste(selection);
                             timeout = Duration::from_secs(5);
                         }
+                        Request::Unmap => platform.unmap(),
                     }
                 }
                 let start = Instant::now();
@@ -392,6 +406,100 @@ fn shows_the_band_over_a_click_through_toplevel() {
         ..a
     };
     assert_eq!(band.keys(KeyAction::Press), [shift, shifted]);
+}
+
+// Exercises window mode on GNOME Shell.
+// Simulates rappel opening a window that it draws into itself, rather
+// than a band on a maximized toplevel: the window takes the size that
+// rappel asks for, shows what rappel draws over all of it, paces the
+// frames with its own frame callbacks, passes rappel the pointer at its
+// place in the window, and stays mapped when rappel asks to unmap it.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn draws_straight_into_a_window() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start rappel in window mode and wait until it has the focus.
+    let band = Band::window(session.wayland_socket(), BAND_COLOR, (400, 300));
+    let window = session
+        .wait_for("rappel to get the focus", |session| {
+            band.check();
+            focused(session, APP_ID)
+        })
+        .unwrap();
+    // The window has the size that rappel asked for, rather than the
+    // work area that a maximized window would cover.
+    assert_eq!((window.width, window.height), (400, 300));
+    // What rappel draws covers the window, up to its corners.
+    let corners = [
+        (window.x, window.y),
+        (window.x + 399, window.y),
+        (window.x, window.y + 299),
+        (window.x + 399, window.y + 299),
+    ];
+    session
+        .wait_for("the window on screen", |session| {
+            band.check();
+            let frame = session.frame()?;
+            Ok(corners
+                .iter()
+                .all(|&(x, y)| {
+                    frame.pixel(x as u32, y as u32)
+                        == [BAND_COLOR.r, BAND_COLOR.g, BAND_COLOR.b, 255]
+                })
+                .then_some(()))
+        })
+        .unwrap();
+    // The frame callback that rappel asked for with its frame came.
+    session
+        .wait_for("the frame callback of the window", |_| {
+            band.check();
+            Ok((band.frames.load(Ordering::Relaxed) > 0).then_some(()))
+        })
+        .unwrap();
+    // Moving the mouse in the window reaches rappel at the place of the
+    // pointer in the window. The pointer may have been in the window as
+    // it opened, so the move comes as an enter or as a motion.
+    let (left, top) = (f64::from(window.x), f64::from(window.y));
+    session.move_pointer(left + 100.0, top + 50.0).unwrap();
+    let moved = session
+        .wait_for("the pointer to move", |_| {
+            band.check();
+            Ok(band
+                .pointer()
+                .into_iter()
+                .find(|event| (event.x, event.y) == (100.0, 50.0)))
+        })
+        .unwrap();
+    assert!(matches!(
+        moved.kind,
+        PointerKind::Enter | PointerKind::Motion
+    ));
+    assert_eq!(moved.mods, Mods::default());
+    // A request to unmap keeps the window, whose surface wgpu draws into,
+    // where the band would lose its toplevel and the focus with it. A move
+    // of the pointer once rappel took the request shows that rappel has
+    // handled what the request did.
+    band.request(Request::Unmap);
+    session
+        .wait_for("rappel to take the request", |_| {
+            band.check();
+            Ok(band.requests.lock().unwrap().is_empty().then_some(()))
+        })
+        .unwrap();
+    session.move_pointer(left + 120.0, top + 60.0).unwrap();
+    session
+        .wait_for("the pointer to move again", |_| {
+            band.check();
+            Ok(band
+                .pointer()
+                .iter()
+                .any(|event| (event.x, event.y) == (120.0, 60.0))
+                .then_some(()))
+        })
+        .unwrap();
+    assert!(focused(&session, APP_ID).unwrap().is_some());
+    assert!(band.focused.load(Ordering::Relaxed));
 }
 
 // Exercises the pointer over the band on GNOME Shell.
@@ -690,6 +798,7 @@ fn wakes_the_event_loop_from_another_thread() {
         title: "rappel".to_owned(),
         band_height: BAND_HEIGHT,
         monitor: None,
+        window: false,
     };
     let mut platform = Platform::connect_to(&session.wayland_socket(), &options).unwrap();
     let waker = platform.waker().unwrap();

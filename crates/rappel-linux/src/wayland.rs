@@ -94,6 +94,7 @@ pub struct PlatformOptions {
     pub title: String,
     pub band_height: f64,
     pub monitor: Option<String>,
+    pub window: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,15 +149,14 @@ struct State {
     title: String,
     monitor: Option<String>,
     toplevel: Option<Toplevel>,
-    band: WlSurface,
-    band_viewport: WpViewport,
-    pixel: WlBuffer,
+    surface: WlSurface,
+    band: Option<Band>,
     activation: Option<XdgActivationV1>,
     focused: bool,
-    band_height: f64,
     size: Option<(u32, u32)>,
+    window_size: Option<(u32, u32)>,
     scale: f64,
-    band_size: Option<(u32, u32, f64)>,
+    drawn_size: Option<(u32, u32, f64)>,
     opaque: bool,
     events: Vec<Event>,
 }
@@ -185,9 +185,15 @@ struct Pointer {
     wheel: Wheel,
 }
 
+struct Band {
+    viewport: WpViewport,
+    pixel: WlBuffer,
+    height: f64,
+}
+
 struct Toplevel {
     window: Window,
-    subsurface: WlSubsurface,
+    subsurface: Option<WlSubsurface>,
     viewport: WpViewport,
     fractional: Option<WpFractionalScaleV1>,
     attached: bool,
@@ -197,7 +203,9 @@ struct Toplevel {
 
 impl Drop for Toplevel {
     fn drop(&mut self) {
-        self.subsurface.destroy();
+        if let Some(subsurface) = &self.subsurface {
+            subsurface.destroy();
+        }
         self.viewport.destroy();
         if let Some(fractional) = &self.fractional {
             fractional.destroy();
@@ -226,8 +234,12 @@ impl Platform {
         Self::with_connection(connection, options)
     }
 
-    pub fn band_handle(&self) -> Result<WaylandSurfaceHandle, Error> {
-        Ok(WaylandSurfaceHandle::new(self.state.band.clone())?)
+    pub fn surface_handle(&self) -> Result<WaylandSurfaceHandle, Error> {
+        Ok(WaylandSurfaceHandle::new(self.state.surface.clone())?)
+    }
+
+    pub fn set_window_size(&mut self, width: u32, height: u32) {
+        self.state.window_size = Some((width.max(1), height.max(1)));
     }
 
     pub fn set_opaque(&mut self, opaque: bool) {
@@ -285,6 +297,10 @@ impl Platform {
     }
 
     pub fn unmap(&mut self) {
+        if self.state.band.is_none() {
+            tracing::info!("rappel draws into its window, so it keeps the window mapped");
+            return;
+        }
         self.state.toplevel = None;
         if self.state.focused {
             self.state.focused = false;
@@ -311,9 +327,10 @@ impl Platform {
     }
 
     pub fn request_frame(&self) {
-        self.state
-            .band
-            .frame(&self.state.qh, FrameCallbackData(self.state.band.clone()));
+        self.state.surface.frame(
+            &self.state.qh,
+            FrameCallbackData(self.state.surface.clone()),
+        );
     }
 
     pub fn dispatch(&mut self, timeout: Option<Duration>) -> Result<Vec<Event>, Error> {
@@ -365,7 +382,7 @@ impl Platform {
             globals.bind(&qh, 1..=1, Ignore).ok();
         if fractional_manager.is_none() {
             tracing::info!(
-                "the compositor lacks fractional scale; the band follows the integer scale"
+                "the compositor lacks fractional scale; rappel follows the integer scale"
             );
         }
         let activation: Option<XdgActivationV1> = globals.bind(&qh, 1..=1, Ignore).ok();
@@ -384,9 +401,12 @@ impl Platform {
             );
         }
 
-        let band = compositor.create_surface(&qh);
-        let band_viewport = viewporter.get_viewport(&band, &qh, Ignore);
-        let pixel = pixels.create_u32_rgba_buffer(0, 0, 0, 0, &qh, Ignore);
+        let surface = compositor.create_surface(&qh);
+        let band = (!options.window).then(|| Band {
+            viewport: viewporter.get_viewport(&surface, &qh, Ignore),
+            pixel: pixels.create_u32_rgba_buffer(0, 0, 0, 0, &qh, Ignore),
+            height: options.band_height.clamp(0.0, 1.0),
+        });
 
         let mut state = State {
             registry: RegistryState::new(&globals),
@@ -412,15 +432,14 @@ impl Platform {
             title: options.title.clone(),
             monitor: options.monitor.clone(),
             toplevel: None,
+            surface,
             band,
-            band_viewport,
-            pixel,
             activation,
             focused: false,
-            band_height: options.band_height.clamp(0.0, 1.0),
             size: None,
+            window_size: None,
             scale: 1.0,
-            band_size: None,
+            drawn_size: None,
             opaque: false,
             events: Vec::new(),
         };
@@ -445,6 +464,14 @@ impl Platform {
     }
 }
 
+impl Drop for State {
+    fn drop(&mut self) {
+        if self.band.is_none() {
+            std::mem::forget(self.toplevel.take());
+        }
+    }
+}
+
 impl State {
     fn map(&mut self) {
         if self.toplevel.is_some() {
@@ -454,7 +481,10 @@ impl State {
             self.scale = 1.0;
         }
         let qh = &self.qh;
-        let surface = self.compositor.create_surface(qh);
+        let surface = match self.band {
+            Some(_) => self.compositor.create_surface(qh),
+            None => self.surface.clone(),
+        };
         let viewport = self.viewporter.get_viewport(&surface, qh, Ignore);
         let fractional = self
             .fractional_manager
@@ -465,23 +495,32 @@ impl State {
             .create_window(surface, WindowDecorations::None, qh);
         window.set_app_id(self.app_id.clone());
         window.set_title(self.title.clone());
-        let target = self.monitor.as_deref().and_then(|name| {
-            let output = self.output_named(name);
-            match &output {
-                Some(output) => window.set_fullscreen(Some(output)),
-                None => tracing::warn!(
-                    monitor = name,
-                    "rappel finds no monitor with this name and places the window as with monitor = auto"
-                ),
+        let (target, subsurface) = match self.band {
+            Some(_) => {
+                let target = self.monitor.as_deref().and_then(|name| {
+                    let output = self.output_named(name);
+                    match &output {
+                        Some(output) => window.set_fullscreen(Some(output)),
+                        None => tracing::warn!(
+                            monitor = name,
+                            "rappel finds no monitor with this name and places the window as with monitor = auto"
+                        ),
+                    }
+                    output
+                });
+                window.set_maximized();
+                let subsurface = self.subcompositor.get_subsurface(
+                    &self.surface,
+                    window.wl_surface(),
+                    qh,
+                    Ignore,
+                );
+                subsurface.set_desync();
+                subsurface.set_position(0, 0);
+                (target, Some(subsurface))
             }
-            output
-        });
-        window.set_maximized();
-        let subsurface =
-            self.subcompositor
-                .get_subsurface(&self.band, window.wl_surface(), qh, Ignore);
-        subsurface.set_desync();
-        subsurface.set_position(0, 0);
+            None => (None, None),
+        };
         window.commit();
         self.toplevel = Some(Toplevel {
             window,
@@ -511,46 +550,52 @@ impl State {
         toplevel
             .viewport
             .set_destination(width as i32, height as i32);
-        if !toplevel.attached {
-            toplevel.attached = true;
-            toplevel.window.wl_surface().attach(Some(&self.pixel), 0, 0);
-            if let Ok(region) = Region::new(&self.compositor) {
-                toplevel.window.set_input_region(Some(region.wl_region()));
+        if let Some(band) = &self.band {
+            if !toplevel.attached {
+                toplevel.attached = true;
+                toplevel.window.wl_surface().attach(Some(&band.pixel), 0, 0);
+                if let Ok(region) = Region::new(&self.compositor) {
+                    toplevel.window.set_input_region(Some(region.wl_region()));
+                }
             }
+            toplevel.window.wl_surface().damage_buffer(0, 0, 1, 1);
+            toplevel.window.commit();
         }
-        toplevel.window.wl_surface().damage_buffer(0, 0, 1, 1);
-        toplevel.window.commit();
-        self.update_band();
+        self.update_drawn();
     }
 
-    fn update_band(&mut self) {
+    fn update_drawn(&mut self) {
         let Some((width, height)) = self.size else {
             return;
         };
-        let band_height = ((f64::from(height) * self.band_height).round() as u32).max(1);
-        let band = (width, band_height, self.scale);
-        if self.band_size == Some(band) {
+        let height = match &self.band {
+            Some(band) => ((f64::from(height) * band.height).round() as u32).max(1),
+            None => height,
+        };
+        let drawn = (width, height, self.scale);
+        if self.drawn_size == Some(drawn) {
             return;
         }
-        self.band_size = Some(band);
-        self.band_viewport
-            .set_destination(width as i32, band_height as i32);
+        self.drawn_size = Some(drawn);
+        if let Some(band) = &self.band {
+            band.viewport.set_destination(width as i32, height as i32);
+        }
         self.update_opaque_region();
         self.events.push(Event::Configure {
             width,
-            height: band_height,
+            height,
             scale: self.scale,
         });
     }
 
     fn update_opaque_region(&self) {
-        let region = match self.band_size {
+        let region = match self.drawn_size {
             Some((width, height, _)) if self.opaque => Region::new(&self.compositor)
                 .ok()
                 .inspect(|region| region.add(0, 0, width as i32, height as i32)),
             _ => None,
         };
-        self.band
+        self.surface
             .set_opaque_region(region.as_ref().map(Region::wl_region));
     }
 }
@@ -570,7 +615,7 @@ impl WindowHandler for State {
     ) {
         let (width, height) = match configure.new_size {
             (Some(width), Some(height)) => (width.get(), height.get()),
-            _ => self.size.unwrap_or(FALLBACK_SIZE),
+            _ => self.size.or(self.window_size).unwrap_or(FALLBACK_SIZE),
         };
         self.resize(width, height);
         if configure.is_activated() != self.focused {
@@ -594,7 +639,7 @@ impl CompositorHandler for State {
             .map(|toplevel| toplevel.window.wl_surface());
         if self.fractional_manager.is_none() && toplevel == Some(surface) {
             self.scale = f64::from(factor);
-            self.update_band();
+            self.update_drawn();
         }
     }
 
@@ -608,7 +653,7 @@ impl CompositorHandler for State {
     }
 
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &WlSurface, _: u32) {
-        if *surface == self.band {
+        if *surface == self.surface {
             self.events.push(Event::Frame);
         }
     }
@@ -1041,7 +1086,7 @@ impl PointerHandler for State {
             else {
                 return;
             };
-            if event.surface != self.band {
+            if event.surface != self.surface {
                 continue;
             }
             let kind = match event.kind {
@@ -1209,7 +1254,7 @@ impl Dispatch2<WpFractionalScaleV1, State> for Scale {
     ) {
         if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
             state.scale = f64::from(scale) / SCALE_DENOMINATOR;
-            state.update_band();
+            state.update_drawn();
         }
     }
 }

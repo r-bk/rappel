@@ -95,8 +95,9 @@ fn run(options: &Options) -> Result<(), Error> {
         title: "rappel".to_owned(),
         band_height: BAND_HEIGHT,
         monitor: options.monitor.clone(),
+        window: false,
     })?;
-    let mut renderer = WindowRenderer::new(RendererOptions::default(), platform.band_handle()?)?;
+    let mut renderer = WindowRenderer::new(RendererOptions::default(), platform.surface_handle()?)?;
     tracing::info!(
         adapter = renderer.adapter_name(),
         software = renderer.is_software(),
