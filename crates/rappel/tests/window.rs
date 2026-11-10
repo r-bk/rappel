@@ -1,9 +1,9 @@
 mod common;
 
-use std::path::Path;
+use std::{path::Path, thread, time::Duration};
 
 use common::{APP_ID, focused, lavapipe, logged, logs, session, start, start_with};
-use rappel_harness::{Frame, Session, Window};
+use rappel_harness::{Client, Frame, Session, Window};
 use rappel_text::Antialias;
 use rappel_ui::{Fonts, Palette};
 
@@ -11,6 +11,9 @@ const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
 const STRIP_HEIGHT: i32 = 37;
 const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
+const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
+const KEY_ESC: u32 = 1;
 
 fn rgb(pixel: [u8; 4]) -> [u8; 3] {
     [pixel[0], pixel[1], pixel[2]]
@@ -34,6 +37,28 @@ fn maximized(session: &Session, window: &Window) -> bool {
             window.id
         ))
         .unwrap()
+}
+
+fn shown(session: &mut Session, rappel: &mut Client) -> Window {
+    session
+        .wait_for("the strip in the window", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let Some(window) = focused(session, APP_ID)? else {
+                return Ok(None);
+            };
+            let corner = ((window.x + 3) as u32, (window.y + 3) as u32);
+            let pixel = rgb(session.frame()?.pixel(corner.0, corner.1));
+            Ok((pixel == STRIP).then_some(window))
+        })
+        .unwrap()
+}
+
+fn double_click(session: &Session, (x, y): (f64, f64)) {
+    session.move_pointer(x, y).unwrap();
+    for _ in 0..2 {
+        session.hold_button(BTN_LEFT).unwrap();
+        session.release_button(BTN_LEFT).unwrap();
+    }
 }
 
 fn bright(frame: &Frame, [left, top, right, bottom]: [i32; 4]) -> bool {
@@ -121,4 +146,136 @@ fn shows_the_title_in_a_strip_above_the_terminal() {
     let button = x + width - 34;
     assert!(bright(&frame, [button + 8, y + 11, button + 22, y + 25]));
     assert!(!bright(&frame, [x + 3, y + 3, x + 40, y + 34]));
+}
+
+// Exercises moving the window by its strip on GNOME Shell.
+// Simulates a drag on the strip 100 px to the right and 80 px down, in
+// steps of 10 px to the side and 8 px down, which passes GTK's threshold
+// of 8 px with the first step.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn moves_the_window_by_its_strip() {
+    logs();
+    let mut session = session(1);
+    let mut rappel = start(&mut session, &["--window"]);
+    let before = shown(&mut session, &mut rappel);
+    // Drag the strip from a point left of the title.
+    let (x, y) = (f64::from(before.x + 60), f64::from(before.y + 18));
+    session.move_pointer(x, y).unwrap();
+    session.hold_button(BTN_LEFT).unwrap();
+    for step in 1..=10 {
+        let step = f64::from(step);
+        session
+            .move_pointer(x + step * 10.0, y + step * 8.0)
+            .unwrap();
+    }
+    session.release_button(BTN_LEFT).unwrap();
+    // GNOME Shell moves the window from where the press was, so the window
+    // follows the whole drag.
+    let moved = (before.x + 100, before.y + 80);
+    let after = session
+        .wait_for("the window to move", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.filter(|window| (window.x, window.y) == moved))
+        })
+        .unwrap();
+    assert_eq!((after.width, after.height), (before.width, before.height));
+}
+
+// Exercises the clicks on the strip of window mode on GNOME Shell.
+// Simulates a double click on the strip, which maximizes the window, a
+// second one, which brings it back, and a right click, which opens the
+// window menu of GNOME Shell until Escape closes it.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn maximizes_and_opens_the_menu_from_its_strip() {
+    logs();
+    let mut session = session(1);
+    let mut rappel = start(&mut session, &["--window"]);
+    let before = shown(&mut session, &mut rappel);
+    let on_strip = (f64::from(before.x + 60), f64::from(before.y + 18));
+    // A double click maximizes the window over the work area.
+    double_click(&session, on_strip);
+    let area: [i32; 4] = session
+        .eval(
+            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
+            [a.x, a.y, a.width, a.height]",
+        )
+        .unwrap();
+    session
+        .wait_for("the window to maximize", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.filter(|window| {
+                maximized(session, window)
+                    && [window.x, window.y, window.width, window.height] == area
+            }))
+        })
+        .unwrap();
+    // A double click on the strip of the maximized window brings it back
+    // to its size. It comes once the 400 ms of the first one are over, as
+    // GTK counts the presses of a run, and the strip may be where it was.
+    thread::sleep(Duration::from_millis(500));
+    let maximized_window = shown(&mut session, &mut rappel);
+    let on_strip = (
+        f64::from(maximized_window.x + 60),
+        f64::from(maximized_window.y + 18),
+    );
+    double_click(&session, on_strip);
+    session
+        .wait_for("the window to come back", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.filter(|window| {
+                !maximized(session, window)
+                    && (window.width, window.height) == (before.width, before.height)
+            }))
+        })
+        .unwrap();
+    // A right click on the strip opens the window menu, and Escape closes
+    // it.
+    let window = shown(&mut session, &mut rappel);
+    session
+        .move_pointer(f64::from(window.x + 60), f64::from(window.y + 18))
+        .unwrap();
+    session.hold_button(BTN_RIGHT).unwrap();
+    session.release_button(BTN_RIGHT).unwrap();
+    let menu = "Main.wm._windowMenuManager._manager.activeMenu !== null";
+    session
+        .wait_for("the window menu", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(session.eval::<bool>(menu)?.then_some(()))
+        })
+        .unwrap();
+    session.press_key(KEY_ESC).unwrap();
+    session
+        .wait_for("the window menu to close", |session| {
+            Ok((!session.eval::<bool>(menu)?).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises the close button of the strip on GNOME Shell.
+// Simulates a click on the cross at the right end of the strip, which
+// ends rappel and its shell.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn closes_from_the_close_button() {
+    logs();
+    let mut session = session(1);
+    let mut rappel = start(&mut session, &["--window"]);
+    let window = shown(&mut session, &mut rappel);
+    // The button is 30 px wide, 3 px from the top and 4 px from the right.
+    let button = (
+        f64::from(window.x + window.width - 4 - 15),
+        f64::from(window.y + 3 + 15),
+    );
+    session.click(button.0, button.1).unwrap();
+    session
+        .wait_for("rappel to exit", |session| {
+            let gone = !session
+                .windows()?
+                .iter()
+                .any(|window| window.app_id == APP_ID);
+            Ok((rappel.has_exited() && gone).then_some(()))
+        })
+        .unwrap();
 }
