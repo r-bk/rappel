@@ -33,3 +33,22 @@ python-dbusmock, which mocks logind, and the desktop portals with GNOME's
 shortcuts provider:
 `sudo apt install pipewire wireplumber python3-dbusmock xdg-desktop-portal
 xdg-desktop-portal-gnome gnome-control-center`.
+
+## Measurements
+
+`measure`, a binary of `rappel-harness`, times in the harness session
+the start-up, the exit and the key latency of the terminals that its
+command line names: rappel, Ptyxis, foot and Alacritty. Install the three
+besides rappel with `sudo apt install ptyxis foot alacritty`, build
+`measure` with rappel and name the terminals:
+
+```sh
+cargo build --release -p rappel -p rappel-harness --bins
+target/release/measure --rappel target/release/rappel \
+    --ptyxis /usr/bin/ptyxis --foot /usr/bin/foot \
+    --alacritty /usr/bin/alacritty
+```
+
+`--pause 20000` waits 20 s before each start and each exit, long enough
+for an NVIDIA GPU on nouveau, which the client before may have woken, to
+power down again.
