@@ -5,6 +5,7 @@ pub struct Options {
     pub opacity: f64,
     pub remap: bool,
     pub monitor: Option<String>,
+    pub window: bool,
 }
 
 impl Options {
@@ -13,11 +14,16 @@ impl Options {
             opacity: 1.0,
             remap: false,
             monitor: None,
+            window: false,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
             if arg == "--remap" {
                 options.remap = true;
+                continue;
+            }
+            if arg == "--window" {
+                options.window = true;
                 continue;
             }
             if arg != "--opacity" && arg != "--monitor" {
@@ -39,6 +45,12 @@ impl Options {
                     return BAD_VALUE.into();
                 }
             };
+        }
+        if options.window && (options.remap || options.monitor.is_some()) {
+            tracing::warn!(
+                "--window opens a window of its own, so it takes no --remap or --monitor"
+            );
+            return CONFLICTING_OPTIONS.into();
         }
         Ok(options)
     }
@@ -121,6 +133,28 @@ mod tests {
             assert_eq!(parse(&["--opacity", value]).unwrap_err().kind(), BAD_VALUE);
         }
         // An option rappel does not have.
-        assert_eq!(parse(&["--window"]).unwrap_err().kind(), NO_SUCH_OPTION);
+        assert_eq!(parse(&["--tabs"]).unwrap_err().kind(), NO_SUCH_OPTION);
+    }
+
+    // Exercises the choice of window mode.
+    // Simulates rappel started without options, with --window beside an
+    // opacity, and with --window beside the options of the band.
+    #[test]
+    fn reads_the_window_flag() {
+        // Without the flag rappel shows the band.
+        assert!(!parse(&[]).unwrap().window);
+        // The flag opens a window, before or after an opacity.
+        assert!(parse(&["--window"]).unwrap().window);
+        let options = parse(&["--opacity", "0.5", "--window"]).unwrap();
+        assert_eq!((options.opacity, options.window), (0.5, true));
+        // The options that place and hide the band do not go with it.
+        let conflicts: [&[&str]; 3] = [
+            &["--window", "--remap"],
+            &["--remap", "--window"],
+            &["--window", "--monitor", "DP-1"],
+        ];
+        for args in conflicts {
+            assert_eq!(parse(args).unwrap_err().kind(), CONFLICTING_OPTIONS);
+        }
     }
 }

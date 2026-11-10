@@ -38,7 +38,10 @@ const FRAME_WAIT: Duration = Duration::from_millis(50);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(1);
 const HOTKEY: &str = "toggle";
 const HOTKEY_TRIGGER: &str = "F11";
-const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--remap] [--monitor <connector>]";
+const WINDOW_COLS: u32 = 80;
+const WINDOW_ROWS: u32 = 24;
+const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--remap] [--monitor <connector>]
+       rappel --window [--opacity <0 to 1>]";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sync {
@@ -95,7 +98,7 @@ fn run(options: &Options) -> Result<(), Error> {
         title: "rappel".to_owned(),
         band_height: BAND_HEIGHT,
         monitor: options.monitor.clone(),
-        window: false,
+        window: options.window,
     })?;
     let mut renderer = WindowRenderer::new(RendererOptions::default(), platform.surface_handle()?)?;
     tracing::info!(
@@ -109,7 +112,7 @@ fn run(options: &Options) -> Result<(), Error> {
         if options.opacity < 1.0 {
             tracing::warn!(
                 adapter = renderer.adapter_name(),
-                "the GPU cannot draw a translucent band, so it stays opaque"
+                "the GPU cannot draw a translucent background, so it stays opaque"
             );
         }
         u8::MAX
@@ -122,6 +125,10 @@ fn run(options: &Options) -> Result<(), Error> {
         Antialias::Gray
     };
     let mut fonts = Fonts::new(FAMILY, POINTS, antialias)?;
+    if options.window {
+        let cell = fonts.cell(1.0)?;
+        platform.set_window_size(WINDOW_COLS * cell.width, WINDOW_ROWS * cell.height);
+    }
     let palette = Palette::default();
     let colors = Colors {
         foreground: rgb(palette.foreground),
@@ -130,11 +137,13 @@ fn run(options: &Options) -> Result<(), Error> {
     };
     let mut view = TerminalView::new(palette);
     let waker = platform.waker()?;
-    platform.bind_hotkey(Shortcut {
-        id: HOTKEY.to_owned(),
-        description: "Show and hide rappel".to_owned(),
-        trigger: HOTKEY_TRIGGER.to_owned(),
-    })?;
+    if !options.window {
+        platform.bind_hotkey(Shortcut {
+            id: HOTKEY.to_owned(),
+            description: "Show and hide rappel".to_owned(),
+            trigger: HOTKEY_TRIGGER.to_owned(),
+        })?;
+    }
     let mut toggle = Toggle::new(if options.remap { MAP } else { UNMINIMIZE });
     let mut focused = false;
     view.set_focus(focused);
@@ -325,7 +334,12 @@ fn start(
         rows: terminal.rows(),
     };
     let shell = Shell::spawn(std::env::vars_os(), size)?;
-    tracing::info!(pid = shell.pid(), "the shell started");
+    tracing::info!(
+        pid = shell.pid(),
+        cols = size.cols,
+        rows = size.rows,
+        "the shell started"
+    );
     Io::start(shell, terminal, waker)
 }
 
