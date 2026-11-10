@@ -209,14 +209,8 @@ impl Pointer {
                 false
             }
             PointerKind::Wheel { x, y } if reports => {
-                for (steps, back, forth) in [
-                    (y, MouseButton::WheelUp, MouseButton::WheelDown),
-                    (x, MouseButton::WheelLeft, MouseButton::WheelRight),
-                ] {
-                    let button = if steps < 0 { back } else { forth };
-                    for _ in 0..steps.unsigned_abs() {
-                        report(MouseAction::Press, Some(button));
-                    }
+                for button in wheel_buttons(x, y) {
+                    report(MouseAction::Press, Some(button));
                 }
                 false
             }
@@ -277,6 +271,18 @@ impl Clicks {
         self.at = Some(now);
         self.count
     }
+}
+
+fn wheel_buttons(x: i32, y: i32) -> impl Iterator<Item = MouseButton> {
+    [
+        (y, MouseButton::WheelUp, MouseButton::WheelDown),
+        (x, MouseButton::WheelLeft, MouseButton::WheelRight),
+    ]
+    .into_iter()
+    .flat_map(|(steps, back, forth)| {
+        let button = if steps < 0 { back } else { forth };
+        std::iter::repeat_n(button, steps.unsigned_abs() as usize)
+    })
 }
 
 fn rows(steps: i32) -> usize {
