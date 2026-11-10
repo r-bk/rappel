@@ -256,7 +256,9 @@ and the release of a button go where its press went. Without a mode, on
 the alternate screen, the binary turns a step of the wheel into three Up
 or Down keys, as xterm does while its Alternate Scroll mode, 1007, is set
 ([xterm][x3017]). rappel does not handle mode 1007, so the keys always
-come.
+come. A touchpad sends one such key for each row of distance there, and
+a program that gets the mouse a wheel step for each row of distance, or
+for each cell to the side.
 
 - A report carries a button code: 0, 1 and 2 for the left, middle and
   right button, 64 to 67 for the wheel up, down, right and left, and
