@@ -24,6 +24,7 @@ const TAB_WIDTH: usize = 8;
 const ALTERNATE_FIRST_ID: u64 = 1 << 63;
 const OSC_LIMIT: usize = 64 << 10;
 const OSC_PARAMS: usize = 16;
+const ROW_PARTS: i128 = 1 << 16;
 
 pub struct Terminal {
     parser: Parser<OSC_LIMIT>,
@@ -130,6 +131,10 @@ impl Terminal {
         self.state.view
     }
 
+    pub fn view_fraction(&self) -> f32 {
+        self.state.fraction()
+    }
+
     pub fn scroll_view_up(&mut self, rows: usize) {
         if !self.state.alternate_active {
             self.state.view = self.state.view.saturating_add(rows);
@@ -139,10 +144,19 @@ impl Terminal {
 
     pub fn scroll_view_down(&mut self, rows: usize) {
         self.state.view = self.state.view.saturating_sub(rows);
+        if self.state.view == 0 {
+            self.state.fraction = 0;
+        }
+    }
+
+    pub fn scroll_view_by(&mut self, rows: f64) {
+        if !self.state.alternate_active {
+            self.state.scroll_view_by(rows);
+        }
     }
 
     pub fn scroll_view_to_bottom(&mut self) {
-        self.state.view = 0;
+        self.state.set_view(0);
     }
 
     pub fn scroll_view_to_previous_prompt(&mut self) {
@@ -225,6 +239,7 @@ struct State {
     alternate_active: bool,
     scrollback: Scrollback,
     view: usize,
+    fraction: u16,
     selection: Option<Selection>,
     cursor: Cursor,
     saved: [Option<Cursor>; 2],
@@ -255,6 +270,7 @@ impl State {
             alternate_active: false,
             scrollback: Scrollback::new(),
             view: 0,
+            fraction: 0,
             selection: None,
             cursor: Cursor::default(),
             saved: [None; 2],
@@ -453,7 +469,7 @@ impl State {
     }
 
     fn view_pos(&self, row: u16, col: u16) -> Pos {
-        let row = usize::from(row).min(self.rows - 1);
+        let row = usize::from(row).min(self.shown_rows() - 1);
         Pos {
             line: self.screen_line() - self.view as u64 + row as u64,
             col: usize::from(col).min(self.cols - 1),
@@ -568,14 +584,13 @@ impl State {
             self.scrollback.push(&mut row);
         }
         self.primary.rebuild(cols, rows, screen);
-        self.view = if self.view == 0 {
+        self.set_view(if self.view == 0 {
             0
         } else if self.view > base {
             self.view + start - base
         } else {
             start.saturating_sub(points[VIEW].row)
-        }
-        .min(self.scrollback.len());
+        });
         let place = |cursor: Cursor, point: Point| {
             let Some(row) = point.row.checked_sub(start) else {
                 return Cursor {
@@ -625,17 +640,42 @@ impl State {
             }
         };
         if let Some(line) = found {
-            self.view = usize::try_from(screen.saturating_sub(line)).unwrap_or(usize::MAX);
-            self.clamp_view();
+            self.set_view(usize::try_from(screen.saturating_sub(line)).unwrap_or(usize::MAX));
         }
     }
 
+    fn set_view(&mut self, view: usize) {
+        self.view = view.min(self.scrollback.len());
+        self.fraction = 0;
+    }
+
     fn clamp_view(&mut self) {
-        self.view = self.view.min(self.scrollback.len());
+        if self.view > self.scrollback.len() {
+            self.set_view(self.view);
+        }
+    }
+
+    fn scroll_view_by(&mut self, rows: f64) {
+        let moved = (rows * ROW_PARTS as f64).round() as i128;
+        let oldest = self.scrollback.len() as i128 * ROW_PARTS;
+        let position = self.view as i128 * ROW_PARTS - i128::from(self.fraction);
+        let position = position.saturating_add(moved).clamp(0, oldest);
+        let view = (position + ROW_PARTS - 1) / ROW_PARTS;
+        self.view = view as usize;
+        self.fraction = (view * ROW_PARTS - position) as u16;
+    }
+
+    fn fraction(&self) -> f32 {
+        f32::from(self.fraction) / ROW_PARTS as f32
+    }
+
+    fn shown_rows(&self) -> usize {
+        self.rows + usize::from(self.view > 0)
     }
 
     fn snapshot(&mut self, snap: &mut Snapshot) {
-        let (cols, rows, view) = (self.cols, self.rows, self.view);
+        let (cols, rows, view) = (self.cols, self.shown_rows(), self.view);
+        let fraction = self.fraction();
         let row = self.cursor.row.saturating_add(view);
         let cursor = SnapshotCursor {
             row: to_u16(row.min(rows - 1)),
@@ -648,7 +688,7 @@ impl State {
         let columns = |(row, line)| (row, selection.and_then(|s| columns(s, line, cols)));
         if self.alternate_active {
             let rows = self.alternate.rows.iter_mut().zip(0..).map(columns);
-            snap.update(rows, cols, cursor, reverse_video);
+            snap.update(rows, cols, cursor, reverse_video, fraction);
         } else {
             let first = self.scrollback.evicted();
             let start = self.scrollback.len() - view;
@@ -659,7 +699,7 @@ impl State {
                 .chain(screen)
                 .zip(first + start as u64..)
                 .map(columns);
-            snap.update(rows, cols, cursor, reverse_video);
+            snap.update(rows, cols, cursor, reverse_video, fraction);
         }
     }
 
@@ -921,7 +961,7 @@ impl State {
             2 => grid.erase_rows(0, rows, erased),
             3 if !self.alternate_active => {
                 self.scrollback.clear();
-                self.view = 0;
+                self.set_view(0);
             }
             _ => {}
         }
@@ -1017,7 +1057,7 @@ impl State {
             self.save_cursor();
         }
         self.alternate_active = true;
-        self.view = 0;
+        self.set_view(0);
         self.selection = None;
         if clear {
             let (rows, erased) = (self.rows, self.erased());
@@ -1159,7 +1199,7 @@ impl State {
         self.alternate.reset();
         self.alternate_active = false;
         self.scrollback.clear();
-        self.view = 0;
+        self.set_view(0);
         self.selection = None;
         self.cursor = Cursor::default();
         self.saved = [None; 2];

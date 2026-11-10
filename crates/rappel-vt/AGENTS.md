@@ -54,6 +54,13 @@ it.
   on a resize, and stays under its limit in bytes. A row loses its
   trailing blank cells when it enters it, so a snapshot pads every row to
   the width of the screen.
+- The view keeps its position as the whole rows it is scrolled back,
+  rounded up, and the fraction of a row by which its rows move up, in
+  1/65536 of a row. rappel-vt drops the fraction wherever it sets the
+  view itself, and at the bottom and the oldest row of the scrollback, so
+  a view at the bottom has none. The snapshot of a view scrolled back
+  holds the row below it too; a selection takes the cells of that row,
+  and the cursor shows in it.
 - A row keeps the mark of a prompt (OSC 133 A) while it moves, into the
   scrollback too, and a reflow puts the mark on the first row of its
   line. A row that ED erases loses it.

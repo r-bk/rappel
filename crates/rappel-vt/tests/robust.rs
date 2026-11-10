@@ -234,8 +234,12 @@ fn check_input(term: &mut Terminal, pick: u64, text: &str) {
 
 fn check(term: &mut Terminal, snap: &mut Snapshot) {
     term.snapshot(snap);
-    let (cols, rows) = (usize::from(term.cols()), usize::from(term.rows()));
+    let scrolled = term.view_offset() > 0;
+    let cols = usize::from(term.cols());
+    let rows = usize::from(term.rows()) + usize::from(scrolled);
     assert_eq!(snap.rows().len(), rows);
+    assert!((0.0..1.0).contains(&snap.fraction()));
+    assert!(scrolled || snap.fraction() == 0.0);
     let cursor = snap.cursor();
     assert!(usize::from(cursor.row) < rows && usize::from(cursor.col) < cols);
     for row in snap.rows() {
@@ -338,10 +342,10 @@ fn huge_parameters_are_clamped() {
 // scratch, replies are ASCII, titles hold no controls, working directories
 // are absolute and hold no NUL, keys are UTF-8, mouse reports have one of
 // their forms, and pastes hold no ESC nor a control that the TTY acts on.
-// Simulates a window resized, scrolled back, selected in, focused,
-// switched between dark and light, typed in, clicked and pasted into while
-// hostile output arrives, under a scrollback limit small enough to drop
-// rows all the time.
+// Simulates a window resized, scrolled back by rows and by fractions of a
+// row, selected in, focused, switched between dark and light, typed in,
+// clicked and pasted into while hostile output arrives, under a scrollback
+// limit small enough to drop rows all the time.
 #[test]
 fn random_calls_keep_the_invariants() {
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -387,6 +391,7 @@ fn random_calls_keep_the_invariants() {
             }),
             8 => term.scroll_view_to_previous_prompt(),
             9 => term.scroll_view_to_next_prompt(),
+            10 => term.scroll_view_by((f64::from(a % 512) - 256.0) / 64.0),
             _ => {}
         }
         // Take the replies and the events, and check them.
@@ -411,6 +416,7 @@ fn random_calls_keep_the_invariants() {
         let mut fresh = Snapshot::default();
         term.snapshot(&mut fresh);
         assert_eq!(kept.cursor(), fresh.cursor());
+        assert_eq!(kept.fraction(), fresh.fraction());
         for (row, other) in kept.rows().iter().zip(fresh.rows()) {
             assert_eq!(row.id(), other.id());
             assert_eq!(row.cells(), other.cells());

@@ -9,22 +9,25 @@ cursor 2,6 visible Block
  2|line 5  |
 after scrolling 2
 size 8x3
-cursor 2,6 hidden Block
+cursor 3,6 hidden Block
 view 2
  0|line 1  |
  1|line 2  |
  2|line 3  |
+ 3|line 4  |
 after scrolling 10
 size 8x3
-cursor 2,6 hidden Block
+cursor 3,6 hidden Block
 view 3
  0|line 0  |
  1|line 1  |
  2|line 2  |
+ 3|line 3  |
 after scrolling -1
 size 8x3
-cursor 2,6 hidden Block
+cursor 3,6 hidden Block
 view 2
  0|line 1  |
  1|line 2  |
  2|line 3  |
+ 3|line 4  |

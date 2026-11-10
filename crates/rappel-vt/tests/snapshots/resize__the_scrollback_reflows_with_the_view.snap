@@ -9,19 +9,22 @@ cursor 1,2 visible Block
  1|dd      |
 after scrolling back 2
 size 8x2
-cursor 1,2 hidden Block
+cursor 2,2 hidden Block
 view 2
  0|aaaaaa  |
  1|bbbbbb  |
+ 2|cccccc  |
 after resizing to 4x2
 size 4x2
-cursor 1,2 hidden Block
+cursor 2,2 hidden Block
 view 5
  0|aaaa| wrapped
  1|aa  |
+ 2|bbbb| wrapped
 after resizing to 8x2
 size 8x2
-cursor 1,2 hidden Block
+cursor 2,2 hidden Block
 view 2
  0|aaaaaa  |
  1|bbbbbb  |
+ 2|cccccc  |
