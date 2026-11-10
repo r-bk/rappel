@@ -361,7 +361,7 @@ fn run(options: &Options) -> Result<(), Error> {
         };
         let mut scene = view.scene(&snapshot, &mut fonts, scale, device, place)?;
         if let Some(strip) = &mut strip {
-            scene.strips.push(strip.row(&mut fonts, scale, device.0)?);
+            scene.strips.push(strip.row(&mut fonts, scale, (0, 0), device.0)?);
         }
         scene.background.a = alpha;
         scene.opacity = level as f32;
