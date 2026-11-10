@@ -125,6 +125,11 @@ What GNOME Shell does for rappel:
 - **It asks rappel to close** when the user closes the window, and rappel
   quits
   ([xdg_toplevel.close](https://wayland.app/protocols/xdg-shell#xdg_toplevel:event:close)).
+- **It moves and maximizes the window of `rappel --window`**, and opens
+  its window menu, when rappel asks on a drag, a double click or a right
+  click on its strip
+  ([xdg_toplevel.move](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:move),
+  [show_window_menu](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:show_window_menu)).
 
 What rappel does for GNOME Shell:
 
