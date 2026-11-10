@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use rappel_linux::{PointerEvent, PointerKind};
+use rappel_ui::row_offset;
 use rappel_vt::{
     Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, MouseEvent, SelectionKind, Terminal,
 };
@@ -11,6 +12,9 @@ const MAX_CLICKS: u8 = 3;
 
 pub struct Pointer {
     cell: (f64, f64),
+    row_height: u32,
+    scale: f64,
+    swipe: Swipe,
     held: Option<Held>,
     tracking: bool,
     clicks: Clicks,
@@ -44,10 +48,20 @@ struct Held {
     reported: bool,
 }
 
+#[derive(Default)]
+struct Swipe {
+    x: f64,
+    y: f64,
+    reports: bool,
+}
+
 impl Pointer {
     pub fn new() -> Pointer {
         Pointer {
             cell: (1.0, 1.0),
+            row_height: 1,
+            scale: 1.0,
+            swipe: Swipe::default(),
             held: None,
             tracking: false,
             clicks: Clicks::default(),
@@ -58,6 +72,8 @@ impl Pointer {
     pub fn set_cell(&mut self, (width, height): (u32, u32), scale: f64) {
         let logical = |pixels: u32| f64::from(pixels.max(1)) / scale;
         self.cell = (logical(width), logical(height));
+        self.row_height = height.max(1);
+        self.scale = scale;
     }
 
     pub fn set_tracking(&mut self, tracking: bool) {
@@ -69,12 +85,15 @@ impl Pointer {
             PointerKind::Enter => true,
             PointerKind::Leave => {
                 self.held = None;
+                self.swipe = Swipe::default();
                 self.drag = Drag::Off;
                 true
             }
             PointerKind::Motion => !self.tracking && self.held.is_none(),
-            PointerKind::Scroll { .. } => true,
-            PointerKind::Press(_) | PointerKind::Release(_) | PointerKind::Wheel { .. } => false,
+            PointerKind::Press(_)
+            | PointerKind::Release(_)
+            | PointerKind::Wheel { .. }
+            | PointerKind::Scroll { .. } => false,
         }
     }
 
@@ -174,6 +193,7 @@ impl Pointer {
         terminal: &mut Terminal,
         input: &mut Vec<u8>,
     ) -> bool {
+        let alternate = terminal.alternate_screen();
         let mut report = |action, button| {
             let mouse = MouseEvent {
                 action,
@@ -214,7 +234,7 @@ impl Pointer {
                 }
                 false
             }
-            PointerKind::Wheel { y, .. } if terminal.alternate_screen() => {
+            PointerKind::Wheel { y, .. } if alternate => {
                 let key = if y < 0 { Key::Up } else { Key::Down };
                 for _ in 0..rows(y) {
                     terminal.encode_key(&arrow(key), input);
@@ -230,10 +250,28 @@ impl Pointer {
                 }
                 terminal.view_offset() != before
             }
-            PointerKind::Motion
-            | PointerKind::Enter
-            | PointerKind::Leave
-            | PointerKind::Scroll { .. } => false,
+            PointerKind::Scroll { x, y } if reports => {
+                let (x, y) = self.swipe.steps(true, (x, y), self.cell);
+                for button in wheel_buttons(x, y) {
+                    report(MouseAction::Press, Some(button));
+                }
+                false
+            }
+            PointerKind::Scroll { x, y } if alternate => {
+                let (_, steps) = self.swipe.steps(false, (x, y), self.cell);
+                let key = if steps < 0 { Key::Up } else { Key::Down };
+                for _ in 0..steps.unsigned_abs() {
+                    terminal.encode_key(&arrow(key), input);
+                }
+                false
+            }
+            PointerKind::Scroll { y, .. } => {
+                self.swipe = Swipe::default();
+                let before = (terminal.view_offset(), terminal.view_fraction());
+                terminal.scroll_view_by(-y / self.cell.1);
+                (terminal.view_offset(), terminal.view_fraction()) != before
+            }
+            PointerKind::Motion | PointerKind::Enter | PointerKind::Leave => false,
         }
     }
 
@@ -249,8 +287,11 @@ impl Pointer {
         let index = |at: f64, size: f64, count: u16| {
             ((at / size).floor().max(0.0) as u16).min(count.saturating_sub(1))
         };
+        let offset = row_offset(terminal.view_fraction(), self.row_height);
+        let rows = terminal.rows().saturating_add(u16::from(offset > 0));
+        let offset = f64::from(offset) / self.scale;
         (
-            index(y, self.cell.1, terminal.rows()),
+            index(y + offset, self.cell.1, rows),
             index(x, self.cell.0, terminal.cols()),
         )
     }
@@ -271,6 +312,33 @@ impl Clicks {
         self.at = Some(now);
         self.count
     }
+}
+
+impl Swipe {
+    fn steps(
+        &mut self,
+        reports: bool,
+        (x, y): (f64, f64),
+        (width, height): (f64, f64),
+    ) -> (i32, i32) {
+        if self.reports != reports {
+            *self = Swipe {
+                reports,
+                ..Swipe::default()
+            };
+        }
+        (add(&mut self.x, x, width), add(&mut self.y, y, height))
+    }
+}
+
+fn add(rest: &mut f64, distance: f64, size: f64) -> i32 {
+    if *rest * distance < 0.0 {
+        *rest = 0.0;
+    }
+    *rest += distance;
+    let steps = (*rest / size).trunc();
+    *rest -= steps * size;
+    steps as i32
 }
 
 fn wheel_buttons(x: i32, y: i32) -> impl Iterator<Item = MouseButton> {
@@ -333,6 +401,10 @@ mod tests {
 
     fn wheel(steps: i32) -> PointerEvent {
         at(PointerKind::Wheel { x: 0, y: steps }, 0, 0, Mods::default())
+    }
+
+    fn swipe(y: f64) -> PointerEvent {
+        at(PointerKind::Scroll { x: 0.0, y }, 0, 0, Mods::default())
     }
 
     // Exercises the reports of the pointer to a program that asks for them.
@@ -433,6 +505,134 @@ mod tests {
         assert_eq!(
             sent(&mut pointer, &mut terminal, &[wheel(-1)]),
             "\x1bOA\x1bOA\x1bOA"
+        );
+    }
+
+    // Exercises the touchpad over a shell on the primary screen.
+    // Simulates a shell whose output filled the scrollback, under two
+    // fingers that scroll up a quarter of a row and then three quarters,
+    // down past the bottom, up past the oldest row, and down with Shift
+    // held over a program that asks for the pointer: the view moves as far
+    // as the fingers do, in fractions of a row of 20 px.
+    #[test]
+    fn scrolls_the_scrollback_by_pixels_with_the_touchpad() {
+        let mut terminal = Terminal::new(10, 3);
+        let mut pointer = pointer();
+        let mut input = Vec::new();
+        for line in 1..=10 {
+            terminal.advance(format!("{line}\r\n").as_bytes());
+        }
+        let mut scroll = |event: PointerEvent, terminal: &mut Terminal| {
+            pointer
+                .handle(&event, Instant::now(), terminal, &mut input)
+                .redraw
+        };
+        let position = |terminal: &Terminal| (terminal.view_offset(), terminal.view_fraction());
+        // Scrolling up 5 px moves the view a quarter of a row back, so it
+        // starts one row back, moved up by three quarters of a row.
+        assert!(scroll(swipe(-5.0), &mut terminal));
+        assert_eq!(position(&terminal), (1, 0.75));
+        assert!(scroll(swipe(-15.0), &mut terminal));
+        assert_eq!(position(&terminal), (1, 0.0));
+        // Down past the bottom stops there, and asks for no frame after.
+        assert!(scroll(swipe(30.0), &mut terminal));
+        assert_eq!(position(&terminal), (0, 0.0));
+        assert!(!scroll(swipe(5.0), &mut terminal));
+        // Up past the oldest row stops on it.
+        assert!(scroll(swipe(-1000.0), &mut terminal));
+        assert_eq!(position(&terminal), (8, 0.0));
+        // With Shift held over a program that asks for the pointer, the
+        // touchpad still moves the view.
+        terminal.advance(b"\x1b[?1000h");
+        let shifted = PointerEvent {
+            mods: Mods::SHIFT,
+            ..swipe(10.0)
+        };
+        assert!(scroll(shifted, &mut terminal));
+        assert_eq!(position(&terminal), (8, 0.5));
+        assert!(input.is_empty());
+    }
+
+    // Exercises the touchpad over programs, which move their rows by whole
+    // rows: a row of distance sends a cursor key on the alternate screen
+    // and a step of the wheel to a program that asks for the pointer, and
+    // the distance left below a row stays with the program it went to.
+    // Simulates less on the alternate screen, under fingers that scroll a
+    // row and a half down, half a row more, then turn up, and scroll again
+    // around the pointer leaving the band, and then a program that sets
+    // modes 1000 and 1006, under fingers that scroll down and to the
+    // right, and that lets the pointer go again.
+    #[test]
+    fn sends_whole_rows_of_the_touchpad_to_programs() {
+        let mut terminal = Terminal::new(10, 3);
+        let mut pointer = pointer();
+        terminal.advance(b"\x1b[?1049h");
+        // A row of distance sends a key, and the rest waits for the next.
+        assert_eq!(sent(&mut pointer, &mut terminal, &[swipe(30.0)]), "\x1b[B");
+        assert_eq!(sent(&mut pointer, &mut terminal, &[swipe(10.0)]), "\x1b[B");
+        // A turn the other way drops the rest.
+        let turn = [swipe(15.0), swipe(-25.0)];
+        assert_eq!(sent(&mut pointer, &mut terminal, &turn), "\x1b[A");
+        // So does the pointer leaving the band, which the main loop handles
+        // without the terminal: 15 px before and 15 px after send no key.
+        assert_eq!(sent(&mut pointer, &mut terminal, &[swipe(15.0)]), "");
+        let leave = at(PointerKind::Leave, 0, 0, Mods::default());
+        assert!(pointer.without_terminal(&leave));
+        assert_eq!(sent(&mut pointer, &mut terminal, &[swipe(15.0)]), "");
+        // A program that asks for the pointer gets a step for each row
+        // down, and for each cell to the right.
+        terminal.advance(b"\x1b[?1000h\x1b[?1006h");
+        let right = at(
+            PointerKind::Scroll { x: 25.0, y: 0.0 },
+            0,
+            0,
+            Mods::default(),
+        );
+        assert_eq!(
+            sent(&mut pointer, &mut terminal, &[swipe(45.0), right]),
+            "\x1b[<65;1;1M\x1b[<65;1;1M\x1b[<66;1;1M\x1b[<66;1;1M"
+        );
+        assert_eq!(terminal.view_offset(), 0);
+        // The rest that the program left does not reach the cursor keys
+        // once it lets the pointer go: 15 px after 15 px send no key.
+        terminal.advance(b"\x1b[?1000l");
+        assert_eq!(sent(&mut pointer, &mut terminal, &[swipe(15.0)]), "");
+    }
+
+    // Exercises the cell under the pointer over a view scrolled by pixels.
+    // Simulates a shell scrolled back half a row, whose rows move up 10 px,
+    // and a double click 5 px above the bottom of the last row, where the
+    // row below the view shows.
+    #[test]
+    fn selects_in_the_row_that_the_touchpad_brings_in() {
+        let mut terminal = Terminal::new(20, 3);
+        terminal.advance(b"zero\r\none\r\ntwo\r\nthree");
+        let mut pointer = pointer();
+        let mut input = Vec::new();
+        pointer.handle(&swipe(-10.0), Instant::now(), &mut terminal, &mut input);
+        // Double-click low in the last row.
+        let low = |kind| PointerEvent {
+            kind,
+            x: 3.0,
+            y: 55.0,
+            mods: Mods::default(),
+        };
+        let left = MouseButton::Left;
+        let events: Vec<(PointerEvent, Duration)> = [0, 100]
+            .into_iter()
+            .flat_map(|after| {
+                let after = Duration::from_millis(after);
+                [
+                    (low(PointerKind::Press(left)), after),
+                    (low(PointerKind::Release(left)), after),
+                ]
+            })
+            .collect();
+        // The word of the row below the view is copied.
+        let start = Instant::now();
+        assert_eq!(
+            copied(&mut pointer, &mut terminal, start, &events).as_deref(),
+            Some("three")
         );
     }
 
