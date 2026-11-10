@@ -13,7 +13,7 @@ use rappel_harness::{
 };
 
 const USAGE: &str = "usage: measure [--rappel PATH] [--foot PATH] [--alacritty PATH] \
-                     [--starts N] [--keys N] [--pause MS]";
+                     [--starts N] [--keys N] [--exits N] [--pause MS]";
 const RAPPEL_ID: &str = "io.rbk.rappel";
 const CAT: [&str; 3] = ["sh", "-c", "cat > /dev/null"];
 const GAP: Duration = Duration::from_millis(157);
@@ -56,6 +56,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
         runs: Runs {
             starts: 5,
             keys: 40,
+            exits: 5,
             gap: GAP,
             pause: PAUSE,
         },
@@ -68,6 +69,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             "--alacritty" => options.alacritty = Some(value.into()),
             "--starts" => options.runs.starts = value.to_str()?.parse().ok()?,
             "--keys" => options.runs.keys = value.to_str()?.parse().ok()?,
+            "--exits" => options.runs.exits = value.to_str()?.parse().ok()?,
             "--pause" => options.runs.pause = Duration::from_millis(value.to_str()?.parse().ok()?),
             _ => return None,
         }
@@ -77,9 +79,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
 
 fn run(options: &Options) -> Result<(), Error> {
     println!(
-        "| Client | Start-up, median (min to max) | Latency min | median | p95 | max | Jitter | Missed | Idle changes |"
+        "| Client | Start-up, median (min to max) | Exit, median (min to max) | Latency min | median | p95 | max | Jitter | Missed | Idle changes |"
     );
-    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     let mut notes = Vec::new();
     for (subject, apps) in subjects(options)? {
         let mut session = Session::start(SessionOptions {
@@ -159,14 +161,17 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
 
 fn row(name: &str, report: &Report) -> String {
     let ms = |time: i64| format!("{:.1} ms", time as f64 / 1e6);
-    let starts = summary(&report.starts).map_or("-".to_owned(), |starts| {
-        format!(
-            "{} ({} to {})",
-            ms(starts.median),
-            ms(starts.min),
-            ms(starts.max)
-        )
-    });
+    let range = |values: &[i64]| {
+        summary(values).map_or("-".to_owned(), |values| {
+            format!(
+                "{} ({} to {})",
+                ms(values.median),
+                ms(values.min),
+                ms(values.max)
+            )
+        })
+    };
+    let (starts, exits) = (range(&report.starts), range(&report.exits));
     let latency =
         summary(&report.latencies).map_or(std::array::from_fn(|_| "-".to_owned()), |latency| {
             [
@@ -178,7 +183,7 @@ fn row(name: &str, report: &Report) -> String {
             ]
         });
     format!(
-        "| {name} | {starts} | {} | {} | {} | {} | {} | {} | {} |",
+        "| {name} | {starts} | {exits} | {} | {} | {} | {} | {} | {} | {} |",
         latency[0], latency[1], latency[2], latency[3], latency[4], report.missed, report.idle
     )
 }
@@ -218,6 +223,7 @@ mod tests {
             (None, None, None)
         );
         assert_eq!((options.runs.starts, options.runs.keys), (5, 40));
+        assert_eq!(options.runs.exits, 5);
         assert_eq!(options.runs.pause, Duration::from_millis(300));
         // Each flag sets its terminal or its count.
         let options = parse(args(&[
@@ -231,6 +237,8 @@ mod tests {
             "3",
             "--keys",
             "10",
+            "--exits",
+            "2",
             "--pause",
             "6000",
         ]))
@@ -239,6 +247,7 @@ mod tests {
         assert_eq!(options.foot, Some(PathBuf::from("/f")));
         assert_eq!(options.alacritty, Some(PathBuf::from("/a")));
         assert_eq!((options.runs.starts, options.runs.keys), (3, 10));
+        assert_eq!(options.runs.exits, 2);
         assert_eq!(options.runs.pause, Duration::from_secs(6));
         // A wrong command line gives no options.
         assert_eq!(parse(args(&["--terminal", "/t"])), None);
@@ -265,8 +274,8 @@ mod tests {
     }
 
     // Exercises the row of the results table.
-    // Simulates a client measured with two starts and two keys, one of them
-    // missed, and a client that gave no times.
+    // Simulates a client measured with two starts, one exit and two keys,
+    // one of them missed, and a client that gave no times.
     #[test]
     fn writes_a_row_of_milliseconds() {
         // Times in nanoseconds are written in milliseconds, with the
@@ -274,17 +283,18 @@ mod tests {
         let report = Report {
             starts: vec![120_000_000, 100_000_000],
             latencies: vec![9_000_000, 25_500_000],
+            exits: vec![14_000_000],
             missed: 1,
             idle: 0,
         };
         assert_eq!(
             row("foot", &report),
-            "| foot | 120.0 ms (100.0 ms to 120.0 ms) | 9.0 ms | 25.5 ms | 25.5 ms | 25.5 ms | 16.5 ms | 1 | 0 |"
+            "| foot | 120.0 ms (100.0 ms to 120.0 ms) | 14.0 ms (14.0 ms to 14.0 ms) | 9.0 ms | 25.5 ms | 25.5 ms | 25.5 ms | 16.5 ms | 1 | 0 |"
         );
         // Without times, the cells hold a dash.
         assert_eq!(
             row("rappel", &Report::default()),
-            "| rappel | - | - | - | - | - | - | 0 | 0 |"
+            "| rappel | - | - | - | - | - | - | - | 0 | 0 |"
         );
     }
 }

@@ -5,6 +5,8 @@ use rustix::time::{ClockId, clock_gettime};
 use crate::{Area, Client, Error, Frame, Session, Window, errors::kind::*};
 
 const KEYS: [u32; 2] = [30, 48];
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_D: u32 = 32;
 const SETTLE: Duration = Duration::from_secs(1);
 const QUIET: Duration = Duration::from_millis(300);
 
@@ -29,6 +31,7 @@ pub enum Typed {
 pub struct Runs {
     pub starts: usize,
     pub keys: usize,
+    pub exits: usize,
     pub gap: Duration,
     pub pause: Duration,
 }
@@ -37,6 +40,7 @@ pub struct Runs {
 pub struct Report {
     pub starts: Vec<i64>,
     pub latencies: Vec<i64>,
+    pub exits: Vec<i64>,
     pub missed: usize,
     pub idle: usize,
 }
@@ -90,6 +94,11 @@ pub fn measure(session: &mut Session, subject: &Subject, runs: &Runs) -> Result<
         .windows(2)
         .filter(|pair| pair[1].pts < before && pair[0].pixels != pair[1].pixels)
         .count();
+    for _ in 0..runs.exits {
+        report
+            .exits
+            .push(exit(session, subject, runs.pause, bounds)?);
+    }
     Ok(report)
 }
 
@@ -128,6 +137,38 @@ fn start(session: &mut Session, subject: &Subject, area: Area) -> Result<i64, Er
     })
 }
 
+fn exit(
+    session: &mut Session,
+    subject: &Subject,
+    pause: Duration,
+    bounds: (u32, u32),
+) -> Result<i64, Error> {
+    let mut client = spawn(session, subject)?;
+    let window = focused(session, &mut client, subject)?;
+    thread::sleep(SETTLE.max(pause));
+    let recording = session.record(window_area(&window, bounds))?;
+    thread::sleep(QUIET);
+    session.hold_key(KEY_LEFTCTRL)?;
+    let sent = monotonic();
+    session.press_key(KEY_D)?;
+    session.release_key(KEY_LEFTCTRL)?;
+    gone(session, subject)?;
+    thread::sleep(QUIET);
+    let frames = recording.stop()?;
+    session.wait_for("the client to end", |_| {
+        Ok(client.has_exited().then_some(()))
+    })?;
+    left(&frames, sent)
+        .map(|frame| frame.pts - sent)
+        .ok_or_else(|| {
+            tracing::warn!(
+                name = subject.name,
+                "no frame after the key shows the window gone"
+            );
+            NO_FRAME.into()
+        })
+}
+
 fn spawn(session: &Session, subject: &Subject) -> Result<Client, Error> {
     session.spawn_with_env(
         &subject.name,
@@ -152,6 +193,10 @@ fn focused(session: &mut Session, client: &mut Client, subject: &Subject) -> Res
 
 fn close(session: &mut Session, client: Client, subject: &Subject) -> Result<(), Error> {
     drop(client);
+    gone(session, subject)
+}
+
+fn gone(session: &mut Session, subject: &Subject) -> Result<(), Error> {
     session.wait_for("the client to close", |session| {
         let windows = session.windows()?;
         Ok((!windows.iter().any(|window| window.app_id == subject.app_id)).then_some(()))
@@ -186,6 +231,13 @@ fn area((x, y, width, height): (i32, i32, i32, i32), (right, bottom): (u32, u32)
 pub fn monotonic() -> i64 {
     let now = clock_gettime(ClockId::Monotonic);
     now.tv_sec * 1_000_000_000 + now.tv_nsec
+}
+
+fn left(frames: &[Frame], after: i64) -> Option<&Frame> {
+    let last = frames.last()?;
+    frames
+        .iter()
+        .find(|frame| frame.pts >= after && frame.pixels == last.pixels)
 }
 
 pub fn first_change(frames: &[Frame], after: i64) -> Option<&Frame> {
@@ -233,6 +285,30 @@ mod tests {
         // and one sent after the last frame shows in none.
         assert_eq!(first_change(&frames, 5), None);
         assert_eq!(first_change(&frames, 55), None);
+    }
+
+    // Exercises finding the frame that shows a window gone.
+    // Simulates a recording of a window that changes after a key, then
+    // leaves, which shows the desktop of the first frame again.
+    #[test]
+    fn finds_the_first_frame_that_shows_the_window_gone() {
+        let frames = [
+            frame(10, 1),
+            frame(20, 2),
+            frame(30, 3),
+            frame(40, 1),
+            frame(50, 1),
+        ];
+        // A key sent at 15 shows the window gone at 40, the first frame
+        // after it that matches the last one, which the desktop fills.
+        assert_eq!(left(&frames, 15).map(|frame| frame.pts), Some(40));
+        // A key sent at 5 compares the frame at 10 too, which held the
+        // desktop before the window showed.
+        assert_eq!(left(&frames, 5).map(|frame| frame.pts), Some(10));
+        // A key sent after the last frame finds none.
+        assert_eq!(left(&frames, 55), None);
+        // A recording without frames finds none.
+        assert_eq!(left(&[], 0), None);
     }
 
     // Exercises the summary of a measurement.

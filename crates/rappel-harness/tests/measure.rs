@@ -6,9 +6,10 @@ use common::logs;
 use rappel_harness::{Runs, Session, SessionOptions, Subject, Typed, measure, reference::APP_ID};
 
 // Exercises measuring a client in the session.
-// Simulates two starts of the reference client and six keys typed into
-// it, the measurement that step 9 of the window plan runs for rappel, foot
-// and Alacritty.
+// Simulates two starts of the reference client, six keys typed into it
+// and two ends of it, the measurement that step 9 of the window plan runs
+// for rappel, foot and Alacritty, and step 18 of the terminal plan for
+// Ptyxis too.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn measures_the_reference_client() {
@@ -26,14 +27,16 @@ fn measures_the_reference_client() {
     let runs = Runs {
         starts: 2,
         keys: 6,
+        exits: 2,
         gap: Duration::from_millis(157),
         pause: Duration::from_millis(300),
     };
     let report = measure(&mut session, &subject, &runs).unwrap();
-    // Every start and every key took between nothing and a second, no key
+    // Every start, key and end took between nothing and a second, no key
     // was missed, and nothing changed before the first key.
     assert_eq!(report.starts.len(), 2);
     assert_eq!(report.latencies.len(), 6);
+    assert_eq!(report.exits.len(), 2);
     assert_eq!((report.missed, report.idle), (0, 0));
     let second = 1_000_000_000;
     assert!(report.starts.iter().all(|&time| 0 < time && time < second));
@@ -43,4 +46,5 @@ fn measures_the_reference_client() {
             .iter()
             .all(|&time| 0 < time && time < second)
     );
+    assert!(report.exits.iter().all(|&time| 0 < time && time < second));
 }
