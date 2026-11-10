@@ -6,9 +6,12 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The band runs the shell that `rappel-pty` starts once the first
   configure gives the size of the grid, and rappel exits when that shell
   exits.
-- `--window` opens a window of 80 by 24 cells of scale 1 and draws the
-  terminal into it, rather than into the band. It binds no hotkey, and
-  does not go with the options that place and hide the band.
+- `--window` opens a window of 80 by 24 cells of scale 1, under a strip,
+  and draws the terminal into it, rather than into the band. It binds no hotkey, and
+  does not go with the options that place and hide the band. A strip
+  above the terminal shows the title that the shell sets, which the window
+  takes as its title too. The pointer above the terminal is the strip's,
+  unless it holds a button pressed in the terminal.
 - The main thread spawns the shell, as it spawns every child of rappel
   (`crates/rappel-pty/AGENTS.md`), and hands it to the IO thread, which
   owns it from then on.

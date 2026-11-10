@@ -14,6 +14,7 @@ pub struct Pointer {
     cell: (f64, f64),
     row_height: u32,
     scale: f64,
+    top: f64,
     swipe: Swipe,
     held: Option<Held>,
     tracking: bool,
@@ -61,6 +62,7 @@ impl Pointer {
             cell: (1.0, 1.0),
             row_height: 1,
             scale: 1.0,
+            top: 0.0,
             swipe: Swipe::default(),
             held: None,
             tracking: false,
@@ -78,6 +80,18 @@ impl Pointer {
 
     pub fn set_tracking(&mut self, tracking: bool) {
         self.tracking = tracking;
+    }
+
+    pub fn set_top(&mut self, top: f64) {
+        self.top = top;
+    }
+
+    pub fn tracking(&self) -> bool {
+        self.tracking
+    }
+
+    pub fn above_terminal(&self, event: &PointerEvent) -> bool {
+        event.kind != PointerKind::Leave && event.y < self.top && self.held.is_none()
     }
 
     pub fn without_terminal(&mut self, event: &PointerEvent) -> bool {
@@ -104,7 +118,7 @@ impl Pointer {
         terminal: &mut Terminal,
         input: &mut Vec<u8>,
     ) -> Outcome {
-        let cell = self.cell_at(event.x, event.y, terminal);
+        let cell = self.cell_at(event.x, event.y - self.top, terminal);
         self.tracking = terminal.mouse_tracking();
         let reports = self.reports(event);
         let outcome = match event.kind {
@@ -405,6 +419,63 @@ mod tests {
 
     fn swipe(y: f64) -> PointerEvent {
         at(PointerKind::Scroll { x: 0.0, y }, 0, 0, Mods::default())
+    }
+
+    // Exercises the pointer over a terminal below the strip of window mode.
+    // Simulates a strip 37 px tall: a click in it, and a drag that starts
+    // in the terminal and goes up into the strip.
+    #[test]
+    fn leaves_the_strip_to_the_window() {
+        let mut terminal = Terminal::new(20, 5);
+        terminal.advance(b"one two");
+        let mut pointer = pointer();
+        pointer.set_top(37.0);
+        let none = Mods::default();
+        let left = MouseButton::Left;
+        let below = |kind, col, row| PointerEvent {
+            y: at(kind, col, row, none).y + 37.0,
+            ..at(kind, col, row, none)
+        };
+        // A press, a wheel and an enter in the strip are not the
+        // terminal's; a leave always is.
+        let strip = |kind| PointerEvent {
+            y: 20.0,
+            ..at(kind, 2, 0, none)
+        };
+        assert!(pointer.above_terminal(&strip(PointerKind::Press(left))));
+        assert!(pointer.above_terminal(&strip(PointerKind::Wheel { x: 0, y: 1 })));
+        assert!(pointer.above_terminal(&strip(PointerKind::Enter)));
+        assert!(!pointer.above_terminal(&strip(PointerKind::Leave)));
+        assert!(!pointer.above_terminal(&below(PointerKind::Press(left), 2, 0)));
+        // A double click below the strip selects the word in the first
+        // row of the terminal.
+        let mut input = Vec::new();
+        for kind in [
+            PointerKind::Press(left),
+            PointerKind::Release(left),
+            PointerKind::Press(left),
+        ] {
+            pointer.handle(
+                &below(kind, 5, 0),
+                Instant::now(),
+                &mut terminal,
+                &mut input,
+            );
+        }
+        assert_eq!(terminal.selection_text().as_deref(), Some("two"));
+        // Held down, the drag keeps the pointer as it goes up into the
+        // strip, where it takes the first row, until the release.
+        let up = strip(PointerKind::Motion);
+        assert!(!pointer.above_terminal(&up));
+        pointer.handle(&up, Instant::now(), &mut terminal, &mut input);
+        assert_eq!(terminal.selection_text().as_deref(), Some("one two"));
+        pointer.handle(
+            &strip(PointerKind::Release(left)),
+            Instant::now(),
+            &mut terminal,
+            &mut input,
+        );
+        assert!(pointer.above_terminal(&up));
     }
 
     // Exercises the reports of the pointer to a program that asks for them.
