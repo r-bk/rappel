@@ -37,6 +37,7 @@ pub(crate) struct Held {
 
 #[derive(Default)]
 pub(crate) struct Draws {
+    pub(crate) body: Runs,
     pub(crate) rows: Runs,
     pub(crate) cursor: Range<u32>,
     pub(crate) clip: [u32; 4],

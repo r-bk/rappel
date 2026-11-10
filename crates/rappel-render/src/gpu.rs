@@ -8,7 +8,7 @@ use std::{
 };
 
 use rappel_text::{Bitmap, Format, GlyphKey};
-use rappel_ui::{Decoration, LineStyle, Rect, Rgba, Row, Scene};
+use rappel_ui::{Area, Decoration, LineStyle, Rect, Rgba, Row, Scene};
 
 use crate::{
     Correction, Error,
@@ -101,6 +101,7 @@ pub struct Renderer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Part {
+    Body,
     Terminal,
     Strip,
 }
@@ -123,6 +124,7 @@ pub(crate) struct Gpu {
     held: HashMap<(Part, u64), Held>,
     once: Vec<Held>,
     frame: u64,
+    body: Option<(Area, Rgba)>,
 }
 
 impl Renderer {
@@ -177,7 +179,11 @@ impl Renderer {
             view_formats: &[],
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let clear = faded(scene.background, opacity(scene));
+        let clear = if scene.body.is_some() {
+            [0.0; 4]
+        } else {
+            faded(scene.background, opacity(scene))
+        };
         let encoder = self.gpu.encode(draws, &view, clear);
         self.gpu
             .read_back(encoder, &target, scene.width, scene.height)
@@ -274,6 +280,7 @@ impl Gpu {
             held: HashMap::new(),
             once: Vec::new(),
             frame: 0,
+            body: None,
         })
     }
 
@@ -376,7 +383,24 @@ impl Gpu {
         self.shapes.under.begin();
         self.shapes.over.begin();
         let mut draws = Draws::default();
+        let body = scene.body.map(|area| (area, scene.background));
+        let fill = body.map(|(area, color)| Rect {
+            x: area.x,
+            y: 0,
+            width: area.width,
+            height: area.height,
+            color,
+        });
+        let body_row = body.map(|(area, _)| Row {
+            id: 0,
+            y: area.y,
+            damaged: self.body != body,
+            backgrounds: fill.as_slice(),
+            glyphs: &[],
+            decorations: &[],
+        });
         let parts = [
+            (Part::Body, body_row.as_slice(), 0, &mut draws.body),
             (Part::Terminal, &scene.rows, shift(scene), &mut draws.rows),
             (Part::Strip, &scene.strips, 0, &mut draws.strips),
         ];
@@ -385,6 +409,7 @@ impl Gpu {
                 return Ok(None);
             }
         }
+        self.body = body;
         let slots = &mut self.slots;
         self.held.retain(|_, held| {
             let shown = held.frame == frame;
@@ -530,7 +555,8 @@ impl Gpu {
     }
 
     fn clear_layers(&mut self, scene: &Scene) -> Result<(), Error> {
-        let counts = Counts::of(&scene.rows).and(Counts::of(&scene.strips));
+        let mut counts = Counts::of(&scene.rows).and(Counts::of(&scene.strips));
+        counts.under += usize::from(scene.body.is_some());
         let largest = [counts.under, counts.gray, counts.lcd, counts.over]
             .into_iter()
             .max()
@@ -608,6 +634,7 @@ impl Gpu {
                 })],
                 ..Default::default()
             });
+            self.draw_runs(&mut render, &draws.body);
             let [x, y, width, height] = draws.clip;
             if width > 0 && height > 0 {
                 render.set_scissor_rect(x, y, width, height);

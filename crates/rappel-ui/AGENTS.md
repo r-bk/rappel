@@ -16,7 +16,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   the cursor shapes lie outside the rows. The offset of the scene moves
   the rows and the cursor shapes up, and its area clips them, so that
   `rappel-render` applies both without the rows changing. The strips of
-  the scene are rows that neither touches, drawn over the terminal.
+  the scene are rows that neither touches, drawn over the terminal. A
+  body, when the scene has one, is the only part that its background
+  covers, as the window of window mode inside its margin.
 - The terminal view lays the terminal out at the place in the scene that
   the binary gives it. It gives the scene the fraction of a row by which
   the view moves its rows up, rounded to whole device pixels by
