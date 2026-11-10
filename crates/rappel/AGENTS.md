@@ -17,6 +17,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   resize the grid, read the state of the thread and take snapshots.
 - Ctrl+Shift+C copies and Ctrl+Shift+V pastes. Neither key, nor its
   repeats and its release, reaches the shell.
+- On the primary screen the touchpad moves the view by its distance, and
+  the cell under the pointer counts in the offset of the rows. A program
+  on the alternate screen, or one that asks for the pointer, gets a key
+  or a step of the wheel for each row of distance, since it moves its
+  rows by whole rows.
 - The bytes for the shell wait in a queue. A reply that would take it past
   `QUEUE_LIMIT` is dropped whole, so a program that prints queries and
   reads no input cannot fill the memory. Keys are never dropped.

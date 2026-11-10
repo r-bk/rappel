@@ -518,3 +518,72 @@ fn draws_a_vertical_line_without_gaps() {
         assert!(gaps.is_empty(), "gaps in column {x} at rows {gaps:?}");
     }
 }
+
+// Exercises the touchpad over the band on GNOME Shell.
+// Simulates a program that prints a hundred rows, a full block on every
+// other one, and two fingers that scroll up 5 px: the stripes move down
+// 5 px, also in the row below the view that comes in at the bottom, and
+// nothing shows under the last row.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn scrolls_back_by_pixels_with_the_touchpad() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    // Start rappel on a script that prints the stripes and waits.
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stripes.sh");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into_os_string()),
+    ];
+    let mut rappel = start_with(&mut session, &[], vars);
+    let height = cell().1 as u32;
+    let (x, top, bottom) = (
+        points.origin.0 as u32 + 1,
+        points.origin.1 as u32,
+        points.edge[3],
+    );
+    let rows = (bottom - top) / height;
+    let lit = |frame: &Frame, y: u32| close(rgb(frame.pixel(x, y)), foreground());
+    let edges = |frame: &Frame| -> Vec<u32> {
+        (top + 1..top + rows * height)
+            .filter(|&y| lit(frame, y) != lit(frame, y - 1))
+            .map(|y| y - top)
+            .collect()
+    };
+    // Wait until the stripes show, with their edges between the rows.
+    session
+        .wait_for("the stripes", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let frame = session.frame()?;
+            Ok((edges(&frame).len() > 1).then_some(()))
+        })
+        .unwrap();
+    let frame = session.frame().unwrap();
+    assert!(edges(&frame).iter().all(|edge| edge % height == 0));
+    // Scroll up 5 px over the band, and wait until the stripes move.
+    let (px, py) = (points.background.0, points.background.1);
+    session.move_pointer(f64::from(px), f64::from(py)).unwrap();
+    session.scroll_by(-5.0).unwrap();
+    let frame = session
+        .wait_for("the stripes to move", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let frame = session.frame()?;
+            let moved = edges(&frame).first().is_some_and(|edge| edge % height != 0);
+            Ok(moved.then_some(frame))
+        })
+        .unwrap();
+    // Every edge lies 5 px below a border between rows, the last one in
+    // the row below the view, and the strip under the last row shows the
+    // background.
+    let shown = edges(&frame);
+    assert!(
+        shown.iter().all(|edge| edge % height == 5),
+        "edges {shown:?}"
+    );
+    assert!(shown.last().is_some_and(|edge| edge / height == rows - 1));
+    let strip: Vec<u32> = (top + rows * height..bottom)
+        .filter(|&y| !close(rgb(frame.pixel(x, y)), background()))
+        .collect();
+    assert!(strip.is_empty(), "the strip shows rows at {strip:?}");
+}
