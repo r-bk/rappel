@@ -17,6 +17,7 @@ const USAGE: &str = "usage: measure [--rappel PATH] [--ptyxis PATH] [--foot PATH
                      [--starts N] [--keys N] [--exits N] [--pause MS]";
 const RAPPEL_ID: &str = "io.rbk.rappel";
 const CAT: [&str; 3] = ["sh", "-c", "cat > /dev/null"];
+const CAT_SHELL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/cat.sh");
 const PTYXIS_ID: &str = "org.gnome.Ptyxis";
 const PTYXIS_CAT: [&str; 5] = ["-s", "--", "/bin/sh", "-c", "/bin/cat > /dev/null"];
 const GAP: Duration = Duration::from_millis(157);
@@ -141,7 +142,7 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
     if let Some(rappel) = &options.rappel {
         subjects.push((
             Subject {
-                env: vec![("RAPPEL_LOG", "info".into())],
+                env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", CAT_SHELL.into())],
                 typed: Typed::LeftEdge,
                 ..terminal("rappel", rappel, &[], RAPPEL_ID)
             },
@@ -215,6 +216,8 @@ fn adapter(log: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     fn args(list: &[&str]) -> impl Iterator<Item = OsString> {
@@ -269,6 +272,23 @@ mod tests {
         assert_eq!(parse(args(&["--terminal", "/t"])), None);
         assert_eq!(parse(args(&["--foot"])), None);
         assert_eq!(parse(args(&["--keys", "many"])), None);
+    }
+
+    // Exercises the subject that measures rappel.
+    // Simulates a command line that names rappel: it runs cat through a
+    // script given as its shell.
+    #[test]
+    fn runs_rappel_on_cat() {
+        let options = parse(args(&["--rappel", "/r"])).unwrap();
+        let subjects = subjects(&options).unwrap();
+        // rappel follows the reference client, with its hotkey bound.
+        let (rappel, apps) = &subjects[1];
+        assert_eq!(rappel.program, PathBuf::from("/r"));
+        assert_eq!(apps.len(), 1);
+        // Its shell is the script, which can be run.
+        assert!(rappel.env.contains(&("SHELL", CAT_SHELL.into())));
+        let mode = fs::metadata(CAT_SHELL).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0o111);
     }
 
     // Exercises the subject that measures Ptyxis.
