@@ -1,5 +1,6 @@
 mod args;
 mod bindings;
+mod frame;
 mod io;
 mod pointer;
 mod strip;
@@ -15,21 +16,22 @@ use std::{
 };
 
 use rappel_linux::{
-    Event, Platform, PlatformOptions, PointerKind, PointerShape, Selection, Shortcut,
+    Event, Platform, PlatformOptions, PointerEvent, PointerKind, PointerShape, Selection, Shortcut,
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
-use rappel_ui::{Area, Fonts, Palette, Rgba, StripView, TerminalView};
+use rappel_ui::{Fonts, Palette, Rgba, StripView, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
     args::Options,
     bindings::{Binding, Bindings},
     errors::{Error, category},
+    frame::Frame,
     io::Io,
     pointer::Pointer,
-    strip::{Action, Button, Strip},
+    strip::{Action, Strip},
     toggle::{MAP, Step, Toggle, UNMINIMIZE},
 };
 
@@ -138,7 +140,7 @@ fn run(options: &Options) -> Result<(), Error> {
     let mut focused = false;
     let mut strip = options.window.then(|| StripView::new(TITLE, focused));
     let mut strip_input = Strip::default();
-    let mut over_strip = false;
+    let mut chrome: Option<PointerShape> = None;
     let palette = Palette::default();
     let colors = Colors {
         foreground: rgb(palette.foreground),
@@ -156,7 +158,7 @@ fn run(options: &Options) -> Result<(), Error> {
     }
     let mut toggle = Toggle::new(if options.remap { MAP } else { UNMINIMIZE });
     view.set_focus(focused);
-    let mut size = None;
+    let mut frame: Option<Frame> = None;
     let mut resized = false;
     let mut cells = None;
     let mut io: Option<Io> = None;
@@ -180,9 +182,17 @@ fn run(options: &Options) -> Result<(), Error> {
                     width,
                     height,
                     scale,
-                    ..
+                    margin,
+                    resizable,
                 } => {
-                    size = Some((width, height, scale));
+                    frame = Some(Frame {
+                        width,
+                        height,
+                        scale,
+                        margin,
+                        resizable,
+                        strip: strip.is_some(),
+                    });
                     resized = true;
                     pending = true;
                 }
@@ -231,19 +241,26 @@ fn run(options: &Options) -> Result<(), Error> {
                     let leave = event.kind == PointerKind::Leave;
                     let on_strip =
                         !leave && (strip_input.holds() || pointer.above_terminal(&event));
-                    if strip.is_some() && (on_strip || leave) {
-                        let close = close_button(size);
-                        match strip_input.handle(&event, Instant::now(), close) {
+                    if let (Some(frame), true) = (frame, strip.is_some() && (on_strip || leave)) {
+                        let (left, top) = frame.strip_origin();
+                        let local = PointerEvent {
+                            x: event.x - left,
+                            y: event.y - top,
+                            ..event
+                        };
+                        match strip_input.handle(&local, Instant::now(), frame.close_button()) {
                             Some(Action::Move) => platform.start_move(),
                             Some(Action::ToggleMaximized) => platform.toggle_maximized(),
-                            Some(Action::Menu { x, y }) => platform.show_window_menu(x, y),
+                            Some(Action::Menu { x, y }) => {
+                                platform.show_window_menu(x + left, y + top);
+                            }
                             Some(Action::Close) => return Ok(()),
                             None => {}
                         }
                     }
-                    over_strip = on_strip;
-                    platform.set_pointer_shape(pointer_shape(over_strip, pointer.tracking()));
-                    if over_strip {
+                    chrome = on_strip.then_some(PointerShape::Arrow);
+                    platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                    if on_strip {
                         continue;
                     }
                     if pointer.without_terminal(&event) {
@@ -255,7 +272,7 @@ fn run(options: &Options) -> Result<(), Error> {
                             (outcome, terminal.mouse_tracking())
                         });
                         pending |= outcome.redraw;
-                        platform.set_pointer_shape(pointer_shape(over_strip, tracking));
+                        platform.set_pointer_shape(pointer_shape(chrome, tracking));
                         if let Some(text) = outcome.copy {
                             platform.copy(Selection::Primary, text);
                         }
@@ -278,7 +295,7 @@ fn run(options: &Options) -> Result<(), Error> {
                         }
                         pending |= state.damaged;
                         pointer.set_tracking(state.tracking);
-                        platform.set_pointer_shape(pointer_shape(over_strip, state.tracking));
+                        platform.set_pointer_shape(pointer_shape(chrome, state.tracking));
                         for event in state.events {
                             match event {
                                 rappel_vt::Event::Copy { target, text } => {
@@ -298,12 +315,11 @@ fn run(options: &Options) -> Result<(), Error> {
                 }
             }
         }
-        if let (true, Some(band)) = (std::mem::take(&mut resized), size) {
-            let cell = fonts.cell(band.2)?;
-            pointer.set_cell((cell.width, cell.height), band.2);
-            let top = strip_height(strip.as_ref(), band.2);
-            pointer.set_top(f64::from(top) / band.2);
-            let grid = grid(&mut fonts, band, top)?;
+        if let (true, Some(frame)) = (std::mem::take(&mut resized), frame) {
+            let cell = fonts.cell(frame.scale)?;
+            pointer.set_cell((cell.width, cell.height), frame.scale);
+            pointer.set_origin(frame.terminal_origin());
+            let grid = grid(&mut fonts, frame)?;
             if cells.replace(grid) != Some(grid) {
                 match &io {
                     Some(io) => io.resize(grid.cols, grid.rows),
@@ -337,8 +353,7 @@ fn run(options: &Options) -> Result<(), Error> {
         if !visible {
             pending = false;
         }
-        let (Some(io), Some((width, height, scale)), true, None) = (&io, size, pending, awaited)
-        else {
+        let (Some(io), Some(frame), true, None) = (&io, frame, pending, awaited) else {
             continue;
         };
         if !io.snapshot(&mut snapshot, |synchronized| sync.allows(synchronized, now)) {
@@ -351,17 +366,12 @@ fn run(options: &Options) -> Result<(), Error> {
             platform.set_opaque(wanted);
             opaque = wanted;
         }
-        let device = (device(width, scale), device(height, scale));
-        let top = strip_height(strip.as_ref(), scale);
-        let place = Area {
-            x: 0,
-            y: top as i32,
-            width: device.0,
-            height: device.1.saturating_sub(top),
-        };
-        let mut scene = view.scene(&snapshot, &mut fonts, scale, device, place)?;
-        if let Some(strip) = &mut strip {
-            scene.strips.push(strip.row(&mut fonts, scale, (0, 0), device.0)?);
+        let scale = frame.scale;
+        let terminal = frame.terminal();
+        let mut scene = view.scene(&snapshot, &mut fonts, scale, frame.device(), terminal)?;
+        if let (Some(strip), Some(area)) = (&mut strip, frame.strip()) {
+            let row = strip.row(&mut fonts, scale, (area.x, area.y), area.width)?;
+            scene.strips.push(row);
         }
         scene.background.a = alpha;
         scene.opacity = level as f32;
@@ -396,35 +406,14 @@ fn start(
     Io::start(shell, terminal, waker)
 }
 
-fn grid(
-    fonts: &mut Fonts,
-    (width, height, scale): (u32, u32, f64),
-    top: u32,
-) -> Result<Size, Error> {
-    let cell = fonts.cell(scale)?;
+fn grid(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
+    let cell = fonts.cell(frame.scale)?;
+    let terminal = frame.terminal();
     let count = |pixels: u32, cell: u32| u16::try_from(pixels / cell.max(1)).unwrap_or(u16::MAX);
     Ok(Size {
-        cols: count(device(width, scale), cell.width),
-        rows: count(device(height, scale).saturating_sub(top), cell.height),
+        cols: count(terminal.width, cell.width),
+        rows: count(terminal.height, cell.height),
     })
-}
-
-fn close_button(size: Option<(u32, u32, f64)>) -> Button {
-    let Some((width, _, scale)) = size else {
-        return Button::default();
-    };
-    let area = StripView::close_button(scale, device(width, scale));
-    let logical = |pixels: f64| pixels / scale;
-    Button {
-        x: logical(f64::from(area.x)),
-        y: logical(f64::from(area.y)),
-        width: logical(f64::from(area.width)),
-        height: logical(f64::from(area.height)),
-    }
-}
-
-fn strip_height(strip: Option<&StripView>, scale: f64) -> u32 {
-    strip.map_or(0, |_| StripView::height(scale))
 }
 
 fn copy(platform: &mut Platform, focused: bool, target: CopyTarget, text: String) {
@@ -441,11 +430,11 @@ fn copy(platform: &mut Platform, focused: bool, target: CopyTarget, text: String
     platform.copy(selection, text);
 }
 
-fn pointer_shape(over_strip: bool, tracking: bool) -> PointerShape {
-    if over_strip || tracking {
-        PointerShape::Arrow
-    } else {
-        PointerShape::Text
+fn pointer_shape(chrome: Option<PointerShape>, tracking: bool) -> PointerShape {
+    match chrome {
+        Some(shape) => shape,
+        None if tracking => PointerShape::Arrow,
+        None => PointerShape::Text,
     }
 }
 
@@ -455,10 +444,6 @@ fn alpha(opacity: f64) -> u8 {
 
 fn rgb(color: Rgba) -> [u8; 3] {
     [color.r, color.g, color.b]
-}
-
-fn device(logical: u32, scale: f64) -> u32 {
-    (f64::from(logical) * scale).round() as u32
 }
 
 fn timeout(
