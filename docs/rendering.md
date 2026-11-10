@@ -102,9 +102,9 @@ What GNOME Shell does for rappel:
 - **It paces the frames.** When rappel asks, it sends a frame callback,
   which says when the next frame is wanted (part 6).
 - **It passes the input.** It sends rappel the keys while rappel's window
-  has the focus, and the pointer over the band: its moves, its buttons and
-  the steps of the wheel. Clicks elsewhere go to the windows below
-  (part 6).
+  has the focus, and the pointer over the band: its moves, its buttons,
+  the steps of the wheel and how far two fingers move on a touchpad.
+  Clicks elsewhere go to the windows below (part 6).
 - **It shows the pointer** in the shape rappel asks for: the text cursor,
   or the arrow while a program in the terminal takes the mouse
   ([cursor-shape](https://wayland.app/protocols/cursor-shape-v1)).
@@ -169,6 +169,13 @@ The drawing side never reads the grid while the shell writes to it. It
 copies the rows that changed since the last frame, the damage, into a
 snapshot under a short lock (`Terminal::snapshot`, vision 7). The IO thread
 of the binary feeds `rappel-vt` what the shell prints ([Threads](#threads)).
+
+The view shows the screen, or older rows of the scrollback when the wheel
+or the touchpad scrolls back. The touchpad moves it as far as the fingers
+move, so it can stop between two rows. A snapshot of a view scrolled back
+holds one row more, the row below the view, and the fraction of a row by
+which the rows move up, so that part of that row comes in at the bottom
+(`Terminal::scroll_view_by`).
 
 ### From bytes to cells
 
@@ -421,6 +428,8 @@ classDiagram
         +u32 height
         +Rgba background
         +f32 opacity
+        +u32 offset
+        +Option~Area~ area
         +Vec~Row~ rows
         +Rect[] cursor
     }
@@ -438,6 +447,12 @@ classDiagram
         +u32 width
         +u32 height
         +Rgba color
+    }
+    class Area {
+        +i32 x
+        +i32 y
+        +u32 width
+        +u32 height
     }
     class Glyph {
         +i32 x
@@ -459,6 +474,7 @@ classDiagram
     }
     Scene *-- Row
     Scene *-- Rect
+    Scene *-- Area
     Row *-- Rect
     Row *-- Glyph
     Row *-- Decoration
@@ -469,6 +485,14 @@ classDiagram
 - `opacity` fades the whole scene, its background included. The binary
   lowers it while the band fades in or out, and `rappel-render` applies it
   in its shaders, so a fade copies no row to the GPU again.
+- `offset` moves the rows and the cursor shapes up by that many pixels:
+  the fraction of a row by which a view between two rows moves its rows,
+  rounded to whole device pixels (`row_offset`). `rappel-render` applies
+  it, so a scroll by pixels copies no row to the GPU again either.
+- `area` is where the rows and the cursor shapes show: the width of the
+  band and the rows that fit it. The row that the offset brings in at the
+  bottom stops at its edge, so nothing reaches the strip under the last
+  row.
 - `rows` hold what each row of the terminal draws. A row has the id of its
   row in `rappel-vt`, which stays the same while the row scrolls, and its
   top `y`. What it holds is placed from that top, so a row that scrolls
@@ -526,7 +550,9 @@ rappel uses it). It is the only crate that talks to the GPU.
    one frame to the next, and a table in GPU memory holds the top of each
    row, which the vertex shaders read (`crates/rappel-render/src/rows.rs`).
    Only the instances of damaged rows are copied, to the end of their
-   buffers, and a row that scrolls only changes its top in the table. When
+   buffers, and a row that scrolls only changes its top in the table. Every
+   top in the table, and the top of the cursor shapes, takes the offset of
+   the scene off, so a scroll by pixels changes only the table. When
    a buffer is full, or an atlas must drop glyphs or grow, every row is
    placed and copied again, into buffers twice as large as the frame
    needs.
@@ -534,7 +560,9 @@ rappel uses it). It is the only crate that talks to the GPU.
    the decorations and the cursor shapes (vision 9). A glyph can reach
    into the next row, such as the tail of a g, so the fills of every row
    are drawn before any glyph. An underline crosses that tail, and a bar
-   cursor stays visible on an underlined cell.
+   cursor stays visible on an underlined cell. The passes draw only inside
+   the area of the scene, which a scissor rectangle cuts out, while the
+   background covers the whole image.
 6. **Blend.** The GPU mixes that color into the image that is already
    there: new = color x coverage + old x (1 - alpha x coverage). Glyphs are
    drawn in the order of the scene, so a glyph drawn over another covers
