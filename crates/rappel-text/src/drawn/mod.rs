@@ -1,6 +1,7 @@
 mod blocks;
 mod braille;
 mod canvas;
+mod legacy;
 mod lines;
 mod powerline;
 
@@ -19,6 +20,9 @@ pub fn is_drawn(ch: char) -> bool {
             | '\u{e0b0}'..='\u{e0bf}'
             | '\u{e0d2}'
             | '\u{e0d4}'
+            | '\u{1fb00}'..='\u{1fbaf}'
+            | '\u{1fbbd}'..='\u{1fbbf}'
+            | '\u{1fbce}'..='\u{1fbef}'
     )
 }
 
@@ -31,6 +35,7 @@ pub fn draw(ch: char, width: u32, height: u32) -> Bitmap {
         '\u{2580}'..='\u{259f}' => blocks::draw(ch, &mut canvas),
         '\u{2800}'..='\u{28ff}' => braille::draw(ch, &mut canvas),
         '\u{e0b0}'..='\u{e0d4}' => powerline::draw(ch, &mut canvas),
+        '\u{1fb00}'..='\u{1fbef}' => legacy::draw(ch, &mut canvas),
         _ => lines::draw(ch, &mut canvas),
     }
     canvas.into_bitmap()
@@ -586,6 +591,346 @@ mod tests {
         }
     }
 
+    // Exercises the sextants of the symbols for legacy computing.
+    // Simulates every character of U+1FB00 to U+1FB3B, at cell sizes from
+    // 5x11 to 19x41 px.
+    #[test]
+    fn fills_the_sextants_that_each_character_names() {
+        for cell in CELLS {
+            let (width, height) = (cell.0 as i32, cell.1 as i32);
+            // The middles of the six sextants, in the order of the bits.
+            let centers: Vec<(i32, i32)> = (0..6)
+                .map(|bit| {
+                    (
+                        (1 + 2 * (bit % 2)) * width / 4,
+                        (1 + 2 * (bit / 2)) * height / 6,
+                    )
+                })
+                .collect();
+            let mut patterns = Vec::new();
+            for ch in '\u{1fb00}'..='\u{1fb3b}' {
+                // Each sextant of the cell is covered or empty in its
+                // middle, so the character shows a pattern of six bits.
+                let drawn = Drawn::new(ch, cell);
+                let bits = centers
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, &(x, y))| drawn.alpha(x, y) == 255)
+                    .fold(0, |bits, (bit, _)| bits | 1 << bit);
+                assert!(drawn.inside());
+                patterns.push(bits);
+            }
+            // The characters count through the patterns, skipping the
+            // left and right halves and the full block, which block
+            // elements draw.
+            let expected: Vec<u32> = (1..63).filter(|&bits| bits != 21 && bits != 42).collect();
+            assert_eq!(patterns, expected);
+        }
+    }
+
+    // Exercises the blocks of the symbols for legacy computing at the
+    // edges of a cell.
+    // Simulates the one eighth blocks and two thirds of a cell, which
+    // join the block elements, at several cell sizes.
+    #[test]
+    fn fills_legacy_blocks_to_the_edges_of_the_cell() {
+        for cell in CELLS {
+            let (width, height) = cell;
+            // The vertical eighths tile the cell between the left and the
+            // right eighth blocks of U+258F and U+2595.
+            let mut columns = Drawn::new('\u{258f}', cell).row(0);
+            for ch in '\u{1fb70}'..='\u{1fb75}' {
+                // Each eighth spans the height of the cell; in a cell
+                // narrower than 8 px some eighths have no pixels.
+                let drawn = Drawn::new(ch, cell);
+                for x in drawn.row(0) {
+                    assert_eq!(drawn.column(x).len() as u32, height);
+                }
+                columns.extend(drawn.row(0));
+            }
+            columns.extend(Drawn::new('\u{2595}', cell).row(0));
+            columns.sort_unstable();
+            columns.dedup();
+            assert_eq!(columns, (0..width).collect::<Vec<_>>());
+            // The horizontal eighths tile it between U+2594 and U+2581.
+            let mut rows = Drawn::new('\u{2594}', cell).column(0);
+            for ch in '\u{1fb76}'..='\u{1fb7b}' {
+                rows.extend(Drawn::new(ch, cell).column(0));
+            }
+            rows.extend(Drawn::new('\u{2581}', cell).column(0));
+            rows.sort_unstable();
+            rows.dedup();
+            assert_eq!(rows, (0..height).collect::<Vec<_>>());
+            // Two thirds and one third of a cell cover it from the left.
+            let third = Drawn::new('\u{1fbcf}', cell).row(0).len() as u32;
+            let two_thirds = Drawn::new('\u{1fbce}', cell).row(0).len() as u32;
+            assert_eq!(third, (f64::from(width) / 3.0).round() as u32);
+            assert_eq!(two_thirds, (f64::from(width) * 2.0 / 3.0).round() as u32);
+        }
+    }
+
+    // Exercises the smooth mosaics of the symbols for legacy computing.
+    // Simulates every character of U+1FB3C to U+1FB67 at several cell
+    // sizes.
+    #[test]
+    fn covers_the_corners_that_each_mosaic_fills() {
+        // Whether each mosaic fills the top left, top right, bottom left
+        // and bottom right corner, from its shape.
+        let filled = [
+            [false, false, true, false],
+            [false, false, true, true],
+            [false, false, true, false],
+            [false, false, true, true],
+            [true, false, true, false],
+            [false, true, true, true],
+            [false, true, true, true],
+            [false, true, true, true],
+            [false, true, true, true],
+            [false, true, true, true],
+            [false, false, true, true],
+            [false, false, false, true],
+            [false, false, true, true],
+            [false, false, false, true],
+            [false, false, true, true],
+            [false, true, false, true],
+            [true, false, true, true],
+            [true, false, true, true],
+            [true, false, true, true],
+            [true, false, true, true],
+            [true, false, true, true],
+            [false, false, true, true],
+            [true, true, false, true],
+            [true, true, false, true],
+            [true, true, false, true],
+            [true, true, false, true],
+            [true, true, false, true],
+            [true, false, false, false],
+            [true, true, false, false],
+            [true, false, false, false],
+            [true, true, false, false],
+            [true, false, true, false],
+            [true, true, false, false],
+            [true, true, true, false],
+            [true, true, true, false],
+            [true, true, true, false],
+            [true, true, true, false],
+            [true, true, true, false],
+            [false, true, false, false],
+            [true, true, false, false],
+            [false, true, false, false],
+            [true, true, false, false],
+            [false, true, false, true],
+            [true, true, false, false],
+        ];
+        for cell in CELLS {
+            let (right, bottom) = (cell.0 as i32 - 1, cell.1 as i32 - 1);
+            let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)];
+            for (ch, filled) in ('\u{1fb3c}'..='\u{1fb67}').zip(filled) {
+                // A corner that the mosaic fills is covered, at least in
+                // part where the shape narrows to it, and the others are
+                // empty.
+                let drawn = Drawn::new(ch, cell);
+                let covered = corners.map(|(x, y)| drawn.alpha(x, y) > 0);
+                assert_eq!(covered, filled, "U+{:X}", ch as u32);
+                assert!(drawn.inside());
+            }
+        }
+    }
+
+    // Exercises the symbols for legacy computing that invert a shape.
+    // Simulates the triangles, the cross and the corner lines that cover
+    // the rest of the cell, at several cell sizes.
+    #[test]
+    fn keeps_inverted_symbols_inside_the_cell() {
+        for cell in CELLS {
+            let (right, bottom, center) = (cell.0 as i32 - 1, cell.1 as i32 - 1, cell.0 as i32 / 2);
+            // Each inverted symbol with a pixel away from its shape.
+            let inverted = [
+                ('\u{1fb68}', (right, 0)),
+                ('\u{1fb69}', (0, bottom)),
+                ('\u{1fb6a}', (0, 0)),
+                ('\u{1fb6b}', (0, 0)),
+                ('\u{1fbbd}', (center, 0)),
+                ('\u{1fbbe}', (0, 0)),
+                ('\u{1fbbf}', (0, 0)),
+            ];
+            for (ch, (x, y)) in inverted {
+                // The inverse covers the cell away from the shape, and
+                // nothing outside the cell.
+                let drawn = Drawn::new(ch, cell);
+                assert!(drawn.inside(), "U+{:X}", ch as u32);
+                assert_eq!(drawn.alpha(x, y), 255, "U+{:X}", ch as u32);
+            }
+            // A triangle and its inverse cover the cell between them.
+            for (ch, (inverse, _)) in ('\u{1fb6c}'..='\u{1fb6f}').zip(inverted) {
+                let (shape, inverse) = (Drawn::new(ch, cell), Drawn::new(inverse, cell));
+                for y in 0..cell.1 as i32 {
+                    for x in 0..cell.0 as i32 {
+                        let sum = u32::from(shape.alpha(x, y)) + u32::from(inverse.alpha(x, y));
+                        assert_eq!(sum, 255, "U+{:X} at {x},{y}", ch as u32);
+                    }
+                }
+            }
+        }
+    }
+
+    // Exercises the hatch fills of the symbols for legacy computing.
+    // Simulates the two of them at cell sizes from 5x11 to 19x41 px,
+    // which a program repeats over many cells to fill an area.
+    #[test]
+    fn hatches_cells_evenly_to_their_edges() {
+        for cell in CELLS {
+            let (width, height) = (cell.0 as i32, cell.1 as i32);
+            for ch in ['\u{1fb98}', '\u{1fb99}'] {
+                let at = format!("U+{:X} in {width}x{height}", ch as u32);
+                let drawn = Drawn::new(ch, cell);
+                // Every row and every column of the cell holds as much
+                // coverage as the others, the edges included, so the
+                // lines run on into the next cells without a seam.
+                let mean = |pixels: Vec<u8>| {
+                    pixels.iter().map(|&alpha| f64::from(alpha)).sum::<f64>() / pixels.len() as f64
+                };
+                let rows: Vec<f64> = (0..height)
+                    .map(|y| mean((0..width).map(|x| drawn.alpha(x, y)).collect()))
+                    .collect();
+                let columns: Vec<f64> = (0..width)
+                    .map(|x| mean((0..height).map(|y| drawn.alpha(x, y)).collect()))
+                    .collect();
+                for means in [rows, columns] {
+                    let least = means.iter().copied().fold(f64::MAX, f64::min);
+                    let most = means.iter().copied().fold(f64::MIN, f64::max);
+                    assert!(most - least <= 2.0, "{at}: {least:.1} to {most:.1}");
+                }
+            }
+        }
+    }
+
+    // Exercises the checkerboards of the symbols for legacy computing.
+    // Simulates the two of them at several cell sizes, repeated over the
+    // rows and columns of cells.
+    #[test]
+    fn alternates_checkerboards_across_cells() {
+        for cell in CELLS {
+            let (right, bottom) = (cell.0 as i32 - 1, cell.1 as i32 - 1);
+            for ch in ['\u{1fb95}', '\u{1fb96}'] {
+                // The first and the last square of each row and of each
+                // column differ, so the next cell, which starts as this
+                // one does, goes on alternating.
+                let drawn = Drawn::new(ch, cell);
+                let at = format!("U+{:X} in {}x{}", ch as u32, cell.0, cell.1);
+                assert_ne!(drawn.alpha(0, 0), drawn.alpha(right, 0), "{at}");
+                assert_ne!(drawn.alpha(0, 0), drawn.alpha(0, bottom), "{at}");
+            }
+        }
+    }
+
+    // Exercises the corner lines of the symbols for legacy computing.
+    // Simulates every character of U+1FBA0 to U+1FBAE, each a set of lines
+    // between the middles of the edges, at several cell sizes.
+    #[test]
+    fn draws_the_corner_lines_that_each_character_names() {
+        // Whether each character has the line from the top to the left,
+        // from the top to the right, from the bottom to the left and from
+        // the bottom to the right, from its name.
+        let named = [
+            [true, false, false, false],
+            [false, true, false, false],
+            [false, false, true, false],
+            [false, false, false, true],
+            [true, false, true, false],
+            [false, true, false, true],
+            [false, false, true, true],
+            [true, true, false, false],
+            [true, false, false, true],
+            [false, true, true, false],
+            [false, true, true, true],
+            [true, false, true, true],
+            [true, true, false, true],
+            [true, true, true, false],
+            [true, true, true, true],
+        ];
+        for cell in CELLS {
+            let (width, height) = (cell.0 as i32, cell.1 as i32);
+            let (center, middle) = ((width + 1) / 2, (height + 1) / 2);
+            // The middle of each of the four lines.
+            let probes = [
+                (center / 2, middle / 2),
+                ((center + width) / 2, middle / 2),
+                (center / 2, (middle + height) / 2),
+                ((center + width) / 2, (middle + height) / 2),
+            ];
+            for (ch, lines) in ('\u{1fba0}'..='\u{1fbae}').zip(named) {
+                // A line covers its middle, and a missing one leaves it.
+                let drawn = Drawn::new(ch, cell);
+                let lit = probes.map(|(x, y)| drawn.alpha(x, y) > 0);
+                assert_eq!(lit, lines, "U+{:X} in {width}x{height}", ch as u32);
+            }
+        }
+    }
+
+    // Exercises the cell diagonals of the symbols for legacy computing.
+    // Simulates every character of U+1FBD0 to U+1FBDF, each one or two
+    // lines between corners and middles of the edges, at several cell
+    // sizes.
+    #[test]
+    fn draws_the_cell_diagonals_that_each_character_names() {
+        // The points that each line runs through, from the name of the
+        // character, in halves of the cell from its top left.
+        let named: [&[(u32, u32)]; 16] = [
+            &[(2, 1), (0, 2)],
+            &[(2, 0), (0, 1)],
+            &[(0, 0), (2, 1)],
+            &[(0, 1), (2, 2)],
+            &[(0, 0), (1, 2)],
+            &[(1, 0), (2, 2)],
+            &[(2, 0), (1, 2)],
+            &[(1, 0), (0, 2)],
+            &[(0, 0), (1, 1), (2, 0)],
+            &[(2, 0), (1, 1), (2, 2)],
+            &[(0, 2), (1, 1), (2, 2)],
+            &[(0, 0), (1, 1), (0, 2)],
+            &[(0, 0), (1, 2), (2, 0)],
+            &[(2, 0), (0, 1), (2, 2)],
+            &[(0, 2), (1, 0), (2, 2)],
+            &[(0, 0), (2, 1), (0, 2)],
+        ];
+        for cell in CELLS {
+            let (width, height) = cell;
+            for (ch, points) in ('\u{1fbd0}'..='\u{1fbdf}').zip(named) {
+                // Each line covers the pixel at its middle.
+                let drawn = Drawn::new(ch, cell);
+                for pair in points.windows(2) {
+                    let x = ((pair[0].0 + pair[1].0) * width / 4).min(width - 1);
+                    let y = ((pair[0].1 + pair[1].1) * height / 4).min(height - 1);
+                    let at = format!("U+{:X} in {width}x{height}", ch as u32);
+                    assert!(drawn.alpha(x as i32, y as i32) > 0, "{at}");
+                }
+            }
+        }
+    }
+
+    // Exercises the circles and the diagonal fills of the symbols for
+    // legacy computing.
+    // Simulates the quarter and half circles and the hatched cells at
+    // several cell sizes.
+    #[test]
+    fn cuts_circles_and_fills_at_the_cell() {
+        for cell in CELLS {
+            let (width, height) = (cell.0 as i32, cell.1 as i32);
+            for ch in ('\u{1fbe0}'..='\u{1fbef}').chain(['\u{1fb98}', '\u{1fb99}']) {
+                assert!(Drawn::new(ch, cell).inside(), "U+{:X}", ch as u32);
+            }
+            // A filled half circle on an edge covers the middle of that
+            // edge, and a quarter circle the corner it sits on.
+            let top = Drawn::new('\u{1fbe8}', cell);
+            assert_eq!(top.alpha(width / 2, 0), 255);
+            assert_eq!(top.alpha(width / 2, height - 1), 0);
+            let corner = Drawn::new('\u{1fbec}', cell);
+            assert_eq!(corner.alpha(width - 1, 0), 255);
+            assert_eq!(corner.alpha(0, height - 1), 0);
+        }
+    }
+
     // Exercises cells too small or too large to draw in.
     // Simulates every drawn character in cells of 1 and 2 px, in a cell
     // without a width, and in one wider than an atlas.
@@ -594,7 +939,8 @@ mod tests {
         let all = ('\u{23ba}'..='\u{23bd}')
             .chain('\u{2500}'..='\u{259f}')
             .chain('\u{2800}'..='\u{28ff}')
-            .chain('\u{e0b0}'..='\u{e0d4}');
+            .chain('\u{e0b0}'..='\u{e0d4}')
+            .chain('\u{1fb00}'..='\u{1fbef}');
         for ch in all {
             for (width, height) in [(1, 1), (1, 2), (2, 1), (2, 3), (4, 2)] {
                 draw(ch, width, height);
@@ -606,10 +952,11 @@ mod tests {
 
     // Exercises every character that rappel draws itself.
     // Simulates each of them in a cell of 9x20 px, as Ubuntu Mono gives at
-    // 13 points, except the braille pattern without dots.
+    // 13 points, except the braille pattern without dots and U+1FB93,
+    // which Unicode leaves unassigned.
     #[test]
     fn draws_something_for_every_character_it_names() {
-        let blank = |ch| ch == '\u{2800}';
+        let blank = |ch| ch == '\u{2800}' || ch == '\u{1fb93}';
         for ch in (char::MIN..=char::MAX).filter(|&ch| is_drawn(ch) && !blank(ch)) {
             let bitmap = draw(ch, 9, 20);
             assert!(
@@ -626,13 +973,42 @@ mod tests {
     #[test]
     fn draws_only_its_own_ranges() {
         let drawn = [
-            '\u{23ba}', '\u{23bd}', '\u{2500}', '\u{259f}', '\u{2800}', '\u{28ff}', '\u{e0b0}',
-            '\u{e0bf}', '\u{e0d2}', '\u{e0d4}',
+            '\u{23ba}',
+            '\u{23bd}',
+            '\u{2500}',
+            '\u{259f}',
+            '\u{2800}',
+            '\u{28ff}',
+            '\u{e0b0}',
+            '\u{e0bf}',
+            '\u{e0d2}',
+            '\u{e0d4}',
+            '\u{1fb00}',
+            '\u{1fbaf}',
+            '\u{1fbbd}',
+            '\u{1fbbf}',
+            '\u{1fbce}',
+            '\u{1fbef}',
         ];
         assert!(drawn.into_iter().all(is_drawn));
         let fonts = [
-            '\u{23b9}', '\u{23be}', '\u{24ff}', '\u{25a0}', '\u{27ff}', '\u{2900}', '\u{e0af}',
-            '\u{e0c0}', '\u{e0d3}', '\u{e0d5}', 'a',
+            '\u{23b9}',
+            '\u{23be}',
+            '\u{24ff}',
+            '\u{25a0}',
+            '\u{27ff}',
+            '\u{2900}',
+            '\u{e0af}',
+            '\u{e0c0}',
+            '\u{e0d3}',
+            '\u{e0d5}',
+            '\u{1faff}',
+            '\u{1fbb0}',
+            '\u{1fbbc}',
+            '\u{1fbc0}',
+            '\u{1fbcd}',
+            '\u{1fbf0}',
+            'a',
         ];
         assert!(!fonts.into_iter().any(is_drawn));
         assert_eq!(draw('a', 9, 20), Bitmap::empty(Format::Gray));

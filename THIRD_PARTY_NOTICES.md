@@ -82,6 +82,9 @@
     `crates/rappel-text/src/drawn/braille.rs`.
   - `src/font/sprite/draw/powerline.zig`. Its Powerline separators are
     adapted in `crates/rappel-text/src/drawn/powerline.rs`.
+  - `src/font/sprite/draw/symbols_for_legacy_computing.zig` and
+    `src/font/sprite/draw/geometric_shapes.zig`. Their symbols for legacy
+    computing are adapted in `crates/rappel-text/src/drawn/legacy.rs`.
 - License: MIT
 - Copyright and license:
 
