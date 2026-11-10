@@ -609,8 +609,8 @@ mod tests {
         );
         insta::assert_snapshot!(dump(&mut term, true), @r#"
         background #000000
-        fill 0,0 20x20 #cc0000
-        fill 20,0 10x20 #4e9a06
+        fill 0,0 20x20 #d30808
+        fill 20,0 10x20 #5aa80f
         fill 50,0 10x20 #000000
         text 0:0 at 0,15 "a" Regular #ffffff
         text 0:1 at 10,15 "b" Regular #ffffff
@@ -629,9 +629,9 @@ mod tests {
         insta::assert_snapshot!(dump(&mut term, true), @r#"
         background #000000
         fill 0,0 10x20 #ffffff
-        fill 10,0 10x20 #cc0000
+        fill 10,0 10x20 #d30808
         text 0:0 at 0,15 "A" Regular #000000
-        text 0:1 at 10,15 "B" Regular #4e9a06
+        text 0:1 at 10,15 "B" Regular #5aa80f
         "#);
     }
 
@@ -671,7 +671,7 @@ mod tests {
         insta::assert_snapshot!(dump(&mut term, true), @r#"
         background #000000
         fill 0,0 10x20 #ffffff
-        fill 10,0 10x20 #cc0000
+        fill 10,0 10x20 #d30808
         text 0:0 at 0,15 "a" Regular #000000
         text 0:1 at 10,15 "b" Regular #ffffff/80
         "#);
@@ -680,7 +680,7 @@ mod tests {
         term.advance(b"\x1b[3G");
         insta::assert_snapshot!(dump(&mut term, true), @r#"
         background #000000
-        fill 0,0 20x20 #cc0000
+        fill 0,0 20x20 #d30808
         fill 20,0 10x20 #ffffff
         text 0:0 at 0,15 "a" Regular #ffffff/80
         text 0:1 at 10,15 "b" Regular #ffffff/80
@@ -803,7 +803,7 @@ mod tests {
         insta::assert_snapshot!(dump(&mut term, true), @r#"
         background #ffffff
         text 0:0 at 0,15 "a" Regular #000000
-        text 0:1 at 10,15 "b" Regular #cc0000
+        text 0:1 at 10,15 "b" Regular #d30808
         "#);
     }
 
@@ -882,12 +882,12 @@ mod tests {
         // without it the underline takes the color of the text.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
         background #000000
-        line 0,17 10x1 by 1 Single #3465a4
-        line 10,17 10x1 by 1 Single #3465a4/80
-        line 20,17 10x1 by 1 Single #cc0000
-        text 0:0 at 0,15 "a" Regular #cc0000
-        text 0:1 at 10,15 "b" Regular #cc0000/80
-        text 0:2 at 20,15 "c" Regular #cc0000
+        line 0,17 10x1 by 1 Single #4071ad
+        line 10,17 10x1 by 1 Single #4071ad/80
+        line 20,17 10x1 by 1 Single #d30808
+        text 0:0 at 0,15 "a" Regular #d30808
+        text 0:1 at 10,15 "b" Regular #d30808/80
+        text 0:2 at 20,15 "c" Regular #d30808
         "#);
         // Under the cursor the underline takes the text color of the
         // cursor.
