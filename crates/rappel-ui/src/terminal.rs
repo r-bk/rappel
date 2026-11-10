@@ -162,6 +162,7 @@ impl TerminalView {
                 })
                 .collect(),
             cursor: &layout.cursor,
+            strips: Vec::new(),
         })
     }
 }
