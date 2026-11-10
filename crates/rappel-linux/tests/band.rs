@@ -130,6 +130,7 @@ impl Band {
                             width,
                             height,
                             scale,
+                            ..
                         } => {
                             let scene = Scene {
                                 width: (f64::from(width) * scale).round() as u32,

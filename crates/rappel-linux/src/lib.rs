@@ -10,6 +10,6 @@ pub mod errors {
 
 pub use clipboard::Selection;
 pub use errors::Error;
-pub use pointer::{PointerEvent, PointerKind, PointerShape};
+pub use pointer::{Edge, PointerEvent, PointerKind, PointerShape};
 pub use portal::Shortcut;
 pub use wayland::{Event, Platform, PlatformOptions, Waker};

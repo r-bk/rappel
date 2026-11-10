@@ -34,9 +34,16 @@ The root `AGENTS.md` applies; these invariants add to it.
 - The title of the window keeps at most 1024 bytes of the title it is
   given, cut at a character: libwayland drops the connection on a message
   of more than 4096 bytes, and a program may set a longer title.
-- A move of the window and its window menu take the serial of the latest
-  press of the pointer on rappel's surface, which Mutter asks of both.
-  Before a press, or once the pointer has left, they do nothing.
+- A move of the window, a resize and its window menu take the serial of
+  the latest press of the pointer on rappel's surface, which Mutter asks
+  of them. Before a press, or once the pointer has left, they do nothing.
+- In window mode a transparent margin, as wide as the binary sets,
+  surrounds the window while it is neither maximized nor fullscreen. The
+  window geometry leaves it out, so configure sizes are those of the
+  geometry, and so is the opaque region. `Event::Configure` gives the size
+  of the whole surface, the margin, and whether the window takes a
+  resize, which it does not while an edge of it is tiled: sctk binds
+  `xdg_wm_base` at version 6, which tells no edge that can still move.
 - The pipes of the clipboard and the primary selection are non-blocking,
   and the event loop serves them: rappel never waits on another program.
 - rappel sets a selection with the serial of its newest input event.
