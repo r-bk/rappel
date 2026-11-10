@@ -154,6 +154,7 @@ struct State {
     band: Option<Band>,
     activation: Option<XdgActivationV1>,
     focused: bool,
+    maximized: bool,
     size: Option<(u32, u32)>,
     window_size: Option<(u32, u32)>,
     scale: f64,
@@ -182,6 +183,7 @@ struct Pointer {
     pointer: WlPointer,
     shape: Option<WpCursorShapeDeviceV1>,
     entered: Option<u32>,
+    pressed: Option<u32>,
     shown: Option<PointerShape>,
     wheel: Wheel,
 }
@@ -317,6 +319,29 @@ impl Platform {
         }
     }
 
+    pub fn start_move(&self) {
+        if let Some((toplevel, seat, serial)) = self.state.grab() {
+            toplevel.window.move_(seat, serial);
+        }
+    }
+
+    pub fn show_window_menu(&self, x: f64, y: f64) {
+        if let Some((toplevel, seat, serial)) = self.state.grab() {
+            let at = (x.round() as i32, y.round() as i32);
+            toplevel.window.show_window_menu(seat, serial, at);
+        }
+    }
+
+    pub fn toggle_maximized(&self) {
+        if let Some(toplevel) = &self.state.toplevel {
+            if self.state.maximized {
+                toplevel.window.unset_maximized();
+            } else {
+                toplevel.window.set_maximized();
+            }
+        }
+    }
+
     pub fn minimize(&self) {
         if let Some(toplevel) = &self.state.toplevel {
             toplevel.window.set_minimized();
@@ -445,6 +470,7 @@ impl Platform {
             band,
             activation,
             focused: false,
+            maximized: false,
             size: None,
             window_size: None,
             scale: 1.0,
@@ -626,6 +652,7 @@ impl WindowHandler for State {
             (Some(width), Some(height)) => (width.get(), height.get()),
             _ => self.size.or(self.window_size).unwrap_or(FALLBACK_SIZE),
         };
+        self.maximized = configure.is_maximized();
         self.resize(width, height);
         if configure.is_activated() != self.focused {
             self.focused = configure.is_activated();
@@ -757,6 +784,7 @@ impl SeatHandler for State {
                     pointer,
                     shape,
                     entered: None,
+                    pressed: None,
                     shown: None,
                     wheel: Wheel::default(),
                 });
@@ -814,6 +842,12 @@ impl State {
             }
             pointer.pointer.release();
         }
+    }
+
+    fn grab(&self) -> Option<(&Toplevel, &WlSeat, u32)> {
+        let toplevel = self.toplevel.as_ref()?;
+        let pointer = self.pointer.as_ref()?;
+        Some((toplevel, &pointer.seat, pointer.pressed?))
     }
 
     fn mods(&self) -> Mods {
@@ -1107,11 +1141,13 @@ impl PointerHandler for State {
                 }
                 PointerEventKind::Leave { .. } => {
                     pointer.entered = None;
+                    pointer.pressed = None;
                     PointerKind::Leave
                 }
                 PointerEventKind::Motion { .. } => PointerKind::Motion,
                 PointerEventKind::Press { button, serial, .. } => {
                     self.serial = Some(serial);
+                    pointer.pressed = Some(serial);
                     match pointer::button(button) {
                         Some(button) => PointerKind::Press(button),
                         None => continue,
