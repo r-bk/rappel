@@ -56,6 +56,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   `data/`, so the two change together (vision 16).
 - Logs go to stderr. `RAPPEL_LOG` sets the filter, and the default is
   `warn`. Release builds compile `debug` and `trace` out (vision 16.1).
+- skrifa draws the text unless `RAPPEL_RASTER` is `freetype` in a build
+  with the `freetype` feature. Any other value leaves skrifa with a
+  warning (ADR 0004).
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`. They give rappel its shell through `SHELL`, never the
   developer's own: the tests that read the sample run

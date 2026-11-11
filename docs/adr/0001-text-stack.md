@@ -1,6 +1,6 @@
 # 0001. Text stack
 
-- Status: accepted
+- Status: accepted, its rasterizer superseded by 0004
 - Date: 2026-11-01
 
 ## Context

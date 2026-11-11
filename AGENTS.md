@@ -47,9 +47,9 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   5. cargo-deny, on the fuzz crate too
   6. a check that the fuzz crate locks the dependencies of `rappel-vt` at
      the versions of `Cargo.lock`
-  7. clippy, with warnings as errors, on the fuzz crate too, without
-     libFuzzer
-  8. tests
+  7. clippy, with warnings as errors, with the default features and with
+     all of them, on the fuzz crate too, without libFuzzer
+  8. tests, with the default features and with all of them
 
   Cargo runs with `--locked`, so a stale `Cargo.lock` fails the check rather
   than being rewritten.

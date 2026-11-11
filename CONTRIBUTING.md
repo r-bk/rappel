@@ -15,9 +15,10 @@ agents alike.
 5. Install cargo-fuzz, which `cargo xtask fuzz` runs on that nightly
    toolchain, and g++, with which it builds libFuzzer:
    `cargo install --locked cargo-fuzz` and `sudo apt install g++`.
-6. Install pkg-config and the FreeType, PipeWire and xkbcommon development
-   files, which the build finds and links against, libclang, with which the
-   PipeWire bindings are generated, and Mesa's Vulkan drivers, whose
+6. Install pkg-config and the PipeWire and xkbcommon development files,
+   which the build finds and links against, the FreeType ones, which the
+   `freetype` feature and so `cargo xtask check` need, libclang, with which
+   the PipeWire bindings are generated, and Mesa's Vulkan drivers, whose
    software driver the GPU tests run on:
    `sudo apt install pkg-config libfreetype-dev libpipewire-0.3-dev
    libxkbcommon-dev libclang-dev mesa-vulkan-drivers`.

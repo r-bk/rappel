@@ -21,6 +21,9 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   `fixtures/fonts/`, which are OFL only.
 - A rasterizer holds one face at one size with one set of render options.
   `FreeType` is not `Send`: each thread that draws glyphs makes its own.
+- skrifa is the rasterizer. `FreeType` and the `freetype-rs` dependency
+  exist only with the `freetype` feature, and code that names them is
+  behind `#[cfg(feature = "freetype")]` (ADR 0004).
 - A `GlyphKey` names a face by its id, which each load gets anew: to the
   caches, two loads of one file are two faces. The key of a drawn glyph
   names its character and the size of its cell.
