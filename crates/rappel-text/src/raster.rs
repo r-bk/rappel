@@ -72,9 +72,10 @@ pub trait Rasterizer {
     fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error>;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RasterKind {
     FreeType,
+    #[default]
     Skrifa,
 }
 

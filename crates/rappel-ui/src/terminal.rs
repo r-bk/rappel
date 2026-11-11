@@ -1199,7 +1199,7 @@ mod tests {
             return;
         }
         let mut fonts =
-            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap();
+            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[31ma b"));
         let mut snap = snapshot(&mut term);

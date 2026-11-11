@@ -320,7 +320,7 @@ mod tests {
             return;
         }
         let mut fonts =
-            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap();
+            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
         let mut place = |scale| {
             let mut placed = Vec::new();
             fonts
@@ -353,7 +353,7 @@ mod tests {
             return;
         }
         let mut fonts =
-            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap();
+            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut placed = Vec::new();
         let mut advance = |text| {
@@ -379,7 +379,7 @@ mod tests {
             return;
         }
         let mut fonts =
-            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap();
+            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut place = |text| {
             let mut placed = Vec::new();

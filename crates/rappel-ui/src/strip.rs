@@ -205,7 +205,7 @@ mod tests {
             eprintln!("skipped: fontconfig is not available");
             return None;
         }
-        Some(Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap())
+        Some(Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap())
     }
 
     // Exercises the layout of the strip of window mode.
