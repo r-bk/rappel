@@ -195,13 +195,15 @@ fn follows_the_lcd_filter_setting() {
         options.lcd_filter = lcd_filter;
         Skrifa::new(&face, &options).map(|mut sk| sk.render(glyph, 0).unwrap())
     };
-    // Each supported filter draws the glyph differently.
+    // The default filter, the light one and none draw the glyph
+    // differently.
     let default = render(rappel_text::LcdFilter::Default).unwrap();
     let light = render(rappel_text::LcdFilter::Light).unwrap();
     let none = render(rappel_text::LcdFilter::None).unwrap();
     assert_ne!(default.data, light.data);
     assert_ne!(default.data, none.data);
-    // The legacy filter is refused rather than replaced.
-    let legacy = render(rappel_text::LcdFilter::Legacy).err().unwrap();
-    assert_eq!(legacy.kind(), UNSUPPORTED_LCD_FILTER);
+    // The legacy filter draws as the default one, as FreeType 2.14 draws
+    // it.
+    let legacy = render(rappel_text::LcdFilter::Legacy).unwrap();
+    assert_eq!(legacy.data, default.data);
 }

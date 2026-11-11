@@ -24,9 +24,8 @@ impl Skrifa {
     pub fn new(face: &Face, options: &RenderOptions) -> Result<Self, Error> {
         let weights = match options.lcd_filter {
             LcdFilter::None => [0x00, 0x00, 0x100, 0x00, 0x00],
-            LcdFilter::Default => [0x08, 0x4d, 0x56, 0x4d, 0x08],
+            LcdFilter::Default | LcdFilter::Legacy => [0x08, 0x4d, 0x56, 0x4d, 0x08],
             LcdFilter::Light => [0x00, 0x55, 0x56, 0x55, 0x00],
-            LcdFilter::Legacy => return UNSUPPORTED_LCD_FILTER.into(),
         };
         let ppem = (options.pixels * 64.0).round() / 64.0;
         let extents = extents(face, ppem);
