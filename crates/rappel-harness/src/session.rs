@@ -84,6 +84,7 @@ pub struct SessionOptions {
     pub height: u32,
     pub monitors: u32,
     pub apps: Vec<App>,
+    pub settings: Vec<Setting>,
 }
 
 impl Default for SessionOptions {
@@ -93,6 +94,7 @@ impl Default for SessionOptions {
             height: 800,
             monitors: 1,
             apps: Vec::new(),
+            settings: Vec::new(),
         }
     }
 }
@@ -102,6 +104,13 @@ pub struct App {
     pub id: String,
     pub exec: PathBuf,
     pub shortcuts: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Setting {
+    pub path: String,
+    pub key: String,
+    pub value: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -148,7 +157,7 @@ impl Session {
             remote: None,
             keep: false,
         };
-        session.prepare(&options.apps).map_err(|error| {
+        session.prepare(&options.apps, &options.settings).map_err(|error| {
             tracing::warn!(%error, dir = %session.dir.display(), "cannot prepare the session directory");
             DIR_FAILED
         })?;
@@ -448,7 +457,7 @@ impl Session {
         }
     }
 
-    fn prepare(&self, apps: &[App]) -> std::io::Result<()> {
+    fn prepare(&self, apps: &[App], settings: &[Setting]) -> std::io::Result<()> {
         for sub in [
             "home",
             "config/glib-2.0/settings",
@@ -464,7 +473,7 @@ impl Session {
         fs::set_permissions(self.dir.join("run"), Permissions::from_mode(0o700))?;
         fs::write(
             self.dir.join("config/glib-2.0/settings/keyfile"),
-            keyfile(apps),
+            keyfile(apps, settings),
         )?;
         for app in apps {
             fs::write(
@@ -1082,19 +1091,19 @@ fn flag(name: &str, path: &Path) -> OsString {
     flag
 }
 
-fn keyfile(apps: &[App]) -> String {
+fn keyfile(apps: &[App], settings: &[Setting]) -> String {
+    let mut text = KEYFILE.to_owned();
     let granted: Vec<&App> = apps
         .iter()
         .filter(|app| !app.shortcuts.is_empty())
         .collect();
-    if granted.is_empty() {
-        return KEYFILE.to_owned();
+    if !granted.is_empty() {
+        let ids: Vec<String> = granted.iter().map(|app| format!("'{}'", app.id)).collect();
+        text.push_str(&format!(
+            "\n[org/gnome/settings-daemon/global-shortcuts]\napplications=[{}]\n",
+            ids.join(", ")
+        ));
     }
-    let ids: Vec<String> = granted.iter().map(|app| format!("'{}'", app.id)).collect();
-    let mut text = format!(
-        "{KEYFILE}\n[org/gnome/settings-daemon/global-shortcuts]\napplications=[{}]\n",
-        ids.join(", ")
-    );
     for app in granted {
         let shortcuts: Vec<String> = app
             .shortcuts
@@ -1108,6 +1117,18 @@ fn keyfile(apps: &[App]) -> String {
             app.id,
             shortcuts.join(", ")
         ));
+    }
+    let mut paths: Vec<&str> = Vec::new();
+    for setting in settings {
+        if !paths.contains(&setting.path.as_str()) {
+            paths.push(&setting.path);
+        }
+    }
+    for path in paths {
+        text.push_str(&format!("\n[{path}]\n"));
+        for setting in settings.iter().filter(|setting| setting.path == path) {
+            text.push_str(&format!("{}={}\n", setting.key, setting.value));
+        }
     }
     text
 }
@@ -1155,7 +1176,7 @@ mod tests {
     #[test]
     fn grants_the_shortcuts_of_apps() {
         // Without apps the keyfile holds the harness's own settings only.
-        assert_eq!(keyfile(&[]), KEYFILE);
+        assert_eq!(keyfile(&[], &[]), KEYFILE);
         // An app with a shortcut is listed, and its shortcut is stored at
         // the app's path, in GNOME's accelerator format.
         let app = App {
@@ -1163,7 +1184,7 @@ mod tests {
             exec: PathBuf::from("/bin/rappel"),
             shortcuts: vec![("toggle".to_owned(), "F12".to_owned())],
         };
-        let text = keyfile(std::slice::from_ref(&app));
+        let text = keyfile(std::slice::from_ref(&app), &[]);
         assert!(text.starts_with(KEYFILE));
         assert!(text.contains(
             "[org/gnome/settings-daemon/global-shortcuts]\napplications=['io.rbk.rappel']\n"
@@ -1183,5 +1204,31 @@ mod tests {
             ..app
         };
         assert!(desktop_entry(&spaced).is_none());
+    }
+
+    // Exercises the settings that a session gives its clients.
+    // Simulates two keys of one client and a key of another, given out of
+    // the order of their paths.
+    #[test]
+    fn writes_the_settings_of_clients_by_path() {
+        let setting = |path: &str, key: &str, value: &str| Setting {
+            path: path.to_owned(),
+            key: key.to_owned(),
+            value: value.to_owned(),
+        };
+        let settings = [
+            setting("org/gnome/Ptyxis", "default-columns", "142"),
+            setting("org/foot", "size", "1"),
+            setting("org/gnome/Ptyxis", "default-rows", "18"),
+        ];
+        // Each path gets one group after the harness's own settings, with
+        // its keys in the order given.
+        assert_eq!(
+            keyfile(&[], &settings),
+            format!(
+                "{KEYFILE}\n[org/gnome/Ptyxis]\ndefault-columns=142\ndefault-rows=18\n\
+                 \n[org/foot]\nsize=1\n"
+            )
+        );
     }
 }
