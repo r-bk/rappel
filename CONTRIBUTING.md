@@ -38,10 +38,11 @@ xdg-desktop-portal-gnome gnome-control-center`.
 ## Measurements
 
 `measure`, a binary of `rappel-harness`, times in the harness session
-the start-up, the exit and the key latency of the terminals that its
-command line names: rappel, Ptyxis, foot and Alacritty. Install the three
-besides rappel with `sudo apt install ptyxis foot alacritty`, build
-`measure` with rappel and name the terminals:
+the start-up, the exit, the key latency and the frame pacing of the
+terminals that its command line names: rappel, Ptyxis, foot and
+Alacritty. Install the three besides rappel with `sudo apt install
+ptyxis foot alacritty`, build `measure` with rappel and name the
+terminals:
 
 ```sh
 cargo build --release -p rappel -p rappel-harness --bins
@@ -53,3 +54,7 @@ target/release/measure --rappel target/release/rappel \
 `--pause 20000` waits 20 s before each start and each exit, long enough
 for an NVIDIA GPU on nouveau, which the client before may have woken, to
 power down again.
+
+For frame pacing, `measure` records 2 s of the frames of each terminal
+while it prints `seq`. `--flood 5000` records 5 s, and `--flood 0`
+leaves frame pacing out.
