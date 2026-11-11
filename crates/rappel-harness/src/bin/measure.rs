@@ -1,20 +1,22 @@
 use std::{
     env,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
 };
 
 use rappel_harness::{
-    App, Error, Report, Runs, Session, SessionOptions, Subject, Typed, Workload, errors::kind::*,
-    measure, reference, summary,
+    App, Error, Report, Runs, Session, SessionOptions, Setting, Subject, Typed, Workload,
+    errors::kind::*, measure, reference, run_to_end, summary,
 };
 
 const USAGE: &str = "usage: measure [--rappel PATH] [--ptyxis PATH] [--foot PATH] \
                      [--alacritty PATH] \
-                     [--starts N] [--keys N] [--exits N] [--pause MS] [--flood MS]";
+                     [--starts N] [--keys N] [--exits N] [--pause MS] [--flood MS] \
+                     [--vtebench PATH --benchmarks DIR]";
 const RAPPEL_ID: &str = "io.rbk.rappel";
 const CAT: [&str; 3] = ["sh", "-c", "cat > /dev/null"];
 const CAT_SHELL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/cat.sh");
@@ -27,6 +29,27 @@ const GAP: Duration = Duration::from_millis(157);
 const PAUSE: Duration = Duration::from_millis(300);
 const FLOOD_TIME: Duration = Duration::from_secs(2);
 const ADAPTER: &str = "the band is drawn by this GPU";
+const SHELL_STARTED: &str = "the shell started";
+const BENCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const GRID_TRIES: u32 = 50;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Grid {
+    cols: u16,
+    rows: u16,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Bench {
+    vtebench: PathBuf,
+    benchmarks: PathBuf,
+}
+
+struct Throughput {
+    name: String,
+    grid: Option<Grid>,
+    results: Vec<(String, Vec<i64>)>,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct Options {
@@ -35,6 +58,7 @@ struct Options {
     foot: Option<PathBuf>,
     alacritty: Option<PathBuf>,
     runs: Runs,
+    bench: Option<Bench>,
 }
 
 fn main() -> ExitCode {
@@ -71,7 +95,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             pause: PAUSE,
             flood: FLOOD_TIME,
         },
+        bench: None,
     };
+    let (mut vtebench, mut benchmarks) = (None, None);
     while let Some(flag) = args.next() {
         let value = args.next()?;
         match flag.to_str()? {
@@ -84,9 +110,19 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             "--exits" => options.runs.exits = value.to_str()?.parse().ok()?,
             "--pause" => options.runs.pause = Duration::from_millis(value.to_str()?.parse().ok()?),
             "--flood" => options.runs.flood = Duration::from_millis(value.to_str()?.parse().ok()?),
+            "--vtebench" => vtebench = Some(PathBuf::from(value)),
+            "--benchmarks" => benchmarks = Some(PathBuf::from(value)),
             _ => return None,
         }
     }
+    options.bench = match (vtebench, benchmarks) {
+        (Some(vtebench), Some(benchmarks)) => Some(Bench {
+            vtebench: absolute(&vtebench),
+            benchmarks: absolute(&benchmarks),
+        }),
+        (None, None) => None,
+        _ => return None,
+    };
     Some(options)
 }
 
@@ -97,9 +133,11 @@ fn run(options: &Options) -> Result<(), Error> {
     println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     let mut notes = Vec::new();
     let mut pacing = Vec::new();
+    let mut throughput = Vec::new();
+    let mut grid = None;
     for (subject, apps) in subjects(options)? {
         let mut session = Session::start(SessionOptions {
-            apps,
+            apps: apps.clone(),
             ..SessionOptions::default()
         })?;
         let report = match measure(&mut session, &subject, &options.runs) {
@@ -111,10 +149,24 @@ fn run(options: &Options) -> Result<(), Error> {
         };
         println!("{}", row(&subject.name, &report));
         pacing.push(pacing_row(&subject.name, &report.intervals));
-        let log = fs::read_to_string(session.dir().join("log").join("rappel"));
-        if let Some(adapter) = log.ok().as_deref().and_then(adapter) {
+        let log = fs::read_to_string(session.dir().join("log").join("rappel")).ok();
+        if let Some(adapter) = log.as_deref().and_then(adapter) {
             notes.push(format!("{}: {adapter}", subject.name));
         }
+        if subject.name == "rappel" {
+            grid = log.as_deref().and_then(grid_of);
+        }
+        drop(session);
+        if let Some(bench) = &options.bench
+            && subject.app_id != reference::APP_ID
+            && let Some(result) = vtebench(bench, &subject, apps, grid)?
+        {
+            throughput.push(result);
+        }
+    }
+    if !throughput.is_empty() {
+        println!("\n{}", throughput_table(&throughput));
+        println!("\nThe median time of a vtebench sample, of 1 MiB or more; lower is faster.");
     }
     if !options.runs.flood.is_zero() {
         println!("\n| Client | Frames per second | Interval min | median | p95 | max |");
@@ -127,6 +179,218 @@ fn run(options: &Options) -> Result<(), Error> {
         println!("\n{note}");
     }
     Ok(())
+}
+
+fn vtebench(
+    bench: &Bench,
+    subject: &Subject,
+    apps: Vec<App>,
+    grid: Option<Grid>,
+) -> Result<Option<Throughput>, Error> {
+    let settings = match (subject.name.as_str(), grid) {
+        ("ptyxis", Some(grid)) => ptyxis_settings(grid),
+        _ => Vec::new(),
+    };
+    let mut session = Session::start(SessionOptions {
+        apps,
+        settings,
+        ..SessionOptions::default()
+    })?;
+    let files = |extension: &str| session.dir().join(format!("vtebench.{extension}"));
+    let (script, dat, size) = (files("sh"), files("dat"), files("size"));
+    let Some(workload) = bench_workload(&subject.name, &script, grid) else {
+        return Ok(None);
+    };
+    let path = env::var_os("PATH").unwrap_or_default();
+    let text = bench_script(bench, &path, &dat, &size, grid).ok_or_else(|| {
+        tracing::warn!("a path of vtebench cannot be written into a script");
+        SPAWN_FAILED
+    })?;
+    fs::write(&script, text)
+        .and_then(|()| fs::set_permissions(&script, fs::Permissions::from_mode(0o755)))
+        .map_err(|error| {
+            tracing::warn!(%error, script = %script.display(), "cannot write the script of vtebench");
+            DIR_FAILED
+        })?;
+    if let Err(error) = run_to_end(&mut session, subject, &workload, BENCH_TIMEOUT) {
+        session.keep();
+        return Err(error);
+    }
+    let results = fs::read_to_string(&dat)
+        .ok()
+        .as_deref()
+        .map(results_of)
+        .unwrap_or_default();
+    if results.iter().all(|(_, samples)| samples.is_empty()) {
+        tracing::warn!(name = subject.name, dat = %dat.display(), "vtebench wrote no samples");
+        session.keep();
+        return NO_SAMPLES.into();
+    }
+    Ok(Some(Throughput {
+        name: subject.name.clone(),
+        grid: fs::read_to_string(&size).ok().as_deref().and_then(size_of),
+        results,
+    }))
+}
+
+fn bench_workload(name: &str, script: &Path, grid: Option<Grid>) -> Option<Workload> {
+    let script = script.as_os_str().to_owned();
+    let size = |flags: fn(Grid) -> Vec<String>| {
+        grid.map(flags)
+            .unwrap_or_default()
+            .into_iter()
+            .map(OsString::from)
+    };
+    match name {
+        "rappel" => Some(Workload {
+            args: Vec::new(),
+            env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", script)],
+        }),
+        "ptyxis" => Some(Workload {
+            args: vec!["-s".into(), "--".into(), script],
+            env: vec![("PATH", OsString::new())],
+        }),
+        "foot" => Some(Workload {
+            args: size(|grid| vec!["-W".to_owned(), format!("{}x{}", grid.cols, grid.rows)])
+                .chain([script])
+                .collect(),
+            env: Vec::new(),
+        }),
+        "alacritty" => Some(Workload {
+            args: size(|grid| {
+                vec![
+                    "-o".to_owned(),
+                    format!("window.dimensions.columns={}", grid.cols),
+                    "-o".to_owned(),
+                    format!("window.dimensions.lines={}", grid.rows),
+                ]
+            })
+            .chain(["-e".into(), script])
+            .collect(),
+            env: Vec::new(),
+        }),
+        _ => None,
+    }
+}
+
+fn bench_script(
+    bench: &Bench,
+    path: &OsStr,
+    dat: &Path,
+    size: &Path,
+    grid: Option<Grid>,
+) -> Option<String> {
+    let wait = grid.map_or(String::new(), |grid| {
+        format!(
+            "tries=0\nwhile [ \"$(stty size)\" != '{} {}' ] && [ $tries -lt {GRID_TRIES} ]; do\n    \
+             sleep 0.1\n    tries=$((tries + 1))\ndone\n",
+            grid.rows, grid.cols
+        )
+    });
+    Some(format!(
+        "#!/bin/sh\nPATH={}\nexport PATH\n{wait}{} -b {} --dat {}\nstty size > {}\n",
+        quote(path)?,
+        quote(bench.vtebench.as_os_str())?,
+        quote(bench.benchmarks.as_os_str())?,
+        quote(dat.as_os_str())?,
+        quote(size.as_os_str())?
+    ))
+}
+
+fn quote(text: &OsStr) -> Option<String> {
+    Some(format!("'{}'", text.to_str()?.replace('\'', "'\\''")))
+}
+
+fn ptyxis_settings(grid: Grid) -> Vec<Setting> {
+    [
+        ("restore-window-size", "false".to_owned()),
+        ("default-columns", grid.cols.to_string()),
+        ("default-rows", grid.rows.to_string()),
+    ]
+    .into_iter()
+    .map(|(key, value)| Setting {
+        path: "org/gnome/Ptyxis".to_owned(),
+        key: key.to_owned(),
+        value,
+    })
+    .collect()
+}
+
+fn grid_of(log: &str) -> Option<Grid> {
+    let line = log
+        .lines()
+        .rev()
+        .find(|line| line.contains(SHELL_STARTED))?;
+    let field = |name: &str| {
+        line.split_whitespace()
+            .find_map(|word| word.strip_prefix(name)?.parse().ok())
+    };
+    Some(Grid {
+        cols: field("cols=")?,
+        rows: field("rows=")?,
+    })
+}
+
+fn size_of(text: &str) -> Option<Grid> {
+    let mut numbers = text.split_whitespace().map(|word| word.parse().ok());
+    let rows = numbers.next()??;
+    let cols = numbers.next()??;
+    Some(Grid { cols, rows })
+}
+
+fn results_of(dat: &str) -> Vec<(String, Vec<i64>)> {
+    let mut lines = dat.lines();
+    let names: Vec<&str> = lines
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    let mut samples = vec![Vec::new(); names.len()];
+    for line in lines {
+        for (column, cell) in samples.iter_mut().zip(line.split_whitespace()) {
+            if let Ok(sample) = cell.parse() {
+                column.push(sample);
+            }
+        }
+    }
+    names.into_iter().map(str::to_owned).zip(samples).collect()
+}
+
+fn throughput_table(throughput: &[Throughput]) -> String {
+    let names: Vec<&str> = throughput.iter().map(|run| run.name.as_str()).collect();
+    let mut lines = vec![
+        format!("| Benchmark | {} |", names.join(" | ")),
+        format!("|{}", " --- |".repeat(names.len() + 1)),
+    ];
+    let grids: Vec<String> = throughput
+        .iter()
+        .map(|run| {
+            run.grid.map_or("-".to_owned(), |grid| {
+                format!("{}x{}", grid.cols, grid.rows)
+            })
+        })
+        .collect();
+    lines.push(format!("| Grid | {} |", grids.join(" | ")));
+    let mut benchmarks: Vec<&str> = Vec::new();
+    for (name, _) in throughput.iter().flat_map(|run| &run.results) {
+        if !benchmarks.contains(&name.as_str()) {
+            benchmarks.push(name);
+        }
+    }
+    for benchmark in benchmarks {
+        let cells: Vec<String> = throughput
+            .iter()
+            .map(|run| {
+                run.results
+                    .iter()
+                    .find(|(name, _)| name == benchmark)
+                    .and_then(|(_, samples)| summary(samples))
+                    .map_or("-".to_owned(), |samples| format!("{} ms", samples.median))
+            })
+            .collect();
+        lines.push(format!("| {benchmark} | {} |", cells.join(" | ")));
+    }
+    lines.join("\n")
 }
 
 fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
@@ -327,6 +591,18 @@ mod tests {
         assert_eq!(parse(args(&["--terminal", "/t"])), None);
         assert_eq!(parse(args(&["--foot"])), None);
         assert_eq!(parse(args(&["--keys", "many"])), None);
+        // vtebench needs both its binary and its benchmarks.
+        let options = parse(args(&["--vtebench", "/v", "--benchmarks", "/b"])).unwrap();
+        assert_eq!(
+            options.bench,
+            Some(Bench {
+                vtebench: PathBuf::from("/v"),
+                benchmarks: PathBuf::from("/b"),
+            })
+        );
+        assert_eq!(parse(args(&[])).unwrap().bench, None);
+        assert_eq!(parse(args(&["--vtebench", "/v"])), None);
+        assert_eq!(parse(args(&["--benchmarks", "/b"])), None);
     }
 
     // Exercises the subject that measures rappel.
@@ -429,5 +705,176 @@ mod tests {
         );
         // Without intervals, the cells hold a dash.
         assert_eq!(pacing_row("rappel", &[]), "| rappel | - | - | - | - | - |");
+    }
+
+    // Exercises the command that runs vtebench in each terminal.
+    // Simulates the terminals given a grid of 142 by 18, and foot without
+    // one, which is what it gets when rappel is not measured.
+    #[test]
+    fn runs_vtebench_at_the_grid_of_rappel() {
+        let grid = Grid {
+            cols: 142,
+            rows: 18,
+        };
+        let script = Path::new("/d/x.sh");
+        let workload = |name| bench_workload(name, script, Some(grid)).unwrap();
+        // rappel runs the script as its shell.
+        let rappel = workload("rappel");
+        assert!(rappel.args.is_empty());
+        assert!(rappel.env.contains(&("SHELL", "/d/x.sh".into())));
+        // Ptyxis runs it without systemd-run, and takes its grid from
+        // GSettings.
+        let ptyxis = workload("ptyxis");
+        assert_eq!(ptyxis.args, ["-s", "--", "/d/x.sh"]);
+        assert_eq!(ptyxis.env, [("PATH", OsString::new())]);
+        let settings = ptyxis_settings(grid);
+        let keys: Vec<_> = settings
+            .iter()
+            .map(|setting| {
+                (
+                    setting.path.as_str(),
+                    setting.key.as_str(),
+                    setting.value.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("org/gnome/Ptyxis", "restore-window-size", "false"),
+                ("org/gnome/Ptyxis", "default-columns", "142"),
+                ("org/gnome/Ptyxis", "default-rows", "18"),
+            ]
+        );
+        // foot and Alacritty take the grid on their command lines.
+        assert_eq!(workload("foot").args, ["-W", "142x18", "/d/x.sh"]);
+        assert_eq!(
+            workload("alacritty").args,
+            [
+                "-o",
+                "window.dimensions.columns=142",
+                "-o",
+                "window.dimensions.lines=18",
+                "-e",
+                "/d/x.sh"
+            ]
+        );
+        // Without a grid foot keeps its own size, and the reference client
+        // runs no vtebench.
+        let foot = bench_workload("foot", script, None).unwrap();
+        assert_eq!(foot.args, ["/d/x.sh"]);
+        assert_eq!(bench_workload("reference", script, Some(grid)), None);
+    }
+
+    // Exercises the script that runs vtebench.
+    // Simulates paths of which one holds a single quote, with a grid to
+    // wait for and without one.
+    #[test]
+    fn writes_the_script_of_vtebench() {
+        let bench = Bench {
+            vtebench: PathBuf::from("/v/vtebench"),
+            benchmarks: PathBuf::from("/v/it's"),
+        };
+        let script = |grid| {
+            bench_script(
+                &bench,
+                OsStr::new("/usr/bin:/bin"),
+                Path::new("/d/x.dat"),
+                Path::new("/d/x.size"),
+                grid,
+            )
+            .unwrap()
+        };
+        // Without a grid the script sets PATH, runs vtebench and then
+        // writes the grid of its terminal, every path quoted for the shell.
+        let run = "'/v/vtebench' -b '/v/it'\\''s' --dat '/d/x.dat'\nstty size > '/d/x.size'\n";
+        assert_eq!(
+            script(None),
+            format!("#!/bin/sh\nPATH='/usr/bin:/bin'\nexport PATH\n{run}")
+        );
+        // With a grid it first waits up to 5 s for the terminal to take it,
+        // which stty gives as rows and columns.
+        let wait = "tries=0\n\
+                    while [ \"$(stty size)\" != '18 142' ] && [ $tries -lt 50 ]; do\n    \
+                    sleep 0.1\n    tries=$((tries + 1))\ndone\n";
+        assert_eq!(
+            script(Some(Grid {
+                cols: 142,
+                rows: 18
+            })),
+            format!("#!/bin/sh\nPATH='/usr/bin:/bin'\nexport PATH\n{wait}{run}")
+        );
+    }
+
+    // Exercises reading the results of a vtebench run.
+    // Simulates the log of rappel, the grid that stty wrote and a DAT file
+    // whose second benchmark took fewer samples than the first.
+    #[test]
+    fn reads_the_grid_and_the_samples() {
+        // rappel logs its grid when its shell starts.
+        let log = "2026-11-11T10:00:00Z  INFO rappel: the shell started pid=7 cols=142 rows=18\n";
+        assert_eq!(
+            grid_of(log),
+            Some(Grid {
+                cols: 142,
+                rows: 18
+            })
+        );
+        assert_eq!(grid_of("2026-11-11T10:00:00Z  INFO rappel: start\n"), None);
+        // stty writes the rows before the columns.
+        assert_eq!(
+            size_of("18 142\n"),
+            Some(Grid {
+                cols: 142,
+                rows: 18
+            })
+        );
+        assert_eq!(size_of(""), None);
+        // A benchmark without a sample in a row has a placeholder there.
+        let dat = "dense_cells scrolling \n10 4 \n12 _ \n";
+        assert_eq!(
+            results_of(dat),
+            [
+                ("dense_cells".to_owned(), vec![10, 12]),
+                ("scrolling".to_owned(), vec![4]),
+            ]
+        );
+        assert!(results_of("").is_empty());
+    }
+
+    // Exercises the throughput table.
+    // Simulates two terminals, one of which ran a benchmark the other did
+    // not, and one whose grid is unknown.
+    #[test]
+    fn writes_the_throughput_table() {
+        let run = |name: &str, grid, results: Vec<(&str, Vec<i64>)>| Throughput {
+            name: name.to_owned(),
+            grid,
+            results: results
+                .into_iter()
+                .map(|(name, samples)| (name.to_owned(), samples))
+                .collect(),
+        };
+        let table = throughput_table(&[
+            run(
+                "rappel",
+                Some(Grid {
+                    cols: 142,
+                    rows: 18,
+                }),
+                vec![("dense_cells", vec![12, 10, 11]), ("unicode", vec![5])],
+            ),
+            run("foot", None, vec![("dense_cells", vec![8])]),
+        ]);
+        // Each cell holds the median of the samples, and a dash where
+        // there are none.
+        assert_eq!(
+            table,
+            "| Benchmark | rappel | foot |\n\
+             | --- | --- | --- |\n\
+             | Grid | 142x18 | - |\n\
+             | dense_cells | 11 ms | 8 ms |\n\
+             | unicode | 5 ms | - |"
+        );
     }
 }

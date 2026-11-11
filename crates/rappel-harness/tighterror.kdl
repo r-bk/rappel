@@ -13,6 +13,7 @@ module errors {
     }
     category Measure {
         error NOT_ENDED display="the client did not end in time"
+        error NO_SAMPLES display="vtebench wrote no samples"
     }
     category Capture {
         error CAPTURE_FAILED display="the screen cast cannot be captured"
