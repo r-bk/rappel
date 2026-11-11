@@ -1,5 +1,7 @@
 mod common;
 
+use std::{thread, time::Duration};
+
 use common::logs;
 use rappel_harness::{Area, Session, SessionOptions, first_change, monotonic, reference::APP_ID};
 
@@ -348,4 +350,58 @@ fn reports_minimized_windows() {
                 .find(|found| found.id == window.id && found.minimized))
         })
         .unwrap();
+}
+
+// Exercises the animation of the reference client.
+// Simulates the reference client started with --animate, which draws its
+// other color whenever the compositor asks for a frame, recorded for half a
+// second.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn animates_the_reference_client() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start the reference client with --animate and wait until it has the
+    // focus.
+    let _client = session
+        .spawn("reference", env!("CARGO_BIN_EXE_reference"), ["--animate"])
+        .unwrap();
+    let window = session
+        .wait_for("the reference client to get the focus", |session| {
+            Ok(session
+                .windows()?
+                .into_iter()
+                .find(|window| window.app_id == APP_ID && window.focused))
+        })
+        .unwrap();
+    // Record 16x16 pixels around the middle of the window for half a
+    // second.
+    let area = Area {
+        x: (window.x + window.width / 2) as u32 - 8,
+        y: (window.y + window.height / 2) as u32 - 8,
+        width: 16,
+        height: 16,
+    };
+    let recording = session.record(area).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    let frames = recording.stop().unwrap();
+    // The recording holds every frame of the 60 Hz monitor, each within
+    // 25 ms of the one before, and the colors alternate from one frame to
+    // the next, so the client drew one for every refresh.
+    let colors: Vec<_> = frames.iter().map(|frame| frame.pixel(8, 8)).collect();
+    assert!(frames.len() >= 25, "{} frames", frames.len());
+    assert!(
+        frames
+            .windows(2)
+            .all(|pair| pair[1].pts - pair[0].pts < 25_000_000)
+    );
+    assert!(
+        colors.windows(2).all(|pair| pair[0] != pair[1]),
+        "{colors:?}"
+    );
+    assert!(
+        colors
+            .iter()
+            .all(|&color| color == FIRST_COLOR || color == SECOND_COLOR)
+    );
 }
