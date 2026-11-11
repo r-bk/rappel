@@ -31,7 +31,7 @@ use crate::{
 
 const USAGE: &str = "usage:
   rappel-textlab shot --out FILE.png [--font NAME | --font-file PATH] [--size PT]
-                 [--scale S] [--aa gray|subpixel] [--raster freetype|skrifa]
+                 [--scale S] [--aa gray|subpixel] [--raster skrifa|freetype]
                  [--layout device|gtk4] [--gpu [--gamma G] [--contrast K]]
                  [--fg RRGGBB[AA]] [--bg RRGGBB[AA]] [--sample PATH]
   rappel-textlab compare REFERENCE.png OURS.png --out DIR [--sample PATH]
@@ -225,10 +225,17 @@ fn shot_options(args: &Args) -> Result<ShotOptions, Error> {
             "subpixel" => Antialias::Subpixel,
             other => return Err(bad_choice("aa", other, "gray or subpixel")),
         },
-        raster: match args.get("raster").unwrap_or("freetype") {
-            "freetype" => RasterKind::FreeType,
-            "skrifa" => RasterKind::Skrifa,
-            other => return Err(bad_choice("raster", other, "freetype or skrifa")),
+        raster: match args.get("raster") {
+            None | Some("skrifa") => RasterKind::Skrifa,
+            #[cfg(feature = "freetype")]
+            Some("freetype") => RasterKind::FreeType,
+            Some(other) => {
+                return Err(bad_choice(
+                    "raster",
+                    other,
+                    "skrifa, or freetype with the freetype feature",
+                ));
+            }
         },
         layout: match args.get("layout").unwrap_or("device") {
             "device" => Layout::Device,

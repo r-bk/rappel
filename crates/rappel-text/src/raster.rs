@@ -1,4 +1,6 @@
-use crate::{Error, Face, FreeType, HintStyle, LcdFilter, Skrifa};
+#[cfg(feature = "freetype")]
+use crate::FreeType;
+use crate::{Error, Face, HintStyle, LcdFilter, Skrifa};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Antialias {
@@ -74,12 +76,14 @@ pub trait Rasterizer {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RasterKind {
+    #[cfg(feature = "freetype")]
     FreeType,
     #[default]
     Skrifa,
 }
 
 pub enum Raster {
+    #[cfg(feature = "freetype")]
     FreeType(FreeType),
     Skrifa(Skrifa),
 }
@@ -87,6 +91,7 @@ pub enum Raster {
 impl Raster {
     pub fn new(kind: RasterKind, face: &Face, options: &RenderOptions) -> Result<Self, Error> {
         Ok(match kind {
+            #[cfg(feature = "freetype")]
             RasterKind::FreeType => Raster::FreeType(FreeType::new(face, options)?),
             RasterKind::Skrifa => Raster::Skrifa(Skrifa::new(face, options)?),
         })
@@ -96,6 +101,7 @@ impl Raster {
 impl Rasterizer for Raster {
     fn face(&self) -> &Face {
         match self {
+            #[cfg(feature = "freetype")]
             Raster::FreeType(raster) => raster.face(),
             Raster::Skrifa(raster) => raster.face(),
         }
@@ -103,6 +109,7 @@ impl Rasterizer for Raster {
 
     fn pixels(&self) -> f64 {
         match self {
+            #[cfg(feature = "freetype")]
             Raster::FreeType(raster) => raster.pixels(),
             Raster::Skrifa(raster) => raster.pixels(),
         }
@@ -110,6 +117,7 @@ impl Rasterizer for Raster {
 
     fn extents(&self) -> Extents {
         match self {
+            #[cfg(feature = "freetype")]
             Raster::FreeType(raster) => raster.extents(),
             Raster::Skrifa(raster) => raster.extents(),
         }
@@ -117,6 +125,7 @@ impl Rasterizer for Raster {
 
     fn advance(&mut self, glyph: u32) -> Result<f64, Error> {
         match self {
+            #[cfg(feature = "freetype")]
             Raster::FreeType(raster) => raster.advance(glyph),
             Raster::Skrifa(raster) => raster.advance(glyph),
         }
@@ -124,6 +133,7 @@ impl Rasterizer for Raster {
 
     fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error> {
         match self {
+            #[cfg(feature = "freetype")]
             Raster::FreeType(raster) => raster.render(glyph, x_phase),
             Raster::Skrifa(raster) => raster.render(glyph, x_phase),
         }

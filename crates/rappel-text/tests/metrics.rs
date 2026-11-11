@@ -1,7 +1,9 @@
 mod common;
 
 use common::{adwaita_mono, options, pixels, system_face};
-use rappel_text::{Antialias, CellMetrics, Face, FreeType, Stroke, cell_metrics, strokes};
+use rappel_text::{
+    Antialias, CellMetrics, Face, Raster, RasterKind, Stroke, cell_metrics, strokes,
+};
 
 fn cell(width: u32, height: u32, ascent: u32) -> CellMetrics {
     CellMetrics {
@@ -11,9 +13,21 @@ fn cell(width: u32, height: u32, ascent: u32) -> CellMetrics {
     }
 }
 
+const KINDS: &[RasterKind] = &[
+    RasterKind::Skrifa,
+    #[cfg(feature = "freetype")]
+    RasterKind::FreeType,
+];
+
 fn measure(face: &Face, points: f64, antialias: Antialias) -> CellMetrics {
-    let mut ft = FreeType::new(face, &options(pixels(points, 1.0), antialias)).unwrap();
-    cell_metrics(&mut ft).unwrap()
+    let options = options(pixels(points, 1.0), antialias);
+    let cells: Vec<CellMetrics> = KINDS
+        .iter()
+        .map(|&kind| cell_metrics(&mut Raster::new(kind, face, &options).unwrap()).unwrap())
+        .collect();
+    // Every rasterizer in the build gives the same cell.
+    assert!(cells.windows(2).all(|pair| pair[0] == pair[1]), "{cells:?}");
+    cells[0]
 }
 
 // Exercises cell metrics against what VTE computes through Pango.

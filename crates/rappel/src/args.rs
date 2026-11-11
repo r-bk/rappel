@@ -66,7 +66,13 @@ pub fn raster(value: Option<&OsStr>) -> RasterKind {
     };
     match value.to_str() {
         Some("skrifa") => RasterKind::Skrifa,
+        #[cfg(feature = "freetype")]
         Some("freetype") => RasterKind::FreeType,
+        #[cfg(not(feature = "freetype"))]
+        Some("freetype") => {
+            tracing::warn!("rappel is built without FreeType, so skrifa draws the text");
+            RasterKind::Skrifa
+        }
         _ => {
             tracing::warn!(?value, "RAPPEL_RASTER takes skrifa or freetype");
             RasterKind::default()
@@ -178,14 +184,19 @@ mod tests {
 
     // Exercises the choice of the rasterizer.
     // Simulates rappel started without RAPPEL_RASTER, with each of its
-    // values, and with a value it does not know.
+    // values, and with a value it does not know, in a build with or without
+    // the freetype feature.
     #[test]
     fn reads_the_rasterizer() {
         // Without the variable skrifa draws the text.
         assert_eq!(raster(None), RasterKind::Skrifa);
-        // Each value picks its rasterizer.
+        // Each value picks its rasterizer, and FreeType only in a build
+        // with the freetype feature.
         assert_eq!(raster(Some(OsStr::new("skrifa"))), RasterKind::Skrifa);
+        #[cfg(feature = "freetype")]
         assert_eq!(raster(Some(OsStr::new("freetype"))), RasterKind::FreeType);
+        #[cfg(not(feature = "freetype"))]
+        assert_eq!(raster(Some(OsStr::new("freetype"))), RasterKind::Skrifa);
         // Any other value leaves skrifa.
         assert_eq!(raster(Some(OsStr::new("FreeType"))), RasterKind::Skrifa);
         assert_eq!(raster(Some(OsStr::new(""))), RasterKind::Skrifa);

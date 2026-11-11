@@ -1,3 +1,5 @@
+#![cfg(feature = "freetype")]
+
 mod common;
 
 use common::{adwaita_mono, options, pixels};

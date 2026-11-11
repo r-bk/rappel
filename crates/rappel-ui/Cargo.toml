@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+freetype = ["rappel-text/freetype"]
+
 [dependencies]
 rappel-text = { path = "../rappel-text" }
 rappel-vt = { path = "../rappel-vt" }

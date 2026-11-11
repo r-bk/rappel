@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+freetype = ["rappel-text/freetype"]
+
 [dependencies]
 png = "0.18"
 rappel-render = { path = "../rappel-render" }

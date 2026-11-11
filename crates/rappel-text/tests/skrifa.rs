@@ -2,10 +2,13 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{Grid, Image, adwaita_mono, check_snapshot, options, pixels, sheet, system_face};
+#[cfg(feature = "freetype")]
+use common::Image;
+use common::{Grid, adwaita_mono, check_snapshot, options, pixels, sheet, system_face};
+#[cfg(feature = "freetype")]
+use rappel_text::FreeType;
 use rappel_text::{
-    Antialias, CellMetrics, Face, Format, FreeType, Rasterizer, Skrifa, cell_metrics,
-    errors::kind::*,
+    Antialias, CellMetrics, Face, Format, Rasterizer, Skrifa, cell_metrics, errors::kind::*,
 };
 
 const SAMPLE: &str = "Hamburgefonstiv 0123 {}[]|";
@@ -14,6 +17,7 @@ fn skrifa(face: &Face, points: f64, scale: f64, antialias: Antialias) -> Skrifa 
     Skrifa::new(face, &options(pixels(points, scale), antialias)).unwrap()
 }
 
+#[cfg(feature = "freetype")]
 fn freetype(face: &Face, points: f64, scale: f64, antialias: Antialias) -> FreeType {
     FreeType::new(face, &options(pixels(points, scale), antialias)).unwrap()
 }
@@ -35,6 +39,7 @@ fn grid(rasterizer: &mut dyn Rasterizer) -> Grid {
     }
 }
 
+#[cfg(feature = "freetype")]
 fn difference(a: &Image, b: &Image) -> (u8, f64) {
     assert_eq!(
         (a.width, a.height, a.channels),
@@ -89,6 +94,7 @@ fn cell_metrics_match_vte_for_ubuntu_fonts() {
 // Simulates the sample line in Adwaita Mono 13 at scales 1, 1.25 and 2,
 // grayscale and subpixel, laid out in FreeType's cells; the two must stay
 // close, and the measured difference is printed for the M1 comparison.
+#[cfg(feature = "freetype")]
 #[test]
 fn freetype_stays_close_to_skrifa() {
     let face = adwaita_mono();
