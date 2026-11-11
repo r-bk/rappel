@@ -20,7 +20,7 @@ use rappel_linux::{
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
-use rappel_text::Antialias;
+use rappel_text::{Antialias, RasterKind};
 use rappel_ui::{Fonts, Palette, Rgba, StripView, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
@@ -137,7 +137,7 @@ fn run(options: &Options) -> Result<(), Error> {
     } else {
         Antialias::Gray
     };
-    let mut fonts = Fonts::new(FAMILY, POINTS, antialias)?;
+    let mut fonts = Fonts::new(FAMILY, POINTS, antialias, RasterKind::FreeType)?;
     if options.window {
         let cell = fonts.cell(1.0)?;
         let height = WINDOW_ROWS * cell.height + StripView::height(1.0);

@@ -4,7 +4,7 @@ use std::{path::Path, thread, time::Duration};
 
 use common::{APP_ID, focused, lavapipe, logged, logs, session, start, start_with};
 use rappel_harness::{Client, Frame, Session, Window};
-use rappel_text::Antialias;
+use rappel_text::{Antialias, RasterKind};
 use rappel_ui::{Fonts, Palette};
 
 const FAMILY: &str = "Ubuntu Mono";
@@ -27,7 +27,7 @@ fn foreground() -> [u8; 3] {
 }
 
 fn cell() -> (i32, i32) {
-    let mut fonts = Fonts::new(FAMILY, POINTS, Antialias::Gray).unwrap();
+    let mut fonts = Fonts::new(FAMILY, POINTS, Antialias::Gray, RasterKind::FreeType).unwrap();
     let cell = fonts.cell(1.0).unwrap();
     (cell.width as i32, cell.height as i32)
 }

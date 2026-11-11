@@ -196,7 +196,7 @@ fn device(logical: f64, scale: f64) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use rappel_text::{Antialias, Discovery};
+    use rappel_text::{Antialias, Discovery, RasterKind};
 
     use super::*;
 
@@ -205,7 +205,7 @@ mod tests {
             eprintln!("skipped: fontconfig is not available");
             return None;
         }
-        Some(Fonts::new("monospace", 13.0, Antialias::Gray).unwrap())
+        Some(Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap())
     }
 
     // Exercises the layout of the strip of window mode.

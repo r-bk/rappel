@@ -1,9 +1,9 @@
 use std::{collections::HashMap, path::PathBuf, rc::Rc};
 
 use rappel_text::{
-    Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, FreeType,
-    GlyphCache, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper, Slant, Strokes,
-    Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, strokes,
+    Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, GlyphCache,
+    GlyphKey, HintStyle, LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant,
+    Strokes, Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, strokes,
 };
 
 const DPI: f64 = 96.0;
@@ -30,6 +30,7 @@ pub struct Fonts {
     points: f64,
     antialias: Antialias,
     lcd_filter: LcdFilter,
+    raster: RasterKind,
     size: Option<Size>,
     shaper: Shaper,
     glyphs: GlyphCache,
@@ -41,11 +42,16 @@ struct Size {
     render: RenderOptions,
     cell: CellMetrics,
     strokes: Strokes,
-    rasterizers: HashMap<(PathBuf, u32), Result<FreeType, ErrorKind>>,
+    rasterizers: HashMap<(PathBuf, u32), Result<Raster, ErrorKind>>,
 }
 
 impl Fonts {
-    pub fn new(family: &str, points: f64, antialias: Antialias) -> Result<Fonts, Error> {
+    pub fn new(
+        family: &str,
+        points: f64,
+        antialias: Antialias,
+        raster: RasterKind,
+    ) -> Result<Fonts, Error> {
         let discovery = Discovery::new()?;
         let mut lcd_filter = LcdFilter::Default;
         let mut chain = |style| -> Result<FontChain, Error> {
@@ -69,6 +75,7 @@ impl Fonts {
             points,
             antialias,
             lcd_filter,
+            raster,
             size: None,
             shaper: Shaper::default(),
             glyphs: GlyphCache::new(GLYPH_CACHE_BYTES),
@@ -89,11 +96,19 @@ impl Fonts {
             points,
             antialias,
             lcd_filter,
+            raster,
             size,
             ..
         } = self;
         sized(size, scale, || {
-            Size::new(chains[0].primary(), *points, *antialias, *lcd_filter, scale)
+            Size::new(
+                chains[0].primary(),
+                *points,
+                *antialias,
+                *lcd_filter,
+                *raster,
+                scale,
+            )
         })
     }
 
@@ -114,12 +129,20 @@ impl Fonts {
             points,
             antialias,
             lcd_filter,
+            raster,
             size,
             shaper,
             glyphs,
         } = self;
         let size = sized(size, scale, || {
-            Size::new(chains[0].primary(), *points, *antialias, *lcd_filter, scale)
+            Size::new(
+                chains[0].primary(),
+                *points,
+                *antialias,
+                *lcd_filter,
+                *raster,
+                scale,
+            )
         })?;
         if text.len() == first.len_utf8() && is_drawn(first) {
             let CellMetrics {
@@ -144,7 +167,8 @@ impl Fonts {
             let (x, phase) = phase_of(left + (pen + f64::from(glyph.x_offset)) * units);
             let key = GlyphKey::new(face, glyph.glyph, &size.render, phase);
             let bitmap = glyphs.glyph(key, || {
-                rasterizer(&mut size.rasterizers, face, &size.render)?.render(glyph.glyph, phase)
+                rasterizer(&mut size.rasterizers, *raster, face, &size.render)?
+                    .render(glyph.glyph, phase)
             })?;
             let lift = (f64::from(glyph.y_offset) * units).round() as i32;
             placed.push(Placed {
@@ -165,6 +189,7 @@ impl Size {
         points: f64,
         antialias: Antialias,
         lcd_filter: LcdFilter,
+        raster: RasterKind,
         scale: f64,
     ) -> Result<Size, Error> {
         let pixels = points * DPI / 72.0 * scale;
@@ -175,7 +200,7 @@ impl Size {
             lcd_filter,
         };
         let mut rasterizers = HashMap::new();
-        let cell = cell_metrics(rasterizer(&mut rasterizers, primary, &render)?)?;
+        let cell = cell_metrics(rasterizer(&mut rasterizers, raster, primary, &render)?)?;
         Ok(Size {
             scale,
             pixels,
@@ -225,11 +250,12 @@ fn query(family: &str, points: f64, style: FontStyle) -> FontQuery {
 }
 
 fn rasterizer<'a>(
-    rasterizers: &'a mut HashMap<(PathBuf, u32), Result<FreeType, ErrorKind>>,
+    rasterizers: &'a mut HashMap<(PathBuf, u32), Result<Raster, ErrorKind>>,
+    kind: RasterKind,
     face: &Face,
     render: &RenderOptions,
-) -> Result<&'a mut FreeType, Error> {
-    remembered(rasterizers, face, || FreeType::new(face, render))
+) -> Result<&'a mut Raster, Error> {
+    remembered(rasterizers, face, || Raster::new(kind, face, render))
 }
 
 fn remembered<'a, R>(
@@ -293,7 +319,8 @@ mod tests {
             eprintln!("skipped: fontconfig is not available");
             return;
         }
-        let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray).unwrap();
+        let mut fonts =
+            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap();
         let mut place = |scale| {
             let mut placed = Vec::new();
             fonts
@@ -325,7 +352,8 @@ mod tests {
             eprintln!("skipped: fontconfig is not available");
             return;
         }
-        let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray).unwrap();
+        let mut fonts =
+            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut placed = Vec::new();
         let mut advance = |text| {
@@ -350,7 +378,8 @@ mod tests {
             eprintln!("skipped: fontconfig is not available");
             return;
         }
-        let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray).unwrap();
+        let mut fonts =
+            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut place = |text| {
             let mut placed = Vec::new();
@@ -377,5 +406,31 @@ mod tests {
         let (accented, _) = place("\u{2502}\u{301}");
         assert!(!accented.is_empty());
         assert!(accented.iter().all(|glyph| glyph.key != line.key));
+    }
+
+    // Exercises the rasterizer that Fonts draws with.
+    // Simulates rappel started once with FreeType and once with skrifa, each
+    // drawing a letter of the machine's monospace font at 13 pt; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn draws_with_the_rasterizer_it_is_given() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let place = |raster| {
+            let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray, raster).unwrap();
+            let mut placed = Vec::new();
+            fonts
+                .place(1.0, "a", FontStyle::Regular, (0.0, 20), &mut placed)
+                .unwrap();
+            placed.remove(0)
+        };
+        // Both draw the letter, each in its own way.
+        let by_freetype = place(RasterKind::FreeType);
+        let by_skrifa = place(RasterKind::Skrifa);
+        assert!(by_freetype.bitmap.data.iter().any(|&value| value > 0));
+        assert!(by_skrifa.bitmap.data.iter().any(|&value| value > 0));
+        assert_ne!(by_freetype.bitmap, by_skrifa.bitmap);
     }
 }
