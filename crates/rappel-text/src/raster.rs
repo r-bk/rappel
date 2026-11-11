@@ -1,4 +1,4 @@
-use crate::{Error, Face, HintStyle, LcdFilter};
+use crate::{Error, Face, FreeType, HintStyle, LcdFilter, Skrifa};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Antialias {
@@ -70,4 +70,61 @@ pub trait Rasterizer {
     fn advance(&mut self, glyph: u32) -> Result<f64, Error>;
 
     fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RasterKind {
+    FreeType,
+    Skrifa,
+}
+
+pub enum Raster {
+    FreeType(FreeType),
+    Skrifa(Skrifa),
+}
+
+impl Raster {
+    pub fn new(kind: RasterKind, face: &Face, options: &RenderOptions) -> Result<Self, Error> {
+        Ok(match kind {
+            RasterKind::FreeType => Raster::FreeType(FreeType::new(face, options)?),
+            RasterKind::Skrifa => Raster::Skrifa(Skrifa::new(face, options)?),
+        })
+    }
+}
+
+impl Rasterizer for Raster {
+    fn face(&self) -> &Face {
+        match self {
+            Raster::FreeType(raster) => raster.face(),
+            Raster::Skrifa(raster) => raster.face(),
+        }
+    }
+
+    fn pixels(&self) -> f64 {
+        match self {
+            Raster::FreeType(raster) => raster.pixels(),
+            Raster::Skrifa(raster) => raster.pixels(),
+        }
+    }
+
+    fn extents(&self) -> Extents {
+        match self {
+            Raster::FreeType(raster) => raster.extents(),
+            Raster::Skrifa(raster) => raster.extents(),
+        }
+    }
+
+    fn advance(&mut self, glyph: u32) -> Result<f64, Error> {
+        match self {
+            Raster::FreeType(raster) => raster.advance(glyph),
+            Raster::Skrifa(raster) => raster.advance(glyph),
+        }
+    }
+
+    fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error> {
+        match self {
+            Raster::FreeType(raster) => raster.render(glyph, x_phase),
+            Raster::Skrifa(raster) => raster.render(glyph, x_phase),
+        }
+    }
 }
