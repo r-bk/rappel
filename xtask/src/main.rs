@@ -64,6 +64,16 @@ fn check() -> Result<(), String> {
         run(cargo(&root).args([
             "clippy",
             "--locked",
+            "--workspace",
+            "--all-targets",
+            "--all-features",
+            "--",
+            "-D",
+            "warnings",
+        ]))?;
+        run(cargo(&root).args([
+            "clippy",
+            "--locked",
             "--manifest-path",
             FUZZ_MANIFEST,
             "--all-targets",
@@ -74,7 +84,8 @@ fn check() -> Result<(), String> {
         ]))
     })?;
     step("test", || {
-        run(cargo(&root).args(["test", "--locked", "--workspace"]))
+        run(cargo(&root).args(["test", "--locked", "--workspace"]))?;
+        run(cargo(&root).args(["test", "--locked", "--workspace", "--all-features"]))
     })?;
     eprintln!("xtask: check passed");
     Ok(())
