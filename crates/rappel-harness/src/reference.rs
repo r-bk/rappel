@@ -9,6 +9,7 @@ use wayland_client::{
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer::{self, WlBuffer},
+        wl_callback::{self, WlCallback},
         wl_compositor::WlCompositor,
         wl_keyboard::{self, WlKeyboard},
         wl_registry::WlRegistry,
@@ -37,6 +38,8 @@ struct Client {
     keyboard: Option<WlKeyboard>,
     size: (i32, i32),
     color: usize,
+    animate: bool,
+    waiting: bool,
     closed: bool,
     error: Option<Error>,
 }
@@ -65,6 +68,10 @@ impl Client {
         pool.destroy();
         self.surface.attach(Some(&buffer), 0, 0);
         self.surface.damage_buffer(0, 0, width, height);
+        if self.animate && !self.waiting {
+            self.surface.frame(qh, ());
+            self.waiting = true;
+        }
         self.surface.commit();
         Ok(())
     }
@@ -201,12 +208,37 @@ impl Dispatch<WlBuffer, ()> for Client {
     }
 }
 
+impl Dispatch<WlCallback, ()> for Client {
+    fn event(
+        client: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            client.waiting = false;
+            client.color = 1 - client.color;
+            client.draw(qh);
+        }
+    }
+}
+
 delegate_noop!(Client: ignore WlCompositor);
 delegate_noop!(Client: ignore WlSurface);
 delegate_noop!(Client: ignore WlShm);
 delegate_noop!(Client: ignore WlShmPool);
 
 pub fn run(connection: &Connection) -> Result<(), Error> {
+    serve(connection, false)
+}
+
+pub fn animate(connection: &Connection) -> Result<(), Error> {
+    serve(connection, true)
+}
+
+fn serve(connection: &Connection, animate: bool) -> Result<(), Error> {
     let (globals, mut queue) = registry_queue_init::<Client>(connection).map_err(|error| {
         tracing::warn!(%error, "cannot list the globals");
         NO_COMPOSITOR
@@ -232,6 +264,8 @@ pub fn run(connection: &Connection) -> Result<(), Error> {
         keyboard: None,
         size: SIZE,
         color: 0,
+        animate,
+        waiting: false,
         closed: false,
         error: None,
     };
