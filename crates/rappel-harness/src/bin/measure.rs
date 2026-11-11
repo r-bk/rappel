@@ -8,8 +8,8 @@ use std::{
 };
 
 use rappel_harness::{
-    App, Error, Report, Runs, Session, SessionOptions, Subject, Typed, errors::kind::*, measure,
-    reference, summary,
+    App, Error, Report, Runs, Session, SessionOptions, Subject, Typed, Workload, errors::kind::*,
+    measure, reference, summary,
 };
 
 const USAGE: &str = "usage: measure [--rappel PATH] [--ptyxis PATH] [--foot PATH] \
@@ -122,8 +122,10 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
     let terminal = |name: &str, program: &Path, args: &[&str], app_id: &str| Subject {
         name: name.to_owned(),
         program: absolute(program),
-        args: args.iter().map(OsString::from).collect(),
-        env: Vec::new(),
+        cat: Workload {
+            args: args.iter().map(OsString::from).collect(),
+            env: Vec::new(),
+        },
         app_id: app_id.to_owned(),
         typed: Typed::TopHalf,
     };
@@ -142,7 +144,10 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
     if let Some(rappel) = &options.rappel {
         subjects.push((
             Subject {
-                env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", CAT_SHELL.into())],
+                cat: Workload {
+                    args: Vec::new(),
+                    env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", CAT_SHELL.into())],
+                },
                 ..terminal("rappel", rappel, &[], RAPPEL_ID)
             },
             vec![App {
@@ -155,8 +160,11 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
     if let Some(ptyxis) = &options.ptyxis {
         subjects.push((
             Subject {
-                env: vec![("PATH", OsString::new())],
-                ..terminal("ptyxis", ptyxis, &PTYXIS_CAT, PTYXIS_ID)
+                cat: Workload {
+                    args: PTYXIS_CAT.map(OsString::from).to_vec(),
+                    env: vec![("PATH", OsString::new())],
+                },
+                ..terminal("ptyxis", ptyxis, &[], PTYXIS_ID)
             },
             Vec::new(),
         ));
@@ -287,7 +295,7 @@ mod tests {
         // Keys echo along the top of the band, as in the other terminals.
         assert_eq!(rappel.typed, Typed::TopHalf);
         // Its shell is the script, which can be run.
-        assert!(rappel.env.contains(&("SHELL", CAT_SHELL.into())));
+        assert!(rappel.cat.env.contains(&("SHELL", CAT_SHELL.into())));
         let mode = fs::metadata(CAT_SHELL).unwrap().permissions().mode();
         assert_eq!(mode & 0o111, 0o111);
     }
@@ -306,8 +314,8 @@ mod tests {
         // command by absolute paths.
         let ptyxis = &subjects[1].0;
         assert_eq!(ptyxis.program, PathBuf::from("/p"));
-        assert_eq!(ptyxis.env, [("PATH", OsString::new())]);
-        assert_eq!(ptyxis.args, PTYXIS_CAT.map(OsString::from));
+        assert_eq!(ptyxis.cat.env, [("PATH", OsString::new())]);
+        assert_eq!(ptyxis.cat.args, PTYXIS_CAT.map(OsString::from));
         assert_eq!(ptyxis.app_id, "org.gnome.Ptyxis");
     }
 
