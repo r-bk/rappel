@@ -1,3 +1,7 @@
+use std::ffi::OsStr;
+
+use rappel_text::RasterKind;
+
 use crate::{Error, errors::kind::*};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +57,20 @@ impl Options {
             return CONFLICTING_OPTIONS.into();
         }
         Ok(options)
+    }
+}
+
+pub fn raster(value: Option<&OsStr>) -> RasterKind {
+    let Some(value) = value else {
+        return RasterKind::default();
+    };
+    match value.to_str() {
+        Some("skrifa") => RasterKind::Skrifa,
+        Some("freetype") => RasterKind::FreeType,
+        _ => {
+            tracing::warn!(?value, "RAPPEL_RASTER takes skrifa or freetype");
+            RasterKind::default()
+        }
     }
 }
 
@@ -156,5 +174,20 @@ mod tests {
         for args in conflicts {
             assert_eq!(parse(args).unwrap_err().kind(), CONFLICTING_OPTIONS);
         }
+    }
+
+    // Exercises the choice of the rasterizer.
+    // Simulates rappel started without RAPPEL_RASTER, with each of its
+    // values, and with a value it does not know.
+    #[test]
+    fn reads_the_rasterizer() {
+        // Without the variable skrifa draws the text.
+        assert_eq!(raster(None), RasterKind::Skrifa);
+        // Each value picks its rasterizer.
+        assert_eq!(raster(Some(OsStr::new("skrifa"))), RasterKind::Skrifa);
+        assert_eq!(raster(Some(OsStr::new("freetype"))), RasterKind::FreeType);
+        // Any other value leaves skrifa.
+        assert_eq!(raster(Some(OsStr::new("FreeType"))), RasterKind::Skrifa);
+        assert_eq!(raster(Some(OsStr::new(""))), RasterKind::Skrifa);
     }
 }

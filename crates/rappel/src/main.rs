@@ -20,7 +20,7 @@ use rappel_linux::{
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
-use rappel_text::{Antialias, RasterKind};
+use rappel_text::Antialias;
 use rappel_ui::{Fonts, Palette, Rgba, StripView, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
@@ -44,6 +44,7 @@ const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(1);
 const HOTKEY: &str = "toggle";
+const RASTER: &str = "RAPPEL_RASTER";
 const HOTKEY_TRIGGER: &str = "F11";
 const WINDOW_COLS: u32 = 80;
 const WINDOW_ROWS: u32 = 24;
@@ -137,7 +138,9 @@ fn run(options: &Options) -> Result<(), Error> {
     } else {
         Antialias::Gray
     };
-    let mut fonts = Fonts::new(FAMILY, POINTS, antialias, RasterKind::FreeType)?;
+    let raster = args::raster(std::env::var_os(RASTER).as_deref());
+    tracing::info!(?raster, "the text is drawn by this rasterizer");
+    let mut fonts = Fonts::new(FAMILY, POINTS, antialias, raster)?;
     if options.window {
         let cell = fonts.cell(1.0)?;
         let height = WINDOW_ROWS * cell.height + StripView::height(1.0);

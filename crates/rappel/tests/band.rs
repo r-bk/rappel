@@ -114,7 +114,7 @@ fn type_text(session: &Session, text: &str) {
 }
 
 fn cell() -> (f64, f64) {
-    let mut fonts = Fonts::new(FAMILY, POINTS, Antialias::Gray, RasterKind::FreeType).unwrap();
+    let mut fonts = Fonts::new(FAMILY, POINTS, Antialias::Gray, RasterKind::default()).unwrap();
     let cell = fonts.cell(1.0).unwrap();
     (f64::from(cell.width), f64::from(cell.height))
 }
