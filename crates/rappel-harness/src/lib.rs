@@ -12,4 +12,4 @@ pub use errors::Error;
 pub use measure::{
     Report, Runs, Subject, Summary, Typed, Workload, first_change, measure, monotonic, summary,
 };
-pub use session::{App, Client, Recording, Session, SessionOptions, Window};
+pub use session::{App, Client, Recording, Session, SessionOptions, Setting, Window};
