@@ -3,6 +3,7 @@ mod chain;
 mod discovery;
 mod drawn;
 mod face;
+#[cfg(feature = "freetype")]
 mod ft;
 mod metrics;
 mod raster;
@@ -19,6 +20,7 @@ pub use discovery::{Candidate, Discovery, FontQuery, HintStyle, LcdFilter, Match
 pub use drawn::{draw, is_drawn};
 pub use errors::Error;
 pub use face::{Face, FaceId};
+#[cfg(feature = "freetype")]
 pub use ft::FreeType;
 pub use metrics::{CellMetrics, Stroke, Strokes, cell_metrics, strokes};
 pub use raster::{

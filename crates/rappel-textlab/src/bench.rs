@@ -1,8 +1,10 @@
 use std::time::{Duration, Instant};
 
 use rappel_render::{Renderer, RendererOptions};
+#[cfg(feature = "freetype")]
+use rappel_text::FreeType;
 use rappel_text::{
-    Antialias, Face, FreeType, HintStyle, LcdFilter, RasterKind, Rasterizer, RenderOptions, Skrifa,
+    Antialias, Face, HintStyle, LcdFilter, RasterKind, Rasterizer, RenderOptions, Skrifa,
 };
 use rappel_ui::Rgba;
 
@@ -47,19 +49,25 @@ pub fn bench(
             hint_style: HintStyle::Slight,
             lcd_filter: LcdFilter::Default,
         };
-        let mut freetype = FreeType::new(face, &render)?;
+        #[cfg(feature = "freetype")]
+        {
+            let mut freetype = FreeType::new(face, &render)?;
+            out += &format!(
+                "glyph {antialias:?}: FreeType {:?}\n",
+                per_glyph(&mut freetype, &glyphs)?
+            );
+        }
         let mut skrifa = Skrifa::new(face, &render)?;
         out += &format!(
-            "glyph {antialias:?}: FreeType {:?}, skrifa {:?}\n",
-            per_glyph(&mut freetype, &glyphs)?,
-            per_glyph(&mut skrifa, &glyphs)?,
+            "glyph {antialias:?}: skrifa {:?}\n",
+            per_glyph(&mut skrifa, &glyphs)?
         );
     }
     let (width, height, placed) = shot::layout(
         sample,
         &ShotOptions {
             layout: Layout::Device,
-            raster: RasterKind::FreeType,
+            raster: RasterKind::Skrifa,
             ..options.clone()
         },
     )?;

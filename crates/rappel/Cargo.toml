@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+freetype = ["rappel-text/freetype"]
+
 [dependencies]
 parking_lot = "0.12"
 rappel-linux = { path = "../rappel-linux" }

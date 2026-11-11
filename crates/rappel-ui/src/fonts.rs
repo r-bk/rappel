@@ -412,6 +412,7 @@ mod tests {
     // Simulates rappel started once with FreeType and once with skrifa, each
     // drawing a letter of the machine's monospace font at 13 pt; skipped when
     // fontconfig is missing.
+    #[cfg(feature = "freetype")]
     #[test]
     fn draws_with_the_rasterizer_it_is_given() {
         if Discovery::new().is_err() {
