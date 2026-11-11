@@ -9,12 +9,14 @@ const KEY_LEFTCTRL: u32 = 29;
 const KEY_D: u32 = 32;
 const SETTLE: Duration = Duration::from_secs(1);
 const QUIET: Duration = Duration::from_millis(300);
+const STRIP: i32 = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Subject {
     pub name: String,
     pub program: PathBuf,
     pub cat: Workload,
+    pub flood: Workload,
     pub app_id: String,
     pub typed: Typed,
 }
@@ -38,6 +40,7 @@ pub struct Runs {
     pub exits: usize,
     pub gap: Duration,
     pub pause: Duration,
+    pub flood: Duration,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,6 +48,7 @@ pub struct Report {
     pub starts: Vec<i64>,
     pub latencies: Vec<i64>,
     pub exits: Vec<i64>,
+    pub intervals: Vec<i64>,
     pub missed: usize,
     pub idle: usize,
 }
@@ -61,7 +65,7 @@ pub fn measure(session: &mut Session, subject: &Subject, runs: &Runs) -> Result<
     let mut report = Report::default();
     let screen = session.frame()?;
     let bounds = (screen.width, screen.height);
-    let mut client = spawn(session, subject)?;
+    let mut client = spawn(session, subject, &subject.cat)?;
     let window = focused(session, &mut client, subject)?;
     thread::sleep(SETTLE);
     close(session, client, subject)?;
@@ -70,7 +74,7 @@ pub fn measure(session: &mut Session, subject: &Subject, runs: &Runs) -> Result<
         let area = window_area(&window, bounds);
         report.starts.push(start(session, subject, area)?);
     }
-    let mut client = spawn(session, subject)?;
+    let mut client = spawn(session, subject, &subject.cat)?;
     let window = focused(session, &mut client, subject)?;
     thread::sleep(SETTLE);
     let recording = session.record(typed_area(&window, subject.typed, bounds))?;
@@ -98,6 +102,9 @@ pub fn measure(session: &mut Session, subject: &Subject, runs: &Runs) -> Result<
         .windows(2)
         .filter(|pair| pair[1].pts < before && pair[0].pixels != pair[1].pixels)
         .count();
+    if !runs.flood.is_zero() {
+        report.intervals = pacing(session, subject, runs.flood, bounds)?;
+    }
     for _ in 0..runs.exits {
         report
             .exits
@@ -124,7 +131,7 @@ fn start(session: &mut Session, subject: &Subject, area: Area) -> Result<i64, Er
     thread::sleep(QUIET);
     let mut first = None;
     let sent = monotonic();
-    let mut client = spawn(session, subject)?;
+    let mut client = spawn(session, subject, &subject.cat)?;
     recording.wait_for("the window to show", |frame| {
         frame.pixels != *first.get_or_insert_with(|| frame.pixels.clone())
     })?;
@@ -141,13 +148,29 @@ fn start(session: &mut Session, subject: &Subject, area: Area) -> Result<i64, Er
     })
 }
 
+fn pacing(
+    session: &mut Session,
+    subject: &Subject,
+    time: Duration,
+    bounds: (u32, u32),
+) -> Result<Vec<i64>, Error> {
+    let mut client = spawn(session, subject, &subject.flood)?;
+    let window = focused(session, &mut client, subject)?;
+    thread::sleep(SETTLE);
+    let recording = session.record(strip_area(&window, bounds))?;
+    thread::sleep(time);
+    let frames = recording.stop()?;
+    close(session, client, subject)?;
+    Ok(intervals(&frames))
+}
+
 fn exit(
     session: &mut Session,
     subject: &Subject,
     pause: Duration,
     bounds: (u32, u32),
 ) -> Result<i64, Error> {
-    let mut client = spawn(session, subject)?;
+    let mut client = spawn(session, subject, &subject.cat)?;
     let window = focused(session, &mut client, subject)?;
     thread::sleep(SETTLE.max(pause));
     let recording = session.record(window_area(&window, bounds))?;
@@ -173,12 +196,12 @@ fn exit(
         })
 }
 
-fn spawn(session: &Session, subject: &Subject) -> Result<Client, Error> {
+fn spawn(session: &Session, subject: &Subject, workload: &Workload) -> Result<Client, Error> {
     session.spawn_with_env(
         &subject.name,
         &subject.program,
-        &subject.cat.args,
-        subject.cat.env.clone(),
+        &workload.args,
+        workload.env.clone(),
     )
 }
 
@@ -220,6 +243,11 @@ fn typed_area(window: &Window, typed: Typed, bounds: (u32, u32)) -> Area {
     area(rect, bounds)
 }
 
+fn strip_area(window: &Window, bounds: (u32, u32)) -> Area {
+    let middle = window.y + window.height / 2;
+    area((window.x, middle - STRIP / 2, window.width, STRIP), bounds)
+}
+
 fn area((x, y, width, height): (i32, i32, i32, i32), (right, bottom): (u32, u32)) -> Area {
     let clamp = |value: i32, limit: u32| value.clamp(0, limit as i32) as u32;
     let (left, top) = (clamp(x, right - 1), clamp(y, bottom - 1));
@@ -241,6 +269,15 @@ fn left(frames: &[Frame], after: i64) -> Option<&Frame> {
     frames
         .iter()
         .find(|frame| frame.pts >= after && frame.pixels == last.pixels)
+}
+
+fn intervals(frames: &[Frame]) -> Vec<i64> {
+    let changes: Vec<i64> = frames
+        .windows(2)
+        .filter(|pair| pair[0].pixels != pair[1].pixels)
+        .map(|pair| pair[1].pts)
+        .collect();
+    changes.windows(2).map(|pair| pair[1] - pair[0]).collect()
 }
 
 pub fn first_change(frames: &[Frame], after: i64) -> Option<&Frame> {
@@ -314,6 +351,26 @@ mod tests {
         assert_eq!(left(&[], 0), None);
     }
 
+    // Exercises the intervals of frame pacing.
+    // Simulates a recording of a flood whose frames change at 10, 30 and
+    // 40 ns, with a frame at 20 that repeats the one before it.
+    #[test]
+    fn times_the_frames_that_changed() {
+        let frames = [
+            frame(0, 1),
+            frame(10, 2),
+            frame(20, 2),
+            frame(30, 3),
+            frame(40, 4),
+        ];
+        // The frame at 20 changed nothing, so the change at 30 comes 20 ns
+        // after the one at 10.
+        assert_eq!(intervals(&frames), [20, 10]);
+        // A single change gives no interval, and nor do no frames.
+        assert!(intervals(&frames[..2]).is_empty());
+        assert!(intervals(&[]).is_empty());
+    }
+
     // Exercises the summary of a measurement.
     // Simulates twenty latencies, from 1 to 20 ns, given out of order, and
     // a measurement without values.
@@ -360,6 +417,8 @@ mod tests {
         let typed = |typed| rect(typed_area(&inside, typed, bounds));
         assert_eq!(typed(Typed::Middle), (252, 162, 16, 16));
         assert_eq!(typed(Typed::TopHalf), (100, 50, 320, 120));
+        // A strip 32 pixels high across its middle.
+        assert_eq!(rect(strip_area(&inside, bounds)), (100, 154, 320, 32));
         // The parts of a window beyond the monitor are left out.
         let corner = |x, y| rect(window_area(&window(x, y), bounds));
         assert_eq!(corner(-20, -10), (0, 0, 300, 230));
