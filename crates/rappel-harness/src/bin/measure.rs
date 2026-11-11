@@ -14,14 +14,18 @@ use rappel_harness::{
 
 const USAGE: &str = "usage: measure [--rappel PATH] [--ptyxis PATH] [--foot PATH] \
                      [--alacritty PATH] \
-                     [--starts N] [--keys N] [--exits N] [--pause MS]";
+                     [--starts N] [--keys N] [--exits N] [--pause MS] [--flood MS]";
 const RAPPEL_ID: &str = "io.rbk.rappel";
 const CAT: [&str; 3] = ["sh", "-c", "cat > /dev/null"];
 const CAT_SHELL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/cat.sh");
+const FLOOD: [&str; 2] = ["seq", "1000000000"];
+const FLOOD_SHELL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/flood.sh");
 const PTYXIS_ID: &str = "org.gnome.Ptyxis";
 const PTYXIS_CAT: [&str; 5] = ["-s", "--", "/bin/sh", "-c", "/bin/cat > /dev/null"];
+const PTYXIS_FLOOD: [&str; 4] = ["-s", "--", "/bin/seq", "1000000000"];
 const GAP: Duration = Duration::from_millis(157);
 const PAUSE: Duration = Duration::from_millis(300);
+const FLOOD_TIME: Duration = Duration::from_secs(2);
 const ADAPTER: &str = "the band is drawn by this GPU";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -65,6 +69,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             exits: 5,
             gap: GAP,
             pause: PAUSE,
+            flood: FLOOD_TIME,
         },
     };
     while let Some(flag) = args.next() {
@@ -78,6 +83,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             "--keys" => options.runs.keys = value.to_str()?.parse().ok()?,
             "--exits" => options.runs.exits = value.to_str()?.parse().ok()?,
             "--pause" => options.runs.pause = Duration::from_millis(value.to_str()?.parse().ok()?),
+            "--flood" => options.runs.flood = Duration::from_millis(value.to_str()?.parse().ok()?),
             _ => return None,
         }
     }
@@ -90,6 +96,7 @@ fn run(options: &Options) -> Result<(), Error> {
     );
     println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     let mut notes = Vec::new();
+    let mut pacing = Vec::new();
     for (subject, apps) in subjects(options)? {
         let mut session = Session::start(SessionOptions {
             apps,
@@ -103,9 +110,17 @@ fn run(options: &Options) -> Result<(), Error> {
             }
         };
         println!("{}", row(&subject.name, &report));
+        pacing.push(pacing_row(&subject.name, &report.intervals));
         let log = fs::read_to_string(session.dir().join("log").join("rappel"));
         if let Some(adapter) = log.ok().as_deref().and_then(adapter) {
             notes.push(format!("{}: {adapter}", subject.name));
+        }
+    }
+    if !options.runs.flood.is_zero() {
+        println!("\n| Client | Frames per second | Interval min | median | p95 | max |");
+        println!("| --- | --- | --- | --- | --- | --- |");
+        for row in pacing {
+            println!("{row}");
         }
     }
     for note in notes {
@@ -119,16 +134,19 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
         tracing::warn!(%error, "cannot find the measure binary");
         SPAWN_FAILED
     })?;
-    let terminal = |name: &str, program: &Path, args: &[&str], app_id: &str| Subject {
-        name: name.to_owned(),
-        program: absolute(program),
-        cat: Workload {
-            args: args.iter().map(OsString::from).collect(),
-            env: Vec::new(),
-        },
-        app_id: app_id.to_owned(),
-        typed: Typed::TopHalf,
+    let workload = |args: &[&str]| Workload {
+        args: args.iter().map(OsString::from).collect(),
+        env: Vec::new(),
     };
+    let terminal =
+        |name: &str, program: &Path, cat: &[&str], flood: &[&str], app_id: &str| Subject {
+            name: name.to_owned(),
+            program: absolute(program),
+            cat: workload(cat),
+            flood: workload(flood),
+            app_id: app_id.to_owned(),
+            typed: Typed::TopHalf,
+        };
     let mut subjects = vec![(
         Subject {
             typed: Typed::Middle,
@@ -136,6 +154,7 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
                 "reference",
                 &measure.with_file_name("reference"),
                 &[],
+                &["--animate"],
                 reference::APP_ID,
             )
         },
@@ -148,7 +167,11 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
                     args: Vec::new(),
                     env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", CAT_SHELL.into())],
                 },
-                ..terminal("rappel", rappel, &[], RAPPEL_ID)
+                flood: Workload {
+                    args: Vec::new(),
+                    env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", FLOOD_SHELL.into())],
+                },
+                ..terminal("rappel", rappel, &[], &[], RAPPEL_ID)
             },
             vec![App {
                 id: RAPPEL_ID.to_owned(),
@@ -161,21 +184,26 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
         subjects.push((
             Subject {
                 cat: Workload {
-                    args: PTYXIS_CAT.map(OsString::from).to_vec(),
                     env: vec![("PATH", OsString::new())],
+                    ..workload(&PTYXIS_CAT)
                 },
-                ..terminal("ptyxis", ptyxis, &[], PTYXIS_ID)
+                flood: Workload {
+                    env: vec![("PATH", OsString::new())],
+                    ..workload(&PTYXIS_FLOOD)
+                },
+                ..terminal("ptyxis", ptyxis, &[], &[], PTYXIS_ID)
             },
             Vec::new(),
         ));
     }
     if let Some(foot) = &options.foot {
-        subjects.push((terminal("foot", foot, &CAT, "foot"), Vec::new()));
+        subjects.push((terminal("foot", foot, &CAT, &FLOOD, "foot"), Vec::new()));
     }
     if let Some(alacritty) = &options.alacritty {
-        let args = [&["-e"][..], &CAT[..]].concat();
+        let cat = [&["-e"][..], &CAT[..]].concat();
+        let flood = [&["-e"][..], &FLOOD[..]].concat();
         subjects.push((
-            terminal("alacritty", alacritty, &args, "Alacritty"),
+            terminal("alacritty", alacritty, &cat, &flood, "Alacritty"),
             Vec::new(),
         ));
     }
@@ -208,6 +236,22 @@ fn row(name: &str, report: &Report) -> String {
     format!(
         "| {name} | {starts} | {exits} | {} | {} | {} | {} | {} | {} | {} |",
         latency[0], latency[1], latency[2], latency[3], latency[4], report.missed, report.idle
+    )
+}
+
+fn pacing_row(name: &str, intervals: &[i64]) -> String {
+    let Some(interval) = summary(intervals) else {
+        return format!("| {name} | - | - | - | - | - |");
+    };
+    let total: i64 = intervals.iter().sum();
+    let ms = |time: i64| format!("{:.1} ms", time as f64 / 1e6);
+    format!(
+        "| {name} | {:.1} | {} | {} | {} | {} |",
+        intervals.len() as f64 * 1e9 / total as f64,
+        ms(interval.min),
+        ms(interval.median),
+        ms(interval.p95),
+        ms(interval.max)
     )
 }
 
@@ -248,6 +292,7 @@ mod tests {
         assert_eq!((options.runs.starts, options.runs.keys), (5, 40));
         assert_eq!(options.runs.exits, 5);
         assert_eq!(options.runs.pause, Duration::from_millis(300));
+        assert_eq!(options.runs.flood, Duration::from_secs(2));
         // Each flag sets its terminal or its count.
         let options = parse(args(&[
             "--rappel",
@@ -266,6 +311,8 @@ mod tests {
             "2",
             "--pause",
             "6000",
+            "--flood",
+            "500",
         ]))
         .unwrap();
         assert_eq!(options.rappel, Some(PathBuf::from("/r")));
@@ -275,6 +322,7 @@ mod tests {
         assert_eq!((options.runs.starts, options.runs.keys), (3, 10));
         assert_eq!(options.runs.exits, 2);
         assert_eq!(options.runs.pause, Duration::from_secs(6));
+        assert_eq!(options.runs.flood, Duration::from_millis(500));
         // A wrong command line gives no options.
         assert_eq!(parse(args(&["--terminal", "/t"])), None);
         assert_eq!(parse(args(&["--foot"])), None);
@@ -282,8 +330,8 @@ mod tests {
     }
 
     // Exercises the subject that measures rappel.
-    // Simulates a command line that names rappel: it runs cat through a
-    // script given as its shell.
+    // Simulates a command line that names rappel: it runs cat, and then a
+    // flood of output, through scripts given as its shell.
     #[test]
     fn runs_rappel_on_cat() {
         let options = parse(args(&["--rappel", "/r"])).unwrap();
@@ -294,15 +342,18 @@ mod tests {
         assert_eq!(apps.len(), 1);
         // Keys echo along the top of the band, as in the other terminals.
         assert_eq!(rappel.typed, Typed::TopHalf);
-        // Its shell is the script, which can be run.
+        // Its shells are the scripts, which can be run.
         assert!(rappel.cat.env.contains(&("SHELL", CAT_SHELL.into())));
-        let mode = fs::metadata(CAT_SHELL).unwrap().permissions().mode();
-        assert_eq!(mode & 0o111, 0o111);
+        assert!(rappel.flood.env.contains(&("SHELL", FLOOD_SHELL.into())));
+        for script in [CAT_SHELL, FLOOD_SHELL] {
+            let mode = fs::metadata(script).unwrap().permissions().mode();
+            assert_eq!(mode & 0o111, 0o111);
+        }
     }
 
     // Exercises the subject that measures Ptyxis.
-    // Simulates a command line that names Ptyxis: it runs cat without
-    // systemd-run, which the session cannot reach.
+    // Simulates a command line that names Ptyxis: it runs cat, and then a
+    // flood of output, without systemd-run, which the session cannot reach.
     #[test]
     fn runs_ptyxis_on_cat_without_a_path() {
         let options = parse(args(&["--ptyxis", "/p"])).unwrap();
@@ -316,6 +367,8 @@ mod tests {
         assert_eq!(ptyxis.program, PathBuf::from("/p"));
         assert_eq!(ptyxis.cat.env, [("PATH", OsString::new())]);
         assert_eq!(ptyxis.cat.args, PTYXIS_CAT.map(OsString::from));
+        assert_eq!(ptyxis.flood.env, [("PATH", OsString::new())]);
+        assert_eq!(ptyxis.flood.args, PTYXIS_FLOOD.map(OsString::from));
         assert_eq!(ptyxis.app_id, "org.gnome.Ptyxis");
     }
 
@@ -348,6 +401,7 @@ mod tests {
             starts: vec![120_000_000, 100_000_000],
             latencies: vec![9_000_000, 25_500_000],
             exits: vec![14_000_000],
+            intervals: Vec::new(),
             missed: 1,
             idle: 0,
         };
@@ -360,5 +414,20 @@ mod tests {
             row("rappel", &Report::default()),
             "| rappel | - | - | - | - | - | - | - | 0 | 0 |"
         );
+    }
+
+    // Exercises the row of the frame pacing table.
+    // Simulates a client whose frames changed every 16.7 ms but once, when
+    // it skipped a refresh, and a client that gave no intervals.
+    #[test]
+    fn writes_a_row_of_frame_intervals() {
+        // Three intervals over 66.7 ms give 45 frames per second.
+        let intervals = [16_700_000, 33_300_000, 16_700_000];
+        assert_eq!(
+            pacing_row("foot", &intervals),
+            "| foot | 45.0 | 16.7 ms | 16.7 ms | 33.3 ms | 33.3 ms |"
+        );
+        // Without intervals, the cells hold a dash.
+        assert_eq!(pacing_row("rappel", &[]), "| rappel | - | - | - | - | - |");
     }
 }
