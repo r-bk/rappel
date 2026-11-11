@@ -53,8 +53,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   terminal view gives each cell decorations of its own, so a pattern
   starts again in every cell.
 - A glyph that cannot be drawn is left out of the scene. `Fonts`
-  remembers a face that FreeType cannot set up, so its failure is logged
-  once.
+  remembers a face that its rasterizer cannot set up, so its failure is
+  logged once.
 - `Fonts` keeps the glyphs it drew, at every scale, in a cache of 32 MiB,
   so the terminal view rasterizes a glyph once rather than on every
   frame.

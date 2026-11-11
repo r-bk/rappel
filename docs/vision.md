@@ -739,10 +739,11 @@ screenshots of Guake and Ptyxis (ADR 0001).
   (ADR 0001).
 - **Shaping:** [harfrust](https://github.com/harfbuzz/harfrust), the HarfBuzz
   project's own Rust port. rustybuzz is archived and points to it.
-- **Rasterization** sits behind a trait. rappel draws with FreeType through
-  `freetype-rs`, which is what GTK uses through cairo (ADR 0001). skrifa
-  with zeno implements the trait too, because the golden images come from
-  it.
+- **Rasterization** sits behind a trait. rappel draws with skrifa and zeno,
+  which also draw the golden images (ADR 0004). FreeType through
+  `freetype-rs`, which is what GTK uses through cairo (ADR 0001), is built
+  only with the `freetype` feature, and `RAPPEL_RASTER=freetype` picks it
+  there.
 
 ### 10.3 Beyond the baseline
 
@@ -1075,8 +1076,12 @@ Fuzzing needs a nightly toolchain.
   back on the app's next start
   ([cc-applications-panel.c](https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/48.0/panels/applications/cc-applications-panel.c#L1445-L1458),
   [cc-application-shortcut-dialog.c](https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/48.0/panels/applications/cc-application-shortcut-dialog.c#L75-L194)).
-- **Font fidelity** may differ across FreeType versions.
-- **`freetype-rs`** has had no release since January 2025
+- **Font fidelity:** skrifa's autohinter lacks FreeType 2.14's changes for
+  accents
+  ([fontations#1465](https://github.com/googlefonts/fontations/issues/1465)),
+  so accented letters differ from GTK's (ADR 0004).
+- **`freetype-rs`**, behind the `freetype` feature, has had no release
+  since January 2025
   ([versions](https://crates.io/crates/freetype-rs/versions)), so a feature
   it lacks means a fork (ADR 0001).
 - **wgpu:** memory cost, the alpha modes on the NVIDIA proprietary driver,

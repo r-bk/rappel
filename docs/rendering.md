@@ -280,16 +280,20 @@ steps:
 2. **Shape.** harfrust, the Rust port of HarfBuzz (vision 10.2), turns the
    text of the cell into glyph numbers and their positions (`Shaper`). Each
    cell is shaped alone, so no ligature joins two cells.
-3. **Rasterize.** FreeType, the library GTK draws text with (vision 10.2),
-   turns the outline into a bitmap of coverage at the size of part 2
-   (`FreeType` in `crates/rappel-text/src/ft.rs`). It hints lightly: it
-   moves the shapes a little so that horizontal edges fall on whole pixels,
-   as GNOME's default `slight` hinting does (vision 10.1). It can also shift
-   a glyph by a quarter, a half or three quarters of a pixel, so a glyph
-   that does not start on a whole pixel keeps its place to a quarter of a
-   pixel.
-4. **Keep it.** FreeType takes 3.4 to 4.8 microseconds to draw a glyph
-   (`docs/plans/terminal.md`, measurements), and a screen holds thousands.
+3. **Rasterize.** skrifa reads the outline of the glyph and zeno turns it
+   into a bitmap of coverage at the size of part 2 (`Skrifa` in
+   `crates/rappel-text/src/skrifa_zeno.rs`). In a build with the
+   `freetype` feature, `RAPPEL_RASTER=freetype` has FreeType, the library
+   GTK draws text with, do it instead (`FreeType` in
+   `crates/rappel-text/src/ft.rs`), and `Raster` in
+   `crates/rappel-text/src/raster.rs` holds whichever of the two is in use
+   (vision 10.2). Both hint lightly: they move the shapes a little so that
+   horizontal edges fall on whole pixels, as GNOME's default `slight`
+   hinting does (vision 10.1). Both can also shift a glyph by a quarter, a
+   half or three quarters of a pixel, so a glyph that does not start on a
+   whole pixel keeps its place to a quarter of a pixel.
+4. **Keep it.** Drawing a glyph takes 3 to 6 microseconds with either
+   rasterizer (ADR 0004), and a screen holds thousands.
    So `GlyphCache` keeps up to 32 MiB of finished bitmaps, found by a glyph
    key: the font, the glyph number, the size, the shift and the render
    options. A glyph is drawn once and taken from the cache after that.
@@ -340,11 +344,12 @@ that the main font gives them (part 2). rappel does not shrink, center or
 cut a glyph to fit its cells, so a glyph wider than its cells reaches into
 the next one.
 
-When FreeType cannot set a font up at the size of the text, or cannot
-draw a glyph, the cell shows no glyph (`TerminalView::scene`). rappel
-remembers a font that FreeType could not set up, and does not try it again
-at that scale (`crates/rappel-ui/AGENTS.md`). A font with bitmaps of a few
-sizes and no outlines fails at any other size
+When the rasterizer cannot set a font up at the size of the text, or
+cannot draw a glyph, the cell shows no glyph (`TerminalView::scene`).
+rappel remembers a font that the rasterizer could not set up, and does not
+try it again at that scale (`crates/rappel-ui/AGENTS.md`). skrifa draws
+outlines only, so it refuses a font with bitmaps and no outlines. With
+FreeType such a font fails at any size it has no bitmap for
 ([ttdriver.c](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/src/truetype/ttdriver.c#L349-L413)).
 
 > Not built yet: color emoji (vision 1.1 and 9). rappel draws glyphs in the
@@ -353,9 +358,9 @@ sizes and no outlines fails at any other size
 > letter. An emoji that only a color font has can leave its cell empty:
 > Noto Color Emoji, for one, holds its emoji as color bitmaps
 > ([noto-emoji](https://github.com/googlefonts/noto-emoji/blob/07f4da8b2217c125fc7aff00a92dac2ffaf60caf/README.md#L19))
-> and has no outlines. Even a bitmap of the right size would come out gray,
-> because FreeType gives color only with `FT_LOAD_COLOR`, which rappel does
-> not pass
+> and has no outlines. skrifa draws none of them. With FreeType even a
+> bitmap of the right size would come out gray, because FreeType gives
+> color only with `FT_LOAD_COLOR`, which rappel does not pass
 > ([freetype.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/freetype.h#L3419-L3428)).
 
 ### Characters rappel draws itself
@@ -415,9 +420,11 @@ that starts a third of a pixel into pixel 0:
 
 Grayscale spreads the line evenly over both pixels. Subpixel coverage keeps
 its edges at the thirds of a pixel, so the line looks sharper. Raw subpixel
-coverage leaves colored fringes on thin lines, so FreeType runs a filter
-over it that spreads each value a little to its neighbours
+coverage leaves colored fringes on thin lines, so a filter spreads each
+value a little to its neighbours
 ([LCD rendering](https://freetype.org/freetype2/docs/reference/ft2-lcd_rendering.html)).
+FreeType runs its own filter, and for skrifa rappel runs one with the same
+weights (`filter_lcd` in `crates/rappel-text/src/skrifa_zeno.rs`).
 
 rappel is meant to follow GNOME's `font-antialiasing` setting: `rgba` gives
 subpixel text and `grayscale` gives grayscale (vision 10.1).
@@ -794,7 +801,7 @@ flowchart LR
         images["swapchain images of the band"]
     end
     shell["GNOME Shell"]
-    files -->|FreeType rasterizes| cache
+    files -->|skrifa or FreeType rasterizes| cache
     term -->|the terminal view| layouts
     cache -.->|pointed to| layouts
     layouts -.->|pointed to| scene
@@ -814,7 +821,7 @@ flowchart LR
 | ---------------- | --------------------------- | ----------------------------------- | ------------------------------------------------ |
 | terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it                          |
 | snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows that the main thread copied             |
-| font files       | `Face`, `rappel-text`       | heap                                | read whole; FreeType reads the font there        |
+| font files       | `Face`, `rappel-text`       | heap                                | read whole; the rasterizer reads the font there  |
 | glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                     |
 | row layouts      | `TerminalView`, `rappel-ui` | heap                                | the rows of the last frame, kept by their id     |
 | scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the row layouts   |
@@ -910,7 +917,7 @@ sequenceDiagram
             Text->>Text: draw it to the size of the cell
             Text-->>UI: the new bitmap
         else not drawn yet
-            Text->>Text: FreeType rasterizes it
+            Text->>Text: skrifa or FreeType rasterizes it
             Text-->>UI: the new bitmap
         end
     end
@@ -988,8 +995,9 @@ classDiagram
         <<rappel-text trait>>
         +render(glyph, phase) Bitmap
     }
-    class FreeType {
+    class Raster {
         <<rappel-text>>
+        +new(kind, face, options) Raster
     }
     class GlyphCache {
         <<rappel-text>>
@@ -1016,8 +1024,8 @@ classDiagram
     Fonts *-- "4" FontChain : regular, bold, italic, bold italic
     Fonts *-- Shaper
     Fonts *-- GlyphCache
-    Fonts *-- FreeType
-    FreeType ..|> Rasterizer
+    Fonts *-- Raster : skrifa or FreeType
+    Raster ..|> Rasterizer
     FontChain ..> Discovery : asks for fallbacks
     WindowRenderer ..> Scene : draws to the band
     Renderer ..> Scene : draws to memory
@@ -1031,7 +1039,8 @@ joins them all (vision 6.2).
 
 - Vision 7 for the threads and the data flow, 8 for Wayland, 9 for
   rendering and 10 for text.
-- ADR 0001 for the text stack, and ADR 0003 for wgpu and the choice of GPU.
+- ADR 0001 for the text stack, ADR 0004 for skrifa as its rasterizer, and
+  ADR 0003 for wgpu and the choice of GPU.
 - `docs/plans/text.md` and `docs/plans/terminal.md` for the steps.
 - `docs/keyboard.md` for the keys, from the keyboard to the shell.
 - The `AGENTS.md` files of `rappel-text`, `rappel-ui` and `rappel-render`

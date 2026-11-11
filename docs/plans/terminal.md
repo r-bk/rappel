@@ -568,8 +568,8 @@ gone.
 - `rappel-render` leaves out the fills, decorations and cursor shapes of a
   scene from step 8 until step 11 draws them; nothing builds them before
   the band runs a shell in step 13.
-- `rappel-ui` remembers a font that FreeType cannot set up, so from step 8
-  the band logs FreeType's warning about it once, not for every
+- `rappel-ui` remembers a font that its rasterizer cannot set up, so from
+  step 8 the band logs the warning about it once, not for every
   character typed in it.
 - From step 8 the band loads a bold italic font at start-up, which its
   sample does not draw: the terminal view draws bold italic text.
