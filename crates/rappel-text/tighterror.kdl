@@ -15,6 +15,5 @@ module errors {
         error NO_GLYPH display="the font has no such glyph"
         error BAD_OUTLINE display="the glyph outline is too large to draw"
         error SCALE_FAILED display="skrifa failed to draw a glyph"
-        error UNSUPPORTED_LCD_FILTER display="the legacy LCD filter is not supported"
     }
 }
