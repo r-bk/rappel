@@ -10,6 +10,6 @@ pub mod errors {
 pub use capture::{Area, Frame};
 pub use errors::Error;
 pub use measure::{
-    Report, Runs, Subject, Summary, Typed, first_change, measure, monotonic, summary,
+    Report, Runs, Subject, Summary, Typed, Workload, first_change, measure, monotonic, summary,
 };
 pub use session::{App, Client, Recording, Session, SessionOptions, Window};

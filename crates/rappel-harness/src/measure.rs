@@ -14,10 +14,15 @@ const QUIET: Duration = Duration::from_millis(300);
 pub struct Subject {
     pub name: String,
     pub program: PathBuf,
-    pub args: Vec<OsString>,
-    pub env: Vec<(&'static str, OsString)>,
+    pub cat: Workload,
     pub app_id: String,
     pub typed: Typed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Workload {
+    pub args: Vec<OsString>,
+    pub env: Vec<(&'static str, OsString)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,8 +177,8 @@ fn spawn(session: &Session, subject: &Subject) -> Result<Client, Error> {
     session.spawn_with_env(
         &subject.name,
         &subject.program,
-        &subject.args,
-        subject.env.clone(),
+        &subject.cat.args,
+        subject.cat.env.clone(),
     )
 }
 

@@ -3,7 +3,9 @@ mod common;
 use std::time::Duration;
 
 use common::logs;
-use rappel_harness::{Runs, Session, SessionOptions, Subject, Typed, measure, reference::APP_ID};
+use rappel_harness::{
+    Runs, Session, SessionOptions, Subject, Typed, Workload, measure, reference::APP_ID,
+};
 
 // Exercises measuring a client in the session.
 // Simulates two starts of the reference client, six keys typed into it
@@ -19,8 +21,7 @@ fn measures_the_reference_client() {
     let subject = Subject {
         name: "reference".to_owned(),
         program: env!("CARGO_BIN_EXE_reference").into(),
-        args: Vec::new(),
-        env: Vec::new(),
+        cat: Workload::default(),
         app_id: APP_ID.to_owned(),
         typed: Typed::Middle,
     };
