@@ -2,14 +2,14 @@ use std::time::{Duration, Instant};
 
 use rappel_render::{Renderer, RendererOptions};
 use rappel_text::{
-    Antialias, Face, FreeType, HintStyle, LcdFilter, Rasterizer, RenderOptions, Skrifa,
+    Antialias, Face, FreeType, HintStyle, LcdFilter, RasterKind, Rasterizer, RenderOptions, Skrifa,
 };
 use rappel_ui::Rgba;
 
 use crate::{
     errors::Error,
     sample::Sample,
-    shot::{self, Layout, Raster, ShotOptions},
+    shot::{self, Layout, ShotOptions},
 };
 
 const ROUNDS: u32 = 20;
@@ -59,7 +59,7 @@ pub fn bench(
         sample,
         &ShotOptions {
             layout: Layout::Device,
-            raster: Raster::FreeType,
+            raster: RasterKind::FreeType,
             ..options.clone()
         },
     )?;
