@@ -10,7 +10,7 @@ use std::{
 
 use common::{APP_ID, lavapipe, logged, logs, sample, session, start, start_with};
 use rappel_harness::{Client, Error, Frame, Session};
-use rappel_text::Antialias;
+use rappel_text::{Antialias, RasterKind};
 use rappel_ui::{Fonts, Palette};
 
 const BAND_HEIGHT: f64 = 0.5;
@@ -114,7 +114,7 @@ fn type_text(session: &Session, text: &str) {
 }
 
 fn cell() -> (f64, f64) {
-    let mut fonts = Fonts::new(FAMILY, POINTS, Antialias::Gray).unwrap();
+    let mut fonts = Fonts::new(FAMILY, POINTS, Antialias::Gray, RasterKind::FreeType).unwrap();
     let cell = fonts.cell(1.0).unwrap();
     (f64::from(cell.width), f64::from(cell.height))
 }

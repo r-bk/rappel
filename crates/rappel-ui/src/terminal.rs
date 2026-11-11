@@ -467,7 +467,7 @@ fn font_style(attrs: Attrs) -> FontStyle {
 mod tests {
     use std::fmt::Write;
 
-    use rappel_text::{Antialias, Discovery, Stroke};
+    use rappel_text::{Antialias, Discovery, RasterKind, Stroke};
     use rappel_vt::{SelectionKind, Terminal};
 
     use super::*;
@@ -1198,7 +1198,8 @@ mod tests {
             eprintln!("skipped: fontconfig is not available");
             return;
         }
-        let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray).unwrap();
+        let mut fonts =
+            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::FreeType).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[31ma b"));
         let mut snap = snapshot(&mut term);
