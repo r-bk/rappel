@@ -1016,9 +1016,15 @@ Initial targets. M1 to M3 refine them with measurements.
 | Show          | as fast as remapping (8.4) allows                                                                       | time from the portal `Activated` signal to the first presented frame, from presentation-time |
 | Typing        | on par with foot and Alacritty on the same machine                                                      | key-to-photon latency                                                                        |
 | Throughput    | on par with foot and Alacritty                                                                          | vtebench, run as an external tool                                                            |
+| Frame pacing  | on par with foot and Alacritty                                                                          | frames a second that change while output floods the terminal                                 |
 | Hidden        | no wakeups of its own: no timers, no drawing                                                            | wakeup count                                                                                 |
 | Idle, visible | wakeups only for the cursor blink, until `cursor-blink-timeout` stops it, and the system monitor sample | wakeup count                                                                                 |
 | Memory        | scrollback stays under its cap                                                                          | resident memory per tab                                                                      |
+
+On par means doing at least as well as the faster of foot and Alacritty,
+by the median of three runs in the harness, with vtebench at the grid of
+the band. Chosen by the maintainer after the measurements of step 18 of
+the terminal plan.
 
 ## 18. Security
 
