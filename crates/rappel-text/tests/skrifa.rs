@@ -1,5 +1,7 @@
 mod common;
 
+use std::sync::Arc;
+
 use common::{Grid, Image, adwaita_mono, check_snapshot, options, pixels, sheet, system_face};
 use rappel_text::{
     Antialias, CellMetrics, Face, Format, FreeType, Rasterizer, Skrifa, cell_metrics,
@@ -206,4 +208,24 @@ fn follows_the_lcd_filter_setting() {
     // it.
     let legacy = render(rappel_text::LcdFilter::Legacy).unwrap();
     assert_eq!(legacy.data, default.data);
+}
+
+// Exercises a face that holds no outlines.
+// Simulates a font of bitmaps only, such as Noto Color Emoji, with Adwaita
+// Mono whose glyf table is renamed so that no table of outlines is left.
+#[test]
+fn refuses_a_face_without_outlines() {
+    let face = adwaita_mono();
+    let mut bytes = face.bytes().as_ref().clone();
+    // Rename glyf to glyx in the table directory, which keeps it sorted.
+    let tables = usize::from(u16::from_be_bytes([bytes[4], bytes[5]]));
+    let record = (0..tables)
+        .map(|table| 12 + 16 * table)
+        .find(|&at| &bytes[at..at + 4] == b"glyf")
+        .unwrap();
+    bytes[record + 3] = b'x';
+    let hidden = Face::from_bytes(face.path(), face.index(), Arc::new(bytes)).unwrap();
+    // skrifa refuses the face rather than fail on every glyph.
+    let refused = Skrifa::new(&hidden, &options(pixels(13.0, 1.0), Antialias::Gray));
+    assert_eq!(refused.err().unwrap().kind(), NO_OUTLINES);
 }
