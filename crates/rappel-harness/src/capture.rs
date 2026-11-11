@@ -454,6 +454,11 @@ fn video_format() -> Vec<u8> {
                 denom: 1
             }
         ),
+        spa::pod::property!(
+            spa::param::format::FormatProperties::VideoMaxFramerate,
+            Fraction,
+            spa::utils::Fraction { num: 0, denom: 1 }
+        ),
     );
     serialize(object)
 }
