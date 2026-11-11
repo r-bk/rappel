@@ -38,10 +38,10 @@ xdg-desktop-portal-gnome gnome-control-center`.
 ## Measurements
 
 `measure`, a binary of `rappel-harness`, times in the harness session
-the start-up, the exit, the key latency and the frame pacing of the
-terminals that its command line names: rappel, Ptyxis, foot and
-Alacritty. Install the three besides rappel with `sudo apt install
-ptyxis foot alacritty`, build `measure` with rappel and name the
+the start-up, the exit, the key latency, the frame pacing and the
+throughput of the terminals that its command line names: rappel, Ptyxis,
+foot and Alacritty. Install the three besides rappel with `sudo apt
+install ptyxis foot alacritty`, build `measure` with rappel and name the
 terminals:
 
 ```sh
@@ -58,3 +58,22 @@ power down again.
 For frame pacing, `measure` records 2 s of the frames of each terminal
 while it prints `seq`. `--flood 5000` records 5 s, and `--flood 0`
 leaves frame pacing out.
+
+For throughput, build vtebench in a directory of its own, at the commit
+that the terminal plan was measured with, and add its binary and its
+benchmarks to the command line above:
+
+```sh
+git clone https://github.com/alacritty/vtebench ~/vtebench
+git -C ~/vtebench checkout ead80032e57dee2e75f0b51f2ea67528647d9944
+(cd ~/vtebench && cargo build --release)
+target/release/measure --rappel target/release/rappel \
+    --ptyxis /usr/bin/ptyxis --foot /usr/bin/foot \
+    --alacritty /usr/bin/alacritty \
+    --vtebench ~/vtebench/target/release/vtebench \
+    --benchmarks ~/vtebench/benchmarks
+```
+
+Each terminal then runs vtebench once, at the grid of rappel's band,
+which takes a few minutes. Without `--rappel` the terminals keep their
+own sizes.
