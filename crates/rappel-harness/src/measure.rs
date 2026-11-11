@@ -1,4 +1,9 @@
-use std::{ffi::OsString, path::PathBuf, thread, time::Duration};
+use std::{
+    ffi::OsString,
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
+};
 
 use rustix::time::{ClockId, clock_gettime};
 
@@ -10,6 +15,7 @@ const KEY_D: u32 = 32;
 const SETTLE: Duration = Duration::from_secs(1);
 const QUIET: Duration = Duration::from_millis(300);
 const STRIP: i32 = 32;
+const POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Subject {
@@ -111,6 +117,29 @@ pub fn measure(session: &mut Session, subject: &Subject, runs: &Runs) -> Result<
             .push(exit(session, subject, runs.pause, bounds)?);
     }
     Ok(report)
+}
+
+pub fn run_to_end(
+    session: &mut Session,
+    subject: &Subject,
+    workload: &Workload,
+    timeout: Duration,
+) -> Result<(), Error> {
+    let mut client = spawn(session, subject, workload)?;
+    let deadline = Instant::now() + timeout;
+    while !client.has_exited() {
+        if Instant::now() >= deadline {
+            tracing::warn!(
+                name = subject.name,
+                ?timeout,
+                "the client did not end in time"
+            );
+            close(session, client, subject)?;
+            return NOT_ENDED.into();
+        }
+        thread::sleep(POLL);
+    }
+    gone(session, subject)
 }
 
 pub fn summary(values: &[i64]) -> Option<Summary> {

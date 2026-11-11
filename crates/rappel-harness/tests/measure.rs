@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use common::logs;
 use rappel_harness::{
-    Runs, Session, SessionOptions, Subject, Typed, Workload, measure, reference::APP_ID,
+    Runs, Session, SessionOptions, Subject, Typed, Workload, errors::kind::*, measure,
+    reference::APP_ID, run_to_end,
 };
 
 // Exercises measuring a client in the session.
@@ -62,5 +63,47 @@ fn measures_the_reference_client() {
             .intervals
             .iter()
             .all(|&time| 0 < time && time < 25_000_000)
+    );
+}
+
+// Exercises running a client until it ends.
+// Simulates the reference client given an option it does not know, which
+// ends it at once, and the reference client without options, which runs
+// on until the time given runs out.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn runs_a_client_until_it_ends() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    let subject = Subject {
+        name: "reference".to_owned(),
+        program: env!("CARGO_BIN_EXE_reference").into(),
+        cat: Workload::default(),
+        flood: Workload::default(),
+        app_id: APP_ID.to_owned(),
+        typed: Typed::Middle,
+    };
+    // A client that ends by itself is waited for.
+    let unknown = Workload {
+        args: vec!["--unknown".into()],
+        env: Vec::new(),
+    };
+    run_to_end(&mut session, &subject, &unknown, Duration::from_secs(10)).unwrap();
+    // A client that runs on past the time given is ended, and its window
+    // is gone.
+    let error = run_to_end(
+        &mut session,
+        &subject,
+        &Workload::default(),
+        Duration::from_secs(1),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), NOT_ENDED);
+    assert!(
+        session
+            .windows()
+            .unwrap()
+            .iter()
+            .all(|window| window.app_id != APP_ID)
     );
 }

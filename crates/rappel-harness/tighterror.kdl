@@ -11,6 +11,9 @@ module errors {
         error BUFFER_FAILED display="the client cannot make a buffer"
         error DISCONNECTED display="the connection to the compositor failed"
     }
+    category Measure {
+        error NOT_ENDED display="the client did not end in time"
+    }
     category Capture {
         error CAPTURE_FAILED display="the screen cast cannot be captured"
         error NO_FRAME display="the screen cast sent no frame in time"
