@@ -204,7 +204,7 @@ starts. The planned set:
 | `rappel-unsafe`  | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its first item is a Wayland surface handle for wgpu (6.3)                                                                                                                                                             |
 | `xtask`          | The local check pipeline and developer commands                                                                                                                                                                                                                                                      |
 | `rappel-textlab` | A developer tool, not shipped: renders text through `rappel-text` and `rappel-render` to PNG, compares it with screenshots cell by cell, and times rasterization and wgpu start-up (M1)                                                                                                              |
-| `rappel-harness` | A developer tool, not shipped: runs an isolated headless GNOME Shell for the `rappel-linux` tests, and measures start-up, exit, frame pacing and key-to-photon latency of rappel, Ptyxis, foot and Alacritty through Mutter's ScreenCast and RemoteDesktop (M2, M3)                                  |
+| `rappel-harness` | A developer tool, not shipped: runs an isolated headless GNOME Shell for the `rappel-linux` tests, and measures start-up, exit, frame pacing, key-to-photon latency and throughput of rappel, Ptyxis, foot and Alacritty through Mutter's ScreenCast and RemoteDesktop and vtebench (M2, M3)         |
 
 A `rappel-platform` crate with shared platform traits is split out only when
 a second backend appears.
