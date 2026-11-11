@@ -19,14 +19,14 @@ use std::{
 };
 
 use rappel_render::Correction;
-use rappel_text::{Antialias, Discovery, Face, FontQuery, HintStyle, Slant, Weight};
+use rappel_text::{Antialias, Discovery, Face, FontQuery, HintStyle, RasterKind, Slant, Weight};
 use rappel_ui::Rgba;
 
 use crate::{
     errors::{Error, category, failed, kind::*},
     image::Image,
     sample::Sample,
-    shot::{DPI, Layout, Raster, ShotOptions},
+    shot::{DPI, Layout, ShotOptions},
 };
 
 const USAGE: &str = "usage:
@@ -226,8 +226,8 @@ fn shot_options(args: &Args) -> Result<ShotOptions, Error> {
             other => return Err(bad_choice("aa", other, "gray or subpixel")),
         },
         raster: match args.get("raster").unwrap_or("freetype") {
-            "freetype" => Raster::FreeType,
-            "skrifa" => Raster::Skrifa,
+            "freetype" => RasterKind::FreeType,
+            "skrifa" => RasterKind::Skrifa,
             other => return Err(bad_choice("raster", other, "freetype or skrifa")),
         },
         layout: match args.get("layout").unwrap_or("device") {

@@ -6,8 +6,8 @@ use std::{
 
 use rappel_render::{Correction, Renderer, RendererOptions};
 use rappel_text::{
-    Antialias, Bitmap, CellMetrics, Discovery, Face, FontChain, FontQuery, Format, FreeType,
-    HintStyle, LcdFilter, Rasterizer, RenderOptions, Shaper, Skrifa, Slant, Weight, cell_metrics,
+    Antialias, Bitmap, CellMetrics, Discovery, Face, FontChain, FontQuery, Format, HintStyle,
+    LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant, Weight, cell_metrics,
 };
 use rappel_ui::{Glyph, Rgba, Row, Scene};
 
@@ -18,12 +18,6 @@ use crate::{
 };
 
 pub const DPI: f64 = 96.0;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Raster {
-    FreeType,
-    Skrifa,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
@@ -38,7 +32,7 @@ pub struct ShotOptions {
     pub points: f64,
     pub scale: f64,
     pub antialias: Antialias,
-    pub raster: Raster,
+    pub raster: RasterKind,
     pub layout: Layout,
     pub gpu: bool,
     pub correction: Correction,
@@ -57,9 +51,9 @@ struct Fonts {
     regular: FontChain,
     bold: FontChain,
     italic: FontChain,
-    rasterizers: HashMap<(PathBuf, u32), Box<dyn Rasterizer>>,
+    rasterizers: HashMap<(PathBuf, u32), Raster>,
     render: RenderOptions,
-    raster: Raster,
+    raster: RasterKind,
 }
 
 impl Fonts {
@@ -99,14 +93,11 @@ impl Fonts {
         })
     }
 
-    fn rasterizer(&mut self, face: &Face) -> Result<&mut Box<dyn Rasterizer>, Error> {
+    fn rasterizer(&mut self, face: &Face) -> Result<&mut Raster, Error> {
         let key = (face.path().to_owned(), face.index());
         Ok(match self.rasterizers.entry(key) {
             Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(match self.raster {
-                Raster::FreeType => Box::new(FreeType::new(face, &self.render)?),
-                Raster::Skrifa => Box::new(Skrifa::new(face, &self.render)?),
-            }),
+            Entry::Vacant(entry) => entry.insert(Raster::new(self.raster, face, &self.render)?),
         })
     }
 
@@ -150,17 +141,14 @@ pub fn layout(sample: &Sample, options: &ShotOptions) -> Result<(u32, u32, Vec<P
     let mut fonts = Fonts::new(options, device)?;
     let regular = fonts.face(Style::Regular, 'M');
     let cell = match options.layout {
-        Layout::Device => cell_metrics(fonts.rasterizer(&regular)?.as_mut())?,
+        Layout::Device => cell_metrics(fonts.rasterizer(&regular)?)?,
         Layout::Gtk4 => {
             let render = RenderOptions {
                 pixels: logical,
                 ..fonts.render
             };
-            let mut at_one: Box<dyn Rasterizer> = match options.raster {
-                Raster::FreeType => Box::new(FreeType::new(&regular, &render)?),
-                Raster::Skrifa => Box::new(Skrifa::new(&regular, &render)?),
-            };
-            cell_metrics(at_one.as_mut())?
+            let mut at_one = Raster::new(options.raster, &regular, &render)?;
+            cell_metrics(&mut at_one)?
         }
     };
     let scale = match options.layout {
