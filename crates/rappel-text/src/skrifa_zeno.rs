@@ -55,6 +55,10 @@ impl Skrifa {
                 ScalerFont::hinted(font, ppem, HintOptions::auto_fallback().with_target(target))
             }
         };
+        if scaler.outline_source().is_none() {
+            tracing::warn!(path = %face.path().display(), "skrifa finds no outlines in a face");
+            return NO_OUTLINES.into();
+        }
         Ok(Skrifa {
             face: face.clone(),
             pixels: options.pixels,
