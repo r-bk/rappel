@@ -63,9 +63,18 @@ it.
   the run is empty whenever code outside the parser reads the state, and a
   new callback must start with `end_text`.
 - A row keeps its id while it moves; a row scrolled in or reset gets a new
-  one. Every change to the cells of a row goes through `Grid::row_mut`, which
-  marks the row damaged, so that the next snapshot copies it, and every
-  change to its wrap flag goes through `Grid::set_wrapped`.
+  one. Every change to the cells of a row goes through `Grid::row_mut` or
+  `Grid::row_mut_until`, which mark the row damaged, so that the next
+  snapshot copies it, and every change to its wrap flag goes through
+  `Grid::set_wrapped`.
+- A row knows the column from which its cells are all blanks of the
+  default style, so that a row scrolled in clears, and a row entering the
+  scrollback is trimmed, only up to it. `Grid::row_mut` moves it to the end
+  of the row; `Grid::row_mut_until` moves it only past the cells that its
+  caller writes, and serves the printing of characters: a run, a single
+  character, and a cell that joins or widens. The grid keeps a row of
+  default blanks as wide as itself and copies from it, so every change of
+  its width resizes that row too.
 - The selection holds line numbers that stay the same while rows scroll
   into the scrollback, and a copy of its cells that are on the screen,
   with the text they join. A change to a row, or a move within the screen,

@@ -758,7 +758,7 @@ impl State {
         let (row, col) = (self.cursor.row, self.cursor.col);
         let (now, rest) = text.split_at(text.len().min(self.cols - col));
         let pen = self.cursor.pen;
-        let cells = &mut self.grid().row_mut(row).cells;
+        let cells = &mut self.grid().row_mut_until(row, col + now.len()).cells;
         split_wide(cells, col, col + now.len());
         for (cell, &byte) in cells[col..].iter_mut().zip(now) {
             *cell = Cell::new(char::from(byte), pen, CellWidth::Narrow);
@@ -805,7 +805,7 @@ impl State {
         if push {
             self.last_plain = false;
             self.clusters.join(&mut cell, c);
-            self.grid().row_mut(row).cells[col] = cell;
+            self.grid().row_mut_until(row, col + 1).cells[col] = cell;
             if self.clusters.full() {
                 self.collect_clusters();
             }
@@ -829,7 +829,7 @@ impl State {
                 let erased = self.erased();
                 self.grid().insert_cells(row, col + 1, 1, erased);
             }
-            let cells = &mut self.grid().row_mut(row).cells;
+            let cells = &mut self.grid().row_mut_until(row, col + 2).cells;
             split_wide(cells, col + 1, col + 2);
             cells[col].set_width(CellWidth::Wide);
             cells[col + 1] = Cell::new(' ', *cells[col].style(), CellWidth::WideTail);
@@ -872,7 +872,7 @@ impl State {
             let erased = self.erased();
             self.grid().insert_cells(row, col, width, erased);
         }
-        let cells = &mut self.grid().row_mut(row).cells;
+        let cells = &mut self.grid().row_mut_until(row, col + width).cells;
         split_wide(cells, col, col + width);
         if width == 2 {
             cells[col] = Cell::new(c, pen, CellWidth::Wide);

@@ -12,11 +12,19 @@ pub(crate) struct Row {
     pub(crate) prompt: bool,
     pub(crate) damaged: bool,
     pub(crate) changed: u64,
+    pub(crate) written: u16,
+}
+
+impl Row {
+    pub(crate) fn written(&self) -> usize {
+        usize::from(self.written).min(self.cells.len())
+    }
 }
 
 pub(crate) struct Grid {
     pub(crate) rows: Vec<Row>,
     cols: usize,
+    blanks: Vec<Cell>,
     next_id: u64,
     changes: u64,
 }
@@ -26,6 +34,7 @@ impl Grid {
         let mut grid = Grid {
             rows: Vec::with_capacity(rows),
             cols,
+            blanks: vec![Cell::default(); cols],
             next_id: first_id,
             changes: 0,
         };
@@ -52,17 +61,27 @@ impl Grid {
     }
 
     fn new_row(&mut self, style: Style) -> Row {
-        self.blank_row(Vec::new(), style)
+        self.blank_row(Vec::new(), 0, style)
     }
 
-    fn blank_row(&mut self, mut cells: Vec<Cell>, style: Style) -> Row {
-        cells.clear();
-        cells.resize(self.cols, Cell::blank(style));
-        self.make_row(Line {
+    fn blank_row(&mut self, mut cells: Vec<Cell>, written: usize, style: Style) -> Row {
+        let plain = style == Style::default();
+        if plain && cells.len() == self.cols {
+            debug_assert!(cells[written..].iter().all(|cell| *cell == Cell::default()));
+            cells[..written].copy_from_slice(&self.blanks[..written]);
+        } else {
+            cells.clear();
+            cells.resize(self.cols, Cell::blank(style));
+        }
+        let mut row = self.make_row(Line {
             cells,
             wrapped: false,
             prompt: false,
-        })
+        });
+        if plain {
+            row.written = 0;
+        }
+        row
     }
 
     pub(crate) fn make_row(&mut self, line: Line) -> Row {
@@ -75,11 +94,13 @@ impl Grid {
             prompt: line.prompt,
             damaged: true,
             changed: self.touch(),
+            written: u16::MAX,
         }
     }
 
     pub(crate) fn rebuild(&mut self, cols: usize, rows: usize, lines: Vec<Line>) {
         self.cols = cols;
+        self.blanks.resize(cols, Cell::default());
         self.rows.clear();
         for mut line in lines {
             line.cells.resize(cols, Cell::default());
@@ -105,6 +126,7 @@ impl Grid {
                 cells.resize(cols, Cell::default());
             }
             self.cols = cols;
+            self.blanks.resize(cols, Cell::default());
         }
         while self.rows.len() < rows {
             let row = self.new_row(Style::default());
@@ -119,11 +141,18 @@ impl Grid {
         }
     }
 
+    #[inline]
     pub(crate) fn row_mut(&mut self, row: usize) -> &mut Row {
+        self.row_mut_until(row, usize::MAX)
+    }
+
+    #[inline]
+    pub(crate) fn row_mut_until(&mut self, row: usize, end: usize) -> &mut Row {
         let changed = self.touch();
         let row = &mut self.rows[row];
         row.damaged = true;
         row.changed = changed;
+        row.written = row.written.max(u16::try_from(end).unwrap_or(u16::MAX));
         row
     }
 
@@ -193,8 +222,9 @@ impl Grid {
             if let Some((history, clusters)) = history.as_mut() {
                 history.push(&mut self.rows[row], clusters);
             }
+            let written = self.rows[row].written();
             let cells = std::mem::take(&mut self.rows[row].cells);
-            self.rows[row] = self.blank_row(cells, style);
+            self.rows[row] = self.blank_row(cells, written, style);
         }
         if history.is_some() {
             self.touch_rows(bottom + 1, self.rows.len());

@@ -2,7 +2,7 @@ mod common;
 
 use common::dump;
 use insta::assert_snapshot;
-use rappel_vt::{SelectionKind, Snapshot, Terminal};
+use rappel_vt::{Cell, SelectionKind, Snapshot, Terminal};
 
 fn lines(term: &mut Terminal, n: usize) {
     for i in 0..n {
@@ -271,4 +271,46 @@ fn setting_the_view_drops_its_fraction() {
     term.scroll_view_by(4.5);
     term.set_scrollback_limit(500);
     assert_eq!(term.view_fraction(), 0.0);
+}
+
+fn cells(snap: &Snapshot) -> Vec<Vec<Cell>> {
+    snap.rows().iter().map(|row| row.cells().to_vec()).collect()
+}
+
+// Exercises the rows that scroll into the scrollback: they keep all their
+// cells, whatever wrote them, so the view shows them as the screen did.
+// Simulates output of every kind scrolled off by line feeds, then the user
+// scrolling back to it.
+#[test]
+fn rows_scrolled_off_keep_their_cells() {
+    let writers = [
+        "abc",
+        "\u{430}\u{431}",
+        "\x1b[41m\x1b[K\x1b[m",
+        "\x1b#8",
+        "ab\x1b[1;1H\x1b[2@",
+        "ab\x1b[1;1H\x1b[4hc",
+        "\u{4e00}\u{4e00}",
+        "e\u{301}",
+        "\u{2764}\u{fe0f}",
+        "\x1b[2;6Hx",
+    ];
+    for writer in writers {
+        let mut term = Terminal::new(6, 2);
+        let mut snap = Snapshot::default();
+        // Write, and keep the cells that the screen shows.
+        term.advance(writer.as_bytes());
+        term.snapshot(&mut snap);
+        let shown = cells(&snap);
+        // Scroll both rows off from the last row, and the view back to them.
+        term.advance(b"\x1b[2;1H\n\n");
+        term.scroll_view_up(2);
+        // A new snapshot copies the rows from the scrollback, where one
+        // kept up to date would keep the cells it copied from the screen.
+        let mut snap = Snapshot::default();
+        term.snapshot(&mut snap);
+        // The view shows the cells that the screen showed, above the row
+        // below it that it holds.
+        assert_eq!(cells(&snap)[..shown.len()], shown, "{writer:?}");
+    }
 }
