@@ -213,6 +213,7 @@ impl Grid {
     }
 }
 
+#[inline]
 pub(crate) fn split_wide(cells: &mut [Cell], start: usize, end: usize) {
     if start > 0 && cells.get(start).map(Cell::width) == Some(CellWidth::WideTail) {
         let style = cells[start - 1].style().erased();
