@@ -1300,6 +1300,7 @@ dependencies = [
 name = "rappel-unsafe"
 version = "0.0.0"
 dependencies = [
+ "fontconfig",
  "raw-window-handle",
  "tighterror",
  "tighterror-build",
@@ -1307,6 +1308,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-server",
+ "yeslogic-fontconfig-sys",
 ]
 
 [[package]]
