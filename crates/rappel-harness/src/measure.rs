@@ -273,7 +273,7 @@ fn typed_area(window: &Window, typed: Typed, bounds: (u32, u32)) -> Area {
 }
 
 fn strip_area(window: &Window, bounds: (u32, u32)) -> Area {
-    let middle = window.y + window.height / 2;
+    let middle = window.y + window.height / 4;
     area((window.x, middle - STRIP / 2, window.width, STRIP), bounds)
 }
 
@@ -446,8 +446,8 @@ mod tests {
         let typed = |typed| rect(typed_area(&inside, typed, bounds));
         assert_eq!(typed(Typed::Middle), (252, 162, 16, 16));
         assert_eq!(typed(Typed::TopHalf), (100, 50, 320, 120));
-        // A strip 32 pixels high across its middle.
-        assert_eq!(rect(strip_area(&inside, bounds)), (100, 154, 320, 32));
+        // A strip 32 pixels high across the middle of its top half.
+        assert_eq!(rect(strip_area(&inside, bounds)), (100, 94, 320, 32));
         // The parts of a window beyond the monitor are left out.
         let corner = |x, y| rect(window_area(&window(x, y), bounds));
         assert_eq!(corner(-20, -10), (0, 0, 300, 230));
