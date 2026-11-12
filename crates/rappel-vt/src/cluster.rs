@@ -254,6 +254,7 @@ mod tests {
             prompt: false,
             damaged: false,
             changed: 0,
+            written: u16::MAX,
         }
     }
 

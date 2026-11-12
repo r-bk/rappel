@@ -459,6 +459,7 @@ which M2 measured already.
 | The sorted list asks for no format, and leaves out the fonts in formats that rappel cannot load                                                                                                                 | Chosen by the maintainer, as Pango sorts. fontconfig ranks fonts by format before the family and the charset ([fcmatch.c](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/src/fcmatch.c#L321-L334)), so a list asking for TrueType and CFF put every TrueType font before every CFF one: CJK ideographs came from Droid Sans Fallback in place of Noto Sans CJK, which `fc-match` picks. The main font is still asked for in these formats                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | No language goes into the query of the sorted list                                                                                                                                                              | Pango adds a language, of the locale or of the script of the text ([itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L834-L859)). On the maintainer's machine that language changed the font of 26 of the 89,604 characters that its fonts cover, and the language of the locale alone changed none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `print` keeps printable ASCII in a run, which goes into the grid at once before anything else that the parser hands over                                                                                        | vte hands each character to `print` alone ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L722-L729)), and under `light_cells` 63% of the IO thread went to `put_char` (measurements), which chose the screen, marked the row, checked both neighbours for halves of wide characters and moved the cursor for each character. A run does that once for each row it fills. The run ends with each read, so it keeps at most one read, 64 KiB. A character set other than ASCII, insert mode, and a cell before the run that may join its first character keep the path of one character at a time                                                                                                                                                                                                                                                                                                                                                                                         |
+| A row keeps the column from which its cells are all default blanks, and only the cells before it are cleared when the row scrolls in, or read when it enters the scrollback                                     | Under vtebench `scrolling` `Scrollback::push` took half of the IO thread, to compare cells while it looked for the end of the text of the row that left, and `Grid::scroll_up` a quarter, to fill the row that scrolled in with blanks (measurements). vtebench prints one letter on each line, so both walked a whole row for one cell. The blanks are copied from a row of them that the grid keeps, because `fill` wrote each cell one field at a time and took longer than the `resize` it replaced. A row that scrolls in with blanks of another style is still filled whole                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## Measurements
 
@@ -651,22 +652,23 @@ the commit before it, run one after the other, three times each. Each
 range covers the medians of the three runs. The commit message of each
 change gives the runs of the build before it, from the same sitting.
 Three sittings of the build with joined text in a table gave `scrolling`
-210 to 223, 215 to 219 and 209 to 214 ms.
+210 to 223, 215 to 219 and 209 to 214 ms. Written cells took six runs
+of each build, three at a time in turn.
 
-| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print | Grapheme classes | Sorted fallback fonts | ASCII runs    |
-| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- | ---------------- | --------------------- | ------------- |
-| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    | 8 to 10 ms       | 10 ms                 | 10 ms         |
-| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         | 9 ms             | 9 ms                  | 9 to 10 ms    |
-| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         | 10 ms            | 10 ms                 | 4 ms          |
-| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          | 9 ms             | 9 to 10 ms            | 7 to 8 ms     |
-| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms | 207 to 212 ms    | 206 to 216 ms         | 206 to 211 ms |
-| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms | 191 to 200 ms    | 190 to 202 ms         | 190 to 198 ms |
-| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms | 183 to 195 ms    | 185 to 202 ms         | 188 to 194 ms |
-| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         | 13 ms            | 13 ms                 | 7 ms          |
-| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms | 190 to 198 ms    | 188 to 200 ms         | 194 to 197 ms |
-| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms | 183 to 196 ms    | 189 to 204 ms         | 190 to 199 ms |
-| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         | 10 ms            | 10 ms                 | 8 ms          |
-| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         | 12 ms            | 11 to 12 ms           | 11 to 12 ms   |
+| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print | Grapheme classes | Sorted fallback fonts | ASCII runs    | Written cells |
+| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- | ---------------- | --------------------- | ------------- | ------------- |
+| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    | 8 to 10 ms       | 10 ms                 | 10 ms         | 11 to 12 ms   |
+| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         | 9 ms             | 9 ms                  | 9 to 10 ms    | 10 ms         |
+| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         | 10 ms            | 10 ms                 | 4 ms          | 4 ms          |
+| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          | 9 ms             | 9 to 10 ms            | 7 to 8 ms     | 8 ms          |
+| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms | 207 to 212 ms    | 206 to 216 ms         | 206 to 211 ms | 193 to 211 ms |
+| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms | 191 to 200 ms    | 190 to 202 ms         | 190 to 198 ms | 182 to 204 ms |
+| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms | 183 to 195 ms    | 185 to 202 ms         | 188 to 194 ms | 180 to 199 ms |
+| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         | 13 ms            | 13 ms                 | 7 ms          | 7 to 8 ms     |
+| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms | 190 to 198 ms    | 188 to 200 ms         | 194 to 197 ms | 178 to 204 ms |
+| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms | 183 to 196 ms    | 189 to 204 ms         | 190 to 199 ms | 182 to 210 ms |
+| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         | 10 ms            | 10 ms                 | 8 ms          | 8 to 9 ms     |
+| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         | 12 ms            | 11 to 12 ms           | 11 to 12 ms   | 12 to 13 ms   |
 
 - Under `scrolling` alone, with joined text in a table, perf found the
   IO thread and vtebench busy for the whole run, and the main thread for
@@ -719,6 +721,22 @@ Three sittings of the build with joined text in a table gave `scrolling`
   text without ASCII overlapped those before, but `print combining`,
   which puts a mark after each letter and so makes a run of each
   letter, took 1228 to 1268 us where it had taken 1199 to 1208 us.
+- Under `scrolling`, with ASCII runs, perf found the IO thread and
+  vtebench busy for the whole run of 10 s, vtebench in the kernel.
+  `Scrollback::push` took half of the IO thread and `Grid::scroll_up` a
+  quarter.
+- With written cells they took 0.8 s together, where they had taken
+  7.8 s, but the IO thread was busy for 7.4 s of the run, 4.2 s of it in
+  the kernel, where it had spent 0.6 s, and vtebench stayed in the kernel
+  for the whole run.
+- With written cells, the divan benchmarks took 156 to 158 us for
+  `output region` where they had taken 173 to 189 us, and the others
+  overlapped those before. Filled with `fill`, the blanks had taken
+  `print ascii` to 380 to 385 us and `output region` to 250 to 251 us.
+- With written cells `cursor_motion` took 11 to 12 ms in the harness,
+  where it had taken 8 to 11 ms. A divan case outside the benchmarks,
+  which writes a cursor move and a letter as `cursor_motion` does, took
+  272 to 280 us with written cells and 274 to 393 us without them.
 
 ## Hidden behaviour changes
 
@@ -874,5 +892,6 @@ Three sittings of the build with joined text in a table gave `scrolling`
 - [x] Sorted fallback fonts
 - [x] Frame pacing of the band
 - [x] ASCII runs
+- [x] Written cells
 - [ ] Performance
 - [ ] vttest

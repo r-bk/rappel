@@ -2,7 +2,7 @@ mod common;
 
 use common::{dump, screen};
 use insta::assert_snapshot;
-use rappel_vt::{Snapshot, Terminal};
+use rappel_vt::{Cell, Snapshot, Terminal};
 
 fn run(cols: u16, rows: u16, input: &str) -> String {
     screen(cols, rows, input.as_bytes())
@@ -239,4 +239,44 @@ fn snapshots_copy_the_rows_of_the_other_screen() {
     term.snapshot(&mut snap);
     assert!(snap.rows().iter().all(|r| r.damaged()));
     assert_eq!(snap.rows()[0].cells()[0].base(), 's');
+}
+
+// Exercises the rows that scrolling brings in: they hold only blank cells,
+// whatever wrote the rows whose memory they take over, on both screens, at
+// the width they had and after the window grows wider.
+// Simulates output of every kind scrolled off by line feeds.
+#[test]
+fn rows_scrolled_in_are_blank() {
+    let writers = [
+        "abc",
+        "\x1b[41m\x1b[K\x1b[m",
+        "\x1b#8",
+        "ab\x1b[1;1H\x1b[2@",
+        "\u{4e00}\u{4e00}",
+        "e\u{301}",
+        "\u{2764}\u{fe0f}",
+        "\x1b[2;6Hx",
+    ];
+    for screen in ["", "\x1b[?1049h"] {
+        for cols in [6, 9] {
+            for writer in writers {
+                let mut term = Terminal::new(6, 2);
+                let mut snap = Snapshot::default();
+                // Write and set the width, then scroll both rows off from
+                // the last row.
+                term.advance(screen.as_bytes());
+                term.advance(writer.as_bytes());
+                term.resize(cols, 2);
+                term.advance(b"\x1b[2;1H\n\n");
+                // Every cell of the rows that scrolled in is blank.
+                term.snapshot(&mut snap);
+                for row in snap.rows() {
+                    assert!(
+                        row.cells().iter().all(|cell| *cell == Cell::default()),
+                        "{screen:?} {cols} {writer:?}"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -41,6 +41,7 @@ impl Scrollback {
     pub(crate) fn push(&mut self, row: &mut Row, clusters: &Clusters) {
         let mut len = row.cells.len();
         if !row.wrapped {
+            len = row.written();
             let blank = Cell::default();
             while len > 0 && row.cells[len - 1] == blank {
                 len -= 1;
@@ -128,6 +129,7 @@ mod tests {
             prompt: false,
             damaged: false,
             changed: 0,
+            written: u16::MAX,
         }
     }
 
