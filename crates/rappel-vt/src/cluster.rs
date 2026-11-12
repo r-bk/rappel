@@ -4,6 +4,7 @@ use unicode_segmentation::GraphemeCursor;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub(crate) const MAX_CLUSTER_CHARS: usize = 32;
+pub(crate) const PLAIN_BELOW: char = '\u{300}';
 const FIRST_LIMIT: usize = 64 << 10;
 
 const VS16: char = '\u{fe0f}';
@@ -90,7 +91,7 @@ pub(crate) fn width(c: char) -> Option<usize> {
 }
 
 pub(crate) fn joins(base: char, rest: &str, c: char, scratch: &mut String) -> bool {
-    if c < '\u{300}' && base < '\u{300}' && rest.is_empty() {
+    if c < PLAIN_BELOW && base < PLAIN_BELOW && rest.is_empty() {
         return false;
     }
     scratch.clear();
@@ -117,12 +118,13 @@ pub(crate) fn widens(base: char, rest: &str, c: char, scratch: &mut String) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{Clusters, joins, widens, width};
+    use super::{Clusters, PLAIN_BELOW, joins, widens, width};
     use crate::{
         cell::{Cell, CellWidth, Style},
         grid::Row,
     };
     use std::ops::Range;
+    use unicode_segmentation::GraphemeCursor;
 
     fn split(text: &str) -> (char, &str) {
         let mut chars = text.chars();
@@ -180,6 +182,26 @@ mod tests {
         // Two regional indicators make one flag, and a third starts a new one.
         assert!(joins_text("\u{1f1fa}", '\u{1f1f8}'));
         assert!(!joins_text("\u{1f1fa}\u{1f1f8}", '\u{1f1e9}'));
+    }
+
+    // The shortcut of joins for two characters below U+0300 agrees with
+    // UAX #29: no such pair is one grapheme cluster.
+    // Simulates every pair of printable characters below U+0300.
+    #[test]
+    fn no_two_characters_below_u0300_join() {
+        let printable = |c: &char| width(*c).is_some();
+        let chars: Vec<char> = ('\u{20}'..PLAIN_BELOW).filter(printable).collect();
+        let mut text = String::new();
+        for &base in &chars {
+            for &c in &chars {
+                // Ask UAX #29 for a boundary between the two characters.
+                text.clear();
+                text.push(base);
+                text.push(c);
+                let mut cursor = GraphemeCursor::new(base.len_utf8(), text.len(), true);
+                assert_eq!(cursor.is_boundary(&text, 0), Ok(true), "{base:?} {c:?}");
+            }
+        }
     }
 
     // VS16 right after a base with an emoji presentation, and a second

@@ -1,7 +1,7 @@
 use crate::{
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
-    cluster::{self, Clusters, MAX_CLUSTER_CHARS},
+    cluster::{self, Clusters, MAX_CLUSTER_CHARS, PLAIN_BELOW},
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
@@ -251,6 +251,7 @@ struct State {
     modes: Modes,
     shape: CursorShape,
     last_cell: Option<(usize, usize)>,
+    last_plain: bool,
     last_char: Option<(char, usize)>,
     scratch: String,
     replies: String,
@@ -283,6 +284,7 @@ impl State {
             modes: Modes::default(),
             shape: CursorShape::default(),
             last_cell: None,
+            last_plain: false,
             last_char: None,
             scratch: String::new(),
             replies: String::new(),
@@ -714,6 +716,7 @@ impl State {
             return;
         };
         if let Some((row, col)) = self.last_cell
+            && !(self.last_plain && c < PLAIN_BELOW && width > 0)
             && self.join(row, col, c, width)
         {
             return;
@@ -738,6 +741,7 @@ impl State {
             && cell.width() == CellWidth::Narrow
             && cluster::widens(cell.base(), rest, c, &mut self.scratch);
         if push {
+            self.last_plain = false;
             self.clusters.join(&mut cell, c);
             self.grid().row_mut(row).cells[col] = cell;
             if self.clusters.full() {
@@ -815,6 +819,7 @@ impl State {
             cells[col] = Cell::new(c, pen, CellWidth::Narrow);
         }
         self.last_cell = Some((row, col));
+        self.last_plain = c < PLAIN_BELOW;
         self.last_char = Some((c, width));
         self.advance_cursor(width);
     }
