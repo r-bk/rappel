@@ -9,7 +9,7 @@ The only crate allowed to contain unsafe code (vision 6.3). The root
 - A new item needs the maintainer's approval.
 - Each item lives in a module of its own behind a feature, so that a crate
   builds only the dependencies of the items it uses: `wayland` for
-  `WaylandSurfaceHandle`.
+  `WaylandSurfaceHandle`, `fontconfig` for `FontCharset`.
 - `WaylandSurfaceHandle` hands out the raw pointer of a `wl_surface`. Nothing
   may destroy that surface while something made from the handle, such as a
   wgpu surface, still lives. In rappel that binds `rappel-linux` and the
@@ -17,3 +17,8 @@ The only crate allowed to contain unsafe code (vision 6.3). The root
   toplevel's.
 - libwayland-client is loaded at run time (`dlopen`), so building needs
   nothing from it.
+- `FontCharset` holds a reference to the charset of a fontconfig font,
+  taken from its pattern, so it stays valid after the pattern and the font
+  set that held it are gone. libfontconfig is loaded at run time too, as
+  the fontconfig crate loads it; the `dlopen` feature tells the calls of
+  `ffi_dispatch!` so.
