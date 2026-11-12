@@ -213,6 +213,25 @@ fn a_kept_snapshot_outlives_a_collection() {
     assert_eq!(text.trim_end(), "cafe\u{301}");
 }
 
+// Exercises an emoji sequence whose first and last characters are below
+// U+0300: the copyright sign, a zero width joiner and the registered sign
+// make one cluster (UAX #29, GB11), so the registered sign joins a cell
+// that already joined a character.
+// Simulates the shortcut for characters below U+0300 after such a cell.
+#[test]
+fn a_cell_that_joined_a_character_takes_the_next_one() {
+    let mut term = Terminal::new(5, 1);
+    let mut snap = Snapshot::default();
+    // Print the three characters and take a snapshot.
+    term.advance("\u{a9}\u{200d}\u{ae}".as_bytes());
+    term.snapshot(&mut snap);
+    // They share the first cell, and the cursor is after it.
+    let mut text = String::new();
+    snap.rows()[0].push_text(0, &mut text);
+    assert_eq!(text, "\u{a9}\u{200d}\u{ae}");
+    assert_eq!(snap.cursor().col, 1);
+}
+
 // Exercises a zero width character with nothing to join: it is dropped.
 // Simulates a stray combining mark at the start of a row.
 #[test]
