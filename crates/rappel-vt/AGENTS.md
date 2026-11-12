@@ -36,6 +36,15 @@ it.
   cells. A grapheme cluster takes the width of its first character; VS16
   right after it, or a second regional indicator, makes it two cells wide.
   A cell keeps at most `MAX_CLUSTER_CHARS` code points.
+- A cell holds the first character of its cluster and the id of the
+  characters joined to it, which live in one table of the terminal,
+  `Clusters`, so that cells copy without touching the heap. The table only
+  appends. Once the text that no cell holds, with the spans that find it,
+  makes it outgrow its limit, it walks every row of both screens and the
+  scrollback, keeps the text of their cells and gives them new ids. ED 3
+  and a new scrollback limit walk the rows at once. Whatever keeps cells
+  outside these rows, such as a snapshot row or the copy of the
+  selection, keeps their text, not their ids.
 - A `Wide` cell is always followed by its `WideTail`. Code that overwrites
   or moves cells calls `split_wide` first, so no cell keeps half of a wide
   character.
@@ -44,11 +53,11 @@ it.
   marks the row damaged, so that the next snapshot copies it, and every
   change to its wrap flag goes through `Grid::set_wrapped`.
 - The selection holds line numbers that stay the same while rows scroll
-  into the scrollback, and a copy of its cells that are on the screen. A
-  change to a row, or a move within the screen, gives the row a new stamp.
-  A row with a stamp newer than the selection is compared with the copy,
-  and the selection clears when a selected cell differs, or the wrap flag
-  of a row that it continues past.
+  into the scrollback, and a copy of its cells that are on the screen,
+  with the text they join. A change to a row, or a move within the screen,
+  gives the row a new stamp. A row with a stamp newer than the selection
+  is compared with the copy, and the selection clears when a selected cell
+  differs, or the wrap flag of a row that it continues past.
 - The scrollback keeps the rows that leave the top of the primary screen
   while the top margin is the first row, changes them only to reflow them
   on a resize, and stays under its limit in bytes. A row loses its

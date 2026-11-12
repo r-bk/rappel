@@ -414,9 +414,7 @@ mod tests {
             .iter()
             .map(|row| {
                 let mut line = String::new();
-                row.cells()
-                    .iter()
-                    .for_each(|cell| cell.push_text(&mut line));
+                (0..row.cells().len()).for_each(|col| row.push_text(col, &mut line));
                 line.trim_end().to_owned()
             })
             .collect()

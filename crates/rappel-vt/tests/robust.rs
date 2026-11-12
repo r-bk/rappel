@@ -261,7 +261,8 @@ fn check(term: &mut Terminal, snap: &mut Snapshot) {
                 }
                 _ => {}
             }
-            assert!(cell.rest().chars().count() < 32);
+            assert!(row.rest(i).chars().count() < 32);
+            assert_eq!(cell.joined(), !row.rest(i).is_empty());
         }
     }
 }

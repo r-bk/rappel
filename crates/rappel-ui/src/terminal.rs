@@ -126,11 +126,11 @@ impl TerminalView {
             }
             row.glyphs.clear();
             for drawn in &row.texts {
-                let Some(content) = cells.cells().get(drawn.col) else {
+                if drawn.col >= cells.cells().len() {
                     continue;
-                };
+                }
                 text.clear();
-                content.push_text(text);
+                cells.push_text(drawn.col, text);
                 placed.clear();
                 let at = (f64::from(drawn.x), drawn.baseline);
                 if fonts.place(scale, text, drawn.style, at, placed).is_err() {
@@ -451,7 +451,7 @@ fn cursor_cells(snapshot: &Snapshot) -> Option<(usize, Range<usize>)> {
 fn drawn(cell: &Cell) -> bool {
     matches!(cell.width(), CellWidth::Narrow | CellWidth::Wide)
         && !cell.style().attrs.contains(Attrs::HIDDEN)
-        && !(cell.base() == ' ' && cell.rest().is_empty())
+        && !(cell.base() == ' ' && !cell.joined())
 }
 
 fn font_style(attrs: Attrs) -> FontStyle {
@@ -609,7 +609,7 @@ mod tests {
         for (r, row) in layout.rows.iter().enumerate() {
             for text in &row.texts {
                 let mut content = String::new();
-                snap.rows()[r].cells()[text.col].push_text(&mut content);
+                snap.rows()[r].push_text(text.col, &mut content);
                 writeln!(
                     out,
                     "text {}:{} at {},{} \"{}\" {:?} {}",

@@ -217,7 +217,11 @@ many cells it takes and whether it joins a cell already written
   on, as it is unless a program turns it off, a character that continues
   the cluster of the character printed just before it joins that
   character's cell. A cell keeps up to 32 characters and drops the ones
-  after them. With mode 2027 off, only a character of width 0 joins.
+  after them. With mode 2027 off, only a character of width 0 joins. The
+  cell holds the first character, and the ones joined to it go into one
+  table of the terminal, so that a cell holds no pointer, and copying or
+  clearing a row only writes its memory (`Clusters` in
+  `crates/rappel-vt/src/cluster.rs`).
 - **The width of a cluster** is the width of its first character, with two
   exceptions that widen a one-cell cluster to two. One is variation
   selector 16 (U+FE0F) right after a character that has an emoji look,

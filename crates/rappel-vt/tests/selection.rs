@@ -120,6 +120,32 @@ fn a_selection_stays_on_its_lines() {
     assert_snapshot!(out);
 }
 
+// Exercises a selection over joined text: the same cluster written again
+// keeps it, also after the terminal collected the joined text that cells
+// lost, and another mark in its place clears it.
+// Simulates an accented word redrawn by a prompt while a program redraws
+// combining marks on another row.
+#[test]
+fn the_same_cluster_written_again_keeps_the_selection() {
+    let mut term = term(10, 3, "cafe\u{301}");
+    term.select(0, 0, SelectionKind::Cells);
+    term.extend_selection(0, 3);
+    // Write the same accented e again.
+    term.advance("\x1b[1;4He\u{301}".as_bytes());
+    assert_eq!(term.selection_text().as_deref(), Some("cafe\u{301}"));
+    // Redraw a cell of the last row 400 times, which drops 168 KB of joined
+    // text, past the first limit of 64 KiB, and write the e again.
+    let marks = "\u{301}".repeat(20);
+    for _ in 0..400 {
+        term.advance(format!("\x1b[3;1Hx{marks}").as_bytes());
+    }
+    term.advance("\x1b[1;4He\u{301}".as_bytes());
+    assert_eq!(term.selection_text().as_deref(), Some("cafe\u{301}"));
+    // A grave accent in place of the acute one clears it.
+    term.advance("\x1b[1;4He\u{300}".as_bytes());
+    assert_eq!(term.selection_text(), None);
+}
+
 // Exercises what clears a selection: output into a selected cell, an erase,
 // a scroll of a region through it, a row leaving the scrollback, a resize,
 // a switch of screens, RIS, and ED 3 over a selection in the scrollback.

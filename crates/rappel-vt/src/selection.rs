@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use crate::{
     cell::{Cell, CellWidth},
+    cluster::Clusters,
     grid::Row,
     scrollback::Scrollback,
 };
@@ -35,6 +36,7 @@ pub(crate) struct Selection {
 struct Kept {
     wrapped: bool,
     cells: Vec<Cell>,
+    joined: Vec<Box<str>>,
 }
 
 impl Selection {
@@ -58,6 +60,7 @@ impl Selection {
 
 pub(crate) struct Lines<'a> {
     pub(crate) history: Option<&'a Scrollback>,
+    pub(crate) clusters: &'a Clusters,
     pub(crate) screen: &'a [Row],
     pub(crate) first: u64,
     pub(crate) cols: usize,
@@ -116,16 +119,24 @@ impl Lines<'_> {
     fn kept(&self, selection: &Selection, line: u64) -> Kept {
         let row = self.row(line);
         let columns = selection.columns(line, self.cols).unwrap_or_default();
+        let mut joined = Vec::new();
         let cells = columns
             .map(|col| {
-                row.and_then(|row| row.cells.get(col))
-                    .cloned()
-                    .unwrap_or_default()
+                let mut cell = row
+                    .and_then(|row| row.cells.get(col))
+                    .copied()
+                    .unwrap_or_default();
+                if cell.joined() {
+                    joined.push(self.clusters.rest(&cell).into());
+                    cell.set_cluster(1);
+                }
+                cell
             })
             .collect();
         Kept {
             wrapped: line != selection.end.line && row.is_some_and(|row| row.wrapped),
             cells,
+            joined,
         }
     }
 
@@ -152,7 +163,10 @@ impl Lines<'_> {
                 continue;
             };
             for cell in row.cells.iter().take(columns.end).skip(columns.start) {
-                cell.push_text(&mut text);
+                if matches!(cell.width(), CellWidth::Narrow | CellWidth::Wide) {
+                    text.push(cell.base());
+                    text.push_str(self.clusters.rest(cell));
+                }
             }
             if row.wrapped && line != end.line {
                 continue;
@@ -301,7 +315,7 @@ impl Lines<'_> {
 }
 
 fn is_blank(cell: &Cell) -> bool {
-    cell.width() == CellWidth::WrapPad || (cell.base() == ' ' && cell.rest().is_empty())
+    cell.width() == CellWidth::WrapPad || (cell.base() == ' ' && !cell.joined())
 }
 
 fn is_word_char(c: char) -> bool {

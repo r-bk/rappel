@@ -1,7 +1,7 @@
 use crate::{
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
-    cluster::{self, MAX_CLUSTER_CHARS},
+    cluster::{self, Clusters, MAX_CLUSTER_CHARS},
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
@@ -123,6 +123,7 @@ impl Terminal {
 
     pub fn set_scrollback_limit(&mut self, bytes: usize) {
         self.state.scrollback.set_limit(bytes);
+        self.state.collect_clusters();
         self.state.clamp_view();
         self.state.check_selection();
     }
@@ -238,6 +239,7 @@ struct State {
     alternate: Grid,
     alternate_active: bool,
     scrollback: Scrollback,
+    clusters: Clusters,
     view: usize,
     fraction: u16,
     selection: Option<Selection>,
@@ -269,6 +271,7 @@ impl State {
             alternate: Grid::new(cols, rows, ALTERNATE_FIRST_ID),
             alternate_active: false,
             scrollback: Scrollback::new(),
+            clusters: Clusters::new(),
             view: 0,
             fraction: 0,
             selection: None,
@@ -454,6 +457,7 @@ impl State {
         let history = (!self.alternate_active).then_some(&self.scrollback);
         Lines {
             history,
+            clusters: &self.clusters,
             screen: &self.active().rows,
             first: history.map_or(0, Scrollback::evicted),
             cols: self.cols,
@@ -581,7 +585,7 @@ impl State {
         let screen = lines.split_off(start);
         for line in lines {
             let mut row = self.primary.make_row(line);
-            self.scrollback.push(&mut row);
+            self.scrollback.push(&mut row, &self.clusters);
         }
         self.primary.rebuild(cols, rows, screen);
         self.set_view(if self.view == 0 {
@@ -686,9 +690,10 @@ impl State {
         let reverse_video = self.modes.reverse_video;
         let selection = self.selection.as_ref();
         let columns = |(row, line)| (row, selection.and_then(|s| columns(s, line, cols)));
+        let clusters = &self.clusters;
         if self.alternate_active {
             let rows = self.alternate.rows.iter_mut().zip(0..).map(columns);
-            snap.update(rows, cols, cursor, reverse_video, fraction);
+            snap.update(rows, clusters, cols, cursor, reverse_video, fraction);
         } else {
             let first = self.scrollback.evicted();
             let start = self.scrollback.len() - view;
@@ -699,7 +704,7 @@ impl State {
                 .chain(screen)
                 .zip(first + start as u64..)
                 .map(columns);
-            snap.update(rows, cols, cursor, reverse_video, fraction);
+            snap.update(rows, clusters, cols, cursor, reverse_video, fraction);
         }
     }
 
@@ -720,26 +725,36 @@ impl State {
 
     fn join(&mut self, row: usize, col: usize, c: char, width: usize) -> bool {
         let grapheme = self.modes.grapheme;
-        let mut scratch = std::mem::take(&mut self.scratch);
-        let cell = &self.grid().rows[row].cells[col];
+        let mut cell = self.active().rows[row].cells[col];
+        let rest = self.clusters.rest(&cell);
         let joins = if grapheme {
-            cluster::joins(cell, c, &mut scratch)
+            cluster::joins(cell.base(), rest, c, &mut self.scratch)
         } else {
             width == 0
         };
-        let push = joins && cell.chars() < MAX_CLUSTER_CHARS;
+        let push = joins && 1 + rest.chars().count() < MAX_CLUSTER_CHARS;
         let widens = push
             && grapheme
             && cell.width() == CellWidth::Narrow
-            && cluster::widens(cell, c, &mut scratch);
-        self.scratch = scratch;
+            && cluster::widens(cell.base(), rest, c, &mut self.scratch);
         if push {
-            self.grid().row_mut(row).cells[col].push_char(c);
+            self.clusters.join(&mut cell, c);
+            self.grid().row_mut(row).cells[col] = cell;
+            if self.clusters.full() {
+                self.collect_clusters();
+            }
         }
         if widens {
             self.widen(row, col);
         }
         joins
+    }
+
+    fn collect_clusters(&mut self) {
+        let rows = self.primary.rows.iter_mut().chain(&mut self.alternate.rows);
+        let len = self.scrollback.len();
+        let rows = rows.chain(self.scrollback.rows_mut(0, len));
+        self.clusters.collect(rows);
     }
 
     fn widen(&mut self, row: usize, col: usize) {
@@ -853,7 +868,7 @@ impl State {
             self.grid().scroll_up(top, bottom, n, erased, None);
             return;
         }
-        let history = Some(&mut self.scrollback);
+        let history = Some((&mut self.scrollback, &self.clusters));
         self.primary.scroll_up(top, bottom, n, erased, history);
         if self.view > 0 {
             self.view = self.view.saturating_add(n.min(bottom + 1));
@@ -961,6 +976,7 @@ impl State {
             2 => grid.erase_rows(0, rows, erased),
             3 if !self.alternate_active => {
                 self.scrollback.clear();
+                self.collect_clusters();
                 self.set_view(0);
             }
             _ => {}
@@ -1171,7 +1187,7 @@ impl State {
         let fill = Cell::new('E', self.cursor.pen, CellWidth::Narrow);
         for row in 0..self.rows {
             let grid = self.grid();
-            grid.row_mut(row).cells.fill(fill.clone());
+            grid.row_mut(row).cells.fill(fill);
             grid.set_wrapped(row, false);
         }
         self.goto(0, 0);
@@ -1199,6 +1215,7 @@ impl State {
         self.alternate.reset();
         self.alternate_active = false;
         self.scrollback.clear();
+        self.clusters = Clusters::new();
         self.set_view(0);
         self.selection = None;
         self.cursor = Cursor::default();
@@ -1546,4 +1563,26 @@ fn rgb(values: &[u16]) -> Option<Color> {
         u8::try_from(*g).ok()?,
         u8::try_from(*b).ok()?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Terminal;
+
+    // Exercises the memory of the table of joined text: ED 3 drops the text
+    // of the rows that it clears at once, without waiting for the table to
+    // outgrow its limit.
+    // Simulates accented lines scrolled off, then `clear`, which sends ED 3.
+    #[test]
+    fn ed_3_drops_the_joined_text_of_the_scrollback() {
+        let mut term = Terminal::new(10, 2);
+        // Scroll ten lines with an accented e into the scrollback.
+        for _ in 0..10 {
+            term.advance("e\u{301}\r\n".as_bytes());
+        }
+        assert!(term.state.clusters.size() > 0);
+        // Clear the screen and the scrollback.
+        term.advance(b"\x1b[H\x1b[2J\x1b[3J");
+        assert_eq!(term.state.clusters.size(), 0);
+    }
 }
