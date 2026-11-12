@@ -1,7 +1,7 @@
 use crate::{
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
-    cluster::{self, Clusters, MAX_CLUSTER_CHARS, PLAIN_BELOW},
+    cluster::{self, Classes, Clusters, MAX_CLUSTER_CHARS, PLAIN_BELOW},
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
@@ -254,6 +254,7 @@ struct State {
     last_plain: bool,
     last_char: Option<(char, usize)>,
     scratch: String,
+    classes: Classes,
     replies: String,
     events: Vec<Event>,
     colors: Option<Colors>,
@@ -287,6 +288,7 @@ impl State {
             last_plain: false,
             last_char: None,
             scratch: String::new(),
+            classes: Classes::new(),
             replies: String::new(),
             events: Vec::new(),
             colors: None,
@@ -731,7 +733,7 @@ impl State {
         let mut cell = self.active().rows[row].cells[col];
         let rest = self.clusters.rest(&cell);
         let joins = if grapheme {
-            cluster::joins(cell.base(), rest, c, &mut self.scratch)
+            cluster::joins(cell.base(), rest, c, &mut self.scratch, &mut self.classes)
         } else {
             width == 0
         };

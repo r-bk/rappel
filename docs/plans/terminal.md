@@ -456,6 +456,7 @@ which M2 measured already.
 | rappel makes its GPU instance before it connects to Wayland, so that it drops the instance once its window has left the screen                                                                                  | NVK, the Vulkan driver for NVIDIA GPUs on nouveau, opens its GPU in every Vulkan instance ([nvk_wsi.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/nouveau/vulkan/nvk_wsi.c#L25-L30)) and closes it with the instance ([nvkmd_nouveau_pdev.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_pdev.c#L147-L148)). nouveau powers an idle GPU down after 5 s ([nouveau_drm.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/nouveau/nouveau_drm.c#L686)) and up again for a close ([L1291](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/nouveau/nouveau_drm.c#L1291)), which takes about 2 s on the maintainer's laptop. The window leaves with the Wayland connection, which the wgpu surface keeps open (`rappel-unsafe`)                                                                                                                                                                      |
 | A cell holds the first character of its cluster and the id of the characters joined to it, in a table of the terminal that drops the text no cell holds once that text outgrows its limit                       | Under vtebench a quarter of the IO thread went to the rows that scrolling fills (measurements). Each cell held its joined text on the heap, so a row was filled, copied and dropped one cell at a time; a cell without a pointer is plain memory, which Rust fills and copies in bulk and drops without a pass. The table only appends, so overwriting a cell frees nothing; the limit, at least twice what it kept, text and spans, and one byte for each cell of both screens and the scrollback, lets at least that much go between two walks over every cell. ED 3 and a new scrollback limit walk at once, so that a cleared scrollback gives its memory back                                                                                                                                                                                                                                                                                                                                          |
 | A character below U+0300 that follows a cell holding one such character alone does not read that cell back to check whether it joins it                                                                         | No such pair joins, and the check already answered without [UAX #29](https://www.unicode.org/reports/tr29/) for it, so only the read of the cell was left: a quarter of the IO thread under `light_cells` (measurements)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Each character of the Basic Multilingual Plane gets a class from the cursor of UAX #29 when it is first printed, and two simple characters, or a joining one after a simple or joining one, skip the cursor     | Under `unicode` the check whether a character joins took two fifths of the IO thread, nearly all of it in the cursor of unicode-segmentation (measurements), which keeps the categories of [UAX #29](https://www.unicode.org/reports/tr29/) to itself. So rappel asks the cursor: a character is joining when it joins a letter (GB9, GB9a), and simple when it joins neither a Hangul leading consonant nor a Hangul syllable (GB6 to GB8), joins no letter after it (GB9b) and takes an accent (GB4, GB5). Every other rule that joins two characters has a joiner, a mark or a regional indicator before the second one, and the regional indicators lie past the plane. A test compares the classes with the cursor for every character of the plane after clusters of each category. The classes take 16 KiB for each terminal. Precomposed Hangul syllables are of the other class, so Korean text still asks the cursor                                                                              |
 
 ## Measurements
 
@@ -643,20 +644,20 @@ change gives the runs of the build before it, from the same sitting.
 Three sittings of the build with joined text in a table gave `scrolling`
 210 to 223, 215 to 219 and 209 to 214 ms.
 
-| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print |
-| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- |
-| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    |
-| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         |
-| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         |
-| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          |
-| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms |
-| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms |
-| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms |
-| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         |
-| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms |
-| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms |
-| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         |
-| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         |
+| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print | Grapheme classes |
+| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- | ---------------- |
+| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    | 8 to 10 ms       |
+| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         | 9 ms             |
+| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         | 10 ms            |
+| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          | 9 ms             |
+| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms | 207 to 212 ms    |
+| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms | 191 to 200 ms    |
+| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms | 183 to 195 ms    |
+| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         | 13 ms            |
+| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms | 190 to 198 ms    |
+| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms | 183 to 196 ms    |
+| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         | 10 ms            |
+| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         | 12 ms            |
 
 - Under `scrolling` alone, with joined text in a table, perf found the
   IO thread and vtebench busy for the whole run, and the main thread for
@@ -675,6 +676,11 @@ Three sittings of the build with joined text in a table gave `scrolling`
   thread went to `print`, half of that to reading back the cell just
   written to check whether the next character joins it, and a quarter to
   `put_char`.
+- Under `unicode`, with the cheaper print, the IO thread was busy for the
+  whole run, and so was the main thread, nearly all of it matching fonts
+  in fontconfig. A quarter of the IO thread went to looking up the
+  grapheme categories of the cursor of unicode-segmentation, and a sixth
+  to the rest of the check whether a character joins the cell before it.
 
 ## Hidden behaviour changes
 
@@ -817,5 +823,6 @@ Three sittings of the build with joined text in a table gave `scrolling`
 - [x] Joined text in a table
 - [x] One wake per snapshot
 - [x] Cheaper print
+- [x] Grapheme classes
 - [ ] Performance
 - [ ] vttest
