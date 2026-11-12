@@ -206,22 +206,20 @@ builds on another:
     records the results, and vision 17 says what on par means, by the
     medians of three runs. Four pull requests: Ptyxis and the exit in
     `measure`, then frame pacing, then throughput, then the results.
-19. **Performance.** rappel's throughput and frame pacing come on par
-    with those of foot and Alacritty (vision 17); its key latency already
-    is. Each change removes a cost that a profile shows, in a pull request
-    of its own, whose message gives the benchmarks before and after it,
-    and this plan records them. The profiles of step 18 show the grid
-    while lines scroll, which takes most of the IO thread under vtebench
-    as a whole; the path of each character through `print`, `put_char`
-    and the check whether it joins the cell before, most of it under
-    `light_cells`; the grapheme check past U+02FF, half of it under
-    `unicode`; the scrollback; a fontconfig match on the main thread for
-    the first use of each character that the font lacks; the main thread
-    spinning on the lock of the IO thread; and the subsurface of the
-    band, whose frames GNOME Shell shows three times out of four under a
-    flood. Steps 3 and 4 put the grid at about 11 of the 14.8 ns that an
-    ASCII character takes, the grapheme check at about 10 ns per
-    character, and the scrollback at 220 to 290 ns per line. Where a gap
+19. **Performance.** rappel's throughput comes on par with that of foot and
+    Alacritty (vision 17); its key latency and frame pacing already are.
+    Each change removes a cost that a profile shows, in a pull request of
+    its own, whose message gives the benchmarks before and after it, and
+    this plan records them. The profiles of step 18 show the grid while
+    lines scroll, which takes most of the IO thread under vtebench as a
+    whole; the path of each character through `print`, `put_char` and the
+    check whether it joins the cell before, most of it under `light_cells`;
+    the grapheme check past U+02FF, half of it under `unicode`; the
+    scrollback; a fontconfig match on the main thread for the first use of
+    each character that the font lacks; and the main thread spinning on the
+    lock of the IO thread. Steps 3 and 4 put the grid at about 11 of the
+    14.8 ns that an ASCII character takes, the grapheme check at about 10 ns
+    per character, and the scrollback at 220 to 290 ns per line. Where a gap
     stays, this plan records what keeps rappel from closing it.
 20. **vttest.** The basics pass: menus 1, 2, 3, 6, 8 and 10, and in menu 11
     the VT220 items DECTCEM, ECH and DECSTR, run as `vttest -u 24x80.80`.
@@ -443,14 +441,14 @@ which M2 measured already.
 | The exit is timed from the Ctrl+D that ends `cat` to the first frame that shows the window gone, and the reference client ends on D                                                                             | The maintainer saw the window of rappel stay on screen for seconds after its shell exited. A frame shows when the window has left, as the frames of the key latency show its echo, and the reference client gives a baseline: how soon GNOME Shell drops the window of a client that ends                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `measure` waits 300 ms before each start, and 1 s after a client shows before it ends the client, unless `--pause` asks for longer                                                                              | Until step 18 `measure` waited 300 ms before each start. An idle NVIDIA GPU on nouveau powers down 5 s after its last use at the earliest ([nouveau_drm.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/nouveau/nouveau_drm.c#L686)), and a client that opens or closes it wakes it for about 2 s. On the maintainer's laptop it was still awake after 10 s in most runs and after 20 s in none, so a run with `--pause 20000` shows what a client pays when its Vulkan driver wakes that GPU                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Ptyxis runs with an empty `PATH` and its command by absolute paths                                                                                                                                              | Ptyxis 50.1 runs every command through `systemd-run --user --scope` when it finds `systemd-run` in `PATH` ([ptyxis-run-context.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/agent/ptyxis-run-context.c#L1078-L1146)), and the session of the harness has no systemd user manager, so the command failed at once. The start-up of Ptyxis leaves out that scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Frame pacing is timed while each terminal prints `seq` up to a billion, from 2 s of frames of a strip 32 px high across the middle of its window                                                                | Every refresh then has new numbers to show, so a refresh that a terminal skips leaves a longer interval between two frames that changed. The output fills the middle of the window in every terminal, and a strip keeps a few seconds of frames small                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Frame pacing is timed while each terminal prints `seq` up to a billion, from 2 s of frames of a strip 32 px high across the middle of the top half of its window                                                | Every refresh then has new numbers to show, so a refresh that a terminal skips leaves a longer interval between two frames that changed. The output fills the top half of the window in every terminal: the band of rappel takes the top half of its window, the others the whole of it. Across the middle of the window the strip lay on the last row of the band, which `seq` often leaves holding only the cursor, so frames there looked the same (measurements). A strip keeps a few seconds of frames small                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | The reference client draws its other color on every frame callback in frame pacing                                                                                                                              | It gives the floor: a client that skips no refresh, which shows 60 frames a second on the 60 Hz monitor of the harness                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Recordings ask Mutter for a maximum frame rate of 0/1                                                                                                                                                           | Mutter skips a frame that follows the last one it recorded sooner than the maximum frame rate of the stream allows ([meta-stream-source.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-stream-source.c#L1617-L1635)), at most the refresh rate of the monitor ([L1774-L1788](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-stream-source.c#L1774-L1788), [meta-stream-source-monitor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-stream-source-monitor.c#L126)). It times frames in shared memory from an idle callback after the paint ([L132-L144](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-stream-source-monitor.c#L132-L144)), so the animated reference client showed in every other frame. 0/1 turns the check off, and the key latency of the reference client measured the same with it                                                                                                         |
 | vtebench runs in every terminal at the grid of rappel's band: foot and Alacritty take it on their command lines, and Ptyxis from GSettings                                                                      | Chosen by the maintainer. vtebench sizes the output of some benchmarks by the grid ([dense_cells](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/dense_cells/benchmark)), so the time of a sample compares only at one grid. Ptyxis takes the size of a new window from `default-columns` and `default-rows` while `restore-window-size` is off ([ptyxis-window.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-window.c#L2292-L2298))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `measure` reports the median time of a vtebench sample and the grid that each terminal took                                                                                                                     | vtebench writes the time of each sample, in milliseconds, without its size ([dat.rs](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/src/format/dat.rs)), which is 1 MiB or more by default ([cli.rs](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/src/cli.rs#L23-L24)). A script writes `stty size` once vtebench has ended, which shows the grid that the terminal took: at the start of the script foot still gave 80 by 24                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | On par means doing at least as well as the faster of foot and Alacritty, by the median of three runs                                                                                                            | Chosen by the maintainer from the runs of step 18. rappel's key latency already meets it, and its throughput meets it in no benchmark of vtebench (Measurements). vtebench reports whole milliseconds, so on its shortest benchmarks one millisecond decides                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Start-up keeps no target                                                                                                                                                                                        | Chosen by the maintainer, as ADR 0003 decided. Most of rappel's 305 to 327 ms go to the Vulkan drivers, which took 228 to 282 ms in ADR 0003, and it takes 2.3 s when NVK has to wake the NVIDIA GPU (Measurements)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| No new ADR reopens wgpu, and step 19 looks for the cause of the frames that the band loses                                                                                                                      | The band loses frames only as a subsurface: window mode presents through the same swapchain and loses none. A native Vulkan backend would present through the same Mesa driver, so no measurement points at wgpu, but whether Mesa or GNOME Shell drops the frames is not isolated. The start-up goes to the Vulkan drivers (ADR 0003)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| No new ADR reopens wgpu                                                                                                                                                                                         | No measurement puts a cost on wgpu: the band shows a new frame at every refresh while output floods it, as foot and Alacritty do (measurements), and its key latency is lower than theirs. The start-up goes to the Vulkan drivers (ADR 0003)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Performance work starts from a profile, and each change carries the benchmarks before and after it                                                                                                              | The numbers of steps 3 and 4 say how long the whole takes, not where the time goes, and a change that moves no benchmark only adds code                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | The vttest basics are the menus and items of step 20                                                                                                                                                            | They cover what a VT100 and VT220 text terminal shows. They leave out double-size characters, the interactive keyboard test, VT52 mode, the VT100's hardware bugs, 8-bit controls, the printer, soft fonts, DECUDK and VT320 and later. `24x80.80` keeps vttest at 80 columns, because rappel does not switch to 132                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | rappel makes its GPU instance before it connects to Wayland, so that it drops the instance once its window has left the screen                                                                                  | NVK, the Vulkan driver for NVIDIA GPUs on nouveau, opens its GPU in every Vulkan instance ([nvk_wsi.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/nouveau/vulkan/nvk_wsi.c#L25-L30)) and closes it with the instance ([nvkmd_nouveau_pdev.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_pdev.c#L147-L148)). nouveau powers an idle GPU down after 5 s ([nouveau_drm.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/nouveau/nouveau_drm.c#L686)) and up again for a close ([L1291](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/nouveau/nouveau_drm.c#L1291)), which takes about 2 s on the maintainer's laptop. The window leaves with the Wayland connection, which the wgpu surface keeps open (`rappel-unsafe`)                                                                                                                                                                      |
@@ -582,15 +580,20 @@ three starts:
 | Alacritty | 110.5 ms                  |
 
 Frame pacing, from 3 s of frames while each terminal prints `seq`, with
-`--flood 3000`:
+`--flood 3000`, measured again in step 19 across the middle of the top
+half of each window, with rappel built from its sorted fallback fonts.
+The median of the three runs is 60.0 frames a second for every client.
+Across the middle of the window, the same build of rappel gave 44.9 to
+48.4 frames a second, and step 18 had measured 43.3 to 47.0, with a p95
+interval of 49.9 to 50.1 ms.
 
-| Client    | Frames a second | Interval, p95   | Longest interval  |
-| --------- | --------------- | --------------- | ----------------- |
-| Reference | 60.0            | 16.8 ms         | 17.2 to 17.3 ms   |
-| rappel    | 43.3 to 47.0    | 49.9 to 50.1 ms | 116.5 to 133.3 ms |
-| Ptyxis    | 59.5 to 60.0    | 17.0 ms         | 17.2 to 41.6 ms   |
-| foot      | 60.0            | 16.9 to 17.0 ms | 17.1 to 17.6 ms   |
-| Alacritty | 60.0            | 16.9 ms         | 17.2 ms           |
+| Client    | Frames a second | Interval, p95   | Longest interval |
+| --------- | --------------- | --------------- | ---------------- |
+| Reference | 60.0            | 16.8 ms         | 17.9 to 20.3 ms  |
+| rappel    | 59.9 to 60.0    | 16.8 to 16.9 ms | 17.0 to 23.3 ms  |
+| Ptyxis    | 60.0            | 16.9 ms         | 17.1 to 17.4 ms  |
+| foot      | 60.0            | 16.9 ms         | 18.1 to 18.5 ms  |
+| Alacritty | 60.0            | 16.9 ms         | 17.1 to 20.6 ms  |
 
 Throughput, as the median time of a vtebench sample of 1 MiB or more, at
 the grid of the band, 128 by 18:
@@ -619,11 +622,13 @@ calls too.
   main thread used 1.0 s of CPU. A probe outside `measure`, built with
   logs of its own, showed the main thread take a snapshot every 16.7 ms,
   wait at most 0.9 ms for the lock and present in under 1 ms, and the
-  GPU finish 1 to 3 ms later. GNOME Shell still showed the previous image
-  of the band in 45 to 61 of 180 frames. In window mode, at 80 by 24, the
-  same probe saw all 180 frames change, in two runs.
+  GPU finish 1 to 3 ms later. Across the middle of the window, 45 to 61
+  of 180 frames showed the same image as the frame before. In window
+  mode, at 80 by 24, the same probe saw all 180 frames change, in two
+  runs.
 - With Fifo in place of Mailbox, which took a local change to rappel, a
-  present waited up to 1 s, and the band showed 16 or 17 frames in 3 s.
+  present waited up to 1 s, and 16 or 17 frames changed in 3 s across the
+  middle of the window.
 - Under vtebench as a whole the IO thread was busy for the whole run. A
   quarter of its samples fell in the rows of cells that scrolling
   allocates and fills (`Grid::scroll_up` and `Vec<Cell>::resize`), 30%
@@ -684,6 +689,15 @@ Three sittings of the build with joined text in a table gave `scrolling`
   in fontconfig. A quarter of the IO thread went to looking up the
   grapheme categories of the cursor of unicode-segmentation, and a sixth
   to the rest of the check whether a character joins the cell before it.
+- A probe that asked for presentation feedback on each commit of the
+  band found that GNOME Shell presented all 180 commits of 3 s of `seq`,
+  each at a refresh of its own, 14 to 18 ms after the commit, and
+  discarded none
+  ([presentation-time](https://wayland.app/protocols/presentation-time)).
+  The strip across the middle of the window covered the last row of the
+  band and the desktop below it, and that row often held only the cursor,
+  in two frames in a row. Across the middle of the band all 180 frames
+  changed, in two runs.
 - Finding a font for each of the 46,606 characters of `unicode`, in a
   release build outside the harness, took 18.3 s with a fontconfig match
   for each character that Ubuntu Mono lacks, 161 ms with one sorted list
@@ -809,6 +823,8 @@ Three sittings of the build with joined text in a table gave `scrolling`
   maintainer's machine: CJK ideographs come from Noto Sans CJK in place of
   Droid Sans Fallback, and 12,240 characters that drew as glyph 0 get a
   font that has them.
+- From step 19 `measure` times frame pacing across the middle of the top
+  half of each window, where it took the middle of the window.
 
 ## Progress
 
@@ -845,5 +861,6 @@ Three sittings of the build with joined text in a table gave `scrolling`
 - [x] Cheaper print
 - [x] Grapheme classes
 - [x] Sorted fallback fonts
+- [x] Frame pacing of the band
 - [ ] Performance
 - [ ] vttest
