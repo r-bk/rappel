@@ -201,7 +201,7 @@ starts. The planned set:
 | `rappel-sysmon`  | Sampler trait, the Linux `/proc` sampler, history rings                                                                                                                                                                                                                                              |
 | `rappel-config`  | Finds, loads and watches `config.kdl`, and offers a small reader API over its nodes that reports errors with their place in the file. Each crate owns its options struct and reads it through this API, so the file format stays inside this crate                                                   |
 | `rappel-linux`   | The Wayland backend (smithay-client-toolkit, calloop): keyboard through xkbcommon with compose and dead keys, key repeat, clipboard, primary selection, drag and drop, text-input-v3, layer-shell. The freedesktop side (zbus): portals, the D-Bus single instance, and a systemd scope per tab (12) |
-| `rappel-unsafe`  | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its first item is a Wayland surface handle for wgpu (6.3)                                                                                                                                                             |
+| `rappel-unsafe`  | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its items are a Wayland surface handle for wgpu and the charset of a fontconfig font (6.3)                                                                                                                            |
 | `xtask`          | The local check pipeline and developer commands                                                                                                                                                                                                                                                      |
 | `rappel-textlab` | A developer tool, not shipped: renders text through `rappel-text` and `rappel-render` to PNG, compares it with screenshots cell by cell, and times rasterization and wgpu start-up (M1)                                                                                                              |
 | `rappel-harness` | A developer tool, not shipped: runs an isolated headless GNOME Shell for the `rappel-linux` tests, and measures start-up, exit, frame pacing, key-to-photon latency and throughput of rappel, Ptyxis, foot and Alacritty through Mutter's ScreenCast and RemoteDesktop and vtebench (M2, M3)         |
@@ -215,7 +215,7 @@ a second backend appears.
 rappel (bin)
   +-- rappel-linux --+-- rappel-unsafe
   |                  +-- rappel-vt          KeyEvent
-  +-- rappel-render --+-- rappel-ui --+-- rappel-text
+  +-- rappel-render --+-- rappel-ui --+-- rappel-text --+-- rappel-unsafe   charsets
   |                   |               +-- rappel-vt       row snapshots
   |                   |               +-- rappel-sysmon   history
   |                   +-- rappel-text   glyph bitmaps
@@ -238,8 +238,9 @@ rappel-harness (developer tool)
 - Library crates never depend on a platform backend.
 - `rappel-config` and `rappel-vt` depend on no other workspace crate. The
   binary hands `rappel-vt` its few options as plain values.
-- `rappel-text`, `rappel-sysmon` and `rappel-pty` depend on no workspace
-  crate other than `rappel-config`.
+- `rappel-sysmon` and `rappel-pty` depend on no workspace crate other than
+  `rappel-config`, and `rappel-text` on none other than `rappel-config` and
+  `rappel-unsafe`, which reads the charsets of fontconfig fonts for it.
 - A type that crosses crates lives in the crate that produces it: `KeyEvent`
   and the row snapshot in `rappel-vt`, the history in `rappel-sysmon`. So
   `rappel-linux` builds `KeyEvent`s directly, and `rappel-ui` reads snapshots
@@ -253,17 +254,23 @@ Every crate except `rappel-unsafe` forbids unsafe code through the workspace
 lints, and an attribute cannot relax `forbid`. `rappel-unsafe` exports only
 safe functions. Each item in it has a `// SAFETY:` comment and a test.
 
-The one known need today: wgpu's safe `create_surface` takes a type that
+The known needs today: wgpu's safe `create_surface` takes a type that
 implements raw-window-handle's `HasWindowHandle` and `HasDisplayHandle`.
 `wayland-backend` implements `HasDisplayHandle` behind its `rwh_06` feature,
 but no maintained crate implements `HasWindowHandle` for a client
 `wl_surface`, and building one takes an unsafe call. Contributing that
-implementation upstream to wayland-rs would empty the crate.
+implementation upstream to wayland-rs would remove the item.
+
+The fallback fonts of `rappel-text` are the fonts of fontconfig's sorted
+list whose charset, the characters that fontconfig records for a font,
+has the character, as in Pango. The fontconfig crate cannot read a
+charset, so `FontCharset` takes it from a pattern through the sys crate.
+A safe accessor in the fontconfig crate would remove that item.
 
 Everything else has a safe crate API: `pty-process` for the PTY,
 xkbcommon's `Keymap::new_from_string` for the keymap, read from its fd with
 safe calls, rustix for `/proc` reads, and the safe wrappers of the font
-libraries.
+libraries for the rest of what fonts need.
 
 ## 7. Threads and data flow
 

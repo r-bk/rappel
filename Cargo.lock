@@ -1266,6 +1266,7 @@ dependencies = [
  "fontconfig",
  "freetype-rs",
  "harfrust",
+ "rappel-unsafe",
  "skrifa",
  "tighterror",
  "tighterror-build",

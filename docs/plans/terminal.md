@@ -457,6 +457,9 @@ which M2 measured already.
 | A cell holds the first character of its cluster and the id of the characters joined to it, in a table of the terminal that drops the text no cell holds once that text outgrows its limit                       | Under vtebench a quarter of the IO thread went to the rows that scrolling fills (measurements). Each cell held its joined text on the heap, so a row was filled, copied and dropped one cell at a time; a cell without a pointer is plain memory, which Rust fills and copies in bulk and drops without a pass. The table only appends, so overwriting a cell frees nothing; the limit, at least twice what it kept, text and spans, and one byte for each cell of both screens and the scrollback, lets at least that much go between two walks over every cell. ED 3 and a new scrollback limit walk at once, so that a cleared scrollback gives its memory back                                                                                                                                                                                                                                                                                                                                          |
 | A character below U+0300 that follows a cell holding one such character alone does not read that cell back to check whether it joins it                                                                         | No such pair joins, and the check already answered without [UAX #29](https://www.unicode.org/reports/tr29/) for it, so only the read of the cell was left: a quarter of the IO thread under `light_cells` (measurements)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Each character of the Basic Multilingual Plane gets a class from the cursor of UAX #29 when it is first printed, and two simple characters, or a joining one after a simple or joining one, skip the cursor     | Under `unicode` the check whether a character joins took two fifths of the IO thread, nearly all of it in the cursor of unicode-segmentation (measurements), which keeps the categories of [UAX #29](https://www.unicode.org/reports/tr29/) to itself. So rappel asks the cursor: a character is joining when it joins a letter (GB9, GB9a), and simple when it joins neither a Hangul leading consonant nor a Hangul syllable (GB6 to GB8), joins no letter after it (GB9b) and takes an accent (GB4, GB5). Every other rule that joins two characters has a joiner, a mark or a regional indicator before the second one, and the regional indicators lie past the plane. A test compares the classes with the cursor for every character of the plane after clusters of each category. The classes take 16 KiB for each terminal. Precomposed Hangul syllables are of the other class, so Korean text still asks the cursor                                                                              |
+| Each chain asks fontconfig once for a sorted list of fonts, and a character that its main font lacks takes the first font of the list whose charset has the character                                           | Under `unicode` the main thread spent nearly all its time in fontconfig, matching a font for each character that Ubuntu Mono lacks (measurements). Pango sorts once for each font description and language, and takes the first font whose charset has the character ([pangofc-fontmap.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/pangofc-fontmap.c#L941-L946)), the steps that vision 10.2 names. Chosen by the maintainer, with `FontCharset` in `rappel-unsafe`, because the fontconfig crate cannot read a charset. Pango trims the list of each font whose characters all come in fonts before it. That changes no first font for a character, and rappel keeps them, so that a font skipped for its file or its cmap leaves the next one. The fontconfig crate sends `UnicodeCoverage::Trim` to `FcFontSort` as `FcFalse` ([lib.rs](https://docs.rs/crate/fontconfig/0.11.0/source/src/lib.rs#438)), so rappel passes it, and a test checks that the list keeps every font           |
+| The sorted list asks for no format, and leaves out the fonts in formats that rappel cannot load                                                                                                                 | Chosen by the maintainer, as Pango sorts. fontconfig ranks fonts by format before the family and the charset ([fcmatch.c](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/src/fcmatch.c#L321-L334)), so a list asking for TrueType and CFF put every TrueType font before every CFF one: CJK ideographs came from Droid Sans Fallback in place of Noto Sans CJK, which `fc-match` picks. The main font is still asked for in these formats                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| No language goes into the query of the sorted list                                                                                                                                                              | Pango adds a language, of the locale or of the script of the text ([itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L834-L859)). On the maintainer's machine that language changed the font of 26 of the 89,604 characters that its fonts cover, and the language of the locale alone changed none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## Measurements
 
@@ -644,20 +647,20 @@ change gives the runs of the build before it, from the same sitting.
 Three sittings of the build with joined text in a table gave `scrolling`
 210 to 223, 215 to 219 and 209 to 214 ms.
 
-| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print | Grapheme classes |
-| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- | ---------------- |
-| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    | 8 to 10 ms       |
-| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         | 9 ms             |
-| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         | 10 ms            |
-| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          | 9 ms             |
-| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms | 207 to 212 ms    |
-| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms | 191 to 200 ms    |
-| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms | 183 to 195 ms    |
-| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         | 13 ms            |
-| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms | 190 to 198 ms    |
-| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms | 183 to 196 ms    |
-| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         | 10 ms            |
-| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         | 12 ms            |
+| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print | Grapheme classes | Sorted fallback fonts |
+| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- | ---------------- | --------------------- |
+| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    | 8 to 10 ms       | 10 ms                 |
+| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         | 9 ms             | 9 ms                  |
+| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         | 10 ms            | 10 ms                 |
+| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          | 9 ms             | 9 to 10 ms            |
+| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms | 207 to 212 ms    | 206 to 216 ms         |
+| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms | 191 to 200 ms    | 190 to 202 ms         |
+| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms | 183 to 195 ms    | 185 to 202 ms         |
+| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         | 13 ms            | 13 ms                 |
+| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms | 190 to 198 ms    | 188 to 200 ms         |
+| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms | 183 to 196 ms    | 189 to 204 ms         |
+| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         | 10 ms            | 10 ms                 |
+| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         | 12 ms            | 11 to 12 ms           |
 
 - Under `scrolling` alone, with joined text in a table, perf found the
   IO thread and vtebench busy for the whole run, and the main thread for
@@ -681,6 +684,16 @@ Three sittings of the build with joined text in a table gave `scrolling`
   in fontconfig. A quarter of the IO thread went to looking up the
   grapheme categories of the cursor of unicode-segmentation, and a sixth
   to the rest of the check whether a character joins the cell before it.
+- Finding a font for each of the 46,606 characters of `unicode`, in a
+  release build outside the harness, took 18.3 s with a fontconfig match
+  for each character that Ubuntu Mono lacks, 161 ms with one sorted list
+  asking for TrueType and CFF, and 100 ms with one asking for no format.
+  With that list, the first character that a chain lacks took 0.6 to
+  0.8 ms, the sort included, and a later one that no font has 5 us.
+- Under `unicode`, with sorted fallback fonts, perf found the main thread
+  busy for 6.5 s of the 10 s run, where it had been busy for all of it.
+  fontconfig took 1% of its time, where it had taken 69%, and drawing
+  glyphs 55%.
 
 ## Hidden behaviour changes
 
@@ -789,6 +802,13 @@ Three sittings of the build with joined text in a table gave `scrolling`
 - From step 19 a cell takes 28 bytes in place of 40, so the 32 MiB of the
   scrollback hold about 14,600 rows of 80 cells, where they held about
   10,000.
+- From step 19 a character that the main font lacks can take another
+  font: the first of fontconfig's sorted list that has it. Until then
+  fontconfig matched a TrueType or CFF font for each character. Of the
+  46,606 characters of vtebench's `unicode`, 41,718 changed font on the
+  maintainer's machine: CJK ideographs come from Noto Sans CJK in place of
+  Droid Sans Fallback, and 12,240 characters that drew as glyph 0 get a
+  font that has them.
 
 ## Progress
 
@@ -824,5 +844,6 @@ Three sittings of the build with joined text in a table gave `scrolling`
 - [x] One wake per snapshot
 - [x] Cheaper print
 - [x] Grapheme classes
+- [x] Sorted fallback fonts
 - [ ] Performance
 - [ ] vttest

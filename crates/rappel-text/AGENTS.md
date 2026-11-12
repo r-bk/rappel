@@ -4,15 +4,21 @@ Fonts and glyphs: discovery and fallback, shaping, rasterization and cell
 metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
 
 - The only IO is reading font files and asking fontconfig. No GPU, no
-  windowing, no workspace crate other than `rappel-config`.
+  windowing, no workspace crate other than `rappel-config` and
+  `rappel-unsafe`, whose `FontCharset` reads the charset of a font.
 - No panic on any font file, any text and any fontconfig answer: a font that
   cannot be read or parsed is an `Error` or a skipped fallback.
 - fontconfig is loaded at run time (`dlopen`), so building needs nothing
   from fontconfig, and a missing library is the `FONTCONFIG_UNAVAILABLE`
   error at run time.
-- A fallback font is found per character, with a fontconfig match that
-  requires the character, and remembered. `FontChain` loads only the fonts
-  it uses.
+- A fallback font is the first font of fontconfig's sorted list whose
+  charset and cmap have the character, as in Pango. Each chain sorts once,
+  for the first character its main font lacks, without the formats that
+  the main font is asked in, and leaves out the fonts rappel cannot load.
+  The list keeps the fonts that Pango trims, so that a font skipped for its
+  file or its cmap leaves the next font that has the character.
+  The answer for each character is remembered, and `FontChain` loads only
+  the fonts it uses.
 - A face index follows fontconfig and FreeType: the low 16 bits pick the face
   in a collection, the high bits the named instance, counted from 1, with 0
   for the default instance.
