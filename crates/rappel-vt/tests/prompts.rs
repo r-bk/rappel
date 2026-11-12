@@ -6,8 +6,9 @@ fn top(term: &mut Terminal) -> (usize, String) {
     let mut snap = Snapshot::default();
     term.snapshot(&mut snap);
     let mut text = String::new();
-    for cell in snap.rows()[0].cells() {
-        cell.push_text(&mut text);
+    let row = &snap.rows()[0];
+    for col in 0..row.cells().len() {
+        row.push_text(col, &mut text);
     }
     (term.view_offset(), text.trim_end().to_owned())
 }

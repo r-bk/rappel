@@ -2,9 +2,23 @@ mod common;
 
 use common::screen;
 use insta::assert_snapshot;
+use rappel_vt::{Snapshot, Terminal};
 
 fn run(cols: u16, rows: u16, input: &str) -> String {
     screen(cols, rows, input.as_bytes())
+}
+
+fn texts(term: &mut Terminal) -> Vec<String> {
+    let mut snap = Snapshot::default();
+    term.snapshot(&mut snap);
+    snap.rows()
+        .iter()
+        .map(|row| {
+            let mut text = String::new();
+            (0..row.cells().len()).for_each(|col| row.push_text(col, &mut text));
+            text.trim_end().to_owned()
+        })
+        .collect()
 }
 
 // Exercises autowrap: text longer than a row continues on the next one, and
@@ -141,6 +155,62 @@ fn vs16_without_room_stays_narrow() {
 #[test]
 fn a_cursor_move_ends_the_cluster() {
     assert_snapshot!(run(5, 1, "e\x1b[C\x1b[D\u{301}"));
+}
+
+// Exercises the collection of joined text: once the text that cells joined
+// and then lost outgrows its limit, the terminal drops it, and every cell on
+// the screen, in the scrollback and on the alternate screen keeps its own.
+// Simulates a program that redraws a cell with twenty combining marks
+// hundreds of times, next to accented letters on both screens and in the
+// scrollback.
+#[test]
+fn joined_text_outlives_a_collection() {
+    let mut term = Terminal::new(10, 3);
+    // An e with an acute accent scrolls off into the scrollback, and an o
+    // with a diaeresis stays on the screen.
+    term.advance("e\u{301}\r\n\r\n\r\no\u{308}".as_bytes());
+    // A u with a ring above goes on the alternate screen.
+    term.advance("\x1b[?1049h\x1b[Hu\u{30a}".as_bytes());
+    // Redraw a cell of the second row 400 times, which drops 168 KB of
+    // joined text, past the first limit of 64 KiB.
+    let marks = "\u{301}".repeat(20);
+    for _ in 0..400 {
+        term.advance(format!("\x1b[2;1Hx{marks}").as_bytes());
+    }
+    assert_eq!(
+        texts(&mut term)[..2],
+        ["u\u{30a}", format!("x{marks}").as_str()]
+    );
+    // Back on the primary screen, the screen and the scrollback keep theirs.
+    term.advance(b"\x1b[?1049l");
+    assert_eq!(texts(&mut term)[2], "o\u{308}");
+    term.scroll_view_up(1);
+    assert_eq!(texts(&mut term)[0], "e\u{301}");
+}
+
+// Exercises a snapshot kept across a collection of joined text: a row that
+// did not change is not copied again and keeps its text.
+// Simulates the band showing an accented word while a program redraws a
+// cell with twenty combining marks on another row.
+#[test]
+fn a_kept_snapshot_outlives_a_collection() {
+    let mut term = Terminal::new(10, 3);
+    let mut snap = Snapshot::default();
+    // Take a snapshot of an accented word.
+    term.advance("cafe\u{301}".as_bytes());
+    term.snapshot(&mut snap);
+    // Redraw a cell of the last row 400 times, past the first limit.
+    let marks = "\u{301}".repeat(20);
+    for _ in 0..400 {
+        term.advance(format!("\x1b[3;1Hx{marks}").as_bytes());
+    }
+    // The first row was not copied again and still reads the same.
+    term.snapshot(&mut snap);
+    let row = &snap.rows()[0];
+    assert!(!row.damaged());
+    let mut text = String::new();
+    (0..row.cells().len()).for_each(|col| row.push_text(col, &mut text));
+    assert_eq!(text.trim_end(), "cafe\u{301}");
 }
 
 // Exercises a zero width character with nothing to join: it is dropped.

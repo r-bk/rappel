@@ -1,11 +1,86 @@
-use crate::cell::Cell;
+use crate::{cell::Cell, grid::Row};
+use std::ops::Range;
 use unicode_segmentation::GraphemeCursor;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub(crate) const MAX_CLUSTER_CHARS: usize = 32;
+const FIRST_LIMIT: usize = 64 << 10;
 
 const VS16: char = '\u{fe0f}';
 const REGIONAL_INDICATORS: core::ops::RangeInclusive<char> = '\u{1f1e6}'..='\u{1f1ff}';
+
+pub(crate) struct Clusters {
+    text: String,
+    spans: Vec<Range<usize>>,
+    limit: usize,
+}
+
+impl Clusters {
+    pub(crate) fn new() -> Clusters {
+        Clusters {
+            text: String::new(),
+            spans: Vec::new(),
+            limit: FIRST_LIMIT,
+        }
+    }
+
+    pub(crate) fn rest(&self, cell: &Cell) -> &str {
+        self.span(cell)
+            .and_then(|span| self.text.get(span))
+            .unwrap_or("")
+    }
+
+    pub(crate) fn join(&mut self, cell: &mut Cell, c: char) {
+        let start = self.text.len();
+        if let Some(span) = self.span(cell) {
+            self.text.extend_from_within(span);
+        }
+        self.text.push(c);
+        if let Some(cluster) = self.add(start) {
+            cell.set_cluster(cluster);
+        }
+    }
+
+    pub(crate) fn full(&self) -> bool {
+        self.size() > self.limit
+    }
+
+    pub(crate) fn size(&self) -> usize {
+        self.text.len() + self.spans.len() * size_of::<Range<usize>>()
+    }
+
+    pub(crate) fn collect<'a>(&mut self, rows: impl Iterator<Item = &'a mut Row>) {
+        let old = Clusters {
+            text: std::mem::take(&mut self.text),
+            spans: std::mem::take(&mut self.spans),
+            limit: self.limit,
+        };
+        let mut cells = 0;
+        for row in rows {
+            cells += row.cells.len();
+            for cell in row.cells.iter_mut().filter(|cell| cell.joined()) {
+                let start = self.text.len();
+                self.text.push_str(old.rest(cell));
+                cell.set_cluster(self.add(start).unwrap_or(0));
+            }
+        }
+        self.limit = FIRST_LIMIT.max(2 * self.size()).max(cells);
+    }
+
+    fn span(&self, cell: &Cell) -> Option<Range<usize>> {
+        let index = usize::try_from(cell.cluster()).ok()?.checked_sub(1)?;
+        self.spans.get(index).cloned()
+    }
+
+    fn add(&mut self, start: usize) -> Option<u32> {
+        let Ok(cluster) = u32::try_from(self.spans.len() + 1) else {
+            self.text.truncate(start);
+            return None;
+        };
+        self.spans.push(start..self.text.len());
+        Some(cluster)
+    }
+}
 
 pub(crate) fn width(c: char) -> Option<usize> {
     if (' '..='~').contains(&c) {
@@ -14,48 +89,66 @@ pub(crate) fn width(c: char) -> Option<usize> {
     c.width().map(|w| w.min(2))
 }
 
-pub(crate) fn joins(cell: &Cell, c: char, scratch: &mut String) -> bool {
-    if c < '\u{300}' && cell.base() < '\u{300}' && cell.rest().is_empty() {
+pub(crate) fn joins(base: char, rest: &str, c: char, scratch: &mut String) -> bool {
+    if c < '\u{300}' && base < '\u{300}' && rest.is_empty() {
         return false;
     }
     scratch.clear();
-    scratch.push(cell.base());
-    scratch.push_str(cell.rest());
+    scratch.push(base);
+    scratch.push_str(rest);
     let at = scratch.len();
     scratch.push(c);
     let mut cursor = GraphemeCursor::new(at, scratch.len(), true);
     matches!(cursor.is_boundary(scratch, 0), Ok(false))
 }
 
-pub(crate) fn widens(cell: &Cell, c: char, scratch: &mut String) -> bool {
-    if !cell.rest().is_empty() {
+pub(crate) fn widens(base: char, rest: &str, c: char, scratch: &mut String) -> bool {
+    if !rest.is_empty() {
         return false;
     }
     if c == VS16 {
         scratch.clear();
-        scratch.push(cell.base());
+        scratch.push(base);
         scratch.push(VS16);
         return scratch.width() == 2;
     }
-    REGIONAL_INDICATORS.contains(&cell.base()) && REGIONAL_INDICATORS.contains(&c)
+    REGIONAL_INDICATORS.contains(&base) && REGIONAL_INDICATORS.contains(&c)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{joins, widens, width};
-    use crate::cell::{Cell, CellWidth, Style};
+    use super::{Clusters, joins, widens, width};
+    use crate::{
+        cell::{Cell, CellWidth, Style},
+        grid::Row,
+    };
+    use std::ops::Range;
 
-    fn cell(text: &str) -> Cell {
+    fn split(text: &str) -> (char, &str) {
         let mut chars = text.chars();
-        let mut cell = Cell::new(
-            chars.next().unwrap_or(' '),
-            Style::default(),
-            CellWidth::Narrow,
-        );
-        for c in chars {
-            cell.push_char(c);
+        let base = chars.next().unwrap_or(' ');
+        (base, chars.as_str())
+    }
+
+    fn joins_text(text: &str, c: char) -> bool {
+        let (base, rest) = split(text);
+        joins(base, rest, c, &mut String::new())
+    }
+
+    fn widens_text(text: &str, c: char) -> bool {
+        let (base, rest) = split(text);
+        widens(base, rest, c, &mut String::new())
+    }
+
+    fn row(cells: Vec<Cell>) -> Row {
+        Row {
+            id: 0,
+            cells,
+            wrapped: false,
+            prompt: false,
+            damaged: false,
+            changed: 0,
         }
-        cell
     }
 
     // Widths come from unicode-width per character, capped at two cells, and
@@ -77,37 +170,77 @@ mod tests {
     // between them.
     #[test]
     fn joins_follows_grapheme_boundaries() {
-        let mut scratch = String::new();
         // Two ASCII letters never join.
-        assert!(!joins(&cell("a"), 'b', &mut scratch));
+        assert!(!joins_text("a", 'b'));
         // A combining mark joins its base.
-        assert!(joins(&cell("e"), '\u{301}', &mut scratch));
+        assert!(joins_text("e", '\u{301}'));
         // A zero width joiner and the emoji after it join an emoji.
-        assert!(joins(&cell("\u{1f468}"), '\u{200d}', &mut scratch));
-        assert!(joins(&cell("\u{1f468}\u{200d}"), '\u{1f469}', &mut scratch));
+        assert!(joins_text("\u{1f468}", '\u{200d}'));
+        assert!(joins_text("\u{1f468}\u{200d}", '\u{1f469}'));
         // Two regional indicators make one flag, and a third starts a new one.
-        assert!(joins(&cell("\u{1f1fa}"), '\u{1f1f8}', &mut scratch));
-        assert!(!joins(
-            &cell("\u{1f1fa}\u{1f1f8}"),
-            '\u{1f1e9}',
-            &mut scratch
-        ));
+        assert!(joins_text("\u{1f1fa}", '\u{1f1f8}'));
+        assert!(!joins_text("\u{1f1fa}\u{1f1f8}", '\u{1f1e9}'));
     }
 
     // VS16 right after a base with an emoji presentation, and a second
     // regional indicator, make a narrow cell wide.
     #[test]
     fn widens_on_vs16_and_flags() {
-        let mut scratch = String::new();
         // HEAVY BLACK HEART is narrow alone and wide with VS16.
-        assert!(widens(&cell("\u{2764}"), '\u{fe0f}', &mut scratch));
+        assert!(widens_text("\u{2764}", '\u{fe0f}'));
         // A letter has no emoji presentation, so VS16 leaves it narrow.
-        assert!(!widens(&cell("a"), '\u{fe0f}', &mut scratch));
+        assert!(!widens_text("a", '\u{fe0f}'));
         // VS15 never widens.
-        assert!(!widens(&cell("\u{2764}"), '\u{fe0e}', &mut scratch));
+        assert!(!widens_text("\u{2764}", '\u{fe0e}'));
         // The second regional indicator of a flag widens it.
-        assert!(widens(&cell("\u{1f1fa}"), '\u{1f1f8}', &mut scratch));
+        assert!(widens_text("\u{1f1fa}", '\u{1f1f8}'));
         // VS16 after a combining mark is not right after the base.
-        assert!(!widens(&cell("\u{2764}\u{301}"), '\u{fe0f}', &mut scratch));
+        assert!(!widens_text("\u{2764}\u{301}", '\u{fe0f}'));
+    }
+
+    // Each join gives a cell the text it had plus the new character, and a
+    // cell that joined nothing has no text past its base.
+    // Simulates an accent, then a second one, joined to a letter.
+    #[test]
+    fn join_appends_to_the_text_of_a_cell() {
+        let mut clusters = Clusters::new();
+        let mut cell = Cell::new('e', Style::default(), CellWidth::Narrow);
+        // A cell with no joined characters.
+        assert_eq!(clusters.rest(&cell), "");
+        assert!(!cell.joined());
+        // Join an acute accent, then a dot above.
+        clusters.join(&mut cell, '\u{301}');
+        assert_eq!(clusters.rest(&cell), "\u{301}");
+        clusters.join(&mut cell, '\u{307}');
+        assert_eq!(clusters.rest(&cell), "\u{301}\u{307}");
+        assert!(cell.joined());
+    }
+
+    // A collection keeps the text of every cell in the rows it walks, drops
+    // the text that no cell holds, and raises the limit past what it kept,
+    // text and spans, and past the cells walked.
+    // Simulates a cell overwritten after it joined an accent.
+    #[test]
+    fn collect_keeps_the_text_of_the_cells() {
+        let mut clusters = Clusters::new();
+        let mut kept = Cell::new('a', Style::default(), CellWidth::Narrow);
+        let mut dropped = Cell::new('o', Style::default(), CellWidth::Narrow);
+        // Join accents to both cells, then overwrite the second one.
+        clusters.join(&mut dropped, '\u{308}');
+        clusters.join(&mut kept, '\u{301}');
+        clusters.join(&mut kept, '\u{302}');
+        dropped = Cell::new('x', Style::default(), CellWidth::Narrow);
+        let mut rows = [row(vec![dropped, kept])];
+        // Collect: only the text of the first cell is left.
+        clusters.collect(rows.iter_mut());
+        assert_eq!(clusters.rest(&rows[0].cells[1]), "\u{301}\u{302}");
+        assert_eq!(clusters.rest(&rows[0].cells[0]), "");
+        assert_eq!(clusters.text, "\u{301}\u{302}");
+        assert_eq!(clusters.spans.len(), 1);
+        assert_eq!(clusters.size(), 4 + size_of::<Range<usize>>());
+        // A wide grid raises the limit to the number of its cells.
+        let mut wide = [row(vec![Cell::default(); 100_000])];
+        clusters.collect(wide.iter_mut());
+        assert_eq!(clusters.limit, 100_000);
     }
 }

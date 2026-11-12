@@ -144,7 +144,7 @@ fn the_limit_drops_the_oldest_lines() {
     lines(&mut term, 6);
     term.scroll_view_up(3);
     // Lower the limit to about two short rows: the view moves with them.
-    term.set_scrollback_limit(800);
+    term.set_scrollback_limit(500);
     let kept = term.view_offset();
     assert!(kept < 3);
     term.scroll_view_up(10);
@@ -165,9 +165,7 @@ fn texts(snap: &Snapshot) -> Vec<String> {
         .iter()
         .map(|row| {
             let mut text = String::new();
-            row.cells()
-                .iter()
-                .for_each(|cell| cell.push_text(&mut text));
+            (0..row.cells().len()).for_each(|col| row.push_text(col, &mut text));
             text.trim_end().to_owned()
         })
         .collect()
@@ -271,6 +269,6 @@ fn setting_the_view_drops_its_fraction() {
     // A limit that drops the rows of the view drops it too.
     lines(&mut term, 8);
     term.scroll_view_by(4.5);
-    term.set_scrollback_limit(800);
+    term.set_scrollback_limit(500);
     assert_eq!(term.view_fraction(), 0.0);
 }

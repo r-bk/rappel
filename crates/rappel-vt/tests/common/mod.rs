@@ -39,10 +39,10 @@ pub fn dump(term: &mut Terminal) -> String {
         let mut run: Option<(usize, Style)> = None;
         for (c, cell) in row.cells().iter().enumerate() {
             match cell.width() {
-                CellWidth::Narrow => cell.push_text(&mut text),
+                CellWidth::Narrow => row.push_text(c, &mut text),
                 CellWidth::Wide => {
-                    cell.push_text(&mut text);
-                    cells.push_str(&format!("{r:2}:{c} wide {:?}\n", cluster(cell)));
+                    row.push_text(c, &mut text);
+                    cells.push_str(&format!("{r:2}:{c} wide {:?}\n", cluster(row, c)));
                 }
                 CellWidth::WideTail => {}
                 CellWidth::WrapPad => {
@@ -50,8 +50,8 @@ pub fn dump(term: &mut Terminal) -> String {
                     cells.push_str(&format!("{r:2}:{c} pad\n"));
                 }
             }
-            if cell.width() == CellWidth::Narrow && !cell.rest().is_empty() {
-                cells.push_str(&format!("{r:2}:{c} cluster {:?}\n", cluster(cell)));
+            if cell.width() == CellWidth::Narrow && cell.joined() {
+                cells.push_str(&format!("{r:2}:{c} cluster {:?}\n", cluster(row, c)));
             }
             if let Some((start, style)) = run
                 && style != *cell.style()
@@ -87,9 +87,9 @@ pub fn dump(term: &mut Terminal) -> String {
     out
 }
 
-fn cluster(cell: &rappel_vt::Cell) -> String {
+fn cluster(row: &rappel_vt::SnapshotRow, col: usize) -> String {
     let mut text = String::new();
-    cell.push_text(&mut text);
+    row.push_text(col, &mut text);
     text
 }
 

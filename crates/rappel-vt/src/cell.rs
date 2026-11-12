@@ -74,10 +74,10 @@ pub enum CellWidth {
     WrapPad,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
     base: char,
-    rest: Option<Box<str>>,
+    cluster: u32,
     style: Style,
     width: CellWidth,
 }
@@ -90,18 +90,13 @@ impl Default for Cell {
 
 impl Cell {
     pub(crate) fn blank(style: Style) -> Cell {
-        Cell {
-            base: ' ',
-            rest: None,
-            style,
-            width: CellWidth::Narrow,
-        }
+        Cell::new(' ', style, CellWidth::Narrow)
     }
 
     pub(crate) fn new(base: char, style: Style, width: CellWidth) -> Cell {
         Cell {
             base,
-            rest: None,
+            cluster: 0,
             style,
             width,
         }
@@ -111,15 +106,8 @@ impl Cell {
         self.base
     }
 
-    pub fn rest(&self) -> &str {
-        self.rest.as_deref().unwrap_or("")
-    }
-
-    pub fn push_text(&self, out: &mut String) {
-        if matches!(self.width, CellWidth::Narrow | CellWidth::Wide) {
-            out.push(self.base);
-            out.push_str(self.rest());
-        }
+    pub fn joined(&self) -> bool {
+        self.cluster != 0
     }
 
     pub fn style(&self) -> &Style {
@@ -130,15 +118,12 @@ impl Cell {
         self.width
     }
 
-    pub(crate) fn chars(&self) -> usize {
-        1 + self.rest().chars().count()
+    pub(crate) fn cluster(&self) -> u32 {
+        self.cluster
     }
 
-    pub(crate) fn push_char(&mut self, c: char) {
-        let mut rest = String::with_capacity(self.rest().len() + c.len_utf8());
-        rest.push_str(self.rest());
-        rest.push(c);
-        self.rest = Some(rest.into_boxed_str());
+    pub(crate) fn set_cluster(&mut self, cluster: u32) {
+        self.cluster = cluster;
     }
 
     pub(crate) fn set_width(&mut self, width: CellWidth) {

@@ -1,5 +1,6 @@
 use crate::{
     cell::{Cell, CellWidth, Style},
+    cluster::Clusters,
     reflow::Line,
     scrollback::Scrollback,
 };
@@ -184,13 +185,13 @@ impl Grid {
         bottom: usize,
         n: usize,
         style: Style,
-        mut history: Option<&mut Scrollback>,
+        mut history: Option<(&mut Scrollback, &Clusters)>,
     ) {
         let n = n.min(bottom + 1 - top);
         self.rows[top..=bottom].rotate_left(n);
         for row in bottom + 1 - n..=bottom {
-            if let Some(history) = history.as_deref_mut() {
-                history.push(&mut self.rows[row]);
+            if let Some((history, clusters)) = history.as_mut() {
+                history.push(&mut self.rows[row], clusters);
             }
             let cells = std::mem::take(&mut self.rows[row].cells);
             self.rows[row] = self.blank_row(cells, style);

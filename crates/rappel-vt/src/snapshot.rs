@@ -1,4 +1,8 @@
-use crate::{cell::Cell, grid::Row};
+use crate::{
+    cell::{Cell, CellWidth},
+    cluster::Clusters,
+    grid::Row,
+};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,6 +27,8 @@ pub struct SnapshotRow {
     damaged: bool,
     wrapped: bool,
     cells: Vec<Cell>,
+    joined: String,
+    spans: Vec<Range<usize>>,
     selected: Option<Range<u16>>,
 }
 
@@ -41,6 +47,48 @@ impl SnapshotRow {
 
     pub fn cells(&self) -> &[Cell] {
         &self.cells
+    }
+
+    pub fn rest(&self, col: usize) -> &str {
+        let span = self
+            .cells
+            .get(col)
+            .and_then(|cell| usize::try_from(cell.cluster()).ok()?.checked_sub(1))
+            .and_then(|index| self.spans.get(index));
+        span.and_then(|span| self.joined.get(span.clone()))
+            .unwrap_or("")
+    }
+
+    pub fn push_text(&self, col: usize, out: &mut String) {
+        let Some(cell) = self.cells.get(col) else {
+            return;
+        };
+        if matches!(cell.width(), CellWidth::Narrow | CellWidth::Wide) {
+            out.push(cell.base());
+            out.push_str(self.rest(col));
+        }
+    }
+
+    fn take_cells(&mut self) -> SnapshotRow {
+        SnapshotRow {
+            cells: std::mem::take(&mut self.cells),
+            joined: std::mem::take(&mut self.joined),
+            spans: std::mem::take(&mut self.spans),
+            ..SnapshotRow::default()
+        }
+    }
+
+    fn copy(&mut self, row: &Row, clusters: &Clusters, cols: usize) {
+        self.cells.clone_from(&row.cells);
+        self.cells.resize(cols, Cell::default());
+        self.joined.clear();
+        self.spans.clear();
+        for cell in self.cells.iter_mut().filter(|cell| cell.joined()) {
+            let start = self.joined.len();
+            self.joined.push_str(clusters.rest(cell));
+            self.spans.push(start..self.joined.len());
+            cell.set_cluster(u32::try_from(self.spans.len()).unwrap_or(0));
+        }
     }
 
     pub fn selected(&self) -> Option<Range<u16>> {
@@ -76,6 +124,7 @@ impl Snapshot {
     pub(crate) fn update<'a>(
         &mut self,
         grid: impl Iterator<Item = (&'a mut Row, Option<Range<u16>>)>,
+        clusters: &Clusters,
         cols: usize,
         cursor: SnapshotCursor,
         reverse_video: bool,
@@ -87,20 +136,17 @@ impl Snapshot {
         for (row, selected) in grid {
             let found = old.binary_search_by_key(&row.id, |old| old.id).ok();
             let damaged = row.damaged || found.is_none_or(|i| old[i].selected != selected);
-            let mut cells = found
-                .map(|i| std::mem::take(&mut old[i].cells))
-                .unwrap_or_default();
+            let mut kept = found.map(|i| old[i].take_cells()).unwrap_or_default();
             if damaged {
-                cells.clone_from(&row.cells);
-                cells.resize(cols, Cell::default());
+                kept.copy(row, clusters, cols);
             }
             row.damaged = false;
             rows.push(SnapshotRow {
                 id: row.id,
                 damaged,
                 wrapped: row.wrapped,
-                cells,
                 selected,
+                ..kept
             });
         }
         self.rows = rows;

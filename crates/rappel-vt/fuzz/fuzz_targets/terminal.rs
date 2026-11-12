@@ -106,7 +106,9 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
                 }
                 _ => {}
             }
-            assert!(cell.rest().chars().count() < 32);
+            assert!(row.rest(i).chars().count() < 32);
+            assert_eq!(row.rest(i), other.rest(i));
+            assert_eq!(cell.joined(), !row.rest(i).is_empty());
         }
     }
 }
