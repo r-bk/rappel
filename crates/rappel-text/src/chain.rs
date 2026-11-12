@@ -3,12 +3,13 @@ use std::{
     path::PathBuf,
 };
 
-use crate::{Candidate, Discovery, Face, FontQuery};
+use crate::{Candidate, Discovery, Face, FontQuery, discovery::Fallback};
 
 pub struct FontChain {
     query: FontQuery,
     primary: Face,
     fallbacks: Vec<Face>,
+    sorted: Option<Vec<Fallback>>,
     by_char: HashMap<char, Option<usize>>,
     broken: HashSet<(PathBuf, u32)>,
 }
@@ -19,6 +20,7 @@ impl FontChain {
             query,
             primary,
             fallbacks: Vec::new(),
+            sorted: None,
             by_char: HashMap::new(),
             broken: HashSet::new(),
         }
@@ -45,8 +47,16 @@ impl FontChain {
     }
 
     fn find(&mut self, discovery: &Discovery, ch: char) -> Option<usize> {
-        let candidate = discovery.covering(&self.query, ch).ok()??;
-        self.adopt(candidate, ch)
+        let sorted = match self.sorted.take() {
+            Some(sorted) => sorted,
+            None => discovery.fallbacks(&self.query).ok()?,
+        };
+        let found = sorted
+            .iter()
+            .filter(|fallback| fallback.covers(ch))
+            .find_map(|fallback| self.adopt(fallback.candidate.clone(), ch));
+        self.sorted = Some(sorted);
+        found
     }
 
     fn adopt(&mut self, candidate: Candidate, ch: char) -> Option<usize> {
@@ -142,16 +152,13 @@ mod tests {
         // the character.
         assert_eq!(chain.by_char.get(&ch), Some(&None));
         assert!(chain.fallbacks.iter().all(|f| !f.covers(ch)));
-        // When fontconfig offers the same font for a second such character,
-        // that font is not loaded again.
-        let other = '\u{10fffc}';
-        let same = discovery.covering(&chain.query, ch).ok()
-            == discovery.covering(&chain.query, other).ok();
-        let kept = chain.fallbacks.len();
-        chain.face_for(&discovery, other);
-        if same {
-            assert_eq!(chain.fallbacks.len(), kept);
-        }
+        // The fonts were sorted for this first character that the primary
+        // font lacks, and a second one takes the same list instead of
+        // sorting again.
+        let sorted = chain.sorted.as_ref().map(|sorted| sorted.as_ptr());
+        assert!(sorted.is_some());
+        chain.face_for(&discovery, '\u{10fffc}');
+        assert_eq!(chain.sorted.as_ref().map(|sorted| sorted.as_ptr()), sorted);
     }
 
     // Exercises fallback to a system font and its reuse.

@@ -311,27 +311,36 @@ characters nor emoji. `FontChain` finds a font for each character
 
 1. When the cmap of the font, its table from characters to glyphs, has the
    character, the font draws it.
-2. Otherwise `Discovery::covering` asks fontconfig for the same family,
-   weight, slant and size, and for the character. fontconfig ranks the
-   fonts it knows, and having the character weighs more than the family
-   name
-   ([fcmatch.c](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/src/fcmatch.c#L321-L331)).
-   `fc-match 'Ubuntu Mono:charset=4e2d'` asks fontconfig the same for
-   U+4E2D, without the weight, slant and size, and prints the font it names
-   ([fc-match](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/fc-match/fc-match.sgml#L106-L109)).
+2. Otherwise the chain takes the first font of a list that
+   `Discovery::fallbacks` asked fontconfig for once: every font it knows,
+   sorted for the same family, weight, slant and size, as Pango sorts them
+   ([pangofc-fontmap.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/pangofc-fontmap.c#L941-L946)),
+   whose charset has the character. The charset is the set of characters
+   that fontconfig records for a font. Pango's list leaves out a font whose
+   characters all come in fonts before it, which changes no first font for
+   a character; rappel's keeps it, for when it skips a font in step 3.
+   `fc-match -a 'Ubuntu Mono'` prints that list, without the weight, slant
+   and size
+   ([fc-match](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/fc-match/fc-match.sgml#L105-L112)).
 3. `FontChain` remembers the answer for that character, and loads each
-   font once, however many characters it serves. A font that fails to load
-   is not tried again.
+   font once, however many characters it serves. A font that fails to load,
+   or whose cmap lacks the character after all, is skipped, and one that
+   fails to load is not tried again.
+
+Pango also adds a language to the query, that of the locale or one picked
+for the script of the text, and asks for emoji in the family `emoji`
+([pangofc-fontmap.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/pangofc-fontmap.c#L2157-L2158),
+[itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L834-L859),
+[itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L920-L934)).
+rappel does neither.
 
 Bold, italic and bold italic text have chains of their own, so the font
-for a bold character is asked for in bold. rappel asks for TrueType and
-CFF fonts only. When fontconfig still names a font in another format,
-rappel keeps the main font for the character (`Discovery`), as when no
-font has it.
+for a bold character is asked for in bold. rappel draws TrueType and CFF
+fonts only. It asks fontconfig for a main font in these formats, and
+leaves fonts in other formats out of the list (`Discovery`).
 
-When no font has the character, fontconfig still names a font, one that
-lacks it. `FontChain` checks the cmap of that font and keeps the main font,
-and the shaper gives glyph 0, the glyph each font has for a missing
+When no font in the list has the character, `FontChain` keeps the main
+font, and the shaper gives glyph 0, the glyph each font has for a missing
 character. The OpenType specification recommends an empty box for it, or a
 box with a question mark or a cross in it
 ([OpenType](https://learn.microsoft.com/en-us/typography/opentype/spec/recom#glyph-0-the-notdef-glyph)).
@@ -985,7 +994,7 @@ classDiagram
     class Discovery {
         <<rappel-text>>
         +best(query) Match
-        +covering(query, ch) Candidate
+        +fallbacks(query) Fallback[]
     }
     class FontChain {
         <<rappel-text>>

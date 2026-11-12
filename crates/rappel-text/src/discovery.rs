@@ -4,9 +4,10 @@ use std::{
 };
 
 use fontconfig::{
-    CharSet, FC_DPI, FC_FAMILY, FC_FILE, FC_FONTFORMAT, FC_HINT_STYLE, FC_LCD_FILTER, FC_SIZE,
-    FC_SLANT, FC_STYLE, FC_WEIGHT, FontFormat, Fontconfig, FontconfigError, Pattern,
+    FC_DPI, FC_FAMILY, FC_FILE, FC_FONTFORMAT, FC_HINT_STYLE, FC_LCD_FILTER, FC_SIZE, FC_SLANT,
+    FC_STYLE, FC_WEIGHT, FontFormat, Fontconfig, FontconfigError, Pattern, UnicodeCoverage,
 };
+use rappel_unsafe::FontCharset;
 
 use crate::{Error, errors::kind::*};
 
@@ -126,6 +127,17 @@ pub struct Match {
     pub lcd_filter: Option<LcdFilter>,
 }
 
+pub(crate) struct Fallback {
+    pub(crate) candidate: Candidate,
+    charset: FontCharset,
+}
+
+impl Fallback {
+    pub(crate) fn covers(&self, ch: char) -> bool {
+        self.charset.has(ch)
+    }
+}
+
 pub struct Discovery {
     fc: Fontconfig,
 }
@@ -150,16 +162,22 @@ impl Discovery {
         read_match(&found)
     }
 
-    pub fn covering(&self, query: &FontQuery, ch: char) -> Result<Option<Candidate>, Error> {
-        let mut pattern = self.pattern(query)?;
-        let mut charset = CharSet::new(&self.fc).map_err(fontconfig_failed)?;
-        charset.add_char(ch).map_err(fontconfig_failed)?;
-        pattern.add_charset(charset).map_err(fontconfig_failed)?;
-        let found = pattern.font_match().map_err(fontconfig_failed)?;
-        if !is_supported(&found) {
-            return Ok(None);
-        }
-        read_candidate(&found).map(Some)
+    pub(crate) fn fallbacks(&self, query: &FontQuery) -> Result<Vec<Fallback>, Error> {
+        let mut pattern = self.styled(query)?;
+        let sorted = pattern
+            .sort_fonts(UnicodeCoverage::Trim)
+            .map_err(fontconfig_failed)?;
+        let fallbacks = sorted
+            .iter()
+            .filter(is_supported)
+            .filter_map(|font| {
+                Some(Fallback {
+                    candidate: read_candidate(&font).ok()?,
+                    charset: FontCharset::of(&font)?,
+                })
+            })
+            .collect();
+        Ok(fallbacks)
     }
 
     pub fn settle(&self, query: &FontQuery, candidate: &Candidate) -> Result<Match, Error> {
@@ -188,6 +206,17 @@ impl Discovery {
     }
 
     fn pattern(&self, query: &FontQuery) -> Result<Pattern<'_>, Error> {
+        let mut pattern = self.styled(query)?;
+        pattern
+            .add_string(FC_FONTFORMAT, c"TrueType")
+            .map_err(fontconfig_failed)?;
+        pattern
+            .add_string(FC_FONTFORMAT, c"CFF")
+            .map_err(fontconfig_failed)?;
+        Ok(pattern)
+    }
+
+    fn styled(&self, query: &FontQuery) -> Result<Pattern<'_>, Error> {
         let mut pattern = Pattern::new(&self.fc).map_err(fontconfig_failed)?;
         pattern
             .add_string(FC_FAMILY, &c_string(&query.family)?)
@@ -206,12 +235,6 @@ impl Discovery {
             .map_err(fontconfig_failed)?;
         pattern
             .add_integer(FC_HINT_STYLE, query.hint_style.fontconfig())
-            .map_err(fontconfig_failed)?;
-        pattern
-            .add_string(FC_FONTFORMAT, c"TrueType")
-            .map_err(fontconfig_failed)?;
-        pattern
-            .add_string(FC_FONTFORMAT, c"CFF")
             .map_err(fontconfig_failed)?;
         Ok(pattern)
     }
@@ -383,32 +406,38 @@ mod tests {
         assert_eq!(settled, best);
     }
 
-    // Exercises the match that requires a character.
-    // Simulates a letter the requested font covers and a Powerline
+    // Exercises the sorted list of fallback fonts, which keeps every font:
+    // fontconfig 0.11 sends UnicodeCoverage::Trim to FcFontSort as FcFalse.
+    // Simulates a letter that the requested font covers and a Powerline
     // separator that only a symbol font covers; skipped when fontconfig or
     // the fonts are missing.
     #[test]
-    fn finds_a_font_covering_a_character() {
+    fn sorts_the_fallback_fonts() {
         let Some(discovery) = discovery() else {
             return;
         };
-        // A covered letter keeps the requested family.
-        let query = ubuntu_mono(Weight::Regular);
-        let letter = discovery.covering(&query, 'A').unwrap().unwrap();
-        if letter.family != "Ubuntu Mono" {
+        // The requested family comes first, and covers a letter.
+        let fallbacks = discovery.fallbacks(&ubuntu_mono(Weight::Regular)).unwrap();
+        let Some(first) = fallbacks
+            .first()
+            .filter(|first| first.candidate.family == "Ubuntu Mono")
+        else {
             eprintln!("skipped: Ubuntu Mono is not installed");
             return;
-        }
-        // A Powerline separator comes from another font, which covers it.
-        let Some(symbol) = discovery.covering(&query, '\u{e0b0}').unwrap() else {
+        };
+        assert!(first.covers('A'));
+        // The other styles of the family add no character, and stay in the
+        // list.
+        let family = fallbacks
+            .iter()
+            .filter(|font| font.candidate.family == "Ubuntu Mono")
+            .count();
+        assert!(family > 1);
+        // A Powerline separator comes from a later font, which covers it.
+        let Some(symbol) = fallbacks.iter().find(|font| font.covers('\u{e0b0}')) else {
             eprintln!("skipped: no font covers U+E0B0");
             return;
         };
-        let face = crate::Face::load(&symbol.path, symbol.index).unwrap();
-        if !face.covers('\u{e0b0}') {
-            eprintln!("skipped: no font covers U+E0B0");
-            return;
-        }
-        assert_ne!(symbol.path, letter.path);
+        assert_ne!(symbol.candidate.path, first.candidate.path);
     }
 }
