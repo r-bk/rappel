@@ -42,10 +42,14 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The bytes for the shell wait in a queue. A reply that would take it past
   `QUEUE_LIMIT` is dropped whole, so a program that prints queries and
   reads no input cannot fill the memory. Keys are never dropped.
-- The IO thread wakes the main loop after a read only while the band is
-  visible or an event of `rappel-vt`, such as a clipboard write, waits, and
-  always when the shell exits or the thread fails. A panic of the thread
-  reaches the main loop as an error, as a failure does.
+- The IO thread wakes the main loop after a read while the band is
+  visible, once until the main loop takes its next snapshot or has one
+  held back; whenever an event of `rappel-vt`, such as a clipboard write,
+  waits, or a program starts or stops asking for the pointer; and always
+  when the shell exits or the thread fails. So the main loop takes a
+  snapshot after a wake while the band shows, or output wakes it no more.
+  A panic of the thread reaches the main loop as an error, as a failure
+  does.
 - A clipboard write of a program reaches the clipboard only while rappel
   has the focus.
 - The main loop asks for a frame callback before every present, and

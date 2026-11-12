@@ -349,7 +349,7 @@ which M2 measured already.
 | A row with a glyph that has no key is placed again on every frame                                                                                                                                               | Such a glyph stays in its atlas for its frame only (step 10). The full blocks of the sample have no key; the glyphs of the terminal view all have one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | A glyph without a key, or with a key found for a bitmap of another size, is uploaded for its frame only                                                                                                         | Only a key finds a glyph again without reading its bytes. The full blocks of the sample come from no font, and `rappel-textlab` makes a renderer for one or two frames. A key found for another size means a caller broke the rule of one bitmap per key; drawing the glyph from its old place would show the pixels of other glyphs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | The IO thread polls the master, an eventfd and the pidfd with rustix, reads up to 64 KiB at a time, and parses each read under the lock, at most 4 reads per wake-up                                            | Vision 7. foot reads 24 KiB at a time, at most 10 times per wake-up ([terminal.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/terminal.c#L273-L293)), and 4 reads of 64 KiB come close to that. Parsing 64 KiB of ASCII holds the lock for about 1 ms, at the 14.8 ns per character that step 4 measured, so the main loop takes a snapshot well within a frame (measurements)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| The IO thread wakes the main loop after each read while the band shows, and always when the shell exits or the thread fails                                                                                     | Vision 7: damage wakes the main loop only for a visible tab, and events always. The IO thread marks the damage and reads the visibility under the lock of the terminal, and the main loop sets the visibility there before it takes a snapshot, so no damage is lost on show                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| The IO thread wakes the main loop while the band shows, once until its next snapshot, and always when an event waits, a program starts or stops asking for the pointer, the shell exits or the thread fails     | Vision 7: damage wakes the main loop only for a visible tab, and events always. The IO thread marks the damage and reads the visibility under the lock of the terminal, and the main loop sets the visibility there before it takes a snapshot, so no damage is lost on show. A wake after every read cost the main thread 13% of a core under vtebench `scrolling`, and the main loop draws nothing new before its next snapshot (measurements). A snapshot that synchronized output holds back counts too, so the end of the mode wakes the main loop. The main loop reads whether a program asks for the pointer when it is woken, so a change of it wakes it as an event does                                                                                                                                                                                                                                                                                                                           |
 | A reply that would take the queue of bytes for the shell past 64 KiB is dropped whole; keys are never dropped                                                                                                   | A program that prints queries and reads no input would fill the memory otherwise: `ESC [ c` takes 3 bytes, and its reply 12. A dropped reply is no worse than a query that no terminal answers, and a reply dropped whole leaves no part of a sequence in the input of the shell. The IO thread takes the queue only once it has written what it took before, so the limit covers what waits for the PTY                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | A panic of the IO thread reaches the main loop as an error, and rappel exits with it                                                                                                                            | The workspace does not abort on a panic, so a panic ends only its thread, and the lock of parking_lot does not poison ([Mutex](https://docs.rs/parking_lot/0.12.5/parking_lot/type.Mutex.html)). Without the report the band would stop changing, and rappel would not exit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `rappel-linux` wakes its event loop through a `Waker`, an eventfd that calloop polls                                                                                                                            | The IO thread has no other way into the loop of the main thread. calloop's ping turns the wakes that come before a dispatch into one event ([eventfd.rs](https://docs.rs/crate/calloop/0.14.5/source/src/sources/ping/eventfd.rs))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -637,22 +637,38 @@ calls too.
 Step 19 measured each of its changes with vtebench in the harness, as
 step 18 did, for rappel alone: a release build of the change and one of
 the commit before it, run one after the other, three times each. Each
-range covers the medians of the three runs.
+range covers the medians of the three runs. The commit message of each
+change gives the runs of the build before it, from the same sitting.
+Three sittings of the build with joined text in a table gave `scrolling`
+210 to 223, 215 to 219 and 209 to 214 ms.
 
-| Benchmark                     | Before step 19 | Joined text in a table |
-| ----------------------------- | -------------- | ---------------------- |
-| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            |
-| dense_cells                   | 10 ms          | 10 to 11 ms            |
-| light_cells                   | 15 to 16 ms    | 14 to 15 ms            |
-| medium_cells                  | 12 ms          | 11 ms                  |
-| scrolling                     | 254 to 257 ms  | 210 to 223 ms          |
-| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          |
-| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          |
-| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  |
-| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          |
-| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          |
-| sync_medium_cells             | 12 ms          | 11 to 12 ms            |
-| unicode                       | 15 to 16 ms    | 15 to 16 ms            |
+| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot |
+| ----------------------------- | -------------- | ---------------------- | --------------------- |
+| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            |
+| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 |
+| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 |
+| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 |
+| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         |
+| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         |
+| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         |
+| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 |
+| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         |
+| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         |
+| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 |
+| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 |
+
+- Under `scrolling` alone, with joined text in a table, perf found the
+  IO thread and vtebench busy for the whole run, and the main thread for
+  13% of it: the IO thread woke it after each of about 71,000 reads in
+  10 s, most of them 128 to 1023 bytes. Woken once per snapshot, the main
+  thread was busy for 7% of the run.
+- In each of these runs under perf, the samples of `scrolling` took 150
+  to 175 ms for the first 2 s, then rose to between 210 and 270 ms, while
+  each thread stayed as busy.
+- Parsing several reads of up to 64 KiB in all under one lock, on top of
+  one wake per snapshot, brought the region scrolls to 175 to 180 ms but
+  `scrolling_fullscreen` to 19 ms, so the IO thread still parses each
+  read on its own.
 
 ## Hidden behaviour changes
 
@@ -793,5 +809,6 @@ range covers the medians of the three runs.
 - [x] Throughput
 - [x] Measurements
 - [x] Joined text in a table
+- [x] One wake per snapshot
 - [ ] Performance
 - [ ] vttest
