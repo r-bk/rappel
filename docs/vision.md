@@ -291,12 +291,13 @@ frame
     takes them. A large paste into a program that is not reading waits in
     the queue and never blocks the UI.
 - **Waking the main loop.**
-  - Damage wakes it at most once per batch, and only when the tab is
-    visible. A background tab, or any tab while rappel is hidden, only marks
-    damage.
+  - Damage wakes it only when the tab is visible, and then once until the
+    main loop takes its next snapshot. A background tab, or any tab while
+    rappel is hidden, only marks damage.
   - Events always wake it, visible or not: the bell, OSC 9 and OSC 777
     notifications, title and progress changes, clipboard writes, and the
-    child exiting.
+    child exiting. So does a program that starts or stops asking for the
+    pointer, so that its clicks reach it at once.
   - No damage is lost on show: the IO thread publishes damage first and reads
     the visibility after, under the same lock. Showing a tab sets the
     visibility first and takes the snapshot after.

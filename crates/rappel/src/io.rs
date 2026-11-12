@@ -37,6 +37,7 @@ struct Shared {
     input: Vec<u8>,
     size: Option<Size>,
     damaged: bool,
+    woken: bool,
     visible: bool,
     exited: Option<ExitStatus>,
     failed: Option<Error>,
@@ -50,6 +51,7 @@ impl Shared {
             input: Vec::new(),
             size: None,
             damaged: true,
+            woken: false,
             visible: true,
             exited: None,
             failed: None,
@@ -164,6 +166,7 @@ impl Io {
 
     pub fn snapshot(&self, snapshot: &mut Snapshot, take: impl FnOnce(bool) -> bool) -> bool {
         let mut shared = self.shared.lock();
+        shared.woken = false;
         if !take(shared.terminal.synchronized_output()) {
             return false;
         }
@@ -288,10 +291,14 @@ fn read(
             Output::Closed => return Ok(false),
         };
         let mut state = shared.lock();
+        let tracking = state.terminal.mouse_tracking();
         state.terminal.advance(&buf[..count]);
         state.queue_replies();
         state.damaged = true;
-        let wake = state.visible || state.terminal.has_events();
+        let wake = (state.visible && !state.woken)
+            || state.terminal.has_events()
+            || state.terminal.mouse_tracking() != tracking;
+        state.woken |= wake;
         drop(state);
         if wake {
             waker();
@@ -490,6 +497,50 @@ mod tests {
         assert!(lines(&running.snapshot).iter().any(|line| line == "hidden"));
     }
 
+    // Exercises the wakes of a visible band under output.
+    // Simulates a command that prints a line every 50 ms for a second: the
+    // output wakes the main loop once, and again only after it took a
+    // snapshot.
+    #[test]
+    fn wakes_once_until_the_next_snapshot() {
+        let mut running = Running::start();
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        assert!(running.io.snapshot(&mut running.snapshot, |_| true));
+        // Start the command; its echo wakes the main loop.
+        running.type_text("for i in $(seq 20); do echo $i; sleep 0.05; done\r");
+        assert!(running.woken.recv_timeout(WAIT).is_ok());
+        // Without a snapshot, the lines that follow wake nothing.
+        assert!(running.woken.recv_timeout(QUIET).is_err());
+        // After a snapshot, the next line wakes it again.
+        assert!(running.io.snapshot(&mut running.snapshot, |_| true));
+        assert!(running.woken.recv_timeout(WAIT).is_ok());
+    }
+
+    // Exercises the wake for a program that asks for the pointer.
+    // Simulates a program that turns on mouse reports after its output
+    // woke the main loop, before the next snapshot: the main loop still
+    // learns it at once, so that clicks reach the program.
+    #[test]
+    fn wakes_when_a_program_asks_for_the_pointer() {
+        let mut running = Running::start();
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        // Print a letter; its output wakes the main loop.
+        assert!(running.io.snapshot(&mut running.snapshot, |_| true));
+        running.type_text("printf x\r");
+        assert!(running.woken.recv_timeout(WAIT).is_ok());
+        // Turn on mouse reports without a snapshot in between.
+        running.type_text("printf '\\033[?1000h'\r");
+        assert!(running.woken.recv_timeout(WAIT).is_ok());
+        // The state shows the tracking, at once or after the next wake.
+        let deadline = Instant::now() + WAIT;
+        while !running.io.state().unwrap().tracking {
+            assert!(Instant::now() < deadline, "no mouse tracking");
+            assert!(running.woken.recv_timeout(WAIT).is_ok());
+        }
+    }
+
     // Exercises the wakes of a hidden band for events.
     // Simulates a program that writes the clipboard through OSC 52 while
     // the band is hidden: the write wakes the main loop, which takes it.
@@ -542,6 +593,33 @@ mod tests {
         assert!(running.io.state().unwrap().damaged);
         assert!(running.io.snapshot(&mut running.snapshot, |_| true));
         assert!(!running.io.state().unwrap().damaged);
+    }
+
+    // Exercises the wake at the end of synchronized output.
+    // Simulates a program that sets mode 2026 and later resets it: the main
+    // loop has its snapshot held back by the mode, and the output of the
+    // reset wakes it, so that it draws at once rather than at the deadline
+    // of the mode.
+    #[test]
+    fn wakes_when_synchronized_output_ends() {
+        let mut running = Running::start();
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        assert!(running.io.snapshot(&mut running.snapshot, |_| true));
+        // Set the mode, and wait until the shell is quiet again.
+        running.type_text("printf '\\033[?2026h'\r");
+        assert!(running.woken.recv_timeout(WAIT).is_ok());
+        running.wait_until_quiet();
+        // The mode holds the snapshot back.
+        let mut synchronized = false;
+        let taken = running.io.snapshot(&mut running.snapshot, |mode| {
+            synchronized = mode;
+            !mode
+        });
+        assert!(synchronized && !taken);
+        // Reset the mode: the output that follows wakes the main loop.
+        running.type_text("printf '\\033[?2026l'\r");
+        assert!(running.woken.recv_timeout(WAIT).is_ok());
     }
 
     // Exercises a panic of the IO thread.
