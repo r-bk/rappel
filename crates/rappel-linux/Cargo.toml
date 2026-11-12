@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rappel-unsafe = { path = "../rappel-unsafe" }
+rappel-unsafe = { path = "../rappel-unsafe", features = ["wayland"] }
 rappel-vt = { path = "../rappel-vt" }
 rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 smithay-client-toolkit = { version = "0.21", default-features = false, features = [

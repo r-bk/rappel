@@ -6,16 +6,19 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+wayland = ["dep:raw-window-handle", "dep:wayland-backend", "dep:wayland-client"]
+
 [dependencies]
-raw-window-handle = "0.6"
+raw-window-handle = { version = "0.6", optional = true }
 tighterror = "0.0.24"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
-wayland-backend = { version = "0.3", features = [
+wayland-backend = { version = "0.3", optional = true, features = [
     "client_system",
     "dlopen",
     "rwh_06",
 ] }
-wayland-client = "0.31"
+wayland-client = { version = "0.31", optional = true }
 
 [dev-dependencies]
 wayland-server = "0.31"
