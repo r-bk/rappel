@@ -36,6 +36,15 @@ it.
   cells. A grapheme cluster takes the width of its first character; VS16
   right after it, or a second regional indicator, makes it two cells wide.
   A cell keeps at most `MAX_CLUSTER_CHARS` code points.
+- Whether a character joins the cell before it is the answer of the
+  cursor of unicode-segmentation (UAX #29). `Classes` keeps, for each
+  character of the Basic Multilingual Plane that was printed, a class
+  that the cursor gives: joining for a mark or a joiner, simple for a
+  character that only a mark or a joiner joins, and other. Two simple
+  characters never join, and a joining character joins a simple or a
+  joining one, without asking the cursor. The test
+  `joins_agrees_with_uax29_on_the_bmp` checks this against the cursor, so
+  a new version of unicode-segmentation must pass it.
 - A cell holds the first character of its cluster and the id of the
   characters joined to it, which live in one table of the terminal,
   `Clusters`, so that cells copy without touching the heap. The table only

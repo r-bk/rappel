@@ -6,6 +6,8 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 pub(crate) const MAX_CLUSTER_CHARS: usize = 32;
 pub(crate) const PLAIN_BELOW: char = '\u{300}';
 const FIRST_LIMIT: usize = 64 << 10;
+const BMP_CHARS: usize = 0x1_0000;
+const HANGUL: [&str; 2] = ["\u{1100}", "\u{ac00}"];
 
 const VS16: char = '\u{fe0f}';
 const REGIONAL_INDICATORS: core::ops::RangeInclusive<char> = '\u{1f1e6}'..='\u{1f1ff}';
@@ -83,6 +85,83 @@ impl Clusters {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Class {
+    Simple,
+    Joining,
+    Other,
+}
+
+pub(crate) struct Classes {
+    bits: Vec<u64>,
+}
+
+impl Classes {
+    pub(crate) fn new() -> Classes {
+        Classes { bits: Vec::new() }
+    }
+
+    #[inline]
+    pub(crate) fn class(&mut self, c: char, scratch: &mut String) -> Class {
+        if (' '..='~').contains(&c) {
+            return Class::Simple;
+        }
+        let index = c as usize;
+        if index >= BMP_CHARS {
+            return Class::Other;
+        }
+        match self
+            .bits
+            .get(index / 32)
+            .map(|bits| bits >> (index % 32 * 2) & 0b11)
+        {
+            Some(0b01) => Class::Simple,
+            Some(0b10) => Class::Joining,
+            Some(0b11) => Class::Other,
+            _ => self.classify(c, scratch),
+        }
+    }
+
+    #[cold]
+    fn classify(&mut self, c: char, scratch: &mut String) -> Class {
+        let index = c as usize;
+        let class = if !boundary("A", c, "", scratch) {
+            Class::Joining
+        } else if HANGUL.iter().all(|before| boundary(before, c, "", scratch))
+            && boundary("", c, "A", scratch)
+            && !boundary("", c, "\u{301}", scratch)
+        {
+            Class::Simple
+        } else {
+            Class::Other
+        };
+        if self.bits.is_empty() {
+            self.bits = vec![0; BMP_CHARS / 32];
+        }
+        let bits: u64 = match class {
+            Class::Simple => 0b01,
+            Class::Joining => 0b10,
+            Class::Other => 0b11,
+        };
+        self.bits[index / 32] |= bits << (index % 32 * 2);
+        class
+    }
+}
+
+fn boundary(before: &str, c: char, after: &str, scratch: &mut String) -> bool {
+    scratch.clear();
+    scratch.push_str(before);
+    scratch.push(c);
+    let at = if after.is_empty() {
+        before.len()
+    } else {
+        scratch.len()
+    };
+    scratch.push_str(after);
+    let mut cursor = GraphemeCursor::new(at, scratch.len(), true);
+    matches!(cursor.is_boundary(scratch, 0), Ok(true))
+}
+
 pub(crate) fn width(c: char) -> Option<usize> {
     if (' '..='~').contains(&c) {
         return Some(1);
@@ -90,9 +169,27 @@ pub(crate) fn width(c: char) -> Option<usize> {
     c.width().map(|w| w.min(2))
 }
 
-pub(crate) fn joins(base: char, rest: &str, c: char, scratch: &mut String) -> bool {
-    if c < PLAIN_BELOW && base < PLAIN_BELOW && rest.is_empty() {
-        return false;
+pub(crate) fn joins(
+    base: char,
+    rest: &str,
+    c: char,
+    scratch: &mut String,
+    classes: &mut Classes,
+) -> bool {
+    match classes.class(c, scratch) {
+        Class::Joining => {
+            let last = rest.chars().next_back().unwrap_or(base);
+            if classes.class(last, scratch) != Class::Other {
+                return true;
+            }
+        }
+        Class::Simple => {
+            let last = rest.chars().next_back().unwrap_or(base);
+            if classes.class(last, scratch) == Class::Simple {
+                return false;
+            }
+        }
+        Class::Other => {}
     }
     scratch.clear();
     scratch.push(base);
@@ -118,7 +215,7 @@ pub(crate) fn widens(base: char, rest: &str, c: char, scratch: &mut String) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{Clusters, PLAIN_BELOW, joins, widens, width};
+    use super::{Classes, Clusters, PLAIN_BELOW, joins, widens, width};
     use crate::{
         cell::{Cell, CellWidth, Style},
         grid::Row,
@@ -134,7 +231,14 @@ mod tests {
 
     fn joins_text(text: &str, c: char) -> bool {
         let (base, rest) = split(text);
-        joins(base, rest, c, &mut String::new())
+        joins(base, rest, c, &mut String::new(), &mut Classes::new())
+    }
+
+    fn joins_by_uax29(text: &str, c: char) -> bool {
+        let mut joined = text.to_owned();
+        joined.push(c);
+        let mut cursor = GraphemeCursor::new(text.len(), joined.len(), true);
+        matches!(cursor.is_boundary(&joined, 0), Ok(false))
     }
 
     fn widens_text(text: &str, c: char) -> bool {
@@ -184,8 +288,8 @@ mod tests {
         assert!(!joins_text("\u{1f1fa}\u{1f1f8}", '\u{1f1e9}'));
     }
 
-    // The shortcut of joins for two characters below U+0300 agrees with
-    // UAX #29: no such pair is one grapheme cluster.
+    // The shortcut of print_char for two characters below U+0300 agrees
+    // with UAX #29: no such pair is one grapheme cluster.
     // Simulates every pair of printable characters below U+0300.
     #[test]
     fn no_two_characters_below_u0300_join() {
@@ -200,6 +304,69 @@ mod tests {
                 text.push(c);
                 let mut cursor = GraphemeCursor::new(base.len_utf8(), text.len(), true);
                 assert_eq!(cursor.is_boundary(&text, 0), Ok(true), "{base:?} {c:?}");
+            }
+        }
+    }
+
+    // The shortcuts of joins agree with UAX #29 for every character of the
+    // Basic Multilingual Plane after a cluster of each grapheme category,
+    // and for characters of each category after every character of the
+    // plane.
+    // Simulates any such character printed after letters, ideographs,
+    // controls, prefixes, Hangul jamo and syllables, flags, emoji
+    // sequences, a lone joiner, combining and spacing marks, and Indic
+    // conjuncts, and such characters printed after any one.
+    #[test]
+    fn joins_agrees_with_uax29_on_the_bmp() {
+        const CLUSTERS: [&str; 21] = [
+            "a",
+            "\u{ad}",
+            "\u{200b}",
+            "\u{a9}\u{200d}",
+            "\u{4e00}",
+            "\u{600}",
+            "\u{1100}",
+            "\u{1160}",
+            "\u{11a8}",
+            "\u{ac00}",
+            "\u{ac01}",
+            "\u{1f1e6}",
+            "\u{1f1e6}\u{1f1e7}",
+            "\u{1f600}",
+            "\u{1f600}\u{200d}",
+            "\u{200d}",
+            "e\u{301}",
+            "\u{915}\u{903}",
+            "\u{915}",
+            "\u{915}\u{94d}",
+            "\u{915}\u{94d}\u{300}",
+        ];
+        const NEXT: [char; 14] = [
+            'a', '\u{301}', '\u{200d}', '\u{903}', '\u{915}', '\u{4e00}', '\u{1100}', '\u{1160}',
+            '\u{11a8}', '\u{ac00}', '\u{a9}', '\u{2764}', '\u{ad}', '\u{600}',
+        ];
+        let (mut scratch, mut classes) = (String::new(), Classes::new());
+        let printable = || ('\u{20}'..='\u{ffff}').filter(|c| width(*c).is_some());
+        for c in printable() {
+            // Print every character after each cluster, and compare joins,
+            // with its shortcuts, to the cursor alone.
+            for cluster in CLUSTERS {
+                let (base, rest) = split(cluster);
+                let joined = joins(base, rest, c, &mut scratch, &mut classes);
+                assert_eq!(joined, joins_by_uax29(cluster, c), "{cluster:?} {c:?}");
+            }
+            // End a cluster with every character, alone and after an Indic
+            // conjunct, and print each sample character after it.
+            for cluster in [c.to_string(), format!("\u{915}\u{94d}{c}")] {
+                let (base, rest) = split(&cluster);
+                for next in NEXT {
+                    let joined = joins(base, rest, next, &mut scratch, &mut classes);
+                    assert_eq!(
+                        joined,
+                        joins_by_uax29(&cluster, next),
+                        "{cluster:?} {next:?}"
+                    );
+                }
             }
         }
     }
