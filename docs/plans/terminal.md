@@ -455,6 +455,7 @@ which M2 measured already.
 | The vttest basics are the menus and items of step 20                                                                                                                                                            | They cover what a VT100 and VT220 text terminal shows. They leave out double-size characters, the interactive keyboard test, VT52 mode, the VT100's hardware bugs, 8-bit controls, the printer, soft fonts, DECUDK and VT320 and later. `24x80.80` keeps vttest at 80 columns, because rappel does not switch to 132                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | rappel makes its GPU instance before it connects to Wayland, so that it drops the instance once its window has left the screen                                                                                  | NVK, the Vulkan driver for NVIDIA GPUs on nouveau, opens its GPU in every Vulkan instance ([nvk_wsi.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/nouveau/vulkan/nvk_wsi.c#L25-L30)) and closes it with the instance ([nvkmd_nouveau_pdev.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_pdev.c#L147-L148)). nouveau powers an idle GPU down after 5 s ([nouveau_drm.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/nouveau/nouveau_drm.c#L686)) and up again for a close ([L1291](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/nouveau/nouveau_drm.c#L1291)), which takes about 2 s on the maintainer's laptop. The window leaves with the Wayland connection, which the wgpu surface keeps open (`rappel-unsafe`)                                                                                                                                                                      |
 | A cell holds the first character of its cluster and the id of the characters joined to it, in a table of the terminal that drops the text no cell holds once that text outgrows its limit                       | Under vtebench a quarter of the IO thread went to the rows that scrolling fills (measurements). Each cell held its joined text on the heap, so a row was filled, copied and dropped one cell at a time; a cell without a pointer is plain memory, which Rust fills and copies in bulk and drops without a pass. The table only appends, so overwriting a cell frees nothing; the limit, at least twice what it kept, text and spans, and one byte for each cell of both screens and the scrollback, lets at least that much go between two walks over every cell. ED 3 and a new scrollback limit walk at once, so that a cleared scrollback gives its memory back                                                                                                                                                                                                                                                                                                                                          |
+| A character below U+0300 that follows a cell holding one such character alone does not read that cell back to check whether it joins it                                                                         | No such pair joins, and the check already answered without [UAX #29](https://www.unicode.org/reports/tr29/) for it, so only the read of the cell was left: a quarter of the IO thread under `light_cells` (measurements)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Measurements
 
@@ -642,20 +643,20 @@ change gives the runs of the build before it, from the same sitting.
 Three sittings of the build with joined text in a table gave `scrolling`
 210 to 223, 215 to 219 and 209 to 214 ms.
 
-| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot |
-| ----------------------------- | -------------- | ---------------------- | --------------------- |
-| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            |
-| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 |
-| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 |
-| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 |
-| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         |
-| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         |
-| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         |
-| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 |
-| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         |
-| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         |
-| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 |
-| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 |
+| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print |
+| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- |
+| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    |
+| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         |
+| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         |
+| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          |
+| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms |
+| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms |
+| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms |
+| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         |
+| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms |
+| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms |
+| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         |
+| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         |
 
 - Under `scrolling` alone, with joined text in a table, perf found the
   IO thread and vtebench busy for the whole run, and the main thread for
@@ -669,6 +670,11 @@ Three sittings of the build with joined text in a table gave `scrolling`
   one wake per snapshot, brought the region scrolls to 175 to 180 ms but
   `scrolling_fullscreen` to 19 ms, so the IO thread still parses each
   read on its own.
+- Under `light_cells`, with one wake per snapshot, the IO thread was busy
+  for the whole run and vtebench for a fifth of it. Half of the IO
+  thread went to `print`, half of that to reading back the cell just
+  written to check whether the next character joins it, and a quarter to
+  `put_char`.
 
 ## Hidden behaviour changes
 
@@ -810,5 +816,6 @@ Three sittings of the build with joined text in a table gave `scrolling`
 - [x] Measurements
 - [x] Joined text in a table
 - [x] One wake per snapshot
+- [x] Cheaper print
 - [ ] Performance
 - [ ] vttest
