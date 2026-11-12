@@ -21,7 +21,7 @@ wgpu = { version = "30", default-features = false, features = [
 ] }
 
 [dev-dependencies]
-rappel-unsafe = { path = "../rappel-unsafe" }
+rappel-unsafe = { path = "../rappel-unsafe", features = ["wayland"] }
 wayland-client = "0.31"
 wayland-server = "0.31"
 
