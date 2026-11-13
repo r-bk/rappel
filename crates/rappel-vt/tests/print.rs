@@ -1,6 +1,6 @@
 mod common;
 
-use common::screen;
+use common::{dump, screen};
 use insta::assert_snapshot;
 use rappel_vt::{Snapshot, Terminal};
 
@@ -84,6 +84,77 @@ fn overwriting_half_of_a_wide_character_blanks_the_other_half() {
     // Write two wide characters, then a letter over the tail of the first and
     // one over the head of the second.
     assert_snapshot!(run(6, 1, "\u{4e2d}\u{6587}\x1b[1;2Hx\x1b[1;3Hy"));
+}
+
+// Exercises a run of letters that starts on the tail of a wide character and
+// ends on the head of another: both lose their other half, and the wide
+// characters between are overwritten whole.
+// Simulates a program that redraws a word over CJK text at an odd column.
+#[test]
+fn a_run_of_letters_blanks_the_wide_characters_at_its_ends() {
+    // Fill the row with four wide characters, then write four letters from the
+    // tail of the first to the head of the third.
+    assert_snapshot!(run(8, 1, "\u{4e2d}\u{6587}\u{5b57}\u{4e2d}\x1b[1;2Habcd"));
+}
+
+// Exercises a run of letters longer than the screen: it wraps at each margin
+// and scrolls the rows above it off.
+// Simulates a long line printed at the bottom of the screen.
+#[test]
+fn a_run_of_letters_wraps_and_scrolls() {
+    assert_snapshot!(run(5, 2, "abcdefghijklm"));
+}
+
+// Exercises a mark that arrives in a read of its own: it joins the last
+// letter of the read before.
+// Simulates a decomposed accent that the PTY delivers apart from its letter.
+#[test]
+fn a_mark_in_the_next_read_joins_the_last_letter() {
+    let mut term = Terminal::new(5, 1);
+    // Print a word, then the mark in a read of its own.
+    term.advance(b"cafe");
+    term.advance("\u{301}".as_bytes());
+    assert_snapshot!(dump(&mut term));
+}
+
+// Exercises letters after a cell that joins them: the first digit joins the
+// Arabic number sign before it (UAX #29, GB9b), and the second one, which
+// follows that cluster, takes a cell of its own.
+// Simulates a number written after an Arabic number sign.
+#[test]
+fn a_digit_joins_an_arabic_number_sign() {
+    assert_snapshot!(run(5, 1, "\u{600}12"));
+}
+
+// Exercises runs of letters cut by reads: text cut into two reads at any
+// byte, or read one byte at a time, leaves the screen as one read does.
+// Simulates the PTY handing over output in pieces of any size: a mark,
+// bold letters, a digit that joins an Arabic number sign, wraps, scrolls,
+// and a run that starts on the tail of a wide character and ends on the
+// head of another.
+#[test]
+fn text_cut_into_reads_prints_as_one_read() {
+    let input = concat!(
+        "e\u{301}fghijklm\x1b[1mnop\x1b[0m\u{600}12\r\n",
+        "qrstuvwxyzab\r\n",
+        "\u{4e2d}\u{6587}\u{5b57}\u{4e2d}\x1b[3;2Hxyzw",
+    )
+    .as_bytes();
+    // Print the whole input in one read.
+    let whole = screen(8, 3, input);
+    // Print it in two reads, cut at every byte.
+    for cut in 0..=input.len() {
+        let mut term = Terminal::new(8, 3);
+        term.advance(&input[..cut]);
+        term.advance(&input[cut..]);
+        assert_eq!(dump(&mut term), whole, "cut at byte {cut}");
+    }
+    // Print it one byte at a time.
+    let mut term = Terminal::new(8, 3);
+    for byte in input {
+        term.advance(std::slice::from_ref(byte));
+    }
+    assert_eq!(dump(&mut term), whole);
 }
 
 // Exercises grapheme clustering: combining marks join the cell of their base.

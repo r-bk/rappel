@@ -55,6 +55,7 @@ impl Terminal {
 
     pub fn advance(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.state, bytes);
+        self.state.print_run();
         self.state.check_selection();
     }
 
@@ -253,6 +254,7 @@ struct State {
     last_cell: Option<(usize, usize)>,
     last_plain: bool,
     last_char: Option<(char, usize)>,
+    run: Vec<u8>,
     scratch: String,
     classes: Classes,
     replies: String,
@@ -287,6 +289,7 @@ impl State {
             last_cell: None,
             last_plain: false,
             last_char: None,
+            run: Vec::new(),
             scratch: String::new(),
             classes: Classes::new(),
             replies: String::new(),
@@ -710,6 +713,63 @@ impl State {
                 .map(columns);
             snap.update(rows, clusters, cols, cursor, reverse_video, fraction);
         }
+    }
+
+    fn end_text(&mut self) {
+        self.print_run();
+        self.last_cell = None;
+    }
+
+    #[inline]
+    fn print_run(&mut self) {
+        if !self.run.is_empty() {
+            self.put_run();
+        }
+    }
+
+    fn put_run(&mut self) {
+        let run = std::mem::take(&mut self.run);
+        let mut text = &run[..];
+        let charset = self.cursor.charsets[usize::from(self.cursor.shifted)];
+        if charset != Charset::Ascii || self.modes.insert {
+            for &byte in text {
+                self.print_char(char::from(byte));
+            }
+        } else {
+            while let Some((&first, rest)) = text.split_first()
+                && self.last_cell.is_some()
+                && !self.last_plain
+            {
+                self.print_char(char::from(first));
+                text = rest;
+            }
+            while !text.is_empty() {
+                text = self.put_ascii(text);
+            }
+        }
+        self.run = run;
+        self.run.clear();
+    }
+
+    fn put_ascii<'a>(&mut self, text: &'a [u8]) -> &'a [u8] {
+        if self.cursor.wrap_next {
+            self.wrap();
+        }
+        let (row, col) = (self.cursor.row, self.cursor.col);
+        let (now, rest) = text.split_at(text.len().min(self.cols - col));
+        let pen = self.cursor.pen;
+        let cells = &mut self.grid().row_mut(row).cells;
+        split_wide(cells, col, col + now.len());
+        for (cell, &byte) in cells[col..].iter_mut().zip(now) {
+            *cell = Cell::new(char::from(byte), pen, CellWidth::Narrow);
+        }
+        if let Some(&last) = now.last() {
+            self.last_cell = Some((row, col + now.len() - 1));
+            self.last_plain = true;
+            self.last_char = Some((char::from(last), 1));
+        }
+        self.advance_cursor(now.len());
+        rest
     }
 
     fn print_char(&mut self, c: char) {
@@ -1302,11 +1362,17 @@ impl State {
 
 impl Perform for State {
     fn print(&mut self, c: char) {
-        self.print_char(c);
+        match u8::try_from(c) {
+            Ok(byte @ b' '..=b'~') => self.run.push(byte),
+            _ => {
+                self.print_run();
+                self.print_char(c);
+            }
+        }
     }
 
     fn execute(&mut self, byte: u8) {
-        self.last_cell = None;
+        self.end_text();
         match byte {
             0x08 => {
                 self.cursor.col = self.cursor.col.saturating_sub(1);
@@ -1327,11 +1393,11 @@ impl Perform for State {
     }
 
     fn hook(&mut self, _params: &Params, _intermediates: &[u8], _ignore: bool, _action: char) {
-        self.last_cell = None;
+        self.end_text();
     }
 
     fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool) {
-        self.last_cell = None;
+        self.end_text();
         let len: usize = params.iter().map(|param| param.len()).sum();
         if len >= OSC_LIMIT || params.len() >= OSC_PARAMS {
             return;
@@ -1355,7 +1421,7 @@ impl Perform for State {
     }
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
-        self.last_cell = None;
+        self.end_text();
         if ignore {
             return;
         }
@@ -1454,7 +1520,7 @@ impl Perform for State {
     }
 
     fn esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
-        self.last_cell = None;
+        self.end_text();
         if ignore {
             return;
         }

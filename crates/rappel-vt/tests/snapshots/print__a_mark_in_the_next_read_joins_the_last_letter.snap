@@ -1,0 +1,9 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: dump(&mut term)
+---
+size 5x1
+cursor 0,4 visible Block
+ 0|café |
+cells
+ 0:3 cluster "e\u{301}"
