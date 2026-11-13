@@ -790,20 +790,20 @@ impl State {
 
     fn join(&mut self, row: usize, col: usize, c: char, width: usize) -> bool {
         let grapheme = self.modes.grapheme;
-        let mut cell = self.active().rows[row].cells[col];
-        let rest = self.clusters.rest(&cell);
+        let cell = &self.active().rows[row].cells[col];
+        let (base, narrow) = (cell.base(), cell.width() == CellWidth::Narrow);
+        let rest = self.clusters.rest(cell);
         let joins = if grapheme {
-            cluster::joins(cell.base(), rest, c, &mut self.scratch, &mut self.chars)
+            cluster::joins(base, rest, c, &mut self.scratch, &mut self.chars)
         } else {
             width == 0
         };
         let push = joins && 1 + rest.chars().count() < MAX_CLUSTER_CHARS;
-        let widens = push
-            && grapheme
-            && cell.width() == CellWidth::Narrow
-            && cluster::widens(cell.base(), rest, c, &mut self.scratch);
+        let widens =
+            push && grapheme && narrow && cluster::widens(base, rest, c, &mut self.scratch);
         if push {
             self.last_plain = false;
+            let mut cell = self.active().rows[row].cells[col];
             self.clusters.join(&mut cell, c);
             self.grid().row_mut_until(row, col + 1).cells[col] = cell;
             if self.clusters.full() {
