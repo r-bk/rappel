@@ -738,6 +738,91 @@ of each build, three at a time in turn.
   which writes a cursor move and a letter as `cursor_motion` does, took
   272 to 280 us with written cells and 274 to 393 us without them.
 
+Under `scrolling`, perf then counted the cycles of each thread in rappel
+with written cells, foot and Alacritty, in the harness, and the reads of
+each from its PTY: a library preloaded into foot and Alacritty counted
+theirs, and a local change counted rappel's. The reading thread is
+rappel's IO thread, the main thread of foot and the PTY reader thread of
+Alacritty.
+
+- vtebench times only how long its writes of a sample to the PTY take
+  ([bench.rs](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/src/bench.rs#L171-L186)),
+  so while the terminal keeps up, a sample times the kernel taking those
+  writes. Under each of the three terminals vtebench was busy in the
+  kernel for the whole run.
+- In six runs of each under perf, the median of a sample took 146 to
+  254 ms in rappel, 130 to 188 ms in foot and 134 to 200 ms in
+  Alacritty, from one run to the next. Within each run the samples took
+  longer after the first 3 to 5 s, as in the runs before; in these runs
+  that is when the clock of vtebench fell from about 4.5 to about 3 GHz.
+  In each of the three runs of each that counted cycles, the mean time of
+  a sample came within 3 ms of the cycles that vtebench took per sample
+  divided by its clock. Those cycles changed less from run to run, so the
+  comparison counts them.
+- All three read their PTY 57,000 to 77,000 times per sample, most often
+  8 to 31 bytes at a time: rappel 64,000 to 70,000 times, foot 57,000 to
+  65,000 and Alacritty 65,000 to 77,000. The line discipline writes the
+  CR LF that ends a line apart from the text before it
+  ([n_tty.c](https://github.com/torvalds/linux/blob/v6.17/drivers/tty/n_tty.c#L406-L562)),
+  so each line of `scrolling` reaches the PTY in two writes. rappel reads
+  no more often than the others, which shows no need for the IO thread
+  to wait for more bytes before it reads.
+
+Cycles per sample of `scrolling`, in billions, in the three runs of each
+that counted cycles:
+
+| Thread                        | rappel       | foot         | Alacritty    |
+| ----------------------------- | ------------ | ------------ | ------------ |
+| vtebench, in the kernel       | 0.66 to 0.69 | 0.56 to 0.57 | 0.56 to 0.65 |
+| Reading thread, in the kernel | 0.26 to 0.29 | 0.21 to 0.25 | 0.23 to 0.28 |
+| Reading thread, in user space | 0.19 to 0.20 | 0.11         | 0.10         |
+
+- vtebench took 16 to 24% more cycles per sample under rappel than
+  under foot, so at one clock a sample of rappel takes that much longer.
+- With the symbols of the kernel, most of the cycles that vtebench took
+  under rappel beyond those under foot fell where each write to the PTY
+  hands its bytes to the reading thread
+  ([pty.c](https://github.com/torvalds/linux/blob/v6.17/drivers/tty/pty.c#L111-L134),
+  [tty_buffer.c](https://github.com/torvalds/linux/blob/v6.17/drivers/tty/tty_buffer.c#L551-L565)):
+  in `queue_work_on`, which queues the work of a kernel worker unless it
+  is queued already, in `__queue_work` and the wake-up of the worker
+  ([workqueue.c](https://github.com/torvalds/linux/blob/v6.17/kernel/workqueue.c#L2380-L2397)),
+  and in `pty_write_room`, which checks the room in the buffer of the
+  TTY. Recorded on all CPUs, the kernel workers that hand the bytes over
+  took 552, 573 and 561 million cycles per sample under rappel, foot and
+  Alacritty, so their own work does not explain the gap.
+- In user space the IO thread spent 126 million cycles per sample on a
+  copy of each line that enters the scrollback, allocated as the line
+  enters and freed when vtebench resets the terminal before the next
+  sample (54 million), on moving the rows of the screen up with
+  `rotate_left` in `Grid::scroll_up` (27 million), and on the rest of
+  `Grid::scroll_up` (26 million) and of `Scrollback::push` (19 million).
+  foot spent 32 million on clearing rows, and allocated nothing.
+- Reusing the cells of the row that leaves a full scrollback for the
+  next row of the same length took `print ascii` to 237 to 250 us, where
+  it had taken 279 to 352 us, but `scrolling` to 203 to 208 ms in the
+  harness, where it had taken 197 to 206 ms, and left the cycles per
+  sample where they were. vtebench resets the terminal before each
+  sample
+  ([bench.rs](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/src/bench.rs#L173-L175)),
+  which empties the scrollback. The scrollback counts 84 bytes for a row
+  of one letter, so its 32 MiB fill after 399,457 of the 524,288 lines
+  of a sample, and rows leave it only in the last quarter, where a
+  profile without the change found no samples in allocating or freeing.
+  The change was dropped.
+- Reading up to 10 times per wake-up, as foot does, in place of 4, cut
+  the samples of the IO thread in `n_tty_poll` and `do_sys_poll` by more
+  than half, in one pair of runs, and its cycles per sample by 3 to 7%,
+  in three. But vtebench took 0.670 to 0.673 billion cycles per sample,
+  where it had taken 0.668 to 0.701 billion, so the IO thread still
+  reads at most 4 times per wake-up.
+- So under `scrolling` rappel reads as often as foot and Alacritty, and
+  the gap lies in the writes of vtebench, which take more cycles in the
+  kernel under rappel. The terminal is all that differs between the
+  three, so the cause lies in how rappel's side of the PTY meets those
+  writes; it was not found. The region scrolls, which trail by about as
+  much, were not compared this way.
+
 ## Hidden behaviour changes
 
 - The band shows a shell in place of the textlab sample (step 13), so the
