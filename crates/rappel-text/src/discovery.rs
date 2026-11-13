@@ -440,4 +440,43 @@ mod tests {
         };
         assert_ne!(symbol.candidate.path, first.candidate.path);
     }
+
+    // Exercises the sorted list of fallback fonts against a trimmed sort: the
+    // list holds more fonts than a trimmed sort does, whichever value of
+    // UnicodeCoverage asks FcFontSort to trim. fontconfig 0.11 sends Trim as
+    // FcFalse, so a version that sends it as FcTrue fails this test until
+    // fallbacks asks for NoTrim.
+    // Simulates the fonts of any machine; skipped when fontconfig is missing
+    // or when every font adds characters, so that trimming drops none.
+    #[test]
+    fn keeps_the_fonts_that_trimming_drops() {
+        let Some(discovery) = discovery() else {
+            return;
+        };
+        let query = ubuntu_mono(Weight::Regular);
+        // Count the fonts in formats that rappel loads, sorted with each
+        // value of UnicodeCoverage.
+        let sort = |coverage| {
+            let mut pattern = discovery.styled(&query).unwrap();
+            let sorted = pattern.sort_fonts(coverage).unwrap();
+            sorted.iter().filter(is_supported).count()
+        };
+        let (with_trim, with_no_trim) =
+            (sort(UnicodeCoverage::Trim), sort(UnicodeCoverage::NoTrim));
+        let trimmed = with_trim.min(with_no_trim);
+        // Skip when both sorts hold the same fonts, since then the test
+        // cannot tell them apart.
+        if with_trim == with_no_trim {
+            eprintln!("skipped: trimming drops no font");
+            return;
+        }
+        // The fallback list holds more fonts than the trimmed sort.
+        let fallbacks = discovery.fallbacks(&query).unwrap();
+        assert!(
+            fallbacks.len() > trimmed,
+            "{} fallback fonts, {trimmed} in a trimmed sort: if fontconfig now \
+             sends Trim as FcTrue, fallbacks must ask for NoTrim",
+            fallbacks.len()
+        );
+    }
 }
