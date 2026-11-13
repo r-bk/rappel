@@ -792,6 +792,12 @@ how much contrast and gamma correction changes the text, and keeps it off.
     then bulk UTF-8 decoding. It hands characters to `Perform::print` one at
     a time, which costs under 4% of the time that `rappel-vt` takes per
     character (terminal plan, measurements).
+  - Escape sequences get no such path: each of their bytes goes through
+    the state machine alone
+    ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L117-L127)).
+    Under vtebench `cursor_motion` and `dense_cells`, which are nearly all
+    escape sequences, that takes the largest share of the IO thread
+    (terminal plan, measurements).
   - rappel uses the bare parser, not its optional `ansi` layer, and
     dispatches control sequences itself. That keeps the kitty keyboard
     protocol, mode 2027 and the other extensions under its own control.

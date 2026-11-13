@@ -462,6 +462,7 @@ which M2 measured already.
 | A row keeps the column from which its cells are all default blanks, and only the cells before it are cleared when the row scrolls in, or read when it enters the scrollback                                     | Under vtebench `scrolling` `Scrollback::push` took half of the IO thread, to compare cells while it looked for the end of the text of the row that left, and `Grid::scroll_up` a quarter, to fill the row that scrolled in with blanks (measurements). vtebench prints one letter on each line, so both walked a whole row for one cell. The blanks are copied from a row of them that the grid keeps, because `fill` wrote each cell one field at a time and took longer than the `resize` it replaced. A row that scrolls in with blanks of another style is still filled whole                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Each character of the Basic Multilingual Plane keeps the width that unicode-width gives it next to its class, in 4 bits of one table                                                                            | Under `unicode` the width lookup of unicode-width took 13% of the IO thread (measurements), in three reads of tables, each of which needs the one before ([lookup.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/gen/lookup.rs#L24-L41)). `joins` reads the class of the same character, so one read of the table gives both. The table takes 32 KiB for each terminal, where the classes alone took 16 KiB. A test compares every width it keeps with unicode-width                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | To check whether a character joins the cell before it, rappel reads the first character, the cluster and the width of that cell alone, and copies the cell only to add to its cluster                           | Under `unicode` loads of the IO thread were blocked 299,000 times per sample by stores that could not be forwarded to them ([LD_BLOCKS.STORE_FORWARD](https://github.com/intel/perfmon/blob/8da58930a226ab3eac72f309bd0fb1d5abfc6245/MTL/events/meteorlake_redwoodcove_core.json#L163-L171)), nearly all of them in `print_char`, which read back the cell just written in two loads of 16 bytes. `put_char` writes a cell in stores of 4, 16, 4 and 1 bytes, and each of the three fields comes from a store of its own, of its size and at its address. Then the IO thread had 12,000 such loads per sample (measurements)                                                                                                                                                                                                                                                                                                                                                                                |
+| vte stays rappel's parser, though its parsing of escape sequences takes the largest share of the IO thread under `cursor_motion` and `dense_cells`, where rappel trails foot                                    | Chosen by the maintainer, for now. vte takes text up to the next ESC at once ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L597-L620)), but each byte of an escape sequence alone, through a match on its state and one on the byte ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L117-L127), [lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L238-L254)). On both, vte took 14.3 and 13.6 cycles per byte, where a loop that reads only ESC, `[`, digits, `;` and the final byte and fills no parameters took 3.4 and 3.5 (measurements). Whether a faster parse would bring rappel to foot was not measured. Outside code can neither fill vte's parameters nor read its state ([params.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/params.rs#L47-L77), [lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L53-L71)), so a faster parse needs a parser of rappel's own, alone or in front of vte, or a change in vte |
 
 ## Measurements
 
@@ -860,6 +861,25 @@ quarter.
   parser went too. The medians of three runs of the divan benchmarks
   that print text other than ASCII were 3 to 6% lower, and the others
   moved by less than 2%.
+- Under `cursor_motion` and `dense_cells`, with the fields of the last
+  cell read alone, the IO thread was busy for the whole run and took 42
+  and 41 million cycles per sample, at 4.4 and 3.4 GHz, a quarter of
+  them to read the PTY in the kernel. Under `cursor_motion` a third went
+  to `Terminal::advance` itself, nearly all of it in the state machine
+  of vte, which is inlined there, a sixth to `put_run`, which took one
+  letter at a time, and a ninth to the cursor moves. Under `dense_cells`
+  `Terminal::advance` itself took 45%, the iteration of the parameters
+  8% and `sgr` 15%.
+- At 128 by 18, escape sequences make 88% of the 518,544 bytes of
+  `cursor_motion` and 96% of the 1,617,486 bytes of `dense_cells`
+  ([cursor_motion](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/cursor_motion/benchmark),
+  [dense_cells](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/dense_cells/benchmark)).
+  A benchmark outside rappel fed both, in pieces of 64 KiB, to vte with
+  a performer that does nothing, to `Terminal::advance`, and to a loop
+  that reads only ESC, `[`, digits, `;` and the final byte. Per byte vte
+  took 14.3 and 13.6 cycles and 53 and 48 instructions, and mispredicted
+  one branch in 85 and in 204 bytes; the loop took 3.4 and 3.5 cycles,
+  and `Terminal::advance` 18.0 and 16.2.
 
 ## Hidden behaviour changes
 
@@ -1019,5 +1039,6 @@ quarter.
 - [x] Hangul syllables
 - [x] Cached widths
 - [x] Cell fields
+- [x] Escape sequence parsing
 - [ ] Performance
 - [ ] vttest
