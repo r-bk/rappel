@@ -461,6 +461,7 @@ which M2 measured already.
 | `print` keeps printable ASCII in a run, which goes into the grid at once before anything else that the parser hands over                                                                                        | vte hands each character to `print` alone ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L722-L729)), and under `light_cells` 63% of the IO thread went to `put_char` (measurements), which chose the screen, marked the row, checked both neighbours for halves of wide characters and moved the cursor for each character. A run does that once for each row it fills. The run ends with each read, so it keeps at most one read, 64 KiB. A character set other than ASCII, insert mode, and a cell before the run that may join its first character keep the path of one character at a time                                                                                                                                                                                                                                                                                                                                                                                         |
 | A row keeps the column from which its cells are all default blanks, and only the cells before it are cleared when the row scrolls in, or read when it enters the scrollback                                     | Under vtebench `scrolling` `Scrollback::push` took half of the IO thread, to compare cells while it looked for the end of the text of the row that left, and `Grid::scroll_up` a quarter, to fill the row that scrolled in with blanks (measurements). vtebench prints one letter on each line, so both walked a whole row for one cell. The blanks are copied from a row of them that the grid keeps, because `fill` wrote each cell one field at a time and took longer than the `resize` it replaced. A row that scrolls in with blanks of another style is still filled whole                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Each character of the Basic Multilingual Plane keeps the width that unicode-width gives it next to its class, in 4 bits of one table                                                                            | Under `unicode` the width lookup of unicode-width took 13% of the IO thread (measurements), in three reads of tables, each of which needs the one before ([lookup.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/gen/lookup.rs#L24-L41)). `joins` reads the class of the same character, so one read of the table gives both. The table takes 32 KiB for each terminal, where the classes alone took 16 KiB. A test compares every width it keeps with unicode-width                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| To check whether a character joins the cell before it, rappel reads the first character, the cluster and the width of that cell alone, and copies the cell only to add to its cluster                           | Under `unicode` loads of the IO thread were blocked 299,000 times per sample by stores that could not be forwarded to them ([LD_BLOCKS.STORE_FORWARD](https://github.com/intel/perfmon/blob/8da58930a226ab3eac72f309bd0fb1d5abfc6245/MTL/events/meteorlake_redwoodcove_core.json#L163-L171)), nearly all of them in `print_char`, which read back the cell just written in two loads of 16 bytes. `put_char` writes a cell in stores of 4, 16, 4 and 1 bytes, and each of the three fields comes from a store of its own, of its size and at its address. Then the IO thread had 12,000 such loads per sample (measurements)                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Measurements
 
@@ -656,20 +657,20 @@ Three sittings of the build with joined text in a table gave `scrolling`
 210 to 223, 215 to 219 and 209 to 214 ms. Written cells took six runs
 of each build, three at a time in turn.
 
-| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print | Grapheme classes | Sorted fallback fonts | ASCII runs    | Written cells | Hangul syllables | Cached widths |
-| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- | ---------------- | --------------------- | ------------- | ------------- | ---------------- | ------------- |
-| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    | 8 to 10 ms       | 10 ms                 | 10 ms         | 11 to 12 ms   | 11 ms            | 11 ms         |
-| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         | 9 ms             | 9 ms                  | 9 to 10 ms    | 10 ms         | 10 ms            | 10 ms         |
-| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         | 10 ms            | 10 ms                 | 4 ms          | 4 ms          | 4 ms             | 4 ms          |
-| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          | 9 ms             | 9 to 10 ms            | 7 to 8 ms     | 8 ms          | 8 ms             | 8 ms          |
-| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms | 207 to 212 ms    | 206 to 216 ms         | 206 to 211 ms | 193 to 211 ms | 186 to 197 ms    | 192 to 202 ms |
-| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms | 191 to 200 ms    | 190 to 202 ms         | 190 to 198 ms | 182 to 204 ms | 173 to 187 ms    | 178 to 182 ms |
-| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms | 183 to 195 ms    | 185 to 202 ms         | 188 to 194 ms | 180 to 199 ms | 176 to 187 ms    | 175 to 185 ms |
-| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         | 13 ms            | 13 ms                 | 7 ms          | 7 to 8 ms     | 7 ms             | 7 ms          |
-| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms | 190 to 198 ms    | 188 to 200 ms         | 194 to 197 ms | 178 to 204 ms | 174 to 186 ms    | 181 to 191 ms |
-| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms | 183 to 196 ms    | 189 to 204 ms         | 190 to 199 ms | 182 to 210 ms | 175 to 181 ms    | 175 to 182 ms |
-| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         | 10 ms            | 10 ms                 | 8 ms          | 8 to 9 ms     | 8 ms             | 8 ms          |
-| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         | 12 ms            | 11 to 12 ms           | 11 to 12 ms   | 12 to 13 ms   | 10 ms            | 9 to 10 ms    |
+| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print | Grapheme classes | Sorted fallback fonts | ASCII runs    | Written cells | Hangul syllables | Cached widths | Cell fields   |
+| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- | ---------------- | --------------------- | ------------- | ------------- | ---------------- | ------------- | ------------- |
+| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    | 8 to 10 ms       | 10 ms                 | 10 ms         | 11 to 12 ms   | 11 ms            | 11 ms         | 11 ms         |
+| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         | 9 ms             | 9 ms                  | 9 to 10 ms    | 10 ms         | 10 ms            | 10 ms         | 10 to 11 ms   |
+| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         | 10 ms            | 10 ms                 | 4 ms          | 4 ms          | 4 ms             | 4 ms          | 4 ms          |
+| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          | 9 ms             | 9 to 10 ms            | 7 to 8 ms     | 8 ms          | 8 ms             | 8 ms          | 8 ms          |
+| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms | 207 to 212 ms    | 206 to 216 ms         | 206 to 211 ms | 193 to 211 ms | 186 to 197 ms    | 192 to 202 ms | 196 to 198 ms |
+| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms | 191 to 200 ms    | 190 to 202 ms         | 190 to 198 ms | 182 to 204 ms | 173 to 187 ms    | 178 to 182 ms | 185 to 190 ms |
+| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms | 183 to 195 ms    | 185 to 202 ms         | 188 to 194 ms | 180 to 199 ms | 176 to 187 ms    | 175 to 185 ms | 183 to 187 ms |
+| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         | 13 ms            | 13 ms                 | 7 ms          | 7 to 8 ms     | 7 ms             | 7 ms          | 7 ms          |
+| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms | 190 to 198 ms    | 188 to 200 ms         | 194 to 197 ms | 178 to 204 ms | 174 to 186 ms    | 181 to 191 ms | 181 to 187 ms |
+| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms | 183 to 196 ms    | 189 to 204 ms         | 190 to 199 ms | 182 to 210 ms | 175 to 181 ms    | 175 to 182 ms | 180 to 187 ms |
+| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         | 10 ms            | 10 ms                 | 8 ms          | 8 to 9 ms     | 8 ms             | 8 ms          | 8 ms          |
+| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         | 12 ms            | 11 to 12 ms           | 11 to 12 ms   | 12 to 13 ms   | 10 ms            | 9 to 10 ms    | 9 to 10 ms    |
 
 - Under `scrolling` alone, with joined text in a table, perf found the
   IO thread and vtebench busy for the whole run, and the main thread for
@@ -849,6 +850,16 @@ quarter.
   million. The medians of three runs of the divan benchmarks that print
   text other than ASCII were 2 to 9% lower, and the others moved by less
   than 4%.
+- With the fields of the last cell read alone, the IO thread had 12,000
+  blocked loads per sample, where the build before had 299,000, and took
+  0.0337 billion cycles per sample, where 0.0351 billion. `print_char`
+  took 8.4 million of them where 11.5 million, and `put_char` 7.7
+  million where 5.9 million, for a reason not found. The event is not
+  precise, so a sample may land on instructions after the blocked load,
+  and the blocked loads that perf put in `joins`, `put_char` and the
+  parser went too. The medians of three runs of the divan benchmarks
+  that print text other than ASCII were 3 to 6% lower, and the others
+  moved by less than 2%.
 
 ## Hidden behaviour changes
 
@@ -1007,5 +1018,6 @@ quarter.
 - [x] Written cells
 - [x] Hangul syllables
 - [x] Cached widths
+- [x] Cell fields
 - [ ] Performance
 - [ ] vttest
