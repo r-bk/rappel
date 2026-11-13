@@ -33,11 +33,13 @@ it.
 - Each screen keeps its own stack of kitty keyboard flags, across
   switches of screens, as the protocol asks.
 - A character takes the width that unicode-width gives it, at most two
-  cells. A grapheme cluster takes the width of its first character; VS16
-  right after it, or a second regional indicator, makes it two cells wide.
-  A cell keeps at most `MAX_CLUSTER_CHARS` code points.
+  cells. `Chars` keeps that width for each character of the Basic
+  Multilingual Plane that was printed. A grapheme cluster takes the width
+  of its first character; VS16 right after it, or a second regional
+  indicator, makes it two cells wide. A cell keeps at most
+  `MAX_CLUSTER_CHARS` code points.
 - Whether a character joins the cell before it is the answer of the
-  cursor of unicode-segmentation (UAX #29). `Classes` keeps, for each
+  cursor of unicode-segmentation (UAX #29). `Chars` also keeps, for each
   character of the Basic Multilingual Plane that was printed, a class
   that the cursor gives: joining for a mark or a joiner, simple for a
   character that a mark joins and that joins neither a letter nor a
