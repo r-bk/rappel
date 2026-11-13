@@ -1,7 +1,7 @@
 use crate::{
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
-    cluster::{self, Classes, Clusters, MAX_CLUSTER_CHARS, PLAIN_BELOW},
+    cluster::{self, Chars, Clusters, MAX_CLUSTER_CHARS, PLAIN_BELOW},
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
@@ -256,7 +256,7 @@ struct State {
     last_char: Option<(char, usize)>,
     run: Vec<u8>,
     scratch: String,
-    classes: Classes,
+    chars: Chars,
     replies: String,
     events: Vec<Event>,
     colors: Option<Colors>,
@@ -291,7 +291,7 @@ impl State {
             last_char: None,
             run: Vec::new(),
             scratch: String::new(),
-            classes: Classes::new(),
+            chars: Chars::new(),
             replies: String::new(),
             events: Vec::new(),
             colors: None,
@@ -774,7 +774,7 @@ impl State {
 
     fn print_char(&mut self, c: char) {
         let c = self.cursor.charsets[usize::from(self.cursor.shifted)].map(c);
-        let Some(width) = cluster::width(c) else {
+        let Some(width) = self.chars.width(c, &mut self.scratch) else {
             return;
         };
         if let Some((row, col)) = self.last_cell
@@ -793,7 +793,7 @@ impl State {
         let mut cell = self.active().rows[row].cells[col];
         let rest = self.clusters.rest(&cell);
         let joins = if grapheme {
-            cluster::joins(cell.base(), rest, c, &mut self.scratch, &mut self.classes)
+            cluster::joins(cell.base(), rest, c, &mut self.scratch, &mut self.chars)
         } else {
             width == 0
         };

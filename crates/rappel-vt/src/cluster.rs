@@ -92,13 +92,13 @@ pub(crate) enum Class {
     Other,
 }
 
-pub(crate) struct Classes {
+pub(crate) struct Chars {
     bits: Vec<u64>,
 }
 
-impl Classes {
-    pub(crate) fn new() -> Classes {
-        Classes { bits: Vec::new() }
+impl Chars {
+    pub(crate) fn new() -> Chars {
+        Chars { bits: Vec::new() }
     }
 
     #[inline]
@@ -106,24 +106,44 @@ impl Classes {
         if (' '..='~').contains(&c) {
             return Class::Simple;
         }
-        let index = c as usize;
-        if index >= BMP_CHARS {
+        if c as usize >= BMP_CHARS {
             return Class::Other;
         }
+        match self.entry(c, scratch) & 0b11 {
+            0b01 => Class::Simple,
+            0b10 => Class::Joining,
+            _ => Class::Other,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn width(&mut self, c: char, scratch: &mut String) -> Option<usize> {
+        if (' '..='~').contains(&c) {
+            return Some(1);
+        }
+        if c as usize >= BMP_CHARS {
+            return width(c);
+        }
+        (self.entry(c, scratch) >> 2)
+            .checked_sub(1)
+            .map(|width| width as usize)
+    }
+
+    #[inline]
+    fn entry(&mut self, c: char, scratch: &mut String) -> u64 {
+        let index = c as usize;
         match self
             .bits
-            .get(index / 32)
-            .map(|bits| bits >> (index % 32 * 2) & 0b11)
+            .get(index / 16)
+            .map(|bits| bits >> (index % 16 * 4) & 0b1111)
         {
-            Some(0b01) => Class::Simple,
-            Some(0b10) => Class::Joining,
-            Some(0b11) => Class::Other,
-            _ => self.classify(c, scratch),
+            Some(entry) if entry & 0b11 != 0 => entry,
+            _ => self.fill(c, scratch),
         }
     }
 
     #[cold]
-    fn classify(&mut self, c: char, scratch: &mut String) -> Class {
+    fn fill(&mut self, c: char, scratch: &mut String) -> u64 {
         let index = c as usize;
         let class = if !boundary("A", c, "", scratch) {
             Class::Joining
@@ -137,15 +157,17 @@ impl Classes {
             Class::Other
         };
         if self.bits.is_empty() {
-            self.bits = vec![0; BMP_CHARS / 32];
+            self.bits = vec![0; BMP_CHARS / 16];
         }
-        let bits: u64 = match class {
+        let class: u64 = match class {
             Class::Simple => 0b01,
             Class::Joining => 0b10,
             Class::Other => 0b11,
         };
-        self.bits[index / 32] |= bits << (index % 32 * 2);
-        class
+        let width = width(c).map_or(0, |width| width as u64 + 1);
+        let entry = width << 2 | class;
+        self.bits[index / 16] |= entry << (index % 16 * 4);
+        entry
     }
 }
 
@@ -163,7 +185,7 @@ fn boundary(before: &str, c: char, after: &str, scratch: &mut String) -> bool {
     matches!(cursor.is_boundary(scratch, 0), Ok(true))
 }
 
-pub(crate) fn width(c: char) -> Option<usize> {
+fn width(c: char) -> Option<usize> {
     if (' '..='~').contains(&c) {
         return Some(1);
     }
@@ -175,18 +197,18 @@ pub(crate) fn joins(
     rest: &str,
     c: char,
     scratch: &mut String,
-    classes: &mut Classes,
+    chars: &mut Chars,
 ) -> bool {
-    match classes.class(c, scratch) {
+    match chars.class(c, scratch) {
         Class::Joining => {
             let last = rest.chars().next_back().unwrap_or(base);
-            if classes.class(last, scratch) != Class::Other {
+            if chars.class(last, scratch) != Class::Other {
                 return true;
             }
         }
         Class::Simple => {
             let last = rest.chars().next_back().unwrap_or(base);
-            if classes.class(last, scratch) == Class::Simple {
+            if chars.class(last, scratch) == Class::Simple {
                 return false;
             }
         }
@@ -216,7 +238,7 @@ pub(crate) fn widens(base: char, rest: &str, c: char, scratch: &mut String) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{Class, Classes, Clusters, PLAIN_BELOW, joins, widens, width};
+    use super::{Chars, Class, Clusters, PLAIN_BELOW, joins, widens, width};
     use crate::{
         cell::{Cell, CellWidth, Style},
         grid::Row,
@@ -232,7 +254,7 @@ mod tests {
 
     fn joins_text(text: &str, c: char) -> bool {
         let (base, rest) = split(text);
-        joins(base, rest, c, &mut String::new(), &mut Classes::new())
+        joins(base, rest, c, &mut String::new(), &mut Chars::new())
     }
 
     fn joins_by_uax29(text: &str, c: char) -> bool {
@@ -347,14 +369,14 @@ mod tests {
             'a', '\u{301}', '\u{200d}', '\u{903}', '\u{915}', '\u{4e00}', '\u{1100}', '\u{1160}',
             '\u{11a8}', '\u{ac00}', '\u{ac01}', '\u{a9}', '\u{2764}', '\u{ad}', '\u{600}',
         ];
-        let (mut scratch, mut classes) = (String::new(), Classes::new());
+        let (mut scratch, mut chars) = (String::new(), Chars::new());
         let printable = || ('\u{20}'..='\u{ffff}').filter(|c| width(*c).is_some());
         for c in printable() {
             // Print every character after each cluster, and compare joins,
             // with its shortcuts, to the cursor alone.
             for cluster in CLUSTERS {
                 let (base, rest) = split(cluster);
-                let joined = joins(base, rest, c, &mut scratch, &mut classes);
+                let joined = joins(base, rest, c, &mut scratch, &mut chars);
                 assert_eq!(joined, joins_by_uax29(cluster, c), "{cluster:?} {c:?}");
             }
             // End a cluster with every character, alone and after an Indic
@@ -362,7 +384,7 @@ mod tests {
             for cluster in [c.to_string(), format!("\u{915}\u{94d}{c}")] {
                 let (base, rest) = split(&cluster);
                 for next in NEXT {
-                    let joined = joins(base, rest, next, &mut scratch, &mut classes);
+                    let joined = joins(base, rest, next, &mut scratch, &mut chars);
                     assert_eq!(
                         joined,
                         joins_by_uax29(&cluster, next),
@@ -379,15 +401,36 @@ mod tests {
     // Simulates Korean text, and the jamo that compose a syllable.
     #[test]
     fn hangul_syllables_are_simple_and_jamo_other() {
-        let (mut scratch, mut classes) = (String::new(), Classes::new());
+        let (mut scratch, mut chars) = (String::new(), Chars::new());
         // A syllable of a consonant and a vowel, and one with a final
         // consonant too.
         for c in ['\u{ac00}', '\u{ac01}'] {
-            assert_eq!(classes.class(c, &mut scratch), Class::Simple, "{c:?}");
+            assert_eq!(chars.class(c, &mut scratch), Class::Simple, "{c:?}");
         }
         // A leading consonant, a vowel and a trailing consonant.
         for c in ['\u{1100}', '\u{1161}', '\u{11a8}'] {
-            assert_eq!(classes.class(c, &mut scratch), Class::Other, "{c:?}");
+            assert_eq!(chars.class(c, &mut scratch), Class::Other, "{c:?}");
+        }
+    }
+
+    // The table gives each character the width of unicode-width, and the
+    // same class, whether it learns the character from a call for the
+    // width or for the class.
+    // Simulates every character printed for the first time, and again.
+    #[test]
+    fn chars_keep_the_width_and_the_class() {
+        let mut scratch = String::new();
+        let (mut by_width, mut by_class) = (Chars::new(), Chars::new());
+        for c in '\u{0}'..=char::MAX {
+            // Ask one table for the width first, and the other for the
+            // class.
+            assert_eq!(by_width.width(c, &mut scratch), width(c), "{c:?}");
+            let class = by_class.class(c, &mut scratch);
+            // Ask each table for what the other learned first, then the
+            // first table for the width again.
+            assert_eq!(by_class.width(c, &mut scratch), width(c), "{c:?}");
+            assert_eq!(by_width.class(c, &mut scratch), class, "{c:?}");
+            assert_eq!(by_width.width(c, &mut scratch), width(c), "{c:?}");
         }
     }
 
