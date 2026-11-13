@@ -7,7 +7,7 @@ pub(crate) const MAX_CLUSTER_CHARS: usize = 32;
 pub(crate) const PLAIN_BELOW: char = '\u{300}';
 const FIRST_LIMIT: usize = 64 << 10;
 const BMP_CHARS: usize = 0x1_0000;
-const HANGUL: [&str; 2] = ["\u{1100}", "\u{ac00}"];
+const HANGUL_SYLLABLE: &str = "\u{ac00}";
 
 const VS16: char = '\u{fe0f}';
 const REGIONAL_INDICATORS: core::ops::RangeInclusive<char> = '\u{1f1e6}'..='\u{1f1ff}';
@@ -127,7 +127,8 @@ impl Classes {
         let index = c as usize;
         let class = if !boundary("A", c, "", scratch) {
             Class::Joining
-        } else if HANGUL.iter().all(|before| boundary(before, c, "", scratch))
+        } else if boundary(HANGUL_SYLLABLE, c, "", scratch)
+            && boundary("", c, HANGUL_SYLLABLE, scratch)
             && boundary("", c, "A", scratch)
             && !boundary("", c, "\u{301}", scratch)
         {
@@ -215,7 +216,7 @@ pub(crate) fn widens(base: char, rest: &str, c: char, scratch: &mut String) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{Classes, Clusters, PLAIN_BELOW, joins, widens, width};
+    use super::{Class, Classes, Clusters, PLAIN_BELOW, joins, widens, width};
     use crate::{
         cell::{Cell, CellWidth, Style},
         grid::Row,
@@ -342,9 +343,9 @@ mod tests {
             "\u{915}\u{94d}",
             "\u{915}\u{94d}\u{300}",
         ];
-        const NEXT: [char; 14] = [
+        const NEXT: [char; 15] = [
             'a', '\u{301}', '\u{200d}', '\u{903}', '\u{915}', '\u{4e00}', '\u{1100}', '\u{1160}',
-            '\u{11a8}', '\u{ac00}', '\u{a9}', '\u{2764}', '\u{ad}', '\u{600}',
+            '\u{11a8}', '\u{ac00}', '\u{ac01}', '\u{a9}', '\u{2764}', '\u{ad}', '\u{600}',
         ];
         let (mut scratch, mut classes) = (String::new(), Classes::new());
         let printable = || ('\u{20}'..='\u{ffff}').filter(|c| width(*c).is_some());
@@ -369,6 +370,24 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    // Two precomposed Hangul syllables never join, so the syllables are
+    // simple, while each jamo, which joins a syllable on one side, is of the
+    // other class.
+    // Simulates Korean text, and the jamo that compose a syllable.
+    #[test]
+    fn hangul_syllables_are_simple_and_jamo_other() {
+        let (mut scratch, mut classes) = (String::new(), Classes::new());
+        // A syllable of a consonant and a vowel, and one with a final
+        // consonant too.
+        for c in ['\u{ac00}', '\u{ac01}'] {
+            assert_eq!(classes.class(c, &mut scratch), Class::Simple, "{c:?}");
+        }
+        // A leading consonant, a vowel and a trailing consonant.
+        for c in ['\u{1100}', '\u{1161}', '\u{11a8}'] {
+            assert_eq!(classes.class(c, &mut scratch), Class::Other, "{c:?}");
         }
     }
 
