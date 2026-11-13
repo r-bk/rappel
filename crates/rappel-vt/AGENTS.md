@@ -57,6 +57,11 @@ it.
 - A `Wide` cell is always followed by its `WideTail`. Code that overwrites
   or moves cells calls `split_wide` first, so no cell keeps half of a wide
   character.
+- `print` keeps printable ASCII in a run, which goes into the grid at once
+  before any other character, at the start of every other callback of
+  `Perform`, through `end_text`, and at the end of `Terminal::advance`. So
+  the run is empty whenever code outside the parser reads the state, and a
+  new callback must start with `end_text`.
 - A row keeps its id while it moves; a row scrolled in or reset gets a new
   one. Every change to the cells of a row goes through `Grid::row_mut`, which
   marks the row damaged, so that the next snapshot copies it, and every

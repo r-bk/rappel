@@ -233,6 +233,11 @@ many cells it takes and whether it joins a cell already written
   indicator, which makes a flag of the two
   ([UTS #51](https://www.unicode.org/reports/tr51/#Flags)).
 
+Printable ASCII always takes one cell and never joins a letter before it.
+So once the first letter of a run of it has been checked against the cell
+before it, `put_ascii` writes the rest of the run into its row at once,
+rather than one character at a time.
+
 ## 2. Sizes: logical pixels, device pixels and the scale
 
 GNOME tells rappel two things: the size of its window in logical pixels,
