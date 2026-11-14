@@ -288,7 +288,8 @@ fn a_kept_snapshot_outlives_a_collection() {
 // U+0300: the copyright sign, a zero width joiner and the registered sign
 // make one cluster (UAX #29, GB11), so the registered sign joins a cell
 // that already joined a character.
-// Simulates the shortcut for characters below U+0300 after such a cell.
+// Simulates the shortcuts for characters below U+0300 and for simple
+// characters after such a cell.
 #[test]
 fn a_cell_that_joined_a_character_takes_the_next_one() {
     let mut term = Terminal::new(5, 1);
@@ -369,6 +370,14 @@ fn rep_repeats_the_last_character() {
 #[test]
 fn rep_prints_at_most_a_screenful() {
     assert_snapshot!(run(3, 2, "x\x1b[65535b"));
+}
+
+// Exercises REP of a character that is not simple: the digit after the
+// repeated Arabic number sign joins it (UAX #29, GB9b).
+// Simulates the shortcut for simple characters after a cell that REP wrote.
+#[test]
+fn a_digit_joins_a_repeated_arabic_number_sign() {
+    assert_snapshot!(run(5, 1, "\u{600}\x1b[1b1"));
 }
 
 // Exercises invalid UTF-8 and DEL: invalid bytes print U+FFFD and DEL prints

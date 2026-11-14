@@ -465,6 +465,7 @@ which M2 measured already.
 | vte stays rappel's parser, though its parsing of escape sequences takes the largest share of the IO thread under `cursor_motion` and `dense_cells`, where rappel trails foot                                    | Chosen by the maintainer, for now. vte takes text up to the next ESC at once ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L597-L620)), but each byte of an escape sequence alone, through a match on its state and one on the byte ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L117-L127), [lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L238-L254)). On both, vte took 14.3 and 13.6 cycles per byte, where a loop that reads only ESC, `[`, digits, `;` and the final byte and fills no parameters took 3.4 and 3.5 (measurements). Whether a faster parse would bring rappel to foot was not measured. Outside code can neither fill vte's parameters nor read its state ([params.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/params.rs#L47-L77), [lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L53-L71)), so a faster parse needs a parser of rappel's own, alone or in front of vte, or a change in vte |
 | Release builds use fat LTO in one codegen unit                                                                                                                                                                  | By default Cargo's release profile does LTO only within each crate, over 16 codegen units, and the bench profile inherits it ([release](https://doc.rust-lang.org/cargo/reference/profiles.html#release), [bench](https://doc.rust-lang.org/cargo/reference/profiles.html#bench)). Fat LTO in one codegen unit took 9 and 10% off the cycles of the IO thread in user space per sample of `cursor_motion` and `dense_cells`, and 8 and 3% with the loops of both builds aligned to 64 bytes. In a benchmark of `Terminal::advance` alone, without aligned loops, it took 16 and 15% off, where fat LTO in 16 codegen units took nothing and thin LTO at most 4% (measurements). A release build takes 97 s from scratch, where it took 38 s, and 43 to 50 s after a change in `rappel` or `rappel-vt`, where it took 1 to 7 s; `cargo xtask check` and `cargo xtask harness` build none                                                                                                                     |
 | Loops keep the alignment that the compiler gives them, though how fast the state machine of vte runs depends on where it lands                                                                                  | Chosen by the maintainer. Loops aligned to 64 bytes with `-C llvm-args=-align-loops=64` took 5 and 4% off the cycles of the IO thread in user space per sample of `cursor_motion` and `dense_cells`, kept them within 2% across a change that moved `Terminal::advance`, left `light_cells`, `unicode` and `scrolling` where they were, and grew the binary from 11.1 to 11.5 MB. The build that reads the run of `put_run` by index, where `Terminal::advance` happened to land well, took 9 and 10% more with them than without. The option belongs to LLVM, not to Rust, and an option that LLVM does not know ends rustc with an error (measurements)                                                                                                                                                                                                                                                                                                                                                   |
+| A simple character that follows a cell holding one simple character alone does not read that cell back to check whether it joins it                                                                             | The check already answers no for two simple characters without reading more than their classes. Under `unicode`, whose characters are mostly CJK ideographs and Hangul syllables, reading the last cell back and looking up the classes of both characters took about two thirds of `print_char`, which took 37% of the IO thread. Without them, and with the width and the class of the new character taken from one lookup, the IO thread took 15% fewer cycles in user space per sample, with loops aligned or not, and under the other benchmarks less than 2% fewer with loops aligned. Letters from U+00C0 to U+00FF, which skipped the check already, took 6% more cycles (measurements)                                                                                                                                                                                                                                                                                                             |
 
 ## Measurements
 
@@ -660,20 +661,20 @@ Three sittings of the build with joined text in a table gave `scrolling`
 210 to 223, 215 to 219 and 209 to 214 ms. Written cells took six runs
 of each build, three at a time in turn.
 
-| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print | Grapheme classes | Sorted fallback fonts | ASCII runs    | Written cells | Hangul syllables | Cached widths | Cell fields   | Fat LTO       |
-| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- | ---------------- | --------------------- | ------------- | ------------- | ---------------- | ------------- | ------------- | ------------- |
-| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    | 8 to 10 ms       | 10 ms                 | 10 ms         | 11 to 12 ms   | 11 ms            | 11 ms         | 11 ms         | 10 to 11 ms   |
-| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         | 9 ms             | 9 ms                  | 9 to 10 ms    | 10 ms         | 10 ms            | 10 ms         | 10 to 11 ms   | 9 to 10 ms    |
-| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         | 10 ms            | 10 ms                 | 4 ms          | 4 ms          | 4 ms             | 4 ms          | 4 ms          | 4 ms          |
-| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          | 9 ms             | 9 to 10 ms            | 7 to 8 ms     | 8 ms          | 8 ms             | 8 ms          | 8 ms          | 7 ms          |
-| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms | 207 to 212 ms    | 206 to 216 ms         | 206 to 211 ms | 193 to 211 ms | 186 to 197 ms    | 192 to 202 ms | 196 to 198 ms | 199 to 216 ms |
-| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms | 191 to 200 ms    | 190 to 202 ms         | 190 to 198 ms | 182 to 204 ms | 173 to 187 ms    | 178 to 182 ms | 185 to 190 ms | 186 to 207 ms |
-| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms | 183 to 195 ms    | 185 to 202 ms         | 188 to 194 ms | 180 to 199 ms | 176 to 187 ms    | 175 to 185 ms | 183 to 187 ms | 190 to 200 ms |
-| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         | 13 ms            | 13 ms                 | 7 ms          | 7 to 8 ms     | 7 ms             | 7 ms          | 7 ms          | 7 ms          |
-| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms | 190 to 198 ms    | 188 to 200 ms         | 194 to 197 ms | 178 to 204 ms | 174 to 186 ms    | 181 to 191 ms | 181 to 187 ms | 186 to 199 ms |
-| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms | 183 to 196 ms    | 189 to 204 ms         | 190 to 199 ms | 182 to 210 ms | 175 to 181 ms    | 175 to 182 ms | 180 to 187 ms | 194 to 218 ms |
-| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         | 10 ms            | 10 ms                 | 8 ms          | 8 to 9 ms     | 8 ms             | 8 ms          | 8 ms          | 8 to 12 ms    |
-| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         | 12 ms            | 11 to 12 ms           | 11 to 12 ms   | 12 to 13 ms   | 10 ms            | 9 to 10 ms    | 9 to 10 ms    | 9 to 10 ms    |
+| Benchmark                     | Before step 19 | Joined text in a table | One wake per snapshot | Cheaper print | Grapheme classes | Sorted fallback fonts | ASCII runs    | Written cells | Hangul syllables | Cached widths | Cell fields   | Fat LTO       | Simple pairs  |
+| ----------------------------- | -------------- | ---------------------- | --------------------- | ------------- | ---------------- | --------------------- | ------------- | ------------- | ---------------- | ------------- | ------------- | ------------- | ------------- |
+| cursor_motion                 | 9 to 11 ms     | 11 to 12 ms            | 8 to 11 ms            | 8 to 10 ms    | 8 to 10 ms       | 10 ms                 | 10 ms         | 11 to 12 ms   | 11 ms            | 11 ms         | 11 ms         | 10 to 11 ms   | 10 to 11 ms   |
+| dense_cells                   | 10 ms          | 10 to 11 ms            | 10 ms                 | 10 ms         | 9 ms             | 9 ms                  | 9 to 10 ms    | 10 ms         | 10 ms            | 10 ms         | 10 to 11 ms   | 9 to 10 ms    | 9 ms          |
+| light_cells                   | 15 to 16 ms    | 14 to 15 ms            | 13 ms                 | 10 ms         | 10 ms            | 10 ms                 | 4 ms          | 4 ms          | 4 ms             | 4 ms          | 4 ms          | 4 ms          | 4 ms          |
+| medium_cells                  | 12 ms          | 11 ms                  | 10 ms                 | 9 ms          | 9 ms             | 9 to 10 ms            | 7 to 8 ms     | 8 ms          | 8 ms             | 8 ms          | 8 ms          | 7 ms          | 7 ms          |
+| scrolling                     | 254 to 257 ms  | 210 to 223 ms          | 206 to 215 ms         | 208 to 211 ms | 207 to 212 ms    | 206 to 216 ms         | 206 to 211 ms | 193 to 211 ms | 186 to 197 ms    | 192 to 202 ms | 196 to 198 ms | 199 to 216 ms | 188 to 207 ms |
+| scrolling_bottom_region       | 205 to 213 ms  | 207 to 226 ms          | 191 to 203 ms         | 183 to 192 ms | 191 to 200 ms    | 190 to 202 ms         | 190 to 198 ms | 182 to 204 ms | 173 to 187 ms    | 178 to 182 ms | 185 to 190 ms | 186 to 207 ms | 176 to 192 ms |
+| scrolling_bottom_small_region | 212 to 213 ms  | 205 to 217 ms          | 196 to 200 ms         | 184 to 192 ms | 183 to 195 ms    | 185 to 202 ms         | 188 to 194 ms | 180 to 199 ms | 176 to 187 ms    | 175 to 185 ms | 183 to 187 ms | 190 to 200 ms | 174 to 189 ms |
+| scrolling_fullscreen          | 21 to 22 ms    | 17 ms                  | 16 ms                 | 13 ms         | 13 ms            | 13 ms                 | 7 ms          | 7 to 8 ms     | 7 ms             | 7 ms          | 7 ms          | 7 ms          | 7 ms          |
+| scrolling_top_region          | 206 to 213 ms  | 208 to 220 ms          | 190 to 202 ms         | 183 to 197 ms | 190 to 198 ms    | 188 to 200 ms         | 194 to 197 ms | 178 to 204 ms | 174 to 186 ms    | 181 to 191 ms | 181 to 187 ms | 186 to 199 ms | 183 to 190 ms |
+| scrolling_top_small_region    | 206 to 217 ms  | 208 to 218 ms          | 196 to 202 ms         | 181 to 194 ms | 183 to 196 ms    | 189 to 204 ms         | 190 to 199 ms | 182 to 210 ms | 175 to 181 ms    | 175 to 182 ms | 180 to 187 ms | 194 to 218 ms | 181 to 189 ms |
+| sync_medium_cells             | 12 ms          | 11 to 12 ms            | 11 ms                 | 10 ms         | 10 ms            | 10 ms                 | 8 ms          | 8 to 9 ms     | 8 ms             | 8 ms          | 8 ms          | 8 to 12 ms    | 7 ms          |
+| unicode                       | 15 to 16 ms    | 15 to 16 ms            | 15 ms                 | 15 ms         | 12 ms            | 11 to 12 ms           | 11 to 12 ms   | 12 to 13 ms   | 10 ms            | 9 to 10 ms    | 9 to 10 ms    | 9 to 10 ms    | 8 ms          |
 
 - Under `scrolling` alone, with joined text in a table, perf found the
   IO thread and vtebench busy for the whole run, and the main thread for
@@ -963,6 +964,50 @@ quarter.
   and an option that LLVM does not know ends rustc with an error
   ([CommandLine.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.1/llvm/lib/Support/CommandLine.cpp#L1876-L1880)).
 
+Under `unicode`, at main with fat LTO, perf found the IO thread busy
+for the whole run. `print_char` took 37% of it and `put_char` 20%. Of
+`print_char`, reading the last cell back took about a third, looking
+up the class of the character in that cell another third, looking up
+the width of the new character a sixth, and its class 6%.
+
+- With two simple characters skipping the check, and the width and the
+  class taken from one lookup, the IO thread took 15% fewer cycles in
+  user space per sample of `unicode`, with loops aligned or not. Of
+  all its cycles per sample, `print_char` then took 6.1 million, where
+  it had taken 11.4 to 11.5 million, and `put_char` 8.0 to 8.9
+  million, where 6.0 to 6.1 million, for a reason not found. Without
+  aligned loops it took 4 to 10% fewer under `sync_medium_cells`,
+  `cursor_motion` and `dense_cells` too, but the change moved
+  `Terminal::advance` from byte 0 to byte 32 of its line, and with
+  aligned loops those moved by less than 2%. The percentages compare
+  the lowest of two runs of each build. The IO thread took these
+  cycles in user space per sample, in millions:
+
+| Build                       | `unicode`    | `light_cells` | `sync_medium_cells` | `cursor_motion` | `dense_cells` |
+| --------------------------- | ------------ | ------------- | ------------------- | --------------- | ------------- |
+| main                        | 24.1         | 8.0 to 8.3    | 21.7 to 21.9        | 28.0 to 28.4    | 25.5          |
+| Simple pairs                | 20.6 to 21.5 | 8.0 to 8.3    | 20.8 to 21.1        | 26.0 to 26.4    | 22.9 to 23.0  |
+| main, loops aligned         | 24.3 to 24.4 | 8.0           | 21.0 to 21.6        | 26.6 to 26.7    | 24.0 to 24.2  |
+| Simple pairs, loops aligned | 20.7 to 21.0 | 8.0 to 8.1    | 20.8 to 21.3        | 26.2 to 26.6    | 24.0 to 24.2  |
+
+- The `print` benchmark of `rappel-vt` moved by up to 10% between
+  sittings of the same builds. So a program of its own fed the texts
+  of that benchmark to `Terminal::advance`, and perf counted it on one
+  performance core, without aligned loops. Against main, by the median
+  of six to nine runs:
+
+| Text             | Instructions | Cycles    |
+| ---------------- | ------------ | --------- |
+| CJK              | 17% fewer    | 11% fewer |
+| Cyrillic         | 21% fewer    | 16% fewer |
+| U+00C0 to U+00FF | 7% more      | 6% more   |
+| combining marks  | 1% fewer     | 1% more   |
+| ASCII            | as many      | 1% more   |
+
+- Letters from U+00C0 to U+00FF skipped the check before the change
+  too. Now the class of each is also decoded from its table entry and
+  passed to `put_char`, which adds 16 instructions to each letter.
+
 ## Hidden behaviour changes
 
 - The band shows a shell in place of the textlab sample (step 13), so the
@@ -1124,5 +1169,6 @@ quarter.
 - [x] Escape sequence parsing
 - [x] Fat LTO
 - [x] Code placement
+- [x] Simple pairs
 - [ ] Performance
 - [ ] vttest
