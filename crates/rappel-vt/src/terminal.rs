@@ -1,7 +1,7 @@
 use crate::{
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
-    cluster::{self, Chars, Class, Clusters, MAX_CLUSTER_CHARS, PLAIN_BELOW},
+    cluster::{self, Chars, Class, Clusters, MAX_CLUSTER_CHARS},
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
@@ -252,7 +252,6 @@ struct State {
     modes: Modes,
     shape: CursorShape,
     last_cell: Option<(usize, usize)>,
-    last_plain: bool,
     last_simple: bool,
     last_char: Option<(char, usize)>,
     run: Vec<u8>,
@@ -288,7 +287,6 @@ impl State {
             modes: Modes::default(),
             shape: CursorShape::default(),
             last_cell: None,
-            last_plain: false,
             last_simple: false,
             last_char: None,
             run: Vec::new(),
@@ -740,7 +738,7 @@ impl State {
         } else {
             while let Some((&first, rest)) = text.split_first()
                 && self.last_cell.is_some()
-                && !self.last_plain
+                && !self.last_simple
             {
                 self.print_char(char::from(first));
                 text = rest;
@@ -767,7 +765,6 @@ impl State {
         }
         if let Some(&last) = now.last() {
             self.last_cell = Some((row, col + now.len() - 1));
-            self.last_plain = true;
             self.last_simple = true;
             self.last_char = Some((char::from(last), 1));
         }
@@ -777,15 +774,13 @@ impl State {
 
     fn print_char(&mut self, c: char) {
         let c = self.cursor.charsets[usize::from(self.cursor.shifted)].map(c);
-        let (width, class) = self.chars.width_and_class(c, &mut self.scratch);
+        let (width, simple) = self.chars.width_and_simple(c, &mut self.scratch);
         let Some(width) = width else {
             return;
         };
-        let simple = class == Class::Simple;
         if let Some((row, col)) = self.last_cell
-            && !(self.last_plain && c < PLAIN_BELOW && width > 0)
             && !(self.last_simple && simple && width > 0)
-            && self.join(row, col, c, width, class)
+            && self.join(row, col, c, width)
         {
             return;
         }
@@ -794,12 +789,13 @@ impl State {
         }
     }
 
-    fn join(&mut self, row: usize, col: usize, c: char, width: usize, class: Class) -> bool {
+    fn join(&mut self, row: usize, col: usize, c: char, width: usize) -> bool {
         let grapheme = self.modes.grapheme;
         let cell = &self.active().rows[row].cells[col];
         let (base, narrow) = (cell.base(), cell.width() == CellWidth::Narrow);
         let rest = self.clusters.rest(cell);
         let joins = if grapheme {
+            let class = self.chars.class(c, &mut self.scratch);
             cluster::joins(base, rest, c, class, &mut self.scratch, &mut self.chars)
         } else {
             width == 0
@@ -808,7 +804,6 @@ impl State {
         let widens =
             push && grapheme && narrow && cluster::widens(base, rest, c, &mut self.scratch);
         if push {
-            self.last_plain = false;
             self.last_simple = false;
             let mut cell = self.active().rows[row].cells[col];
             self.clusters.join(&mut cell, c);
@@ -888,7 +883,6 @@ impl State {
             cells[col] = Cell::new(c, pen, CellWidth::Narrow);
         }
         self.last_cell = Some((row, col));
-        self.last_plain = c < PLAIN_BELOW;
         self.last_simple = simple;
         self.last_char = Some((c, width));
         self.advance_cursor(width);

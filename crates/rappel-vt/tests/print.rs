@@ -288,8 +288,7 @@ fn a_kept_snapshot_outlives_a_collection() {
 // U+0300: the copyright sign, a zero width joiner and the registered sign
 // make one cluster (UAX #29, GB11), so the registered sign joins a cell
 // that already joined a character.
-// Simulates the shortcuts for characters below U+0300 and for simple
-// characters after such a cell.
+// Simulates the shortcut for simple characters after such a cell.
 #[test]
 fn a_cell_that_joined_a_character_takes_the_next_one() {
     let mut term = Terminal::new(5, 1);
