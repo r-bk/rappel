@@ -1038,7 +1038,9 @@ Initial targets. M1 to M3 refine them with measurements.
 On par means doing at least as well as the faster of foot and Alacritty,
 by the median of three runs in the harness, with vtebench at the grid of
 the band. Chosen by the maintainer after the measurements of step 18 of
-the terminal plan.
+the terminal plan. Step 19 of that plan left rappel on par in typing, in
+frame pacing and under 4 of the 12 benchmarks of vtebench, and records
+what is known about the other 8.
 
 ## 18. Security
 

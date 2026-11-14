@@ -467,6 +467,7 @@ which M2 measured already.
 | Loops keep the alignment that the compiler gives them, though how fast the state machine of vte runs depends on where it lands                                                                                  | Chosen by the maintainer. Loops aligned to 64 bytes with `-C llvm-args=-align-loops=64` took 5 and 4% off the cycles of the IO thread in user space per sample of `cursor_motion` and `dense_cells`, kept them within 2% across a change that moved `Terminal::advance`, left `light_cells`, `unicode` and `scrolling` where they were, and grew the binary from 11.1 to 11.5 MB. The build that reads the run of `put_run` by index, where `Terminal::advance` happened to land well, took 9 and 10% more with them than without. The option belongs to LLVM, not to Rust, and an option that LLVM does not know ends rustc with an error (measurements)                                                                                                                                                                                                                                                                                                                                                   |
 | The cycles of a change are compared in builds with loops aligned to 64 bytes on both sides of it, while the shipped build keeps the alignment that the compiler gives                                           | Chosen by the maintainer. A change of a few percent in `rappel-vt` is smaller than what the placement of `Terminal::advance` can do, and with aligned loops the cycles of the IO thread stayed within 2% across a change that moved it. The medians of vtebench in the harness, which each change carries, still come from the builds that ship (measurements)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | A simple character that follows a cell holding one simple character alone does not read that cell back to check whether it joins it                                                                             | The check already answers no for two simple characters without reading more than their classes. Under `unicode`, whose characters are mostly CJK ideographs and Hangul syllables, reading the last cell back and looking up the classes of both characters took about two thirds of `print_char`, which took 37% of the IO thread, in samples that were not precise, and 29% in precise ones. Without them, and with the width and the class of the new character taken from one lookup, the IO thread took 15% fewer cycles in user space per sample, with loops aligned or not, and under the other benchmarks less than 2% fewer with loops aligned. Letters from U+00C0 to U+00FF, which skipped the check already, took 6% more cycles while they kept a shortcut of their own (measurements)                                                                                                                                                                                                          |
+| The grid and the scrollback keep how they store rows, though under `scrolling` vtebench takes 6 to 7% more cycles in the kernel under rappel than under foot                                                    | Chosen by the maintainer, for now. About half of the extra cycles are extra instructions, in queueing and waking the kernel worker of the PTY, and the rest come from fewer instructions per cycle. A program of its own that parses as rappel does, without its lock, main thread and window, costs vtebench about as many, and as many when it spins in place of parsing, while foot costs fewer; what foot does differently was not found, and how the reading thread makes the kernel queue its worker more often was not traced (measurements). With the scrollback limit at 0 the program took 23 million fewer cycles per sample and vtebench 5 million fewer, within the spread of the runs, so a cheaper scroll path is not shown to bring rappel to foot                                                                                                                                                                                                                                          |
 
 ## Measurements
 
@@ -1122,6 +1123,114 @@ the new character a sixth, and its class 6%. Sampled precisely,
   CJK character than the build before simple pairs, sampled precisely
   too.
 
+Step 19 ended with another look at `scrolling`, with rappel built with
+epoll, and three runs of `measure` of rappel, foot and Alacritty.
+
+- In one sitting under perf, in three runs of each, vtebench took these
+  cycles in the kernel per sample, in millions. The program of its own
+  waited with epoll. Under every terminal vtebench
+  was busy for the whole run and was switched out fewer than 10 times
+  per sample, so it did not wait for the terminal to read. Under
+  `scrolling` no thread of a terminal ran on the other hardware thread
+  of its core for more than 3% of its samples.
+
+| Benchmark                       | rappel     | foot       | Alacritty  | Program that parses | Program that throws away |
+| ------------------------------- | ---------- | ---------- | ---------- | ------------------- | ------------------------ |
+| `scrolling`                     | 581 to 594 | 548 to 562 | 549 to 573 | 564 to 608          | 549 to 579               |
+| `scrolling_bottom_region`       | 568 to 584 | 563 to 572 | 551 to 568 | 555 to 594          | 539 to 566               |
+| `scrolling_bottom_small_region` | 556 to 574 | 545 to 566 | 549 to 582 | 571 to 593          | 557 to 573               |
+| `scrolling_top_region`          | 563 to 583 | 562 to 582 | 563 to 592 | 563 to 587          | 535 to 556               |
+| `scrolling_top_small_region`    | 563 to 586 | 547 to 567 | 544 to 569 | 537 to 596          | 543 to 562               |
+
+- By the medians, vtebench took 589 million cycles in the kernel per
+  sample of `scrolling` under rappel and 556 million under foot. In
+  three more runs of each under `scrolling`, which counted instructions
+  too, it ran 492 to 498 million instructions and 589 to 598 million
+  cycles in the kernel per sample under rappel, and 477 to 479 million
+  instructions and 551 to 565 million cycles under foot, at 0.82 to 0.84
+  instructions per cycle where it ran 0.84 to 0.87 under foot. About
+  half of the extra cycles were extra instructions, and the rest came
+  from the fewer instructions per cycle. The extra instructions fell in
+  queueing the work of the kernel worker of the PTY
+  ([tty_buffer.c](https://github.com/torvalds/linux/blob/v7.3/drivers/tty/tty_buffer.c#L62-L66),
+  [workqueue.c](https://github.com/torvalds/linux/blob/v7.3/kernel/workqueue.c#L2491-L2507))
+  and in waking that worker: `__queue_work`, `try_to_wake_up`,
+  `kick_pool_pick`, `ttwu_queue_wakelist` and `pwq_tryinc_nr_active`.
+  The program that parses cost vtebench 497 to 507 million instructions
+  and 586 to 606 million cycles, and the program that throws the bytes
+  away 466 to 471 million instructions and 552 to 562 million cycles.
+- In the first sitting the IO thread took 174 to 183 million cycles in
+  user space per sample of `scrolling`, where the main thread of foot
+  took 103 to 105 million, and 109 to 116 million under the region
+  scrolls, where foot took 100 to 128 million. Sampled precisely in two
+  more runs, allocating the copy of each row that enters the
+  scrollback, in `Scrollback::push`, and freeing those copies when
+  vtebench resets the terminal took 45 million of them, the rest of
+  `Scrollback::push` 17.5 million and `Grid::scroll_up` 24 million.
+- The program of its own then threw the bytes away but spun in an empty
+  loop for each byte, which takes time without writing memory, or
+  parsed with a scrollback limit of 0. In one sitting under
+  `scrolling`, in three runs of each, in millions of cycles per sample,
+  with the medians in brackets:
+
+| Reading thread                                   | In user space    | vtebench, in the kernel |
+| ------------------------------------------------ | ---------------- | ----------------------- |
+| foot                                             | 105 to 107 (106) | 563 to 581 (575)        |
+| Program that spins 80 times for each byte        | 84 to 89 (85)    | 579 to 584 (582)        |
+| Program that parses with a scrollback limit of 0 | 133 to 134 (134) | 564 to 592 (586)        |
+| Program that spins 140 times for each byte       | 136 to 142 (137) | 588 to 607 (590)        |
+| Program that parses                              | 155 to 157 (157) | 590 to 601 (591)        |
+| Program that spins 220 times for each byte       | 200 to 207 (203) | 574 to 635 (587)        |
+
+- So the program cost vtebench about as many cycles when it spun as
+  when it parsed, and spinning longer cost no more: neither the memory
+  that parsing writes nor rappel's lock, main thread and window, which
+  the program does not have, explain the cycles. foot cost fewer than
+  the program that parses, here and in the runs that counted
+  instructions. What foot does differently was not found, and how the
+  reading thread makes the kernel queue its worker more often was not
+  traced. With the scrollback limit at 0 the program took 23 million
+  cycles fewer and vtebench 5 million fewer, by the medians, and the
+  runs of vtebench overlapped.
+- Three runs of `measure` in one sitting then timed rappel, foot and
+  Alacritty, as step 18 did, each run with one start, 40 keys and one
+  exit. Each range covers the medians of the three runs. rappel's key
+  latency had a median of 4.5 to 4.7 ms and a p95 of 5.1 to 5.3 ms,
+  foot's 6.3 to 6.7 ms and 7.2 to 7.9 ms, and Alacritty's 6.9 to 7.2 ms
+  and 7.7 to 9.4 ms. Three more runs with `--flood 3000` gave rappel
+  60.0 frames a second in each, with a p95 interval of 16.8 to 16.9 ms
+  and a longest interval of 17.1 to 17.2 ms, foot 59.9 to 60.0 frames a
+  second and Alacritty 60.0, with p95 intervals of 16.9 to 17.0 ms and
+  16.9 ms. The last column gives the median of the three medians of
+  rappel against that of the faster of foot and Alacritty:
+
+| Benchmark                     | rappel        | foot          | Alacritty     | Against the faster |
+| ----------------------------- | ------------- | ------------- | ------------- | ------------------ |
+| cursor_motion                 | 8 ms          | 7 ms          | 10 ms         | 8 against 7 ms     |
+| dense_cells                   | 9 ms          | 8 ms          | 11 ms         | 9 against 8 ms     |
+| light_cells                   | 4 ms          | 4 ms          | 8 ms          | 4 against 4 ms     |
+| medium_cells                  | 7 ms          | 7 to 8 ms     | 9 to 10 ms    | 7 against 8 ms     |
+| scrolling                     | 169 to 175 ms | 160 to 165 ms | 153 to 161 ms | 170 against 157 ms |
+| scrolling_bottom_region       | 160 to 165 ms | 156 to 162 ms | 147 to 163 ms | 160 against 149 ms |
+| scrolling_bottom_small_region | 159 to 162 ms | 158 to 161 ms | 150 to 168 ms | 160 against 154 ms |
+| scrolling_fullscreen          | 7 ms          | 6 ms          | 13 ms         | 7 against 6 ms     |
+| scrolling_top_region          | 160 to 163 ms | 155 to 158 ms | 156 to 166 ms | 161 against 157 ms |
+| scrolling_top_small_region    | 157 to 165 ms | 159 to 161 ms | 151 to 163 ms | 158 against 154 ms |
+| sync_medium_cells             | 7 ms          | 9 ms          | 10 ms         | 7 against 9 ms     |
+| unicode                       | 7 ms          | 11 ms         | 7 ms          | 7 against 7 ms     |
+
+- So step 19 leaves rappel on par in key latency, in frame pacing and
+  under 4 of the 12 benchmarks of vtebench. Under `cursor_motion` and
+  `dense_cells` it trails by 1 ms, where vte's parsing of escape
+  sequences takes the largest share of the IO thread (decisions). Under
+  the five scroll benchmarks it trails by 4 to 13 ms: under `scrolling`
+  vtebench took 6 to 7% more cycles in the kernel under rappel than
+  under foot (decisions), and under the region scrolls, by the medians
+  of the first sitting above, from 1% fewer to 4% more than under the
+  faster of foot and Alacritty. Under `scrolling_fullscreen` it trails
+  by 1 ms, and vtebench reports whole milliseconds; that benchmark was
+  not profiled.
+
 ## Hidden behaviour changes
 
 - The band shows a shell in place of the textlab sample (step 13), so the
@@ -1285,5 +1394,5 @@ the new character a sixth, and its class 6%. Sampled precisely,
 - [x] Code placement
 - [x] Simple pairs
 - [x] One shortcut
-- [ ] Performance
+- [x] Performance
 - [ ] vttest
