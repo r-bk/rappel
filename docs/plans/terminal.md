@@ -463,7 +463,8 @@ which M2 measured already.
 | Each character of the Basic Multilingual Plane keeps the width that unicode-width gives it next to its class, in 4 bits of one table                                                                            | Under `unicode` the width lookup of unicode-width took 13% of the IO thread (measurements), in three reads of tables, each of which needs the one before ([lookup.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/gen/lookup.rs#L24-L41)). `joins` reads the class of the same character, so one read of the table gives both. The table takes 32 KiB for each terminal, where the classes alone took 16 KiB. A test compares every width it keeps with unicode-width                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | To check whether a character joins the cell before it, rappel reads the first character, the cluster and the width of that cell alone, and copies the cell only to add to its cluster                           | Under `unicode` loads of the IO thread were blocked 299,000 times per sample by stores that could not be forwarded to them ([LD_BLOCKS.STORE_FORWARD](https://github.com/intel/perfmon/blob/8da58930a226ab3eac72f309bd0fb1d5abfc6245/MTL/events/meteorlake_redwoodcove_core.json#L163-L171)), nearly all of them in `print_char`, which read back the cell just written in two loads of 16 bytes. `put_char` writes a cell in stores of 4, 16, 4 and 1 bytes, and each of the three fields comes from a store of its own, of its size and at its address. Then the IO thread had 12,000 such loads per sample (measurements)                                                                                                                                                                                                                                                                                                                                                                                |
 | vte stays rappel's parser, though its parsing of escape sequences takes the largest share of the IO thread under `cursor_motion` and `dense_cells`, where rappel trails foot                                    | Chosen by the maintainer, for now. vte takes text up to the next ESC at once ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L597-L620)), but each byte of an escape sequence alone, through a match on its state and one on the byte ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L117-L127), [lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L238-L254)). On both, vte took 14.3 and 13.6 cycles per byte, where a loop that reads only ESC, `[`, digits, `;` and the final byte and fills no parameters took 3.4 and 3.5 (measurements). Whether a faster parse would bring rappel to foot was not measured. Outside code can neither fill vte's parameters nor read its state ([params.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/params.rs#L47-L77), [lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L53-L71)), so a faster parse needs a parser of rappel's own, alone or in front of vte, or a change in vte |
-| Release builds use fat LTO in one codegen unit                                                                                                                                                                  | By default Cargo's release profile does LTO only within each crate, over 16 codegen units, and the bench profile inherits it ([release](https://doc.rust-lang.org/cargo/reference/profiles.html#release), [bench](https://doc.rust-lang.org/cargo/reference/profiles.html#bench)). Fat LTO in one codegen unit took 9 and 10% off the cycles of the IO thread in user space per sample of `cursor_motion` and `dense_cells`. In a benchmark of `Terminal::advance` alone it took 16 and 15% off, where fat LTO in 16 codegen units took nothing and thin LTO at most 4% (measurements). A release build takes 97 s from scratch, where it took 38 s, and 43 to 50 s after a change in `rappel` or `rappel-vt`, where it took 1 to 7 s; `cargo xtask check` and `cargo xtask harness` build none                                                                                                                                                                                                             |
+| Release builds use fat LTO in one codegen unit                                                                                                                                                                  | By default Cargo's release profile does LTO only within each crate, over 16 codegen units, and the bench profile inherits it ([release](https://doc.rust-lang.org/cargo/reference/profiles.html#release), [bench](https://doc.rust-lang.org/cargo/reference/profiles.html#bench)). Fat LTO in one codegen unit took 9 and 10% off the cycles of the IO thread in user space per sample of `cursor_motion` and `dense_cells`, and 8 and 3% with the loops of both builds aligned to 64 bytes. In a benchmark of `Terminal::advance` alone, without aligned loops, it took 16 and 15% off, where fat LTO in 16 codegen units took nothing and thin LTO at most 4% (measurements). A release build takes 97 s from scratch, where it took 38 s, and 43 to 50 s after a change in `rappel` or `rappel-vt`, where it took 1 to 7 s; `cargo xtask check` and `cargo xtask harness` build none                                                                                                                     |
+| Loops keep the alignment that the compiler gives them, though how fast the state machine of vte runs depends on where it lands                                                                                  | Chosen by the maintainer. Loops aligned to 64 bytes with `-C llvm-args=-align-loops=64` took 5 and 4% off the cycles of the IO thread in user space per sample of `cursor_motion` and `dense_cells`, kept them within 2% across a change that moved `Terminal::advance`, left `light_cells`, `unicode` and `scrolling` where they were, and grew the binary from 11.1 to 11.5 MB. The build that reads the run of `put_run` by index, where `Terminal::advance` happened to land well, took 9 and 10% more with them than without. The option belongs to LLVM, not to Rust, and an option that LLVM does not know ends rustc with an error (measurements)                                                                                                                                                                                                                                                                                                                                                   |
 
 ## Measurements
 
@@ -903,6 +904,64 @@ quarter.
   rappel spent 3 to 4 ms of CPU time in its own binary in either
   build, and most of the rest in the kernel. A release build of rappel
   took at most 1.0 GB of memory with fat LTO, where it took 0.9 GB.
+- In the benchmark outside rappel, at main with fat LTO, rappel's own
+  handlers took about 30% of the cycles of `Terminal::advance`: under
+  `cursor_motion` `put_run` 19%, `csi_dispatch` 8% and `count` 3%, and
+  under `dense_cells` `sgr` 12%, `put_run` 10% and `extended_color`
+  5%. Most of the rest went to vte. The benchmark retired 4.8 to 5.5
+  instructions per cycle in user space. With `put_run` writing
+  nothing, `cursor_motion` took 15% fewer cycles and `dense_cells` 5%
+  fewer, so the whole of `put_run` costs about 20 cycles per letter.
+  Under `cursor_motion` about one load per cursor move had to wait for
+  an earlier store to finish
+  ([LD_BLOCKS.STORE_FORWARD](https://github.com/intel/perfmon/blob/8da58930a226ab3eac72f309bd0fb1d5abfc6245/MTL/events/meteorlake_redwoodcove_core.json#L163-L171)),
+  all of them in the state machine of vte.
+- How fast the state machine of vte runs depends on where the compiler
+  puts it. Reading the run of `put_run` by index, in place of taking
+  it out, moved `Terminal::advance` 16 bytes, with about as many
+  instructions executed. In the benchmark outside rappel
+  `Terminal::advance` then took 25% more cycles under `cursor_motion`
+  and 37% more under `dense_cells`, and the extra cycles went to
+  waiting for instructions to be fetched, as perf counts them with
+  `topdown-fetch-lat`
+  ([core.c](https://github.com/torvalds/linux/blob/v7.3/arch/x86/events/intel/core.c#L7412)).
+  In the harness the same change took the IO thread 12 and 14% fewer
+  cycles in user space per sample. `Terminal::advance` moved from byte
+  32 to byte 16 of a line of 64 bytes in the benchmark, and from byte
+  0 to byte 48 in rappel. With loops aligned to 64 bytes (`-C
+  llvm-args=-align-loops=64`) the two builds differed by less than 2%
+  in both, so nearly all of the difference came from where
+  `Terminal::advance` landed. In the harness, in two or four runs of
+  each build, the IO thread took these cycles in user space per
+  sample, and the percentages here compare the lowest run of each
+  build:
+
+| Build                            | `cursor_motion`      | `dense_cells`        |
+| -------------------------------- | -------------------- | -------------------- |
+| main                             | 27.7 to 28.5 million | 25.2 to 25.3 million |
+| Run read by index                | 24.4 to 25.0 million | 21.6 to 22.2 million |
+| main, loops aligned              | 26.2 to 26.8 million | 24.1 to 24.2 million |
+| Run read by index, loops aligned | 26.6 to 26.7 million | 23.8 to 23.9 million |
+| main without fat LTO             | 30.6 to 30.7 million | 27.7 to 27.8 million |
+| Without fat LTO, loops aligned   | 28.4 to 28.5 million | 24.9 to 25.0 million |
+
+- So with the placement fixed, fat LTO in one codegen unit takes 8%
+  off under `cursor_motion` and 3% under `dense_cells`, and aligned
+  loops take 5 and 4% off main and add 9 and 10% to the build that
+  reads the run by index. Under `light_cells`, `unicode` and
+  `scrolling` aligned loops left the cycles of the IO thread where
+  they were, and in three runs of `measure` of each build the medians
+  of all twelve benchmarks overlapped those of main. A change of a few
+  percent in `rappel-vt` is smaller than what the placement of
+  `Terminal::advance` can do, and shows only with the placement fixed.
+  `-align-loops` belongs to LLVM, not to Rust: rustc hands what
+  follows `-C llvm-args` on to LLVM
+  ([PassWrapper.cpp](https://github.com/rust-lang/rust/blob/1.99.1/compiler/rustc_llvm/llvm-wrapper/PassWrapper.cpp#L449-L458)),
+  which defines the option and sets the alignment of loops from it
+  ([CommandFlags.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.1/llvm/lib/CodeGen/CommandFlags.cpp#L512-L514),
+  [CommandFlags.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.1/llvm/lib/CodeGen/CommandFlags.cpp#L626)),
+  and an option that LLVM does not know ends rustc with an error
+  ([CommandLine.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.1/llvm/lib/Support/CommandLine.cpp#L1876-L1880)).
 
 ## Hidden behaviour changes
 
@@ -1064,5 +1123,6 @@ quarter.
 - [x] Cell fields
 - [x] Escape sequence parsing
 - [x] Fat LTO
+- [x] Code placement
 - [ ] Performance
 - [ ] vttest
