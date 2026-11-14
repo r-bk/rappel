@@ -291,7 +291,7 @@ frame
 - **Main thread.** One calloop event loop handles Wayland, input, timers and
   rendering, for the band and for every normal window.
 - **One IO thread per tab.** It owns the PTY master in non-blocking mode and
-  polls it for reading and writing, together with a wake-up fd.
+  waits for it with epoll, to read and write, together with a wake-up fd.
   - It parses what it reads into the terminal state under a fair lock, in
     capped batches, so that a flood cannot starve the UI.
   - It writes the bytes the main loop queued for it, as fast as the child
@@ -334,7 +334,7 @@ frame
 - Only D-Bus code is async, because zbus is async first.
 - That code runs on the D-Bus thread in `rappel-linux` and talks to the main
   loop over channels. Everything else is synchronous: calloop runs
-  callbacks, and the tab IO threads use `poll`.
+  callbacks, and the tab IO threads wait with `epoll`.
 - No tokio.
 - rappel calls the few portal methods it needs (Settings, GlobalShortcuts,
   Registry, later Notification) with zbus 6 directly, not through ashpd.

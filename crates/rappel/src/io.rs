@@ -1,5 +1,5 @@
 use std::{
-    os::fd::OwnedFd,
+    os::fd::{AsFd, OwnedFd},
     panic::{self, AssertUnwindSafe},
     process::ExitStatus,
     sync::Arc,
@@ -10,7 +10,12 @@ use parking_lot::FairMutex;
 use rappel_pty::{Output, Shell, Size};
 use rappel_vt::{Event, KeyEvent, Snapshot, Terminal};
 use rustix::{
-    event::{EventfdFlags, PollFd, PollFlags, eventfd, poll},
+    buffer::spare_capacity,
+    event::{
+        EventfdFlags,
+        epoll::{self, CreateFlags, EventData, EventFlags},
+        eventfd,
+    },
     io::Errno,
 };
 
@@ -19,6 +24,9 @@ use crate::{Error, errors::kind::*};
 const READ_SIZE: usize = 64 << 10;
 const READS_PER_WAKE: usize = 4;
 const QUEUE_LIMIT: usize = 64 << 10;
+const WAKE: u64 = 0;
+const EXIT: u64 = 1;
+const MASTER: u64 = 2;
 
 pub struct Io {
     shared: Arc<FairMutex<Shared>>,
@@ -224,6 +232,9 @@ fn serve(
     let mut buf = vec![0; READ_SIZE];
     let mut output = Vec::new();
     let mut open = true;
+    let mut writing = false;
+    let mut events = Vec::with_capacity(3);
+    let epoll = watch(wake, &shell)?;
     loop {
         let size = {
             let mut shared = shared.lock();
@@ -241,18 +252,22 @@ fn serve(
             let written = shell.write(&output)?;
             output.drain(..written);
         }
-        let master = if output.is_empty() {
-            PollFlags::IN
-        } else {
-            PollFlags::IN | PollFlags::OUT
-        };
-        let mut fds = [
-            PollFd::new(wake, PollFlags::IN),
-            PollFd::from_borrowed_fd(shell.pidfd(), PollFlags::IN),
-            PollFd::from_borrowed_fd(shell.master(), master),
-        ];
-        let polled = if open { &mut fds[..] } else { &mut fds[..2] };
-        match poll(polled, None) {
+        if open && writing == output.is_empty() {
+            writing = !output.is_empty();
+            let flags = if writing {
+                EventFlags::IN | EventFlags::OUT
+            } else {
+                EventFlags::IN
+            };
+            epoll::modify(&epoll, shell.master(), EventData::new_u64(MASTER), flags).map_err(
+                |error| {
+                    tracing::warn!(%error, "cannot change what the IO thread waits for");
+                    POLL_FAILED
+                },
+            )?;
+        }
+        events.clear();
+        match epoll::wait(&epoll, spare_capacity(&mut events), None) {
             Ok(_) => {}
             Err(Errno::INTR) => continue,
             Err(error) => {
@@ -260,22 +275,55 @@ fn serve(
                 return POLL_FAILED.into();
             }
         }
-        let [woken, exited, readable] = fds.map(|fd| fd.revents());
-        if woken.contains(PollFlags::IN) {
+        let (mut woken, mut exited, mut readable) = (false, false, false);
+        for event in &events {
+            let (flags, data) = (event.flags, event.data);
+            match data.u64() {
+                WAKE => woken = flags.contains(EventFlags::IN),
+                EXIT => exited = !flags.is_empty(),
+                _ => {
+                    readable = flags.intersects(EventFlags::IN | EventFlags::HUP | EventFlags::ERR)
+                }
+            }
+        }
+        if woken {
             let _ = rustix::io::read(wake, &mut [0u8; 8]);
         }
-        if !exited.is_empty()
-            && let Some(status) = shell.try_wait()?
-        {
+        if exited && let Some(status) = shell.try_wait()? {
             if open {
                 let _ = read(&shell, &mut buf, shared, waker);
             }
             return Ok(status);
         }
-        if open && readable.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR) {
+        if open && readable {
             open = read(&shell, &mut buf, shared, waker)?;
+            if !open {
+                epoll::delete(&epoll, shell.master()).map_err(|error| {
+                    tracing::warn!(%error, "cannot stop waiting for the PTY");
+                    POLL_FAILED
+                })?;
+            }
         }
     }
+}
+
+fn watch(wake: &OwnedFd, shell: &Shell) -> Result<OwnedFd, Error> {
+    let epoll = epoll::create(CreateFlags::CLOEXEC).map_err(|error| {
+        tracing::warn!(%error, "cannot create the epoll of the IO thread");
+        POLL_FAILED
+    })?;
+    let fds = [
+        (wake.as_fd(), WAKE),
+        (shell.pidfd(), EXIT),
+        (shell.master(), MASTER),
+    ];
+    for (fd, data) in fds {
+        epoll::add(&epoll, fd, EventData::new_u64(data), EventFlags::IN).map_err(|error| {
+            tracing::warn!(%error, "cannot wait for the shell");
+            POLL_FAILED
+        })?;
+    }
+    Ok(epoll)
 }
 
 fn read(
