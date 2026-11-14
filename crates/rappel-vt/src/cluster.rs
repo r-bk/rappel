@@ -109,24 +109,24 @@ impl Chars {
         if c as usize >= BMP_CHARS {
             return Class::Other;
         }
-        match self.entry(c, scratch) & 0b11 {
-            0b01 => Class::Simple,
-            0b10 => Class::Joining,
-            _ => Class::Other,
-        }
+        class_of(self.entry(c, scratch))
     }
 
     #[inline]
-    pub(crate) fn width(&mut self, c: char, scratch: &mut String) -> Option<usize> {
+    pub(crate) fn width_and_class(
+        &mut self,
+        c: char,
+        scratch: &mut String,
+    ) -> (Option<usize>, Class) {
         if (' '..='~').contains(&c) {
-            return Some(1);
+            return (Some(1), Class::Simple);
         }
         if c as usize >= BMP_CHARS {
-            return width(c);
+            return (width(c), Class::Other);
         }
-        (self.entry(c, scratch) >> 2)
-            .checked_sub(1)
-            .map(|width| width as usize)
+        let entry = self.entry(c, scratch);
+        let width = (entry >> 2).checked_sub(1).map(|width| width as usize);
+        (width, class_of(entry))
     }
 
     #[inline]
@@ -171,6 +171,15 @@ impl Chars {
     }
 }
 
+#[inline]
+fn class_of(entry: u64) -> Class {
+    match entry & 0b11 {
+        0b01 => Class::Simple,
+        0b10 => Class::Joining,
+        _ => Class::Other,
+    }
+}
+
 fn boundary(before: &str, c: char, after: &str, scratch: &mut String) -> bool {
     scratch.clear();
     scratch.push_str(before);
@@ -196,10 +205,11 @@ pub(crate) fn joins(
     base: char,
     rest: &str,
     c: char,
+    class: Class,
     scratch: &mut String,
     chars: &mut Chars,
 ) -> bool {
-    match chars.class(c, scratch) {
+    match class {
         Class::Joining => {
             let last = rest.chars().next_back().unwrap_or(base);
             if chars.class(last, scratch) != Class::Other {
@@ -254,7 +264,9 @@ mod tests {
 
     fn joins_text(text: &str, c: char) -> bool {
         let (base, rest) = split(text);
-        joins(base, rest, c, &mut String::new(), &mut Chars::new())
+        let (mut scratch, mut chars) = (String::new(), Chars::new());
+        let class = chars.class(c, &mut scratch);
+        joins(base, rest, c, class, &mut scratch, &mut chars)
     }
 
     fn joins_by_uax29(text: &str, c: char) -> bool {
@@ -376,7 +388,8 @@ mod tests {
             // with its shortcuts, to the cursor alone.
             for cluster in CLUSTERS {
                 let (base, rest) = split(cluster);
-                let joined = joins(base, rest, c, &mut scratch, &mut chars);
+                let class = chars.class(c, &mut scratch);
+                let joined = joins(base, rest, c, class, &mut scratch, &mut chars);
                 assert_eq!(joined, joins_by_uax29(cluster, c), "{cluster:?} {c:?}");
             }
             // End a cluster with every character, alone and after an Indic
@@ -384,7 +397,8 @@ mod tests {
             for cluster in [c.to_string(), format!("\u{915}\u{94d}{c}")] {
                 let (base, rest) = split(&cluster);
                 for next in NEXT {
-                    let joined = joins(base, rest, next, &mut scratch, &mut chars);
+                    let class = chars.class(next, &mut scratch);
+                    let joined = joins(base, rest, next, class, &mut scratch, &mut chars);
                     assert_eq!(
                         joined,
                         joins_by_uax29(&cluster, next),
@@ -415,22 +429,24 @@ mod tests {
 
     // The table gives each character the width of unicode-width, and the
     // same class, whether it learns the character from a call for the
-    // width or for the class.
+    // width and the class or for the class alone.
     // Simulates every character printed for the first time, and again.
     #[test]
     fn chars_keep_the_width_and_the_class() {
         let mut scratch = String::new();
         let (mut by_width, mut by_class) = (Chars::new(), Chars::new());
         for c in '\u{0}'..=char::MAX {
-            // Ask one table for the width first, and the other for the
-            // class.
-            assert_eq!(by_width.width(c, &mut scratch), width(c), "{c:?}");
-            let class = by_class.class(c, &mut scratch);
+            // Ask one table for the width and the class first, and the
+            // other for the class alone.
+            let (first, class) = by_width.width_and_class(c, &mut scratch);
+            assert_eq!(first, width(c), "{c:?}");
+            assert_eq!(by_class.class(c, &mut scratch), class, "{c:?}");
             // Ask each table for what the other learned first, then the
-            // first table for the width again.
-            assert_eq!(by_class.width(c, &mut scratch), width(c), "{c:?}");
+            // first table for both again.
+            let both = (width(c), class);
+            assert_eq!(by_class.width_and_class(c, &mut scratch), both, "{c:?}");
             assert_eq!(by_width.class(c, &mut scratch), class, "{c:?}");
-            assert_eq!(by_width.width(c, &mut scratch), width(c), "{c:?}");
+            assert_eq!(by_width.width_and_class(c, &mut scratch), both, "{c:?}");
         }
     }
 
