@@ -464,6 +464,27 @@ mod tests {
         });
     }
 
+    // Exercises the writes of the IO thread when the PTY takes less than
+    // what waits for it.
+    // Simulates a paste of 200,000 bytes into a program that reads them
+    // all. A PTY holds 8 KiB, so the IO thread has to wait until it can
+    // take more, many times over.
+    #[test]
+    fn writes_a_paste_larger_than_the_pty_holds() {
+        let mut running = Running::start();
+        // Start a program that reads the whole paste and counts it.
+        running.wait_for_prompt();
+        running.type_text("stty -echo; head -c 200000 | wc -c\r");
+        running.wait_until_quiet();
+        // Paste 2,000 lines of 100 bytes each.
+        let line = format!("{}\n", "x".repeat(99));
+        running.io.paste(&line.repeat(2000));
+        // The count shows that every byte reached the program.
+        running.wait_for("the count of the pasted bytes", |_, snapshot| {
+            lines(snapshot).iter().any(|line| line == "200000")
+        });
+    }
+
     // Exercises a resize of the grid.
     // Simulates a band that grows: the shell reads the new size from the
     // PTY.
