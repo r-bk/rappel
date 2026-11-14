@@ -466,7 +466,7 @@ which M2 measured already.
 | Release builds use fat LTO in one codegen unit                                                                                                                                                                  | By default Cargo's release profile does LTO only within each crate, over 16 codegen units, and the bench profile inherits it ([release](https://doc.rust-lang.org/cargo/reference/profiles.html#release), [bench](https://doc.rust-lang.org/cargo/reference/profiles.html#bench)). Fat LTO in one codegen unit took 9 and 10% off the cycles of the IO thread in user space per sample of `cursor_motion` and `dense_cells`, and 8 and 3% with the loops of both builds aligned to 64 bytes. In a benchmark of `Terminal::advance` alone, without aligned loops, it took 16 and 15% off, where fat LTO in 16 codegen units took nothing and thin LTO at most 4% (measurements). A release build takes 97 s from scratch, where it took 38 s, and 43 to 50 s after a change in `rappel` or `rappel-vt`, where it took 1 to 7 s; `cargo xtask check` and `cargo xtask harness` build none                                                                                                                     |
 | Loops keep the alignment that the compiler gives them, though how fast the state machine of vte runs depends on where it lands                                                                                  | Chosen by the maintainer. Loops aligned to 64 bytes with `-C llvm-args=-align-loops=64` took 5 and 4% off the cycles of the IO thread in user space per sample of `cursor_motion` and `dense_cells`, kept them within 2% across a change that moved `Terminal::advance`, left `light_cells`, `unicode` and `scrolling` where they were, and grew the binary from 11.1 to 11.5 MB. The build that reads the run of `put_run` by index, where `Terminal::advance` happened to land well, took 9 and 10% more with them than without. The option belongs to LLVM, not to Rust, and an option that LLVM does not know ends rustc with an error (measurements)                                                                                                                                                                                                                                                                                                                                                   |
 | The cycles of a change are compared in builds with loops aligned to 64 bytes on both sides of it, while the shipped build keeps the alignment that the compiler gives                                           | Chosen by the maintainer. A change of a few percent in `rappel-vt` is smaller than what the placement of `Terminal::advance` can do, and with aligned loops the cycles of the IO thread stayed within 2% across a change that moved it. The medians of vtebench in the harness, which each change carries, still come from the builds that ship (measurements)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| A simple character that follows a cell holding one simple character alone does not read that cell back to check whether it joins it                                                                             | The check already answers no for two simple characters without reading more than their classes. Under `unicode`, whose characters are mostly CJK ideographs and Hangul syllables, reading the last cell back and looking up the classes of both characters took about two thirds of `print_char`, which took 37% of the IO thread. Without them, and with the width and the class of the new character taken from one lookup, the IO thread took 15% fewer cycles in user space per sample, with loops aligned or not, and under the other benchmarks less than 2% fewer with loops aligned. Letters from U+00C0 to U+00FF, which skipped the check already, took 6% more cycles while they kept a shortcut of their own (measurements)                                                                                                                                                                                                                                                                     |
+| A simple character that follows a cell holding one simple character alone does not read that cell back to check whether it joins it                                                                             | The check already answers no for two simple characters without reading more than their classes. Under `unicode`, whose characters are mostly CJK ideographs and Hangul syllables, reading the last cell back and looking up the classes of both characters took about two thirds of `print_char`, which took 37% of the IO thread, in samples that were not precise, and 29% in precise ones. Without them, and with the width and the class of the new character taken from one lookup, the IO thread took 15% fewer cycles in user space per sample, with loops aligned or not, and under the other benchmarks less than 2% fewer with loops aligned. Letters from U+00C0 to U+00FF, which skipped the check already, took 6% more cycles while they kept a shortcut of their own (measurements)                                                                                                                                                                                                          |
 
 ## Measurements
 
@@ -859,12 +859,18 @@ quarter.
   blocked loads per sample, where the build before had 299,000, and took
   0.0337 billion cycles per sample, where 0.0351 billion. `print_char`
   took 8.4 million of them where 11.5 million, and `put_char` 7.7
-  million where 5.9 million, for a reason not found. The event is not
-  precise, so a sample may land on instructions after the blocked load,
-  and the blocked loads that perf put in `joins`, `put_char` and the
-  parser went too. The medians of three runs of the divan benchmarks
-  that print text other than ASCII were 3 to 6% lower, and the others
-  moved by less than 2%.
+  million where 5.9 million. Those samples of cycles were not precise.
+  In a later sitting, with precise samples of `cpu_core/cycles/pp`
+  ([perf-list](https://github.com/torvalds/linux/blob/v7.3/tools/perf/Documentation/perf-list.txt#L78-L89)),
+  the IO thread took 33.0 to 33.2 million cycles per sample where 33.8
+  to 34.2 million, `put_char` 7.7 to 7.9 million where 8.6 to 8.8
+  million, `joins` 4.4 to 4.6 million where 5.3 to 5.4 million, and
+  `print_char` 7.3 million where 6.5 to 6.6 million. The event of the
+  blocked loads is not precise either, so a sample may land on
+  instructions after the blocked load, and the blocked loads that perf
+  put in `joins`, `put_char` and the parser went too. The medians of
+  three runs of the divan benchmarks that print text other than ASCII
+  were 3 to 6% lower, and the others moved by less than 2%.
 - Under `cursor_motion` and `dense_cells`, with the fields of the last
   cell read alone, the IO thread was busy for the whole run and took 42
   and 41 million cycles per sample, at 4.4 and 3.4 GHz, a quarter of
@@ -966,23 +972,25 @@ quarter.
   ([CommandLine.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.1/llvm/lib/Support/CommandLine.cpp#L1876-L1880)).
 
 Under `unicode`, at main with fat LTO, perf found the IO thread busy
-for the whole run. `print_char` took 37% of it and `put_char` 20%. Of
-`print_char`, reading the last cell back took about a third, looking
-up the class of the character in that cell another third, looking up
-the width of the new character a sixth, and its class 6%.
+for the whole run. In samples of cycles that were not precise,
+`print_char` took 37% of it and `put_char` 20%, and of `print_char`
+reading the last cell back took about a third, looking up the class
+of the character in that cell another third, looking up the width of
+the new character a sixth, and its class 6%. Sampled precisely,
+`print_char` took 29% and `put_char` 26%.
 
 - With two simple characters skipping the check, and the width and the
   class taken from one lookup, the IO thread took 15% fewer cycles in
   user space per sample of `unicode`, with loops aligned or not. Of
   all its cycles per sample, `print_char` then took 6.1 million, where
   it had taken 11.4 to 11.5 million, and `put_char` 8.0 to 8.9
-  million, where 6.0 to 6.1 million, for a reason not found. Without
-  aligned loops it took 4 to 10% fewer under `sync_medium_cells`,
-  `cursor_motion` and `dense_cells` too, but the change moved
-  `Terminal::advance` from byte 0 to byte 32 of its line, and with
-  aligned loops those moved by less than 2%. The percentages compare
-  the lowest of two runs of each build. The IO thread took these
-  cycles in user space per sample, in millions:
+  million, where 6.0 to 6.1 million, in samples that were not precise.
+  Without aligned loops it took 4 to 10% fewer under
+  `sync_medium_cells`, `cursor_motion` and `dense_cells` too, but the
+  change moved `Terminal::advance` from byte 0 to byte 32 of its line,
+  and with aligned loops those moved by less than 2%. The percentages
+  compare the lowest of two runs of each build. The IO thread took
+  these cycles in user space per sample, in millions:
 
 | Build                       | `unicode`    | `light_cells` | `sync_medium_cells` | `cursor_motion` | `dense_cells` |
 | --------------------------- | ------------ | ------------- | ------------------- | --------------- | ------------- |
@@ -1042,6 +1050,16 @@ the width of the new character a sixth, and its class 6%.
 | One shortcut                | 19.7 to 20.0 | 8.0           | 22.6                | 30.9            | 29.9          |
 | Simple pairs, loops aligned | 20.7 to 20.9 | 7.9 to 8.0    | 20.9 to 21.0        | 25.8 to 26.1    | 23.7 to 23.9  |
 | One shortcut, loops aligned | 19.9 to 20.3 | 7.9 to 8.0    | 21.0                | 26.0 to 26.1    | 24.2          |
+
+- Sampled precisely under `unicode`, the build with one shortcut took
+  4.0 million cycles of the IO thread per sample in `print_char`, where
+  the build before simple pairs took 8.9 to 9.0 million, and 8.5 to
+  8.9 million in `put_char`, where it took 7.9 million. The build with
+  simple pairs alone was not sampled precisely. In the program of its
+  own above, on one performance core, the build with one shortcut took
+  about 6 more instructions and 1.6 more cycles in `put_char` for each
+  CJK character than the build before simple pairs, sampled precisely
+  too.
 
 ## Hidden behaviour changes
 
