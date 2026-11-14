@@ -4,7 +4,6 @@ use unicode_segmentation::GraphemeCursor;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub(crate) const MAX_CLUSTER_CHARS: usize = 32;
-pub(crate) const PLAIN_BELOW: char = '\u{300}';
 const FIRST_LIMIT: usize = 64 << 10;
 const BMP_CHARS: usize = 0x1_0000;
 const HANGUL_SYLLABLE: &str = "\u{ac00}";
@@ -113,20 +112,20 @@ impl Chars {
     }
 
     #[inline]
-    pub(crate) fn width_and_class(
+    pub(crate) fn width_and_simple(
         &mut self,
         c: char,
         scratch: &mut String,
-    ) -> (Option<usize>, Class) {
+    ) -> (Option<usize>, bool) {
         if (' '..='~').contains(&c) {
-            return (Some(1), Class::Simple);
+            return (Some(1), true);
         }
         if c as usize >= BMP_CHARS {
-            return (width(c), Class::Other);
+            return (width(c), false);
         }
         let entry = self.entry(c, scratch);
         let width = (entry >> 2).checked_sub(1).map(|width| width as usize);
-        (width, class_of(entry))
+        (width, class_of(entry) == Class::Simple)
     }
 
     #[inline]
@@ -248,7 +247,7 @@ pub(crate) fn widens(base: char, rest: &str, c: char, scratch: &mut String) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{Chars, Class, Clusters, PLAIN_BELOW, joins, widens, width};
+    use super::{Chars, Class, Clusters, joins, widens, width};
     use crate::{
         cell::{Cell, CellWidth, Style},
         grid::Row,
@@ -322,26 +321,6 @@ mod tests {
         // Two regional indicators make one flag, and a third starts a new one.
         assert!(joins_text("\u{1f1fa}", '\u{1f1f8}'));
         assert!(!joins_text("\u{1f1fa}\u{1f1f8}", '\u{1f1e9}'));
-    }
-
-    // The shortcut of print_char for two characters below U+0300 agrees
-    // with UAX #29: no such pair is one grapheme cluster.
-    // Simulates every pair of printable characters below U+0300.
-    #[test]
-    fn no_two_characters_below_u0300_join() {
-        let printable = |c: &char| width(*c).is_some();
-        let chars: Vec<char> = ('\u{20}'..PLAIN_BELOW).filter(printable).collect();
-        let mut text = String::new();
-        for &base in &chars {
-            for &c in &chars {
-                // Ask UAX #29 for a boundary between the two characters.
-                text.clear();
-                text.push(base);
-                text.push(c);
-                let mut cursor = GraphemeCursor::new(base.len_utf8(), text.len(), true);
-                assert_eq!(cursor.is_boundary(&text, 0), Ok(true), "{base:?} {c:?}");
-            }
-        }
     }
 
     // The shortcuts of joins agree with UAX #29 for every character of the
@@ -427,26 +406,27 @@ mod tests {
         }
     }
 
-    // The table gives each character the width of unicode-width, and the
-    // same class, whether it learns the character from a call for the
-    // width and the class or for the class alone.
+    // The table gives each character the width of unicode-width and the
+    // same class, whichever call learns the character first: the one for
+    // its width and whether it is simple, or the one for its class.
     // Simulates every character printed for the first time, and again.
     #[test]
     fn chars_keep_the_width_and_the_class() {
         let mut scratch = String::new();
         let (mut by_width, mut by_class) = (Chars::new(), Chars::new());
         for c in '\u{0}'..=char::MAX {
-            // Ask one table for the width and the class first, and the
-            // other for the class alone.
-            let (first, class) = by_width.width_and_class(c, &mut scratch);
+            // Ask one table for the width and whether the character is
+            // simple first, and the other for the class.
+            let (first, simple) = by_width.width_and_simple(c, &mut scratch);
             assert_eq!(first, width(c), "{c:?}");
-            assert_eq!(by_class.class(c, &mut scratch), class, "{c:?}");
+            let class = by_class.class(c, &mut scratch);
+            assert_eq!(simple, class == Class::Simple, "{c:?}");
             // Ask each table for what the other learned first, then the
-            // first table for both again.
-            let both = (width(c), class);
-            assert_eq!(by_class.width_and_class(c, &mut scratch), both, "{c:?}");
+            // first table for the width and whether it is simple again.
+            let both = (width(c), simple);
+            assert_eq!(by_class.width_and_simple(c, &mut scratch), both, "{c:?}");
             assert_eq!(by_width.class(c, &mut scratch), class, "{c:?}");
-            assert_eq!(by_width.width_and_class(c, &mut scratch), both, "{c:?}");
+            assert_eq!(by_width.width_and_simple(c, &mut scratch), both, "{c:?}");
         }
     }
 
