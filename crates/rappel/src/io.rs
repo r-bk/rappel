@@ -433,6 +433,8 @@ mod tests {
     #[test]
     fn runs_typed_commands_and_reports_the_exit() {
         let mut running = Running::start();
+        // Type only once the shell shows its first prompt.
+        running.wait_for_prompt();
         // The output of a typed command reaches the terminal.
         running.type_text("echo $((6 * 7))\r");
         running.wait_for("the output of echo", |_, snapshot| {
@@ -468,6 +470,8 @@ mod tests {
     #[test]
     fn resizes_the_pty_after_the_grid() {
         let mut running = Running::start();
+        // Type only once the shell shows its first prompt.
+        running.wait_for_prompt();
         // Resize the grid, then ask the shell for the size of its terminal.
         running.io.resize(100, 30);
         running.type_text("stty size\r");
