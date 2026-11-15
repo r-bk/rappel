@@ -632,7 +632,7 @@ sequenceDiagram
 classDiagram
     class Platform {
         <<rappel-linux>>
-        +dispatch(timeout) Vec~Event~
+        +dispatch(timeout, events)
         +bind_hotkey(shortcut)
     }
     class Event {

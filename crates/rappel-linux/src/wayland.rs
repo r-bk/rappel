@@ -419,7 +419,11 @@ impl Platform {
         );
     }
 
-    pub fn dispatch(&mut self, timeout: Option<Duration>) -> Result<Vec<Event>, Error> {
+    pub fn dispatch(
+        &mut self,
+        timeout: Option<Duration>,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Error> {
         let _ = self.connection.flush();
         let timeout = if self.state.events.is_empty() {
             timeout
@@ -432,7 +436,8 @@ impl Platform {
                 tracing::warn!(%error, "the connection to the compositor failed");
                 DISCONNECTED
             })?;
-        Ok(std::mem::take(&mut self.state.events))
+        events.append(&mut self.state.events);
+        Ok(())
     }
 
     fn with_connection(

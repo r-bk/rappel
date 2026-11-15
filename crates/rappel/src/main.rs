@@ -183,6 +183,7 @@ fn run(options: &Options) -> Result<(), Error> {
     let mut visible = true;
     let mut pending = false;
     let mut awaited: Option<Instant> = None;
+    let mut events = Vec::new();
     loop {
         let timeout = timeout(
             Instant::now(),
@@ -190,7 +191,8 @@ fn run(options: &Options) -> Result<(), Error> {
             awaited,
             [toggle.deadline(), sync.deadline()],
         );
-        for event in platform.dispatch(timeout)? {
+        platform.dispatch(timeout, &mut events)?;
+        for event in events.drain(..) {
             match event {
                 Event::Configure {
                     width,

@@ -959,7 +959,7 @@ cache.
 classDiagram
     class Platform {
         <<rappel-linux>>
-        +dispatch(timeout) Vec~Event~
+        +dispatch(timeout, events)
         +request_frame()
     }
     class Event {

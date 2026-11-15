@@ -124,7 +124,7 @@ impl Band {
                     }
                 }
                 let start = Instant::now();
-                let events = platform.dispatch(Some(timeout)).unwrap();
+                let events = dispatch(&mut platform, timeout);
                 if timeout > Duration::from_millis(10) {
                     *wait.lock().unwrap() = Some(start.elapsed());
                 }
@@ -234,6 +234,12 @@ impl Reference {
     fn check(&self) {
         assert!(!self.thread.is_finished(), "the reference client stopped");
     }
+}
+
+fn dispatch(platform: &mut Platform, timeout: Duration) -> Vec<Event> {
+    let mut events = Vec::new();
+    platform.dispatch(Some(timeout), &mut events).unwrap();
+    events
 }
 
 fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error> {
@@ -820,11 +826,7 @@ fn wakes_the_event_loop_from_another_thread() {
     let mut platform = Platform::connect_to(&session.wayland_socket(), &options).unwrap();
     let waker = platform.waker().unwrap();
     let wakes = |events: Vec<Event>| events.iter().filter(|e| **e == Event::Wake).count();
-    while !platform
-        .dispatch(Some(Duration::from_millis(200)))
-        .unwrap()
-        .is_empty()
-    {}
+    while !dispatch(&mut platform, Duration::from_millis(200)).is_empty() {}
     // Two wakes from another thread end the next dispatch with one event.
     thread::spawn(move || {
         waker.wake();
@@ -832,9 +834,9 @@ fn wakes_the_event_loop_from_another_thread() {
     })
     .join()
     .unwrap();
-    let events = platform.dispatch(Some(Duration::from_secs(5))).unwrap();
+    let events = dispatch(&mut platform, Duration::from_secs(5));
     assert_eq!(wakes(events), 1);
     // Without a wake, the next dispatch gives none.
-    let events = platform.dispatch(Some(Duration::from_millis(200))).unwrap();
+    let events = dispatch(&mut platform, Duration::from_millis(200));
     assert_eq!(wakes(events), 0);
 }
