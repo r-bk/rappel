@@ -42,6 +42,7 @@ fn logs() {
 struct Band {
     stop: Arc<AtomicBool>,
     frames: Arc<AtomicU32>,
+    configures: Arc<AtomicU32>,
     focused: Arc<AtomicBool>,
     keys: Arc<Mutex<Vec<KeyEvent>>>,
     pointer: Arc<Mutex<Vec<PointerEvent>>>,
@@ -55,6 +56,7 @@ enum Request {
     Copy(Selection, &'static str),
     Paste(Selection),
     PasteAndWait(Selection),
+    Map,
     Unmap,
     Title(&'static str),
 }
@@ -73,6 +75,8 @@ impl Band {
         let stopped = stop.clone();
         let frames = Arc::new(AtomicU32::new(0));
         let counted = frames.clone();
+        let configures = Arc::new(AtomicU32::new(0));
+        let configured = configures.clone();
         let focused = Arc::new(AtomicBool::new(false));
         let focus = focused.clone();
         let keys = Arc::new(Mutex::new(Vec::new()));
@@ -119,6 +123,7 @@ impl Band {
                             platform.paste(selection);
                             timeout = Duration::from_secs(5);
                         }
+                        Request::Map => platform.map(),
                         Request::Unmap => platform.unmap(),
                         Request::Title(title) => platform.set_title(title),
                     }
@@ -136,6 +141,7 @@ impl Band {
                             scale,
                             ..
                         } => {
+                            configured.fetch_add(1, Ordering::Relaxed);
                             let scene = Scene {
                                 width: (f64::from(width) * scale).round() as u32,
                                 height: (f64::from(height) * scale).round() as u32,
@@ -161,6 +167,7 @@ impl Band {
         Band {
             stop,
             frames,
+            configures,
             focused,
             keys,
             pointer,
@@ -413,6 +420,63 @@ fn shows_the_band_over_a_click_through_toplevel() {
         ..a
     };
     assert_eq!(band.keys(KeyAction::Press), [shift, shifted]);
+}
+
+// Exercises the configure of a new toplevel on GNOME Shell.
+// Simulates rappel hiding the band by destroying its toplevel and showing
+// it in a new one of the same size: the new toplevel reports its size
+// again, as the first one did, so that rappel draws the band into it.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn reports_the_size_of_every_new_toplevel() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Start rappel and wait until its toplevel has the focus and has
+    // reported its size.
+    let band = Band::start(session.wayland_socket(), BAND_COLOR, false);
+    let first = session
+        .wait_for("rappel to get the focus", |session| {
+            band.check();
+            focused(session, APP_ID)
+        })
+        .unwrap();
+    session
+        .wait_for("the size of the first toplevel", |_| {
+            band.check();
+            Ok((band.configures.load(Ordering::Relaxed) > 0).then_some(()))
+        })
+        .unwrap();
+    // Unmap the band, which destroys its toplevel, and count the sizes
+    // reported until then.
+    band.request(Request::Unmap);
+    session
+        .wait_for("the toplevel to go", |session| {
+            band.check();
+            let windows = session.windows()?;
+            Ok((!windows.iter().any(|window| window.app_id == APP_ID)).then_some(()))
+        })
+        .unwrap();
+    let configured = band.configures.load(Ordering::Relaxed);
+    // Map it again: a new toplevel, with the size of the first, takes the
+    // focus and reports its size.
+    band.request(Request::Map);
+    let second = session
+        .wait_for("the new toplevel to get the focus", |session| {
+            band.check();
+            Ok(focused(session, APP_ID)?.filter(|window| window.id != first.id))
+        })
+        .unwrap();
+    assert_eq!(
+        (second.x, second.y, second.width, second.height),
+        (first.x, first.y, first.width, first.height)
+    );
+    session
+        .wait_for("the size of the new toplevel", |_| {
+            band.check();
+            let count = band.configures.load(Ordering::Relaxed);
+            Ok((count > configured).then_some(()))
+        })
+        .unwrap();
 }
 
 // Exercises window mode on GNOME Shell.

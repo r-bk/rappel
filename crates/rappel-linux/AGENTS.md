@@ -14,6 +14,10 @@ The root `AGENTS.md` applies; these invariants add to it.
 - With the band, the toplevel shows one transparent pixel and takes no
   input; the band carries what rappel draws and its input. In window
   mode the toplevel carries both.
+- Every new toplevel reports its size as `Event::Configure` once it is
+  configured, also at the size of the one before it, because the binary
+  draws the band into a new toplevel then. `unmap` forgets the size of
+  the toplevel it destroys.
 - rappel requests the frame callbacks of the surface it draws into
   itself. Mesa creates the fifo and commit-timing objects of its
   swapchain, and a second one is a protocol error, so this crate never
