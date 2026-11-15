@@ -1054,7 +1054,7 @@ what is known about the other 8.
 ## 19. Accessibility
 
 Screen readers cannot read the terminal until rappel exposes its content
-through AccessKit (AT-SPI on Linux). That work comes right after M6. Until
+through AccessKit (AT-SPI on Linux). That work comes right after M7. Until
 then it is a known gap.
 
 ## 20. Testing
@@ -1083,7 +1083,8 @@ Fuzzing needs a nightly toolchain.
 | M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, xterm and kitty key encoding, mouse, selection, clipboard, scrollback with smooth scrolling, a lasting glyph atlas (9), box drawing and the other symbols of 10.4 drawn in code, the shell in the band and in window mode, minimal client-side decorations (move, resize, close), key latency through the PTY, frame pacing and throughput measured against Ptyxis, foot and Alacritty, and the costs that the profiles show removed, to bring rappel on par with foot and Alacritty | daily use as a shell in window mode; vttest basics pass                                                               |
 | M4 Drop-down    | single instance, CLI, the full hotkey setup with its fallback, animation, hide on focus loss, autostart, the rest of `install-dev`, strategy A as the only show and hide (ADR 0002)                                                                                                                                                                                                                                                                                                                                                           | toggles from the hotkey on Ubuntu 26.04                                                                               |
 | M5 Look         | live settings, themes, tab bar and header bar, a systemd scope per tab (12), the system monitor panel                                                                                                                                                                                                                                                                                                                                                                                                                                         | follows a theme or accent change live                                                                                 |
-| M6 Daily driver | search, OSC 8, IME, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measured again                                                                                                                                                                                                                                                                                                                                                                                                       | replaces Ptyxis for daily work                                                                                        |
+| M6 Daily driver | search, OSC 8, IME, color emoji, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measured again                                                                                                                                                                                                                                                                                                                                                                                          | replaces Ptyxis for daily work                                                                                        |
+| M7 Unicode      | ucs-detect (23) run in the harness and compared with its published results for foot, Ghostty, Alacritty and GNOME Terminal, the Unicode cases of Ghostty's terminal tests adapted, golden images of CJK and emoji drawn from fallback fonts, a harness test that prints wide characters, emoji and combining marks through the PTY                                                                                                                                                                                                            | each failure that ucs-detect reports is fixed or recorded as deliberate                                               |
 | Later           | accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |                                                                                                                       |
 
 ## 22. Risks
@@ -1124,6 +1125,11 @@ Specifications:
 - [Terminal Unicode core (mode 2027)](https://github.com/contour-terminal/terminal-unicode-core)
 - [xdg-shell](https://wayland.app/protocols/xdg-shell)
 - [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/docs/)
+
+Test suites:
+
+- [ucs-detect](https://github.com/jquast/ucs-detect), which measures how
+  many cells a terminal gives each piece of Unicode text
 
 MIT-licensed terminals whose code may be read for reference. AGENTS.md holds
 the rule, including what may be read of desktop components such as VTE:

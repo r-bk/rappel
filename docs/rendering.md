@@ -370,11 +370,11 @@ outlines only, so it refuses a font with bitmaps and no outlines. With
 FreeType such a font fails at any size it has no bitmap for
 ([ttdriver.c](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/src/truetype/ttdriver.c#L349-L413)).
 
-> Not built yet: color emoji (vision 1.1 and 9). rappel draws glyphs in the
-> color of the text only, and does not ask fontconfig for color. An emoji
-> that a font with outlines has, such as DejaVu Sans, is drawn like a
-> letter. An emoji that only a color font has can leave its cell empty:
-> Noto Color Emoji, for one, holds its emoji as color bitmaps
+> Not built yet: color emoji, in M6 (vision 1.1, 9 and 21). rappel draws
+> glyphs in the color of the text only, and does not ask fontconfig for
+> color. An emoji that a font with outlines has, such as DejaVu Sans, is
+> drawn like a letter. An emoji that only a color font has can leave its
+> cell empty: Noto Color Emoji, for one, holds its emoji as color bitmaps
 > ([noto-emoji](https://github.com/googlefonts/noto-emoji/blob/07f4da8b2217c125fc7aff00a92dac2ffaf60caf/README.md#L19))
 > and has no outlines. skrifa draws none of them. With FreeType even a
 > bitmap of the right size would come out gray, because FreeType gives
