@@ -396,12 +396,6 @@ impl Platform {
         }
     }
 
-    pub fn minimize(&self) {
-        if let Some(toplevel) = &self.state.toplevel {
-            toplevel.window.set_minimized();
-        }
-    }
-
     pub fn activate(&self, token: String) {
         match (&self.state.activation, &self.state.toplevel) {
             (Some(activation), Some(toplevel)) => {
