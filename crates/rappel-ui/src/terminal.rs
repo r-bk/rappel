@@ -25,6 +25,7 @@ struct Layout {
     rows: Vec<RowLayout>,
     cursor: Vec<Rect>,
     kept: HashMap<u64, RowLayout>,
+    spare: Vec<RowLayout>,
     context: Option<Context>,
     block: Option<(u64, Range<usize>)>,
 }
@@ -225,7 +226,7 @@ impl Layout {
             let kept = self.kept.remove(&row.id());
             let damaged =
                 all || row.damaged() || kept.is_none() || (moved && holds_block(row.id()));
-            let mut out = kept.unwrap_or_default();
+            let mut out = kept.or_else(|| self.spare.pop()).unwrap_or_default();
             out.id = row.id();
             out.top = top + r as i32 * height;
             out.damaged = damaged;
@@ -306,7 +307,11 @@ impl Layout {
             }
             out.backgrounds.extend(run);
         }
-        self.kept.clear();
+        self.spare.extend(self.kept.drain().map(|(_, mut row)| {
+            row.glyphs.clear();
+            row
+        }));
+        self.spare.truncate(self.rows.len());
         if let Some((row, cols)) = cells {
             let x = left + cols.start as i32 * width;
             let top = top + row as i32 * height;
@@ -465,9 +470,9 @@ fn font_style(attrs: Attrs) -> FontStyle {
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write;
+    use std::{fmt::Write, rc::Rc};
 
-    use rappel_text::{Antialias, Discovery, RasterKind, Stroke};
+    use rappel_text::{Antialias, Bitmap, Discovery, Format, RasterKind, Stroke};
     use rappel_vt::{SelectionKind, Terminal};
 
     use super::*;
@@ -1039,6 +1044,59 @@ mod tests {
         let tops: Vec<i32> = rows.iter().map(|row| row.top).collect();
         assert_eq!(tops, [0, 20, 40]);
         assert!(rows.iter().all(|row| row.texts.len() == 1));
+    }
+
+    // Exercises the memory of rows that scroll out of the view: the layout
+    // keeps it aside without their glyphs, rows that come in at a later
+    // frame take it over and hold only their own text, and the rows kept
+    // aside never outnumber the rows of the view.
+    // Simulates output that scrolls three rows of text off, then three
+    // blank rows, and a view that shrinks to two rows.
+    #[test]
+    fn reuses_the_layout_of_rows_that_left() {
+        let mut term = terminal(4, 3, &format!("{HIDE_CURSOR}ab\r\ncd\r\nef"));
+        let mut frames = Frames::new();
+        let memory = |rows: &[RowLayout]| -> Vec<*const Text> {
+            let mut texts: Vec<*const Text> = rows.iter().map(|row| row.texts.as_ptr()).collect();
+            texts.sort();
+            texts
+        };
+        let bitmap = Rc::new(Bitmap {
+            format: Format::Gray,
+            width: 1,
+            height: 1,
+            left: 0,
+            top: 0,
+            data: vec![255],
+        });
+        // Lay out three rows of text, and give each a glyph.
+        frames.build(&mut term, CELL, true);
+        for row in &mut frames.layout.rows {
+            row.glyphs.push(Glyph {
+                x: 0,
+                y: 0,
+                key: None,
+                bitmap: bitmap.clone(),
+                color: Rgba::opaque(255, 255, 255),
+            });
+        }
+        let first = memory(&frames.layout.rows);
+        // Scroll the three rows off: the layout keeps their memory aside,
+        // and lets their glyphs go.
+        term.advance(b"\r\n\r\n\r\n");
+        frames.build(&mut term, CELL, true);
+        assert_eq!(memory(&frames.layout.spare), first);
+        assert_eq!(Rc::strong_count(&bitmap), 1);
+        // Scroll in three rows of one letter each: they take over that
+        // memory and lay out only their own letter.
+        term.advance(b"\r\ng\r\nh\r\ni");
+        assert_eq!(frames.build(&mut term, CELL, true), [true; 3]);
+        assert_eq!(memory(&frames.layout.rows), first);
+        assert!(frames.layout.rows.iter().all(|row| row.texts.len() == 1));
+        // Shrink the view to two new rows: two rows at most stay aside.
+        term.resize(4, 2);
+        frames.build(&mut term, CELL, true);
+        assert_eq!(frames.layout.spare.len(), 2);
     }
 
     // Exercises the rows that a block cursor leaves and enters.

@@ -841,7 +841,7 @@ flowchart LR
 | snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows copied; rows that left, kept for reuse  |
 | font files       | `Face`, `rappel-text`       | heap                                | read whole; the rasterizer reads the font there  |
 | glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                     |
-| row layouts      | `TerminalView`, `rappel-ui` | heap                                | the rows of the last frame, kept by their id     |
+| row layouts      | `TerminalView`, `rappel-ui` | heap                                | rows of the last frame by id, and rows that left |
 | scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the row layouts   |
 | instance lists   | `Layer`, `rappel-render`    | heap                                | 44 bytes per glyph or rectangle of a damaged row |
 | staging memory   | wgpu                        | GPU memory the CPU can write        | holds each copy until the GPU takes it           |
