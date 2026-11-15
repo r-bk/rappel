@@ -838,7 +838,7 @@ flowchart LR
 | What             | Type, crate                 | Memory                              | Size and life                                    |
 | ---------------- | --------------------------- | ----------------------------------- | ------------------------------------------------ |
 | terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it                          |
-| snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows that the main thread copied             |
+| snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows copied; rows that left, kept for reuse  |
 | font files       | `Face`, `rappel-text`       | heap                                | read whole; the rasterizer reads the font there  |
 | glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                     |
 | row layouts      | `TerminalView`, `rappel-ui` | heap                                | the rows of the last frame, kept by their id     |
