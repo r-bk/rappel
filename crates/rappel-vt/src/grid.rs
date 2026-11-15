@@ -222,9 +222,7 @@ impl Grid {
             if let Some((history, clusters)) = history.as_mut() {
                 history.push(&mut self.rows[row], clusters);
             }
-            let written = self.rows[row].written();
-            let cells = std::mem::take(&mut self.rows[row].cells);
-            self.rows[row] = self.blank_row(cells, written, style);
+            self.clear_row(row, style);
         }
         if history.is_some() {
             self.touch_rows(bottom + 1, self.rows.len());
@@ -237,9 +235,15 @@ impl Grid {
         let n = n.min(bottom + 1 - top);
         self.rows[top..=bottom].rotate_right(n);
         for row in top..top + n {
-            self.rows[row] = self.new_row(style);
+            self.clear_row(row, style);
         }
         self.touch_rows(top + n, bottom + 1);
+    }
+
+    fn clear_row(&mut self, row: usize, style: Style) {
+        let written = self.rows[row].written();
+        let cells = std::mem::take(&mut self.rows[row].cells);
+        self.rows[row] = self.blank_row(cells, written, style);
     }
 }
 
@@ -252,5 +256,34 @@ pub(crate) fn split_wide(cells: &mut [Cell], start: usize, end: usize) {
     if cells.get(end).map(Cell::width) == Some(CellWidth::WideTail) {
         let style = cells[end].style().erased();
         cells[end] = Cell::blank(style);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Grid;
+    use crate::cell::{Cell, CellWidth, Style};
+
+    // A scroll down blanks the rows it brings in at the top in the memory
+    // of the rows it pushes out at the bottom, as a scroll up does.
+    // Simulates a pager scrolling back with RI over a written screen.
+    #[test]
+    fn scroll_down_reuses_the_rows_it_drops() {
+        let mut grid = Grid::new(4, 3, 0);
+        // Write the two rows at the bottom, which the scroll pushes out.
+        for row in 1..3 {
+            grid.row_mut(row).cells[0] = Cell::new('x', Style::default(), CellWidth::Narrow);
+        }
+        let dropped: Vec<*const Cell> = grid.rows[1..].iter().map(|r| r.cells.as_ptr()).collect();
+        // Scroll the whole screen down by two rows.
+        grid.scroll_down(0, 2, 2, Style::default());
+        // The two rows at the top hold the memory of the dropped rows, blank.
+        let reused: Vec<*const Cell> = grid.rows[..2].iter().map(|r| r.cells.as_ptr()).collect();
+        assert_eq!(reused, dropped);
+        assert!(
+            grid.rows[..2]
+                .iter()
+                .all(|row| row.cells.iter().all(|cell| *cell == Cell::default()))
+        );
     }
 }
