@@ -9,7 +9,7 @@ const COLS: u16 = 80;
 const ROWS: u16 = 24;
 const INPUT_BYTES: usize = 64 * 1024;
 const TEXTS: &[&str] = &["ascii", "latin", "cyrillic", "combining", "cjk", "emoji"];
-const OUTPUTS: &[&str] = &["sgr", "truecolor", "redraw", "region"];
+const OUTPUTS: &[&str] = &["sgr", "truecolor", "redraw", "region", "reverse"];
 
 fn main() {
     divan::main();
@@ -65,6 +65,7 @@ fn line(name: &str, n: usize) -> String {
             ROWS - 1,
             (0..79).map(ascii).collect::<String>()
         ),
+        "reverse" => format!("\x1b[H\x1bM{}", (0..79).map(ascii).collect::<String>()),
         _ => String::new(),
     }
 }
