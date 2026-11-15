@@ -75,6 +75,15 @@ fn mode_requests_report_the_state_of_modes() {
     );
     // A DEC mode that rappel does not know.
     assert_eq!(replies(&mut term, "\x1b[?9$p"), "\x1b[?9;0$y");
+    // Mode 40 reports whether DECCOLM may act, and DECCOLM stays reset,
+    // since the width never switches to 132 columns.
+    assert_eq!(
+        replies(&mut term, "\x1b[?40$p\x1b[?40h\x1b[?3h\x1b[?40$p\x1b[?3$p"),
+        "\x1b[?40;2$y\x1b[?40;1$y\x1b[?3;2$y"
+    );
+    // DECSTR keeps mode 40, and RIS resets it.
+    assert_eq!(replies(&mut term, "\x1b[!p\x1b[?40$p"), "\x1b[?40;1$y");
+    assert_eq!(replies(&mut term, "\x1bc\x1b[?40$p"), "\x1b[?40;2$y");
 }
 
 const DARK: Colors = Colors {

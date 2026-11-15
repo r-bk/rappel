@@ -150,6 +150,31 @@ fn soft_reset_keeps_the_screen() {
     ));
 }
 
+// Exercises DECCOLM: without mode 40 it changes nothing; with mode 40 set,
+// setting or resetting it clears the screen, resets the margins and moves
+// the cursor home, while the width stays.
+// Simulates vttest, which sets mode 40 when it starts and expects DECCOLM
+// to clear the screen before its autowrap test.
+#[test]
+fn deccolm_clears_the_screen_under_mode_40() {
+    assert_snapshot!(steps(
+        6,
+        3,
+        &[
+            // Print two rows, set margins on rows 2 and 3, and move the
+            // cursor away from home.
+            "ab\r\ncd\x1b[2;3r\x1b[2;3H",
+            // Without mode 40, DECCOLM leaves the screen and the cursor.
+            "\x1b[?3h",
+            // With it, the screen clears and the cursor goes home.
+            "\x1b[?40h\x1b[?3l",
+            // A line feed on the last row scrolls the whole screen, so the
+            // margins were reset.
+            "x\x1b[3;1Hy\n",
+        ]
+    ));
+}
+
 // Exercises RIS: both screens, the modes, the tab stops, the pen and the
 // cursor return to their state at start.
 // Simulates `reset`.

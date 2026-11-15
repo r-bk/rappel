@@ -218,6 +218,7 @@ struct Modes {
     focus_events: bool,
     bracketed_paste: bool,
     synchronized: bool,
+    column_switch: bool,
 }
 
 impl Default for Modes {
@@ -233,6 +234,7 @@ impl Default for Modes {
             focus_events: false,
             bracketed_paste: false,
             synchronized: false,
+            column_switch: false,
         }
     }
 }
@@ -379,10 +381,12 @@ impl State {
     fn dec_mode(&self, mode: u16) -> Option<bool> {
         Some(match mode {
             1 => self.keys.cursor,
+            3 => false,
             5 => self.modes.reverse_video,
             6 => self.cursor.origin,
             7 => self.modes.autowrap,
             25 => self.modes.cursor_visible,
+            40 => self.modes.column_switch,
             47 | 1047 | 1049 => self.alternate_active,
             66 => self.keys.keypad,
             1000 => self.mouse.tracking == Tracking::Click,
@@ -1184,6 +1188,7 @@ impl State {
         for param in params.iter() {
             match param.first() {
                 Some(1) => self.keys.cursor = on,
+                Some(3) if self.modes.column_switch => self.switch_columns(),
                 Some(5) => self.modes.reverse_video = on,
                 Some(6) => {
                     self.cursor.origin = on;
@@ -1194,6 +1199,7 @@ impl State {
                     self.cursor.wrap_next &= on;
                 }
                 Some(25) => self.modes.cursor_visible = on,
+                Some(40) => self.modes.column_switch = on,
                 Some(66) => self.keys.keypad = on,
                 Some(47) if on => self.enter_alternate(false, false),
                 Some(47) => self.leave_alternate(false, false),
@@ -1247,6 +1253,13 @@ impl State {
             3 => self.tabs.fill(false),
             _ => {}
         }
+    }
+
+    fn switch_columns(&mut self) {
+        self.top = 0;
+        self.bottom = self.rows - 1;
+        self.erase_display(2);
+        self.goto(0, 0);
     }
 
     fn alignment_test(&mut self) {
