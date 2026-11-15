@@ -1,0 +1,28 @@
+---
+source: crates/rappel-vt/tests/screen.rs
+expression: "steps(6, 3,\n&[\"ab\\r\\ncd\\x1b[2;3r\\x1b[2;3H\", \"\\x1b[?3h\", \"\\x1b[?40h\\x1b[?3l\",\n\"x\\x1b[3;1Hy\\n\",])"
+---
+after "ab\r\ncd\u{1b}[2;3r\u{1b}[2;3H"
+size 6x3
+cursor 1,2 visible Block
+ 0|ab    |
+ 1|cd    |
+ 2|      |
+after "\u{1b}[?3h"
+size 6x3
+cursor 1,2 visible Block
+ 0|ab    |
+ 1|cd    |
+ 2|      |
+after "\u{1b}[?40h\u{1b}[?3l"
+size 6x3
+cursor 0,0 visible Block
+ 0|      |
+ 1|      |
+ 2|      |
+after "x\u{1b}[3;1Hy\n"
+size 6x3
+cursor 2,1 visible Block
+ 0|      |
+ 1|y     |
+ 2|      |

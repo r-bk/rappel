@@ -172,28 +172,30 @@ ANSI modes, set with `CSI Pm h` and reset with `CSI Pm l`:
 
 DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 
-| Mode | Name                 | Default | What rappel does                                                                                                                                                                    | Reference                             |
-| ---- | -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| 1    | DECCKM               | reset   | Cursor key mode: the cursor keys and Home and End send SS3 forms rather than CSI ones                                                                                               | [xterm][x919]                         |
-| 5    | DECSCNM              | reset   | Shows the screen in reverse video                                                                                                                                                   | [VT510][vt510-decscnm]                |
-| 6    | DECOM                | reset   | Origin mode: rows count from the top margin, and the cursor stays inside the scroll region. Setting or resetting it moves the cursor home                                           | [VT510][vt510-decom]                  |
-| 7    | DECAWM               | set     | Autowrap: a character printed past the last column goes to the next row                                                                                                             | [VT510][vt510-decawm]                 |
-| 25   | DECTCEM              | set     | Shows the cursor                                                                                                                                                                    | [VT510][vt510-dectcem]                |
-| 47   | Alternate screen     | reset   | Switches to the alternate screen, which keeps its content                                                                                                                           | [xterm][x958]                         |
-| 66   | DECNKM               | reset   | Keypad mode: set, the keypad sends SS3 forms while mode 1035 is reset, as after `ESC =`                                                                                             | [xterm][x962]                         |
-| 1047 | Alternate screen     | reset   | Switches to the alternate screen, and clears it on the way back                                                                                                                     | [xterm][x1022]                        |
-| 1048 | Save cursor          | -       | Setting it saves the cursor, as `ESC 7`; resetting it restores it, as `ESC 8`. DECRQM reports it as unknown, since it keeps no state                                                | [xterm][x1024]                        |
-| 1049 | Alternate screen     | reset   | Saves the cursor and switches to the alternate screen, cleared; on the way back restores the cursor                                                                                 | [xterm][x1026]                        |
-| 1000 | Click tracking       | reset   | Reports presses and releases of mouse buttons, as described under input below. Setting 1000, 1002 or 1003 replaces the other two, and resetting any of them turns tracking off      | [xterm][x971]                         |
-| 1002 | Drag tracking        | reset   | Reports presses and releases, and motion while a button is down                                                                                                                     | [xterm][x975]                         |
-| 1003 | Motion tracking      | reset   | Reports presses and releases, and all motion                                                                                                                                        | [xterm][x977]                         |
-| 1004 | Focus events         | reset   | Sends `CSI I` when the terminal gains the focus and `CSI O` when it loses it, and the current focus as soon as the mode is set                                                      | [xterm][x979]                         |
-| 1006 | SGR mouse reports    | reset   | Sends mouse reports as decimal numbers after `CSI <`                                                                                                                                | [xterm][x981]                         |
-| 1035 | Num Lock keypad      | set     | Keeps the keypad numeric whatever its mode, as Ghostty does by default                                                                                                              | [xterm][x998]                         |
-| 2004 | Bracketed paste      | reset   | Wraps each paste in `CSI 200 ~` and `CSI 201 ~`, as described under input below                                                                                                     | [xterm][x1043]                        |
-| 2026 | Synchronized output  | reset   | Kept for the binary, which holds back frames while the mode is set (terminal plan, step 13)                                                                                         | [contour][contour-2026]               |
-| 2027 | Grapheme clusters    | set     | Joins the characters of a grapheme cluster into one cell, or two for a wide one. Reset, only zero-width characters join the cell before them                                        | [terminal-unicode-core][unicode-core] |
-| 2031 | Color scheme reports | reset   | Sends `CSI ? 997 ; 1 n` when the color scheme turns dark and `CSI ? 997 ; 2 n` when it turns light                                                                                  | [contour][contour-2031]               |
+| Mode | Name                 | Default | What rappel does                                                                                                                                                                                                  | Reference                             |
+| ---- | -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 1    | DECCKM               | reset   | Cursor key mode: the cursor keys and Home and End send SS3 forms rather than CSI ones                                                                                                                             | [xterm][x919]                         |
+| 3    | DECCOLM              | reset   | Selects 132 columns, or 80 when reset, on a VT510. rappel keeps its width; while mode 40 is set, setting or resetting it resets the margins, clears the screen and moves the cursor home. DECRQM reports it reset | [VT510][vt510-deccolm]                |
+| 5    | DECSCNM              | reset   | Shows the screen in reverse video                                                                                                                                                                                 | [VT510][vt510-decscnm]                |
+| 6    | DECOM                | reset   | Origin mode: rows count from the top margin, and the cursor stays inside the scroll region. Setting or resetting it moves the cursor home                                                                         | [VT510][vt510-decom]                  |
+| 7    | DECAWM               | set     | Autowrap: a character printed past the last column goes to the next row                                                                                                                                           | [VT510][vt510-decawm]                 |
+| 25   | DECTCEM              | set     | Shows the cursor                                                                                                                                                                                                  | [VT510][vt510-dectcem]                |
+| 40   | Allow DECCOLM        | reset   | Lets mode 3 act                                                                                                                                                                                                   | [xterm][x943]                         |
+| 47   | Alternate screen     | reset   | Switches to the alternate screen, which keeps its content                                                                                                                                                         | [xterm][x958]                         |
+| 66   | DECNKM               | reset   | Keypad mode: set, the keypad sends SS3 forms while mode 1035 is reset, as after `ESC =`                                                                                                                           | [xterm][x962]                         |
+| 1047 | Alternate screen     | reset   | Switches to the alternate screen, and clears it on the way back                                                                                                                                                   | [xterm][x1022]                        |
+| 1048 | Save cursor          | -       | Setting it saves the cursor, as `ESC 7`; resetting it restores it, as `ESC 8`. DECRQM reports it as unknown, since it keeps no state                                                                              | [xterm][x1024]                        |
+| 1049 | Alternate screen     | reset   | Saves the cursor and switches to the alternate screen, cleared; on the way back restores the cursor                                                                                                               | [xterm][x1026]                        |
+| 1000 | Click tracking       | reset   | Reports presses and releases of mouse buttons, as described under input below. Setting 1000, 1002 or 1003 replaces the other two, and resetting any of them turns tracking off                                    | [xterm][x971]                         |
+| 1002 | Drag tracking        | reset   | Reports presses and releases, and motion while a button is down                                                                                                                                                   | [xterm][x975]                         |
+| 1003 | Motion tracking      | reset   | Reports presses and releases, and all motion                                                                                                                                                                      | [xterm][x977]                         |
+| 1004 | Focus events         | reset   | Sends `CSI I` when the terminal gains the focus and `CSI O` when it loses it, and the current focus as soon as the mode is set                                                                                    | [xterm][x979]                         |
+| 1006 | SGR mouse reports    | reset   | Sends mouse reports as decimal numbers after `CSI <`                                                                                                                                                              | [xterm][x981]                         |
+| 1035 | Num Lock keypad      | set     | Keeps the keypad numeric whatever its mode, as Ghostty does by default                                                                                                                                            | [xterm][x998]                         |
+| 2004 | Bracketed paste      | reset   | Wraps each paste in `CSI 200 ~` and `CSI 201 ~`, as described under input below                                                                                                                                   | [xterm][x1043]                        |
+| 2026 | Synchronized output  | reset   | Kept for the binary, which holds back frames while the mode is set (terminal plan, step 13)                                                                                                                       | [contour][contour-2026]               |
+| 2027 | Grapheme clusters    | set     | Joins the characters of a grapheme cluster into one cell, or two for a wide one. Reset, only zero-width characters join the cell before them                                                                      | [terminal-unicode-core][unicode-core] |
+| 2031 | Color scheme reports | reset   | Sends `CSI ? 997 ; 1 n` when the color scheme turns dark and `CSI ? 997 ; 2 n` when it turns light                                                                                                                | [contour][contour-2031]               |
 
 ## Graphic rendition
 
@@ -378,44 +380,44 @@ the forms of that protocol, as in Ghostty ([kitty][kitty-keyboard]).
 
 The sequences of each standard, by the section that describes them.
 
-| Standard           | Section                                                     | Sequences                                                                  |
-| ------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
-| ECMA-48            | [Controls](#controls)                                       | `ENQ`, `BEL`, `BS`, `HT`, `LF`, `VT`, `FF`, `CR`, `SO`, `SI`, `CAN`, `SUB` |
-|                    | [Escape sequences](#escape-sequences-1)                     | NEL, HTS, RI, RIS                                                          |
-|                    | [Cursor](#cursor)                                           | CUU, CUD, CUF, HPR, CUB, CNL, CPL, CHA, HPA, CUP, HVP, VPA, VPR, CHT, CBT  |
-|                    | [Editing and erasing](#editing-and-erasing)                 | ICH, DCH, ECH, IL, DL, ED, EL, REP                                         |
-|                    | [Scrolling and tab stops](#scrolling-and-tab-stops)         | SU, SD, TBC                                                                |
-|                    | [Reports](#reports)                                         | DA1, DSR, CPR                                                              |
-|                    | [Resets and modes](#resets-and-modes)                       | SM, RM, SGR                                                                |
-|                    | [Modes](#modes)                                             | 4 IRM                                                                      |
-|                    | [Graphic rendition](#graphic-rendition)                     | 0 to 9, 21 to 25, 27 to 29, 30 to 37, 39, 40 to 47, 49, 53, 55             |
-| DEC VT100 to VT520 | [Escape sequences](#escape-sequences-1)                     | DECSC, DECRC, IND, DECKPAM, DECKPNM, DECALN, SCS                           |
-|                    | [Cursor](#cursor)                                           | DECSCUSR                                                                   |
-|                    | [Editing and erasing](#editing-and-erasing)                 | DECSED, DECSEL                                                             |
-|                    | [Scrolling and tab stops](#scrolling-and-tab-stops)         | DECSTBM, DECST8C                                                           |
-|                    | [Reports](#reports)                                         | DA2, DA3, DECREQTPARM, DECRQM                                              |
-|                    | [Resets and modes](#resets-and-modes)                       | DECSTR, DECSET, DECRST                                                     |
-|                    | [Modes](#modes)                                             | 20 LNM, 1 DECCKM, 5 DECSCNM, 6 DECOM, 7 DECAWM, 25 DECTCEM, 66 DECNKM      |
-|                    | [Keys](#keys)                                               | The SS3 forms of the cursor keys and the keypad, `CR LF` while LNM is set  |
-| SCO console        | [Cursor](#cursor)                                           | SCOSC, SCORC                                                               |
-| xterm              | [Reports](#reports)                                         | XTQMODKEYS                                                                 |
-|                    | [Resets and modes](#resets-and-modes)                       | XTMODKEYS                                                                  |
-|                    | [Modes](#modes)                                             | 47, 1047, 1048, 1049, 1000, 1002, 1003, 1004, 1006, 1035, 2004             |
-|                    | [Operating system commands](#operating-system-commands)     | OSC 0, 2, 10, 11, 52                                                       |
-|                    | [Pastes](#pastes)                                           | The markers of bracketed paste                                             |
-|                    | [Mouse](#mouse)                                             | The default and SGR reports                                                |
-|                    | [Keys](#keys)                                               | The PC-style function keys, modifyOtherKeys                                |
-| aixterm            | [Graphic rendition](#graphic-rendition)                     | 90 to 97, 100 to 107                                                       |
-| ISO 8613-6         | [Graphic rendition](#graphic-rendition)                     | 38 and 48 with `5` or `2`                                                  |
-| fixterms           | [Keys](#keys)                                               | The CSI u form of Ctrl combinations                                        |
-| kitty              | [Reports](#reports)                                         | `CSI ? u`                                                                  |
-|                    | [Resets and modes](#resets-and-modes)                       | `CSI = Pf ; Pm u`, `CSI > Pf u`, `CSI < Ps u`                              |
-|                    | [Graphic rendition](#graphic-rendition)                     | 4:0 to 4:5, 58, 59                                                         |
-|                    | [The kitty keyboard protocol](#the-kitty-keyboard-protocol) | The forms of keys under any flag                                           |
-| Contour            | [Reports](#reports)                                         | `CSI ? 996 n`                                                              |
-|                    | [Modes](#modes)                                             | 2026, 2027, 2031                                                           |
-| Semantic prompts   | [Operating system commands](#operating-system-commands)     | OSC 133 A                                                                  |
-| VTE                | [Operating system commands](#operating-system-commands)     | OSC 7                                                                      |
+| Standard           | Section                                                     | Sequences                                                                        |
+| ------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| ECMA-48            | [Controls](#controls)                                       | `ENQ`, `BEL`, `BS`, `HT`, `LF`, `VT`, `FF`, `CR`, `SO`, `SI`, `CAN`, `SUB`       |
+|                    | [Escape sequences](#escape-sequences-1)                     | NEL, HTS, RI, RIS                                                                |
+|                    | [Cursor](#cursor)                                           | CUU, CUD, CUF, HPR, CUB, CNL, CPL, CHA, HPA, CUP, HVP, VPA, VPR, CHT, CBT        |
+|                    | [Editing and erasing](#editing-and-erasing)                 | ICH, DCH, ECH, IL, DL, ED, EL, REP                                               |
+|                    | [Scrolling and tab stops](#scrolling-and-tab-stops)         | SU, SD, TBC                                                                      |
+|                    | [Reports](#reports)                                         | DA1, DSR, CPR                                                                    |
+|                    | [Resets and modes](#resets-and-modes)                       | SM, RM, SGR                                                                      |
+|                    | [Modes](#modes)                                             | 4 IRM                                                                            |
+|                    | [Graphic rendition](#graphic-rendition)                     | 0 to 9, 21 to 25, 27 to 29, 30 to 37, 39, 40 to 47, 49, 53, 55                   |
+| DEC VT100 to VT520 | [Escape sequences](#escape-sequences-1)                     | DECSC, DECRC, IND, DECKPAM, DECKPNM, DECALN, SCS                                 |
+|                    | [Cursor](#cursor)                                           | DECSCUSR                                                                         |
+|                    | [Editing and erasing](#editing-and-erasing)                 | DECSED, DECSEL                                                                   |
+|                    | [Scrolling and tab stops](#scrolling-and-tab-stops)         | DECSTBM, DECST8C                                                                 |
+|                    | [Reports](#reports)                                         | DA2, DA3, DECREQTPARM, DECRQM                                                    |
+|                    | [Resets and modes](#resets-and-modes)                       | DECSTR, DECSET, DECRST                                                           |
+|                    | [Modes](#modes)                                             | 20 LNM, 1 DECCKM, 3 DECCOLM, 5 DECSCNM, 6 DECOM, 7 DECAWM, 25 DECTCEM, 66 DECNKM |
+|                    | [Keys](#keys)                                               | The SS3 forms of the cursor keys and the keypad, `CR LF` while LNM is set        |
+| SCO console        | [Cursor](#cursor)                                           | SCOSC, SCORC                                                                     |
+| xterm              | [Reports](#reports)                                         | XTQMODKEYS                                                                       |
+|                    | [Resets and modes](#resets-and-modes)                       | XTMODKEYS                                                                        |
+|                    | [Modes](#modes)                                             | 40, 47, 1047, 1048, 1049, 1000, 1002, 1003, 1004, 1006, 1035, 2004               |
+|                    | [Operating system commands](#operating-system-commands)     | OSC 0, 2, 10, 11, 52                                                             |
+|                    | [Pastes](#pastes)                                           | The markers of bracketed paste                                                   |
+|                    | [Mouse](#mouse)                                             | The default and SGR reports                                                      |
+|                    | [Keys](#keys)                                               | The PC-style function keys, modifyOtherKeys                                      |
+| aixterm            | [Graphic rendition](#graphic-rendition)                     | 90 to 97, 100 to 107                                                             |
+| ISO 8613-6         | [Graphic rendition](#graphic-rendition)                     | 38 and 48 with `5` or `2`                                                        |
+| fixterms           | [Keys](#keys)                                               | The CSI u form of Ctrl combinations                                              |
+| kitty              | [Reports](#reports)                                         | `CSI ? u`                                                                        |
+|                    | [Resets and modes](#resets-and-modes)                       | `CSI = Pf ; Pm u`, `CSI > Pf u`, `CSI < Ps u`                                    |
+|                    | [Graphic rendition](#graphic-rendition)                     | 4:0 to 4:5, 58, 59                                                               |
+|                    | [The kitty keyboard protocol](#the-kitty-keyboard-protocol) | The forms of keys under any flag                                                 |
+| Contour            | [Reports](#reports)                                         | `CSI ? 996 n`                                                                    |
+|                    | [Modes](#modes)                                             | 2026, 2027, 2031                                                                 |
+| Semantic prompts   | [Operating system commands](#operating-system-commands)     | OSC 133 A                                                                        |
+| VTE                | [Operating system commands](#operating-system-commands)     | OSC 7                                                                            |
 
 IND and LNM are listed under DEC: ECMA-48 defined them until its 5th
 edition removed them ([ECMA-48][ecma-48] F.5.2 and F.8.2).
@@ -431,6 +433,7 @@ same input different forms, and what rappel does.
 | C1 controls, 0x80 to 0x9f                          | ECMA-48 codes the C1 controls as these bytes in an 8-bit code ([ECMA-48][ecma-48] 5.3); in UTF-8 the same bytes continue a character ([RFC 3629][rfc3629])                                                                                                                                                                               | Takes only the 7-bit forms, as [Parsing](#parsing) says                                                                                                                                                                            |
 | `ESC D` IND, mode 20 LNM                           | ECMA-48 removed both in its 5th edition ([ECMA-48][ecma-48] F.5.2, F.8.2); the VT510 keeps them ([VT510][vt510-ind], [VT510][vt510-lnm])                                                                                                                                                                                                 | Handles both as the VT510 defines them                                                                                                                                                                                             |
 | A paste while LNM is set                           | The VT510 ties LNM to what the Return key sends ([VT510][vt510-lnm]); xterm writes a paste as it is ([xterm][xterm-paste]), and Ghostty adds `LF` after every `CR` that it writes ([Ghostty][ghostty-lnm])                                                                                                                               | Leaves the paste as it is, as xterm                                                                                                                                                                                                |
+| `CSI ? 3 h`, `CSI ? 3 l` DECCOLM                   | The VT510 switches between 80 and 132 columns on every DECCOLM ([VT510][vt510-deccolm]); xterm acts on it only while mode 40 is set ([xterm][x943]), and so does Ghostty ([Ghostty][ghostty-deccolm])                                                                                                                                    | Resets the margins, clears the screen and moves the cursor home while mode 40 is set, and keeps the width                                                                                                                          |
 | End of an OSC string                               | ECMA-48 ends it with `ST` only ([ECMA-48][ecma-48] 8.3.89); xterm also with `BEL` ([xterm][x2023])                                                                                                                                                                                                                                       | Takes both, and answers OSC 10 and 11 with the terminator of the query                                                                                                                                                             |
 | `CSI s`                                            | The SCO console saves the cursor ([VT510][vt510-scosc]); the VT420 and later set the left and right margins (DECSLRM) while mode 69 is set ([xterm][x1592])                                                                                                                                                                              | Saves the cursor; mode 69 is not handled                                                                                                                                                                                           |
 | `CSI u`                                            | The SCO console restores the cursor ([VT510][vt510-scorc]); xterm's formatOtherKeys, fixterms and the kitty protocol send keys in the same form, which xterm warns that programs may confuse ([xterm][x2383])                                                                                                                            | Restores the cursor. Keys go the other way, to the program, and the requests of the kitty protocol carry `?`, `=`, `>` or `<`                                                                                                      |
@@ -451,6 +454,7 @@ same input different forms, and what rappel does.
 [ctlseqs]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt
 [ecma-48]: https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf
 [fixterms]: https://www.leonerd.org.uk/hacks/fixterms/
+[ghostty-deccolm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Terminal.zig#L4076-L4099
 [ghostty-lnm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/Exec.zig#L403-L469
 [iterm2]: https://iterm2.com/documentation-escape-codes.html
 [kitty-all]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L408-L425
@@ -495,6 +499,7 @@ same input different forms, and what rappel does.
 [vt510-dch]: https://vt100.net/docs/vt510-rm/DCH.html
 [vt510-decaln]: https://vt100.net/docs/vt510-rm/DECALN.html
 [vt510-decawm]: https://vt100.net/docs/vt510-rm/DECAWM.html
+[vt510-deccolm]: https://vt100.net/docs/vt510-rm/DECCOLM.html
 [vt510-decom]: https://vt100.net/docs/vt510-rm/DECOM.html
 [vt510-decrc]: https://vt100.net/docs/vt510-rm/DECRC.html
 [vt510-decrqm]: https://vt100.net/docs/vt510-rm/DECRQM.html
@@ -584,6 +589,7 @@ same input different forms, and what rappel does.
 [x767]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L767
 [x917]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L917
 [x919]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L919
+[x943]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L943
 [x958]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L958
 [x962]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L962
 [x971]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L971
