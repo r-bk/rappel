@@ -77,3 +77,10 @@ target/release/measure --rappel target/release/rappel \
 Each terminal then runs vtebench once, at the grid of rappel's band,
 which takes a few minutes. Without `--rappel` the terminals keep their
 own sizes.
+
+## vttest
+
+Step 20 of the terminal plan checks the basics of vttest. Install it
+with `sudo apt install vttest`, start `rappel --window`, and run
+`vttest -u 24x80.80` in it: `-u` keeps vttest in UTF-8, and `24x80.80`
+keeps it at 80 columns.
