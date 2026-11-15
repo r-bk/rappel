@@ -123,6 +123,7 @@ pub(crate) struct Gpu {
     slots: Slots,
     held: HashMap<(Part, u64), Held>,
     once: Vec<Held>,
+    spare: Vec<Vec<(Kind, Range<u32>)>>,
     frame: u64,
     body: Option<(Area, Rgba)>,
 }
@@ -279,6 +280,7 @@ impl Gpu {
             slots,
             held: HashMap::new(),
             once: Vec::new(),
+            spare: Vec::new(),
             frame: 0,
             body: None,
         })
@@ -369,9 +371,11 @@ impl Gpu {
         }
         for held in self.once.drain(..) {
             self.slots.give(held.slot);
+            self.spare.push(held.glyphs);
         }
         if full {
-            self.held.clear();
+            self.spare
+                .extend(self.held.drain().map(|(_, held)| held.glyphs));
             self.slots.clear();
             self.clear_layers(scene)?;
             self.touch(scene);
@@ -410,14 +414,16 @@ impl Gpu {
             }
         }
         self.body = body;
-        let slots = &mut self.slots;
+        let (slots, spare) = (&mut self.slots, &mut self.spare);
         self.held.retain(|_, held| {
             let shown = held.frame == frame;
             if !shown {
                 slots.give(held.slot);
+                spare.push(std::mem::take(&mut held.glyphs));
             }
             shown
         });
+        self.spare.truncate(self.held.len());
         Ok(Some(draws))
     }
 
@@ -445,6 +451,7 @@ impl Gpu {
             let seen = self.held.get(&key).is_some_and(|held| held.frame == frame);
             if !seen && let Some(old) = self.held.remove(&key) {
                 self.slots.give(old.slot);
+                self.spare.push(old.glyphs);
             }
             if !full && !self.has_room(&Counts::of(std::slice::from_ref(row))) {
                 return Ok(false);
@@ -476,7 +483,8 @@ impl Gpu {
             push_shape(under, rect_bounds(rect), rect.color, (FILL, 0), slot);
         }
         let under = start..under.len();
-        let mut glyphs: Vec<(Kind, Range<u32>)> = Vec::new();
+        let mut glyphs = self.spare.pop().unwrap_or_default();
+        glyphs.clear();
         for glyph in row.glyphs {
             let bitmap = &*glyph.bitmap;
             if bitmap.width == 0 || bitmap.height == 0 {
@@ -1379,6 +1387,172 @@ mod tests {
         // A damaged row is appended again.
         renderer.draw(&scene([false, true])).unwrap();
         assert_eq!(appended(&renderer), (9, 3));
+    }
+
+    // Exercises the memory of the glyph runs of rows that leave the frame:
+    // the renderer keeps it aside, and rows placed at a later frame take it
+    // over.
+    // Simulates on lavapipe two rows of one keyed glyph each, replaced by
+    // two new rows twice.
+    #[test]
+    fn reuses_the_glyph_runs_of_rows_that_left() {
+        let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        let options = RenderOptions {
+            pixels: 17.0,
+            antialias: Antialias::Gray,
+            hint_style: HintStyle::Slight,
+            lcd_filter: LcdFilter::Default,
+        };
+        let glyphs = [Glyph {
+            x: 0,
+            y: 0,
+            key: Some(GlyphKey::new(&face, 1, &options, 0)),
+            bitmap: Rc::new(Bitmap {
+                format: Format::Gray,
+                width: 1,
+                height: 1,
+                left: 0,
+                top: 0,
+                data: vec![255],
+            }),
+            color: Rgba::opaque(255, 255, 255),
+        }];
+        let scene = |first: u64| Scene {
+            width: 8,
+            height: 8,
+            rows: (first..first + 2)
+                .map(|id| Row {
+                    id,
+                    y: 0,
+                    damaged: true,
+                    backgrounds: &[],
+                    glyphs: &glyphs,
+                    decorations: &[],
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let memory = |runs: Vec<&Vec<(Kind, Range<u32>)>>| {
+            let mut runs: Vec<*const (Kind, Range<u32>)> =
+                runs.iter().map(|r| r.as_ptr()).collect();
+            runs.sort();
+            runs
+        };
+        let mut renderer = software();
+        // Draw two rows, then two others: the renderer keeps the runs of the
+        // first two aside.
+        renderer.draw(&scene(1)).unwrap();
+        renderer.draw(&scene(3)).unwrap();
+        let kept = memory(renderer.gpu.spare.iter().collect());
+        assert_eq!(kept.len(), 2);
+        // Draw two new rows: their runs take over that memory.
+        renderer.draw(&scene(5)).unwrap();
+        let placed = memory(
+            renderer
+                .gpu
+                .held
+                .values()
+                .map(|held| &held.glyphs)
+                .collect(),
+        );
+        assert_eq!(placed, kept);
+        // Draw one row: no more runs stay aside than rows are kept.
+        let one = Scene {
+            rows: scene(7).rows[..1].to_vec(),
+            ..scene(7)
+        };
+        renderer.draw(&one).unwrap();
+        assert_eq!(renderer.gpu.spare.len(), 1);
+    }
+
+    // Exercises the glyph runs that come back from rows kept for one frame
+    // only, and from a frame placed again in full: the rows placed next
+    // take them over.
+    // Simulates on lavapipe two rows of a glyph without a key, which the
+    // atlas holds for one frame, then two rows of a keyed glyph placed
+    // again in full, as after a full atlas.
+    #[test]
+    fn reuses_the_glyph_runs_of_rows_kept_for_a_frame_and_of_full_frames() {
+        let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        let options = RenderOptions {
+            pixels: 17.0,
+            antialias: Antialias::Gray,
+            hint_style: HintStyle::Slight,
+            lcd_filter: LcdFilter::Default,
+        };
+        let glyph = |key| Glyph {
+            x: 0,
+            y: 0,
+            key,
+            bitmap: Rc::new(Bitmap {
+                format: Format::Gray,
+                width: 1,
+                height: 1,
+                left: 0,
+                top: 0,
+                data: vec![255],
+            }),
+            color: Rgba::opaque(255, 255, 255),
+        };
+        let unkeyed = [glyph(None)];
+        let keyed = [glyph(Some(GlyphKey::new(&face, 1, &options, 0)))];
+        let scene = |first: u64, glyphs| Scene {
+            width: 8,
+            height: 8,
+            rows: (first..first + 2)
+                .map(|id| Row {
+                    id,
+                    y: 0,
+                    damaged: true,
+                    backgrounds: &[],
+                    glyphs,
+                    decorations: &[],
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let memory = |runs: Vec<&Vec<(Kind, Range<u32>)>>| {
+            let mut runs: Vec<*const (Kind, Range<u32>)> =
+                runs.iter().map(|r| r.as_ptr()).collect();
+            runs.sort();
+            runs
+        };
+        let mut renderer = software();
+        // Draw two rows of a glyph without a key: their runs last one frame.
+        renderer.draw(&scene(1, &unkeyed)).unwrap();
+        let once = memory(renderer.gpu.once.iter().map(|held| &held.glyphs).collect());
+        assert_eq!(once.len(), 2);
+        // Draw two new rows of it: they take over those runs.
+        renderer.draw(&scene(3, &unkeyed)).unwrap();
+        let placed = memory(renderer.gpu.once.iter().map(|held| &held.glyphs).collect());
+        assert_eq!(placed, once);
+        // Draw two rows of a keyed glyph, then place them again in full:
+        // they take over their own runs.
+        renderer.draw(&scene(5, &keyed)).unwrap();
+        let kept = memory(
+            renderer
+                .gpu
+                .held
+                .values()
+                .map(|held| &held.glyphs)
+                .collect(),
+        );
+        assert!(
+            renderer
+                .gpu
+                .place(&scene(5, &keyed), true)
+                .unwrap()
+                .is_some()
+        );
+        let placed = memory(
+            renderer
+                .gpu
+                .held
+                .values()
+                .map(|held| &held.glyphs)
+                .collect(),
+        );
+        assert_eq!(placed, kept);
     }
 
     // Exercises the cap on the glyphs of an atlas.
