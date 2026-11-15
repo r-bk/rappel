@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/rappel",
+    "crates/rappel-config",
     "crates/rappel-harness",
     "crates/rappel-linux",
     "crates/rappel-pty",

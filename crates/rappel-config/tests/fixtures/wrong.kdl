@@ -1,0 +1,10 @@
+placement "top" edge="side" width="80" height="150%" align=1 {
+    gap -1
+    monitor 1
+}
+opacity 2
+hide-on-focus-loss "yes"
+font {
+    size 1.5
+    family "Mono" "Sans"
+}

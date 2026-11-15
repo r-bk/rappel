@@ -1193,6 +1193,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rappel-config"
+version = "0.0.0"
+dependencies = [
+ "kdl",
+ "tighterror",
+ "tighterror-build",
+ "tracing",
+]
+
+[[package]]
 name = "rappel-harness"
 version = "0.0.0"
 dependencies = [

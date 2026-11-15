@@ -1,0 +1,5 @@
+module errors {
+    category Config {
+        error READ_FAILED display="the config file cannot be read"
+    }
+}

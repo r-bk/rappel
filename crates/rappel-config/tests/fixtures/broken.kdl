@@ -1,0 +1,5 @@
+placement {
+    width "80%"
+}
+opacity 1.
+hide-on-focus-loss #yes

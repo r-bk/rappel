@@ -1,0 +1,10 @@
+// The band rises from the bottom of DP-1, on the right.
+placement {
+    edge "bottom"
+    monitor "DP-1"
+    width "62.5%"
+    align "right"
+    gap 8
+}
+opacity 0.9
+hide-on-focus-loss #true

@@ -1,0 +1,7 @@
+placement width="50%" {
+    height "40%"
+    width "60%"
+}
+placement edge="bottom"
+opacity 0.5
+opacity 1

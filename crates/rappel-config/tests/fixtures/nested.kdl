@@ -1,0 +1,7 @@
+font {
+    size 11 {}
+    fallback family="Noto Sans Mono"
+    fallback {
+        size 10
+    }
+}
