@@ -203,8 +203,9 @@ struct Cursor {
     wrap_next: bool,
     pen: Style,
     origin: bool,
-    charsets: [Charset; 2],
-    shifted: bool,
+    charsets: [Charset; 4],
+    gl: usize,
+    single: Option<usize>,
 }
 
 struct Modes {
@@ -738,8 +739,8 @@ impl State {
     fn put_run(&mut self) {
         let run = std::mem::take(&mut self.run);
         let mut text = &run[..];
-        let charset = self.cursor.charsets[usize::from(self.cursor.shifted)];
-        if charset != Charset::Ascii || self.modes.insert {
+        let charset = self.cursor.charsets[self.cursor.gl];
+        if charset != Charset::Ascii || self.cursor.single.is_some() || self.modes.insert {
             for &byte in text {
                 self.print_char(char::from(byte));
             }
@@ -781,7 +782,8 @@ impl State {
     }
 
     fn print_char(&mut self, c: char) {
-        let c = self.cursor.charsets[usize::from(self.cursor.shifted)].map(c);
+        let set = self.cursor.single.take().unwrap_or(self.cursor.gl);
+        let c = self.cursor.charsets[set].map(c);
         let (width, simple) = self.chars.width_and_simple(c, &mut self.scratch);
         let Some(width) = width else {
             return;
@@ -1289,8 +1291,9 @@ impl State {
         self.modes.autowrap = true;
         self.cursor.origin = false;
         self.cursor.pen = Style::default();
-        self.cursor.charsets = [Charset::Ascii; 2];
-        self.cursor.shifted = false;
+        self.cursor.charsets = [Charset::Ascii; 4];
+        self.cursor.gl = 0;
+        self.cursor.single = None;
         self.top = 0;
         self.bottom = self.rows - 1;
         self.saved[usize::from(self.alternate_active)] = None;
@@ -1406,8 +1409,8 @@ impl Perform for State {
                 }
             }
             0x0d => self.carriage_return(),
-            0x0e => self.cursor.shifted = true,
-            0x0f => self.cursor.shifted = false,
+            0x0e => self.cursor.gl = 1,
+            0x0f => self.cursor.gl = 0,
             _ => {}
         }
     }
@@ -1558,14 +1561,13 @@ impl Perform for State {
             ([], b'=') => self.keys.keypad = true,
             ([], b'>') => self.keys.keypad = false,
             ([b'#'], b'8') => self.alignment_test(),
-            ([b'('], byte) => {
+            ([], b'n') => self.cursor.gl = 2,
+            ([], b'o') => self.cursor.gl = 3,
+            ([], b'N') => self.cursor.single = Some(2),
+            ([], b'O') => self.cursor.single = Some(3),
+            ([slot @ b'('..=b'+'], byte) => {
                 if let Some(charset) = Charset::from_final(byte) {
-                    self.cursor.charsets[0] = charset;
-                }
-            }
-            ([b')'], byte) => {
-                if let Some(charset) = Charset::from_final(byte) {
-                    self.cursor.charsets[1] = charset;
+                    self.cursor.charsets[usize::from(slot - b'(')] = charset;
                 }
             }
             _ => {}

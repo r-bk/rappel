@@ -1,0 +1,7 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(8, 1, \"\\x1b*A\\x1b+0#\\x1bN##\\x1bOq\\x1bn#\\x1bo q\\x0f#\")"
+---
+size 8x1
+cursor 0,7 visible Block
+ 0|#£#─£ ─#|
