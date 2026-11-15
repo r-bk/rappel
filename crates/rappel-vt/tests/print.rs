@@ -347,6 +347,42 @@ fn shift_out_and_in_switch_between_g0_and_g1() {
     assert_snapshot!(run(5, 1, "\x1b)0q\x0eq\x0fq"));
 }
 
+// Exercises G2 and G3: `ESC *` and `ESC +` designate them, LS2 and LS3
+// lock them into GL until SI, and SS2 and SS3 take them for the next
+// character only.
+// Simulates the VT220 locking and single shift tests of vttest.
+#[test]
+fn g2_and_g3_through_locking_and_single_shifts() {
+    // Put the UK set in G2 and line drawing in G3, then print `#` and `q`
+    // through SS2, SS3, LS2, LS3 and SI.
+    assert_snapshot!(run(8, 1, "\x1b*A\x1b+0#\x1bN##\x1bOq\x1bn#\x1bo q\x0f#"));
+}
+
+// Exercises the shift state under DECSTR, DECSC and DECRC: DECSTR resets
+// G2, G3, the set in GL and a pending single shift, and DECRC brings back
+// the set in GL and a pending single shift that DECSC saved, as the VT510
+// says.
+// Simulates the soft reset of vttest after its character set tests, and a
+// program that saves the cursor in the middle of line drawing.
+#[test]
+fn soft_reset_and_restore_cover_the_shifts() {
+    let first = |input: &str| {
+        let mut term = Terminal::new(4, 1);
+        term.advance(input.as_bytes());
+        texts(&mut term)[0].chars().next()
+    };
+    // After DECSTR, G2 and G3 hold ASCII again, and neither LS2 nor a
+    // pending SS2 stays: `q` prints as itself.
+    assert_eq!(first("\x1b*0\x1b[!p\x1bnq"), Some('q'));
+    assert_eq!(first("\x1b+0\x1b[!p\x1boq"), Some('q'));
+    assert_eq!(first("\x1bn\x1b[!p\x1b*0q"), Some('q'));
+    assert_eq!(first("\x1bN\x1b[!p\x1b*0q"), Some('q'));
+    // DECRC brings back LS2 after SI, and a pending SS2 that a character
+    // used up, so the second `q` draws a line over the first.
+    assert_eq!(first("\x1b*0\x1bn\x1b7\x0fq\x1b8q"), Some('\u{2500}'));
+    assert_eq!(first("\x1b*0\x1bN\x1b7q\x1b8q"), Some('\u{2500}'));
+}
+
 // Exercises the UK set, which draws `#` as a pound sign.
 // Simulates the character set test of vttest.
 #[test]

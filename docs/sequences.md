@@ -14,7 +14,7 @@ follows where two of them disagree.
 
 | Standard                             | What rappel handles                                                                                                                                                    | Planned                                                |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| [ECMA-48][ecma-48], 5th edition      | The controls, cursor movement, editing and erasing, scrolling, tab stops, reports, insert mode, and the attributes and 8 colors of SGR                                 |                                                        |
+| [ECMA-48][ecma-48], 5th edition      | The controls, the locking and single shifts, cursor movement, editing and erasing, scrolling, tab stops, reports, insert mode, and the attributes and 8 colors of SGR  |                                                        |
 | DEC VT100 to VT520 ([VT510][vt510])  | Saving the cursor, scroll margins, character sets, cursor shapes, the cursor key and keypad modes, resets, reports, and the private modes of the screen and the cursor |                                                        |
 | SCO console ([VT510][vt510-scosc])   | Saving and restoring the cursor                                                                                                                                        |                                                        |
 | [xterm][ctlseqs]                     | The alternate screen, mouse reports, focus events, bracketed paste, the PC-style function keys, modifyOtherKeys, titles, color queries and clipboard writes            |                                                        |
@@ -68,20 +68,26 @@ follows where two of them disagree.
 
 ## Escape sequences
 
-| Sequence  | Name    | What rappel does                                                                                                                                              | Reference                         |
-| --------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `ESC 7`   | DECSC   | Saves the cursor: its position, the pen, origin mode and the character sets. Each screen keeps its own                                                        | [VT510][vt510-decsc]              |
-| `ESC 8`   | DECRC   | Restores the cursor that `ESC 7` saved on this screen, or the home position and the default pen                                                               | [VT510][vt510-decrc]              |
-| `ESC D`   | IND     | Moves the cursor one row down, and scrolls the region at the bottom margin                                                                                    | [VT510][vt510-ind]                |
-| `ESC E`   | NEL     | `IND`, then moves the cursor to the first column                                                                                                              | [VT510][vt510-nel]                |
-| `ESC H`   | HTS     | Sets a tab stop at the cursor column                                                                                                                          | [VT510][vt510-hts]                |
-| `ESC M`   | RI      | Moves the cursor one row up, and scrolls the region down at the top margin                                                                                    | [VT100][vt100-ri]                 |
-| `ESC =`   | DECKPAM | Sets the keypad to application mode, as mode 66 does; its digits, operators and Enter send SS3 forms while mode 1035 is reset, as described under input below | [xterm][x405]                     |
-| `ESC >`   | DECKPNM | Sets the keypad to numeric mode, as resetting mode 66 does                                                                                                    | [xterm][x407]                     |
-| `ESC c`   | RIS     | Resets the terminal: both screens, the scrollback, the selection, the modes, the kitty keyboard flags, the tab stops and the cursor shape                     | [VT510][vt510-ris]                |
-| `ESC # 8` | DECALN  | Fills the screen with `E`, resets the margins and origin mode, and moves the cursor home                                                                      | [VT510][vt510-decaln]             |
-| `ESC ( C` | SCS G0  | Selects the G0 character set: `B` ASCII, `A` British, where `#` is the pound sign, `0` DEC Special Graphics, the line drawing set. Other sets are ignored     | [VT510][vt510-scs], [xterm][x316] |
-| `ESC ) C` | SCS G1  | Selects the G1 character set, from the same sets                                                                                                              | [VT510][vt510-scs], [xterm][x370] |
+| Sequence  | Name    | What rappel does                                                                                                                                              | Reference                                 |
+| --------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `ESC 7`   | DECSC   | Saves the cursor: its position, the pen, origin mode, the character sets and their shifts. Each screen keeps its own                                          | [VT510][vt510-decsc]                      |
+| `ESC 8`   | DECRC   | Restores the cursor that `ESC 7` saved on this screen, or the home position and the default pen                                                               | [VT510][vt510-decrc]                      |
+| `ESC D`   | IND     | Moves the cursor one row down, and scrolls the region at the bottom margin                                                                                    | [VT510][vt510-ind]                        |
+| `ESC E`   | NEL     | `IND`, then moves the cursor to the first column                                                                                                              | [VT510][vt510-nel]                        |
+| `ESC H`   | HTS     | Sets a tab stop at the cursor column                                                                                                                          | [VT510][vt510-hts]                        |
+| `ESC M`   | RI      | Moves the cursor one row up, and scrolls the region down at the top margin                                                                                    | [VT100][vt100-ri]                         |
+| `ESC =`   | DECKPAM | Sets the keypad to application mode, as mode 66 does; its digits, operators and Enter send SS3 forms while mode 1035 is reset, as described under input below | [xterm][x405]                             |
+| `ESC >`   | DECKPNM | Sets the keypad to numeric mode, as resetting mode 66 does                                                                                                    | [xterm][x407]                             |
+| `ESC c`   | RIS     | Resets the terminal: both screens, the scrollback, the selection, the modes, the kitty keyboard flags, the tab stops and the cursor shape                     | [VT510][vt510-ris]                        |
+| `ESC # 8` | DECALN  | Fills the screen with `E`, resets the margins and origin mode, and moves the cursor home                                                                      | [VT510][vt510-decaln]                     |
+| `ESC ( C` | SCS G0  | Selects the G0 character set: `B` ASCII, `A` British, where `#` is the pound sign, `0` DEC Special Graphics, the line drawing set. Other sets are ignored     | [VT510][vt510-scs], [xterm][x316]         |
+| `ESC ) C` | SCS G1  | Selects the G1 character set, from the same sets                                                                                                              | [VT510][vt510-scs], [xterm][x370]         |
+| `ESC * C` | SCS G2  | Selects the G2 character set, from the same sets                                                                                                              | [VT510][vt510-scs], [xterm][x373]         |
+| `ESC + C` | SCS G3  | Selects the G3 character set, from the same sets                                                                                                              | [VT510][vt510-scs], [xterm][x376]         |
+| `ESC n`   | LS2     | Prints with the G2 character set until `SI`, `SO` or `LS3`                                                                                                    | [ECMA-48][ecma-48] 8.3.78, [xterm][x419]  |
+| `ESC o`   | LS3     | Prints with the G3 character set until `SI`, `SO` or `LS2`                                                                                                    | [ECMA-48][ecma-48] 8.3.80, [xterm][x421]  |
+| `ESC N`   | SS2     | Prints the next character with the G2 character set                                                                                                           | [ECMA-48][ecma-48] 8.3.141, [xterm][x175] |
+| `ESC O`   | SS3     | Prints the next character with the G3 character set                                                                                                           | [ECMA-48][ecma-48] 8.3.142, [xterm][x179] |
 
 ## Control sequences
 
@@ -383,7 +389,7 @@ The sequences of each standard, by the section that describes them.
 | Standard           | Section                                                     | Sequences                                                                        |
 | ------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | ECMA-48            | [Controls](#controls)                                       | `ENQ`, `BEL`, `BS`, `HT`, `LF`, `VT`, `FF`, `CR`, `SO`, `SI`, `CAN`, `SUB`       |
-|                    | [Escape sequences](#escape-sequences-1)                     | NEL, HTS, RI, RIS                                                                |
+|                    | [Escape sequences](#escape-sequences-1)                     | NEL, HTS, RI, RIS, LS2, LS3, SS2, SS3                                            |
 |                    | [Cursor](#cursor)                                           | CUU, CUD, CUF, HPR, CUB, CNL, CPL, CHA, HPA, CUP, HVP, VPA, VPR, CHT, CBT        |
 |                    | [Editing and erasing](#editing-and-erasing)                 | ICH, DCH, ECH, IL, DL, ED, EL, REP                                               |
 |                    | [Scrolling and tab stops](#scrolling-and-tab-stops)         | SU, SD, TBC                                                                      |
@@ -431,6 +437,8 @@ same input different forms, and what rappel does.
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VT` 0x0b, `FF` 0x0c                               | ECMA-48 moves `VT` to the next line tab stop and `FF` to the next page ([ECMA-48][ecma-48] 8.3.161, 8.3.51); xterm treats both as `LF` ([xterm][x278], [xterm][x261])                                                                                                                                                                    | Treats both as `LF`, as xterm                                                                                                                                                                                                      |
 | C1 controls, 0x80 to 0x9f                          | ECMA-48 codes the C1 controls as these bytes in an 8-bit code ([ECMA-48][ecma-48] 5.3); in UTF-8 the same bytes continue a character ([RFC 3629][rfc3629])                                                                                                                                                                               | Takes only the 7-bit forms, as [Parsing](#parsing) says                                                                                                                                                                            |
+| `ESC ~` LS1R, `ESC }` LS2R, `ESC \|` LS3R          | ECMA-35 invokes G1, G2 or G3 into GR, the bytes 0xa0 to 0xff of an 8-bit code ([ECMA-35][ecma-35] 8.1, 8.3.2); in UTF-8 the same bytes continue a character ([RFC 3629][rfc3629])                                                                                                                                                        | Ignored, since rappel reads only UTF-8                                                                                                                                                                                             |
+| `ESC 7` DECSC with a pending SS2 or SS3            | The VT510 saves a pending single shift with the cursor ([VT510][vt510-decsc]), and so does Ghostty ([Ghostty][ghostty-saved]); xterm does not ([xterm][xterm-cursor])                                                                                                                                                                    | Saves it, as the VT510                                                                                                                                                                                                             |
 | `ESC D` IND, mode 20 LNM                           | ECMA-48 removed both in its 5th edition ([ECMA-48][ecma-48] F.5.2, F.8.2); the VT510 keeps them ([VT510][vt510-ind], [VT510][vt510-lnm])                                                                                                                                                                                                 | Handles both as the VT510 defines them                                                                                                                                                                                             |
 | A paste while LNM is set                           | The VT510 ties LNM to what the Return key sends ([VT510][vt510-lnm]); xterm writes a paste as it is ([xterm][xterm-paste]), and Ghostty adds `LF` after every `CR` that it writes ([Ghostty][ghostty-lnm])                                                                                                                               | Leaves the paste as it is, as xterm                                                                                                                                                                                                |
 | `CSI ? 3 h`, `CSI ? 3 l` DECCOLM                   | The VT510 switches between 80 and 132 columns on every DECCOLM ([VT510][vt510-deccolm]); xterm acts on it only while mode 40 is set ([xterm][x943]), and so does Ghostty ([Ghostty][ghostty-deccolm])                                                                                                                                    | Resets the margins, clears the screen and moves the cursor home while mode 40 is set, and keeps the width                                                                                                                          |
@@ -452,10 +460,12 @@ same input different forms, and what rappel does.
 [contour-2026]: https://contour-terminal.org/vt-extensions/synchronized-output/
 [contour-2031]: https://contour-terminal.org/vt-extensions/color-palette-update-notifications/
 [ctlseqs]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt
+[ecma-35]: https://ecma-international.org/wp-content/uploads/ECMA-35_6th_edition_december_1994.pdf
 [ecma-48]: https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf
 [fixterms]: https://www.leonerd.org.uk/hacks/fixterms/
 [ghostty-deccolm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Terminal.zig#L4076-L4099
 [ghostty-lnm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/Exec.zig#L403-L469
+[ghostty-saved]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Screen.zig#L198-L219
 [iterm2]: https://iterm2.com/documentation-escape-codes.html
 [kitty-all]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L408-L425
 [kitty-alternates]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L394-L404
@@ -556,7 +566,9 @@ same input different forms, and what rappel does.
 [x1389]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1389
 [x1404]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1404
 [x1592]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1592
+[x175]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L175
 [x1788]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1788
+[x179]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L179
 [x2023]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2023
 [x2034]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2034
 [x2036]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L2036
@@ -584,8 +596,12 @@ same input different forms, and what rappel does.
 [x3156]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L3156
 [x316]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L316
 [x370]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L370
+[x373]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L373
+[x376]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L376
 [x405]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L405
 [x407]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L407
+[x419]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L419
+[x421]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L421
 [x767]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L767
 [x917]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L917
 [x919]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L919
@@ -600,4 +616,5 @@ same input different forms, and what rappel does.
 [x981]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L981
 [x989]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L989
 [x998]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L998
+[xterm-cursor]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/cursor.c#L398-L440
 [xterm-paste]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/button.c#L2439-L2554
