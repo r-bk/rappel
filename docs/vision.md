@@ -93,7 +93,7 @@ Ubuntu 26.04 LTS ships GNOME 50
 - Placement comes from configurable defaults (8.3): attached to the top
   edge, 80% wide, 80% high, centered.
 - `edge = bottom` makes it rise from the bottom edge instead.
-- The band shows and hides at once, without an animation of its own.
+- The band shows at once, and fades out over 150 ms when it hides.
   GNOME Shell animates the window as it appears and as it goes (8.4).
 - Optional hide on focus loss.
 - A close request on the band's window hides the band, as in Guake
@@ -521,11 +521,15 @@ gets close with standard protocols:
 
 rappel remaps its window on every show (ADR 0002):
 
-- Hide: commit a transparent frame, then destroy the band's
-  `wl_subsurface` and the toplevel with its `wl_surface`. The band's own
-  `wl_surface`, and the wgpu surface made from it, stay, and the
-  transparent frame keeps their old content from showing when the next
-  window maps.
+- Hide: fade the band out over 150 ms, commit a transparent frame, and
+  once its frame callback comes, destroy the band's `wl_subsurface` and
+  the toplevel with its `wl_surface`. The band's own `wl_surface`, and
+  the wgpu surface made from it, stay, and the transparent frame keeps
+  their old content from showing when the next window maps. Mutter takes
+  a frame only once the GPU has drawn it
+  ([meta-wayland-transaction.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-transaction.c#L470-L475)),
+  so the wait keeps the band out of GNOME Shell's animation of the
+  destroy.
 - Show:
   1. Create a new toplevel on a new `wl_surface`, with the title, the app
      ID and maximized, give the band a new `wl_subsurface` on it, commit
@@ -542,8 +546,9 @@ rappel remaps its window on every show (ADR 0002):
   and leaves the animations out when `enable-animations` is off
   ([environment.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/environment.js#L236),
   [animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/animationUtils.js#L23-L33)).
-  rappel adds none of its own, so that the band shows and hides as soon as
-  it can.
+  rappel adds only the fade out of a hide, which the maintainer found
+  nicer than a band that goes at once, and nothing to a show, so that the
+  band shows as soon as it can.
   - The map grows the whole window from the bottom center of the work
     area over 150 ms, so a band at the top grows up into place. GNOME 51
     only fades the window in when reduced motion is on

@@ -1,13 +1,14 @@
 mod common;
 
-use std::{os::unix::net::UnixStream, thread};
+use std::{ffi::OsString, fs, os::unix::net::UnixStream, path::Path, thread, time::Duration};
 
-use common::{APP_ID, focused, logged, logs, session, start};
-use rappel_harness::{Client, Error, Session, Window, reference};
+use common::{APP_ID, focused, lavapipe, logged, logs, sample, session, start, start_with};
+use rappel_harness::{Area, Client, Error, Session, Window, reference};
 use rappel_ui::Palette;
 use wayland_client::Connection;
 
 const KEY_F11: u32 = 87;
+const RED: [u8; 3] = [0xff, 0, 0];
 
 fn rgb(pixel: [u8; 4]) -> [u8; 3] {
     [pixel[0], pixel[1], pixel[2]]
@@ -34,13 +35,22 @@ struct Band {
     window: Window,
     block: (u32, u32),
     desktop: [u8; 3],
-    remap: bool,
 }
 
 impl Band {
-    fn start(session: &mut Session, args: &[&str]) -> Band {
+    fn start(session: &mut Session) -> Band {
+        Band::start_with(
+            session,
+            [("VK_DRIVER_FILES", lavapipe()), ("SHELL", sample())],
+        )
+    }
+
+    fn start_with(
+        session: &mut Session,
+        vars: impl IntoIterator<Item = (&'static str, OsString)>,
+    ) -> Band {
         let desktop = session.frame().unwrap();
-        let mut rappel = start(session, args);
+        let mut rappel = start_with(session, &[], vars);
         session
             .wait_for("the hotkey to be bound", |session| {
                 assert!(!rappel.has_exited(), "rappel exited");
@@ -60,7 +70,6 @@ impl Band {
             window,
             block,
             desktop,
-            remap: args.contains(&"--remap"),
         };
         band.wait_shown(session);
         band
@@ -70,7 +79,7 @@ impl Band {
         session
             .wait_for("the band to show", |session| {
                 assert!(!self.rappel.has_exited(), "rappel exited");
-                let focused = focused(session, APP_ID)?.is_some_and(|window| !window.minimized);
+                let focused = focused(session, APP_ID)?.is_some();
                 let shown = rgb(session.frame()?.pixel(self.block.0, self.block.1));
                 Ok((focused && shown == foreground()).then_some(()))
             })
@@ -81,12 +90,7 @@ impl Band {
         session
             .wait_for("the band to hide", |session| {
                 assert!(!self.rappel.has_exited(), "rappel exited");
-                let window = rappel_window(session)?;
-                let gone = if self.remap {
-                    window.is_none()
-                } else {
-                    window.is_some_and(|window| window.minimized)
-                };
+                let gone = rappel_window(session)?.is_none();
                 let shown = rgb(session.frame()?.pixel(self.block.0, self.block.1));
                 Ok((gone && close(shown, self.desktop)).then_some(()))
             })
@@ -138,50 +142,8 @@ fn takes_the_focus_on_the_hotkey() {
         .unwrap();
 }
 
-// Exercises hiding and showing rappel with the hotkey on GNOME Shell.
-// Simulates a user who presses F11 while rappel has the focus, which
-// hides the band, and F11 again, which brings it back with the focus.
-#[test]
-#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
-fn hides_and_shows_the_band_on_the_hotkey() {
-    logs();
-    let mut session = session(1);
-    // Start rappel and wait until the band is on screen.
-    let mut band = Band::start(&mut session, &[]);
-    // F11 hides the band.
-    session.press_key(KEY_F11).unwrap();
-    band.wait_hidden(&mut session);
-    // F11 again shows the band, with the focus.
-    session.press_key(KEY_F11).unwrap();
-    band.wait_shown(&mut session);
-}
-
-// Exercises showing rappel without the hotkey on GNOME Shell.
-// Simulates a user who hides rappel with F11, then picks its window in
-// alt-tab or the overview, which activates it.
-#[test]
-#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
-fn shows_the_band_when_picked_while_hidden() {
-    logs();
-    let mut session = session(1);
-    // Start rappel, wait until the band is on screen, and hide it with
-    // F11.
-    let mut band = Band::start(&mut session, &[]);
-    session.press_key(KEY_F11).unwrap();
-    band.wait_hidden(&mut session);
-    // Activate the minimized window, as alt-tab and the overview do; the
-    // band shows, with the focus.
-    session
-        .eval::<bool>(&format!(
-            "global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() == {}).activate(global.get_current_time()); true",
-            band.window.id
-        ))
-        .unwrap();
-    band.wait_shown(&mut session);
-}
-
-// Exercises hiding and showing rappel with the hotkey when --remap makes it
-// recreate its window on every show.
+// Exercises hiding and showing rappel with the hotkey, which recreates its
+// window on every show.
 // Simulates a user who presses F11 while rappel has the focus, which
 // destroys rappel's window, and F11 again, which shows the band in a new
 // window. That window lets clicks through outside the band, as the first
@@ -204,8 +166,8 @@ fn remaps_the_band_on_the_hotkey() {
             focused(session, reference::APP_ID)
         })
         .unwrap();
-    // Start rappel with --remap and wait until the band is on screen.
-    let mut band = Band::start(&mut session, &["--remap"]);
+    // Start rappel and wait until the band is on screen.
+    let mut band = Band::start(&mut session);
     // F11 hides the band and destroys rappel's window.
     session.press_key(KEY_F11).unwrap();
     band.wait_hidden(&mut session);
@@ -239,4 +201,66 @@ fn remaps_the_band_on_the_hotkey() {
             focused(session, APP_ID)
         })
         .unwrap();
+}
+
+// Exercises the first frames of a show after the text changed while the
+// band was hidden.
+// Simulates a program that recolors its text while the band is hidden,
+// in a synchronized update that it leaves set, so that rappel draws
+// nothing for a second after the show. The band's surface outlives the
+// window, so the new window would show the text of the hide meanwhile,
+// or a trace of it from the fade, unless the hide left the surface
+// transparent: every frame shows the desktop or the new color.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn shows_no_text_of_the_hide_on_the_next_show() {
+    logs();
+    let mut session = session(1);
+    // Start rappel on a script that prints a block in the color of the
+    // text, and once a file exists, sets mode 2026 and prints the block
+    // again in red.
+    let recolor = session.dir().join("recolor");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recolor.sh");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into_os_string()),
+        ("RECOLOR", recolor.clone().into_os_string()),
+    ];
+    let mut band = Band::start_with(&mut session, vars);
+    // F11 hides the band.
+    session.press_key(KEY_F11).unwrap();
+    band.wait_hidden(&mut session);
+    // Create the file, wait until the script has printed the red block,
+    // and give rappel time to read it.
+    fs::write(&recolor, "").unwrap();
+    let done = recolor.with_extension("done");
+    session
+        .wait_for("the script to print the red block", |_| {
+            assert!(!band.rappel.has_exited(), "rappel exited");
+            Ok(done.exists().then_some(()))
+        })
+        .unwrap();
+    thread::sleep(Duration::from_millis(500));
+    // Record the pixels around the block, and show the band with F11
+    // until the block shows red, once synchronized output times out.
+    let recording = session
+        .record(Area {
+            x: band.block.0 - 2,
+            y: band.block.1 - 2,
+            width: 4,
+            height: 4,
+        })
+        .unwrap();
+    session.press_key(KEY_F11).unwrap();
+    recording
+        .wait_for("the red block", |frame| close(rgb(frame.pixel(2, 2)), RED))
+        .unwrap();
+    // Every frame showed the desktop or the red block.
+    let frames = recording.stop().unwrap();
+    let old = frames
+        .iter()
+        .map(|frame| rgb(frame.pixel(2, 2)))
+        .filter(|&shown| !close(shown, band.desktop) && !close(shown, RED))
+        .count();
+    assert_eq!(old, 0, "{old} of {} frames show the old text", frames.len());
 }

@@ -81,11 +81,9 @@ fn places_the_band_as_with_auto_without_the_named_monitor() {
     assert!(!logged(session.dir(), ELSEWHERE));
 }
 
-// Exercises the named monitor when rappel recreates its window on every
-// show.
-// Simulates a user who hides and shows the band with F11 under --remap:
-// the new window goes to the named monitor again, and not to the one under
-// the pointer.
+// Exercises the named monitor when rappel recreates its window on a show.
+// Simulates a user who hides and shows the band with F11: the new window
+// goes to the named monitor again, and not to the one under the pointer.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn remaps_the_band_on_the_named_monitor() {
@@ -93,7 +91,7 @@ fn remaps_the_band_on_the_named_monitor() {
     let mut session = session(2);
     // Start rappel on the second monitor, and wait until its hotkey is
     // bound.
-    let mut rappel = start(&mut session, &["--remap", "--monitor", "Meta-1"]);
+    let mut rappel = start(&mut session, &["--monitor", "Meta-1"]);
     session
         .wait_for("the hotkey to be bound", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
