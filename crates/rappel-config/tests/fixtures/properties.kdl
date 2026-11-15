@@ -1,0 +1,3 @@
+placement edge="bottom" monitor="DP-1" width="62.5%" align="right" gap=8
+opacity 0.9
+hide-on-focus-loss #true

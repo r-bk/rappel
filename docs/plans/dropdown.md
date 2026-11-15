@@ -54,10 +54,13 @@ Twelve steps, one pull request each, stacked where one builds on another:
    with the `kdl` crate, and offers a reader over its nodes: arguments,
    properties and children, read as strings, numbers, booleans, percentages
    and names from a fixed set. A group finds a setting as a property of
-   that name or as a child node with one argument, and a setting given
-   twice keeps the later value with a warning that names both places.
-   Every error names its line and column. Tests read fixture files.
-4. **`rappel`: the settings.** The binary reads the file at start. Its
+   that name or as a child node with one argument, in every node of the
+   group's name, and a setting given twice keeps the later value with a
+   problem that names both places. A wrong value reads as none, with a
+   problem at its place, so that the caller keeps its default. Every
+   problem names its line and column. Tests read fixture files.
+4. **`rappel`: the settings.** The binary reads the file at start, and logs
+   each problem in it as a warning with the path and the place. Its
    defaults, as `rappel config --defaults` prints them in the nested form:
 
    ```kdl
@@ -314,7 +317,7 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 
 - [x] Plan
 - [x] Strategy A with a fade out only
-- [ ] The file
+- [x] The file
 - [ ] The settings
 - [ ] The single instance
 - [ ] The band stays

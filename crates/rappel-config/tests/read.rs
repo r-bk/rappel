@@ -1,0 +1,329 @@
+use std::path::{Path, PathBuf};
+
+use rappel_config::{Config, Group, Place, Problem, errors::kind::*};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Edge {
+    Top,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+const EDGES: &[(&str, Edge)] = &[("top", Edge::Top), ("bottom", Edge::Bottom)];
+
+const ALIGNS: &[(&str, Align)] = &[
+    ("left", Align::Left),
+    ("center", Align::Center),
+    ("right", Align::Right),
+];
+
+#[derive(Debug, PartialEq)]
+struct Settings<'a> {
+    edge: Option<Edge>,
+    monitor: Option<&'a str>,
+    width: Option<f64>,
+    height: Option<f64>,
+    align: Option<Align>,
+    gap: Option<i64>,
+    opacity: Option<f64>,
+    hide_on_focus_loss: Option<bool>,
+}
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+fn load(name: &str) -> Config {
+    Config::load(&fixture(name)).unwrap()
+}
+
+fn read(config: &Config) -> Settings<'_> {
+    let root = config.root();
+    let placement = root.group("placement");
+    Settings {
+        edge: placement.setting("edge").and_then(|v| v.choice(EDGES)),
+        monitor: placement.setting("monitor").and_then(|v| v.string()),
+        width: placement
+            .setting("width")
+            .and_then(|v| v.percent(1.0..=100.0)),
+        height: placement
+            .setting("height")
+            .and_then(|v| v.percent(1.0..=100.0)),
+        align: placement.setting("align").and_then(|v| v.choice(ALIGNS)),
+        gap: placement.setting("gap").and_then(|v| v.integer(0..=1000)),
+        opacity: root.setting("opacity").and_then(|v| v.number(0.0..=1.0)),
+        hide_on_focus_loss: root.setting("hide-on-focus-loss").and_then(|v| v.boolean()),
+    }
+}
+
+fn messages(config: &Config) -> Vec<String> {
+    config.problems().iter().map(Problem::to_string).collect()
+}
+
+fn unset() -> Settings<'static> {
+    Settings {
+        edge: None,
+        monitor: None,
+        width: None,
+        height: None,
+        align: None,
+        gap: None,
+        opacity: None,
+        hide_on_focus_loss: None,
+    }
+}
+
+// Exercises settings given as properties on the line of their group, and as
+// top-level nodes.
+// Simulates a short file that changes a few settings of the placement.
+#[test]
+fn reads_settings_from_properties() {
+    // Load the file and read every setting.
+    let config = load("properties.kdl");
+    let settings = read(&config);
+    // Check each value and that nothing was reported.
+    assert_eq!(
+        settings,
+        Settings {
+            edge: Some(Edge::Bottom),
+            monitor: Some("DP-1"),
+            width: Some(62.5),
+            height: None,
+            align: Some(Align::Right),
+            gap: Some(8),
+            opacity: Some(0.9),
+            hide_on_focus_loss: Some(true),
+        }
+    );
+    assert_eq!(messages(&config), Vec::<String>::new());
+}
+
+// Exercises settings given as child nodes of their group.
+// Simulates the nested form with a comment, as `rappel config --defaults`
+// prints it.
+#[test]
+fn reads_settings_from_child_nodes() {
+    // Load the nested file and the one with properties.
+    let nested = load("children.kdl");
+    let flat = load("properties.kdl");
+    // Check that both forms give the same values, without problems.
+    assert_eq!(read(&nested), read(&flat));
+    assert_eq!(messages(&nested), Vec::<String>::new());
+}
+
+// Exercises a group given in both forms and twice, and a setting given
+// twice.
+// Simulates a file edited over time, where a later line changes an earlier
+// one.
+#[test]
+fn keeps_the_later_of_two_values() {
+    // Load the file and read every setting.
+    let config = load("both.kdl");
+    let settings = read(&config);
+    // The child node beats the property before it, settings come from both
+    // placement nodes, and the second opacity, a whole number, wins.
+    assert_eq!(settings.width, Some(60.0));
+    assert_eq!(settings.height, Some(40.0));
+    assert_eq!(settings.edge, Some(Edge::Bottom));
+    assert_eq!(settings.opacity, Some(1.0));
+    // Each value that lost names the place of the one that won.
+    assert_eq!(
+        messages(&config),
+        [
+            "1:11: width is set again at 3:5, so this value is ignored",
+            "6:1: opacity is set again at 7:1, so this value is ignored",
+        ]
+    );
+}
+
+// Exercises the problems of values that are wrong for their setting.
+// Simulates typos and values out of range, which leave their defaults.
+#[test]
+fn reports_wrong_values_with_their_places() {
+    // Load the file, read every setting and the two of the font group.
+    let config = load("wrong.kdl");
+    assert_eq!(read(&config), unset());
+    let font = config.root().group("font");
+    assert_eq!(font.setting("size").and_then(|v| v.integer(1..=100)), None);
+    assert_eq!(font.setting("family").and_then(|v| v.string()), None);
+    // Check that every wrong value is reported at its place.
+    assert_eq!(
+        messages(&config),
+        [
+            "1:11: placement takes settings, not a value",
+            "1:17: edge takes top or bottom",
+            "1:29: width takes a percentage from 1% to 100%, such as \"80%\"",
+            "1:40: height takes a percentage from 1% to 100%, such as \"80%\"",
+            "1:54: align takes left, center or right",
+            "2:9: gap takes a whole number from 0 to 1000",
+            "3:13: monitor takes a string",
+            "5:9: opacity takes a number from 0 to 1",
+            "6:20: hide-on-focus-loss takes #true or #false",
+            "8:10: size takes a whole number from 1 to 100",
+            "9:5: family takes one value",
+        ]
+    );
+}
+
+// Exercises reading a setting more than once.
+// Simulates two crates that read the same group, which must not report a
+// problem twice.
+#[test]
+fn reports_each_problem_once() {
+    // Read the settings of the wrong file twice.
+    let config = load("wrong.kdl");
+    read(&config);
+    let first = config.problems();
+    read(&config);
+    // Check that the second read added no problem.
+    assert_eq!(config.problems(), first);
+}
+
+// Exercises the message of a name outside a set of one name or of none.
+// Simulates a setting that a crate restricts to one name, and a caller that
+// passes no names.
+#[test]
+fn names_the_choices_of_a_wrong_name() {
+    // Read the wrong edge of the file with one choice and with none.
+    let config = load("wrong.kdl");
+    let edge = config.root().group("placement").setting("edge").unwrap();
+    assert_eq!(edge.choice(&[("top", Edge::Top)]), None);
+    assert_eq!(edge.choice::<Edge>(&[]), None);
+    // Check that each message names the choices it had.
+    let messages = messages(&config);
+    assert!(messages.contains(&"1:17: edge takes top".to_string()));
+    assert!(messages.contains(&"1:17: edge takes nothing".to_string()));
+}
+
+// Exercises a group inside a group, given twice, and a setting with an empty
+// block of children.
+// Simulates the settings of a font's fallback, in the nested form.
+#[test]
+fn reads_a_group_inside_a_group() {
+    // Load the file and read the font group and the fallback group in it.
+    let config = load("nested.kdl");
+    let font = config.root().group("font");
+    let fallback = font.group("fallback");
+    // Check that the empty block leaves the size a setting, and that the
+    // fallback takes its settings from both of its nodes.
+    assert_eq!(
+        font.setting("size").and_then(|v| v.integer(1..=100)),
+        Some(11)
+    );
+    assert_eq!(
+        fallback.setting("family").and_then(|v| v.string()),
+        Some("Noto Sans Mono")
+    );
+    assert_eq!(
+        fallback.setting("size").and_then(|v| v.integer(1..=100)),
+        Some(10)
+    );
+    assert_eq!(messages(&config), Vec::<String>::new());
+}
+
+// Exercises a file that does not parse.
+// Simulates syntax errors, which leave every setting at its default.
+#[test]
+fn reports_syntax_errors_with_their_places() {
+    // Load the file, whose last lines hold an invalid number and an unknown
+    // keyword.
+    let config = load("broken.kdl");
+    // Check that even the valid setting before the errors is not read.
+    assert_eq!(read(&config), unset());
+    // Check that each error names its place.
+    let problems = config.problems();
+    let places: Vec<Place> = problems.iter().map(|problem| problem.place).collect();
+    assert_eq!(
+        places,
+        [
+            Place { line: 4, column: 9 },
+            Place {
+                line: 5,
+                column: 20
+            }
+        ]
+    );
+    // Check that the help that kdl gives for the keyword follows its
+    // message.
+    let keyword = &problems[1].message;
+    assert!(keyword.starts_with("Expected keyword. "), "{keyword}");
+    assert!(keyword.contains("#true"), "{keyword}");
+}
+
+// Exercises a file that is not UTF-8.
+// Simulates a file written in a legacy encoding such as Latin-1.
+#[test]
+fn reports_bytes_that_are_not_utf8() {
+    // Parse text whose second line holds a Latin-1 byte.
+    let config = Config::parse(b"opacity 1\nfamily \"\xe9\"\n");
+    // Check that nothing is read and that the byte is named.
+    assert_eq!(read(&config), unset());
+    assert_eq!(messages(&config), ["2:9: the file is not UTF-8 text"]);
+}
+
+// Exercises the place of a value after non-ASCII text and CRLF lines.
+// Simulates a file saved on Windows with a font name in another script.
+#[test]
+fn counts_columns_in_characters_across_crlf_lines() {
+    // Parse two CRLF lines; the first holds two characters of two bytes.
+    let config = Config::parse("font family=\"\u{e9}\u{e9}\"\r\nopacity \"x\"\r\n".as_bytes());
+    let root = config.root();
+    let family = root.group("font").setting("family").unwrap();
+    // Check the places of a value and of a wrong one.
+    assert_eq!(family.place(), Place { line: 1, column: 6 });
+    assert_eq!(
+        root.setting("opacity").and_then(|v| v.number(0.0..=1.0)),
+        None
+    );
+    assert_eq!(
+        messages(&config),
+        ["2:9: opacity takes a number from 0 to 1"]
+    );
+}
+
+// Exercises a file that does not exist.
+// Simulates a user who never wrote a config file, also one whose config
+// directory is a file.
+#[test]
+fn takes_a_missing_file_as_empty() {
+    // Load a path that does not exist, and one below a file.
+    for path in [
+        fixture("missing.kdl"),
+        fixture("both.kdl").join("config.kdl"),
+    ] {
+        let config = Config::load(&path).unwrap();
+        // Check that nothing is set and nothing is reported.
+        assert_eq!(read(&config), unset());
+        assert_eq!(messages(&config), Vec::<String>::new());
+    }
+}
+
+// Exercises a path that exists but cannot be read as a file.
+// Simulates a directory where the config file should be.
+#[test]
+fn reports_a_path_that_cannot_be_read() {
+    // Load the fixtures directory as a file.
+    let error = Config::load(&fixture("")).err().unwrap();
+    // Check that the error is the one for an unreadable file.
+    assert_eq!(error.kind(), READ_FAILED);
+}
+
+// Exercises a group that the file does not hold.
+// Simulates a crate that reads its settings from an empty file.
+#[test]
+fn reads_nothing_from_an_absent_group() {
+    // Parse an empty file and read a group from it.
+    let config = Config::parse(b"");
+    let group: Group<'_> = config.root().group("placement");
+    // Check that the group has no setting and that nothing is reported.
+    assert!(group.setting("edge").is_none());
+    assert_eq!(messages(&config), Vec::<String>::new());
+}

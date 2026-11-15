@@ -1,0 +1,33 @@
+# rappel-config
+
+The config file, `config.kdl`, and the reader over its nodes (vision 6.1,
+15). The root `AGENTS.md` applies; these invariants add to it.
+
+- The only IO is reading the file that the caller names. No threads, and no
+  workspace crate (vision 6.2).
+- No type of the `kdl` crate crosses the public API, so that the format
+  stays inside this crate.
+- `path` follows the XDG Base Directory spec: `$XDG_CONFIG_HOME`, or else
+  `$HOME/.config`, and a variable that holds no absolute path counts as
+  unset ([spec](https://specifications.freedesktop.org/basedir/latest/)).
+- A missing file reads as an empty one, also where a directory on its path
+  is a file. `Error` means only that the file exists and cannot be read.
+  Anything wrong inside it is a `Problem`, and the setting reads as `None`,
+  so the caller keeps its default. A file that is not UTF-8 or does not
+  parse reads as empty, with a problem per error.
+- Every problem names its place: the line, counted as KDL counts newlines,
+  with CRLF as one
+  ([spec](https://github.com/kdl-org/kdl/blob/89c1087d5e7f530de328f18b6a0fad54ca8ea227/draft-marchan-kdl2.md#L903-L920)),
+  and the column, counted in characters from 1, without the byte order
+  mark.
+- A group is every node of its name, in the order of the file. Its
+  settings are its properties and its child nodes with one argument, no
+  properties and no children but an empty block. Of two with the same name
+  the later one in the file is kept, and the earlier one gets a problem
+  that names the place of the one kept. A kept value that is wrong reads as
+  `None`, not as the value before it.
+- `Config::problems` lists each problem once, in the order of the file, so
+  that a setting read twice is reported once.
+- Tests read fixture files under `tests/fixtures`. Text that a fixture
+  would hide, such as CRLF lines or a byte that is not UTF-8, is parsed
+  from bytes in the test.
