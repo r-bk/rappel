@@ -34,18 +34,18 @@ Twelve steps, one pull request each, stacked where one builds on another:
    - A systemd user unit starts rappel with the session, in place of an
      XDG autostart file, and logs go to the journal through it (16, 16.1,
      21).
-2. **`rappel`: strategy A without fades.** Every hide commits a
-   transparent frame and destroys the window, and every show creates one
-   and draws the band as soon as it is configured (ADR 0002). The
+2. **`rappel`: strategy A with a fade out only.** Every hide fades the
+   band out over 150 ms, commits a transparent frame and, once its frame
+   callback comes, destroys the window. Every show creates one and draws
+   the band at full alpha as soon as it is configured (ADR 0002). The
    transparent frame keeps the band's surface, which outlives the window,
    from showing its old content when the next window maps. GNOME Shell
    animates the map.
-   - `--remap`, the minimize of strategy B, the fades with `Scene::opacity`
-     and its path in the shaders, and the waits for GNOME Shell's
-     animations go, with the harness tests of strategy B. The alpha of the
-     background, which `--opacity` sets, stays.
-   - `docs/rendering.md` and the `AGENTS.md` files of `rappel-render` and
-     `rappel-ui` drop the fades.
+   - `--remap`, the minimize of strategy B, the fade in and the waits for
+     GNOME Shell's animations go, with the harness tests of strategy B. The
+     fade out through `Scene::opacity` stays, and so does the alpha of the
+     background, which `--opacity` sets.
+   - `docs/rendering.md` drops the fade in.
    - A harness test changes what the shell prints while the band is hidden,
      shows the band, and checks that no frame of the screen cast shows the
      old text.
@@ -232,8 +232,8 @@ Twelve steps, one pull request each, stacked where one builds on another:
 | The D-Bus service file names the unit with `SystemdService=`                                                                               | The bus then asks systemd to start the unit rather than start a process of its own ([dbus-daemon(1)](https://dbus.freedesktop.org/doc/dbus-daemon.1.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | The unit goes to `$XDG_DATA_HOME/systemd/user`                                                                                             | It is the user unit directory for software installed in the home directory ([systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | A wrong setting keeps its default and logs its place; a file that does not parse leaves every default                                      | rappel starts hidden with the session, so a rappel that refused to start would leave the user without a terminal and without a message in sight                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| The band shows and hides at once, without an animation of its own                                                                          | Chosen by the maintainer, so that the band shows and hides as soon as it can. GNOME Shell's own animation of the map stays. Until now rappel faded the band in and out over 150 ms, and before the fade in it waited out GNOME Shell's map animation behind a transparent frame (ADR 0002)                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| A hide still commits a transparent frame before the window goes                                                                            | The band's surface outlives the window and keeps its last buffer, so without the frame the next window would map with the band as it was at the hide                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| The band shows at once, and fades out over 150 ms when it hides                                                                            | Chosen by the maintainer, so that the band shows as soon as it can. The first version of step 2 also dropped the fade out of the hide, and the maintainer found the hide with it nicer. GNOME Shell's own animation of the map stays. Until now rappel faded the band in and out over 150 ms, and before the fade in it waited out GNOME Shell's map animation behind a transparent frame (ADR 0002)                                                                                                                                                                                                                                                                                                                                                       |
+| A hide still commits a transparent frame, and destroys the window once its frame callback comes                                            | The band's surface outlives the window and keeps its last buffer, so without the frame the next window would map with the band as it was at the hide. GNOME Shell fades out a window that goes with what it shows at that moment ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1594-L1610)), and Mutter takes a frame only once the GPU has drawn it ([meta-wayland-transaction.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-transaction.c#L470-L475)), so the wait keeps the band out of that fade                                                                                                                                                                  |
 | rappel reads no animation setting                                                                                                          | GNOME Shell's animations follow `enable-animations` themselves ([environment.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/ui/environment.js#L210-L211), [animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/misc/animationUtils.js#L23-L33)), so M4 needs no Settings portal                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Hide on focus loss is off by default                                                                                                       | As Guake's `window-losefocus` ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L114-L115))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Both a top-bar icon and dock actions                                                                                                       | Chosen by the maintainer. The top-bar icon shows while rappel is hidden, on Ubuntu, whose session turns on the AppIndicator extension ([ubuntu.json](https://git.launchpad.net/ubuntu/+source/gnome-shell/plain/debian/ubuntu-session-mods/ubuntu.json?h=ubuntu/resolute)), and on KDE Plasma, and its menu can follow the band. The dock actions work on every GNOME and reach rappel through `ActivateAction` ([appMenu.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/ui/appMenu.js#L230-L239), [appIcons.js](https://github.com/micheleg/dash-to-dock/blob/2dfae3474d6984b566ef0c3dab1524a675bbba48/appIcons.js#L1157-L1194), [gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.86.0/gio/gdesktopappinfo.c#L5200-L5216)) |
@@ -253,7 +253,7 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 3. F11 shows the band with the focus, typed text reaches the shell, and F11
    hides the band again.
 4. With animations on, the band grows up into place from the bottom center
-   of the work area as GNOME Shell maps the window, and goes at once on a
+   of the work area as GNOME Shell maps the window, and fades out on a
    hide. Look at both.
 5. `journalctl --user -u app-io.rbk.rappel.service -b` shows rappel's
    warning about `opacity 2`.
@@ -278,11 +278,13 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 ## Hidden behaviour changes
 
 - From step 2 the band remaps on every show, and `--remap` gives an error.
-  A show maps the window with GNOME Shell's map animation, which grows the
-  whole window from the bottom center of the work area over 150 ms, so the
-  band grows up into place. A hide removes the band at once. Until then a
-  fade of 150 ms led every show and hide, and a show first waited out
-  GNOME Shell's animation behind a transparent frame.
+  A show draws the band at full alpha at once, and maps the window with
+  GNOME Shell's map animation, which grows the whole window from the
+  bottom center of the work area over 150 ms, so the band grows up into
+  place. A hide still fades the band out over 150 ms. Until then a fade of
+  150 ms led every show too, after a wait for GNOME Shell's animation
+  behind a transparent frame. While hidden, rappel has no window, so
+  alt-tab and the overview no longer list it.
 - From step 4 the band is 80% wide and 80% high, centered at the top of the
   work area. Until then it was as wide as the work area and half as high.
   `--opacity` and `--monitor` give an error; the file takes their settings.
@@ -310,8 +312,8 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 
 ## Progress
 
-- [ ] Plan
-- [ ] Strategy A without fades
+- [x] Plan
+- [x] Strategy A with a fade out only
 - [ ] The file
 - [ ] The settings
 - [ ] The single instance

@@ -21,7 +21,7 @@ use rappel_linux::{
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
-use rappel_ui::{Fonts, Palette, Rgba, StripView, TerminalView};
+use rappel_ui::{Fonts, Palette, Rgba, Scene, StripView, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
@@ -32,7 +32,7 @@ use crate::{
     io::Io,
     pointer::Pointer,
     strip::{Action, Strip},
-    toggle::{MAP, Step, Toggle, UNMINIMIZE},
+    toggle::{Hotkey, Toggle},
 };
 
 const APP_ID: &str = "io.rbk.rappel";
@@ -49,7 +49,7 @@ const HOTKEY_TRIGGER: &str = "F11";
 const WINDOW_COLS: u32 = 80;
 const WINDOW_ROWS: u32 = 24;
 const MIN_COLS: u32 = 2;
-const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--remap] [--monitor <connector>]
+const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--monitor <connector>]
        rappel --window [--opacity <0 to 1>]";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +161,7 @@ fn run(options: &Options) -> Result<(), Error> {
         background: rgb(palette.background),
         scheme: ColorScheme::Dark,
     };
+    let background = palette.background;
     let mut view = TerminalView::new(palette);
     let waker = platform.waker()?;
     if !options.window {
@@ -170,7 +171,7 @@ fn run(options: &Options) -> Result<(), Error> {
             trigger: HOTKEY_TRIGGER.to_owned(),
         })?;
     }
-    let mut toggle = Toggle::new(if options.remap { MAP } else { UNMINIMIZE });
+    let mut toggle = Toggle::new();
     view.set_focus(focused);
     let mut frame: Option<Frame> = None;
     let mut resized = false;
@@ -188,7 +189,7 @@ fn run(options: &Options) -> Result<(), Error> {
             Instant::now(),
             pending && awaited.is_none(),
             awaited,
-            [toggle.deadline(), sync.deadline()],
+            sync.deadline(),
         );
         for event in platform.dispatch(timeout)? {
             match event {
@@ -216,7 +217,6 @@ fn run(options: &Options) -> Result<(), Error> {
                     if let Some(strip) = &mut strip {
                         strip.set_focus(has);
                     }
-                    toggle.focus(Instant::now(), has);
                     view.set_focus(has);
                     if let Some(io) = &io {
                         io.set_focus(has);
@@ -225,9 +225,13 @@ fn run(options: &Options) -> Result<(), Error> {
                 }
                 Event::Close => return Ok(()),
                 Event::Hotkey { token: Some(token) } => {
-                    if toggle.hotkey(Instant::now(), focused) {
-                        platform.map();
-                        platform.activate(token);
+                    match toggle.hotkey(Instant::now(), focused) {
+                        Hotkey::Show => {
+                            platform.map();
+                            platform.activate(token);
+                        }
+                        Hotkey::Activate => platform.activate(token),
+                        Hotkey::Fade => pending = true,
                     }
                 }
                 Event::Key(event) => {
@@ -362,14 +366,11 @@ fn run(options: &Options) -> Result<(), Error> {
             }
         }
         let now = Instant::now();
-        if awaited.is_none_or(|at| now >= at + FRAME_WAIT) {
+        if awaited.is_some_and(|at| now >= at + FRAME_WAIT) {
             awaited = None;
-            match toggle.step(now) {
-                Step::Idle => {}
-                Step::Draw => pending = true,
-                Step::Hide if options.remap => platform.unmap(),
-                Step::Hide => platform.minimize(),
-            }
+        }
+        if toggle.step(now) {
+            pending = true;
         }
         let shown = !toggle.is_hidden();
         if shown != visible {
@@ -383,6 +384,28 @@ fn run(options: &Options) -> Result<(), Error> {
         }
         if !visible {
             pending = false;
+        }
+        if toggle.is_cleared() && awaited.is_none() {
+            platform.unmap();
+            frame = None;
+            toggle.unmapped();
+            continue;
+        }
+        if let (true, Some(drawn), true, None) = (toggle.faded_out(now), frame, pending, awaited) {
+            if opaque {
+                platform.set_opaque(false);
+                opaque = false;
+            }
+            platform.request_frame();
+            if renderer.present(&cleared(drawn, background))? == Presented::Skipped {
+                tracing::info!(
+                    "the empty frame of the hide was skipped, so the next show may start with the band as it was"
+                );
+            }
+            pending = false;
+            awaited = Some(now);
+            toggle.cleared();
+            continue;
         }
         let (Some(io), Some(frame), true, None) = (&io, frame, pending, awaited) else {
             continue;
@@ -438,6 +461,16 @@ fn start(
     Io::start(shell, terminal, waker)
 }
 
+fn cleared(frame: Frame, background: Rgba) -> Scene<'static> {
+    let (width, height) = frame.device();
+    Scene {
+        width,
+        height,
+        background: Rgba { a: 0, ..background },
+        ..Scene::default()
+    }
+}
+
 fn grid(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
     let cell = fonts.cell(frame.scale)?;
     let terminal = frame.terminal();
@@ -482,14 +515,14 @@ fn timeout(
     now: Instant,
     retry: bool,
     awaited: Option<Instant>,
-    deadlines: [Option<Instant>; 2],
+    deadline: Option<Instant>,
 ) -> Option<Duration> {
     [
         retry.then_some(RETRY),
         awaited.map(|at| (at + FRAME_WAIT).saturating_duration_since(now)),
+        deadline.map(|at| at.saturating_duration_since(now)),
     ]
     .into_iter()
-    .chain(deadlines.map(|at| at.map(|at| at.saturating_duration_since(now))))
     .flatten()
     .min()
 }
@@ -529,32 +562,28 @@ mod tests {
     }
 
     // Exercises how long the main loop waits for its next event.
-    // Simulates a frame to retry, a frame callback awaited, the end of a
-    // wait before a fade and the end of synchronized output.
+    // Simulates a frame to retry, a frame callback awaited and the end of
+    // synchronized output.
     #[test]
     fn waits_for_the_nearest_deadline() {
         let now = Instant::now();
         // Nothing to wait for waits for events alone.
-        assert_eq!(timeout(now, false, None, [None, None]), None);
+        assert_eq!(timeout(now, false, None, None), None);
         // A frame to retry comes back soon.
-        assert_eq!(timeout(now, true, None, [None, None]), Some(RETRY));
+        assert_eq!(timeout(now, true, None, None), Some(RETRY));
         // An awaited frame callback is waited for at most FRAME_WAIT.
         let awaited = Some(now - Duration::from_millis(10));
         assert_eq!(
-            timeout(now, false, awaited, [None, None]),
+            timeout(now, false, awaited, None),
             Some(FRAME_WAIT - Duration::from_millis(10))
         );
-        // The nearest of the deadlines wins, and a past one is due now.
-        let deadlines = [
-            Some(now + Duration::from_millis(5)),
-            Some(now + SYNC_TIMEOUT),
-        ];
+        // The nearest of them wins, and a past deadline is due now.
         assert_eq!(
-            timeout(now, true, awaited, deadlines),
+            timeout(now, true, awaited, Some(now + Duration::from_millis(5))),
             Some(Duration::from_millis(5))
         );
         assert_eq!(
-            timeout(now, false, None, [None, Some(now - RETRY)]),
+            timeout(now, false, None, Some(now - RETRY)),
             Some(Duration::ZERO)
         );
     }

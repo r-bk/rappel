@@ -6,9 +6,17 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The band runs the shell that `rappel-pty` starts once the first
   configure gives the size of the grid, and rappel exits when that shell
   exits.
+- The hotkey hides a band that has the focus by destroying its window,
+  and shows a hidden band in a new window (ADR 0002). A hide fades the
+  band out over `FADE`, then presents an empty frame, because the band's
+  surface keeps its last image for the next window. It destroys the
+  window only once the frame callback of that frame comes, or after
+  `FRAME_WAIT`, so that GNOME Shell's fade of the destroy shows that
+  frame. A show draws the band at full alpha once the new window is
+  configured.
 - `--window` opens a window of 80 by 24 cells of scale 1, under a strip,
   and draws the terminal into it, rather than into the band. It binds no hotkey, and
-  does not go with the options that place and hide the band. A strip
+  does not go with the option that places the band. A strip
   above the terminal shows the title that the shell sets, which the window
   takes as its title too. The pointer above the terminal is the strip's,
   unless it holds a button pressed in the terminal, and a press on the

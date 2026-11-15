@@ -1,101 +1,97 @@
 use std::time::{Duration, Instant};
 
 pub const FADE: Duration = Duration::from_millis(150);
-pub const UNMINIMIZE: Duration = Duration::from_millis(400);
-pub const MAP: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Phase {
     Shown,
     FadingOut { since: Instant, from: f64 },
+    FadingIn { since: Instant, from: f64 },
     Cleared,
     Hidden,
-    Waiting { until: Instant },
-    FadingIn { since: Instant, from: f64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Idle,
-    Draw,
-    Hide,
+pub enum Hotkey {
+    Show,
+    Activate,
+    Fade,
 }
 
 pub struct Toggle {
     phase: Phase,
-    wait: Duration,
 }
 
 impl Toggle {
-    pub fn new(wait: Duration) -> Toggle {
+    pub fn new() -> Toggle {
         Toggle {
             phase: Phase::Shown,
-            wait,
         }
     }
 
-    pub fn hotkey(&mut self, now: Instant, focused: bool) -> bool {
+    pub fn hotkey(&mut self, now: Instant, focused: bool) -> Hotkey {
         let level = self.level(now);
-        let (phase, activate) = match self.phase {
-            Phase::Shown | Phase::FadingIn { .. } if !focused => (self.phase, true),
+        let (phase, hotkey) = match self.phase {
+            Phase::Hidden => (Phase::Shown, Hotkey::Show),
+            Phase::Shown | Phase::FadingIn { .. } if !focused => (self.phase, Hotkey::Activate),
             Phase::Shown | Phase::FadingIn { .. } => (
                 Phase::FadingOut {
                     since: now,
                     from: level,
                 },
-                false,
+                Hotkey::Fade,
             ),
             Phase::FadingOut { .. } | Phase::Cleared => (
                 Phase::FadingIn {
                     since: now,
                     from: level,
                 },
-                !focused,
+                if focused {
+                    Hotkey::Fade
+                } else {
+                    Hotkey::Activate
+                },
             ),
-            Phase::Hidden => (self.phase, true),
-            Phase::Waiting { .. } => (Phase::Cleared, false),
         };
         self.phase = phase;
-        activate
+        hotkey
     }
 
-    pub fn focus(&mut self, now: Instant, focused: bool) {
-        if focused && self.phase == Phase::Hidden {
-            self.phase = Phase::Waiting {
-                until: now + self.wait,
-            };
-        }
-    }
-
-    pub fn step(&mut self, now: Instant) -> Step {
-        let level = self.level(now);
+    pub fn step(&mut self, now: Instant) -> bool {
         match self.phase {
-            Phase::Shown | Phase::Hidden => Step::Idle,
-            Phase::FadingOut { .. } => {
-                if level == 0.0 {
-                    self.phase = Phase::Cleared;
-                }
-                Step::Draw
-            }
-            Phase::Cleared => {
-                self.phase = Phase::Hidden;
-                Step::Hide
-            }
-            Phase::Waiting { until } if now < until => Step::Idle,
-            Phase::Waiting { .. } => {
-                self.phase = Phase::FadingIn {
-                    since: now,
-                    from: 0.0,
-                };
-                Step::Draw
-            }
+            Phase::FadingOut { .. } => true,
             Phase::FadingIn { .. } => {
-                if level == 1.0 {
+                if self.level(now) == 1.0 {
                     self.phase = Phase::Shown;
                 }
-                Step::Draw
+                true
             }
+            Phase::Shown | Phase::Cleared | Phase::Hidden => false,
         }
+    }
+
+    pub fn faded_out(&self, now: Instant) -> bool {
+        matches!(self.phase, Phase::FadingOut { .. }) && self.level(now) == 0.0
+    }
+
+    pub fn cleared(&mut self) {
+        if matches!(self.phase, Phase::FadingOut { .. }) {
+            self.phase = Phase::Cleared;
+        }
+    }
+
+    pub fn is_cleared(&self) -> bool {
+        self.phase == Phase::Cleared
+    }
+
+    pub fn unmapped(&mut self) {
+        if self.phase == Phase::Cleared {
+            self.phase = Phase::Hidden;
+        }
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.phase == Phase::Hidden
     }
 
     pub fn level(&self, now: Instant) -> f64 {
@@ -103,19 +99,8 @@ impl Toggle {
             Phase::Shown => 1.0,
             Phase::FadingOut { since, from } => (from - progress(since, now)).max(0.0),
             Phase::FadingIn { since, from } => (from + progress(since, now)).min(1.0),
-            Phase::Cleared | Phase::Hidden | Phase::Waiting { .. } => 0.0,
+            Phase::Cleared | Phase::Hidden => 0.0,
         }
-    }
-
-    pub fn deadline(&self) -> Option<Instant> {
-        match self.phase {
-            Phase::Waiting { until } => Some(until),
-            _ => None,
-        }
-    }
-
-    pub fn is_hidden(&self) -> bool {
-        self.phase == Phase::Hidden
     }
 }
 
@@ -139,35 +124,38 @@ mod tests {
         );
     }
 
-    fn hidden(start: Instant) -> Toggle {
-        let mut toggle = Toggle::new(UNMINIMIZE);
-        toggle.hotkey(start, true);
-        toggle.step(start + FADE);
-        toggle.step(start + FADE);
-        assert!(toggle.is_hidden());
-        toggle
-    }
-
     // Exercises hiding the band.
-    // Simulates the hotkey pressed while rappel has the focus, then the
-    // frame callbacks that pace the fade.
+    // Simulates the hotkey pressed while rappel has the focus, the frames
+    // of the fade, the empty frame that the binary presents at its end,
+    // and the window that it destroys once GNOME Shell has shown that
+    // frame.
     #[test]
-    fn fades_out_and_minimizes_when_focused() {
+    fn fades_out_then_hides_after_an_empty_frame() {
         let start = Instant::now();
-        let mut toggle = Toggle::new(UNMINIMIZE);
+        let mut toggle = Toggle::new();
         // The hotkey starts the fade without asking for the focus.
-        assert!(!toggle.hotkey(start, true));
+        assert_eq!(toggle.hotkey(start, true), Hotkey::Fade);
         assert_level(&toggle, start, 1.0);
         // Halfway through, the band is drawn at half its alpha.
-        assert_eq!(toggle.step(start + ms(75)), Step::Draw);
+        assert!(toggle.step(start + ms(75)));
         assert_level(&toggle, start + ms(75), 0.5);
-        // At the end, a transparent frame is drawn first.
-        assert_eq!(toggle.step(start + FADE), Step::Draw);
-        assert_level(&toggle, start + FADE, 0.0);
-        // The window is minimized only at the next step, after that frame.
-        assert_eq!(toggle.step(start + FADE + ms(16)), Step::Hide);
+        assert!(!toggle.faded_out(start + ms(75)));
+        // At the end the band has faded out, and the empty frame is due.
+        assert!(toggle.step(start + FADE));
+        assert!(toggle.faded_out(start + FADE));
+        // A destroyed window before the empty frame changes nothing.
+        toggle.unmapped();
+        assert!(!toggle.is_cleared());
+        // Once the empty frame is presented, nothing is drawn, and the
+        // window may go.
+        toggle.cleared();
+        assert!(toggle.is_cleared());
+        assert!(!toggle.step(start + FADE + ms(16)));
+        assert!(!toggle.is_hidden());
+        // Once it has gone, the band is hidden.
+        toggle.unmapped();
         assert!(toggle.is_hidden());
-        assert_eq!(toggle.step(start + ms(500)), Step::Idle);
+        assert!(!toggle.step(start + ms(500)));
         assert_level(&toggle, start + ms(500), 0.0);
     }
 
@@ -176,121 +164,66 @@ mod tests {
     #[test]
     fn asks_for_the_focus_when_not_focused() {
         let start = Instant::now();
-        let mut toggle = Toggle::new(UNMINIMIZE);
+        let mut toggle = Toggle::new();
         // The hotkey asks for the focus and the band stays as it is.
-        assert!(toggle.hotkey(start, false));
-        assert_eq!(toggle.step(start + ms(75)), Step::Idle);
+        assert_eq!(toggle.hotkey(start, false), Hotkey::Activate);
+        assert!(!toggle.step(start + ms(75)));
         assert_level(&toggle, start + ms(75), 1.0);
     }
 
     // Exercises showing the band.
-    // Simulates the hotkey pressed while rappel is minimized, the focus
-    // that the activation brings, GNOME Shell's unminimize animation, and
-    // the frames of the fade.
+    // Simulates the hotkey pressed while rappel has no window, which it
+    // creates and activates with the token of the hotkey: the band shows
+    // at full alpha at once, without a fade.
     #[test]
-    fn waits_for_the_unminimize_animation_then_fades_in() {
-        let start = Instant::now();
-        let mut toggle = hidden(start);
-        let pressed = start + ms(1000);
-        // The hotkey asks for the activation that unminimizes the window,
-        // and the band stays hidden until the focus comes.
-        assert!(toggle.hotkey(pressed, false));
-        assert!(toggle.is_hidden());
-        assert_eq!(toggle.deadline(), None);
-        assert_eq!(toggle.step(pressed + ms(10)), Step::Idle);
-        // Nothing is drawn until the animation ends.
-        let focused = pressed + ms(20);
-        toggle.focus(focused, true);
-        assert_eq!(toggle.deadline(), Some(focused + UNMINIMIZE));
-        assert_eq!(toggle.step(focused + ms(100)), Step::Idle);
-        assert_level(&toggle, focused + ms(100), 0.0);
-        // Then the band fades in.
-        let shown = focused + UNMINIMIZE;
-        assert_eq!(toggle.step(shown), Step::Draw);
-        assert_eq!(toggle.deadline(), None);
-        assert_eq!(toggle.step(shown + ms(75)), Step::Draw);
-        assert_level(&toggle, shown + ms(75), 0.5);
-        // The last frame of the fade is opaque, and the band stays so.
-        assert_eq!(toggle.step(shown + FADE), Step::Draw);
-        assert_level(&toggle, shown + FADE, 1.0);
-        assert_eq!(toggle.step(shown + FADE + ms(16)), Step::Idle);
+    fn shows_at_once_in_a_new_window() {
+        for focused in [false, true] {
+            let start = Instant::now();
+            let mut toggle = Toggle::new();
+            toggle.hotkey(start, true);
+            toggle.step(start + FADE);
+            toggle.cleared();
+            toggle.unmapped();
+            // The hotkey asks for a new window, whatever the focus was.
+            let pressed = start + ms(1000);
+            assert_eq!(toggle.hotkey(pressed, focused), Hotkey::Show);
+            assert!(!toggle.is_hidden());
+            assert_level(&toggle, pressed, 1.0);
+            assert!(!toggle.step(pressed));
+        }
     }
 
-    // Exercises the wait before the fade in when rappel recreates its window.
-    // Simulates the focus that the new window gets when it maps, and GNOME
-    // Shell's map animation, which is shorter than the unminimize one.
-    #[test]
-    fn waits_for_the_map_animation_when_remapping() {
-        let start = Instant::now();
-        let mut toggle = Toggle::new(MAP);
-        // The hotkey fades the band out, and the window goes.
-        toggle.hotkey(start, true);
-        assert_eq!(toggle.step(start + FADE), Step::Draw);
-        assert_eq!(toggle.step(start + FADE), Step::Hide);
-        // The focus of the new window starts the wait for the map
-        // animation.
-        let focused = start + ms(1000);
-        toggle.focus(focused, true);
-        assert_eq!(toggle.deadline(), Some(focused + MAP));
-        assert_eq!(toggle.step(focused + MAP - ms(1)), Step::Idle);
-        // Then the band fades in.
-        assert_eq!(toggle.step(focused + MAP), Step::Draw);
-        assert_level(&toggle, focused + MAP + ms(75), 0.5);
-    }
-
-    // Exercises the hotkey while hidden when the window does not come back.
-    // Simulates an activation that the compositor refuses, or a hotkey
-    // without a token, so no focus follows.
-    #[test]
-    fn stays_hidden_until_the_focus_comes() {
-        let start = Instant::now();
-        let mut toggle = hidden(start);
-        // Every press asks for the activation again, and nothing is drawn.
-        assert!(toggle.hotkey(start + ms(1000), false));
-        assert!(toggle.hotkey(start + ms(2000), false));
-        assert_eq!(toggle.step(start + ms(3000)), Step::Idle);
-        assert!(toggle.is_hidden());
-    }
-
-    // Exercises showing the band from alt-tab or the overview.
-    // Simulates the user picking the minimized window, which gives it the
-    // focus without the hotkey.
-    #[test]
-    fn shows_itself_when_focused_while_hidden() {
-        let start = Instant::now();
-        let mut toggle = hidden(start);
-        // The focus starts the wait for the unminimize animation.
-        let picked = start + ms(1000);
-        toggle.focus(picked, true);
-        assert_eq!(toggle.deadline(), Some(picked + UNMINIMIZE));
-        // A focus that comes during the wait changes nothing.
-        toggle.focus(picked + ms(50), true);
-        assert_eq!(toggle.deadline(), Some(picked + UNMINIMIZE));
-    }
-
-    // Exercises the hotkey during a fade or the wait.
-    // Simulates a user who presses the hotkey again before the band has
-    // finished hiding or showing.
+    // Exercises the hotkey before the window goes.
+    // Simulates a user who presses the hotkey again during the fade, after
+    // the empty frame, and during the fade back, with the focus and
+    // without it.
     #[test]
     fn turns_back_when_the_hotkey_comes_again() {
         let start = Instant::now();
-        let mut toggle = Toggle::new(UNMINIMIZE);
+        let mut toggle = Toggle::new();
         // Pressed during the fade out, the hotkey fades the band back in
         // from where it is.
         toggle.hotkey(start, true);
-        assert!(!toggle.hotkey(start + ms(60), true));
+        assert_eq!(toggle.hotkey(start + ms(60), true), Hotkey::Fade);
         assert_level(&toggle, start + ms(60), 0.6);
         assert_level(&toggle, start + ms(90), 0.8);
         // Pressed during the fade in, it fades the band out again.
-        assert!(!toggle.hotkey(start + ms(90), true));
+        assert_eq!(toggle.hotkey(start + ms(90), true), Hotkey::Fade);
         assert_level(&toggle, start + ms(105), 0.7);
-        // Pressed during the wait for the unminimize animation, it hides
-        // the band at once.
-        let mut toggle = hidden(start);
-        toggle.hotkey(start + ms(1000), false);
-        toggle.focus(start + ms(1010), true);
-        assert!(!toggle.hotkey(start + ms(1100), true));
-        assert_eq!(toggle.step(start + ms(1100)), Step::Hide);
-        assert!(toggle.is_hidden());
+        // The fade in ends with the band shown.
+        assert_eq!(toggle.hotkey(start + ms(105), true), Hotkey::Fade);
+        assert!(toggle.step(start + ms(300)));
+        assert!(!toggle.step(start + ms(316)));
+        assert_level(&toggle, start + ms(316), 1.0);
+        // Pressed after the empty frame without the focus, it fades the
+        // band back in from nothing and asks for the focus.
+        let mut toggle = Toggle::new();
+        toggle.hotkey(start, true);
+        toggle.step(start + FADE);
+        toggle.cleared();
+        assert_eq!(toggle.hotkey(start + FADE, false), Hotkey::Activate);
+        assert_level(&toggle, start + FADE, 0.0);
+        assert!(toggle.step(start + FADE + ms(75)));
+        assert_level(&toggle, start + FADE + ms(75), 0.5);
     }
 }

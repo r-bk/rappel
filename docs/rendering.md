@@ -120,8 +120,8 @@ What GNOME Shell does for rappel:
   it with the token of the hotkey, and tells rappel when the focus comes
   and goes (vision 8.4).
 - **It animates the window** when it appears and when it goes. rappel
-  draws the band transparent meanwhile, and fades it in and out itself
-  (vision 8.4, ADR 0002).
+  draws the band as soon as a new window has its size, and fades the band
+  out itself before its window goes (vision 8.4, ADR 0002).
 - **It asks rappel to close** when the user closes the window, and rappel
   quits
   ([xdg_toplevel.close](https://wayland.app/protocols/xdg-shell#xdg_toplevel:event:close)).
@@ -524,8 +524,8 @@ classDiagram
   covers, and the image stays clear outside it: in window mode, the window
   inside its transparent margin.
 - `opacity` fades the whole scene, its background included. The binary
-  lowers it while the band fades in or out, and `rappel-render` applies it
-  in its shaders, so a fade copies no row to the GPU again.
+  lowers it while the band fades out, and `rappel-render` applies it in
+  its shaders, so a fade copies no row to the GPU again.
 - `offset` moves the rows and the cursor shapes up by that many pixels:
   the fraction of a row by which a view between two rows moves its rows,
   rounded to whole device pixels (`row_offset`). `rappel-render` applies
@@ -660,6 +660,23 @@ flowchart TB
   ([wl_subsurface](https://wayland.app/protocols/wayland#wl_subsurface)).
   wgpu draws only there, so a frame costs the size of the band, not of the
   whole window.
+
+A hide destroys the toplevel, and a show creates a new one (ADR 0002).
+The band's surface stays, and wgpu with it: each new toplevel gives it a
+new `wl_subsurface`. While it has no window, the band keeps the last image
+it took, which would show when the next window maps. So a hide fades the
+band out over 150 ms, then presents an empty frame: transparent, or the
+bare background where the band is drawn opaque (`cleared` in
+`crates/rappel/src/main.rs`). It destroys the toplevel only once the
+frame callback of that frame comes, or after 50 ms. GNOME Shell fades out
+a window that goes with what it shows at that moment
+([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1594-L1610)),
+and Mutter takes a new frame only once the GPU has drawn it
+([meta-wayland-transaction.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-transaction.c#L470-L475)),
+so without the wait that fade could show the band as it was. A show draws
+the band at full alpha, without a fade, once the new toplevel has its
+size, which `rappel-linux` reports for every new toplevel as
+`Event::Configure`.
 
 `rappel --window` opens a window of one surface instead: wgpu draws
 straight into the toplevel, which takes the clicks too, and GNOME Shell
