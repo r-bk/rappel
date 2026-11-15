@@ -349,6 +349,8 @@ impl Platform {
             return;
         }
         self.state.toplevel = None;
+        self.state.size = None;
+        self.state.drawn = None;
         if self.state.focused {
             self.state.focused = false;
             self.state.events.push(Event::Focus(false));
