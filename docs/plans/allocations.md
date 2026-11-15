@@ -90,9 +90,39 @@ those it keeps.
   them, is higher under `cursor_motion`, 12 against 11 ms, and
   `scrolling_bottom_small_region`, 169 against 162 ms.
 - Both builds took longer under `cursor_motion` and the scroll benchmarks
-  than the end of step 19 of the terminal plan recorded. That build was
-  not measured in this sitting, so whether the commits since or the
-  sitting explain the rise is not known.
+  than the end of step 19 of the terminal plan recorded.
+
+- A second sitting ran vtebench the same way on three builds in turn,
+  three runs each: the end of step 19 (`b0c249f3b1`), main before #121
+  (`f32546e3e0`), and main with #121, #122 and #123 (`57a4f890e0`). Each
+  range covers the medians of the three runs:
+
+| Benchmark                     | End of step 19 | Before #121   | With #121, #122 and #123 |
+| ----------------------------- | -------------- | ------------- | ------------------------ |
+| cursor_motion                 | 10 ms          | 10 ms         | 10 to 13 ms              |
+| dense_cells                   | 9 ms           | 9 ms          | 9 ms                     |
+| light_cells                   | 4 ms           | 4 ms          | 4 ms                     |
+| medium_cells                  | 7 ms           | 7 ms          | 8 ms                     |
+| scrolling                     | 164 to 171 ms  | 166 to 169 ms | 163 to 172 ms            |
+| scrolling_bottom_region       | 151 to 157 ms  | 151 ms        | 154 to 160 ms            |
+| scrolling_bottom_small_region | 154 to 163 ms  | 154 to 158 ms | 155 to 160 ms            |
+| scrolling_fullscreen          | 7 ms           | 7 ms          | 7 ms                     |
+| scrolling_top_region          | 151 to 158 ms  | 152 to 156 ms | 155 to 163 ms            |
+| scrolling_top_small_region    | 150 to 163 ms  | 156 to 158 ms | 153 to 167 ms            |
+| sync_medium_cells             | 8 to 9 ms      | 8 ms          | 8 to 9 ms                |
+| unicode                       | 7 ms           | 7 to 8 ms     | 7 to 8 ms                |
+
+- The ranges of the end of step 19 overlap those of main before #121
+  under every benchmark, so the sitting, not the commits since step 19,
+  explains the rise against the record of step 19.
+- `cursor_motion` and `scrolling_bottom_small_region`, the two benchmarks
+  with a higher median in the first sitting, had the same median in all
+  three builds, 10 and 156 ms. One of the three runs with #121, #122 and
+  #123 took 13 ms under `cursor_motion`.
+- The ranges before and after #121 do not overlap under `medium_cells`,
+  7 against 8 ms, and `scrolling_bottom_region`, 151 against 154 to
+  160 ms. In the first sitting the ranges of main and of the five pull
+  requests overlapped under both, so neither shift holds across sittings.
 
 ## Hidden behaviour changes
 
