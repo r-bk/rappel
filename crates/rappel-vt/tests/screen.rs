@@ -269,7 +269,8 @@ fn snapshots_copy_the_rows_of_the_other_screen() {
 // Exercises the rows that scrolling brings in: they hold only blank cells,
 // whatever wrote the rows whose memory they take over, on both screens, at
 // the width they had and after the window grows wider.
-// Simulates output of every kind scrolled off by line feeds.
+// Simulates output of every kind scrolled off by line feeds, and scrolled
+// back by RI and IL.
 #[test]
 fn rows_scrolled_in_are_blank() {
     let writers = [
@@ -282,24 +283,27 @@ fn rows_scrolled_in_are_blank() {
         "\u{2764}\u{fe0f}",
         "\x1b[2;6Hx",
     ];
+    let scrolls = ["\x1b[2;1H\n\n", "\x1b[1;1H\x1bM\x1bM", "\x1b[1;1H\x1b[2L"];
     for screen in ["", "\x1b[?1049h"] {
         for cols in [6, 9] {
             for writer in writers {
-                let mut term = Terminal::new(6, 2);
-                let mut snap = Snapshot::default();
-                // Write and set the width, then scroll both rows off from
-                // the last row.
-                term.advance(screen.as_bytes());
-                term.advance(writer.as_bytes());
-                term.resize(cols, 2);
-                term.advance(b"\x1b[2;1H\n\n");
-                // Every cell of the rows that scrolled in is blank.
-                term.snapshot(&mut snap);
-                for row in snap.rows() {
-                    assert!(
-                        row.cells().iter().all(|cell| *cell == Cell::default()),
-                        "{screen:?} {cols} {writer:?}"
-                    );
+                for scroll in scrolls {
+                    let mut term = Terminal::new(6, 2);
+                    let mut snap = Snapshot::default();
+                    // Write and set the width, then scroll both rows off,
+                    // up from the last row or down from the first.
+                    term.advance(screen.as_bytes());
+                    term.advance(writer.as_bytes());
+                    term.resize(cols, 2);
+                    term.advance(scroll.as_bytes());
+                    // Every cell of the rows that scrolled in is blank.
+                    term.snapshot(&mut snap);
+                    for row in snap.rows() {
+                        assert!(
+                            row.cells().iter().all(|cell| *cell == Cell::default()),
+                            "{screen:?} {cols} {writer:?} {scroll:?}"
+                        );
+                    }
                 }
             }
         }
