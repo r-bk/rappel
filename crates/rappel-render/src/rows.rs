@@ -163,7 +163,21 @@ impl Slots {
     }
 }
 
+impl Draws {
+    pub(crate) fn clear(&mut self) {
+        self.body.clear();
+        self.rows.clear();
+        self.strips.clear();
+    }
+}
+
 impl Runs {
+    fn clear(&mut self) {
+        self.under.clear();
+        self.glyphs.clear();
+        self.over.clear();
+    }
+
     pub(crate) fn add(&mut self, held: &Held) {
         extend(&mut self.under, held.under.clone());
         for (kind, range) in &held.glyphs {

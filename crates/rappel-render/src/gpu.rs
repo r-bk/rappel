@@ -124,6 +124,7 @@ pub(crate) struct Gpu {
     held: HashMap<(Part, u64), Held>,
     once: Vec<Held>,
     spare: Vec<Vec<(Kind, Range<u32>)>>,
+    draws: Draws,
     frame: u64,
     body: Option<(Area, Rgba)>,
 }
@@ -164,7 +165,7 @@ impl Renderer {
         {
             return TOO_LARGE.into();
         }
-        let draws = self.gpu.prepare(scene)?;
+        self.gpu.prepare(scene)?;
         let target = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("frame"),
             size: wgpu::Extent3d {
@@ -185,7 +186,7 @@ impl Renderer {
         } else {
             faded(scene.background, opacity(scene))
         };
-        let encoder = self.gpu.encode(draws, &view, clear);
+        let encoder = self.gpu.encode(&view, clear);
         self.gpu
             .read_back(encoder, &target, scene.width, scene.height)
     }
@@ -281,6 +282,7 @@ impl Gpu {
             held: HashMap::new(),
             once: Vec::new(),
             spare: Vec::new(),
+            draws: Draws::default(),
             frame: 0,
             body: None,
         })
@@ -302,12 +304,12 @@ impl Gpu {
         self.lcd.is_some()
     }
 
-    pub(crate) fn prepare(&mut self, scene: &Scene) -> Result<Draws, Error> {
+    pub(crate) fn prepare(&mut self, scene: &Scene) -> Result<(), Error> {
         let mut full = false;
-        let mut draws = loop {
+        loop {
             match self.place(scene, full) {
-                Ok(Some(draws)) => break draws,
-                Ok(None) => full = true,
+                Ok(true) => break,
+                Ok(false) => full = true,
                 Err(error) => {
                     self.held.clear();
                     self.once.clear();
@@ -315,7 +317,7 @@ impl Gpu {
                     return Err(error);
                 }
             }
-        };
+        }
         let cursor = &mut self.shapes.cursor;
         cursor.clear(&self.device, scene.cursor.len());
         cursor.begin();
@@ -328,9 +330,9 @@ impl Gpu {
                 CURSOR_SLOT,
             );
         }
-        draws.cursor = 0..cursor.len();
-        draws.clip = clip(scene);
-        draws.frame = [scene.width, scene.height];
+        self.draws.cursor = 0..cursor.len();
+        self.draws.clip = clip(scene);
+        self.draws.frame = [scene.width, scene.height];
         self.slots.set(CURSOR_SLOT, shift(scene));
         for layer in [
             &self.gray.layer,
@@ -359,10 +361,10 @@ impl Gpu {
         ];
         self.queue
             .write_buffer(&self.globals, 0, &floats_to_bytes(&globals));
-        Ok(draws)
+        Ok(())
     }
 
-    fn place(&mut self, scene: &Scene, full: bool) -> Result<Option<Draws>, Error> {
+    fn place(&mut self, scene: &Scene, full: bool) -> Result<bool, Error> {
         self.frame += 1;
         let frame = self.frame;
         self.gray.atlas.begin_frame(full);
@@ -386,7 +388,8 @@ impl Gpu {
         }
         self.shapes.under.begin();
         self.shapes.over.begin();
-        let mut draws = Draws::default();
+        let mut draws = std::mem::take(&mut self.draws);
+        draws.clear();
         let body = scene.body.map(|area| (area, scene.background));
         let fill = body.map(|(area, color)| Rect {
             x: area.x,
@@ -408,10 +411,16 @@ impl Gpu {
             (Part::Terminal, &scene.rows, shift(scene), &mut draws.rows),
             (Part::Strip, &scene.strips, 0, &mut draws.strips),
         ];
+        let mut placed = true;
         for (part, rows, shift, runs) in parts {
             if !self.place_rows(part, rows, shift, full, runs)? {
-                return Ok(None);
+                placed = false;
+                break;
             }
+        }
+        self.draws = draws;
+        if !placed {
+            return Ok(false);
         }
         self.body = body;
         let (slots, spare) = (&mut self.slots, &mut self.spare);
@@ -424,7 +433,7 @@ impl Gpu {
             shown
         });
         self.spare.truncate(self.held.len());
-        Ok(Some(draws))
+        Ok(true)
     }
 
     fn place_rows(
@@ -612,12 +621,8 @@ impl Gpu {
         );
     }
 
-    pub(crate) fn encode(
-        &self,
-        draws: Draws,
-        view: &wgpu::TextureView,
-        clear: [f32; 4],
-    ) -> wgpu::CommandEncoder {
+    pub(crate) fn encode(&self, view: &wgpu::TextureView, clear: [f32; 4]) -> wgpu::CommandEncoder {
+        let draws = &self.draws;
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -647,8 +652,11 @@ impl Gpu {
             if width > 0 && height > 0 {
                 render.set_scissor_rect(x, y, width, height);
                 self.draw_runs(&mut render, &draws.rows);
-                self.shapes
-                    .draw(&mut render, &self.shapes.cursor, &[draws.cursor]);
+                self.shapes.draw(
+                    &mut render,
+                    &self.shapes.cursor,
+                    std::slice::from_ref(&draws.cursor),
+                );
             }
             let [width, height] = draws.frame;
             render.set_scissor_rect(0, 0, width, height);
@@ -1537,13 +1545,7 @@ mod tests {
                 .map(|held| &held.glyphs)
                 .collect(),
         );
-        assert!(
-            renderer
-                .gpu
-                .place(&scene(5, &keyed), true)
-                .unwrap()
-                .is_some()
-        );
+        assert!(renderer.gpu.place(&scene(5, &keyed), true).unwrap());
         let placed = memory(
             renderer
                 .gpu
