@@ -517,6 +517,9 @@ The number after the `;` is 1 plus the sum of the modifiers: Shift 1,
 Alt 2, Ctrl 4, and so on. `docs/sequences.md` lists every form, under
 "Keys" and "The kitty keyboard protocol", with the reason for each.
 
+While a program sets new line mode (LNM), a key that sends `CR` sends
+`LF` after it, as a VT510 does for its Return key.
+
 `encode_key` takes from the `KeyEvent` what each form needs:
 
 - the **text** for the keys that type, and with Alt the text after `ESC`;

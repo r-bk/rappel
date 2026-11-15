@@ -77,8 +77,12 @@ impl Terminal {
     }
 
     pub fn encode_key(&self, event: &KeyEvent, out: &mut Vec<u8>) {
+        let start = out.len();
         let flags = self.state.kitty().current();
         keys::encode(event, &self.state.keys, flags, out);
+        if self.state.modes.newline {
+            add_line_feeds(out, start);
+        }
     }
 
     pub fn encode_paste(&self, text: &str, out: &mut Vec<u8>) {
@@ -1575,6 +1579,15 @@ fn default_tabs(cols: usize) -> Vec<bool> {
     (0..cols)
         .map(|col| col > 0 && col.is_multiple_of(TAB_WIDTH))
         .collect()
+}
+
+fn add_line_feeds(out: &mut Vec<u8>, start: usize) {
+    let mut at = start;
+    while let Some(cr) = out[at..].iter().position(|&byte| byte == b'\r') {
+        at += cr + 1;
+        out.insert(at, b'\n');
+        at += 1;
+    }
 }
 
 fn to_u16(value: usize) -> u16 {

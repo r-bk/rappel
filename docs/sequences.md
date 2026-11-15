@@ -165,10 +165,10 @@ rappel queues each reply, and the binary writes it to the PTY.
 
 ANSI modes, set with `CSI Pm h` and reset with `CSI Pm l`:
 
-| Mode | Name | Default | What rappel does                                                            | Reference          |
-| ---- | ---- | ------- | --------------------------------------------------------------------------- | ------------------ |
-| 4    | IRM  | reset   | Insert mode: printed characters push the rest of the row right              | [VT510][vt510-irm] |
-| 20   | LNM  | reset   | New line mode: `LF`, `VT` and `FF` also move the cursor to the first column | [VT510][vt510-lnm] |
+| Mode | Name | Default | What rappel does                                                                                                           | Reference          |
+| ---- | ---- | ------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| 4    | IRM  | reset   | Insert mode: printed characters push the rest of the row right                                                             | [VT510][vt510-irm] |
+| 20   | LNM  | reset   | New line mode: `LF`, `VT` and `FF` also move the cursor to the first column, and a key that sends `CR` sends `LF` after it | [VT510][vt510-lnm] |
 
 DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 
@@ -333,6 +333,9 @@ level 2. A release sends nothing.
   Escape, Enter and Tab with Alt, and Shift+Tab, send `CSI 27` forms
   too, and so does Backspace with any modifiers but Ctrl alone
   ([xterm][x2373]).
+- While LNM is set, a key that sends `CR` sends `LF` after it
+  ([VT510][vt510-lnm]), as in xterm. A paste keeps its `CR`s alone, as
+  in xterm and unlike Ghostty, which adds `LF` to them too.
 
 ### The kitty keyboard protocol
 
@@ -393,7 +396,7 @@ The sequences of each standard, by the section that describes them.
 |                    | [Reports](#reports)                                         | DA2, DA3, DECREQTPARM, DECRQM                                              |
 |                    | [Resets and modes](#resets-and-modes)                       | DECSTR, DECSET, DECRST                                                     |
 |                    | [Modes](#modes)                                             | 20 LNM, 1 DECCKM, 5 DECSCNM, 6 DECOM, 7 DECAWM, 25 DECTCEM, 66 DECNKM      |
-|                    | [Keys](#keys)                                               | The SS3 forms of the cursor keys and the keypad                            |
+|                    | [Keys](#keys)                                               | The SS3 forms of the cursor keys and the keypad, `CR LF` while LNM is set  |
 | SCO console        | [Cursor](#cursor)                                           | SCOSC, SCORC                                                               |
 | xterm              | [Reports](#reports)                                         | XTQMODKEYS                                                                 |
 |                    | [Resets and modes](#resets-and-modes)                       | XTMODKEYS                                                                  |
@@ -427,6 +430,7 @@ same input different forms, and what rappel does.
 | `VT` 0x0b, `FF` 0x0c                               | ECMA-48 moves `VT` to the next line tab stop and `FF` to the next page ([ECMA-48][ecma-48] 8.3.161, 8.3.51); xterm treats both as `LF` ([xterm][x278], [xterm][x261])                                                                                                                                                                    | Treats both as `LF`, as xterm                                                                                                                                                                                                      |
 | C1 controls, 0x80 to 0x9f                          | ECMA-48 codes the C1 controls as these bytes in an 8-bit code ([ECMA-48][ecma-48] 5.3); in UTF-8 the same bytes continue a character ([RFC 3629][rfc3629])                                                                                                                                                                               | Takes only the 7-bit forms, as [Parsing](#parsing) says                                                                                                                                                                            |
 | `ESC D` IND, mode 20 LNM                           | ECMA-48 removed both in its 5th edition ([ECMA-48][ecma-48] F.5.2, F.8.2); the VT510 keeps them ([VT510][vt510-ind], [VT510][vt510-lnm])                                                                                                                                                                                                 | Handles both as the VT510 defines them                                                                                                                                                                                             |
+| A paste while LNM is set                           | The VT510 ties LNM to what the Return key sends ([VT510][vt510-lnm]); xterm writes a paste as it is ([xterm][xterm-paste]), and Ghostty adds `LF` after every `CR` that it writes ([Ghostty][ghostty-lnm])                                                                                                                               | Leaves the paste as it is, as xterm                                                                                                                                                                                                |
 | End of an OSC string                               | ECMA-48 ends it with `ST` only ([ECMA-48][ecma-48] 8.3.89); xterm also with `BEL` ([xterm][x2023])                                                                                                                                                                                                                                       | Takes both, and answers OSC 10 and 11 with the terminator of the query                                                                                                                                                             |
 | `CSI s`                                            | The SCO console saves the cursor ([VT510][vt510-scosc]); the VT420 and later set the left and right margins (DECSLRM) while mode 69 is set ([xterm][x1592])                                                                                                                                                                              | Saves the cursor; mode 69 is not handled                                                                                                                                                                                           |
 | `CSI u`                                            | The SCO console restores the cursor ([VT510][vt510-scorc]); xterm's formatOtherKeys, fixterms and the kitty protocol send keys in the same form, which xterm warns that programs may confuse ([xterm][x2383])                                                                                                                            | Restores the cursor. Keys go the other way, to the program, and the requests of the kitty protocol carry `?`, `=`, `>` or `<`                                                                                                      |
@@ -447,6 +451,7 @@ same input different forms, and what rappel does.
 [ctlseqs]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt
 [ecma-48]: https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf
 [fixterms]: https://www.leonerd.org.uk/hacks/fixterms/
+[ghostty-lnm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/Exec.zig#L403-L469
 [iterm2]: https://iterm2.com/documentation-escape-codes.html
 [kitty-all]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L408-L425
 [kitty-alternates]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L394-L404
@@ -589,3 +594,4 @@ same input different forms, and what rappel does.
 [x981]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L981
 [x989]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L989
 [x998]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L998
+[xterm-paste]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/button.c#L2439-L2554
