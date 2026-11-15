@@ -1,0 +1,324 @@
+# M4 drop-down: a resident band
+
+Status: in progress.
+
+## Why
+
+M4 makes rappel the drop-down terminal of vision 5.1: it starts hidden with
+the session, stays resident, and toggles from the hotkey, from
+`rappel toggle` or from its icons (vision 21). Until now every start opens
+a band of its own, rappel exits when the band's shell exits, the settings
+come from flags, and the binary hides the band by minimizing it unless
+`--remap` asks for strategy A (ADR 0002). Either way it fades the band in
+and out, and hides GNOME Shell's animations of the window behind
+transparent frames.
+
+## What
+
+Twelve steps, one pull request each, stacked where one builds on another:
+
+1. **Plan.** This file, and the vision changes:
+   - Window mode runs one window per process, which takes neither the bus
+     name nor the hotkey, so `NewWindow` goes (5.2, 7, 16).
+   - Since GNOME 49 a custom shortcut starts its command without an
+     activation token, and a new window gets the focus without one; what a
+     token adds and what it can cost (8.4, 8.5).
+   - The band shows and hides at once, and GNOME Shell's animations of
+     the window are the only ones (5.1, 8.3, 8.4, 9).
+   - `rappel quit`, and the band's process as the owner of the session
+     (16).
+   - The layout of the settings in `config.kdl` (15), the unit of `gap`
+     (8.3), and `config.kdl` in the scope of M4 (21).
+   - A close request hides the band, the top-bar icon, the dock actions and
+     rappel's own icons (5.1, 6.1, 21).
+   - A systemd user unit starts rappel with the session, in place of an
+     XDG autostart file, and logs go to the journal through it (16, 16.1,
+     21).
+2. **`rappel`: strategy A without fades.** Every hide commits a
+   transparent frame and destroys the window, and every show creates one
+   and draws the band as soon as it is configured (ADR 0002). The
+   transparent frame keeps the band's surface, which outlives the window,
+   from showing its old content when the next window maps. GNOME Shell
+   animates the map.
+   - `--remap`, the minimize of strategy B, the fades with `Scene::opacity`
+     and its path in the shaders, and the waits for GNOME Shell's
+     animations go, with the harness tests of strategy B. The alpha of the
+     background, which `--opacity` sets, stays.
+   - `docs/rendering.md` and the `AGENTS.md` files of `rappel-render` and
+     `rappel-ui` drop the fades.
+   - A harness test changes what the shell prints while the band is hidden,
+     shows the band, and checks that no frame of the screen cast shows the
+     old text.
+3. **`rappel-config`: the file.** The crate (vision 6.1, 15), with an
+   `AGENTS.md`. It finds `$XDG_CONFIG_HOME/rappel/config.kdl`, parses it
+   with the `kdl` crate, and offers a reader over its nodes: arguments,
+   properties and children, read as strings, numbers, booleans, percentages
+   and names from a fixed set. A group finds a setting as a property of
+   that name or as a child node with one argument, and a setting given
+   twice keeps the later value with a warning that names both places.
+   Every error names its line and column. Tests read fixture files.
+4. **`rappel`: the settings.** The binary reads the file at start. Its
+   defaults, as `rappel config --defaults` prints them in the nested form:
+
+   ```kdl
+   placement {
+       edge "top"
+       monitor "auto"
+       width "80%"
+       height "80%"
+       align "center"
+       gap 0
+   }
+   opacity 1.0
+   ```
+
+   `rappel-linux` lays the band out from the placement inside the work area
+   (vision 8.3). `--opacity` and `--monitor` go. Harness tests check the
+   band at the bottom edge, at a width and an alignment, and with a gap,
+   with the settings in either form.
+5. **`rappel-linux` and `rappel`: the single instance.**
+   - Every command calls the name `io.rbk.rappel` on the session bus:
+     `rappel` calls `Show`, `rappel toggle` calls `Toggle`, and `rappel quit`
+     calls `Quit`. Each call carries a `platform-data` dictionary with the
+     `activation-token` from `XDG_ACTIVATION_TOKEN`, or else from
+     `DESKTOP_STARTUP_ID`, and fails with a message when no reply comes
+     within 5 s.
+   - When no process owns the name, the bus starts one through the service
+     file of step 7. `Quit` goes out with `NO_AUTO_START`, so it starts
+     nothing. Where the bus cannot start rappel, as before step 7, `rappel`
+     and `rappel toggle` become the resident themselves.
+   - The resident is `rappel --hidden`, or a command that became it. Before
+     it creates the wgpu instance, connects to Wayland or binds the hotkey,
+     its D-Bus thread serves the object `/io/rbk/rappel`, then asks for the
+     name with `DO_NOT_QUEUE`. When another process got the name first, a
+     command forwards itself to that one, and `rappel --hidden` exits.
+   - The object has the interface `io.rbk.rappel` with `Toggle`, `Show`,
+     `Hide` and `Quit`, and `org.freedesktop.Application`, whose `Activate`
+     shows the band. Each method hands its command and its token to the
+     main loop over a calloop channel, as the hotkey does.
+   - A hidden start starts its shell at once, at a size computed from the
+     logical size of the first output and the placement, and the first
+     configure resizes it.
+   - `Show` and `Toggle` give a hidden band a new window, with or without a
+     token. A band that shows without the focus is activated with the
+     token; without one its window is created anew, and the new window
+     takes the focus (vision 8.5). `Toggle` hides a band that has the focus.
+   - A harness test presses a key in another window between the activation
+     and the map, with the token and without it. rappel keeps the way that
+     brings the focus, and this plan records it (vision 8.4).
+   - A process in window mode never calls the name and never asks for it.
+   - `docs/keyboard.md`, in "The hotkey", and the threads of
+     `docs/rendering.md` describe the name and its methods.
+   - Harness tests: a second `rappel` shows the band of the first and exits,
+     `rappel toggle` hides and shows the band with and without a token and
+     gives it the focus, `rappel --hidden` starts without a window and with
+     a shell, two starts at once leave one band, and `rappel quit` ends
+     rappel.
+6. **`rappel`: the band stays.**
+   - When the band's shell exits, the band hides and a new shell starts. A
+     shell that exits within a second of its start is not started again:
+     rappel logs a warning and exits.
+   - A close request on the band's window hides the band.
+   - In window mode the process still exits with its shell and on a close
+     request.
+   - Harness tests type `exit` into the band, and check that the band
+     hides and that the next toggle shows a new prompt; and close the
+     band's window, and check that the band hides and comes back with its
+     shell as it was.
+7. **D-Bus activation, the user unit, dock actions and `install-dev`.**
+   - `app-io.rbk.rappel.service`, a systemd user unit, runs
+     `rappel --hidden` with `Type=dbus`, `BusName=io.rbk.rappel` and
+     `Restart=on-failure`. It is part of `graphical-session.target` and
+     wanted by it, so it starts and stops with the session.
+   - `io.rbk.rappel.service`, the D-Bus service file, names the unit with
+     `SystemdService=`, so a call for the name when no rappel runs starts
+     the unit. Its `Exec=` starts `rappel --hidden` on a bus without
+     systemd activation, such as the harness's.
+   - The desktop file gains `DBusActivatable=true`, `StartupNotify=true`,
+     and the actions `toggle` and `quit`, which GNOME Shell and Ubuntu Dock
+     list on a right click. They reach the resident as `ActivateAction`.
+   - `cargo xtask install-dev` installs the unit into
+     `$XDG_DATA_HOME/systemd/user` and the service file into
+     `$XDG_DATA_HOME/dbus-1/services`, both pointing at the release build,
+     next to the desktop file, then runs `systemctl --user daemon-reload`
+     and enables the unit. It says that a rappel that runs keeps its build
+     until `rappel quit` or a restart of the unit.
+   - The step checks that the unit gets `WAYLAND_DISPLAY`, and that
+     rappel's warnings reach the journal of the unit.
+   - Harness tests: with the service file in the session's data directory,
+     `rappel toggle` starts rappel through the bus and shows the band,
+     `rappel quit` starts nothing, `Activate` with a token shows the band
+     with the focus, and `ActivateAction` runs both actions.
+8. **Hide on focus loss.** The setting `hide-on-focus-loss`, `#false` by
+   default, hides the band when its window loses the focus. A harness test
+   clicks a window outside the band and checks that the band hides.
+9. **The hotkey, complete.**
+   - When the desktop portal stops, rappel creates a new portal session
+     after a growing wait, and the call starts the portal again through
+     D-Bus activation. Until now the hotkey stayed gone until rappel
+     restarted.
+   - When the user cancels GNOME's dialog, rappel logs a warning that names
+     the fallback and keeps running: the hotkey is gone, and
+     `rappel toggle` still works.
+   - rappel logs the key that the user picked, from the results of the
+     binding and from `ShortcutsChanged`.
+   - A harness test stops the portal, and checks that the hotkey shows the
+     band once the portal is back.
+   - `docs/keyboard.md`, in "The hotkey", describes the new binding, the
+     cancelled dialog and the fallback.
+10. **Icons.** rappel's app icon, `io.rbk.rappel.svg`, in GNOME's app
+    icon style, and its symbolic icon, `io.rbk.rappel-symbolic.svg`, for
+    the top bar.
+    - Drafts as SVG, which the maintainer judges by eye in the app grid,
+      the dock and the top bar, in the light and dark styles.
+    - The chosen ones go under `crates/rappel/data/icons/`. The desktop
+      file names `io.rbk.rappel` in place of `utilities-terminal`.
+    - `cargo xtask install-dev` installs them into
+      `$XDG_DATA_HOME/icons/hicolor/scalable/apps` and
+      `$XDG_DATA_HOME/icons/hicolor/symbolic/apps`.
+11. **The top-bar icon.**
+    - The D-Bus thread serves a StatusNotifierItem with the symbolic icon
+      and a `com.canonical.dbusmenu` menu: "Show" or "Hide", as the band
+      is, and "Quit". It registers with `org.kde.StatusNotifierWatcher`,
+      and again whenever a watcher appears. Without a watcher no icon
+      shows, and rappel runs as before.
+    - `Activate`, which the AppIndicator extension sends on a double
+      click, and `SecondaryActivate`, which it sends on a middle click,
+      toggle the band. The token that the extension provides with
+      `ProvideXdgActivationToken` goes the way of the hotkey's (step 5).
+    - The main loop tells the D-Bus thread when the band shows or hides,
+      and the menu changes its label.
+    - The threads of `docs/rendering.md` describe the icon.
+    - Harness tests act as the watcher and the host: they register the
+      item, read the menu, click its items and call `Activate`.
+12. **Ubuntu 26.04.** The maintainer runs the checklist below on Ubuntu
+    26.04, this plan records the result, and its status becomes done.
+
+## Crates
+
+| Need        | Crate                                                | Why                                                                                                                                                                                               |
+| ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| config file | `kdl` 6.7, Apache-2.0, with its `span` feature alone | The KDL 2.0 parser of vision 15. `span` keeps the place of every node for the errors. `Cargo.lock` already has it as a dependency of `tighterror-build`, with `miette`, `num-traits` and `winnow` |
+
+## Decisions and their reasons
+
+| Decision                                                                                                                                   | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Window mode runs one window per process, which takes neither the bus name nor the hotkey; no `NewWindow`                                   | Chosen by the maintainer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| The settings come from `config.kdl` in M4, read at start; the reload stays in M6                                                           | Chosen by the maintainer. A second invocation only forwards its command, so flags would reach the first process alone                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| A group takes its settings as properties on its line, as child nodes, or both; a setting given twice keeps the later value, with a warning | Chosen by the maintainer: properties are handy when only a few settings change, and child nodes suit a longer list with a comment on each. KDL keeps the rightmost of two equal properties ([spec](https://github.com/kdl-org/kdl/blob/89c1087d5e7f530de328f18b6a0fad54ca8ea227/draft-marchan-kdl2.md#property)), and the same rule across both forms leaves no third one to learn                                                                                                                                                                                                                                                                                                                                                                         |
+| The hotkey suggests F11 until the maintainer uses rappel in place of Guake every day                                                       | Chosen by the maintainer. Guake takes F12 by default ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L404-L405))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| The maintainer checks M4 on Ubuntu 26.04 by hand                                                                                           | Chosen by the maintainer. The development machine runs Ubuntu 26.10 with GNOME 51, and the harness runs the GNOME Shell of the machine                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| When the band's shell exits, the band hides and a new shell starts                                                                         | Guake does so when its last tab closes, "avoiding the delay on next Guake show request" ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L1327-L1333)), and rappel's tabs behave like Guake's (vision 5.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| A close request on the band's window hides the band                                                                                        | Chosen by the maintainer, as Guake does ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L241-L250)). GNOME's Quit item in the dock menu, the close button in the overview and Alt+F4 all send one ([shell-app.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/src/shell-app.c#L1215-L1244)). Until now rappel quit                                                                                                                                                                                                                                                                                                                                                               |
+| A shell that exits within a second of its start is not started again                                                                       | A shell that cannot start would otherwise start again in a loop                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `rappel quit` joins the CLI                                                                                                                | After `install-dev` the rappel that runs keeps the old build until it quits, and from step 6 neither the band's shell nor a close request ends it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| A show without an activation token creates the window all the same                                                                         | Mutter gives the focus to a new window that brings no timestamp, unless `focus-new-windows` is `strict` ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.0/src/core/window.c#L2049-L2055), [window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.0/src/core/window.c#L2109-L2141)), and since GNOME 49 a custom shortcut starts its command without a token ([commit](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/commit/28eeedc59660ca23392b3dc348a7fedc2a159599), [gsd-media-keys-manager.c](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/50.0/plugins/media-keys/gsd-media-keys-manager.c#L998-L1049)). Until now rappel ignored a hotkey without a token                                                     |
+| Every command calls the name, and the bus starts the resident when none runs                                                               | The resident then starts the same way whoever asks first. A command becomes the resident itself only where the bus cannot start one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| The resident serves its object, then asks for the name, and only then starts wgpu, Wayland and the hotkey                                  | A command that a concurrent start forwards never meets an unserved path, and a start that loses the name costs neither the start of the GPU nor a second hotkey session                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| A forwarded call fails after 5 s without a reply                                                                                           | A dead or stuck resident would otherwise hold the command until the bus gives up. rappel started in 74 to 343 ms in M2 (window plan)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| A hidden start starts its shell at once, at a size computed from the output                                                                | Without a window no configure gives the size of the grid, and a shell started at the first show would make that show slower than the later ones (vision 16)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Without a token, a band that shows without the focus gets a new window                                                                     | xdg-activation needs a token, and a new window takes the focus without one (vision 8.5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| The band's process owns `session.kdl`, and a process in window mode keeps no session                                                       | One process at a time can write the file, and the band's process runs for the whole session                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Window mode keeps the app ID `io.rbk.rappel`                                                                                               | Another app ID needs a desktop file of its own, which the app grid would list as a second rappel. While a window-mode window is open, GNOME Shell raises it on a click in the app grid instead of calling `Activate` ([shell-app.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/src/shell-app.c#L499-L531))                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| A forwarded command takes its token from `XDG_ACTIVATION_TOKEN`, or else `DESKTOP_STARTUP_ID`                                              | GTK reads them in that order ([gdk.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gdk/gdk.c#L386-L398)), and GIO sets both when it starts a program ([gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.86.0/gio/gdesktopappinfo.c#L2976-L2986)). The shell already inherits neither                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| The desktop file gains `StartupNotify=true`                                                                                                | GIO hands no token to a program whose desktop file lacks it, neither in the environment nor in the `platform-data` of a D-Bus activation ([gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.86.0/gio/gdesktopappinfo.c#L1988), [gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.86.0/gio/gdesktopappinfo.c#L3157-L3165))                                                                                                                                                                                                                                                                                                                                                                                                    |
+| The desktop file gains `DBusActivatable=true`                                                                                              | GIO then calls `org.freedesktop.Application.Activate` on the running rappel, with the token, instead of starting a second process ([gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.86.0/gio/gdesktopappinfo.c#L3344-L3352))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| The unit and the service file start `rappel --hidden`, and `Quit` goes out with `NO_AUTO_START`                                            | The call that starts rappel decides what it shows, and a call that would only quit starts nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| The service file goes to `$XDG_DATA_HOME/dbus-1/services`                                                                                  | It is the standard session service directory for software that one user installs ([dbus-daemon(1)](https://dbus.freedesktop.org/doc/dbus-daemon.1.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| A systemd user unit starts rappel with the session, and rappel has no XDG autostart file                                                   | Chosen by the maintainer. gnome-session 50 starts an autostart entry itself and moves it into a transient scope, which nothing starts again ([gsm-session-fill.c](https://gitlab.gnome.org/GNOME/gnome-session/-/blob/50.0/gnome-session/gsm-session-fill.c#L37-L51), [gsm-util.c](https://gitlab.gnome.org/GNOME/gnome-session/-/blob/50.0/gnome-session/gsm-util.c#L490-L506)). The unit starts rappel again after a crash, so the hotkey comes back, and the login, D-Bus activation and those restarts share one start path                                                                                                                                                                                                                            |
+| The unit is `app-io.rbk.rappel.service`, with `Type=dbus` and `BusName=io.rbk.rappel`                                                      | systemd's name for the unit of an application that runs once ([DESKTOP_ENVIRONMENTS.md](https://github.com/systemd/systemd/blob/6bd4689f43c9f24e98efe63e743a67f8fba1ee1b/docs/DESKTOP_ENVIRONMENTS.md#xdg-standardization-for-applications)). With `Type=dbus` systemd counts rappel as started once it owns the name ([systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)), so a call during the start waits for that start                                                                                                                                                                                                                                                                                |
+| The unit is part of `graphical-session.target` and wanted by it                                                                            | It then starts and stops with the graphical session ([systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| The D-Bus service file names the unit with `SystemdService=`                                                                               | The bus then asks systemd to start the unit rather than start a process of its own ([dbus-daemon(1)](https://dbus.freedesktop.org/doc/dbus-daemon.1.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| The unit goes to `$XDG_DATA_HOME/systemd/user`                                                                                             | It is the user unit directory for software installed in the home directory ([systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| A wrong setting keeps its default and logs its place; a file that does not parse leaves every default                                      | rappel starts hidden with the session, so a rappel that refused to start would leave the user without a terminal and without a message in sight                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| The band shows and hides at once, without an animation of its own                                                                          | Chosen by the maintainer, so that the band shows and hides as soon as it can. GNOME Shell's own animation of the map stays. Until now rappel faded the band in and out over 150 ms, and before the fade in it waited out GNOME Shell's map animation behind a transparent frame (ADR 0002)                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| A hide still commits a transparent frame before the window goes                                                                            | The band's surface outlives the window and keeps its last buffer, so without the frame the next window would map with the band as it was at the hide                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| rappel reads no animation setting                                                                                                          | GNOME Shell's animations follow `enable-animations` themselves ([environment.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/ui/environment.js#L210-L211), [animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/misc/animationUtils.js#L23-L33)), so M4 needs no Settings portal                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Hide on focus loss is off by default                                                                                                       | As Guake's `window-losefocus` ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L114-L115))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Both a top-bar icon and dock actions                                                                                                       | Chosen by the maintainer. The top-bar icon shows while rappel is hidden, on Ubuntu, whose session turns on the AppIndicator extension ([ubuntu.json](https://git.launchpad.net/ubuntu/+source/gnome-shell/plain/debian/ubuntu-session-mods/ubuntu.json?h=ubuntu/resolute)), and on KDE Plasma, and its menu can follow the band. The dock actions work on every GNOME and reach rappel through `ActivateAction` ([appMenu.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/ui/appMenu.js#L230-L239), [appIcons.js](https://github.com/micheleg/dash-to-dock/blob/2dfae3474d6984b566ef0c3dab1524a675bbba48/appIcons.js#L1157-L1194), [gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.86.0/gio/gdesktopappinfo.c#L5200-L5216)) |
+| rappel serves the StatusNotifierItem and its menu on its own zbus 6 thread                                                                 | `ksni` depends on zbus 5, its Unlicense license is not on the allowlist of `deny.toml`, and it uses tokio by default ([ksni 0.3.7](https://crates.io/crates/ksni/0.3.7))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| A double click and a middle click on the top-bar icon toggle the band, and a single click opens the menu                                   | The AppIndicator extension opens the menu on a single click, after the double-click time, and calls `Activate` on a double click and `SecondaryActivate` on a middle click ([indicatorStatusIcon.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/indicatorStatusIcon.js#L389-L456))                                                                                                                                                                                                                                                                                                                                                                                                         |
+| rappel has icons of its own, an app icon and a symbolic one                                                                                | Chosen by the maintainer. GNOME's guidelines ask for both: the app icon drawn in a 128 px area, and a symbolic version for small sizes ([app icons](https://developer.gnome.org/hig/guidelines/app-icons.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+## Check on Ubuntu 26.04
+
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
+
+1. Build rappel, run `cargo xtask install-dev`, write `opacity 2` into
+   `~/.config/rappel/config.kdl`, then log out and in again. rappel runs,
+   hidden: alt-tab does not list it, and
+   `systemctl --user status app-io.rbk.rappel.service` shows it active.
+2. GNOME's dialog asks to bind F11 for rappel. Accept it.
+3. F11 shows the band with the focus, typed text reaches the shell, and F11
+   hides the band again.
+4. With animations on, the band grows up into place from the bottom center
+   of the work area as GNOME Shell maps the window, and goes at once on a
+   hide. Look at both.
+5. `journalctl --user -u app-io.rbk.rappel.service -b` shows rappel's
+   warning about `opacity 2`.
+6. `pkill -KILL -x rappel`: systemd starts rappel again, hidden, and F11
+   shows the band.
+7. `rappel quit`, then a click on rappel in the app grid starts the unit
+   and shows the band with the focus.
+8. Alt+F4 on the band hides it, and F11 shows it with its shell as it was.
+9. `exit` in the band hides it, and F11 shows a new prompt.
+10. The top-bar icon: a right click opens a menu with "Show" or "Hide" and
+    "Quit", whose items work, and a double click toggles the band.
+11. A right click on rappel in the app grid, and in Ubuntu Dock once
+    pinned, lists the actions to show or hide and to quit, and both work.
+12. rappel's icons look right in the app grid, the dock and the top bar, in
+    the light and dark styles.
+13. With `hide-on-focus-loss #true` in the file and rappel started again, a
+    click on another window hides the band.
+14. In Settings, Apps, rappel, remove the shortcut, then add a custom
+    shortcut for `rappel toggle` in Settings, Keyboard. It shows the band
+    with the focus, and hides it.
+
+## Hidden behaviour changes
+
+- From step 2 the band remaps on every show, and `--remap` gives an error.
+  A show maps the window with GNOME Shell's map animation, which grows the
+  whole window from the bottom center of the work area over 150 ms, so the
+  band grows up into place. A hide removes the band at once. Until then a
+  fade of 150 ms led every show and hide, and a show first waited out
+  GNOME Shell's animation behind a transparent frame.
+- From step 4 the band is 80% wide and 80% high, centered at the top of the
+  work area. Until then it was as wide as the work area and half as high.
+  `--opacity` and `--monitor` give an error; the file takes their settings.
+- From step 5 a second `rappel` shows the band of the first instead of
+  opening a band of its own, and a show without an activation token creates
+  the window. Until then rappel ignored a hotkey without a token.
+  - The band's shell keeps the environment and the directory of the
+    process that started the resident, not those of the process that runs
+    `rappel`.
+  - A hidden start starts its shell before the first show.
+  - `rappel quit` ends the band's shell and the programs in it without
+    asking. The question of vision 5.3 comes with the tabs of M5.
+- From step 6 `exit` in the band starts a new shell and hides the band,
+  and a close request on the band's window hides it. Until then rappel
+  exited on both.
+- From step 7 `cargo xtask install-dev` installs and enables a systemd user
+  unit, so rappel starts with the session and comes back after a crash,
+  and launchers reach the running rappel over D-Bus. The band's shells run
+  inside the unit, so a stop or a restart of the unit ends every process
+  started from the band, `nohup` jobs included, until the scopes per tab
+  of M5 (vision 12).
+- From step 10 rappel shows its own icon in place of `utilities-terminal`.
+- From step 11 rappel shows an icon in the top bar where a
+  StatusNotifierWatcher runs.
+
+## Progress
+
+- [ ] Plan
+- [ ] Strategy A without fades
+- [ ] The file
+- [ ] The settings
+- [ ] The single instance
+- [ ] The band stays
+- [ ] D-Bus activation, the user unit, dock actions and `install-dev`
+- [ ] Hide on focus loss
+- [ ] The hotkey, complete
+- [ ] Icons
+- [ ] The top-bar icon
+- [ ] Ubuntu 26.04
