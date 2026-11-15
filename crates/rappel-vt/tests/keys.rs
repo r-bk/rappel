@@ -373,3 +373,46 @@ fn resets_restore_the_key_modes() {
         "\x1b[?1;2$y\x1b[?66;2$y\x1b[?1035;1$y"
     );
 }
+
+// Exercises new line mode on keys: while LNM is set, a key that sends CR
+// sends LF after it, with or without ESC before it and under the kitty
+// protocol, the LF follows only the CR of the key and not those queued
+// before it, and other keys and pastes send what they did.
+// Simulates the LNM test of vttest's terminal reports, which sets the mode
+// and reads what Enter sends.
+#[test]
+fn new_line_mode_adds_lf_after_the_cr_of_a_key() {
+    let mut term = Terminal::new(10, 3);
+    let none = Mods::default();
+    let paste = |term: &Terminal| {
+        let mut out = Vec::new();
+        term.encode_paste("a\nb", &mut out);
+        String::from_utf8(out).unwrap()
+    };
+    // Set LNM: Enter, Alt+Enter and the keypad's Enter send CR LF.
+    term.advance(b"\x1b[20h");
+    assert_eq!(encode(&term, &with(Key::Enter, none)), "\r\n");
+    assert_eq!(encode(&term, &with(Key::Enter, Mods::ALT)), "\x1b\r\n");
+    let keypad = with(Key::Keypad(KeypadKey::Enter), none);
+    assert_eq!(encode(&term, &keypad), "\r\n");
+    // Keys without CR and pastes are left as they are.
+    assert_eq!(
+        encode(&term, &with(Key::Enter, Mods::SHIFT)),
+        "\x1b[27;2;13~"
+    );
+    assert_eq!(encode(&term, &key(Key::Char('a'), none, "a")), "a");
+    assert_eq!(paste(&term), "a\rb");
+    // A key added to a queued paste gives an LF to its own CR only.
+    let mut queued = b"a\rb".to_vec();
+    term.encode_key(&with(Key::Enter, none), &mut queued);
+    assert_eq!(queued, b"a\rb\r\n");
+    // Under the kitty protocol Enter still sends CR, so it gets an LF; the
+    // keypad's Enter in application mode sends SS3 M, without CR.
+    term.advance(b"\x1b[>1u");
+    assert_eq!(encode(&term, &with(Key::Enter, none)), "\r\n");
+    term.advance(b"\x1b[<u\x1b=\x1b[?1035l");
+    assert_eq!(encode(&term, &keypad), "\x1bOM");
+    // Reset LNM: Enter sends CR alone again.
+    term.advance(b"\x1b[20l");
+    assert_eq!(encode(&term, &with(Key::Enter, none)), "\r");
+}
