@@ -1213,8 +1213,12 @@ fn padded_row(width: u32) -> u32 {
     (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT
 }
 
-fn floats_to_bytes(values: &[f32]) -> Vec<u8> {
-    values.iter().flat_map(|v| v.to_ne_bytes()).collect()
+fn floats_to_bytes(values: &[f32; GLOBALS_FLOATS]) -> [u8; GLOBALS_FLOATS * 4] {
+    let mut bytes = [0; GLOBALS_FLOATS * 4];
+    for (chunk, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+        *chunk = value.to_ne_bytes();
+    }
+    bytes
 }
 
 pub(crate) fn block_on<F: Future>(future: F) -> F::Output {

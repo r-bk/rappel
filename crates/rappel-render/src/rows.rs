@@ -17,7 +17,7 @@ pub(crate) struct Layer {
     capacity: usize,
     len: usize,
     from: usize,
-    staged: Vec<u32>,
+    staged: Vec<u8>,
 }
 
 pub(crate) struct Slots {
@@ -25,6 +25,7 @@ pub(crate) struct Slots {
     capacity: usize,
     tops: Vec<f32>,
     free: Vec<u32>,
+    bytes: Vec<u8>,
 }
 
 pub(crate) struct Held {
@@ -97,7 +98,11 @@ impl Layer {
     }
 
     pub(crate) fn push(&mut self, words: [u32; INSTANCE_WORDS]) -> u32 {
-        self.staged.extend_from_slice(&words);
+        let mut bytes = [0; INSTANCE_WORDS * 4];
+        for (chunk, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            *chunk = word.to_ne_bytes();
+        }
+        self.staged.extend_from_slice(&bytes);
         self.len += 1;
         (self.len - 1) as u32
     }
@@ -106,8 +111,11 @@ impl Layer {
         if self.staged.is_empty() {
             return;
         }
-        let bytes: Vec<u8> = self.staged.iter().flat_map(|w| w.to_ne_bytes()).collect();
-        queue.write_buffer(&self.buffer, self.from as u64 * INSTANCE_BYTES, &bytes);
+        queue.write_buffer(
+            &self.buffer,
+            self.from as u64 * INSTANCE_BYTES,
+            &self.staged,
+        );
     }
 }
 
@@ -118,6 +126,7 @@ impl Slots {
             capacity: FIRST_SLOTS,
             tops: vec![0.0],
             free: Vec::new(),
+            bytes: Vec::new(),
         }
     }
 
@@ -157,8 +166,10 @@ impl Slots {
             self.capacity = self.tops.len().next_power_of_two();
             self.buffer = slot_buffer(device, self.capacity);
         }
-        let bytes: Vec<u8> = self.tops.iter().flat_map(|t| t.to_ne_bytes()).collect();
-        queue.write_buffer(&self.buffer, 0, &bytes);
+        self.bytes.clear();
+        self.bytes
+            .extend(self.tops.iter().flat_map(|top| top.to_ne_bytes()));
+        queue.write_buffer(&self.buffer, 0, &self.bytes);
         grown
     }
 }
