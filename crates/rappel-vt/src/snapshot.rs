@@ -99,6 +99,8 @@ impl SnapshotRow {
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     rows: Vec<SnapshotRow>,
+    next: Vec<SnapshotRow>,
+    spare: Vec<SnapshotRow>,
     cursor: SnapshotCursor,
     reverse_video: bool,
     fraction: f32,
@@ -130,18 +132,21 @@ impl Snapshot {
         reverse_video: bool,
         fraction: f32,
     ) {
-        let mut old = std::mem::take(&mut self.rows);
+        let mut old = std::mem::replace(&mut self.rows, std::mem::take(&mut self.next));
         old.sort_unstable_by_key(|row| row.id);
-        let mut rows = Vec::with_capacity(grid.size_hint().0);
+        self.rows.reserve(grid.size_hint().0);
         for (row, selected) in grid {
             let found = old.binary_search_by_key(&row.id, |old| old.id).ok();
             let damaged = row.damaged || found.is_none_or(|i| old[i].selected != selected);
-            let mut kept = found.map(|i| old[i].take_cells()).unwrap_or_default();
+            let mut kept = match found {
+                Some(i) => old[i].take_cells(),
+                None => self.spare.pop().unwrap_or_default(),
+            };
             if damaged {
                 kept.copy(row, clusters, cols);
             }
             row.damaged = false;
-            rows.push(SnapshotRow {
+            self.rows.push(SnapshotRow {
                 id: row.id,
                 damaged,
                 wrapped: row.wrapped,
@@ -149,9 +154,56 @@ impl Snapshot {
                 ..kept
             });
         }
-        self.rows = rows;
+        let left = old.drain(..).filter(|row| row.cells.capacity() > 0);
+        self.spare.extend(left);
+        self.spare.truncate(self.rows.len());
+        self.next = old;
         self.cursor = cursor;
         self.reverse_video = reverse_video;
         self.fraction = fraction;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Snapshot, SnapshotRow};
+    use crate::{cell::Cell, terminal::Terminal};
+
+    fn memory(rows: &[SnapshotRow]) -> Vec<*const Cell> {
+        let mut cells: Vec<*const Cell> = rows.iter().map(|row| row.cells.as_ptr()).collect();
+        cells.sort();
+        cells
+    }
+
+    // Exercises the memory of rows that leave the snapshot: the snapshot
+    // keeps it aside, and rows that come in at a later snapshot take it
+    // over and hold only their own cells, without the clusters of the rows
+    // that left.
+    // Simulates a screen of accented letters that output scrolls off, twice.
+    #[test]
+    fn rows_that_come_in_take_over_the_rows_that_left() {
+        let mut term = Terminal::new(4, 2);
+        let mut snap = Snapshot::default();
+        // Take a snapshot of two rows that hold a cluster each.
+        term.advance("e\u{301}\r\ne\u{301}".as_bytes());
+        term.snapshot(&mut snap);
+        assert!(snap.rows.iter().all(|row| row.rest(0) == "\u{301}"));
+        let first = memory(&snap.rows);
+        // Scroll both rows off: the snapshot keeps their memory aside.
+        term.advance(b"\r\n\r\n");
+        term.snapshot(&mut snap);
+        assert_eq!(memory(&snap.spare), first);
+        // Scroll in two rows with text: they take over that memory and show
+        // their own text.
+        term.advance(b"\r\nab\r\nc");
+        term.snapshot(&mut snap);
+        assert_eq!(memory(&snap.rows), first);
+        let bases: Vec<char> = snap.rows.iter().map(|row| row.cells[0].base()).collect();
+        assert_eq!(bases, ['a', 'c']);
+        assert!(
+            snap.rows
+                .iter()
+                .all(|row| row.joined.is_empty() && row.spans.is_empty())
+        );
     }
 }
