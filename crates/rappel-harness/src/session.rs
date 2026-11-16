@@ -236,6 +236,17 @@ impl Session {
         self.eval(WINDOWS_SCRIPT)
     }
 
+    pub fn activation_token(&self, app_id: &str) -> Result<String, Error> {
+        let file = serde_json::to_string(&format!("{app_id}.desktop")).map_err(|error| {
+            tracing::info!(%error, app_id, "cannot quote the name of the desktop file");
+            BAD_REPLY
+        })?;
+        self.eval(&format!(
+            "global.create_app_launch_context(global.display.get_current_time_roundtrip(), -1)
+                .get_startup_notify_id(Gio.DesktopAppInfo.new({file}), [])"
+        ))
+    }
+
     pub fn frame(&self) -> Result<Frame, Error> {
         let bus = self.bus.as_ref().ok_or(NOT_READY)?;
         let cast = DropGuard::new(create_cast(bus)?, |cast| stop_cast(bus, &cast));
