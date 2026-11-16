@@ -1,4 +1,15 @@
+use rappel_config::Group;
+
 use crate::wayland::SCALE_DENOMINATOR;
+
+const EDGES: &[(&str, Anchor)] = &[("top", Anchor::Top), ("bottom", Anchor::Bottom)];
+const ALIGNS: &[(&str, Align)] = &[
+    ("left", Align::Left),
+    ("center", Align::Center),
+    ("right", Align::Right),
+];
+const AUTO: &str = "auto";
+const PERCENT: f64 = 100.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Anchor {
@@ -47,6 +58,38 @@ pub(crate) struct Rect {
 }
 
 impl Placement {
+    pub fn read(root: &Group<'_>) -> Placement {
+        let group = root.group("placement");
+        let fraction = |key: &str| {
+            let value = group.setting(key)?;
+            value
+                .percent(1.0..=PERCENT)
+                .map(|percent| percent / PERCENT)
+        };
+        let defaults = Placement::default();
+        Placement {
+            edge: group
+                .setting("edge")
+                .and_then(|value| value.choice(EDGES))
+                .unwrap_or(defaults.edge),
+            monitor: group
+                .setting("monitor")
+                .and_then(|value| value.string())
+                .filter(|&name| name != AUTO)
+                .map(str::to_owned),
+            width: fraction("width").unwrap_or(defaults.width),
+            height: fraction("height").unwrap_or(defaults.height),
+            align: group
+                .setting("align")
+                .and_then(|value| value.choice(ALIGNS))
+                .unwrap_or(defaults.align),
+            gap: group
+                .setting("gap")
+                .and_then(|value| value.integer(0..=i64::from(u16::MAX)))
+                .map_or(defaults.gap, |gap| gap as u32),
+        }
+    }
+
     pub(crate) fn layout(&self, (area_width, area_height): (u32, u32), scale: f64) -> Rect {
         let step = step(scale);
         let snap = |value: u32| value - value % step;
@@ -93,6 +136,8 @@ fn gcd(mut a: u32, mut b: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use rappel_config::Config;
+
     use super::*;
 
     const AREA: (u32, u32) = (1280, 768);
@@ -104,6 +149,80 @@ mod tests {
             width,
             height,
         }
+    }
+
+    fn read(text: &str) -> (Placement, Vec<String>) {
+        let config = Config::parse(text.as_bytes());
+        let placement = Placement::read(&config.root());
+        let problems = config.problems().iter().map(ToString::to_string).collect();
+        (placement, problems)
+    }
+
+    // Exercises the placement of a file without one.
+    // Simulates a user who never set it, and one who set the monitor to
+    // auto, which is its default.
+    #[test]
+    fn reads_the_defaults_from_an_empty_file() {
+        // An empty file leaves every default, without a problem.
+        assert_eq!(read(""), (Placement::default(), vec![]));
+        // A monitor of auto reads as no monitor, as the default.
+        assert_eq!(
+            read("placement monitor=\"auto\""),
+            (Placement::default(), vec![])
+        );
+    }
+
+    // Exercises every setting of the placement.
+    // Simulates a band that rises from the bottom of DP-1, given in the
+    // nested form, and the same band given as properties.
+    #[test]
+    fn reads_every_setting_in_either_form() {
+        // Write the same band as child nodes and as properties.
+        let nested = "placement {
+            edge \"bottom\"
+            monitor \"DP-1\"
+            width \"62.5%\"
+            height \"40%\"
+            align \"right\"
+            gap 8
+        }";
+        let flat = "placement edge=\"bottom\" monitor=\"DP-1\" width=\"62.5%\" \\
+            height=\"40%\" align=\"right\" gap=8";
+        let wanted = Placement {
+            edge: Anchor::Bottom,
+            monitor: Some("DP-1".to_owned()),
+            width: 0.625,
+            height: 0.4,
+            align: Align::Right,
+            gap: 8,
+        };
+        // Both forms read as that band, without a problem.
+        assert_eq!(read(nested), (wanted.clone(), vec![]));
+        assert_eq!(read(flat), (wanted, vec![]));
+    }
+
+    // Exercises wrong values of the placement.
+    // Simulates typos and values out of range, which keep their defaults
+    // and are reported.
+    #[test]
+    fn keeps_the_defaults_of_wrong_values() {
+        // Read a wrong value of every setting but the monitor, which takes
+        // any name.
+        let (placement, problems) =
+            read("placement edge=\"left\" width=\"0%\" height=\"101%\" align=\"middle\" gap=-1");
+        // Every setting keeps its default, and each value is reported at
+        // its place.
+        assert_eq!(placement, Placement::default());
+        assert_eq!(
+            problems,
+            [
+                "1:11: edge takes top or bottom",
+                "1:23: width takes a percentage from 1% to 100%, such as \"80%\"",
+                "1:34: height takes a percentage from 1% to 100%, such as \"80%\"",
+                "1:48: align takes left, center or right",
+                "1:63: gap takes a whole number from 0 to 65535",
+            ]
+        );
     }
 
     // Exercises the band's place with the default placement.
