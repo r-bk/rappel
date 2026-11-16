@@ -83,6 +83,7 @@ use crate::{
     Error,
     clipboard::{self, OFFERED, Selection},
     errors::kind::*,
+    instance::{Request, Requests},
     keyboard::{Keys, Repeat},
     placement::Placement,
     pointer::{self, Edge, PointerEvent, PointerKind, PointerShape, Wheel},
@@ -91,6 +92,7 @@ use crate::{
 
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
 const TITLE_BYTES: usize = 1024;
+const TOKEN_BYTES: usize = 1024;
 pub(crate) const SCALE_DENOMINATOR: f64 = 120.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -112,7 +114,8 @@ pub enum Event {
     },
     Frame,
     Close,
-    Hotkey {
+    Request {
+        request: Request,
         token: Option<String>,
     },
     Focus(bool),
@@ -300,7 +303,10 @@ impl Platform {
             .handle()
             .insert_source(channel, |event, _, state| {
                 if let channel::Event::Msg(token) = event {
-                    state.events.push(Event::Hotkey { token });
+                    state.events.push(Event::Request {
+                        request: Request::Toggle,
+                        token,
+                    });
                 }
             })
             .map_err(|error| {
@@ -308,6 +314,21 @@ impl Platform {
                 NO_EVENT_LOOP
             })?;
         portal::spawn(self.state.app_id.clone(), shortcut, sender);
+        Ok(())
+    }
+
+    pub fn serve(&mut self, requests: Requests) -> Result<(), Error> {
+        self.event_loop
+            .handle()
+            .insert_source(requests.0, |event, _, state| {
+                if let channel::Event::Msg((request, token)) = event {
+                    state.events.push(Event::Request { request, token });
+                }
+            })
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot add the commands to the event loop");
+                NO_EVENT_LOOP
+            })?;
         Ok(())
     }
 
@@ -397,6 +418,13 @@ impl Platform {
     }
 
     pub fn activate(&self, token: String) {
+        if !fits(&token) {
+            tracing::warn!(
+                bytes = token.len(),
+                "the activation token is too long for a Wayland message, so rappel drops it"
+            );
+            return;
+        }
         match (&self.state.activation, &self.state.toplevel) {
             (Some(activation), Some(toplevel)) => {
                 activation.activate(token, toplevel.window.wl_surface())
@@ -1421,6 +1449,10 @@ impl Dispatch2<WpFractionalScaleV1, State> for Scale {
 delegate_registry!(State);
 delegate_dispatch2!(State);
 
+fn fits(token: &str) -> bool {
+    token.len() <= TOKEN_BYTES
+}
+
 fn bounded(title: &str) -> &str {
     &title[..title.floor_char_boundary(TITLE_BYTES)]
 }
@@ -1442,5 +1474,19 @@ mod tests {
         // A character across the bound goes whole.
         let across = format!("{}\u{e9}", "a".repeat(1023));
         assert_eq!(bounded(&across), "a".repeat(1023));
+    }
+
+    // Exercises the bound on an activation token.
+    // Simulates the token of a launcher, and tokens that a caller on the
+    // session bus or the environment of rappel toggle could pass, up to one
+    // that would take the request past the size of a Wayland message.
+    #[test]
+    fn drops_a_token_too_long_for_a_wayland_message() {
+        // A token of Mutter, and one at the bound, are passed on.
+        assert!(fits("2f6c9c0e-7b1e-4d4e-9f43-0b5e0e2f8a51_TIME123456"));
+        assert!(fits(&"t".repeat(1024)));
+        // A longer one is dropped.
+        assert!(!fits(&"t".repeat(1025)));
+        assert!(!fits(&"t".repeat(5000)));
     }
 }

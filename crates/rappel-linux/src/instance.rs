@@ -1,0 +1,522 @@
+use std::{
+    collections::HashMap,
+    future::poll_fn,
+    pin::Pin,
+    sync::{
+        Arc, Mutex, PoisonError,
+        mpsc::{self, RecvTimeoutError},
+    },
+    task::{Poll, Waker},
+    thread,
+    time::Duration,
+};
+
+use smithay_client_toolkit::reexports::calloop::channel::{self, Channel, Sender};
+use zbus::{
+    Connection, Message, MessageStream, OwnedVariant, Variant,
+    export::futures_core::Stream,
+    fdo::{self, RequestNameFlags, RequestNameReply},
+    message::{Flags, Type},
+};
+
+use crate::{Error, errors::kind::*};
+
+const APPLICATION: &str = "org.freedesktop.Application";
+const TOKEN: &str = "activation-token";
+const STARTUP_ID: &str = "desktop-startup-id";
+const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
+const NAME_HAS_NO_OWNER: &str = "org.freedesktop.DBus.Error.NameHasNoOwner";
+const NO_REPLY_ERROR: &str = "org.freedesktop.DBus.Error.NoReply";
+const TIMEOUT: Duration = Duration::from_secs(5);
+const RELEASE_WAIT: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    Show,
+    Hide,
+    Toggle,
+    Quit,
+}
+
+pub struct Requests(pub(crate) Channel<(Request, Option<String>)>);
+
+pub enum Claim {
+    Owner(Requests, Name),
+    Taken,
+}
+
+pub struct Name {
+    stop: Arc<Stop>,
+    released: mpsc::Receiver<()>,
+}
+
+#[derive(Default)]
+struct Stop(Mutex<Stopping>);
+
+#[derive(Default)]
+struct Stopping {
+    asked: bool,
+    waker: Option<Waker>,
+}
+
+enum Next {
+    Call(Option<zbus::Result<Message>>),
+    Stop,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forwarded {
+    Done,
+    NoResident,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Names {
+    name: String,
+    path: String,
+}
+
+impl Names {
+    fn new(app_id: &str) -> Names {
+        Names {
+            name: app_id.to_owned(),
+            path: format!("/{}", app_id.replace('.', "/")),
+        }
+    }
+}
+
+impl Request {
+    fn member(self) -> &'static str {
+        match self {
+            Request::Show => "Show",
+            Request::Hide => "Hide",
+            Request::Toggle => "Toggle",
+            Request::Quit => "Quit",
+        }
+    }
+}
+
+impl Drop for Name {
+    fn drop(&mut self) {
+        self.stop.ask();
+        if self.released.recv_timeout(RELEASE_WAIT).is_err() {
+            tracing::info!("the D-Bus thread did not confirm that it gave up the name");
+        }
+    }
+}
+
+impl Stop {
+    fn ask(&self) {
+        let mut stopping = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        stopping.asked = true;
+        if let Some(waker) = stopping.waker.take() {
+            waker.wake();
+        }
+    }
+
+    fn asked(&self, waker: &Waker) -> bool {
+        let mut stopping = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if !stopping.asked {
+            stopping.waker = Some(waker.clone());
+        }
+        stopping.asked
+    }
+}
+
+pub fn claim(app_id: &str) -> Result<Claim, Error> {
+    let names = Names::new(app_id);
+    let (sender, channel) = channel::channel();
+    let (claimed, outcome) = mpsc::channel();
+    let (gone, released) = mpsc::channel();
+    let stop = Arc::new(Stop::default());
+    let stopped = stop.clone();
+    thread::Builder::new()
+        .name("instance".to_owned())
+        .spawn(move || {
+            zbus::block_on(serve(&names, &sender, &claimed, &stopped));
+            let _ = gone.send(());
+        })
+        .map_err(|error| {
+            tracing::warn!(%error, "cannot start the D-Bus thread");
+            NO_THREAD
+        })?;
+    match wait(&outcome)? {
+        true => Ok(Claim::Owner(Requests(channel), Name { stop, released })),
+        false => Ok(Claim::Taken),
+    }
+}
+
+pub fn forward(app_id: &str, request: Request, token: Option<String>) -> Result<Forwarded, Error> {
+    let names = Names::new(app_id);
+    let (sent, outcome) = mpsc::channel();
+    thread::Builder::new()
+        .name("forward".to_owned())
+        .spawn(move || {
+            let _ = sent.send(zbus::block_on(call(&names, request, token)));
+        })
+        .map_err(|error| {
+            tracing::warn!(%error, "cannot start the D-Bus thread");
+            NO_THREAD
+        })?;
+    wait(&outcome)
+}
+
+fn wait<T>(outcome: &mpsc::Receiver<Result<T, Error>>) -> Result<T, Error> {
+    match outcome.recv_timeout(TIMEOUT) {
+        Ok(result) => result,
+        Err(RecvTimeoutError::Timeout) => {
+            tracing::warn!(
+                ?TIMEOUT,
+                "the session bus or the running rappel did not answer"
+            );
+            NO_REPLY.into()
+        }
+        Err(RecvTimeoutError::Disconnected) => {
+            tracing::warn!("the D-Bus thread stopped without an answer");
+            NO_REPLY.into()
+        }
+    }
+}
+
+async fn serve(
+    names: &Names,
+    sender: &Sender<(Request, Option<String>)>,
+    claimed: &mpsc::Sender<Result<bool, Error>>,
+    stop: &Stop,
+) {
+    let (bus, calls) = match own(names).await {
+        Ok(Some(owned)) => owned,
+        Ok(None) => {
+            let _ = claimed.send(Ok(false));
+            return;
+        }
+        Err(error) => {
+            let _ = claimed.send(Err(error));
+            return;
+        }
+    };
+    if claimed.send(Ok(true)).is_err() {
+        return;
+    }
+    tracing::info!(name = names.name, "rappel owns its name on the session bus");
+    answer(&bus, calls, names, sender, stop).await;
+    release(&bus, names).await;
+}
+
+async fn release(bus: &Connection, names: &Names) {
+    match bus.release_name(names.name.as_str()).await {
+        Ok(_) => tracing::info!(name = names.name, "rappel gave up its name"),
+        Err(error) => tracing::warn!(%error, name = names.name, "cannot give up the name"),
+    }
+}
+
+async fn own(names: &Names) -> Result<Option<(Connection, MessageStream)>, Error> {
+    let bus = session().await?;
+    let calls = MessageStream::from(&bus);
+    let reply = bus
+        .request_name_with_flags(names.name.as_str(), RequestNameFlags::DO_NOT_QUEUE)
+        .await;
+    match reply {
+        Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {
+            Ok(Some((bus, calls)))
+        }
+        Ok(RequestNameReply::Exists | RequestNameReply::InQueue) | Err(zbus::Error::NameTaken) => {
+            tracing::info!(name = names.name, "another rappel owns the name");
+            Ok(None)
+        }
+        Err(error) => {
+            tracing::warn!(%error, name = names.name, "cannot ask for the name");
+            NAME_FAILED.into()
+        }
+    }
+}
+
+async fn answer(
+    bus: &Connection,
+    mut calls: MessageStream,
+    names: &Names,
+    sender: &Sender<(Request, Option<String>)>,
+    stop: &Stop,
+) {
+    let mut quitting = false;
+    loop {
+        let message = match next_or_stop(&mut calls, stop).await {
+            Next::Stop => return,
+            Next::Call(Some(Ok(message))) => message,
+            Next::Call(Some(Err(error))) => {
+                tracing::warn!(%error, "the session bus connection failed");
+                break;
+            }
+            Next::Call(None) => break,
+        };
+        if message.message_type() != Type::MethodCall {
+            continue;
+        }
+        let header = message.header();
+        let request = route(
+            header.path().map(|path| path.as_str()),
+            header.interface().map(|interface| interface.as_str()),
+            header.member().map_or("", |member| member.as_str()),
+            names,
+        )
+        .and_then(|request| {
+            let (data,): (HashMap<String, OwnedVariant>,) =
+                message.body().deserialize().map_err(|error| {
+                    fdo::Error::InvalidArgs(format!("the method takes a{{sv}}: {error}"))
+                })?;
+            Ok((request, token(&data)))
+        })
+        .and_then(|call| match quitting {
+            true => Err(fdo::Error::ServiceUnknown("rappel is quitting".to_owned())),
+            false => Ok(call),
+        });
+        if let Ok((Request::Quit, _)) = &request {
+            release(bus, names).await;
+            quitting = true;
+        }
+        let wanted = !header.primary().flags().contains(Flags::NO_REPLY_EXPECTED);
+        let replied = match &request {
+            Ok(_) if !wanted => Ok(()),
+            Ok(_) => bus.reply(&header, &()).await,
+            Err(error) if !wanted => {
+                tracing::info!(%error, "a call to rappel failed");
+                Ok(())
+            }
+            Err(error) => bus.reply_dbus_error(&header, error.clone()).await,
+        };
+        if let Err(error) = replied {
+            tracing::warn!(%error, "cannot answer a call");
+        }
+        let Ok((request, token)) = request else {
+            continue;
+        };
+        tracing::info!(?request, token = token.is_some(), "rappel got a command");
+        if sender.send((request, token)).is_err() {
+            return;
+        }
+    }
+    tracing::warn!("the session bus closed the connection, so rappel takes no more commands");
+}
+
+async fn next_or_stop(calls: &mut MessageStream, stop: &Stop) -> Next {
+    poll_fn(|cx| {
+        if stop.asked(cx.waker()) {
+            return Poll::Ready(Next::Stop);
+        }
+        Pin::new(&mut *calls).poll_next(cx).map(Next::Call)
+    })
+    .await
+}
+
+fn route(
+    path: Option<&str>,
+    interface: Option<&str>,
+    member: &str,
+    names: &Names,
+) -> Result<Request, fdo::Error> {
+    if path != Some(names.path.as_str()) {
+        return Err(fdo::Error::UnknownObject(format!(
+            "rappel has no object at {}",
+            path.unwrap_or_default()
+        )));
+    }
+    let ours = interface.is_none_or(|interface| interface == names.name);
+    let application = interface.is_none_or(|interface| interface == APPLICATION);
+    match member {
+        "Show" if ours => Ok(Request::Show),
+        "Hide" if ours => Ok(Request::Hide),
+        "Toggle" if ours => Ok(Request::Toggle),
+        "Quit" if ours => Ok(Request::Quit),
+        "Activate" if application => Ok(Request::Show),
+        _ if ours || application => Err(fdo::Error::UnknownMethod(format!(
+            "rappel has no method {member}"
+        ))),
+        _ => Err(fdo::Error::UnknownInterface(format!(
+            "rappel has no interface {}",
+            interface.unwrap_or_default()
+        ))),
+    }
+}
+
+fn token(data: &HashMap<String, OwnedVariant>) -> Option<String> {
+    [TOKEN, STARTUP_ID].into_iter().find_map(|key| {
+        let value = data.get(key)?;
+        String::try_from(value.clone())
+            .ok()
+            .filter(|token| !token.is_empty())
+    })
+}
+
+async fn call(names: &Names, request: Request, token: Option<String>) -> Result<Forwarded, Error> {
+    let bus = session().await?;
+    let mut replies = MessageStream::from(&bus);
+    let flags = match request {
+        Request::Quit => Flags::NO_AUTO_START,
+        Request::Show | Request::Hide | Request::Toggle => Flags::empty(),
+    };
+    let data: HashMap<&str, Variant> = token
+        .iter()
+        .map(|token| (TOKEN, Variant::from(token.as_str())))
+        .collect();
+    let message = Message::method_call(names.path.as_str(), request.member())
+        .destination(names.name.as_str())
+        .interface(names.name.as_str())
+        .with_flags(flags)
+        .build(&(data,))
+        .map_err(|error| {
+            tracing::warn!(%error, "cannot build the call");
+            CALL_FAILED
+        })?;
+    let serial = message.primary_header().serial_num();
+    bus.send(&message).await.map_err(|error| {
+        tracing::warn!(%error, "cannot send the call");
+        CALL_FAILED
+    })?;
+    while let Some(reply) = next(&mut replies).await {
+        let reply = reply.map_err(|error| {
+            tracing::warn!(%error, "the session bus connection failed");
+            CALL_FAILED
+        })?;
+        let header = reply.header();
+        if header.reply_serial() != Some(serial) {
+            continue;
+        }
+        let error = match reply.message_type() {
+            Type::MethodReturn => return Ok(Forwarded::Done),
+            Type::Error => header.error_name().map(|name| name.as_str().to_owned()),
+            Type::MethodCall | Type::Signal => continue,
+        };
+        if matches!(
+            error.as_deref(),
+            Some(SERVICE_UNKNOWN | NAME_HAS_NO_OWNER | NO_REPLY_ERROR)
+        ) {
+            return Ok(Forwarded::NoResident);
+        }
+        let text: Option<String> = reply.body().deserialize().ok();
+        tracing::warn!(
+            ?request,
+            error,
+            text,
+            "the running rappel refused the command"
+        );
+        return CALL_FAILED.into();
+    }
+    tracing::warn!("the session bus closed the connection before the answer");
+    CALL_FAILED.into()
+}
+
+async fn session() -> Result<Connection, Error> {
+    Connection::session().await.map_err(|error| {
+        tracing::warn!(%error, "cannot connect to the session bus");
+        NO_SESSION_BUS.into()
+    })
+}
+
+async fn next(stream: &mut MessageStream) -> Option<zbus::Result<Message>> {
+    poll_fn(|cx| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names() -> Names {
+        Names::new("io.rbk.rappel")
+    }
+
+    fn data(entries: &[(&str, Variant<'_>)]) -> HashMap<String, OwnedVariant> {
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.try_to_owned().unwrap()))
+            .collect()
+    }
+
+    // Exercises the names that the app ID gives on the bus.
+    // Simulates rappel's own app ID.
+    #[test]
+    fn derives_the_path_from_the_app_id() {
+        let names = names();
+        assert_eq!(names.name, "io.rbk.rappel");
+        assert_eq!(names.path, "/io/rbk/rappel");
+    }
+
+    // Exercises the methods that the object takes.
+    // Simulates calls of each method of rappel's interface, Activate of
+    // org.freedesktop.Application, and calls without an interface, as the
+    // D-Bus specification allows.
+    #[test]
+    fn takes_the_methods_of_both_interfaces() {
+        let names = names();
+        let path = Some("/io/rbk/rappel");
+        let ours = Some("io.rbk.rappel");
+        // Each method of rappel's interface is its request.
+        for (member, request) in [
+            ("Show", Request::Show),
+            ("Hide", Request::Hide),
+            ("Toggle", Request::Toggle),
+            ("Quit", Request::Quit),
+        ] {
+            assert_eq!(route(path, ours, member, &names), Ok(request));
+            assert_eq!(route(path, None, member, &names), Ok(request));
+        }
+        // Activate of the application interface shows the band.
+        assert_eq!(
+            route(path, Some(APPLICATION), "Activate", &names),
+            Ok(Request::Show)
+        );
+        assert_eq!(route(path, None, "Activate", &names), Ok(Request::Show));
+    }
+
+    // Exercises the errors that wrong calls get.
+    // Simulates a method that rappel lacks, a method of the other
+    // interface, another interface and another path.
+    #[test]
+    fn rejects_calls_that_it_does_not_have() {
+        let names = names();
+        let path = Some("/io/rbk/rappel");
+        // A method that neither interface has.
+        assert!(matches!(
+            route(path, Some("io.rbk.rappel"), "NewWindow", &names),
+            Err(fdo::Error::UnknownMethod(_))
+        ));
+        // Each interface keeps its own methods.
+        assert!(matches!(
+            route(path, Some("io.rbk.rappel"), "Activate", &names),
+            Err(fdo::Error::UnknownMethod(_))
+        ));
+        assert!(matches!(
+            route(path, Some(APPLICATION), "Toggle", &names),
+            Err(fdo::Error::UnknownMethod(_))
+        ));
+        // Another interface, and another path.
+        assert!(matches!(
+            route(path, Some("org.freedesktop.DBus.Peer"), "Ping", &names),
+            Err(fdo::Error::UnknownInterface(_))
+        ));
+        assert!(matches!(
+            route(Some("/"), Some("io.rbk.rappel"), "Show", &names),
+            Err(fdo::Error::UnknownObject(_))
+        ));
+    }
+
+    // Exercises the activation token of a call.
+    // Simulates the platform data of GIO and GNOME Shell, which carry the
+    // token under both keys, of a sender with only the older key, of one
+    // without a token, and of one with a value that is not a string.
+    #[test]
+    fn reads_the_token_from_the_platform_data() {
+        // Both keys: the activation token.
+        let both = data(&[
+            (STARTUP_ID, Variant::from("old")),
+            (TOKEN, Variant::from("new")),
+        ]);
+        assert_eq!(token(&both).as_deref(), Some("new"));
+        // The older key alone.
+        let old = data(&[(STARTUP_ID, Variant::from("old"))]);
+        assert_eq!(token(&old).as_deref(), Some("old"));
+        // No token, an empty one, or one that is not a string.
+        assert_eq!(token(&data(&[])), None);
+        assert_eq!(token(&data(&[(TOKEN, Variant::from(""))])), None);
+        assert_eq!(token(&data(&[(TOKEN, Variant::from(7u32))])), None);
+    }
+}

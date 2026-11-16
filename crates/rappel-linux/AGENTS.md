@@ -68,7 +68,22 @@ The root `AGENTS.md` applies; these invariants add to it.
   for a new one that Mutter ignores would empty the selection.
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`.
-- The hotkey runs on a D-Bus thread, the only async code here. Its tests
-  run rappel as a client of a `rappel-harness` session: in the test
-  process, the thread would reach the developer's own session bus and
-  portals.
+- The hotkey, the name `io.rbk.rappel` and a forwarded command each run on
+  a D-Bus thread of their own, with a connection of their own, the only
+  async code here. Their tests run rappel as a client of a
+  `rappel-harness` session: in the test process, the threads would reach
+  the developer's own session bus and portals.
+- The hotkey reaches the binary as a `Toggle` request, as the command of
+  `rappel toggle` does.
+- `claim` opens the stream of incoming calls before it asks for the name
+  with `DO_NOT_QUEUE`, so no call to the object is lost. It answers each
+  call by hand, without zbus's `ObjectServer`, and only then hands the
+  request to the main loop: the reply to `Quit` leaves before the process
+  can exit. `Quit` gives up the name before its reply, and every later call
+  gets `ServiceUnknown`, so a rappel started right after `rappel quit` finds
+  none running. Dropping the `Name` that `claim` returns gives up the name
+  too, waiting at most 1 s for the bus.
+- `forward` sends `Quit` with `NO_AUTO_START`, so that it starts no rappel,
+  and reads `ServiceUnknown`, `NameHasNoOwner` and `NoReply`, which the bus
+  sends when the callee leaves without a reply, as no rappel running.
+  `claim` and `forward` give up after 5 s without an answer.

@@ -1,4 +1,5 @@
 mod clipboard;
+mod instance;
 mod keyboard;
 mod placement;
 mod pointer;
@@ -11,6 +12,7 @@ pub mod errors {
 
 pub use clipboard::Selection;
 pub use errors::Error;
+pub use instance::{Claim, Forwarded, Name, Request, Requests, claim, forward};
 pub use placement::{Align, Anchor, Placement};
 pub use pointer::{Edge, PointerEvent, PointerKind, PointerShape};
 pub use portal::Shortcut;

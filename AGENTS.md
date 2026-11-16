@@ -284,7 +284,7 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   only, and their logs stay rare.
 - Never log the text that passes through the terminal: what the user types
   or pastes, what programs print, and the clipboard.
-- Async code only on the D-Bus thread in `rappel-linux`, and in the
+- Async code only on the D-Bus threads in `rappel-linux`, and in the
   developer tool `rappel-harness`, which drives GNOME Shell over D-Bus. No
   tokio.
 - Code that handles terminal input never panics, whatever bytes arrive.

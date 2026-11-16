@@ -163,7 +163,7 @@ impl Band {
                         Event::Key(event) => read.lock().unwrap().push(event),
                         Event::Pointer(event) => pointed.lock().unwrap().push(event),
                         Event::Paste(text) => paste.lock().unwrap().push(text),
-                        Event::Close | Event::Hotkey { .. } | Event::Wake => {}
+                        Event::Close | Event::Request { .. } | Event::Wake => {}
                     }
                 }
             }

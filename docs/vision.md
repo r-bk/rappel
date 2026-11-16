@@ -332,13 +332,15 @@ frame
 - **Key presses** are encoded and queued for the IO thread at once, without
   waiting for a frame.
 - **Resize** reflows the grid first, then tells the PTY (`TIOCSWINSZ`).
-- **D-Bus** code runs on a thread of its own, which stays inside one
-  `zbus::block_on` call for as long as its connection lives. zbus 6 runs the
-  connection's work on that thread, starting short-lived worker threads only
-  for a few blocking system calls, and a helper thread if `block_on` returns
-  while a connection is still alive
+- **D-Bus** code runs on threads of its own, one for each connection: the
+  one that owns rappel's name and serves its object (16), and the one of
+  the hotkey (8.5). Each stays inside one `zbus::block_on` call for as long
+  as its connection lives. zbus 6 runs a connection's work on the thread
+  that built it, starting short-lived worker threads only for a few
+  blocking system calls, and a helper thread if `block_on` returns while a
+  connection is still alive
   ([utils.rs](https://docs.rs/crate/zbus/6.2.0/source/src/utils.rs)). The
-  main loop talks to that thread over channels it can await, so that a
+  main loop talks to those threads over channels it can await, so that a
   blocking receive never stalls D-Bus traffic.
 - **Frame scheduling.**
   - When damage arrives and no frame callback is pending, render at once.
@@ -351,7 +353,7 @@ frame
 ### 7.1 Async code
 
 - Only D-Bus code is async, because zbus is async first.
-- That code runs on the D-Bus thread in `rappel-linux` and talks to the main
+- That code runs on the D-Bus threads in `rappel-linux` and talks to the main
   loop over channels. Everything else is synchronous: calloop runs
   callbacks, and the tab IO threads wait with `epoll`.
 - No tokio.

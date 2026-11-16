@@ -996,7 +996,7 @@ classDiagram
         Frame
         Focus
         Key
-        Hotkey
+        Request
         Close
         Wake
     }
