@@ -37,6 +37,7 @@ impl fmt::Display for Problem {
 #[derive(Default)]
 pub struct Config {
     text: String,
+    lines: Vec<usize>,
     document: KdlDocument,
     problems: RefCell<BTreeSet<Problem>>,
     asked: RefCell<Asked>,
@@ -77,6 +78,7 @@ impl Config {
         match KdlDocument::parse_v2(text) {
             Ok(document) => Self {
                 text: text.to_owned(),
+                lines: line_starts(text),
                 document,
                 ..Self::default()
             },
@@ -108,7 +110,7 @@ impl Config {
     }
 
     pub(crate) fn place(&self, offset: usize) -> Place {
-        place(&self.text, offset)
+        place(&self.text, &self.lines, offset)
     }
 
     pub(crate) fn ask_group(&self, offset: usize) {
@@ -156,6 +158,7 @@ impl Config {
     fn unparsed(text: &str) -> Self {
         Self {
             text: text.to_owned(),
+            lines: line_starts(text),
             ..Self::default()
         }
     }
@@ -168,25 +171,40 @@ fn unknown(name: &str, group: Option<&str>) -> String {
     }
 }
 
-fn place(text: &str, offset: usize) -> Place {
-    let before = &text[..text.floor_char_boundary(offset)];
-    let mut chars = before
-        .strip_prefix('\u{feff}')
-        .unwrap_or(before)
-        .chars()
-        .peekable();
-    let (mut line, mut column) = (1, 1);
-    while let Some(c) = chars.next() {
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
         match c {
-            '\r' if chars.peek() == Some(&'\n') => {}
+            '\r' if chars.peek().is_some_and(|&(_, next)| next == '\n') => {}
             '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}' => {
-                line += 1;
-                column = 1;
+                starts.push(at + c.len_utf8());
             }
-            _ => column += 1,
+            _ => {}
         }
     }
-    Place { line, column }
+    starts
+}
+
+fn place(text: &str, lines: &[usize], offset: usize) -> Place {
+    let offset = text.floor_char_boundary(offset);
+    let line = lines.partition_point(|&start| start <= offset).max(1);
+    let start = lines.get(line - 1).copied().unwrap_or(0);
+    let before = &text[start..offset];
+    if before.ends_with('\r') && text[offset..].starts_with('\n') {
+        return Place {
+            line: line + 1,
+            column: 1,
+        };
+    }
+    let before = match start {
+        0 => before.strip_prefix('\u{feff}').unwrap_or(before),
+        _ => before,
+    };
+    Place {
+        line,
+        column: before.chars().count() + 1,
+    }
 }
 
 #[cfg(test)]
@@ -197,15 +215,40 @@ mod tests {
         Place { line, column }
     }
 
+    fn place_of(text: &str, offset: usize) -> Place {
+        place(text, &line_starts(text), offset)
+    }
+
+    fn scan(text: &str, offset: usize) -> Place {
+        let before = &text[..text.floor_char_boundary(offset)];
+        let mut chars = before
+            .strip_prefix('\u{feff}')
+            .unwrap_or(before)
+            .chars()
+            .peekable();
+        let (mut line, mut column) = (1, 1);
+        while let Some(c) = chars.next() {
+            match c {
+                '\r' if chars.peek() == Some(&'\n') => {}
+                '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}' => {
+                    line += 1;
+                    column = 1;
+                }
+                _ => column += 1,
+            }
+        }
+        Place { line, column }
+    }
+
     // Exercises the line and column of an offset.
     // Simulates a problem in the middle of a file with plain LF lines.
     #[test]
     fn counts_lines_and_columns_from_one() {
         let text = "edge top\nwidth \"80%\"\n";
         // The first byte is at 1:1.
-        assert_eq!(place(text, 0), at(1, 1));
+        assert_eq!(place_of(text, 0), at(1, 1));
         // The value of width is on the second line, after "width ".
-        assert_eq!(place(text, text.find('"').unwrap()), at(2, 7));
+        assert_eq!(place_of(text, text.find('"').unwrap()), at(2, 7));
     }
 
     // Exercises every newline of KDL 2.0, with CRLF counted once.
@@ -215,7 +258,7 @@ mod tests {
         // Put one of each newline between short lines.
         let text = "a\r\nb\rc\nd\u{85}e\u{b}f\u{c}g\u{2028}h\u{2029}i";
         // The last letter is on the ninth line.
-        assert_eq!(place(text, text.find('i').unwrap()), at(9, 1));
+        assert_eq!(place_of(text, text.find('i').unwrap()), at(9, 1));
     }
 
     // Exercises columns in characters rather than bytes.
@@ -224,7 +267,7 @@ mod tests {
     fn counts_columns_in_characters() {
         // Two characters of two bytes each come before the value.
         let text = "family \"\u{e9}\u{e9}\" 1";
-        assert_eq!(place(text, text.find('1').unwrap()), at(1, 13));
+        assert_eq!(place_of(text, text.find('1').unwrap()), at(1, 13));
     }
 
     // Exercises the byte order mark at the start of a file.
@@ -233,7 +276,7 @@ mod tests {
     #[test]
     fn skips_the_byte_order_mark() {
         let text = "\u{feff}edge top";
-        assert_eq!(place(text, text.find('t').unwrap()), at(1, 6));
+        assert_eq!(place_of(text, text.find('t').unwrap()), at(1, 6));
     }
 
     // Exercises offsets that are not on a character or past the end.
@@ -242,8 +285,33 @@ mod tests {
     fn clamps_offsets_into_the_text() {
         let text = "\u{e9}x";
         // An offset inside the first character counts it as not yet read.
-        assert_eq!(place(text, 1), at(1, 1));
+        assert_eq!(place_of(text, 1), at(1, 1));
         // An offset past the end lands after the last character.
-        assert_eq!(place(text, 100), at(1, 3));
+        assert_eq!(place_of(text, 100), at(1, 3));
+    }
+
+    // Exercises the lookup of a place through the starts of the lines.
+    // Simulates every offset of texts with each newline of KDL, CRLF lines,
+    // a byte order mark and characters of several bytes, and compares the
+    // place with the one that a scan from the start of the text gives.
+    #[test]
+    fn finds_the_place_that_a_scan_finds() {
+        let texts = [
+            "",
+            "edge top\nwidth \"80%\"\n",
+            "a\r\nb\rc\nd\u{85}e\u{b}f\u{c}g\u{2028}h\u{2029}i",
+            "\u{feff}edge top\r\n\r\nfamily \"\u{e9}\u{e9}\" 1\r",
+            "\r\n\r\r\n\n",
+        ];
+        for text in texts {
+            // Look up every offset, past the end too, both ways.
+            for offset in 0..=text.len() + 1 {
+                assert_eq!(
+                    place_of(text, offset),
+                    scan(text, offset),
+                    "{text:?} at {offset}"
+                );
+            }
+        }
     }
 }
