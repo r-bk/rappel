@@ -101,6 +101,7 @@ pub struct PlatformOptions {
     pub title: String,
     pub placement: Placement,
     pub window: bool,
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -265,6 +266,28 @@ impl Platform {
 
     pub fn surface_handle(&self) -> Result<WaylandSurfaceHandle, Error> {
         Ok(WaylandSurfaceHandle::new(self.state.surface.clone())?)
+    }
+
+    pub fn band_size(&self) -> Option<(u32, u32, f64)> {
+        self.state.band.as_ref()?;
+        let state = &self.state;
+        let output = state
+            .placement
+            .monitor
+            .as_deref()
+            .and_then(|name| state.output_named(name))
+            .or_else(|| state.outputs.outputs().next());
+        let info = output.and_then(|output| state.outputs.info(&output));
+        let scale = f64::from(info.as_ref().map_or(1, |info| info.scale_factor).max(1));
+        let area = info
+            .and_then(|info| info.logical_size)
+            .and_then(|(width, height)| {
+                Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
+            })
+            .filter(|&(width, height)| width > 0 && height > 0)
+            .unwrap_or(FALLBACK_SIZE);
+        let band = state.placement.layout(area, scale);
+        Some((band.width, band.height, scale))
     }
 
     pub fn set_window_size(&mut self, width: u32, height: u32) {
@@ -556,13 +579,16 @@ impl Platform {
             opaque: false,
             events: Vec::new(),
         };
-        if state.band.is_some() && state.placement.monitor.is_some() {
+        let hidden = state.band.is_some() && options.hidden;
+        if state.band.is_some() && (state.placement.monitor.is_some() || hidden) {
             queue.roundtrip(&mut state).map_err(|error| {
                 tracing::warn!(%error, "the connection to the compositor failed");
                 DISCONNECTED
             })?;
         }
-        state.map();
+        if !hidden {
+            state.map();
+        }
         WaylandSource::new(connection.clone(), queue)
             .insert(event_loop.handle())
             .map_err(|error| {

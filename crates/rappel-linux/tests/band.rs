@@ -101,6 +101,7 @@ impl Band {
                     ..Placement::default()
                 },
                 window: window.is_some(),
+                hidden: false,
             };
             let mut platform = Platform::connect_to(&socket, &options).unwrap();
             if let Some((width, height)) = window {
@@ -480,6 +481,59 @@ fn reports_the_size_of_every_new_toplevel() {
             band.check();
             let count = band.configures.load(Ordering::Relaxed);
             Ok((count > configured).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises a band that starts hidden on GNOME Shell.
+// Simulates the resident rappel started with the session: it shows no
+// window until it maps one, and knows the size that the band will have
+// from the monitor and the placement, so that its shell can start at once.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn starts_hidden_until_it_maps() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Connect hidden, with a band as wide as the monitor.
+    let options = PlatformOptions {
+        app_id: APP_ID.to_owned(),
+        title: "rappel".to_owned(),
+        placement: Placement {
+            width: 1.0,
+            height: BAND_HEIGHT,
+            ..Placement::default()
+        },
+        window: false,
+        hidden: true,
+    };
+    let mut platform = Platform::connect_to(&session.wayland_socket(), &options).unwrap();
+    // The band takes the whole width of the monitor of 1280 by 800
+    // logical pixels at scale 1, and 30% of its height.
+    assert_eq!(platform.band_size(), Some((1280, 240, 1.0)));
+    // While events pass, no window of rappel shows and none is configured.
+    let mut configured = false;
+    for _ in 0..5 {
+        let events = platform.dispatch(Some(Duration::from_millis(100))).unwrap();
+        configured |= events
+            .iter()
+            .any(|event| matches!(event, Event::Configure { .. }));
+    }
+    assert!(!configured);
+    let windows = session.windows().unwrap();
+    assert!(windows.iter().all(|window| window.app_id != APP_ID));
+    // Mapping the band creates its window, which is configured.
+    platform.map();
+    session
+        .wait_for("rappel's window to show", |session| {
+            let events = platform.dispatch(Some(Duration::from_millis(20))).unwrap();
+            configured |= events
+                .iter()
+                .any(|event| matches!(event, Event::Configure { .. }));
+            let shown = session
+                .windows()?
+                .iter()
+                .any(|window| window.app_id == APP_ID);
+            Ok((shown && configured).then_some(()))
         })
         .unwrap();
 }
@@ -888,6 +942,7 @@ fn wakes_the_event_loop_from_another_thread() {
             ..Placement::default()
         },
         window: false,
+        hidden: false,
     };
     let mut platform = Platform::connect_to(&session.wayland_socket(), &options).unwrap();
     let waker = platform.waker().unwrap();
