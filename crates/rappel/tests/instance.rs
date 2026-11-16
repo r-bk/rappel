@@ -2,37 +2,19 @@ mod common;
 
 use std::{
     fs,
-    os::unix::net::UnixStream,
     process::ExitStatus,
-    thread::{self, JoinHandle},
+    thread,
     time::{Duration, Instant},
 };
 
 use common::{
     APP_ID, Band, configure, default_band, focused, foreground, lavapipe, logged, logs,
-    rappel_window, rgb, run, sample, session, start_with, work_area,
+    rappel_window, reference_client, rgb, run, sample, session, start_with, work_area,
 };
-use rappel_harness::{Error, Session, Window, reference};
-use wayland_client::Connection;
+use rappel_harness::{Session, Window, reference};
 
 const KEY_A: u32 = 30;
 const LAUNCH_ENDS: Duration = Duration::from_secs(10);
-
-fn reference_client(session: &mut Session) -> (JoinHandle<Result<(), Error>>, Window) {
-    let socket = session.wayland_socket();
-    let client = thread::spawn(move || {
-        let stream = UnixStream::connect(socket).unwrap();
-        let connection = Connection::from_socket(stream).unwrap();
-        reference::run(&connection)
-    });
-    let window = session
-        .wait_for("the reference client to get the focus", |session| {
-            assert!(!client.is_finished(), "the reference client stopped");
-            focused(session, reference::APP_ID)
-        })
-        .unwrap();
-    (client, window)
-}
 
 fn click_below_the_band(session: &mut Session, below: &Window) {
     let [_, top, _, height] = work_area(session);

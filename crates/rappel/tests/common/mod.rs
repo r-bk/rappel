@@ -1,9 +1,17 @@
 #![allow(dead_code)]
 
-use std::{ffi::OsString, fs, path::Path, process::ExitStatus};
+use std::{
+    ffi::OsString,
+    fs,
+    os::unix::net::UnixStream,
+    path::Path,
+    process::ExitStatus,
+    thread::{self, JoinHandle},
+};
 
-use rappel_harness::{App, Client, Error, Session, SessionOptions, Window};
+use rappel_harness::{App, Client, Error, Session, SessionOptions, Window, reference};
 use rappel_ui::Palette;
+use wayland_client::Connection;
 
 pub const APP_ID: &str = "io.rbk.rappel";
 const VULKAN_DRIVERS: &str = "/usr/share/vulkan/icd.d";
@@ -36,6 +44,22 @@ pub fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error>
         .windows()?
         .into_iter()
         .find(|window| window.app_id == app_id && window.focused))
+}
+
+pub fn reference_client(session: &mut Session) -> (JoinHandle<Result<(), Error>>, Window) {
+    let socket = session.wayland_socket();
+    let client = thread::spawn(move || {
+        let stream = UnixStream::connect(socket).unwrap();
+        let connection = Connection::from_socket(stream).unwrap();
+        reference::run(&connection)
+    });
+    let window = session
+        .wait_for("the reference client to get the focus", |session| {
+            assert!(!client.is_finished(), "the reference client stopped");
+            focused(session, reference::APP_ID)
+        })
+        .unwrap();
+    (client, window)
 }
 
 pub fn sample() -> OsString {
