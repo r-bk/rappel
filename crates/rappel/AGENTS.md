@@ -28,13 +28,16 @@ The binary (vision 6.1): it wires the library crates together. The root
   draws it, except while the window is maximized or fullscreen. On a GPU
   without premultiplied alpha the window has no margin, and a resize
   starts 5 px inside its edges.
-- rappel reads `config.kdl` once, at start, before it connects to Wayland.
-  It logs each problem in the file as a warning, as
-  `path:line:column: message`, once every setting is read, since a name
-  that no setting has is a problem only then. A file that cannot be read
-  or does not parse leaves every default, and a wrong value leaves the
-  default of its setting. The opacity applies in both modes, the
-  placement to the band alone.
+- rappel reads `config.kdl`, or the file that `--config` names, once, at
+  start, before it connects to Wayland. A named file that does not exist
+  stops rappel with `NO_SUCH_FILE` and the usage, and one that cannot be
+  read with the error of `rappel-config`. It logs each problem in the file
+  as a warning, as `path:line:column: message`, once every setting is
+  read, since a name that no setting has is a problem only then. A file at
+  the XDG path that cannot be read, and any file that does not parse,
+  leaves every default, and a wrong value leaves the default of its
+  setting. The opacity applies in both modes, the placement to the band
+  alone.
 - `rappel config defaults` prints `DEFAULTS` and reads no file. A test
   reads that text back as the defaults that rappel takes, so the two
   cannot drift apart.

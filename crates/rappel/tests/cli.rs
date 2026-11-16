@@ -51,3 +51,49 @@ fn rejects_config_without_a_command() {
     );
     assert!(text.contains("usage: rappel"), "{text}");
 }
+
+// Exercises --config naming a file that does not exist.
+// Simulates a mistyped path: rappel names the error, prints the usage and
+// exits with failure, before it connects to a compositor.
+#[test]
+fn rejects_a_missing_config_file() {
+    // Name a file that the fixtures do not have.
+    let missing = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/missing.kdl");
+    let output = Command::new(RAPPEL)
+        .args(["--config", missing])
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .unwrap();
+    // It fails, names the error with the path, and prints the usage.
+    assert!(!output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        text.contains("rappel: the file that --config names does not exist"),
+        "{text}"
+    );
+    assert!(text.contains(missing), "{text}");
+    assert!(text.contains("usage: rappel"), "{text}");
+}
+
+// Exercises --config naming a file that exists but cannot be read.
+// Simulates a directory given in place of a file: rappel names the error
+// and exits with failure, without the usage, since the command line is
+// right.
+#[test]
+fn rejects_a_config_file_that_cannot_be_read() {
+    // Name the fixtures directory.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let output = Command::new(RAPPEL)
+        .args(["--config", dir])
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .unwrap();
+    // It fails with the error of rappel-config, and without the usage.
+    assert!(!output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        text.contains("rappel: the config file cannot be read"),
+        "{text}"
+    );
+    assert!(!text.contains("usage:"), "{text}");
+}
