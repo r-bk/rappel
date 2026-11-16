@@ -1,4 +1,4 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 
 use rappel_text::RasterKind;
 
@@ -16,14 +16,14 @@ pub struct Options {
 }
 
 impl Command {
-    pub fn parse(args: &[String]) -> Result<Command, Error> {
+    pub fn parse(args: &[OsString]) -> Result<Command, Error> {
         match args {
             [config, rest @ ..] if config == "config" => Command::config(rest),
             _ => Options::parse(args).map(Command::Run),
         }
     }
 
-    fn config(args: &[String]) -> Result<Command, Error> {
+    fn config(args: &[OsString]) -> Result<Command, Error> {
         match args {
             [] => {
                 tracing::warn!("rappel config needs a command, such as defaults");
@@ -32,12 +32,12 @@ impl Command {
             [command, extra @ ..] if command == "defaults" => match extra {
                 [] => Ok(Command::Defaults),
                 [arg, ..] => {
-                    tracing::warn!(arg, "rappel config defaults takes no option");
+                    tracing::warn!(?arg, "rappel config defaults takes no option");
                     NO_SUCH_OPTION.into()
                 }
             },
             [command, ..] => {
-                tracing::warn!(command, "rappel config has no such command");
+                tracing::warn!(?command, "rappel config has no such command");
                 NO_SUCH_COMMAND.into()
             }
         }
@@ -45,11 +45,11 @@ impl Command {
 }
 
 impl Options {
-    pub fn parse(args: &[String]) -> Result<Options, Error> {
+    pub fn parse(args: &[OsString]) -> Result<Options, Error> {
         let mut options = Options { window: false };
         for arg in args {
             if arg != "--window" {
-                tracing::warn!(arg, "rappel has no such option");
+                tracing::warn!(?arg, "rappel has no such option");
                 return NO_SUCH_OPTION.into();
             }
             options.window = true;
@@ -80,10 +80,12 @@ pub fn raster(value: Option<&OsStr>) -> RasterKind {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::ffi::OsStringExt;
+
     use super::*;
 
     fn command(args: &[&str]) -> Result<Command, Error> {
-        let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         Command::parse(&args)
     }
 
@@ -107,6 +109,16 @@ mod tests {
             parse(&["--window", "--opacity", "0.8"]).unwrap_err().kind(),
             NO_SUCH_OPTION
         );
+    }
+
+    // Exercises an argument that is not UTF-8.
+    // Simulates a byte of a legacy encoding on the command line, which
+    // rappel reads as the system gives it.
+    #[test]
+    fn rejects_an_argument_that_is_not_utf8() {
+        // The argument is an option that rappel does not have.
+        let args = [OsString::from_vec(b"--\xff".to_vec())];
+        assert_eq!(Command::parse(&args).unwrap_err().kind(), NO_SUCH_OPTION);
     }
 
     // Exercises the choice of window mode.
