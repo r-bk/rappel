@@ -1001,8 +1001,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
     longer list with a comment on each. A setting given twice keeps the
     later value, as KDL keeps the rightmost of two equal properties
     ([spec](https://github.com/kdl-org/kdl/blob/89c1087d5e7f530de328f18b6a0fad54ca8ea227/draft-marchan-kdl2.md#property)),
-    and rappel logs a warning that names both places. Values that make
-    sense only together, such as the two themes of 14.1, stay properties.
+    and rappel logs a warning that names both places. A name that is not
+    a setting gets a warning at its place, so that a misspelled setting
+    does not keep its default without a word. Values that make sense only
+    together, such as the two themes of 14.1, stay properties.
 
     ```kdl
     placement height="50%"

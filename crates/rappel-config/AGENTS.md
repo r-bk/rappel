@@ -28,6 +28,10 @@ The config file, `config.kdl`, and the reader over its nodes (vision 6.1,
   `None`, not as the value before it.
 - `Config::problems` lists each problem once, in the order of the file, so
   that a setting read twice is reported once.
+- `Config::problems` also reports every node and property that no reader
+  asked for as a group or a setting, as a name that is not a setting. A
+  group that no reader asked for is reported alone, without what it holds.
+  So the caller takes the problems once every crate has read its settings.
 - Tests read fixture files under `tests/fixtures`. Text that a fixture
   would hide, such as CRLF lines or a byte that is not UTF-8, is parsed
   from bytes in the test.

@@ -203,6 +203,41 @@ fn names_the_choices_of_a_wrong_name() {
     assert!(messages.contains(&"1:17: edge takes nothing".to_string()));
 }
 
+// Exercises names that no reader asks for.
+// Simulates misspelled settings at the top level, as a property and as a
+// child node of a group, and a group that rappel does not have, beside
+// settings spelled right.
+#[test]
+fn reports_names_that_no_reader_asks_for() {
+    // Load the file and read every setting.
+    let config = load("unknown.kdl");
+    let settings = read(&config);
+    // Check that the settings spelled right are read.
+    assert_eq!(settings.edge, Some(Edge::Bottom));
+    assert_eq!(settings.opacity, Some(0.9));
+    // Check that each misspelled name is reported at its place, and the
+    // unknown group alone, without the names inside it.
+    assert_eq!(
+        messages(&config),
+        [
+            "1:1: opactiy is not a setting",
+            "2:11: heigth is not a setting of placement",
+            "3:5: widht is not a setting of placement",
+            "6:1: theme is not a setting",
+        ]
+    );
+    // Parse a group inside a group with a misspelled setting, and read the
+    // font's fallback.
+    let config = Config::parse(b"font {\n    fallback {\n        colour 1\n    }\n}\n");
+    let fallback = config.root().group("font").group("fallback");
+    assert!(fallback.setting("size").is_none());
+    // Check that the name is reported with the group that holds it.
+    assert_eq!(
+        messages(&config),
+        ["3:9: colour is not a setting of fallback"]
+    );
+}
+
 // Exercises a group inside a group, given twice, and a setting with an empty
 // block of children.
 // Simulates the settings of a font's fallback, in the nested form.
