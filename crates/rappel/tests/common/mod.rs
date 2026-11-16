@@ -1,9 +1,12 @@
+#![allow(dead_code)]
+
 use std::{ffi::OsString, fs, path::Path};
 
 use rappel_harness::{App, Client, Error, Session, SessionOptions, Window};
 
 pub const APP_ID: &str = "io.rbk.rappel";
 const VULKAN_DRIVERS: &str = "/usr/share/vulkan/icd.d";
+const DEFAULT_SIZE: f64 = 0.8;
 
 pub fn logs() {
     let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
@@ -74,6 +77,28 @@ pub fn start_with(
         })
         .unwrap();
     rappel
+}
+
+pub fn configure(session: &Session, text: &str) {
+    let dir = session.dir().join("config").join("rappel");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("config.kdl"), text).unwrap();
+}
+
+pub fn work_area(session: &Session) -> [i32; 4] {
+    session
+        .eval(
+            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
+            [a.x, a.y, a.width, a.height]",
+        )
+        .unwrap()
+}
+
+pub fn default_band(session: &Session) -> [i32; 4] {
+    let [x, y, width, height] = work_area(session);
+    let band_width = (f64::from(width) * DEFAULT_SIZE).round() as i32;
+    let band_height = (f64::from(height) * DEFAULT_SIZE).round() as i32;
+    [x + (width - band_width) / 2, y, band_width, band_height]
 }
 
 pub fn logged(dir: &Path, text: &str) -> bool {

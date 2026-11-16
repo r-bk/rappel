@@ -1,0 +1,172 @@
+mod common;
+
+use common::{configure, default_band, lavapipe, logged, logs, session, start_with, work_area};
+use rappel_harness::{Client, Session};
+use rappel_ui::Palette;
+
+type Probes = Vec<(u32, u32)>;
+
+const INSIDE: i32 = 2;
+const OUTSIDE: i32 = 3;
+
+fn rgb(pixel: [u8; 4]) -> [u8; 3] {
+    [pixel[0], pixel[1], pixel[2]]
+}
+
+fn background() -> [u8; 3] {
+    let color = Palette::default().background;
+    [color.r, color.g, color.b]
+}
+
+fn close(a: [u8; 3], b: [u8; 3]) -> bool {
+    (0..3).all(|c| a[c].abs_diff(b[c]) <= 2)
+}
+
+fn start(session: &mut Session) -> Client {
+    let vars = [("VK_DRIVER_FILES", lavapipe()), ("SHELL", "/bin/sh".into())];
+    start_with(session, &[], vars)
+}
+
+fn band(session: &Session, width: f64, height: f64) -> (i32, i32, [i32; 4]) {
+    let area = work_area(session);
+    let band_width = (f64::from(area[2]) * width).round() as i32;
+    let band_height = (f64::from(area[3]) * height).round() as i32;
+    (band_width, band_height, area)
+}
+
+fn probes(band: [i32; 4], area: [i32; 4]) -> (Probes, Probes) {
+    let [x, y, width, height] = band;
+    let (middle_x, middle_y) = (x + width / 2, y + height / 2);
+    let inside = vec![
+        (x + INSIDE, middle_y),
+        (x + width - 1 - INSIDE, middle_y),
+        (middle_x, y + INSIDE),
+        (middle_x, y + height - 1 - INSIDE),
+    ];
+    let outside = [
+        (x - OUTSIDE, middle_y),
+        (x + width - 1 + OUTSIDE, middle_y),
+        (middle_x, y - OUTSIDE),
+        (middle_x, y + height - 1 + OUTSIDE),
+    ];
+    let [left, top, area_width, area_height] = area;
+    let in_area = |&(px, py): &(i32, i32)| {
+        (left..left + area_width).contains(&px) && (top..top + area_height).contains(&py)
+    };
+    let points = |points: &[(i32, i32)]| {
+        points
+            .iter()
+            .filter(|point| in_area(point))
+            .map(|&(px, py)| (px as u32, py as u32))
+            .collect()
+    };
+    (points(&inside), points(&outside))
+}
+
+fn wait_for_band(session: &mut Session, rappel: &mut Client, band: [i32; 4]) {
+    let (inside, outside) = probes(band, work_area(session));
+    session
+        .wait_for("the band in its place", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let frame = session.frame()?;
+            let filled = inside
+                .iter()
+                .all(|&(x, y)| close(rgb(frame.pixel(x, y)), background()));
+            let clear = outside
+                .iter()
+                .all(|&(x, y)| !close(rgb(frame.pixel(x, y)), background()));
+            Ok((filled && clear).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises the bottom edge, given as a property.
+// Simulates a band that rises from the bottom of the work area, 40% high,
+// at the default width in the middle.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn places_the_band_at_the_bottom_edge() {
+    logs();
+    let mut session = session(1);
+    // Write the edge and the height as properties of the placement.
+    configure(&session, "placement edge=\"bottom\" height=\"40%\"\n");
+    let (width, height, [x, y, area_width, area_height]) = band(&session, 0.8, 0.4);
+    // Start rappel: the band touches the bottom of the work area, and the
+    // desktop shows above and beside it.
+    let mut rappel = start(&mut session);
+    let band = [
+        x + (area_width - width) / 2,
+        y + area_height - height,
+        width,
+        height,
+    ];
+    wait_for_band(&mut session, &mut rappel, band);
+}
+
+// Exercises the width and the alignment, given as child nodes.
+// Simulates a band half as wide as the work area, on its right, at the
+// default height at the top.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn places_a_narrow_band_on_the_right() {
+    logs();
+    let mut session = session(1);
+    // Write the width and the alignment as child nodes of the placement.
+    configure(
+        &session,
+        "placement {\n    width \"50%\"\n    align \"right\"\n}\n",
+    );
+    let (width, height, [x, y, area_width, _]) = band(&session, 0.5, 0.8);
+    // Start rappel: the band touches the right edge of the work area, and
+    // the desktop shows left of it and below it.
+    let mut rappel = start(&mut session);
+    let band = [x + area_width - width, y, width, height];
+    wait_for_band(&mut session, &mut rappel, band);
+}
+
+// Exercises the gap, given as a property beside a height given as a child
+// node.
+// Simulates a band that hangs 40 logical pixels below the top of the work
+// area, half as high as it.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn leaves_a_gap_above_the_band() {
+    logs();
+    let mut session = session(1);
+    // Write the gap as a property, and the height as a child node.
+    configure(&session, "placement gap=40 {\n    height \"50%\"\n}\n");
+    let (width, height, [x, y, area_width, _]) = band(&session, 0.8, 0.5);
+    // Start rappel: the desktop shows in the gap above the band.
+    let mut rappel = start(&mut session);
+    let band = [x + (area_width - width) / 2, y + 40, width, height];
+    wait_for_band(&mut session, &mut rappel, band);
+}
+
+// Exercises a config file with a wrong value and a misspelled setting.
+// Simulates an opacity out of range and a height misspelled in the
+// placement: rappel logs both with the path and the place, and shows an
+// opaque band in the default place.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn logs_wrong_settings_and_keeps_the_defaults() {
+    logs();
+    let mut session = session(1);
+    // Write the two mistakes.
+    configure(&session, "opacity 2\nplacement heigth=\"50%\"\n");
+    let band = default_band(&session);
+    // Start rappel: the band is opaque, 80% wide and high, in the middle of
+    // the top edge.
+    let mut rappel = start(&mut session);
+    wait_for_band(&mut session, &mut rappel, band);
+    // Each mistake is logged after the path of the file, at its place.
+    let path = session.dir().join("config/rappel/config.kdl");
+    let path = path.display();
+    assert!(logged(
+        session.dir(),
+        &format!("{path}:1:9: opacity takes a number from 0 to 1")
+    ));
+    assert!(logged(
+        session.dir(),
+        &format!("{path}:2:11: heigth is not a setting of placement")
+    ));
+}

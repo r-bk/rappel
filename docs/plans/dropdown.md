@@ -295,7 +295,11 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
   alt-tab and the overview no longer list it.
 - From step 4 the band is 80% wide and 80% high, centered at the top of the
   work area. Until then it was as wide as the work area and half as high.
-  `--opacity` and `--monitor` give an error; the file takes their settings.
+  `--opacity` and `--monitor` give an error; the file takes their settings,
+  and its opacity applies in window mode too. At a fractional scale the
+  band's place and size round down to whole device pixels; until then its
+  height rounded to the nearest logical pixel. A name in the file that is
+  not a setting gets a warning.
 - From step 5 a second `rappel` shows the band of the first instead of
   opening a band of its own, and a show without an activation token creates
   the window. Until then rappel ignored a hotkey without a token.

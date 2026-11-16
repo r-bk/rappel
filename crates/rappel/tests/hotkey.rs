@@ -2,7 +2,10 @@ mod common;
 
 use std::{ffi::OsString, fs, os::unix::net::UnixStream, path::Path, thread, time::Duration};
 
-use common::{APP_ID, focused, lavapipe, logged, logs, sample, session, start, start_with};
+use common::{
+    APP_ID, configure, default_band, focused, lavapipe, logged, logs, sample, session, start,
+    start_with, work_area,
+};
 use rappel_harness::{Area, Client, Error, Session, Window, reference};
 use rappel_ui::Palette;
 use wayland_client::Connection;
@@ -58,7 +61,8 @@ impl Band {
             })
             .unwrap();
         let window = rappel_window(session).unwrap().unwrap();
-        let block = ((window.x + 3) as u32, (window.y + 3) as u32);
+        let [x, y, ..] = default_band(session);
+        let block = ((x + 3) as u32, (y + 3) as u32);
         let desktop = rgb(desktop.pixel(block.0, block.1));
         assert_ne!(
             desktop,
@@ -147,12 +151,15 @@ fn takes_the_focus_on_the_hotkey() {
 // Simulates a user who presses F11 while rappel has the focus, which
 // destroys rappel's window, and F11 again, which shows the band in a new
 // window. That window lets clicks through outside the band, as the first
-// one did, while the band takes its own.
+// one did, while the band takes its own. The band is half as high as the
+// work area, so that it shows the whole sample and leaves the reference
+// client in part below it.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn remaps_the_band_on_the_hotkey() {
     logs();
     let mut session = session(1);
+    configure(&session, "placement height=\"50%\"\n");
     // Start the reference client, which the band will cover in part.
     let socket = session.wayland_socket();
     let client = thread::spawn(move || {
@@ -179,7 +186,8 @@ fn remaps_the_band_on_the_hotkey() {
     assert_ne!(window.id, band.window.id);
     assert_eq!(window.title, band.window.title);
     // A click on the reference client below the band reaches it.
-    let band_bottom = window.y + window.height / 2;
+    let [_, top, _, height] = work_area(&session);
+    let band_bottom = top + (f64::from(height) * 0.5).round() as i32;
     let target = (below.x + below.width / 2, below.y + below.height - 10);
     assert!(target.1 > band_bottom);
     session

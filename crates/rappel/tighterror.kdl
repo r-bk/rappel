@@ -1,9 +1,6 @@
 module errors {
     category Args {
         error NO_SUCH_OPTION display="the command line has an unknown option"
-        error NO_VALUE display="an option has no value"
-        error BAD_VALUE display="an option has a wrong value"
-        error CONFLICTING_OPTIONS display="the command line has options that do not go together"
     }
     category Io {
         error NO_EVENTFD display="the IO thread cannot be woken"
