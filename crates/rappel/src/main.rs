@@ -19,7 +19,8 @@ use std::{
 };
 
 use rappel_linux::{
-    Event, Platform, PlatformOptions, PointerEvent, PointerKind, PointerShape, Selection, Shortcut,
+    Event, Platform, PlatformOptions, PointerEvent, PointerKind, PointerShape, Request, Selection,
+    Shortcut,
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
@@ -239,16 +240,17 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
                     pending = true;
                 }
                 Event::Close => return Ok(()),
-                Event::Hotkey { token: Some(token) } => {
-                    match toggle.hotkey(Instant::now(), focused) {
-                        Hotkey::Show => {
-                            platform.map();
-                            platform.activate(token);
-                        }
-                        Hotkey::Activate => platform.activate(token),
-                        Hotkey::Fade => pending = true,
+                Event::Request {
+                    request: Request::Toggle,
+                    token: Some(token),
+                } => match toggle.hotkey(Instant::now(), focused) {
+                    Hotkey::Show => {
+                        platform.map();
+                        platform.activate(token);
                     }
-                }
+                    Hotkey::Activate => platform.activate(token),
+                    Hotkey::Fade => pending = true,
+                },
                 Event::Key(event) => {
                     let Some(io) = &io else {
                         continue;
@@ -265,11 +267,12 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
                         None => pending |= io.send_key(&event),
                     }
                 }
-                Event::Hotkey { token: None } => {
+                Event::Request { token: None, .. } => {
                     tracing::info!(
                         "the hotkey came without an activation token, so rappel ignores it"
                     );
                 }
+                Event::Request { .. } => {}
                 Event::Pointer(event) => {
                     let leave = event.kind == PointerKind::Leave;
                     let held = strip_input.holds() || pointer.holds();

@@ -639,7 +639,7 @@ classDiagram
         <<rappel-linux>>
         Key(KeyEvent)
         Focus(bool)
-        Hotkey(token)
+        Request(request, token)
     }
     class KeyboardEvents {
         <<rappel-linux>>
