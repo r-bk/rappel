@@ -3,6 +3,7 @@ mod bindings;
 mod frame;
 mod io;
 mod pointer;
+mod settings;
 mod strip;
 mod toggle;
 
@@ -16,8 +17,7 @@ use std::{
 };
 
 use rappel_linux::{
-    Event, Placement, Platform, PlatformOptions, PointerEvent, PointerKind, PointerShape,
-    Selection, Shortcut,
+    Event, Platform, PlatformOptions, PointerEvent, PointerKind, PointerShape, Selection, Shortcut,
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
@@ -32,13 +32,13 @@ use crate::{
     frame::{Frame, Hit, MARGIN},
     io::Io,
     pointer::Pointer,
+    settings::Settings,
     strip::{Action, Strip},
     toggle::{Hotkey, Toggle},
 };
 
 const APP_ID: &str = "io.rbk.rappel";
 const TITLE: &str = "rappel";
-const BAND_HEIGHT: f64 = 0.5;
 const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
 const RETRY: Duration = Duration::from_millis(16);
@@ -50,8 +50,7 @@ const HOTKEY_TRIGGER: &str = "F11";
 const WINDOW_COLS: u32 = 80;
 const WINDOW_ROWS: u32 = 24;
 const MIN_COLS: u32 = 2;
-const USAGE: &str = "usage: rappel [--opacity <0 to 1>] [--monitor <connector>]
-       rappel --window [--opacity <0 to 1>]";
+const USAGE: &str = "usage: rappel [--window]";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sync {
@@ -90,7 +89,7 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    match Options::parse(&args).and_then(|options| run(&options)) {
+    match Options::parse(&args).and_then(|options| run(&options, &Settings::load())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("rappel: {e}");
@@ -102,17 +101,12 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(options: &Options) -> Result<(), Error> {
+fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
     let instance = Instance::default();
     let mut platform = Platform::connect(&PlatformOptions {
         app_id: APP_ID.to_owned(),
         title: TITLE.to_owned(),
-        placement: Placement {
-            monitor: options.monitor.clone(),
-            width: 1.0,
-            height: BAND_HEIGHT,
-            ..Placement::default()
-        },
+        placement: settings.placement.clone(),
         window: options.window,
     })?;
     let mut renderer = WindowRenderer::new(
@@ -126,9 +120,9 @@ fn run(options: &Options) -> Result<(), Error> {
         "the band is drawn by this GPU"
     );
     let alpha = if renderer.draws_translucent() {
-        alpha(options.opacity)
+        alpha(settings.opacity)
     } else {
-        if options.opacity < 1.0 {
+        if settings.opacity < 1.0 {
             tracing::warn!(
                 adapter = renderer.adapter_name(),
                 "the GPU cannot draw a translucent background, so it stays opaque"
@@ -594,7 +588,7 @@ mod tests {
     }
 
     // Exercises the alpha of the background of the band.
-    // Simulates the opacity option at both ends and at 80 percent.
+    // Simulates the opacity setting at both ends and at 80 percent.
     #[test]
     fn turns_the_opacity_into_an_alpha() {
         assert_eq!(alpha(0.0), 0);

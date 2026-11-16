@@ -15,8 +15,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   frame. A show draws the band at full alpha once the new window is
   configured.
 - `--window` opens a window of 80 by 24 cells of scale 1, under a strip,
-  and draws the terminal into it, rather than into the band. It binds no hotkey, and
-  does not go with the option that places the band. A strip
+  and draws the terminal into it, rather than into the band. It binds no
+  hotkey, and leaves the placement of the band unused. A strip
   above the terminal shows the title that the shell sets, which the window
   takes as its title too. The pointer above the terminal is the strip's,
   unless it holds a button pressed in the terminal, and a press on the
@@ -28,6 +28,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   draws it, except while the window is maximized or fullscreen. On a GPU
   without premultiplied alpha the window has no margin, and a resize
   starts 5 px inside its edges.
+- rappel reads `config.kdl` once, at start, before it connects to Wayland.
+  It logs each problem in the file as a warning, as
+  `path:line:column: message`, once every setting is read, since a name
+  that no setting has is a problem only then. A file that cannot be read
+  or does not parse leaves every default, and a wrong value leaves the
+  default of its setting. The opacity applies in both modes, the
+  placement to the band alone.
 - `run` makes the GPU instance before it connects to Wayland, so that it
   drops the instance last, after the window has left the screen: closing
   a GPU can take seconds (terminal plan).

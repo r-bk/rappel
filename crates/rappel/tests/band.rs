@@ -8,12 +8,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{APP_ID, lavapipe, logged, logs, sample, session, start, start_with};
+use common::{
+    APP_ID, configure, default_band, lavapipe, logged, logs, sample, session, start, start_with,
+};
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::{Antialias, RasterKind};
 use rappel_ui::{Fonts, Palette};
 
-const BAND_HEIGHT: f64 = 0.5;
 const KEY_E: u32 = 18;
 const KEY_P: u32 = 25;
 const KEY_ENTER: u32 = 28;
@@ -47,25 +48,16 @@ struct Points {
 }
 
 fn points(session: &Session) -> Points {
-    let area: [i32; 4] = session
-        .eval(
-            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
-            [a.x, a.y, a.width, a.height]",
-        )
-        .unwrap();
-    let band_height = (f64::from(area[3]) * BAND_HEIGHT).round() as i32;
+    let [x, y, width, height] = default_band(session);
     Points {
-        origin: (f64::from(area[0]), f64::from(area[1])),
-        block: ((area[0] + 3) as u32, (area[1] + 3) as u32),
-        background: (
-            (area[0] + area[2] - 20) as u32,
-            (area[1] + band_height / 2) as u32,
-        ),
+        origin: (f64::from(x), f64::from(y)),
+        block: ((x + 3) as u32, (y + 3) as u32),
+        background: ((x + width - 20) as u32, (y + height / 2) as u32),
         edge: [
-            area[0] as u32,
-            area[1] as u32,
-            (area[0] + EDGE_WIDTH) as u32,
-            (area[1] + band_height) as u32,
+            x as u32,
+            y as u32,
+            (x + EDGE_WIDTH) as u32,
+            (y + height) as u32,
         ],
     }
 }
@@ -245,9 +237,9 @@ fn draws_with_the_gpu_that_mesa_lists_first() {
 }
 
 // Exercises the rappel binary with a translucent band on GNOME Shell.
-// Simulates rappel started with --opacity 0.8: the sample stays opaque
-// in the foreground of the palette, while the band's background lets a
-// fifth of the desktop through.
+// Simulates rappel started with an opacity of 0.8 in config.kdl: the
+// sample stays opaque in the foreground of the palette, while the band's
+// background lets a fifth of the desktop through.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_sample_on_a_translucent_band() {
@@ -262,7 +254,8 @@ fn shows_the_sample_on_a_translucent_band() {
         .pixel(points.background.0, points.background.1));
     assert!(desktop.iter().any(|&c| c >= 32), "the desktop is too dark");
     // Start rappel at 80 percent opacity, which is an alpha of 204.
-    let mut rappel = start(&mut session, &["--opacity", "0.8"]);
+    configure(&session, "opacity 0.8\n");
+    let mut rappel = start(&mut session, &[]);
     // The sample's top-left full block has the foreground of the palette,
     // and the background shows its background at an alpha of 204 over the
     // desktop.

@@ -6,47 +6,18 @@ use crate::{Error, errors::kind::*};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
-    pub opacity: f64,
-    pub monitor: Option<String>,
     pub window: bool,
 }
 
 impl Options {
     pub fn parse(args: &[String]) -> Result<Options, Error> {
-        let mut options = Options {
-            opacity: 1.0,
-            monitor: None,
-            window: false,
-        };
-        let mut args = args.iter();
-        while let Some(arg) = args.next() {
-            if arg == "--window" {
-                options.window = true;
-                continue;
-            }
-            if arg != "--opacity" && arg != "--monitor" {
+        let mut options = Options { window: false };
+        for arg in args {
+            if arg != "--window" {
                 tracing::warn!(arg, "rappel has no such option");
                 return NO_SUCH_OPTION.into();
             }
-            let Some(value) = args.next().filter(|value| !value.starts_with("--")) else {
-                tracing::warn!(arg, "the option needs a value");
-                return NO_VALUE.into();
-            };
-            if arg == "--monitor" {
-                options.monitor = Some(value.clone());
-                continue;
-            }
-            options.opacity = match value.parse::<f64>() {
-                Ok(opacity) if (0.0..=1.0).contains(&opacity) => opacity,
-                _ => {
-                    tracing::warn!(value, "--opacity takes a number from 0 to 1");
-                    return BAD_VALUE.into();
-                }
-            };
-        }
-        if options.window && options.monitor.is_some() {
-            tracing::warn!("--window opens a window of its own, so it takes no --monitor");
-            return CONFLICTING_OPTIONS.into();
+            options.window = true;
         }
         Ok(options)
     }
@@ -81,82 +52,29 @@ mod tests {
         Options::parse(&args)
     }
 
-    // Exercises the options of the command line.
-    // Simulates rappel started without options, and with an opacity.
-    #[test]
-    fn reads_the_opacity() {
-        // Without options the band is opaque.
-        assert_eq!(parse(&[]).unwrap().opacity, 1.0);
-        // An opacity in range is taken as it is, the bounds included.
-        assert_eq!(parse(&["--opacity", "0.8"]).unwrap().opacity, 0.8);
-        assert_eq!(parse(&["--opacity", "0"]).unwrap().opacity, 0.0);
-        assert_eq!(parse(&["--opacity", "1"]).unwrap().opacity, 1.0);
-    }
-
-    // Exercises the choice of the monitor that shows the band.
-    // Simulates rappel started without options, and with a monitor named
-    // beside other options.
-    #[test]
-    fn reads_the_monitor() {
-        // Without the option the compositor picks the monitor.
-        assert_eq!(parse(&[]).unwrap().monitor, None);
-        // The option names the monitor by its connector, before or after
-        // other options.
-        let options = parse(&["--monitor", "DP-1", "--opacity", "0.5"]).unwrap();
-        assert_eq!(options.monitor.as_deref(), Some("DP-1"));
-        assert_eq!(options.opacity, 0.5);
-        let options = parse(&["--opacity", "0.5", "--monitor", "HDMI-1"]).unwrap();
-        assert_eq!(options.monitor.as_deref(), Some("HDMI-1"));
-        assert_eq!(options.opacity, 0.5);
-    }
-
     // Exercises the rejection of a wrong command line.
-    // Simulates a missing value, an option in place of a value, values out
-    // of range or not numbers, and unknown options, among them --remap,
-    // which rappel no longer has.
+    // Simulates unknown options, among them --opacity and --monitor, whose
+    // settings moved to config.kdl, and --remap, which rappel no longer
+    // has.
     #[test]
     fn rejects_wrong_options() {
-        // An option without its value.
-        assert_eq!(parse(&["--opacity"]).unwrap_err().kind(), NO_VALUE);
-        assert_eq!(parse(&["--monitor"]).unwrap_err().kind(), NO_VALUE);
-        // An option where a value should be, which a value cannot start
-        // with.
-        assert_eq!(
-            parse(&["--monitor", "--window"]).unwrap_err().kind(),
-            NO_VALUE
-        );
-        assert_eq!(
-            parse(&["--opacity", "--window"]).unwrap_err().kind(),
-            NO_VALUE
-        );
-        // Values outside 0 to 1, and values that are not numbers.
-        for value in ["1.5", "-0.1", "NaN", "half"] {
-            assert_eq!(parse(&["--opacity", value]).unwrap_err().kind(), BAD_VALUE);
+        for arg in ["--tabs", "--opacity", "--monitor", "--remap", "0.8"] {
+            assert_eq!(parse(&[arg]).unwrap_err().kind(), NO_SUCH_OPTION);
         }
-        // Options rappel does not have.
-        assert_eq!(parse(&["--tabs"]).unwrap_err().kind(), NO_SUCH_OPTION);
-        assert_eq!(parse(&["--remap"]).unwrap_err().kind(), NO_SUCH_OPTION);
+        assert_eq!(
+            parse(&["--window", "--opacity", "0.8"]).unwrap_err().kind(),
+            NO_SUCH_OPTION
+        );
     }
 
     // Exercises the choice of window mode.
-    // Simulates rappel started without options, with --window beside an
-    // opacity, and with --window beside the option of the band.
+    // Simulates rappel started without options and with --window.
     #[test]
     fn reads_the_window_flag() {
         // Without the flag rappel shows the band.
         assert!(!parse(&[]).unwrap().window);
-        // The flag opens a window, before or after an opacity.
+        // The flag opens a window.
         assert!(parse(&["--window"]).unwrap().window);
-        let options = parse(&["--opacity", "0.5", "--window"]).unwrap();
-        assert_eq!((options.opacity, options.window), (0.5, true));
-        // The option that places the band does not go with it.
-        let conflicts: [&[&str]; 2] = [
-            &["--window", "--monitor", "DP-1"],
-            &["--monitor", "DP-1", "--window"],
-        ];
-        for args in conflicts {
-            assert_eq!(parse(args).unwrap_err().kind(), CONFLICTING_OPTIONS);
-        }
     }
 
     // Exercises the choice of the rasterizer.

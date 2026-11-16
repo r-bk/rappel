@@ -1,6 +1,6 @@
 mod common;
 
-use common::{APP_ID, focused, logged, logs, session, start};
+use common::{APP_ID, configure, focused, logged, logs, session, start};
 use rappel_harness::{Session, Window};
 
 const KEY_F11: u32 = 87;
@@ -20,14 +20,15 @@ fn placement(session: &Session, window: &Window) -> (i32, bool, bool) {
 
 // Exercises placing the band on a monitor that rappel names.
 // Simulates a desktop with two monitors and the pointer on the first one,
-// where rappel starts with --monitor naming the second one.
+// where config.kdl names the second one.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_band_on_the_named_monitor() {
     logs();
     let mut session = session(2);
     // Start rappel on the second monitor.
-    let mut rappel = start(&mut session, &["--monitor", "Meta-1"]);
+    configure(&session, "placement monitor=\"Meta-1\"\n");
+    let mut rappel = start(&mut session, &[]);
     let window = focused(&session, APP_ID).unwrap().unwrap();
     // The window is maximized on that monitor, and not fullscreen.
     assert_eq!(placement(&session, &window), (1, true, false));
@@ -42,9 +43,10 @@ fn shows_the_band_on_the_named_monitor() {
     assert!(!logged(session.dir(), ELSEWHERE));
 }
 
-// Exercises the monitor that the compositor picks without --monitor.
-// Simulates the same desktop and rappel started without the option, which
-// shows that the test above does not pass by chance.
+// Exercises the monitor that the compositor picks without a monitor
+// setting.
+// Simulates the same desktop and rappel started without a config file,
+// which shows that the test above does not pass by chance.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_band_on_the_monitor_under_the_pointer() {
@@ -58,14 +60,15 @@ fn shows_the_band_on_the_monitor_under_the_pointer() {
 }
 
 // Exercises a monitor name that matches no monitor.
-// Simulates a monitor that is unplugged, or mistyped in --monitor.
+// Simulates a monitor that is unplugged, or mistyped in config.kdl.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn places_the_band_as_with_auto_without_the_named_monitor() {
     logs();
     let mut session = session(2);
     // Start rappel with a monitor that the desktop does not have.
-    let mut rappel = start(&mut session, &["--monitor", "Meta-9"]);
+    configure(&session, "placement monitor=\"Meta-9\"\n");
+    let mut rappel = start(&mut session, &[]);
     let window = focused(&session, APP_ID).unwrap().unwrap();
     // The window is maximized on the monitor under the pointer. Once rappel
     // sees which monitor that is, it has warned that it found no monitor
@@ -91,7 +94,8 @@ fn remaps_the_band_on_the_named_monitor() {
     let mut session = session(2);
     // Start rappel on the second monitor, and wait until its hotkey is
     // bound.
-    let mut rappel = start(&mut session, &["--monitor", "Meta-1"]);
+    configure(&session, "placement {\n    monitor \"Meta-1\"\n}\n");
+    let mut rappel = start(&mut session, &[]);
     session
         .wait_for("the hotkey to be bound", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
