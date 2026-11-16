@@ -3,7 +3,8 @@ mod common;
 use std::{ffi::OsString, fs, path::Path, process::ExitStatus};
 
 use common::{
-    APP_ID, default_band, focused, foreground, lavapipe, logs, rgb, run, sample, session,
+    APP_ID, default_band, focused, foreground, lavapipe, logs, rappel_window, rgb, run, sample,
+    session,
 };
 use rappel_harness::Session;
 
@@ -91,6 +92,14 @@ fn wait_shown(session: &mut Session) {
         .unwrap();
 }
 
+fn wait_hidden(session: &mut Session) {
+    session
+        .wait_for("the band to hide", |session| {
+            Ok(rappel_window(session)?.is_none().then_some(()))
+        })
+        .unwrap();
+}
+
 // Exercises D-Bus activation through rappel's service file.
 // Simulates a session in which no rappel runs yet, and in which rappel quit
 // and then rappel toggle call the name: quit starts nothing, and toggle has
@@ -131,4 +140,38 @@ fn shows_with_the_focus_when_a_launcher_activates_it() {
     let args = ["Activate", "a{sv}", "1", "activation-token", "s", &token];
     assert!(call(&mut session, "activate", &args).success());
     wait_shown(&mut session);
+}
+
+// Exercises the actions of the desktop file.
+// Simulates GNOME Shell or Ubuntu Dock running the toggle and quit actions
+// through ActivateAction, the first while no rappel runs, and a caller
+// asking for an action that rappel lacks.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn runs_the_actions_of_the_desktop_file() {
+    logs();
+    let mut session = session(1);
+    install_service(&session);
+    pass_env(&mut session);
+    let action = |name| ["ActivateAction", "sava{sv}", name, "0", "0"];
+    // toggle has the bus start rappel, which shows the band.
+    assert!(call(&mut session, "toggle-1", &action("toggle")).success());
+    wait_shown(&mut session);
+    // toggle again hides the band, which has the focus.
+    assert!(call(&mut session, "toggle-2", &action("toggle")).success());
+    wait_hidden(&mut session);
+    // An action that rappel lacks fails.
+    assert!(!call(&mut session, "lacking", &action("new-window")).success());
+    assert!(log(&session, "lacking").contains("rappel has no action new-window"));
+    // quit ends rappel, so that rappel quit then finds none.
+    assert!(call(&mut session, "quit", &action("quit")).success());
+    session
+        .wait_for("rappel to give up its name", |session| {
+            Ok(log(session, "session-bus")
+                .contains("rappel gave up its name")
+                .then_some(()))
+        })
+        .unwrap();
+    assert!(run(&mut session, "after", &["quit"], None).success());
+    assert!(log(&session, "after").contains("no rappel runs"));
 }

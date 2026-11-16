@@ -400,7 +400,7 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 - [x] The settings
 - [x] The single instance
 - [x] The band stays
-- [ ] D-Bus activation, the user unit, dock actions and `install-dev`
+- [x] D-Bus activation, the user unit, dock actions and `install-dev`
 - [ ] Hide on focus loss
 - [ ] The hotkey, complete
 - [ ] Icons
