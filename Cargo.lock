@@ -1223,6 +1223,7 @@ dependencies = [
 name = "rappel-linux"
 version = "0.0.0"
 dependencies = [
+ "rappel-config",
  "rappel-harness",
  "rappel-render",
  "rappel-ui",
