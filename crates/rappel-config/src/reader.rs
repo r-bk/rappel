@@ -45,6 +45,7 @@ impl<'a> Group<'a> {
     pub fn group(&self, name: &str) -> Group<'a> {
         let nodes: Vec<&'a KdlNode> = self.nodes(name).collect();
         for node in &nodes {
+            self.config.ask_group(node.span().offset());
             for entry in node.entries().iter().filter(|entry| entry.name().is_none()) {
                 let message = format!("{name} takes settings, not a value");
                 self.config.report(entry.span().offset(), message);
@@ -76,6 +77,9 @@ impl<'a> Group<'a> {
                 properties.chain(nodes(scope, key).map(Found::Node))
             })
             .collect();
+        for item in &found {
+            self.config.ask_setting(item.offset());
+        }
         let (last, earlier) = found.split_last()?;
         let kept = self.config.place(last.offset());
         for item in earlier {

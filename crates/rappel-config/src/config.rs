@@ -1,4 +1,10 @@
-use std::{cell::RefCell, collections::BTreeSet, fmt, fs, io::ErrorKind, path::Path};
+use std::{
+    cell::RefCell,
+    collections::{BTreeSet, HashSet},
+    fmt, fs,
+    io::ErrorKind,
+    path::Path,
+};
 
 use kdl::KdlDocument;
 
@@ -33,6 +39,13 @@ pub struct Config {
     text: String,
     document: KdlDocument,
     problems: RefCell<BTreeSet<Problem>>,
+    asked: RefCell<Asked>,
+}
+
+#[derive(Default)]
+struct Asked {
+    groups: HashSet<usize>,
+    settings: HashSet<usize>,
 }
 
 impl Config {
@@ -65,7 +78,7 @@ impl Config {
             Ok(document) => Self {
                 text: text.to_owned(),
                 document,
-                problems: RefCell::default(),
+                ..Self::default()
             },
             Err(error) => {
                 let config = Self::unparsed(text);
@@ -86,6 +99,7 @@ impl Config {
     }
 
     pub fn problems(&self) -> Vec<Problem> {
+        self.report_unknown(&self.document, None);
         self.problems.borrow().iter().cloned().collect()
     }
 
@@ -97,6 +111,14 @@ impl Config {
         place(&self.text, offset)
     }
 
+    pub(crate) fn ask_group(&self, offset: usize) {
+        self.asked.borrow_mut().groups.insert(offset);
+    }
+
+    pub(crate) fn ask_setting(&self, offset: usize) {
+        self.asked.borrow_mut().settings.insert(offset);
+    }
+
     pub(crate) fn report(&self, offset: usize, message: impl Into<String>) {
         let problem = Problem {
             place: self.place(offset),
@@ -105,11 +127,44 @@ impl Config {
         self.problems.borrow_mut().insert(problem);
     }
 
+    fn report_unknown(&self, document: &KdlDocument, group: Option<&str>) {
+        let asked = self.asked.borrow();
+        for node in document.nodes() {
+            let offset = node.span().offset();
+            let name = node.name().value();
+            if asked.settings.contains(&offset) {
+                continue;
+            }
+            if !asked.groups.contains(&offset) {
+                self.report(offset, unknown(name, group));
+                continue;
+            }
+            for entry in node.entries() {
+                let offset = entry.span().offset();
+                if let Some(key) = entry.name()
+                    && !asked.settings.contains(&offset)
+                {
+                    self.report(offset, unknown(key.value(), Some(name)));
+                }
+            }
+            if let Some(children) = node.children() {
+                self.report_unknown(children, Some(name));
+            }
+        }
+    }
+
     fn unparsed(text: &str) -> Self {
         Self {
             text: text.to_owned(),
             ..Self::default()
         }
+    }
+}
+
+fn unknown(name: &str, group: Option<&str>) -> String {
+    match group {
+        Some(group) => format!("{name} is not a setting of {group}"),
+        None => format!("{name} is not a setting"),
     }
 }
 

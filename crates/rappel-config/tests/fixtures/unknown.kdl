@@ -1,0 +1,9 @@
+opactiy 0.8
+placement heigth="50%" {
+    widht "60%"
+    edge "bottom"
+}
+theme {
+    dark "Adwaita"
+}
+opacity 0.9
