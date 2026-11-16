@@ -35,6 +35,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   or does not parse leaves every default, and a wrong value leaves the
   default of its setting. The opacity applies in both modes, the
   placement to the band alone.
+- `rappel config defaults` prints `DEFAULTS` and reads no file. A test
+  reads that text back as the defaults that rappel takes, so the two
+  cannot drift apart.
 - `run` makes the GPU instance before it connects to Wayland, so that it
   drops the instance last, after the window has left the screen: closing
   a GPU can take seconds (terminal plan).

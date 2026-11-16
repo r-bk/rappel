@@ -107,7 +107,7 @@ fn reads_settings_from_properties() {
 }
 
 // Exercises settings given as child nodes of their group.
-// Simulates the nested form with a comment, as `rappel config --defaults`
+// Simulates the nested form with a comment, as `rappel config defaults`
 // prints it.
 #[test]
 fn reads_settings_from_child_nodes() {

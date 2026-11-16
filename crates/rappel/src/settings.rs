@@ -3,6 +3,17 @@ use rappel_linux::Placement;
 
 const OPACITY: f64 = 1.0;
 
+pub const DEFAULTS: &str = r#"placement {
+    edge "top"
+    monitor "auto"
+    width "80%"
+    height "80%"
+    align "center"
+    gap 0
+}
+opacity 1.0
+"#;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub opacity: f64,
@@ -67,6 +78,15 @@ mod tests {
     fn keeps_the_defaults_without_settings() {
         // An empty file leaves every default, without a problem.
         assert_eq!(read(""), (Settings::default(), vec![]));
+    }
+
+    // Exercises the text that `rappel config defaults` prints.
+    // Simulates a user who copies it into config.kdl: it reads back as the
+    // defaults that rappel takes, without a problem.
+    #[test]
+    fn prints_the_defaults_that_rappel_takes() {
+        // The text reads as the defaults, without a problem.
+        assert_eq!(read(DEFAULTS), (Settings::default(), vec![]));
     }
 
     // Exercises every setting that rappel reads.
