@@ -5,8 +5,43 @@ use rappel_text::RasterKind;
 use crate::{Error, errors::kind::*};
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    Run(Options),
+    Defaults,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     pub window: bool,
+}
+
+impl Command {
+    pub fn parse(args: &[String]) -> Result<Command, Error> {
+        match args {
+            [config, rest @ ..] if config == "config" => Command::config(rest),
+            _ => Options::parse(args).map(Command::Run),
+        }
+    }
+
+    fn config(args: &[String]) -> Result<Command, Error> {
+        match args {
+            [] => {
+                tracing::warn!("rappel config needs a command, such as defaults");
+                NO_COMMAND.into()
+            }
+            [command, extra @ ..] if command == "defaults" => match extra {
+                [] => Ok(Command::Defaults),
+                [arg, ..] => {
+                    tracing::warn!(arg, "rappel config defaults takes no option");
+                    NO_SUCH_OPTION.into()
+                }
+            },
+            [command, ..] => {
+                tracing::warn!(command, "rappel config has no such command");
+                NO_SUCH_COMMAND.into()
+            }
+        }
+    }
 }
 
 impl Options {
@@ -47,9 +82,16 @@ pub fn raster(value: Option<&OsStr>) -> RasterKind {
 mod tests {
     use super::*;
 
-    fn parse(args: &[&str]) -> Result<Options, Error> {
+    fn command(args: &[&str]) -> Result<Command, Error> {
         let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
-        Options::parse(&args)
+        Command::parse(&args)
+    }
+
+    fn parse(args: &[&str]) -> Result<Options, Error> {
+        match command(args)? {
+            Command::Run(options) => Ok(options),
+            command => panic!("{command:?} is not a run"),
+        }
     }
 
     // Exercises the rejection of a wrong command line.
@@ -75,6 +117,46 @@ mod tests {
         assert!(!parse(&[]).unwrap().window);
         // The flag opens a window.
         assert!(parse(&["--window"]).unwrap().window);
+    }
+
+    // Exercises the commands of rappel config.
+    // Simulates a user who asks for the defaults, and one who runs rappel
+    // without a command.
+    #[test]
+    fn reads_the_config_commands() {
+        // config defaults asks for the defaults.
+        assert_eq!(command(&["config", "defaults"]).unwrap(), Command::Defaults);
+        // No command runs rappel.
+        assert_eq!(
+            command(&[]).unwrap(),
+            Command::Run(Options { window: false })
+        );
+    }
+
+    // Exercises the rejection of a wrong config command.
+    // Simulates a missing command, the option form of vision 15 before it
+    // became a command, a misspelled command, and arguments after the
+    // command or before config.
+    #[test]
+    fn rejects_wrong_config_commands() {
+        // config alone lacks its command.
+        assert_eq!(command(&["config"]).unwrap_err().kind(), NO_COMMAND);
+        // The option form and a misspelled command are unknown commands.
+        for wrong in ["--defaults", "default"] {
+            assert_eq!(
+                command(&["config", wrong]).unwrap_err().kind(),
+                NO_SUCH_COMMAND
+            );
+        }
+        // An argument after the command, or config after an option, is an
+        // unknown option.
+        let extra: [&[&str]; 2] = [
+            &["config", "defaults", "--window"],
+            &["--window", "config", "defaults"],
+        ];
+        for args in extra {
+            assert_eq!(command(args).unwrap_err().kind(), NO_SUCH_OPTION);
+        }
     }
 
     // Exercises the choice of the rasterizer.

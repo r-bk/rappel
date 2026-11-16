@@ -12,6 +12,7 @@ mod errors {
 }
 
 use std::{
+    io::Write,
     process::ExitCode,
     time::{Duration, Instant},
 };
@@ -26,13 +27,13 @@ use rappel_ui::{Fonts, Palette, Rgba, Scene, StripView, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
-    args::Options,
+    args::{Command, Options},
     bindings::{Binding, Bindings},
-    errors::{Error, category},
+    errors::{Error, category, kind::*},
     frame::{Frame, Hit, MARGIN},
     io::Io,
     pointer::Pointer,
-    settings::Settings,
+    settings::{DEFAULTS, Settings},
     strip::{Action, Strip},
     toggle::{Hotkey, Toggle},
 };
@@ -50,7 +51,8 @@ const HOTKEY_TRIGGER: &str = "F11";
 const WINDOW_COLS: u32 = 80;
 const WINDOW_ROWS: u32 = 24;
 const MIN_COLS: u32 = 2;
-const USAGE: &str = "usage: rappel [--window]";
+const USAGE: &str = "usage: rappel [--window]
+       rappel config defaults";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sync {
@@ -89,7 +91,11 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    match Options::parse(&args).and_then(|options| run(&options, &Settings::load())) {
+    let result = Command::parse(&args).and_then(|command| match command {
+        Command::Run(options) => run(&options, &Settings::load()),
+        Command::Defaults => print_defaults(),
+    });
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("rappel: {e}");
@@ -99,6 +105,16 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn print_defaults() -> Result<(), Error> {
+    std::io::stdout()
+        .write_all(DEFAULTS.as_bytes())
+        .map_err(|error| {
+            tracing::warn!(%error, "cannot print the default settings");
+            WRITE_FAILED
+        })?;
+    Ok(())
 }
 
 fn run(options: &Options, settings: &Settings) -> Result<(), Error> {

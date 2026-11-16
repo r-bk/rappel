@@ -1040,7 +1040,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - Every setting defaults to following the system; the file only overrides.
 - Changes apply live.
 - Key bindings live in their own section.
-- `rappel config --defaults` prints every setting with its default, as KDL.
+- `rappel config defaults` prints every setting with its default, as KDL.
 
 ## 16. Lifecycle and diagnostics
 
@@ -1070,7 +1070,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel toggle` toggles the band
   - `rappel quit` quits the resident rappel
   - `rappel --window` opens a normal window, in a process of its own
-  - `rappel config --defaults` prints every setting with its default
+  - `rappel config defaults` prints every setting with its default
 - **Development.** `cargo xtask install-dev` installs the `.desktop` file,
   the D-Bus service file, the systemd user unit and the icons into the
   user's data directory, and enables the unit. The `.desktop` file comes
