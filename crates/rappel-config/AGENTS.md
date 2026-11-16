@@ -10,8 +10,9 @@ The config file, `config.kdl`, and the reader over its nodes (vision 6.1,
 - `path` follows the XDG Base Directory spec: `$XDG_CONFIG_HOME`, or else
   `$HOME/.config`, and a variable that holds no absolute path counts as
   unset ([spec](https://specifications.freedesktop.org/basedir/latest/)).
-- A missing file reads as an empty one, also where a directory on its path
-  is a file. `Error` means only that the file exists and cannot be read.
+- `Config::load` gives no config for a missing file, also where a
+  directory on its path is a file, so that a caller can tell it from an
+  empty one. `Error` means only that the file exists and cannot be read.
   Anything wrong inside it is a `Problem`, and the setting reads as `None`,
   so the caller keeps its default. A file that is not UTF-8 or does not
   parse reads as empty, with a problem per error.

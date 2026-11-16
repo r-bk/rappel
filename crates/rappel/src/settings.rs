@@ -38,7 +38,7 @@ impl Settings {
             return Settings::default();
         };
         tracing::info!(path = %path.display(), "rappel reads its settings from this file, if it exists");
-        let Ok(config) = Config::load(&path) else {
+        let Ok(Some(config)) = Config::load(&path) else {
             return Settings::default();
         };
         let settings = Settings::read(&config.root());

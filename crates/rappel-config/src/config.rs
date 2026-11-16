@@ -50,13 +50,13 @@ struct Asked {
 }
 
 impl Config {
-    pub fn load(path: &Path) -> Result<Self, Error> {
+    pub fn load(path: &Path) -> Result<Option<Self>, Error> {
         match fs::read(path) {
-            Ok(bytes) => Ok(Self::parse(&bytes)),
+            Ok(bytes) => Ok(Some(Self::parse(&bytes))),
             Err(error)
                 if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
             {
-                Ok(Self::default())
+                Ok(None)
             }
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "cannot read the config file");

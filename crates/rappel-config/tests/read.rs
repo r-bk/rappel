@@ -42,7 +42,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn load(name: &str) -> Config {
-    Config::load(&fixture(name)).unwrap()
+    Config::load(&fixture(name)).unwrap().unwrap()
 }
 
 fn read(config: &Config) -> Settings<'_> {
@@ -328,17 +328,20 @@ fn counts_columns_in_characters_across_crlf_lines() {
 // Simulates a user who never wrote a config file, also one whose config
 // directory is a file.
 #[test]
-fn takes_a_missing_file_as_empty() {
+fn loads_no_config_from_a_missing_file() {
     // Load a path that does not exist, and one below a file.
     for path in [
         fixture("missing.kdl"),
         fixture("both.kdl").join("config.kdl"),
     ] {
-        let config = Config::load(&path).unwrap();
-        // Check that nothing is set and nothing is reported.
-        assert_eq!(read(&config), unset());
-        assert_eq!(messages(&config), Vec::<String>::new());
+        // Check that the load succeeds without a config.
+        assert!(Config::load(&path).unwrap().is_none());
     }
+    // Check that an empty config, which a caller takes in its place, sets
+    // nothing and reports nothing.
+    let config = Config::default();
+    assert_eq!(read(&config), unset());
+    assert_eq!(messages(&config), Vec::<String>::new());
 }
 
 // Exercises a path that exists but cannot be read as a file.
