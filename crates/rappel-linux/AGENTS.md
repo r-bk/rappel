@@ -78,7 +78,9 @@ The root `AGENTS.md` applies; these invariants add to it.
   `rappel-harness` session: in the test process, the threads would reach
   the developer's own session bus and portals.
 - The hotkey reaches the binary as a `Toggle` request, as the command of
-  `rappel toggle` does.
+  `rappel toggle` does. `ActivateAction` of `org.freedesktop.Application`
+  runs the actions `toggle` and `quit` of the desktop file as the commands
+  of the same name.
 - `claim` opens the stream of incoming calls before it asks for the name
   with `DO_NOT_QUEUE`, so no call to the object is lost. It answers each
   call by hand, without zbus's `ObjectServer`, and only then hands the
