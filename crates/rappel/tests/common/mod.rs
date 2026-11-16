@@ -3,6 +3,7 @@
 use std::{ffi::OsString, fs, path::Path};
 
 use rappel_harness::{App, Client, Error, Session, SessionOptions, Window};
+use rappel_ui::Palette;
 
 pub const APP_ID: &str = "io.rbk.rappel";
 const VULKAN_DRIVERS: &str = "/usr/share/vulkan/icd.d";
@@ -103,4 +104,93 @@ pub fn default_band(session: &Session) -> [i32; 4] {
 
 pub fn logged(dir: &Path, text: &str) -> bool {
     fs::read_to_string(dir.join("log").join("rappel")).is_ok_and(|log| log.contains(text))
+}
+
+pub fn rgb(pixel: [u8; 4]) -> [u8; 3] {
+    [pixel[0], pixel[1], pixel[2]]
+}
+
+pub fn foreground() -> [u8; 3] {
+    let color = Palette::default().foreground;
+    [color.r, color.g, color.b]
+}
+
+pub fn close(a: [u8; 3], b: [u8; 3]) -> bool {
+    (0..3).all(|c| a[c].abs_diff(b[c]) <= 2)
+}
+
+pub fn rappel_window(session: &Session) -> Result<Option<Window>, Error> {
+    Ok(session
+        .windows()?
+        .into_iter()
+        .find(|window| window.app_id == APP_ID))
+}
+
+pub struct Band {
+    pub rappel: Client,
+    pub window: Window,
+    pub block: (u32, u32),
+    pub desktop: [u8; 3],
+}
+
+impl Band {
+    pub fn start(session: &mut Session) -> Band {
+        Band::start_with(
+            session,
+            [("VK_DRIVER_FILES", lavapipe()), ("SHELL", sample())],
+        )
+    }
+
+    pub fn start_with(
+        session: &mut Session,
+        vars: impl IntoIterator<Item = (&'static str, OsString)>,
+    ) -> Band {
+        let desktop = session.frame().unwrap();
+        let mut rappel = start_with(session, &[], vars);
+        session
+            .wait_for("the hotkey to be bound", |session| {
+                assert!(!rappel.has_exited(), "rappel exited");
+                Ok(logged(session.dir(), "the hotkey is bound").then_some(()))
+            })
+            .unwrap();
+        let window = rappel_window(session).unwrap().unwrap();
+        let [x, y, ..] = default_band(session);
+        let block = ((x + 3) as u32, (y + 3) as u32);
+        let desktop = rgb(desktop.pixel(block.0, block.1));
+        assert_ne!(
+            desktop,
+            foreground(),
+            "the desktop has the color of the sample under the block"
+        );
+        let mut band = Band {
+            rappel,
+            window,
+            block,
+            desktop,
+        };
+        band.wait_shown(session);
+        band
+    }
+
+    pub fn wait_shown(&mut self, session: &mut Session) {
+        session
+            .wait_for("the band to show", |session| {
+                assert!(!self.rappel.has_exited(), "rappel exited");
+                let focused = focused(session, APP_ID)?.is_some();
+                let shown = rgb(session.frame()?.pixel(self.block.0, self.block.1));
+                Ok((focused && shown == foreground()).then_some(()))
+            })
+            .unwrap();
+    }
+
+    pub fn wait_hidden(&mut self, session: &mut Session) {
+        session
+            .wait_for("the band to hide", |session| {
+                assert!(!self.rappel.has_exited(), "rappel exited");
+                let gone = rappel_window(session)?.is_none();
+                let shown = rgb(session.frame()?.pixel(self.block.0, self.block.1));
+                Ok((gone && close(shown, self.desktop)).then_some(()))
+            })
+            .unwrap();
+    }
 }
