@@ -10,7 +10,9 @@ use std::{
 };
 
 use rappel_harness::{Error, Session, SessionOptions, Window, reference};
-use rappel_linux::{Event, Platform, PlatformOptions, PointerEvent, PointerKind, Selection};
+use rappel_linux::{
+    Event, Placement, Platform, PlatformOptions, PointerEvent, PointerKind, Selection,
+};
 use rappel_render::{Correction, Instance, RendererOptions, WindowRenderer};
 use rappel_ui::{Rgba, Scene};
 use rappel_vt::{Key, KeyAction, KeyEvent, ModifierKey, Mods, MouseButton};
@@ -93,8 +95,11 @@ impl Band {
             let options = PlatformOptions {
                 app_id: APP_ID.to_owned(),
                 title: "rappel".to_owned(),
-                band_height: BAND_HEIGHT,
-                monitor: None,
+                placement: Placement {
+                    width: 1.0,
+                    height: BAND_HEIGHT,
+                    ..Placement::default()
+                },
                 window: window.is_some(),
             };
             let mut platform = Platform::connect_to(&socket, &options).unwrap();
@@ -877,8 +882,11 @@ fn wakes_the_event_loop_from_another_thread() {
     let options = PlatformOptions {
         app_id: APP_ID.to_owned(),
         title: "rappel".to_owned(),
-        band_height: BAND_HEIGHT,
-        monitor: None,
+        placement: Placement {
+            width: 1.0,
+            height: BAND_HEIGHT,
+            ..Placement::default()
+        },
         window: false,
     };
     let mut platform = Platform::connect_to(&session.wayland_socket(), &options).unwrap();

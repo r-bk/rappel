@@ -14,6 +14,17 @@ The root `AGENTS.md` applies; these invariants add to it.
 - With the band, the toplevel shows one transparent pixel and takes no
   input; the band carries what rappel draws and its input. In window
   mode the toplevel carries both.
+- The band sits inside the toplevel where its `Placement` puts it, with
+  its place and size rounded down to multiples of the denominator of the
+  scale, in logical pixels, so that they land on whole device pixels.
+  Mutter's scales have a denominator of at most 4, so there the band moves
+  and shrinks by at most 3 logical pixels; a compositor with other scales
+  can make the step larger.
+  Mutter draws a surface off whole device pixels with a linear filter,
+  which blurs the text, and puts the toplevel on whole device pixels but
+  not the offset of a subsurface. Each new toplevel and each change of
+  scale set the band's position again, and commit the toplevel, which
+  applies it.
 - Every new toplevel reports its size as `Event::Configure` once it is
   configured, also at the size of the one before it, because the binary
   draws the band into a new toplevel then. `unmap` forgets the size of

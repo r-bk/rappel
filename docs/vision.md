@@ -456,7 +456,15 @@ edge = top                                  edge = bottom
 
 With `edge = bottom` the layout is mirrored. On layer-shell compositors
 every setting applies exactly. On GNOME the geometry inside the work area
-applies exactly, because rappel draws the band itself. An explicit monitor
+applies exactly, because rappel draws the band itself, except that at a
+fractional scale it rounds down to whole device pixels. Mutter draws a
+surface off whole device pixels with a linear filter, which blurs the text
+([meta-shaped-texture.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/meta-shaped-texture.c#L750-L785),
+[clutter-utils.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/clutter-utils.c#L71-L117)),
+and Mutter's scales are fractions with a denominator of at most 4
+([meta-monitor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-monitor.c#L33),
+[meta-monitor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-monitor.c#L2591-L2627)),
+so the band moves and shrinks by at most 3 logical pixels. An explicit monitor
 keeps the window maximized on that monitor when one of the ways that M2
 tests works; otherwise rappel logs a warning and places the window as with
 `monitor = auto` (8.4).

@@ -16,7 +16,8 @@ use std::{
 };
 
 use rappel_linux::{
-    Event, Platform, PlatformOptions, PointerEvent, PointerKind, PointerShape, Selection, Shortcut,
+    Event, Placement, Platform, PlatformOptions, PointerEvent, PointerKind, PointerShape,
+    Selection, Shortcut,
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
@@ -106,8 +107,12 @@ fn run(options: &Options) -> Result<(), Error> {
     let mut platform = Platform::connect(&PlatformOptions {
         app_id: APP_ID.to_owned(),
         title: TITLE.to_owned(),
-        band_height: BAND_HEIGHT,
-        monitor: options.monitor.clone(),
+        placement: Placement {
+            monitor: options.monitor.clone(),
+            width: 1.0,
+            height: BAND_HEIGHT,
+            ..Placement::default()
+        },
         window: options.window,
     })?;
     let mut renderer = WindowRenderer::new(
