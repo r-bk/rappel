@@ -539,8 +539,8 @@ impl State {
         }
         let old = self.tabs.len();
         self.tabs.resize(cols, false);
-        for col in old..cols {
-            self.tabs[col] = col.is_multiple_of(TAB_WIDTH);
+        for (col, tab) in self.tabs.iter_mut().enumerate().skip(old) {
+            *tab = col.is_multiple_of(TAB_WIDTH);
         }
         self.cols = cols;
         self.rows = rows;
