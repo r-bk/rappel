@@ -4,6 +4,7 @@ use std::{
     fs::{self, DirBuilder, File, Permissions},
     future::{Future, poll_fn},
     io::{BufRead, BufReader, ErrorKind, Read, Write},
+    mem::DropGuard,
     os::{
         fd::OwnedFd,
         unix::fs::{DirBuilderExt, PermissionsExt},
@@ -237,29 +238,21 @@ impl Session {
 
     pub fn frame(&self) -> Result<Frame, Error> {
         let bus = self.bus.as_ref().ok_or(NOT_READY)?;
-        let cast = create_cast(bus)?;
-        let result = start_cast(bus, &cast)
-            .and_then(|node| capture::capture(&self.pipewire(), node, READY_TIMEOUT));
-        stop_cast(bus, &cast);
-        result
+        let cast = DropGuard::new(create_cast(bus)?, |cast| stop_cast(bus, &cast));
+        let node = start_cast(bus, &cast)?;
+        capture::capture(&self.pipewire(), node, READY_TIMEOUT)
     }
 
     pub fn record(&self, area: Area) -> Result<Recording, Error> {
         let bus = self.bus.as_ref().ok_or(NOT_READY)?;
-        let cast = create_cast(bus)?;
-        match start_cast(bus, &cast)
-            .and_then(|node| Recorder::start(self.pipewire(), node, area, READY_TIMEOUT))
-        {
-            Ok(recorder) => Ok(Recording {
-                recorder,
-                bus: bus.clone(),
-                cast: Some(cast),
-            }),
-            Err(error) => {
-                stop_cast(bus, &cast);
-                Err(error)
-            }
-        }
+        let cast = DropGuard::new(create_cast(bus)?, |cast| stop_cast(bus, &cast));
+        let node = start_cast(bus, &cast)?;
+        let recorder = Recorder::start(self.pipewire(), node, area, READY_TIMEOUT)?;
+        Ok(Recording {
+            recorder,
+            bus: bus.clone(),
+            cast: Some(DropGuard::dismiss(cast)),
+        })
     }
 
     fn pipewire(&self) -> PathBuf {
