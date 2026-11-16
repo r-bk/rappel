@@ -424,7 +424,7 @@ async fn call(names: &Names, request: Request, token: Option<String>) -> Result<
             return Ok(Forwarded::NoResident);
         }
         let text: Option<String> = reply.body().deserialize().ok();
-        tracing::warn!(?request, error, text, "the running rappel refused the command");
+        tracing::warn!(?request, error, text, "the call to rappel's name failed");
         return CALL_FAILED.into();
     }
     tracing::warn!("the session bus closed the connection before the answer");
