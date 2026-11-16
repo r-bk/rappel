@@ -59,6 +59,12 @@ struct Stopping {
     waker: Option<Waker>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Method {
+    Request(Request),
+    Action,
+}
+
 enum Next {
     Call(Option<zbus::Result<Message>>),
     Stop,
@@ -259,13 +265,7 @@ async fn answer(
             header.member().map_or("", |member| member.as_str()),
             names,
         )
-        .and_then(|request| {
-            let (data,): (HashMap<String, OwnedVariant>,) =
-                message.body().deserialize().map_err(|error| {
-                    fdo::Error::InvalidArgs(format!("the method takes a{{sv}}: {error}"))
-                })?;
-            Ok((request, token(&data)))
-        })
+        .and_then(|method| read(method, &message))
         .and_then(|call| match quitting {
             true => Err(fdo::Error::ServiceUnknown("rappel is quitting".to_owned())),
             false => Ok(call),
@@ -313,7 +313,7 @@ fn route(
     interface: Option<&str>,
     member: &str,
     names: &Names,
-) -> Result<Request, fdo::Error> {
+) -> Result<Method, fdo::Error> {
     if path != Some(names.path.as_str()) {
         return Err(fdo::Error::UnknownObject(format!(
             "rappel has no object at {}",
@@ -323,17 +323,48 @@ fn route(
     let ours = interface.is_none_or(|interface| interface == names.name);
     let application = interface.is_none_or(|interface| interface == APPLICATION);
     match member {
-        "Show" if ours => Ok(Request::Show),
-        "Hide" if ours => Ok(Request::Hide),
-        "Toggle" if ours => Ok(Request::Toggle),
-        "Quit" if ours => Ok(Request::Quit),
-        "Activate" if application => Ok(Request::Show),
+        "Show" if ours => Ok(Method::Request(Request::Show)),
+        "Hide" if ours => Ok(Method::Request(Request::Hide)),
+        "Toggle" if ours => Ok(Method::Request(Request::Toggle)),
+        "Quit" if ours => Ok(Method::Request(Request::Quit)),
+        "Activate" if application => Ok(Method::Request(Request::Show)),
+        "ActivateAction" if application => Ok(Method::Action),
         _ if ours || application => Err(fdo::Error::UnknownMethod(format!(
             "rappel has no method {member}"
         ))),
         _ => Err(fdo::Error::UnknownInterface(format!(
             "rappel has no interface {}",
             interface.unwrap_or_default()
+        ))),
+    }
+}
+
+fn read(method: Method, message: &Message) -> Result<(Request, Option<String>), fdo::Error> {
+    let body = message.body();
+    match method {
+        Method::Request(request) => {
+            let (data,): (HashMap<String, OwnedVariant>,) =
+                body.deserialize().map_err(|error| {
+                    fdo::Error::InvalidArgs(format!("the method takes a{{sv}}: {error}"))
+                })?;
+            Ok((request, token(&data)))
+        }
+        Method::Action => {
+            let (name, _, data): (String, Vec<OwnedVariant>, HashMap<String, OwnedVariant>) =
+                body.deserialize().map_err(|error| {
+                    fdo::Error::InvalidArgs(format!("the method takes sava{{sv}}: {error}"))
+                })?;
+            Ok((action(&name)?, token(&data)))
+        }
+    }
+}
+
+fn action(name: &str) -> Result<Request, fdo::Error> {
+    match name {
+        "toggle" => Ok(Request::Toggle),
+        "quit" => Ok(Request::Quit),
+        _ => Err(fdo::Error::InvalidArgs(format!(
+            "rappel has no action {name}"
         ))),
     }
 }
@@ -393,12 +424,7 @@ async fn call(names: &Names, request: Request, token: Option<String>) -> Result<
             return Ok(Forwarded::NoResident);
         }
         let text: Option<String> = reply.body().deserialize().ok();
-        tracing::warn!(
-            ?request,
-            error,
-            text,
-            "the running rappel refused the command"
-        );
+        tracing::warn!(?request, error, text, "the running rappel refused the command");
         return CALL_FAILED.into();
     }
     tracing::warn!("the session bus closed the connection before the answer");
@@ -441,9 +467,9 @@ mod tests {
     }
 
     // Exercises the methods that the object takes.
-    // Simulates calls of each method of rappel's interface, Activate of
-    // org.freedesktop.Application, and calls without an interface, as the
-    // D-Bus specification allows.
+    // Simulates calls of each method of rappel's interface, Activate and
+    // ActivateAction of org.freedesktop.Application, and calls without an
+    // interface, as the D-Bus specification allows.
     #[test]
     fn takes_the_methods_of_both_interfaces() {
         let names = names();
@@ -456,15 +482,56 @@ mod tests {
             ("Toggle", Request::Toggle),
             ("Quit", Request::Quit),
         ] {
-            assert_eq!(route(path, ours, member, &names), Ok(request));
-            assert_eq!(route(path, None, member, &names), Ok(request));
+            let method = Ok(Method::Request(request));
+            assert_eq!(route(path, ours, member, &names), method);
+            assert_eq!(route(path, None, member, &names), method);
         }
         // Activate of the application interface shows the band.
+        let show = Ok(Method::Request(Request::Show));
+        assert_eq!(route(path, Some(APPLICATION), "Activate", &names), show);
+        assert_eq!(route(path, None, "Activate", &names), show);
+        // ActivateAction runs an action of the desktop file.
         assert_eq!(
-            route(path, Some(APPLICATION), "Activate", &names),
-            Ok(Request::Show)
+            route(path, Some(APPLICATION), "ActivateAction", &names),
+            Ok(Method::Action)
         );
-        assert_eq!(route(path, None, "Activate", &names), Ok(Request::Show));
+    }
+
+    // Exercises the actions of the desktop file.
+    // Simulates GNOME Shell and Ubuntu Dock calling ActivateAction, through
+    // GIO, with each action of the desktop file and its token, an action
+    // that rappel lacks, and a call with the arguments of Activate.
+    #[test]
+    fn runs_the_actions_of_the_desktop_file() {
+        let call = |body: &(&str, Vec<Variant<'_>>, HashMap<&str, Variant<'_>>)| {
+            Message::method_call("/io/rbk/rappel", "ActivateAction")
+                .interface(APPLICATION)
+                .build(body)
+                .unwrap()
+        };
+        let data: HashMap<&str, Variant> = [(TOKEN, Variant::from("t"))].into();
+        // toggle and quit are the commands of the same name, with the token.
+        let toggle = call(&("toggle", Vec::new(), data.clone()));
+        assert_eq!(
+            read(Method::Action, &toggle),
+            Ok((Request::Toggle, Some("t".to_owned())))
+        );
+        let quit = call(&("quit", Vec::new(), HashMap::new()));
+        assert_eq!(read(Method::Action, &quit), Ok((Request::Quit, None)));
+        // An action that rappel lacks fails.
+        let lacking = call(&("new-window", Vec::new(), data));
+        assert!(matches!(
+            read(Method::Action, &lacking),
+            Err(fdo::Error::InvalidArgs(_))
+        ));
+        // The arguments of Activate do not make an action.
+        let activate = Message::method_call("/io/rbk/rappel", "ActivateAction")
+            .build(&(HashMap::<&str, Variant>::new(),))
+            .unwrap();
+        assert!(matches!(
+            read(Method::Action, &activate),
+            Err(fdo::Error::InvalidArgs(_))
+        ));
     }
 
     // Exercises the errors that wrong calls get.
@@ -486,6 +553,10 @@ mod tests {
         ));
         assert!(matches!(
             route(path, Some(APPLICATION), "Toggle", &names),
+            Err(fdo::Error::UnknownMethod(_))
+        ));
+        assert!(matches!(
+            route(path, Some("io.rbk.rappel"), "ActivateAction", &names),
             Err(fdo::Error::UnknownMethod(_))
         ));
         // Another interface, and another path.
