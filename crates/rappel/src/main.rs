@@ -12,6 +12,7 @@ mod errors {
 }
 
 use std::{
+    ffi::OsString,
     io::Write,
     process::ExitCode,
     time::{Duration, Instant},
@@ -87,10 +88,7 @@ fn main() -> ExitCode {
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .init();
-    let args: Vec<String> = std::env::args_os()
-        .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let result = Command::parse(&args).and_then(|command| match command {
         Command::Run(options) => run(&options, &Settings::load()),
         Command::Defaults => print_defaults(),
