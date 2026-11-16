@@ -52,7 +52,7 @@ const HOTKEY_TRIGGER: &str = "F11";
 const WINDOW_COLS: u32 = 80;
 const WINDOW_ROWS: u32 = 24;
 const MIN_COLS: u32 = 2;
-const USAGE: &str = "usage: rappel [--window]
+const USAGE: &str = "usage: rappel [--window] [--config <path>]
        rappel config defaults";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +90,9 @@ fn main() -> ExitCode {
         .init();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let result = Command::parse(&args).and_then(|command| match command {
-        Command::Run(options) => run(&options, &Settings::load()),
+        Command::Run(options) => {
+            Settings::load(options.config.as_deref()).and_then(|settings| run(&options, &settings))
+        }
         Command::Defaults => print_defaults(),
     });
     match result {

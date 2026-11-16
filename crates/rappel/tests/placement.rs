@@ -170,3 +170,25 @@ fn logs_wrong_settings_and_keeps_the_defaults() {
         &format!("{path}:2:11: heigth is not a setting of placement")
     ));
 }
+
+// Exercises the file that --config names.
+// Simulates a config file at the XDG path that puts the band at the bottom,
+// and a file named on the command line that makes it narrow on the right:
+// the named file wins, and the one at the XDG path is not read.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn reads_the_file_that_the_command_line_names() {
+    logs();
+    let mut session = session(1);
+    // Write a file at the XDG path, and name the fixture on the command
+    // line.
+    configure(&session, "placement edge=\"bottom\" height=\"40%\"\n");
+    let named = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/narrow.kdl");
+    let (width, height, [x, y, area_width, _]) = band(&session, 0.5, 0.8);
+    // Start rappel: the band is half as wide, on the right, at the top and
+    // at the default height.
+    let vars = [("VK_DRIVER_FILES", lavapipe()), ("SHELL", "/bin/sh".into())];
+    let mut rappel = start_with(&mut session, &["--config", named], vars);
+    let band = [x + area_width - width, y, width, height];
+    wait_for_band(&mut session, &mut rappel, band);
+}

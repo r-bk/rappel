@@ -3,6 +3,14 @@ module errors {
         error NO_SUCH_OPTION display="the command line has an unknown option"
         error NO_SUCH_COMMAND display="the command line has an unknown command"
         error NO_COMMAND display="the command line lacks a command"
+        error NO_VALUE display="an option has no value"
+        error NO_SUCH_FILE display="the file that --config names does not exist"
+    }
+    category Config {
+        spec {
+            wrap-error-type rappel_config::errors::Error
+            wrap-kind-type rappel_config::errors::ErrorKind
+        }
     }
     category Output {
         error WRITE_FAILED display="rappel cannot write to its standard output"

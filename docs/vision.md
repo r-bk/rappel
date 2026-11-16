@@ -997,6 +997,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 
 - The file is `$XDG_CONFIG_HOME/rappel/config.kdl`, written in
   [KDL](https://kdl.dev/) 2.0. rappel computes XDG paths itself.
+  `--config <path>` names another file in its place, which must exist.
 - It is read with the official [`kdl`](https://crates.io/crates/kdl) crate,
   through its document model and without serde:
   - `rappel-config` parses the file and offers a small reader API over the
@@ -1070,6 +1071,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel toggle` toggles the band
   - `rappel quit` quits the resident rappel
   - `rappel --window` opens a normal window, in a process of its own
+  - `rappel --config <path>` reads its settings from that file
   - `rappel config defaults` prints every setting with its default
 - **Development.** `cargo xtask install-dev` installs the `.desktop` file,
   the D-Bus service file, the systemd user unit and the icons into the

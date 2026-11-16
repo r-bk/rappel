@@ -1,5 +1,9 @@
+use std::path::Path;
+
 use rappel_config::{Config, Group};
 use rappel_linux::Placement;
+
+use crate::{Error, errors::kind::*};
 
 const OPACITY: f64 = 1.0;
 
@@ -30,22 +34,35 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn load() -> Settings {
-        let Some(path) = rappel_config::path() else {
-            tracing::warn!(
-                "neither XDG_CONFIG_HOME nor HOME is an absolute path, so rappel reads no config file"
-            );
-            return Settings::default();
-        };
-        tracing::info!(path = %path.display(), "rappel reads its settings from this file, if it exists");
-        let Ok(Some(config)) = Config::load(&path) else {
-            return Settings::default();
+    pub fn load(named: Option<&Path>) -> Result<Settings, Error> {
+        let (path, config) = match named {
+            Some(path) => {
+                tracing::info!(path = %path.display(), "rappel reads its settings from the file that --config names");
+                let Some(config) = Config::load(path)? else {
+                    tracing::warn!(path = %path.display(), "the file that --config names does not exist");
+                    return NO_SUCH_FILE.into();
+                };
+                (path.to_owned(), config)
+            }
+            None => {
+                let Some(path) = rappel_config::path() else {
+                    tracing::warn!(
+                        "neither XDG_CONFIG_HOME nor HOME is an absolute path, so rappel reads no config file"
+                    );
+                    return Ok(Settings::default());
+                };
+                tracing::info!(path = %path.display(), "rappel reads its settings from this file, if it exists");
+                let Ok(Some(config)) = Config::load(&path) else {
+                    return Ok(Settings::default());
+                };
+                (path, config)
+            }
         };
         let settings = Settings::read(&config.root());
         for problem in config.problems() {
             tracing::warn!("{}:{problem}", path.display());
         }
-        settings
+        Ok(settings)
     }
 
     pub fn read(root: &Group<'_>) -> Settings {
@@ -64,6 +81,7 @@ mod tests {
     use rappel_linux::{Align, Anchor};
 
     use super::*;
+    use crate::errors::category;
 
     fn read(text: &str) -> (Settings, Vec<String>) {
         let config = Config::parse(text.as_bytes());
@@ -78,6 +96,24 @@ mod tests {
     fn keeps_the_defaults_without_settings() {
         // An empty file leaves every default, without a problem.
         assert_eq!(read(""), (Settings::default(), vec![]));
+    }
+
+    // Exercises the file that --config names.
+    // Simulates a user who names a file of their own, a missing file, and a
+    // directory, which exists but cannot be read.
+    #[test]
+    fn loads_the_named_file() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        // The named file gives the settings.
+        let settings = Settings::load(Some(&fixtures.join("narrow.kdl"))).unwrap();
+        assert_eq!(settings.placement.width, 0.5);
+        assert_eq!(settings.placement.align, Align::Right);
+        // A missing file is an error of the command line.
+        let error = Settings::load(Some(&fixtures.join("missing.kdl"))).unwrap_err();
+        assert_eq!(error.kind(), NO_SUCH_FILE);
+        // A file that cannot be read is an error of rappel-config.
+        let error = Settings::load(Some(&fixtures)).unwrap_err();
+        assert_eq!(error.category(), category::CONFIG);
     }
 
     // Exercises the text that `rappel config defaults` prints.

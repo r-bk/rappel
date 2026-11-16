@@ -1,4 +1,7 @@
-use std::ffi::{OsStr, OsString};
+use std::{
+    ffi::{OsStr, OsString},
+    path::PathBuf,
+};
 
 use rappel_text::RasterKind;
 
@@ -13,6 +16,7 @@ pub enum Command {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     pub window: bool,
+    pub config: Option<PathBuf>,
 }
 
 impl Command {
@@ -46,13 +50,27 @@ impl Command {
 
 impl Options {
     pub fn parse(args: &[OsString]) -> Result<Options, Error> {
-        let mut options = Options { window: false };
-        for arg in args {
-            if arg != "--window" {
+        let mut options = Options {
+            window: false,
+            config: None,
+        };
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            if arg == "--window" {
+                options.window = true;
+                continue;
+            }
+            if arg != "--config" {
                 tracing::warn!(?arg, "rappel has no such option");
                 return NO_SUCH_OPTION.into();
             }
-            options.window = true;
+            let value = args.next();
+            let Some(path) = value.filter(|path| !path.as_encoded_bytes().starts_with(b"--"))
+            else {
+                tracing::warn!("--config needs the path of a file");
+                return NO_VALUE.into();
+            };
+            options.config = Some(PathBuf::from(path));
         }
         Ok(options)
     }
@@ -83,10 +101,15 @@ mod tests {
     use std::os::unix::ffi::OsStringExt;
 
     use super::*;
+    use crate::errors::ErrorKind;
 
     fn command(args: &[&str]) -> Result<Command, Error> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         Command::parse(&args)
+    }
+
+    fn parse_error(args: &[&str]) -> ErrorKind {
+        command(args).unwrap_err().kind()
     }
 
     fn parse(args: &[&str]) -> Result<Options, Error> {
@@ -131,6 +154,41 @@ mod tests {
         assert!(parse(&["--window"]).unwrap().window);
     }
 
+    // Exercises the option that names the config file.
+    // Simulates a file named in either mode, named twice, and named by a
+    // path that is not UTF-8, which reaches the file system as it is.
+    #[test]
+    fn reads_the_config_option() {
+        // The option names the file, before or after --window.
+        let options = parse(&["--config", "/a/b.kdl"]).unwrap();
+        assert_eq!(options.config, Some(PathBuf::from("/a/b.kdl")));
+        let options = parse(&["--window", "--config", "b.kdl"]).unwrap();
+        assert_eq!(
+            (options.window, options.config),
+            (true, Some(PathBuf::from("b.kdl")))
+        );
+        // The later of two names wins.
+        let options = parse(&["--config", "a.kdl", "--config", "b.kdl"]).unwrap();
+        assert_eq!(options.config, Some(PathBuf::from("b.kdl")));
+        // A path with a byte that is not UTF-8 is kept as it is.
+        let path = OsString::from_vec(b"/tmp/\xff.kdl".to_vec());
+        let args = [OsString::from("--config"), path.clone()];
+        let Command::Run(options) = Command::parse(&args).unwrap() else {
+            panic!("--config is not a run");
+        };
+        assert_eq!(options.config, Some(PathBuf::from(path)));
+    }
+
+    // Exercises the option without its path.
+    // Simulates the path left out at the end, and an option in its place.
+    #[test]
+    fn rejects_the_config_option_without_a_path() {
+        // The option at the end has no path.
+        assert_eq!(parse_error(&["--config"]), NO_VALUE);
+        // An option where the path should be is not one.
+        assert_eq!(parse_error(&["--config", "--window"]), NO_VALUE);
+    }
+
     // Exercises the commands of rappel config.
     // Simulates a user who asks for the defaults, and one who runs rappel
     // without a command.
@@ -141,7 +199,10 @@ mod tests {
         // No command runs rappel.
         assert_eq!(
             command(&[]).unwrap(),
-            Command::Run(Options { window: false })
+            Command::Run(Options {
+                window: false,
+                config: None,
+            })
         );
     }
 
