@@ -138,8 +138,11 @@ Twelve steps, one pull request each, stacked where one builds on another:
 7. **D-Bus activation, the user unit, dock actions and `install-dev`.**
    - `app-io.rbk.rappel.service`, a systemd user unit, runs
      `rappel --hidden` with `Type=dbus`, `BusName=io.rbk.rappel` and
-     `Restart=on-failure`. It is part of `graphical-session.target` and
-     wanted by it, so it starts and stops with the session.
+     `Restart=on-failure`, in `app.slice`. It is part of
+     `graphical-session.target`, wanted by it and started after it, so it
+     starts and stops with the session, once GNOME Shell runs. It asserts
+     `WAYLAND_DISPLAY`, so that a start outside a graphical session fails
+     without running rappel.
    - `io.rbk.rappel.service`, the D-Bus service file, names the unit with
      `SystemdService=`, so a call for the name when no rappel runs starts
      the unit. Its `Exec=` starts `rappel --hidden` on a bus without
@@ -153,8 +156,12 @@ Twelve steps, one pull request each, stacked where one builds on another:
      next to the desktop file, then runs `systemctl --user daemon-reload`
      and enables the unit. It says that a rappel that runs keeps its build
      until `rappel quit` or a restart of the unit.
-   - The step checks that the unit gets `WAYLAND_DISPLAY`, and that
-     rappel's warnings reach the journal of the unit.
+   - The unit gets `WAYLAND_DISPLAY` from gnome-session, as the sources
+     of GNOME 50 show (decisions below). rappel logs to stderr without
+     color codes, since tracing-subscriber is built without its `ansi`
+     feature, and systemd sends stderr to the journal of the unit
+     ([systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#StandardOutput=)).
+     Checks 1 and 5 below confirm both on a running session.
    - Harness tests: with the service file in the session's data directory,
      `rappel toggle` starts rappel through the bus and shows the band,
      `rappel quit` starts nothing, `Activate` with a token shows the band
@@ -241,6 +248,10 @@ Twelve steps, one pull request each, stacked where one builds on another:
 | The unit is part of `graphical-session.target` and wanted by it                                                                            | It then starts and stops with the graphical session ([systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | The D-Bus service file names the unit with `SystemdService=`                                                                               | The bus then asks systemd to start the unit rather than start a process of its own ([dbus-daemon(1)](https://dbus.freedesktop.org/doc/dbus-daemon.1.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | The unit goes to `$XDG_DATA_HOME/systemd/user`                                                                                             | It is the user unit directory for software installed in the home directory ([systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| The unit starts after `graphical-session.target`                                                                                           | GNOME Shell's unit comes before `gnome-session-initialized.target`, and so before `graphical-session.target` ([org.gnome.Shell@.service.in](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/data/org.gnome.Shell@.service.in), [gnome-session-initialized.target](https://gitlab.gnome.org/GNOME/gnome-session/-/blob/50.0/data/gnome-session-initialized.target), [gnome-session.target](https://gitlab.gnome.org/GNOME/gnome-session/-/blob/50.0/data/gnome-session.target)), and gnome-session passes Mutter's `WAYLAND_DISPLAY` to systemd ([gsm-util.c](https://gitlab.gnome.org/GNOME/gnome-session/-/blob/50.0/gnome-session/gsm-util.c#L446-L473)). Without the order, the unit can start before GNOME Shell, without a Wayland display     |
+| The unit runs in `app.slice`                                                                                                               | systemd groups the applications that a user runs there, apart from the session and the background tasks ([DESKTOP_ENVIRONMENTS.md](https://github.com/systemd/systemd/blob/6bd4689f43c9f24e98efe63e743a67f8fba1ee1b/docs/DESKTOP_ENVIRONMENTS.md#pre-defined-systemd-units))                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| The unit asserts `WAYLAND_DISPLAY`                                                                                                         | A start without a display, such as one for a `rappel toggle` over ssh, then fails its job without running rappel ([systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html#AssertArchitecture=)), where rappel would fail on Wayland and systemd would start it again up to its start limit                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| The service file and the unit name `/usr/bin/rappel`, which `install-dev` replaces with the release build                                  | dbus-daemon starts a service with `execve`, which searches no `PATH` ([dbus-spawn-unix.c](https://gitlab.freedesktop.org/dbus/dbus/-/blob/dbus-1.16.2/dbus/dbus-spawn-unix.c#L1100)), and `/usr/bin` is where a package would put rappel                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | A wrong setting keeps its default and logs its place; a file that does not parse leaves every default                                      | rappel starts hidden with the session, so a rappel that refused to start would leave the user without a terminal and without a message in sight                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | A name in `config.kdl` that is not a setting gets a warning                                                                                | Chosen by the maintainer, so that a misspelled setting does not keep its default without a word                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | The band's place and size round down to whole device pixels                                                                                | Mutter draws a surface off whole device pixels with a linear filter, which blurs the text ([meta-shaped-texture.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/meta-shaped-texture.c#L750-L785)), and places a subsurface at its plain logical offset in the window ([meta-wayland-subsurface.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-subsurface.c#L67-L92)). Its scales have a denominator of at most 4 ([meta-monitor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/backends/meta-monitor.c#L2591-L2627)), so the band moves and shrinks by at most 3 logical pixels                                                                                                               |
@@ -341,6 +352,12 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
   inside the unit, so a stop or a restart of the unit ends every process
   started from the band, `nohup` jobs included, until the scopes per tab
   of M5 (vision 12).
+- From step 7 a `rappel` or `rappel toggle` that finds no rappel running
+  has the bus start the installed one, which reads the default
+  `config.kdl`: the command's own `--config` and its own build go unused,
+  with the warning of step 5 for `--config`. Until then such a command
+  became the resident itself, as it still does where no service file names
+  rappel.
 - From step 10 rappel shows its own icon in place of `utilities-terminal`.
 - From step 11 rappel shows an icon in the top bar where a
   StatusNotifierWatcher runs.
@@ -364,6 +381,16 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
   grows about fourfold with every two levels, valid file or not, and 1.1 s
   for 16 levels of a valid file in a release build
   ([kdl-org/kdl-rs#177](https://github.com/kdl-org/kdl-rs/issues/177)).
+
+- From step 7, a resident that stops on an error gives up its name first,
+  as step 5 made it, and systemd then stops the `Type=dbus` unit with
+  SIGTERM
+  ([service.c](https://github.com/systemd/systemd/blob/v262.1/src/core/service.c#L5975-L5980)),
+  which counts as a clean exit, so `Restart=on-failure` may not start
+  rappel again
+  ([systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Restart=)).
+  A crash by a signal, as check 6 sends, ends the process before the bus
+  drops the name, so systemd counts a failure and starts rappel again.
 
 ## Progress
 

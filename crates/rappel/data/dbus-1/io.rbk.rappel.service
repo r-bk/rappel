@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=io.rbk.rappel
+Exec=/usr/bin/rappel --hidden
+SystemdService=app-io.rbk.rappel.service

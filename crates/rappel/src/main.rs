@@ -805,6 +805,15 @@ mod tests {
         assert_eq!(alpha(1.0), u8::MAX);
     }
 
+    fn data(path: &str) -> String {
+        std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("data")
+                .join(path),
+        )
+        .unwrap()
+    }
+
     // Exercises the desktop file that comes with rappel.
     // Simulates GNOME matching the window's app ID with the file's name,
     // and reading the file's keys.
@@ -820,5 +829,34 @@ mod tests {
         assert_eq!(lines[0], "[Desktop Entry]");
         assert!(lines.contains(&"Type=Application"));
         assert!(lines.contains(&"Exec=rappel"));
+    }
+
+    // Exercises the D-Bus service file and the user unit that come with
+    // rappel.
+    // Simulates the session bus starting rappel for a call to its name,
+    // through systemd where the bus can, and systemd starting rappel with
+    // the session.
+    #[test]
+    fn starts_hidden_from_the_bus_and_the_unit() {
+        // The service file names the app ID, starts rappel hidden, and
+        // names the unit.
+        let service = data(&format!("dbus-1/{APP_ID}.service"));
+        let lines: Vec<&str> = service.lines().collect();
+        assert_eq!(lines[0], "[D-BUS Service]");
+        assert!(lines.contains(&format!("Name={APP_ID}").as_str()));
+        assert!(lines.contains(&"Exec=/usr/bin/rappel --hidden"));
+        let unit = format!("app-{APP_ID}.service");
+        assert!(lines.contains(&format!("SystemdService={unit}").as_str()));
+        // The unit of that name starts rappel hidden, counts it started
+        // once it owns the name, and comes and goes with the session.
+        let text = data(&format!("systemd/{unit}"));
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines.contains(&"Type=dbus"));
+        assert!(lines.contains(&format!("BusName={APP_ID}").as_str()));
+        assert!(lines.contains(&"ExecStart=/usr/bin/rappel --hidden"));
+        assert!(lines.contains(&"PartOf=graphical-session.target"));
+        assert!(lines.contains(&"After=graphical-session.target"));
+        assert!(lines.contains(&"AssertEnvironment=WAYLAND_DISPLAY"));
+        assert!(lines.contains(&"WantedBy=graphical-session.target"));
     }
 }

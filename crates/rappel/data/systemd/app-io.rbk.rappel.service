@@ -1,0 +1,15 @@
+[Unit]
+Description=rappel, a drop-down terminal
+PartOf=graphical-session.target
+After=graphical-session.target
+AssertEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=dbus
+BusName=io.rbk.rappel
+ExecStart=/usr/bin/rappel --hidden
+Restart=on-failure
+Slice=app.slice
+
+[Install]
+WantedBy=graphical-session.target

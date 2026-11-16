@@ -606,7 +606,9 @@ session bus, with the token of its environment if it has one, and exits
 answers the call, then hands the request to the main loop as the hotkey's
 (`claim` in the same file). A custom shortcut passes no token, so a band
 that shows behind another window gets a new window, which GNOME Shell
-gives the focus (vision 8.4).
+gives the focus (vision 8.4). When no rappel runs, the session bus starts
+`rappel --hidden` through rappel's D-Bus service file, by way of its
+systemd user unit where the bus can, and hands it the call.
 
 ## One key press, step by step
 
