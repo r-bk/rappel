@@ -19,3 +19,6 @@ invariants add to it.
 - `org.gnome.Shell.Eval` and `--unsafe-mode` are private to GNOME Shell,
   and so are the members of `Main.layoutManager` that a session waits on
   when it starts. Check them again on every GNOME update.
+- `activation_token` makes the token that a launch from the dock carries:
+  a startup sequence of Mutter, stamped with the current time, which brings
+  the focus only while no key press or click came after it.

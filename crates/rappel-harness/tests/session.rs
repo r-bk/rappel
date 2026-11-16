@@ -3,7 +3,7 @@ mod common;
 use std::{fs, path::Path};
 
 use common::logs;
-use rappel_harness::{Session, SessionOptions};
+use rappel_harness::{App, Session, SessionOptions};
 
 fn processes_of(dir: &Path) -> usize {
     let marker = format!("XDG_RUNTIME_DIR={}", dir.join("run").display()).into_bytes();
@@ -136,6 +136,39 @@ fn passes_environment_variables_to_clients() {
         })
         .unwrap();
     assert_eq!(written, "given wayland-harness");
+}
+
+// Exercises the activation tokens of a session.
+// Simulates a launch from the dock, which hands the program a token of
+// GNOME Shell: Mutter keeps each token as a startup sequence, and every
+// launch gets a new one.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn makes_activation_tokens() {
+    logs();
+    let session = Session::start(SessionOptions {
+        apps: vec![App {
+            id: "io.rbk.harness".to_owned(),
+            exec: "/bin/true".into(),
+            shortcuts: Vec::new(),
+        }],
+        ..SessionOptions::default()
+    })
+    .unwrap();
+    // Make two tokens for the app.
+    let first = session.activation_token("io.rbk.harness").unwrap();
+    let second = session.activation_token("io.rbk.harness").unwrap();
+    assert!(!first.is_empty());
+    assert_ne!(first, second);
+    // Mutter lists both among its startup sequences.
+    let sequences: Vec<String> = session
+        .eval(
+            "Shell.WindowTracker.get_default().get_startup_sequences()
+                .map(sequence => sequence.get_id())",
+        )
+        .unwrap();
+    assert!(sequences.contains(&first), "{sequences:?}");
+    assert!(sequences.contains(&second), "{sequences:?}");
 }
 
 // Exercises the desktop portals of a session.
