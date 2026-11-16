@@ -313,6 +313,26 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 - From step 11 rappel shows an icon in the top bar where a
   StatusNotifierWatcher runs.
 
+## Known issues
+
+- From step 4, a `config.kdl` whose blocks nest a few hundred levels deep
+  aborts rappel with a stack overflow, instead of leaving every setting at
+  its default. kdl 6.7.1 parses the children of a node recursively, with
+  no limit on the depth
+  ([kdl-org/kdl-rs#203](https://github.com/kdl-org/kdl-rs/issues/203)). On
+  the 8 MB stack of the main thread, nested `a {` blocks overflow between
+  200 and 300 levels deep in a debug build, and between 1000 and 1500 in a
+  release build. rappel's own settings sit one block deep, as in
+  `placement { ... }`. From step 7 systemd starts rappel again after the
+  abort, and the same file aborts it again, until 5 starts within 10 s,
+  the default start limit, leave the unit failed
+  ([systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html#DefaultStartLimitIntervalSec=)).
+- From step 4, a `config.kdl` with blocks that `/-` comments out, nested in
+  one another, delays the start of rappel: kdl 6.7.1 takes a time that
+  grows about fourfold with every two levels, valid file or not, and 1.1 s
+  for 16 levels of a valid file in a release build
+  ([kdl-org/kdl-rs#177](https://github.com/kdl-org/kdl-rs/issues/177)).
+
 ## Progress
 
 - [x] Plan
