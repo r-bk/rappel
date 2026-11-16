@@ -14,13 +14,14 @@ mod errors {
 use std::{
     ffi::OsString,
     io::Write,
+    path::Path,
     process::ExitCode,
     time::{Duration, Instant},
 };
 
 use rappel_linux::{
-    Event, Platform, PlatformOptions, PointerEvent, PointerKind, PointerShape, Request, Selection,
-    Shortcut,
+    Claim, Event, Forwarded, Name, Platform, PlatformOptions, PointerEvent, PointerKind,
+    PointerShape, Request, Requests, Selection, Shortcut,
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
@@ -29,7 +30,7 @@ use rappel_ui::{Fonts, Palette, Rgba, Scene, StripView, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
-    args::{Command, Options},
+    args::{Command, Mode, Options},
     bindings::{Binding, Bindings},
     errors::{Error, category, kind::*},
     frame::{Frame, Hit, MARGIN},
@@ -37,7 +38,7 @@ use crate::{
     pointer::Pointer,
     settings::{DEFAULTS, Settings},
     strip::{Action, Strip},
-    toggle::{Hotkey, Toggle},
+    toggle::{Effect, Toggle},
 };
 
 const APP_ID: &str = "io.rbk.rappel";
@@ -53,7 +54,9 @@ const HOTKEY_TRIGGER: &str = "F11";
 const WINDOW_COLS: u32 = 80;
 const WINDOW_ROWS: u32 = 24;
 const MIN_COLS: u32 = 2;
-const USAGE: &str = "usage: rappel [--window] [--config <path>]
+const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
+       rappel toggle [--config <path>]
+       rappel quit
        rappel config defaults";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,9 +94,8 @@ fn main() -> ExitCode {
         .init();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let result = Command::parse(&args).and_then(|command| match command {
-        Command::Run(options) => {
-            Settings::load(options.config.as_deref()).and_then(|settings| run(&options, &settings))
-        }
+        Command::Run(options) => start(&options),
+        Command::Quit => quit(),
         Command::Defaults => print_defaults(),
     });
     match result {
@@ -118,15 +120,89 @@ fn print_defaults() -> Result<(), Error> {
     Ok(())
 }
 
-fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
+fn start(options: &Options) -> Result<(), Error> {
+    let config = options.config.as_deref();
+    let request = match options.mode {
+        Mode::Window => {
+            let settings = Settings::load(config)?;
+            return run(options, &settings, None, None);
+        }
+        Mode::Show => Some(Request::Show),
+        Mode::Toggle => Some(Request::Toggle),
+        Mode::Hidden => None,
+    };
+    let token = args::token(|name| std::env::var_os(name));
+    if let Some(request) = request
+        && forward(request, token.clone(), config)?
+    {
+        return Ok(());
+    }
+    let mut retried = false;
+    let resident = loop {
+        match rappel_linux::claim(APP_ID)? {
+            Claim::Owner(requests, name) => break (requests, name),
+            Claim::Taken => {
+                let Some(request) = request else {
+                    tracing::info!("another rappel runs, so this one exits");
+                    return Ok(());
+                };
+                if forward(request, token.clone(), config)? {
+                    return Ok(());
+                }
+                if std::mem::replace(&mut retried, true) {
+                    tracing::warn!(
+                        "the rappels that took the name quit before they took the command"
+                    );
+                    return RESIDENT_GONE.into();
+                }
+            }
+        }
+    };
+    let settings = Settings::load(config)?;
+    run(options, &settings, Some(resident), token)
+}
+
+fn forward(request: Request, token: Option<String>, config: Option<&Path>) -> Result<bool, Error> {
+    match rappel_linux::forward(APP_ID, request, token)? {
+        Forwarded::Done => {
+            if let Some(path) = config {
+                tracing::warn!(
+                    path = %path.display(),
+                    "the running rappel read its settings when it started, so it ignores --config"
+                );
+            }
+            Ok(true)
+        }
+        Forwarded::NoResident => Ok(false),
+    }
+}
+
+fn quit() -> Result<(), Error> {
+    if rappel_linux::forward(APP_ID, Request::Quit, None)? == Forwarded::NoResident {
+        tracing::info!("no rappel runs, so there is nothing to quit");
+    }
+    Ok(())
+}
+
+fn run(
+    options: &Options,
+    settings: &Settings,
+    resident: Option<(Requests, Name)>,
+    token: Option<String>,
+) -> Result<(), Error> {
+    let window = options.mode == Mode::Window;
+    let hidden = options.mode == Mode::Hidden;
     let instance = Instance::default();
     let mut platform = Platform::connect(&PlatformOptions {
         app_id: APP_ID.to_owned(),
         title: TITLE.to_owned(),
         placement: settings.placement.clone(),
-        window: options.window,
-        hidden: false,
+        window,
+        hidden,
     })?;
+    if let (Some(token), false) = (token, hidden) {
+        platform.activate(token);
+    }
     let mut renderer = WindowRenderer::new(
         &instance,
         RendererOptions::default(),
@@ -158,7 +234,7 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
     let raster = args::raster(std::env::var_os(RASTER).as_deref());
     tracing::info!(?raster, "the text is drawn by this rasterizer");
     let mut fonts = Fonts::new(FAMILY, POINTS, antialias, raster)?;
-    if options.window {
+    if window {
         let cell = fonts.cell(1.0)?;
         let height = WINDOW_ROWS * cell.height + StripView::height(1.0);
         platform.set_window_size(WINDOW_COLS * cell.width, height);
@@ -169,7 +245,7 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
         }
     }
     let mut focused = false;
-    let mut strip = options.window.then(|| StripView::new(TITLE, focused));
+    let mut strip = window.then(|| StripView::new(TITLE, focused));
     let mut strip_input = Strip::default();
     let mut chrome: Option<PointerShape> = None;
     let palette = Palette::default();
@@ -181,19 +257,37 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
     let background = palette.background;
     let mut view = TerminalView::new(palette);
     let waker = platform.waker()?;
-    if !options.window {
+    if !window {
         platform.bind_hotkey(Shortcut {
             id: HOTKEY.to_owned(),
             description: "Show and hide rappel".to_owned(),
             trigger: HOTKEY_TRIGGER.to_owned(),
         })?;
     }
-    let mut toggle = Toggle::new();
+    let mut toggle = if hidden {
+        Toggle::hidden()
+    } else {
+        Toggle::new()
+    };
     view.set_focus(focused);
     let mut frame: Option<Frame> = None;
     let mut resized = false;
     let mut cells = None;
     let mut io: Option<Io> = None;
+    if let (true, Some((width, height, scale))) = (hidden, platform.band_size()) {
+        let estimate = Frame {
+            width,
+            height,
+            scale,
+            margin: 0,
+            resizable: false,
+            strip: false,
+        };
+        let grid = grid(&mut fonts, estimate)?;
+        cells = Some(grid);
+        let waker = waker.clone();
+        io = Some(start_shell(grid, colors, focused, move || waker.wake())?);
+    }
     let mut pointer = Pointer::new();
     let mut bindings = Bindings::default();
     let mut snapshot = Snapshot::default();
@@ -201,6 +295,13 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
     let mut visible = true;
     let mut pending = false;
     let mut awaited: Option<Instant> = None;
+    let _name = match resident {
+        Some((requests, name)) => {
+            platform.serve(requests)?;
+            Some(name)
+        }
+        None => None,
+    };
     loop {
         let timeout = timeout(
             Instant::now(),
@@ -242,16 +343,31 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
                 }
                 Event::Close => return Ok(()),
                 Event::Request {
-                    request: Request::Toggle,
-                    token: Some(token),
-                } => match toggle.hotkey(Instant::now(), focused) {
-                    Hotkey::Show => {
-                        platform.map();
-                        platform.activate(token);
+                    request: Request::Quit,
+                    ..
+                } => {
+                    tracing::info!("rappel quits, as asked");
+                    return Ok(());
+                }
+                Event::Request { request, token } => {
+                    let effect = toggle.request(Instant::now(), request, focused, token.is_some());
+                    match effect {
+                        Effect::Map | Effect::Activate => {
+                            platform.map();
+                            if let Some(token) = token {
+                                platform.activate(token);
+                            }
+                        }
+                        Effect::Remap if frame.is_none() => {}
+                        Effect::Remap => {
+                            platform.unmap();
+                            frame = None;
+                            platform.map();
+                        }
+                        Effect::Fade => pending = true,
+                        Effect::Nothing => {}
                     }
-                    Hotkey::Activate => platform.activate(token),
-                    Hotkey::Fade => pending = true,
-                },
+                }
                 Event::Key(event) => {
                     let Some(io) = &io else {
                         continue;
@@ -268,12 +384,6 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
                         None => pending |= io.send_key(&event),
                     }
                 }
-                Event::Request { token: None, .. } => {
-                    tracing::info!(
-                        "the hotkey came without an activation token, so rappel ignores it"
-                    );
-                }
-                Event::Request { .. } => {}
                 Event::Pointer(event) => {
                     let leave = event.kind == PointerKind::Leave;
                     let held = strip_input.holds() || pointer.holds();
@@ -379,7 +489,7 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
                     Some(io) => io.resize(grid.cols, grid.rows),
                     None => {
                         let waker = waker.clone();
-                        io = Some(start(grid, colors, focused, move || waker.wake())?);
+                        io = Some(start_shell(grid, colors, focused, move || waker.wake())?);
                     }
                 }
             }
@@ -457,7 +567,7 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
     }
 }
 
-fn start(
+fn start_shell(
     grid: Size,
     colors: Colors,
     focused: bool,

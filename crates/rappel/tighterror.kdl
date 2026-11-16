@@ -5,6 +5,10 @@ module errors {
         error NO_COMMAND display="the command line lacks a command"
         error NO_VALUE display="an option has no value"
         error NO_SUCH_FILE display="the file that --config names does not exist"
+        error CONFLICTING_OPTIONS display="the command line has options that do not go together"
+    }
+    category Instance {
+        error RESIDENT_GONE display="the running rappel quit before it took the command"
     }
     category Config {
         spec {

@@ -3,6 +3,19 @@ use std::process::Command;
 use rappel_config::Config;
 
 const RAPPEL: &str = env!("CARGO_BIN_EXE_rappel");
+const NO_BUS: &str = concat!(
+    "unix:path=",
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/no-bus"
+);
+
+fn rappel() -> Command {
+    let mut command = Command::new(RAPPEL);
+    command
+        .env_remove("WAYLAND_DISPLAY")
+        .env("DBUS_SESSION_BUS_ADDRESS", NO_BUS);
+    command
+}
 
 // Exercises `rappel config defaults` as a user runs it.
 // Simulates a user who prints the defaults to start a config file: rappel
@@ -11,11 +24,7 @@ const RAPPEL: &str = env!("CARGO_BIN_EXE_rappel");
 #[test]
 fn prints_the_defaults() {
     // Run the command without a Wayland display.
-    let output = Command::new(RAPPEL)
-        .args(["config", "defaults"])
-        .env_remove("WAYLAND_DISPLAY")
-        .output()
-        .unwrap();
+    let output = rappel().args(["config", "defaults"]).output().unwrap();
     // It succeeds, prints nothing on stderr, and prints the placement and
     // the opacity.
     assert!(output.status.success(), "{output:?}");
@@ -41,7 +50,7 @@ fn prints_the_defaults() {
 #[test]
 fn rejects_config_without_a_command() {
     // Run the command without its subcommand.
-    let output = Command::new(RAPPEL).arg("config").output().unwrap();
+    let output = rappel().arg("config").output().unwrap();
     // It fails, names the error and prints the usage.
     assert!(!output.status.success(), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
@@ -53,15 +62,15 @@ fn rejects_config_without_a_command() {
 }
 
 // Exercises --config naming a file that does not exist.
-// Simulates a mistyped path: rappel names the error, prints the usage and
-// exits with failure, before it connects to a compositor.
+// Simulates a mistyped path in window mode, which reads its settings at
+// once: rappel names the error, prints the usage and exits with failure,
+// before it connects to a compositor.
 #[test]
 fn rejects_a_missing_config_file() {
     // Name a file that the fixtures do not have.
     let missing = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/missing.kdl");
-    let output = Command::new(RAPPEL)
-        .args(["--config", missing])
-        .env_remove("WAYLAND_DISPLAY")
+    let output = rappel()
+        .args(["--window", "--config", missing])
         .output()
         .unwrap();
     // It fails, names the error with the path, and prints the usage.
@@ -76,16 +85,15 @@ fn rejects_a_missing_config_file() {
 }
 
 // Exercises --config naming a file that exists but cannot be read.
-// Simulates a directory given in place of a file: rappel names the error
-// and exits with failure, without the usage, since the command line is
-// right.
+// Simulates a directory given in place of a file in window mode: rappel
+// names the error and exits with failure, without the usage, since the
+// command line is right.
 #[test]
 fn rejects_a_config_file_that_cannot_be_read() {
     // Name the fixtures directory.
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-    let output = Command::new(RAPPEL)
-        .args(["--config", dir])
-        .env_remove("WAYLAND_DISPLAY")
+    let output = rappel()
+        .args(["--window", "--config", dir])
         .output()
         .unwrap();
     // It fails with the error of rappel-config, and without the usage.
@@ -96,4 +104,33 @@ fn rejects_a_config_file_that_cannot_be_read() {
         "{text}"
     );
     assert!(!text.contains("usage:"), "{text}");
+}
+
+// Exercises the commands that reach the running rappel over the session
+// bus.
+// Simulates a session without a bus that rappel can reach: rappel, rappel
+// toggle and rappel quit each name the error and exit with failure,
+// without the usage, and without reading the config file that does not
+// exist.
+#[test]
+fn needs_the_session_bus() {
+    let missing = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/missing.kdl");
+    let commands: [&[&str]; 4] = [
+        &["--config", missing],
+        &["--hidden"],
+        &["toggle"],
+        &["quit"],
+    ];
+    for args in commands {
+        // Run the command with a bus address that leads nowhere.
+        let output = rappel().args(args).output().unwrap();
+        // It fails, names the error, and prints no usage.
+        assert!(!output.status.success(), "{args:?} {output:?}");
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            text.contains("rappel: rappel cannot connect to the session bus"),
+            "{args:?} {text}"
+        );
+        assert!(!text.contains("usage:"), "{args:?} {text}");
+    }
 }

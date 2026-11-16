@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use rappel_linux::Request;
+
 pub const FADE: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -12,10 +14,12 @@ enum Phase {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hotkey {
-    Show,
+pub enum Effect {
+    Map,
     Activate,
+    Remap,
     Fade,
+    Nothing,
 }
 
 pub struct Toggle {
@@ -29,32 +33,56 @@ impl Toggle {
         }
     }
 
-    pub fn hotkey(&mut self, now: Instant, focused: bool) -> Hotkey {
+    pub fn hidden() -> Toggle {
+        Toggle {
+            phase: Phase::Hidden,
+        }
+    }
+
+    pub fn request(
+        &mut self,
+        now: Instant,
+        request: Request,
+        focused: bool,
+        token: bool,
+    ) -> Effect {
+        let shown = matches!(self.phase, Phase::Shown | Phase::FadingIn { .. });
+        let hide = match request {
+            Request::Show => false,
+            Request::Hide => true,
+            Request::Toggle => shown && focused,
+            Request::Quit => return Effect::Nothing,
+        };
         let level = self.level(now);
-        let (phase, hotkey) = match self.phase {
-            Phase::Hidden => (Phase::Shown, Hotkey::Show),
-            Phase::Shown | Phase::FadingIn { .. } if !focused => (self.phase, Hotkey::Activate),
-            Phase::Shown | Phase::FadingIn { .. } => (
+        let (phase, action) = match self.phase {
+            Phase::Shown | Phase::FadingIn { .. } if hide => (
                 Phase::FadingOut {
                     since: now,
                     from: level,
                 },
-                Hotkey::Fade,
+                Effect::Fade,
             ),
-            Phase::FadingOut { .. } | Phase::Cleared => (
+            _ if hide => (self.phase, Effect::Nothing),
+            Phase::Hidden => (Phase::Shown, Effect::Map),
+            Phase::Shown | Phase::FadingIn { .. } if focused => (self.phase, Effect::Nothing),
+            Phase::Shown | Phase::FadingIn { .. } if token => (self.phase, Effect::Activate),
+            Phase::FadingOut { .. } | Phase::Cleared if focused || token => (
                 Phase::FadingIn {
                     since: now,
                     from: level,
                 },
                 if focused {
-                    Hotkey::Fade
+                    Effect::Fade
                 } else {
-                    Hotkey::Activate
+                    Effect::Activate
                 },
             ),
+            Phase::Shown | Phase::FadingIn { .. } | Phase::FadingOut { .. } | Phase::Cleared => {
+                (Phase::Shown, Effect::Remap)
+            }
         };
         self.phase = phase;
-        hotkey
+        action
     }
 
     pub fn step(&mut self, now: Instant) -> bool {
@@ -134,7 +162,10 @@ mod tests {
         let start = Instant::now();
         let mut toggle = Toggle::new();
         // The hotkey starts the fade without asking for the focus.
-        assert_eq!(toggle.hotkey(start, true), Hotkey::Fade);
+        assert_eq!(
+            toggle.request(start, Request::Toggle, true, true),
+            Effect::Fade
+        );
         assert_level(&toggle, start, 1.0);
         // Halfway through, the band is drawn at half its alpha.
         assert!(toggle.step(start + ms(75)));
@@ -166,7 +197,10 @@ mod tests {
         let start = Instant::now();
         let mut toggle = Toggle::new();
         // The hotkey asks for the focus and the band stays as it is.
-        assert_eq!(toggle.hotkey(start, false), Hotkey::Activate);
+        assert_eq!(
+            toggle.request(start, Request::Toggle, false, true),
+            Effect::Activate
+        );
         assert!(!toggle.step(start + ms(75)));
         assert_level(&toggle, start + ms(75), 1.0);
     }
@@ -180,16 +214,124 @@ mod tests {
         for focused in [false, true] {
             let start = Instant::now();
             let mut toggle = Toggle::new();
-            toggle.hotkey(start, true);
+            toggle.request(start, Request::Toggle, true, true);
             toggle.step(start + FADE);
             toggle.cleared();
             toggle.unmapped();
             // The hotkey asks for a new window, whatever the focus was.
             let pressed = start + ms(1000);
-            assert_eq!(toggle.hotkey(pressed, focused), Hotkey::Show);
+            assert_eq!(
+                toggle.request(pressed, Request::Toggle, focused, true),
+                Effect::Map
+            );
             assert!(!toggle.is_hidden());
             assert_level(&toggle, pressed, 1.0);
             assert!(!toggle.step(pressed));
+        }
+    }
+
+    // Exercises a toggle without an activation token.
+    // Simulates rappel toggle run from a custom shortcut of GNOME, which
+    // passes no token, while the band shows behind another window, while it
+    // fades out without the focus, and while it shows with the focus.
+    #[test]
+    fn remaps_a_band_without_the_focus_when_no_token_comes() {
+        let start = Instant::now();
+        // Shown without the focus: a new window, which takes the focus as
+        // it maps, at full alpha.
+        let mut toggle = Toggle::new();
+        assert_eq!(
+            toggle.request(start, Request::Toggle, false, false),
+            Effect::Remap
+        );
+        assert_level(&toggle, start, 1.0);
+        assert!(!toggle.step(start + ms(16)));
+        // Fading out without the focus: a new window at full alpha too.
+        let mut toggle = Toggle::new();
+        toggle.request(start, Request::Toggle, true, false);
+        assert_eq!(
+            toggle.request(start + ms(60), Request::Toggle, false, false),
+            Effect::Remap
+        );
+        assert_level(&toggle, start + ms(60), 1.0);
+        // Shown with the focus: the toggle hides the band, as with a token.
+        let mut toggle = Toggle::new();
+        assert_eq!(
+            toggle.request(start, Request::Toggle, true, false),
+            Effect::Fade
+        );
+        assert!(toggle.step(start + FADE));
+        assert!(toggle.faded_out(start + FADE));
+    }
+
+    // Exercises Show and Hide, which do one thing whatever the band does.
+    // Simulates a launcher that shows rappel, with and without a token, and
+    // a hide of a band that has no focus.
+    #[test]
+    fn shows_and_hides_on_request() {
+        let start = Instant::now();
+        let mut toggle = Toggle::new();
+        // Show leaves a band with the focus as it is.
+        assert_eq!(
+            toggle.request(start, Request::Show, true, true),
+            Effect::Nothing
+        );
+        // Show of a band without the focus asks for it with the token, and
+        // remaps it without one.
+        assert_eq!(
+            toggle.request(start, Request::Show, false, true),
+            Effect::Activate
+        );
+        assert_eq!(
+            toggle.request(start, Request::Show, false, false),
+            Effect::Remap
+        );
+        // Hide fades the band out, with the focus or without it.
+        assert_eq!(
+            toggle.request(start, Request::Hide, false, false),
+            Effect::Fade
+        );
+        assert_level(&toggle, start + ms(75), 0.5);
+        // A second Hide changes nothing, and Show fades the band back in.
+        assert_eq!(
+            toggle.request(start + ms(75), Request::Hide, true, false),
+            Effect::Nothing
+        );
+        assert_eq!(
+            toggle.request(start + ms(75), Request::Show, true, false),
+            Effect::Fade
+        );
+        assert_level(&toggle, start + ms(150), 1.0);
+        // Quit is not the toggle's to handle.
+        assert_eq!(
+            toggle.request(start, Request::Quit, true, true),
+            Effect::Nothing
+        );
+    }
+
+    // Exercises a band that starts hidden.
+    // Simulates the user unit starting rappel with the session, then a
+    // Hide, and the first toggle, with and without a token.
+    #[test]
+    fn starts_hidden_and_maps_on_the_first_show() {
+        for token in [false, true] {
+            let start = Instant::now();
+            let mut toggle = Toggle::hidden();
+            // Nothing is drawn.
+            assert!(toggle.is_hidden());
+            assert_level(&toggle, start, 0.0);
+            // A hide changes nothing.
+            assert_eq!(
+                toggle.request(start, Request::Hide, false, token),
+                Effect::Nothing
+            );
+            // The first toggle maps a window, at full alpha.
+            assert_eq!(
+                toggle.request(start, Request::Toggle, false, token),
+                Effect::Map
+            );
+            assert!(!toggle.is_hidden());
+            assert_level(&toggle, start, 1.0);
         }
     }
 
@@ -203,25 +345,37 @@ mod tests {
         let mut toggle = Toggle::new();
         // Pressed during the fade out, the hotkey fades the band back in
         // from where it is.
-        toggle.hotkey(start, true);
-        assert_eq!(toggle.hotkey(start + ms(60), true), Hotkey::Fade);
+        toggle.request(start, Request::Toggle, true, true);
+        assert_eq!(
+            toggle.request(start + ms(60), Request::Toggle, true, true),
+            Effect::Fade
+        );
         assert_level(&toggle, start + ms(60), 0.6);
         assert_level(&toggle, start + ms(90), 0.8);
         // Pressed during the fade in, it fades the band out again.
-        assert_eq!(toggle.hotkey(start + ms(90), true), Hotkey::Fade);
+        assert_eq!(
+            toggle.request(start + ms(90), Request::Toggle, true, true),
+            Effect::Fade
+        );
         assert_level(&toggle, start + ms(105), 0.7);
         // The fade in ends with the band shown.
-        assert_eq!(toggle.hotkey(start + ms(105), true), Hotkey::Fade);
+        assert_eq!(
+            toggle.request(start + ms(105), Request::Toggle, true, true),
+            Effect::Fade
+        );
         assert!(toggle.step(start + ms(300)));
         assert!(!toggle.step(start + ms(316)));
         assert_level(&toggle, start + ms(316), 1.0);
         // Pressed after the empty frame without the focus, it fades the
         // band back in from nothing and asks for the focus.
         let mut toggle = Toggle::new();
-        toggle.hotkey(start, true);
+        toggle.request(start, Request::Toggle, true, true);
         toggle.step(start + FADE);
         toggle.cleared();
-        assert_eq!(toggle.hotkey(start + FADE, false), Hotkey::Activate);
+        assert_eq!(
+            toggle.request(start + FADE, Request::Toggle, false, true),
+            Effect::Activate
+        );
         assert_level(&toggle, start + FADE, 0.0);
         assert!(toggle.step(start + FADE + ms(75)));
         assert_level(&toggle, start + FADE + ms(75), 0.5);

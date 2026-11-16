@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use std::{ffi::OsString, fs, path::Path};
+use std::{ffi::OsString, fs, path::Path, process::ExitStatus};
 
 use rappel_harness::{App, Client, Error, Session, SessionOptions, Window};
 use rappel_ui::Palette;
@@ -193,4 +193,17 @@ impl Band {
             })
             .unwrap();
     }
+}
+
+pub fn run(session: &mut Session, name: &str, args: &[&str], token: Option<String>) -> ExitStatus {
+    let env = token
+        .map(|token| ("XDG_ACTIVATION_TOKEN", OsString::from(token)))
+        .into_iter()
+        .chain([("RAPPEL_LOG", "info".into())]);
+    let mut command = session
+        .spawn_with_env(name, env!("CARGO_BIN_EXE_rappel"), args, env)
+        .unwrap();
+    session
+        .wait_for(name, |_| Ok(command.exit_status()))
+        .unwrap()
 }
