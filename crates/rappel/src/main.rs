@@ -125,6 +125,7 @@ fn run(options: &Options, settings: &Settings) -> Result<(), Error> {
         title: TITLE.to_owned(),
         placement: settings.placement.clone(),
         window: options.window,
+        hidden: false,
     })?;
     let mut renderer = WindowRenderer::new(
         &instance,

@@ -25,6 +25,10 @@ The root `AGENTS.md` applies; these invariants add to it.
   not the offset of a subsurface. Each new toplevel and each change of
   scale set the band's position again, and commit the toplevel, which
   applies it.
+- A band that starts `hidden` has no toplevel until `map`. `band_size`
+  lays it out on the logical size of the named monitor, or else of the
+  first, since only a configure gives the work area, so the size it gives
+  is an estimate that the first configure corrects.
 - Every new toplevel reports its size as `Event::Configure` once it is
   configured, also at the size of the one before it, because the binary
   draws the band into a new toplevel then. `unmap` forgets the size of
