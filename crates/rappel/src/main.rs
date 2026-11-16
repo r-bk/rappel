@@ -341,7 +341,12 @@ fn run(
                     }
                     pending = true;
                 }
-                Event::Close => return Ok(()),
+                Event::Close if window => return Ok(()),
+                Event::Close => {
+                    tracing::info!("the window of the band was asked to close, so the band hides");
+                    let effect = toggle.request(Instant::now(), Request::Hide, focused, false);
+                    pending |= effect == Effect::Fade;
+                }
                 Event::Request {
                     request: Request::Quit,
                     ..
