@@ -16,6 +16,8 @@ const EXEMPT_DIRS: [&str; 2] = ["fixtures", "snapshots"];
 const ASCII_EXEMPT_FILES: [&str; 1] = ["THIRD_PARTY_NOTICES.md"];
 const HOOK: &str = ".githooks/pre-push";
 const DESKTOP_FILE: &str = "crates/rappel/data/io.rbk.rappel.desktop";
+const SERVICE_FILE: &str = "crates/rappel/data/dbus-1/io.rbk.rappel.service";
+const UNIT_FILE: &str = "crates/rappel/data/systemd/app-io.rbk.rappel.service";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -106,14 +108,40 @@ fn install_dev() -> Result<(), String> {
     let binary = release_binary(&xtask)
         .filter(|binary| binary.is_absolute() && binary.is_file())
         .ok_or_else(|| format!("no release build of rappel next to {}", xtask.display()))?;
-    let template = fs::read_to_string(root.join(DESKTOP_FILE))
-        .map_err(|err| format!("{DESKTOP_FILE}: {err}"))?;
-    let entry = with_exec(&template, &binary)?;
-    let dir = data_home(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))?.join("applications");
-    fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
-    let dest = dir.join(Path::new(DESKTOP_FILE).file_name().unwrap_or_default());
-    fs::write(&dest, entry).map_err(|err| format!("{}: {err}", dest.display()))?;
-    eprintln!("xtask: installed {}", dest.display());
+    let data = data_home(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))?;
+    let services = data.join("dbus-1/services");
+    let new_services = !services.is_dir();
+    for (file, key, dir) in [
+        (DESKTOP_FILE, "Exec", "applications"),
+        (SERVICE_FILE, "Exec", "dbus-1/services"),
+        (UNIT_FILE, "ExecStart", "systemd/user"),
+    ] {
+        let template =
+            fs::read_to_string(root.join(file)).map_err(|err| format!("{file}: {err}"))?;
+        let text = with_program(&template, key, &binary)?;
+        let dir = data.join(dir);
+        fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+        let dest = dir.join(Path::new(file).file_name().unwrap_or_default());
+        fs::write(&dest, text).map_err(|err| format!("{}: {err}", dest.display()))?;
+        eprintln!("xtask: installed {}", dest.display());
+    }
+    let unit = Path::new(UNIT_FILE)
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
+    run(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
+    run(Command::new("systemctl").args(["--user", "enable", &unit]))?;
+    eprintln!(
+        "xtask: a rappel that runs keeps its build until `rappel quit` or \
+         `systemctl --user restart {unit}`"
+    );
+    if new_services {
+        eprintln!(
+            "xtask: {} is new, and a session bus that does not watch it starts \
+             rappel only after the next login",
+            services.display()
+        );
+    }
     Ok(())
 }
 
@@ -157,7 +185,7 @@ fn data_home(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Result<
     }
 }
 
-fn with_exec(entry: &str, binary: &Path) -> Result<String, String> {
+fn with_program(text: &str, key: &str, binary: &Path) -> Result<String, String> {
     let path = binary
         .to_str()
         .filter(|path| {
@@ -166,18 +194,20 @@ fn with_exec(entry: &str, binary: &Path) -> Result<String, String> {
         })
         .ok_or_else(|| {
             format!(
-                "{} would need quoting in a desktop file; build in a plainer path",
+                "{} would need quoting in the installed files; build in a plainer path",
                 binary.display()
             )
         })?;
-    let lines: Vec<String> = entry
+    let prefix = format!("{key}=");
+    let lines: Vec<String> = text
         .lines()
-        .map(|line| {
-            if line.starts_with("Exec=") {
-                format!("Exec={path}")
-            } else {
-                line.to_string()
+        .map(|line| match line.strip_prefix(&prefix) {
+            Some(command) => {
+                let args = command.split_once(' ').map_or("", |(_, args)| args);
+                let space = if args.is_empty() { "" } else { " " };
+                format!("{prefix}{path}{space}{args}")
             }
+            None => line.to_string(),
         })
         .collect();
     Ok(lines.join("\n") + "\n")
@@ -588,21 +618,33 @@ mod tests {
         assert!(release_binary(Path::new("xtask")).is_none());
     }
 
-    // Exercises the Exec line of the installed desktop file.
-    // Simulates the tracked file, whose Exec names the binary, installed for
-    // a binary in the workspace's target directory.
+    // Exercises the command lines of the installed files.
+    // Simulates the tracked desktop file, whose Exec lines name the binary
+    // with and without arguments, and the tracked unit, whose ExecStart
+    // names it by the path of a package, installed for a binary in the
+    // workspace's target directory.
     #[test]
-    fn points_exec_at_the_built_binary() {
-        let template = "[Desktop Entry]\nType=Application\nExec=rappel\nTerminal=false\n";
-        // The Exec line gets the absolute path; the other lines stay.
-        let entry = with_exec(template, Path::new("/w/rappel/target/release/rappel")).unwrap();
+    fn points_the_commands_at_the_built_binary() {
+        let binary = Path::new("/w/rappel/target/release/rappel");
+        let entry = "[Desktop Entry]\nExec=rappel\nTerminal=false\n\n\
+                     [Desktop Action quit]\nExec=rappel quit\n";
+        // Each Exec line gets the absolute path and keeps its arguments;
+        // the other lines stay.
         assert_eq!(
-            entry,
-            "[Desktop Entry]\nType=Application\nExec=/w/rappel/target/release/rappel\nTerminal=false\n"
+            with_program(entry, "Exec", binary).unwrap(),
+            "[Desktop Entry]\nExec=/w/rappel/target/release/rappel\nTerminal=false\n\n\
+             [Desktop Action quit]\nExec=/w/rappel/target/release/rappel quit\n"
         );
-        // A path that the desktop entry format would need quoted is refused.
-        assert!(with_exec(template, Path::new("/my work/rappel")).is_err());
-        assert!(with_exec(template, Path::new("/w/%f/rappel")).is_err());
+        // The unit's ExecStart line changes, and no line of another key.
+        let unit = "[Service]\nExecStart=/usr/bin/rappel --hidden\nExecStop=/usr/bin/true\n";
+        assert_eq!(
+            with_program(unit, "ExecStart", binary).unwrap(),
+            "[Service]\nExecStart=/w/rappel/target/release/rappel --hidden\n\
+             ExecStop=/usr/bin/true\n"
+        );
+        // A path that the files would need quoted is refused.
+        assert!(with_program(entry, "Exec", Path::new("/my work/rappel")).is_err());
+        assert!(with_program(entry, "Exec", Path::new("/w/%f/rappel")).is_err());
     }
 
     // A manifest with the standard `[lints]` table inherits the workspace lints.

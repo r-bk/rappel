@@ -64,8 +64,10 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   them, and only they may be. Run it when a change touches what they
   test.
 - `cargo xtask install-dev` builds rappel in release and installs its
-  desktop file into the user's data directory, with `Exec` pointing at that
-  build. The portal Registry needs it for the hotkey (vision 8.5).
+  desktop file, its D-Bus service file and its systemd user unit into the
+  user's data directory, with their commands pointing at that build, then
+  reloads systemd and enables the unit. The portal Registry needs the
+  desktop file for the hotkey (vision 8.5).
 - `cargo xtask fuzz [option...]` runs the fuzz target of `rappel-vt` with
   cargo-fuzz on the nightly toolchain, until it finds a crash or is
   stopped. The options go to libFuzzer, such as `-max_total_time=600`.
