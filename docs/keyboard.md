@@ -569,7 +569,7 @@ part 6).
   events, and `rappel-linux` passes the change on as `Event::Focus`
   (`configure` in `crates/rappel-linux/src/wayland.rs`). The binary uses
   it to decide whether the hotkey hides the window or gives it the focus
-  (`Toggle::hotkey` in `crates/rappel/src/toggle.rs`).
+  (`Toggle::request` in `crates/rappel/src/toggle.rs`).
 - **The binary tells `rappel-vt` about the focus** (`Io::set_focus`),
   which reports it to a program that set mode 1004
   (`docs/sequences.md`, modes), and draws the cursor as a hollow box while
@@ -594,8 +594,19 @@ GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
    rappel takes the first one, and ignores the rest until `Deactivated`
    (`Repeats` in `portal.rs`), so a held hotkey toggles once.
 4. Each `Activated` carries an activation token, which the thread sends to
-   the main loop as `Event::Hotkey`. The binary shows the window with it,
-   and GNOME Shell gives the window the focus (`Platform::activate`).
+   the main loop as a `Toggle` request (`Event::Request`). The binary
+   shows the window with it, and GNOME Shell gives the window the focus
+   (`Platform::activate`).
+
+The same toggle comes from `rappel toggle`, which a custom shortcut of
+GNOME can run in place of the portal's (vision 8.5). That process calls
+`Toggle` on the name `io.rbk.rappel`, which the running rappel owns on the
+session bus, with the token of its environment if it has one, and exits
+(`forward` in `crates/rappel-linux/src/instance.rs`). The running rappel
+answers the call, then hands the request to the main loop as the hotkey's
+(`claim` in the same file). A custom shortcut passes no token, so a band
+that shows behind another window gets a new window, which GNOME Shell
+gives the focus (vision 8.4).
 
 ## One key press, step by step
 

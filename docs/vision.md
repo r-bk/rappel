@@ -525,9 +525,14 @@ gets close with standard protocols:
     demands attention
     ([meta-wayland-activation.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-activation.c#L314-L374),
     [startup-notification.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/startup-notification.c#L480)).
-  - Without a token the band thus depends on `focus-new-windows`, and with
-    one on whether the user typed between the hotkey and the map. M4 tests
-    both in the harness and keeps the way that brings the focus.
+  - A new window of the band takes the focus even when a key went to
+    another window after its token was made, with that token and without
+    one, since it brings no time of its own; the harness shows it on
+    GNOME 51. An activation with such a token of a band that already
+    shows only marks it as demanding attention. So a show maps a new
+    window, activated with the token when one comes, and a band that
+    shows without the focus is activated with the token, and without one
+    remapped.
 
 rappel remaps its window on every show (ADR 0002):
 
@@ -626,7 +631,7 @@ a non-goal for now.
     ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.0/src/core/window.c#L2049-L2055),
     [window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.0/src/core/window.c#L2109-L2141)).
     rappel creates a new window on every show (8.4), so the band gets the
-    focus without a token. M4 checks this in the harness.
+    focus without a token, as the harness shows.
 
 ### 8.6 Layer-shell compositors (later)
 

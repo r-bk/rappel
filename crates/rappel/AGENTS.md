@@ -4,30 +4,44 @@ The binary (vision 6.1): it wires the library crates together. The root
 `AGENTS.md` applies; these invariants add to it.
 
 - The band runs the shell that `rappel-pty` starts once the first
-  configure gives the size of the grid, and rappel exits when that shell
-  exits.
-- The hotkey hides a band that has the focus by destroying its window,
-  and shows a hidden band in a new window (ADR 0002). A hide fades the
-  band out over `FADE`, then presents an empty frame, because the band's
-  surface keeps its last image for the next window. It destroys the
-  window only once the frame callback of that frame comes, or after
-  `FRAME_WAIT`, so that GNOME Shell's fade of the destroy shows that
-  frame. A show draws the band at full alpha once the new window is
-  configured.
-- `--window` opens a window of 80 by 24 cells of scale 1, under a strip,
-  and draws the terminal into it, rather than into the band. It binds no
-  hotkey, and leaves the placement of the band unused. A strip
-  above the terminal shows the title that the shell sets, which the window
-  takes as its title too. The pointer above the terminal is the strip's,
-  unless it holds a button pressed in the terminal, and a press on the
-  strip keeps the pointer until its release, also below the strip. The
-  strip acts as a title bar, with GTK's thresholds: a drag moves the window, a double
-  click toggles its maximized state, a right click opens the window menu,
-  and the close button ends rappel. Around the window a transparent
-  margin of 12 px takes the resize, with corners 24 px long, as GTK
-  draws it, except while the window is maximized or fullscreen. On a GPU
-  without premultiplied alpha the window has no margin, and a resize
-  starts 5 px inside its edges.
+  configure gives the size of the grid, or for a hidden start at once, at
+  the size that `band_size` estimates, which the first configure
+  corrects. rappel exits when that shell exits.
+- Every command but `--window` and `config defaults` goes through the
+  session bus. `rappel` and `rappel toggle` forward their command first, and
+  only a process that finds no rappel running claims the name, before it
+  reads `config.kdl` and connects to Wayland. A forwarded command reads no
+  file, and warns that it ignores `--config`. `rappel --hidden` exits when
+  another rappel owns the name, and `rappel quit` succeeds when none runs.
+  The resident holds its `Name` from the start of the main loop and drops it
+  first when the loop ends, so the name is free before the slow teardown.
+  `Quit` returns from the main loop, and the closed PTY ends the shell. A
+  start with a token activates its window with it, which completes the
+  startup sequence of the launch.
+- A toggle, from the hotkey or from another rappel, hides a band that has
+  the focus by destroying its window, and shows a hidden band in a new
+  window (ADR 0002), which it activates with the token when one comes. A
+  band that shows without the focus is activated with the token, and without
+  one gets a new window, which takes the focus (vision 8.4). A hide fades
+  the band out over `FADE`, then presents an empty frame, because the band's
+  surface keeps its last image for the next window. It destroys the window
+  only once the frame callback of that frame comes, or after `FRAME_WAIT`,
+  so that GNOME Shell's fade of the destroy shows that frame. A show draws
+  the band at full alpha once the new window is configured.
+- `--window` opens a window of 80 by 24 cells of scale 1, under a strip, and
+  draws the terminal into it, rather than into the band. It binds no hotkey,
+  never calls or claims the name on the session bus, and leaves the
+  placement of the band unused. A strip above the terminal shows the title
+  that the shell sets, which the window takes as its title too. The pointer
+  above the terminal is the strip's, unless it holds a button pressed in the
+  terminal, and a press on the strip keeps the pointer until its release,
+  also below the strip. The strip acts as a title bar, with GTK's
+  thresholds: a drag moves the window, a double click toggles its maximized
+  state, a right click opens the window menu, and the close button ends
+  rappel. Around the window a transparent margin of 12 px takes the resize,
+  with corners 24 px long, as GTK draws it, except while the window is
+  maximized or fullscreen. On a GPU without premultiplied alpha the window
+  has no margin, and a resize starts 5 px inside its edges.
 - rappel reads `config.kdl`, or the file that `--config` names, once, at
   start, before it connects to Wayland. A named file that does not exist
   stops rappel with `NO_SUCH_FILE` and the usage, and one that cannot be

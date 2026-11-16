@@ -902,27 +902,32 @@ waiting never holds up a frame (vision 7).
 flowchart LR
     gnome["GNOME Shell"]
     portal["GlobalShortcuts portal"]
+    command["rappel toggle"]
     shell["the shell"]
     subgraph rappel["rappel"]
         main["main thread<br/>event loop, scene, drawing"]
         dbus["D-Bus thread<br/>the hotkey"]
+        instance["D-Bus thread<br/>rappel's name"]
         io["IO thread<br/>the shell's output"]
         grid[("terminal state<br/>behind a fair lock")]
     end
     gnome <-->|Wayland| main
     portal -->|hotkey pressed| dbus
-    dbus -->|activation token| main
+    dbus -->|Toggle, activation token| main
+    command -->|session bus| instance
+    instance -->|command, activation token| main
     shell <-->|PTY| io
     io -->|parses into| grid
     main -->|copies changed rows from| grid
     io -->|wakes| main
 ```
 
-| Thread | Started by                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| main   | the OS, when rappel starts       | Runs the event loop, calloop: the Wayland events of GNOME Shell, the hotkey's tokens, the wake-ups of the IO thread and the timeouts. Starts the shell, encodes the keys and the pointer, copies and pastes, builds the scene and draws it: parts 2 to 6 all run here                                                                                                                                                                                                                                                                                                                                  |
-| D-Bus  | `rappel-linux` (`portal::spawn`) | Registers rappel with the portal and binds the hotkey through the GlobalShortcuts portal, then waits for it to be pressed. Passes each activation token to the main loop over a channel, which wakes the loop                                                                                                                                                                                                                                                                                                                                                                                          |
-| IO     | the binary (`Io::start`)         | Owns the shell that `rappel-pty` starts on a PTY, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints, up to 64 KiB at a time, and parses each read into the terminal state under a fair lock, then wakes the main loop: while the band shows, once until the main loop takes its next snapshot, and whenever an event, such as a clipboard write, waits, or a program starts or stops asking for the pointer. Writes to the shell the keys that the main loop encoded and the replies of `rappel-vt`. Tells the main loop when the shell exits, and rappel exits with it |
+| Thread   | Started by                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| main     | the OS, when rappel starts       | Runs the event loop, calloop: the Wayland events of GNOME Shell, the commands of the hotkey and of other rappels, with their tokens, the wake-ups of the IO thread and the timeouts. Starts the shell, encodes the keys and the pointer, copies and pastes, builds the scene and draws it: parts 2 to 6 all run here                                                                                                                                                                                                                                                                                   |
+| hotkey   | `rappel-linux` (`portal::spawn`) | Registers rappel with the portal and binds the hotkey through the GlobalShortcuts portal, then waits for it to be pressed. Passes each activation token to the main loop over a channel, which wakes the loop                                                                                                                                                                                                                                                                                                                                                                                          |
+| instance | `rappel-linux` (`claim`)         | Owns rappel's name, `io.rbk.rappel`, on the session bus and serves its object, before the binary connects to Wayland. Answers each command of another rappel, such as `rappel toggle`, then passes it with its activation token to the main loop over a channel, which wakes the loop                                                                                                                                                                                                                                                                                                                  |
+| IO       | the binary (`Io::start`)         | Owns the shell that `rappel-pty` starts on a PTY, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints, up to 64 KiB at a time, and parses each read into the terminal state under a fair lock, then wakes the main loop: while the band shows, once until the main loop takes its next snapshot, and whenever an event, such as a clipboard write, waits, or a program starts or stops asking for the pointer. Writes to the shell the keys that the main loop encoded and the replies of `rappel-vt`. Tells the main loop when the shell exits, and rappel exits with it |
 
 - **The main thread never parses.** It copies the rows that changed under a
   short lock, so a flood of output cannot freeze the band. The lock is
@@ -934,6 +939,9 @@ flowchart LR
   queues it for the IO thread at once.
 - **One IO thread per shell.** M3 runs one shell, so one IO thread. The
   tabs of M5 bring one for each tab (vision 7, 21).
+- **A command that another rappel takes runs no event loop.** `rappel
+  toggle`, and `rappel` while another runs, send their command from a
+  D-Bus thread of their own, `forward`, and exit once it is answered.
 - **Libraries may start threads of their own.** zbus, for example, can
   start short-lived helper threads (vision 7).
 

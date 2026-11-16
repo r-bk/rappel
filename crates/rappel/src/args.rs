@@ -7,15 +7,26 @@ use rappel_text::RasterKind;
 
 use crate::{Error, errors::kind::*};
 
+const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Run(Options),
+    Quit,
     Defaults,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Show,
+    Hidden,
+    Toggle,
+    Window,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
-    pub window: bool,
+    pub mode: Mode,
     pub config: Option<PathBuf>,
 }
 
@@ -23,7 +34,17 @@ impl Command {
     pub fn parse(args: &[OsString]) -> Result<Command, Error> {
         match args {
             [config, rest @ ..] if config == "config" => Command::config(rest),
-            _ => Options::parse(args).map(Command::Run),
+            [toggle, rest @ ..] if toggle == "toggle" => {
+                Options::parse(rest, Mode::Toggle).map(Command::Run)
+            }
+            [quit, rest @ ..] if quit == "quit" => match rest {
+                [] => Ok(Command::Quit),
+                [arg, ..] => {
+                    tracing::warn!(?arg, "rappel quit takes no option");
+                    NO_SUCH_OPTION.into()
+                }
+            },
+            _ => Options::parse(args, Mode::Show).map(Command::Run),
         }
     }
 
@@ -49,15 +70,24 @@ impl Command {
 }
 
 impl Options {
-    pub fn parse(args: &[OsString]) -> Result<Options, Error> {
+    fn parse(args: &[OsString], command: Mode) -> Result<Options, Error> {
         let mut options = Options {
-            window: false,
+            mode: command,
             config: None,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
-            if arg == "--window" {
-                options.window = true;
+            let mode = match arg.to_str() {
+                Some("--hidden") => Some(Mode::Hidden),
+                Some("--window") => Some(Mode::Window),
+                _ => None,
+            };
+            if let (Some(mode), true) = (mode, command == Mode::Show) {
+                if options.mode != Mode::Show && options.mode != mode {
+                    tracing::warn!("--hidden and --window do not go together");
+                    return CONFLICTING_OPTIONS.into();
+                }
+                options.mode = mode;
                 continue;
             }
             if arg != "--config" {
@@ -74,6 +104,23 @@ impl Options {
         }
         Ok(options)
     }
+}
+
+pub fn token(var: impl Fn(&str) -> Option<OsString>) -> Option<String> {
+    TOKENS.into_iter().find_map(|name| {
+        let value = var(name)?;
+        match value.into_string() {
+            Ok(token) => Some(token).filter(|token| !token.is_empty()),
+            Err(value) => {
+                tracing::warn!(
+                    name,
+                    bytes = value.len(),
+                    "the activation token is not UTF-8, so rappel drops it"
+                );
+                None
+            }
+        }
+    })
 }
 
 pub fn raster(value: Option<&OsStr>) -> RasterKind {
@@ -144,14 +191,92 @@ mod tests {
         assert_eq!(Command::parse(&args).unwrap_err().kind(), NO_SUCH_OPTION);
     }
 
-    // Exercises the choice of window mode.
-    // Simulates rappel started without options and with --window.
+    // Exercises the choice of window mode and of a hidden start.
+    // Simulates rappel started without options, with --window, with
+    // --hidden as its user unit starts it, with a flag given twice, and
+    // with both flags.
     #[test]
-    fn reads_the_window_flag() {
-        // Without the flag rappel shows the band.
-        assert!(!parse(&[]).unwrap().window);
-        // The flag opens a window.
-        assert!(parse(&["--window"]).unwrap().window);
+    fn reads_the_window_and_hidden_flags() {
+        // Without a flag rappel shows the band.
+        assert_eq!(parse(&[]).unwrap().mode, Mode::Show);
+        // Each flag picks its mode, also when given twice.
+        assert_eq!(parse(&["--window"]).unwrap().mode, Mode::Window);
+        assert_eq!(parse(&["--hidden"]).unwrap().mode, Mode::Hidden);
+        assert_eq!(parse(&["--hidden", "--hidden"]).unwrap().mode, Mode::Hidden);
+        // A window cannot start hidden, in either order.
+        for args in [["--window", "--hidden"], ["--hidden", "--window"]] {
+            assert_eq!(parse_error(&args), CONFLICTING_OPTIONS);
+        }
+    }
+
+    // Exercises the commands that rappel forwards to the running rappel.
+    // Simulates rappel toggle, as a custom shortcut runs it, with and
+    // without a config file, and rappel quit.
+    #[test]
+    fn reads_toggle_and_quit() {
+        // toggle is a run that toggles the band.
+        assert_eq!(
+            command(&["toggle"]).unwrap(),
+            Command::Run(Options {
+                mode: Mode::Toggle,
+                config: None,
+            })
+        );
+        // It takes the file that a rappel that it starts reads.
+        let options = parse(&["toggle", "--config", "a.kdl"]).unwrap();
+        assert_eq!(
+            (options.mode, options.config),
+            (Mode::Toggle, Some(PathBuf::from("a.kdl")))
+        );
+        // quit takes nothing.
+        assert_eq!(command(&["quit"]).unwrap(), Command::Quit);
+    }
+
+    // Exercises the rejection of options that a command does not take.
+    // Simulates the flags of a start given to toggle, an option or an
+    // argument given to quit, and a command after an option.
+    #[test]
+    fn rejects_options_of_other_commands() {
+        let wrong: [&[&str]; 6] = [
+            &["toggle", "--window"],
+            &["toggle", "--hidden"],
+            &["quit", "--config", "a.kdl"],
+            &["quit", "now"],
+            &["--hidden", "toggle"],
+            &["--window", "quit"],
+        ];
+        for args in wrong {
+            assert_eq!(parse_error(args), NO_SUCH_OPTION, "{args:?}");
+        }
+    }
+
+    // Exercises the activation token that a command passes on.
+    // Simulates the environment of a program that GIO starts, which has
+    // both variables, of one that an older launcher starts, with the second
+    // alone, and of one without a token, with an empty one, or with one
+    // that is not UTF-8.
+    #[test]
+    fn reads_the_token_from_the_environment() {
+        let env = |vars: &'static [(&'static str, &'static [u8])]| {
+            move |name: &str| {
+                vars.iter()
+                    .find(|(var, _)| *var == name)
+                    .map(|(_, value)| OsString::from_vec(value.to_vec()))
+            }
+        };
+        // XDG_ACTIVATION_TOKEN comes first.
+        let both = env(&[
+            ("DESKTOP_STARTUP_ID", b"old"),
+            ("XDG_ACTIVATION_TOKEN", b"new"),
+        ]);
+        assert_eq!(token(both).as_deref(), Some("new"));
+        // DESKTOP_STARTUP_ID alone.
+        let old = env(&[("DESKTOP_STARTUP_ID", b"old")]);
+        assert_eq!(token(old).as_deref(), Some("old"));
+        // No token, an empty one, and one that is not UTF-8.
+        assert_eq!(token(env(&[])), None);
+        assert_eq!(token(env(&[("XDG_ACTIVATION_TOKEN", b"")])), None);
+        assert_eq!(token(env(&[("XDG_ACTIVATION_TOKEN", b"\xff")])), None);
     }
 
     // Exercises the option that names the config file.
@@ -164,8 +289,8 @@ mod tests {
         assert_eq!(options.config, Some(PathBuf::from("/a/b.kdl")));
         let options = parse(&["--window", "--config", "b.kdl"]).unwrap();
         assert_eq!(
-            (options.window, options.config),
-            (true, Some(PathBuf::from("b.kdl")))
+            (options.mode, options.config),
+            (Mode::Window, Some(PathBuf::from("b.kdl")))
         );
         // The later of two names wins.
         let options = parse(&["--config", "a.kdl", "--config", "b.kdl"]).unwrap();
@@ -200,7 +325,7 @@ mod tests {
         assert_eq!(
             command(&[]).unwrap(),
             Command::Run(Options {
-                window: false,
+                mode: Mode::Show,
                 config: None,
             })
         );
