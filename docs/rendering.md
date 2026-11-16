@@ -659,7 +659,18 @@ flowchart TB
   takes its own images
   ([wl_subsurface](https://wayland.app/protocols/wayland#wl_subsurface)).
   wgpu draws only there, so a frame costs the size of the band, not of the
-  whole window.
+  whole window. It sits inside the toplevel where its placement puts it
+  (vision 8.3), at a place and a size that are whole device pixels. GNOME
+  Shell puts the toplevel on whole device pixels, but not the offset of a
+  subsurface inside it
+  ([meta-window-actor-wayland.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/meta-window-actor-wayland.c#L105-L155),
+  [meta-wayland-subsurface.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-subsurface.c#L67-L92)),
+  and it draws a surface off whole device pixels with a linear filter,
+  which blurs the text
+  ([meta-shaped-texture.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/meta-shaped-texture.c#L750-L785)).
+  At a scale of 1.25, for example, `rappel-linux` rounds the band's place
+  and size down to multiples of 4 logical pixels, which are 5 device
+  pixels.
 
 A hide destroys the toplevel, and a show creates a new one (ADR 0002).
 The band's surface stays, and wgpu with it: each new toplevel gives it a

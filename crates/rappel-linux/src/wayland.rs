@@ -84,20 +84,20 @@ use crate::{
     clipboard::{self, OFFERED, Selection},
     errors::kind::*,
     keyboard::{Keys, Repeat},
+    placement::Placement,
     pointer::{self, Edge, PointerEvent, PointerKind, PointerShape, Wheel},
     portal::{self, Shortcut},
 };
 
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
 const TITLE_BYTES: usize = 1024;
-const SCALE_DENOMINATOR: f64 = 120.0;
+pub(crate) const SCALE_DENOMINATOR: f64 = 120.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlatformOptions {
     pub app_id: String,
     pub title: String,
-    pub band_height: f64,
-    pub monitor: Option<String>,
+    pub placement: Placement,
     pub window: bool,
 }
 
@@ -159,7 +159,7 @@ struct State {
     handle: LoopHandle<'static, State>,
     app_id: String,
     title: String,
-    monitor: Option<String>,
+    placement: Placement,
     toplevel: Option<Toplevel>,
     surface: WlSurface,
     band: Option<Band>,
@@ -214,7 +214,6 @@ struct Drawn {
 struct Band {
     viewport: WpViewport,
     pixel: WlBuffer,
-    height: f64,
 }
 
 struct Toplevel {
@@ -225,6 +224,7 @@ struct Toplevel {
     attached: bool,
     placed: bool,
     target: Option<WlOutput>,
+    position: Option<(i32, i32)>,
 }
 
 impl Drop for Toplevel {
@@ -487,7 +487,6 @@ impl Platform {
         let band = (!options.window).then(|| Band {
             viewport: viewporter.get_viewport(&surface, &qh, Ignore),
             pixel: pixels.create_u32_rgba_buffer(0, 0, 0, 0, &qh, Ignore),
-            height: options.band_height.clamp(0.0, 1.0),
         });
 
         let mut state = State {
@@ -512,7 +511,7 @@ impl Platform {
             handle: event_loop.handle(),
             app_id: options.app_id.clone(),
             title: options.title.clone(),
-            monitor: options.monitor.clone(),
+            placement: options.placement.clone(),
             toplevel: None,
             surface,
             band,
@@ -529,7 +528,7 @@ impl Platform {
             opaque: false,
             events: Vec::new(),
         };
-        if state.monitor.is_some() {
+        if state.band.is_some() && state.placement.monitor.is_some() {
             queue.roundtrip(&mut state).map_err(|error| {
                 tracing::warn!(%error, "the connection to the compositor failed");
                 DISCONNECTED
@@ -583,7 +582,7 @@ impl State {
         window.set_title(self.title.clone());
         let (target, subsurface) = match self.band {
             Some(_) => {
-                let target = self.monitor.as_deref().and_then(|name| {
+                let target = self.placement.monitor.as_deref().and_then(|name| {
                     let output = self.output_named(name);
                     match &output {
                         Some(output) => window.set_fullscreen(Some(output)),
@@ -602,7 +601,6 @@ impl State {
                     Ignore,
                 );
                 subsurface.set_desync();
-                subsurface.set_position(0, 0);
                 (target, Some(subsurface))
             }
             None => (None, None),
@@ -616,6 +614,7 @@ impl State {
             attached: false,
             placed: false,
             target,
+            position: None,
         });
     }
 
@@ -651,9 +650,30 @@ impl State {
                 }
             }
             toplevel.window.wl_surface().damage_buffer(0, 0, 1, 1);
-            toplevel.window.commit();
         }
         self.update_drawn();
+        self.commit_toplevel();
+    }
+
+    fn commit_toplevel(&self) {
+        if let (Some(_), Some(toplevel)) = (&self.band, &self.toplevel)
+            && toplevel.attached
+        {
+            toplevel.window.commit();
+        }
+    }
+
+    fn place_band(&mut self, x: i32, y: i32) {
+        let Some(toplevel) = &mut self.toplevel else {
+            return;
+        };
+        if toplevel.position == Some((x, y)) {
+            return;
+        }
+        toplevel.position = Some((x, y));
+        if let Some(subsurface) = &toplevel.subsurface {
+            subsurface.set_position(x, y);
+        }
     }
 
     fn margin(&self) -> u32 {
@@ -669,12 +689,12 @@ impl State {
             return;
         };
         let margin = self.margin();
-        let (width, height) = match &self.band {
-            Some(band) => (
-                width,
-                ((f64::from(height) * band.height).round() as u32).max(1),
-            ),
-            None => (width + 2 * margin, height + 2 * margin),
+        let (width, height) = if self.band.is_some() {
+            let band = self.placement.layout((width, height), self.scale);
+            self.place_band(band.x, band.y);
+            (band.width, band.height)
+        } else {
+            (width + 2 * margin, height + 2 * margin)
         };
         let drawn = Drawn {
             width,
@@ -760,6 +780,7 @@ impl CompositorHandler for State {
         if self.fractional_manager.is_none() && toplevel == Some(surface) {
             self.scale = f64::from(factor);
             self.update_drawn();
+            self.commit_toplevel();
         }
     }
 
@@ -799,7 +820,7 @@ impl CompositorHandler for State {
             .is_some_and(|target| &target != output)
         {
             tracing::warn!(
-                monitor = self.monitor,
+                monitor = self.placement.monitor,
                 on = name,
                 "the compositor put the window on another monitor than the one named"
             );
@@ -1392,6 +1413,7 @@ impl Dispatch2<WpFractionalScaleV1, State> for Scale {
         if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
             state.scale = f64::from(scale) / SCALE_DENOMINATOR;
             state.update_drawn();
+            state.commit_toplevel();
         }
     }
 }

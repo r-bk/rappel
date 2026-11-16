@@ -1,5 +1,6 @@
 mod clipboard;
 mod keyboard;
+mod placement;
 mod pointer;
 mod portal;
 mod wayland;
@@ -10,6 +11,7 @@ pub mod errors {
 
 pub use clipboard::Selection;
 pub use errors::Error;
+pub use placement::{Align, Anchor, Placement};
 pub use pointer::{Edge, PointerEvent, PointerKind, PointerShape};
 pub use portal::Shortcut;
 pub use wayland::{Event, Platform, PlatformOptions, Waker};
