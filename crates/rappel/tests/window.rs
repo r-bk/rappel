@@ -14,6 +14,8 @@ const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const KEY_ESC: u32 = 1;
+const KEY_LEFTALT: u32 = 56;
+const KEY_F4: u32 = 62;
 const KEY_LEFT: u32 = 105;
 const KEY_LEFTMETA: u32 = 125;
 
@@ -282,6 +284,36 @@ fn closes_from_the_close_button() {
                 .iter()
                 .any(|window| window.app_id == APP_ID);
             Ok((rappel.has_exited() && gone).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises a close request on the window of window mode on GNOME Shell.
+// Simulates a user who presses Alt+F4 on the window, which ends rappel
+// and its shell, as in other terminals.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn quits_on_a_close_request() {
+    logs();
+    let mut session = session(1);
+    let mut rappel = start(&mut session, &["--window"]);
+    shown(&mut session, &mut rappel);
+    // Alt+F4 asks the window to close.
+    session.hold_key(KEY_LEFTALT).unwrap();
+    session.press_key(KEY_F4).unwrap();
+    session.release_key(KEY_LEFTALT).unwrap();
+    // rappel ends without an error, and its window goes.
+    let status = session
+        .wait_for("rappel to exit", |_| Ok(rappel.exit_status()))
+        .unwrap();
+    assert!(status.success(), "rappel ended with {status}");
+    session
+        .wait_for("the window to go", |session| {
+            let gone = !session
+                .windows()?
+                .iter()
+                .any(|window| window.app_id == APP_ID);
+            Ok(gone.then_some(()))
         })
         .unwrap();
 }

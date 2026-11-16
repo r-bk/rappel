@@ -122,8 +122,8 @@ What GNOME Shell does for rappel:
 - **It animates the window** when it appears and when it goes. rappel
   draws the band as soon as a new window has its size, and fades the band
   out itself before its window goes (vision 8.4, ADR 0002).
-- **It asks rappel to close** when the user closes the window, and rappel
-  quits
+- **It asks rappel to close** when the user closes the window. rappel
+  hides the band, and `rappel --window` quits
   ([xdg_toplevel.close](https://wayland.app/protocols/xdg-shell#xdg_toplevel:event:close)).
 - **It moves, resizes and maximizes the window of `rappel --window`**,
   and opens its window menu, when rappel asks on a drag, a double click

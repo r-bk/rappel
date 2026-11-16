@@ -2,6 +2,7 @@ mod common;
 
 use std::{
     ffi::OsString,
+    fs,
     ops::Range,
     path::Path,
     thread,
@@ -9,7 +10,8 @@ use std::{
 };
 
 use common::{
-    APP_ID, configure, default_band, lavapipe, logged, logs, sample, session, start, start_with,
+    APP_ID, configure, default_band, lavapipe, logged, logs, rappel_window, run, sample, session,
+    start, start_with,
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::{Antialias, RasterKind};
@@ -35,6 +37,8 @@ const LETTERS: [u32; 26] = [
 const KEY_SPACE: u32 = 57;
 const KEY_LEFTCTRL: u32 = 29;
 const KEY_LEFTSHIFT: u32 = 42;
+const KEY_LEFTALT: u32 = 56;
+const KEY_F4: u32 = 62;
 const IDLE: Duration = Duration::from_secs(6);
 const LEAVE_TIME: Duration = Duration::from_secs(1);
 const BTN_LEFT: u32 = 0x110;
@@ -140,6 +144,13 @@ fn start_shell(session: &mut Session, points: &Points) -> Client {
         })
         .unwrap();
     rappel
+}
+
+fn shells(session: &Session) -> usize {
+    fs::read_to_string(session.dir().join("log").join("rappel"))
+        .unwrap()
+        .matches("the shell started")
+        .count()
 }
 
 fn wait_for_text(
@@ -396,6 +407,36 @@ fn leaves_the_screen_at_once_when_the_shell_exits() {
         .wait_for("rappel to end", |_| Ok(rappel.exit_status()))
         .unwrap();
     assert!(status.success(), "rappel ended with {status}");
+}
+
+// Exercises a close request on the band's window on GNOME Shell.
+// Simulates a user who runs the sample script and presses Alt+F4 on the
+// band: the band hides, rappel keeps running, and the next show brings
+// back the band with its shell as it was.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn hides_on_a_close_request() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    let mut rappel = start_shell(&mut session, &points);
+    // Run the sample script, which waits for a line.
+    type_text(&session, "sample.sh\n");
+    wait_for_band(&mut session, &mut rappel, &points, background());
+    // Alt+F4 asks the band's window to close, and the band leaves.
+    session.hold_key(KEY_LEFTALT).unwrap();
+    session.press_key(KEY_F4).unwrap();
+    session.release_key(KEY_LEFTALT).unwrap();
+    session
+        .wait_for("the band to leave", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(rappel_window(session)?.is_none().then_some(()))
+        })
+        .unwrap();
+    // rappel toggle shows the band with the sample of the same shell.
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    wait_for_band(&mut session, &mut rappel, &points, background());
+    assert_eq!(shells(&session), 1);
 }
 
 // Exercises the wheel over the band on GNOME Shell.
