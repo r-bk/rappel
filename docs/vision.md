@@ -102,6 +102,9 @@ Ubuntu 26.04 LTS ships GNOME 50
   Alt+F4 all send one
   ([shell-app.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/src/shell-app.c#L1215-L1244)).
   `rappel quit` and the Quit items of rappel's own menus end rappel.
+- When the band's shell exits, the band hides and a new shell starts, as
+  in Guake
+  ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L1327-L1333)).
 - An icon in the top bar opens a menu to show or hide the band and to quit
   rappel, and a double click toggles the band. It is a StatusNotifierItem
   ([spec](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/)),

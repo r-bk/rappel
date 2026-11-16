@@ -118,6 +118,10 @@ impl Toggle {
         }
     }
 
+    pub fn is_hiding(&self) -> bool {
+        matches!(self.phase, Phase::FadingOut { .. } | Phase::Cleared)
+    }
+
     pub fn is_hidden(&self) -> bool {
         self.phase == Phase::Hidden
     }
@@ -162,10 +166,12 @@ mod tests {
         let start = Instant::now();
         let mut toggle = Toggle::new();
         // The hotkey starts the fade without asking for the focus.
+        assert!(!toggle.is_hiding());
         assert_eq!(
             toggle.request(start, Request::Toggle, true, true),
             Effect::Fade
         );
+        assert!(toggle.is_hiding());
         assert_level(&toggle, start, 1.0);
         // Halfway through, the band is drawn at half its alpha.
         assert!(toggle.step(start + ms(75)));
@@ -181,11 +187,13 @@ mod tests {
         // window may go.
         toggle.cleared();
         assert!(toggle.is_cleared());
+        assert!(toggle.is_hiding());
         assert!(!toggle.step(start + FADE + ms(16)));
         assert!(!toggle.is_hidden());
         // Once it has gone, the band is hidden.
         toggle.unmapped();
         assert!(toggle.is_hidden());
+        assert!(!toggle.is_hiding());
         assert!(!toggle.step(start + ms(500)));
         assert_level(&toggle, start + ms(500), 0.0);
     }
@@ -352,6 +360,7 @@ mod tests {
         );
         assert_level(&toggle, start + ms(60), 0.6);
         assert_level(&toggle, start + ms(90), 0.8);
+        assert!(!toggle.is_hiding());
         // Pressed during the fade in, it fades the band out again.
         assert_eq!(
             toggle.request(start + ms(90), Request::Toggle, true, true),
