@@ -816,19 +816,28 @@ mod tests {
 
     // Exercises the desktop file that comes with rappel.
     // Simulates GNOME matching the window's app ID with the file's name,
-    // and reading the file's keys.
+    // and GIO reading the file's keys: it activates rappel over D-Bus with
+    // a token, and lists its actions.
     #[test]
     fn has_a_desktop_file_named_after_the_app_id() {
         // The file is named after the app ID.
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("data")
-            .join(format!("{APP_ID}.desktop"));
-        let text = std::fs::read_to_string(path).unwrap();
+        let text = data(&format!("{APP_ID}.desktop"));
         // It describes an application that runs the rappel binary.
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "[Desktop Entry]");
         assert!(lines.contains(&"Type=Application"));
         assert!(lines.contains(&"Exec=rappel"));
+        // GIO calls the running rappel, with a token, rather than start one.
+        assert!(lines.contains(&"DBusActivatable=true"));
+        assert!(lines.contains(&"StartupNotify=true"));
+        // Each action runs the command of its name.
+        assert!(lines.contains(&"Actions=toggle;quit;"));
+        for action in ["toggle", "quit"] {
+            let group = format!("[Desktop Action {action}]");
+            let at = lines.iter().position(|line| *line == group).unwrap();
+            let exec = format!("Exec=rappel {action}");
+            assert!(lines[at..].iter().take(3).any(|line| *line == exec));
+        }
     }
 
     // Exercises the D-Bus service file and the user unit that come with

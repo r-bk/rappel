@@ -6,3 +6,14 @@ Exec=rappel
 Icon=utilities-terminal
 Terminal=false
 Categories=System;TerminalEmulator;
+DBusActivatable=true
+StartupNotify=true
+Actions=toggle;quit;
+
+[Desktop Action toggle]
+Name=Show or Hide
+Exec=rappel toggle
+
+[Desktop Action quit]
+Name=Quit
+Exec=rappel quit
