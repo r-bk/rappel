@@ -10,8 +10,8 @@ use std::{
 };
 
 use common::{
-    APP_ID, configure, default_band, lavapipe, logged, logs, rappel_window, run, sample, session,
-    start, start_with,
+    configure, default_band, lavapipe, logged, logs, rappel_window, reference_client, run, sample,
+    session, start, start_with,
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::{Antialias, RasterKind};
@@ -24,6 +24,7 @@ const KEY_A: u32 = 30;
 const KEY_S: u32 = 31;
 const KEY_H: u32 = 35;
 const KEY_L: u32 = 38;
+const KEY_SEMICOLON: u32 = 39;
 const KEY_B: u32 = 48;
 const KEY_M: u32 = 50;
 const KEY_DOT: u32 = 52;
@@ -39,8 +40,8 @@ const KEY_LEFTCTRL: u32 = 29;
 const KEY_LEFTSHIFT: u32 = 42;
 const KEY_LEFTALT: u32 = 56;
 const KEY_F4: u32 = 62;
-const IDLE: Duration = Duration::from_secs(6);
 const LEAVE_TIME: Duration = Duration::from_secs(1);
+const QUICK_EXIT: Duration = Duration::from_secs(1);
 const BTN_LEFT: u32 = 0x110;
 const BTN_MIDDLE: u32 = 0x112;
 
@@ -98,6 +99,7 @@ fn key(ch: char) -> u32 {
         '0' => 11,
         ' ' => KEY_SPACE,
         '.' => KEY_DOT,
+        ';' => KEY_SEMICOLON,
         '\n' => KEY_ENTER,
         _ => panic!("no key for {ch:?}"),
     }
@@ -146,11 +148,30 @@ fn start_shell(session: &mut Session, points: &Points) -> Client {
     rappel
 }
 
+fn row_area(points: &Points, cols: Range<u16>, rows: Range<u16>) -> [u32; 4] {
+    let (width, height) = cell();
+    [
+        (points.origin.0 + f64::from(cols.start) * width) as u32,
+        (points.origin.1 + f64::from(rows.start) * height) as u32,
+        (points.origin.0 + f64::from(cols.end) * width) as u32,
+        (points.origin.1 + f64::from(rows.end) * height) as u32,
+    ]
+}
+
 fn shells(session: &Session) -> usize {
     fs::read_to_string(session.dir().join("log").join("rappel"))
         .unwrap()
         .matches("the shell started")
         .count()
+}
+
+fn wait_for_shells(session: &mut Session, rappel: &mut Client, count: usize) {
+    session
+        .wait_for("the shells to start", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok((shells(session) == count).then_some(()))
+        })
+        .unwrap();
 }
 
 fn wait_for_text(
@@ -362,51 +383,83 @@ fn runs_a_typed_command() {
     wait_for_band(&mut session, &mut rappel, &points, background());
 }
 
-// Exercises the exit of rappel on GNOME Shell, with every Vulkan driver
-// of the machine.
-// Simulates a user who types exit into the shell of a band that has
-// stayed idle longer than nouveau keeps an idle NVIDIA GPU powered. On a
-// machine with such a GPU, Vulkan opened it at start-up, and closing it
-// powers it up again, which takes about 2 s: the band leaves the screen
-// before that, and rappel ends after it.
+// Exercises the exit of the band's shell on GNOME Shell.
+// Simulates a user who runs the sample script, ends it, and types exit:
+// the band leaves the screen at once, rappel keeps running with a new
+// shell, and the next show has a new prompt without the sample.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
-fn leaves_the_screen_at_once_when_the_shell_exits() {
+fn hides_and_starts_a_new_shell_when_the_shell_exits() {
     logs();
     let mut session = session(1);
     let points = points(&session);
-    // Start rappel on /bin/sh with every Vulkan driver, and wait until the
-    // band shows its prompt.
-    let mut rappel = start_with(&mut session, &[], [("SHELL", "/bin/sh".into())]);
-    session
-        .wait_for("the band on screen", |session| {
-            assert!(!rappel.has_exited(), "rappel exited");
-            let frame = session.frame()?;
-            let shown = rgb(frame.pixel(points.background.0, points.background.1));
-            Ok(close(shown, background()).then_some(()))
-        })
-        .unwrap();
-    // Leave the band idle past the 5 s after which nouveau powers an idle
-    // GPU down.
-    thread::sleep(IDLE);
-    // Type exit, then press Enter.
+    let mut rappel = start_shell(&mut session, &points);
+    // Run the sample script, and end it with Enter.
+    type_text(&session, "sample.sh\n");
+    wait_for_band(&mut session, &mut rappel, &points, background());
+    type_text(&session, "\n");
+    // Let the shell run past its first second, within which an exit would
+    // end rappel.
+    thread::sleep(QUICK_EXIT);
+    // Type exit: the band leaves the list of windows within a second.
     type_text(&session, "exit");
     let pressed = Instant::now();
     session.press_key(KEY_ENTER).unwrap();
-    // The band leaves the list of windows within a second.
     session
         .wait_for("the band to leave", |session| {
-            let windows = session.windows()?;
-            Ok((!windows.iter().any(|window| window.app_id == APP_ID)).then_some(()))
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(rappel_window(session)?.is_none().then_some(()))
         })
         .unwrap();
     let elapsed = pressed.elapsed();
     assert!(elapsed < LEAVE_TIME, "the band left after {elapsed:?}");
-    // rappel then ends on its own, and without an error.
-    let status = session
-        .wait_for("rappel to end", |_| Ok(rappel.exit_status()))
+    // A new shell starts while the band is hidden.
+    wait_for_shells(&mut session, &mut rappel, 2);
+    // rappel toggle shows the band with a prompt in the first row, and
+    // nothing of the sample in the rows below it.
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    let (first, below) = (
+        row_area(&points, 0..2, 0..1),
+        row_area(&points, 0..20, 1..5),
+    );
+    session
+        .wait_for("a new prompt", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let frame = session.frame()?;
+            let prompt = crop(&frame, first)
+                .iter()
+                .any(|&pixel| !close(pixel, background()));
+            let blank = crop(&frame, below)
+                .iter()
+                .all(|&pixel| close(pixel, background()));
+            Ok((prompt && blank).then_some(()))
+        })
         .unwrap();
-    assert!(status.success(), "rappel ended with {status}");
+}
+
+// Exercises the exit of the shell of a band that shows behind another
+// window on GNOME Shell.
+// Simulates a command that ends the shell a few seconds after the user
+// clicked into another window: the band hides and a new shell starts at
+// once, although no event of the band's window follows the hide.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn starts_a_new_shell_behind_another_window() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    let mut rappel = start_shell(&mut session, &points);
+    // End the shell in 3 s, and let another window take the focus.
+    type_text(&session, "sleep 3; exit\n");
+    let _reference = reference_client(&mut session);
+    // The band leaves, and the second shell starts.
+    session
+        .wait_for("the band to leave", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(rappel_window(session)?.is_none().then_some(()))
+        })
+        .unwrap();
+    wait_for_shells(&mut session, &mut rappel, 2);
 }
 
 // Exercises a close request on the band's window on GNOME Shell.
@@ -436,6 +489,32 @@ fn hides_on_a_close_request() {
     // rappel toggle shows the band with the sample of the same shell.
     assert!(run(&mut session, "toggle", &["toggle"], None).success());
     wait_for_band(&mut session, &mut rappel, &points, background());
+    assert_eq!(shells(&session), 1);
+}
+
+// Exercises a shell that cannot run on GNOME Shell.
+// Simulates a SHELL that exits as soon as it starts: rappel does not
+// start it again, and exits with an error.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn exits_when_the_shell_exits_at_once() {
+    logs();
+    let mut session = session(1);
+    // Start rappel hidden, which starts the shell at once.
+    let env = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", "/bin/true".into()),
+        ("RAPPEL_LOG", "info".into()),
+    ];
+    let mut rappel = session
+        .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["--hidden"], env)
+        .unwrap();
+    // rappel exits with an error after one shell, and says why.
+    let status = session
+        .wait_for("rappel to exit", |_| Ok(rappel.exit_status()))
+        .unwrap();
+    assert!(!status.success(), "rappel ended with {status}");
+    assert!(logged(session.dir(), "within a second of its start"));
     assert_eq!(shells(&session), 1);
 }
 

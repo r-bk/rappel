@@ -54,6 +54,7 @@ const HOTKEY_TRIGGER: &str = "F11";
 const WINDOW_COLS: u32 = 80;
 const WINDOW_ROWS: u32 = 24;
 const MIN_COLS: u32 = 2;
+const QUICK_EXIT: Duration = Duration::from_secs(1);
 const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
        rappel toggle [--config <path>]
        rappel quit
@@ -83,6 +84,13 @@ impl Sync {
             Sync::Off | Sync::Expired => None,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterExit {
+    Quit,
+    GiveUp,
+    Respawn,
 }
 
 fn main() -> ExitCode {
@@ -274,6 +282,8 @@ fn run(
     let mut resized = false;
     let mut cells = None;
     let mut io: Option<Io> = None;
+    let mut spawned = Instant::now();
+    let mut respawn = false;
     if let (true, Some((width, height, scale))) = (hidden, platform.band_size()) {
         let estimate = Frame {
             width,
@@ -287,6 +297,7 @@ fn run(
         cells = Some(grid);
         let waker = waker.clone();
         io = Some(start_shell(grid, colors, focused, move || waker.wake())?);
+        spawned = Instant::now();
     }
     let mut pointer = Pointer::new();
     let mut bindings = Bindings::default();
@@ -458,9 +469,34 @@ fn run(
                 Event::Wake => {
                     if let Some(io) = &io {
                         let state = io.state()?;
-                        if let Some(status) = state.exited {
-                            tracing::info!(%status, "the shell exited, so rappel exits");
-                            return Ok(());
+                        if let (Some(status), false) = (state.exited, respawn) {
+                            match after_exit(window, spawned.elapsed()) {
+                                AfterExit::Quit => {
+                                    tracing::info!(%status, "the shell exited, so rappel exits");
+                                    return Ok(());
+                                }
+                                AfterExit::GiveUp => {
+                                    tracing::warn!(
+                                        %status,
+                                        "the shell exited within a second of its start, so rappel exits rather than start it again"
+                                    );
+                                    return SHELL_EXITS_AT_ONCE.into();
+                                }
+                                AfterExit::Respawn => {
+                                    tracing::info!(
+                                        %status,
+                                        "the shell exited, so the band hides and a new shell starts"
+                                    );
+                                    let effect = toggle.request(
+                                        Instant::now(),
+                                        Request::Hide,
+                                        focused,
+                                        false,
+                                    );
+                                    pending |= effect == Effect::Fade;
+                                    respawn = true;
+                                }
+                            }
                         }
                         pending |= state.damaged;
                         pointer.set_tracking(state.tracking);
@@ -495,6 +531,7 @@ fn run(
                     None => {
                         let waker = waker.clone();
                         io = Some(start_shell(grid, colors, focused, move || waker.wake())?);
+                        spawned = Instant::now();
                     }
                 }
             }
@@ -523,7 +560,16 @@ fn run(
             platform.unmap();
             frame = None;
             toggle.unmapped();
-            continue;
+        }
+        if let (true, false, Some(grid)) = (respawn, toggle.is_hiding(), cells) {
+            let shown = !toggle.is_hidden();
+            let waker = waker.clone();
+            let shell = start_shell(grid, colors, focused, move || waker.wake())?;
+            shell.set_visible(shown);
+            io = Some(shell);
+            spawned = Instant::now();
+            respawn = false;
+            pending |= shown;
         }
         if let (true, Some(drawn), true, None) = (toggle.faded_out(now), frame, pending, awaited) {
             if opaque {
@@ -593,6 +639,16 @@ fn start_shell(
         "the shell started"
     );
     Io::start(shell, terminal, waker)
+}
+
+fn after_exit(window: bool, lived: Duration) -> AfterExit {
+    if window {
+        AfterExit::Quit
+    } else if lived < QUICK_EXIT {
+        AfterExit::GiveUp
+    } else {
+        AfterExit::Respawn
+    }
 }
 
 fn cleared(frame: Frame, background: Rgba) -> Scene<'static> {
@@ -720,6 +776,24 @@ mod tests {
             timeout(now, false, None, Some(now - RETRY)),
             Some(Duration::ZERO)
         );
+    }
+
+    // Exercises what rappel does when the shell exits.
+    // Simulates a shell that exits in window mode, in the band after a
+    // while, and in the band within a second of its start, as a shell that
+    // cannot start does.
+    #[test]
+    fn starts_a_new_shell_in_the_band_unless_it_exits_at_once() {
+        let long = Duration::from_secs(60);
+        // Window mode ends with its shell, however long it ran.
+        assert_eq!(after_exit(true, long), AfterExit::Quit);
+        assert_eq!(after_exit(true, Duration::ZERO), AfterExit::Quit);
+        // The band starts a new shell after one that ran a second or more.
+        assert_eq!(after_exit(false, long), AfterExit::Respawn);
+        assert_eq!(after_exit(false, QUICK_EXIT), AfterExit::Respawn);
+        // A shell that exits within a second is not started again.
+        let quick = QUICK_EXIT - Duration::from_millis(1);
+        assert_eq!(after_exit(false, quick), AfterExit::GiveUp);
     }
 
     // Exercises the alpha of the background of the band.

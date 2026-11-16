@@ -6,8 +6,11 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The band runs the shell that `rappel-pty` starts once the first
   configure gives the size of the grid, or for a hidden start at once, at
   the size that `band_size` estimates, which the first configure
-  corrects. rappel exits when that shell exits. A close request hides
-  the band, and window mode exits on one.
+  corrects. When that shell exits, the band hides, and a new shell starts
+  once the band is off the screen or shows again, so that the fade out
+  shows the old shell. A shell that exits within a second of its start
+  ends rappel with an error instead. Window mode exits with its shell. A
+  close request hides the band, and window mode exits on one.
 - Every command but `--window` and `config defaults` goes through the
   session bus. `rappel` and `rappel toggle` forward their command first, and
   only a process that finds no rappel running claims the name, before it

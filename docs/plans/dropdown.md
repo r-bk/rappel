@@ -127,7 +127,7 @@ Twelve steps, one pull request each, stacked where one builds on another:
 6. **`rappel`: the band stays.**
    - When the band's shell exits, the band hides and a new shell starts. A
      shell that exits within a second of its start is not started again:
-     rappel logs a warning and exits.
+     rappel logs a warning and exits with an error.
    - A close request on the band's window hides the band.
    - In window mode the process still exits with its shell and on a close
      request.
@@ -332,7 +332,9 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
     asking. The question of vision 5.3 comes with the tabs of M5.
 - From step 6 `exit` in the band starts a new shell and hides the band,
   and a close request on the band's window hides it. Until then rappel
-  exited on both.
+  exited on both. A shell that exits within a second of its start ends
+  rappel with an error, where until then rappel exited without one
+  whenever its shell exited.
 - From step 7 `cargo xtask install-dev` installs and enables a systemd user
   unit, so rappel starts with the session and comes back after a crash,
   and launchers reach the running rappel over D-Bus. The band's shells run
@@ -370,7 +372,7 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 - [x] The file
 - [x] The settings
 - [x] The single instance
-- [ ] The band stays
+- [x] The band stays
 - [ ] D-Bus activation, the user unit, dock actions and `install-dev`
 - [ ] Hide on focus loss
 - [ ] The hotkey, complete

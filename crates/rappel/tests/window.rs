@@ -1,6 +1,10 @@
 mod common;
 
-use std::{path::Path, thread, time::Duration};
+use std::{
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
 use common::{APP_ID, focused, lavapipe, logged, logs, session, start, start_with};
 use rappel_harness::{Client, Frame, Session, Window};
@@ -14,10 +18,17 @@ const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const KEY_ESC: u32 = 1;
+const KEY_E: u32 = 18;
+const KEY_T: u32 = 20;
+const KEY_I: u32 = 23;
+const KEY_ENTER: u32 = 28;
+const KEY_X: u32 = 45;
 const KEY_LEFTALT: u32 = 56;
 const KEY_F4: u32 = 62;
 const KEY_LEFT: u32 = 105;
 const KEY_LEFTMETA: u32 = 125;
+const IDLE: Duration = Duration::from_secs(6);
+const LEAVE_TIME: Duration = Duration::from_secs(1);
 
 fn rgb(pixel: [u8; 4]) -> [u8; 3] {
     [pixel[0], pixel[1], pixel[2]]
@@ -316,6 +327,47 @@ fn quits_on_a_close_request() {
             Ok(gone.then_some(()))
         })
         .unwrap();
+}
+
+// Exercises the exit of window mode on GNOME Shell, with every Vulkan
+// driver of the machine.
+// Simulates a user who types exit into the shell of a window that has
+// stayed idle longer than nouveau keeps an idle NVIDIA GPU powered. On a
+// machine with such a GPU, Vulkan opened it at start-up, and closing it
+// powers it up again, which takes about 2 s: the window leaves the screen
+// before that, and rappel ends after it.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn leaves_the_screen_at_once_when_the_shell_exits() {
+    logs();
+    let mut session = session(1);
+    // Start rappel on /bin/sh with every Vulkan driver, and wait until the
+    // window shows its strip.
+    let mut rappel = start_with(&mut session, &["--window"], [("SHELL", "/bin/sh".into())]);
+    shown(&mut session, &mut rappel);
+    // Leave the window idle past the 5 s after which nouveau powers an
+    // idle GPU down.
+    thread::sleep(IDLE);
+    // Type exit, then press Enter.
+    for key in [KEY_E, KEY_X, KEY_I, KEY_T] {
+        session.press_key(key).unwrap();
+    }
+    let pressed = Instant::now();
+    session.press_key(KEY_ENTER).unwrap();
+    // The window leaves the list of windows within a second.
+    session
+        .wait_for("the window to leave", |session| {
+            let windows = session.windows()?;
+            Ok((!windows.iter().any(|window| window.app_id == APP_ID)).then_some(()))
+        })
+        .unwrap();
+    let elapsed = pressed.elapsed();
+    assert!(elapsed < LEAVE_TIME, "the window left after {elapsed:?}");
+    // rappel then ends on its own, and without an error.
+    let status = session
+        .wait_for("rappel to end", |_| Ok(rappel.exit_status()))
+        .unwrap();
+    assert!(status.success(), "rappel ended with {status}");
 }
 
 // Exercises the margin of window mode on GNOME Shell.

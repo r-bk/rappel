@@ -10,6 +10,9 @@ module errors {
     category Instance {
         error RESIDENT_GONE display="the running rappel quit before it took the command"
     }
+    category Shell {
+        error SHELL_EXITS_AT_ONCE display="the shell exits within a second of its start"
+    }
     category Config {
         spec {
             wrap-error-type rappel_config::errors::Error
