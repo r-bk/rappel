@@ -25,13 +25,16 @@ fn rappel() -> Command {
 fn prints_the_defaults() {
     // Run the command without a Wayland display.
     let output = rappel().args(["config", "defaults"]).output().unwrap();
-    // It succeeds, prints nothing on stderr, and prints the placement and
-    // the opacity.
+    // It succeeds, prints nothing on stderr, and prints the placement, the
+    // opacity and hide-on-focus-loss.
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.starts_with("placement {\n"), "{text}");
-    assert!(text.ends_with("opacity 1.0\n"), "{text}");
+    assert!(
+        text.ends_with("opacity 1.0\nhide-on-focus-loss #false\n"),
+        "{text}"
+    );
     // The text parses as KDL, and every node in it is a setting that the
     // file takes.
     let config = Config::parse(text.as_bytes());
@@ -41,6 +44,7 @@ fn prints_the_defaults() {
         assert!(placement.setting(key).is_some(), "{key}");
     }
     assert!(root.setting("opacity").is_some());
+    assert!(root.setting("hide-on-focus-loss").is_some());
     assert_eq!(config.problems(), vec![]);
 }
 

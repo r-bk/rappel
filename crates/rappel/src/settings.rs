@@ -16,12 +16,14 @@ pub const DEFAULTS: &str = r#"placement {
     gap 0
 }
 opacity 1.0
+hide-on-focus-loss #false
 "#;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub opacity: f64,
     pub placement: Placement,
+    pub hide_on_focus_loss: bool,
 }
 
 impl Default for Settings {
@@ -29,6 +31,7 @@ impl Default for Settings {
         Settings {
             opacity: OPACITY,
             placement: Placement::default(),
+            hide_on_focus_loss: false,
         }
     }
 }
@@ -72,6 +75,10 @@ impl Settings {
                 .and_then(|value| value.number(0.0..=1.0))
                 .unwrap_or(OPACITY),
             placement: Placement::read(root),
+            hide_on_focus_loss: root
+                .setting("hide-on-focus-loss")
+                .and_then(|value| value.boolean())
+                .unwrap_or(false),
         }
     }
 }
@@ -136,6 +143,21 @@ mod tests {
         assert_eq!(settings.placement.edge, Anchor::Bottom);
         assert_eq!(settings.placement.align, Align::Left);
         assert_eq!(problems, Vec::<String>::new());
+    }
+
+    // Exercises the setting that hides the band when it loses the focus.
+    // Simulates a user who turns it on, and one who writes a value that is
+    // not a boolean.
+    #[test]
+    fn reads_hide_on_focus_loss() {
+        // #true turns it on, without a problem.
+        let (settings, problems) = read("hide-on-focus-loss #true");
+        assert!(settings.hide_on_focus_loss);
+        assert_eq!(problems, Vec::<String>::new());
+        // A string keeps it off, and is reported at its place.
+        let (settings, problems) = read("hide-on-focus-loss \"yes\"");
+        assert!(!settings.hide_on_focus_loss);
+        assert_eq!(problems, ["1:20: hide-on-focus-loss takes #true or #false"]);
     }
 
     // Exercises wrong and unknown settings.
