@@ -1,3 +1,4 @@
+mod about;
 mod args;
 mod bindings;
 mod frame;
@@ -6,6 +7,7 @@ mod pointer;
 mod settings;
 mod strip;
 mod toggle;
+mod version;
 
 mod errors {
     tighterror::include_errors!(errors);
@@ -30,6 +32,7 @@ use rappel_ui::{Fonts, Palette, Rgba, Scene, StripView, TerminalView};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
+    about::About,
     args::{Command, Mode, Options},
     bindings::{Binding, Bindings},
     errors::{Error, category, kind::*},
@@ -263,6 +266,13 @@ fn run(
         scheme: ColorScheme::Dark,
     };
     let background = palette.background;
+    let mut about = (!window).then(|| {
+        About::new(
+            version::about(TITLE),
+            palette.foreground,
+            palette.background,
+        )
+    });
     let mut view = TerminalView::new(palette);
     let waker = platform.waker()?;
     if !window {
@@ -363,12 +373,27 @@ fn run(
                         }
                     }
                 }
-                Event::OpenAbout { .. } | Event::About(_) => {}
                 Event::Close if window => return Ok(()),
                 Event::Close => {
                     tracing::info!("the window of the band was asked to close, so the band hides");
                     let effect = toggle.request(Instant::now(), Request::Hide, focused, false);
                     pending |= effect == Effect::Fade;
+                }
+                Event::OpenAbout { token } => {
+                    let opened = about
+                        .as_mut()
+                        .map(|about| about.open(&mut platform, &mut fonts, token));
+                    if let Some(Err(error)) = opened {
+                        tracing::warn!(%error, "the About window cannot be laid out");
+                    }
+                }
+                Event::About(event) => {
+                    let handled = about
+                        .as_mut()
+                        .map(|about| about.handle(&mut platform, &mut fonts, event));
+                    if let Some(Err(error)) = handled {
+                        tracing::warn!(%error, "the About window cannot be drawn");
+                    }
                 }
                 Event::Request {
                     request: Request::Quit,

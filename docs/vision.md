@@ -114,7 +114,10 @@ Ubuntu 26.04 LTS ships GNOME 50
   ([spec](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/)),
   which Ubuntu's AppIndicator extension, on by default in Ubuntu 26.04
   ([ubuntu.json](https://git.launchpad.net/ubuntu/+source/gnome-shell/plain/debian/ubuntu-session-mods/ubuntu.json?h=ubuntu/resolute)),
-  and KDE Plasma show; a GNOME without that extension shows none.
+  and KDE Plasma show; a GNOME without that extension shows none. Its
+  About item opens a window, with a close button only, that shows rappel's
+  version, the git commit it was built from, the build time and the
+  copyright notice.
 - The dock and the dash list the same commands as actions of rappel's
   desktop file, on every GNOME.
 - rappel has icons of its own: an app icon in GNOME's style and a symbolic
