@@ -569,7 +569,9 @@ part 6).
   events, and `rappel-linux` passes the change on as `Event::Focus`
   (`configure` in `crates/rappel-linux/src/wayland.rs`). The binary uses
   it to decide whether the hotkey hides the window or gives it the focus
-  (`Toggle::request` in `crates/rappel/src/toggle.rs`).
+  (`Toggle::request` in `crates/rappel/src/toggle.rs`), and with
+  `hide-on-focus-loss` to hide the band when the focus leaves (`run` in
+  `crates/rappel/src/main.rs`).
 - **The binary tells `rappel-vt` about the focus** (`Io::set_focus`),
   which reports it to a program that set mode 1004
   (`docs/sequences.md`, modes), and draws the cursor as a hollow box while

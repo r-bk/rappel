@@ -35,6 +35,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   frame comes, or after `FRAME_WAIT`, so that GNOME Shell's fade of the
   destroy shows that frame. A show draws the band at full alpha once the
   new window is configured.
+- With `hide-on-focus-loss`, a band whose window loses the focus hides as
+  on a toggle. Only a loss while the band has a configured window counts,
+  since `unmap` also reports one for the window that rappel destroys.
 - `--window` opens a window of 80 by 24 cells of scale 1, under a strip, and
   draws the terminal into it, rather than into the band. It binds no hotkey,
   never calls or claims the name on the session bus, and leaves the
@@ -57,8 +60,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   read, since a name that no setting has is a problem only then. A file at
   the XDG path that cannot be read, and any file that does not parse,
   leaves every default, and a wrong value leaves the default of its
-  setting. The opacity applies in both modes, the placement to the band
-  alone.
+  setting. The opacity applies in both modes, the placement and
+  `hide-on-focus-loss` to the band alone.
 - `rappel config defaults` prints `DEFAULTS` and reads no file. A test
   reads that text back as the defaults that rappel takes, so the two
   cannot drift apart.

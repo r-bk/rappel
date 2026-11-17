@@ -195,8 +195,20 @@ Thirteen steps, one pull request each, stacked where one builds on another:
      desktop at the band's edge and the band in its middle, which a fade
      alone never shows.
 9. **Hide on focus loss.** The setting `hide-on-focus-loss`, `#false` by
-   default, hides the band when its window loses the focus. A harness test
-   clicks a window outside the band and checks that the band hides.
+   default, hides the band when its window loses the focus, as Guake's
+   `window-losefocus` does
+   ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L507-L542)).
+   - The band hides as on a toggle: it shrinks and fades out, and the next
+     show brings it back in a new window.
+   - A loss of the focus counts only while the band has a configured
+     window: rappel-linux also reports the loss for a window that rappel
+     destroys itself, as on a hide or a remap.
+   - Window mode ignores the setting, as it ignores the placement.
+   - Tests: the setting reads `#true` and reports a value that is not a
+     boolean; a harness test clicks a window below the band, checks that
+     the band hides, and that `rappel toggle` shows it again with the
+     focus; another opens a window over part of a `--window` rappel and
+     checks that rappel still draws its window.
 10. **The hotkey, complete.**
     - When the desktop portal stops, rappel creates a new portal session
       after a growing wait, and the call starts the portal again through
@@ -398,6 +410,8 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
   fades out, and the fade starts fast and slows down. Until then the band
   faded in place at an even pace. Where the GPU cannot draw translucent,
   the band keeps its size.
+- From step 9 `rappel config defaults` prints `hide-on-focus-loss #false`
+  too.
 - From step 11 rappel shows its own icon in place of `utilities-terminal`.
 - From step 12 rappel shows an icon in the top bar where a
   StatusNotifierWatcher runs.
@@ -449,7 +463,7 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
 - [x] The band stays
 - [x] D-Bus activation, the user unit, dock actions and `install-dev`
 - [x] The hide animation
-- [ ] Hide on focus loss
+- [x] Hide on focus loss
 - [ ] The hotkey, complete
 - [ ] Icons
 - [ ] The top-bar icon

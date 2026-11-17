@@ -342,6 +342,7 @@ fn run(
                 }
                 Event::Frame => awaited = None,
                 Event::Focus(has) => {
+                    let lost = focused && !has && frame.is_some();
                     focused = has;
                     if let Some(strip) = &mut strip {
                         strip.set_focus(has);
@@ -351,6 +352,12 @@ fn run(
                         io.set_focus(has);
                     }
                     pending = true;
+                    if lost && settings.hide_on_focus_loss && !window {
+                        let effect = toggle.request(Instant::now(), Request::Hide, focused, false);
+                        if effect == Effect::Fade {
+                            tracing::info!("the band lost the focus, so it hides");
+                        }
+                    }
                 }
                 Event::Close if window => return Ok(()),
                 Event::Close => {

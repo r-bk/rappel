@@ -10,8 +10,8 @@ use std::{
 };
 
 use common::{
-    configure, default_band, lavapipe, logged, logs, rappel_window, reference_client, run, sample,
-    session, start, start_with,
+    Band, click_below_the_band, configure, default_band, lavapipe, logged, logs, rappel_window,
+    reference_client, run, sample, session, start, start_with,
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::{Antialias, RasterKind};
@@ -490,6 +490,37 @@ fn hides_on_a_close_request() {
     assert!(run(&mut session, "toggle", &["toggle"], None).success());
     wait_for_band(&mut session, &mut rappel, &points, background());
     assert_eq!(shells(&session), 1);
+}
+
+// Exercises hide-on-focus-loss on GNOME Shell.
+// Simulates a user who turned it on and clicks a window that the band
+// does not cover: the band hides, and the next toggle shows it again with
+// the focus.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn hides_when_another_window_takes_the_focus() {
+    logs();
+    let mut session = session(1);
+    configure(
+        &session,
+        "placement height=\"50%\"\nhide-on-focus-loss #true\n",
+    );
+    // Start the reference client, which the band covers in part, then
+    // rappel, whose band takes the focus.
+    let (client, below) = reference_client(&mut session);
+    let mut band = Band::start(&mut session);
+    // A click on the reference client below the band gives it the focus,
+    // and the band hides.
+    click_below_the_band(&mut session, &below);
+    band.wait_hidden(&mut session);
+    assert!(logged(
+        session.dir(),
+        "the band lost the focus, so it hides"
+    ));
+    // rappel toggle shows the band again, with the focus.
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    band.wait_shown(&mut session);
+    assert!(!client.is_finished(), "the reference client stopped");
 }
 
 // Exercises a shell that cannot run on GNOME Shell.

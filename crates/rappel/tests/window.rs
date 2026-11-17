@@ -6,7 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{APP_ID, focused, lavapipe, logged, logs, session, start, start_with};
+use common::{
+    APP_ID, configure, focused, lavapipe, logged, logs, reference_client, session, start,
+    start_with,
+};
 use rappel_harness::{Client, Frame, Session, Window};
 use rappel_text::{Antialias, RasterKind};
 use rappel_ui::{Fonts, Palette};
@@ -15,6 +18,7 @@ const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
 const STRIP_HEIGHT: i32 = 37;
 const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
+const STRIP_BACKDROP: [u8; 3] = [0x22, 0x22, 0x26];
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const KEY_ESC: u32 = 1;
@@ -122,6 +126,51 @@ fn opens_a_window_of_80_by_24_cells() {
     assert!(logged(session.dir(), "cols=80 rows=24"));
     // rappel bound no hotkey.
     assert!(!logged(session.dir(), "the hotkey is bound"));
+}
+
+// Exercises hide-on-focus-loss in window mode on GNOME Shell.
+// Simulates a user who turned it on and runs rappel --window, then opens
+// another window, which takes the focus: rappel's window draws its strip
+// as a window without the focus, and keeps the sample, since the setting
+// applies to the band alone.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn keeps_the_window_when_it_loses_the_focus() {
+    logs();
+    let mut session = session(1);
+    configure(&session, "hide-on-focus-loss #true\n");
+    // Start rappel in window mode, and wait for the strip and the full
+    // block in the top left corner of the sample.
+    let mut rappel = start(&mut session, &["--window"]);
+    let window = shown(&mut session, &mut rappel);
+    let strip = ((window.x + 3) as u32, (window.y + 3) as u32);
+    let block = ((window.x + 3) as u32, (window.y + STRIP_HEIGHT + 3) as u32);
+    session
+        .wait_for("the sample in the window", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let pixel = rgb(session.frame()?.pixel(block.0, block.1));
+            Ok((pixel == foreground()).then_some(()))
+        })
+        .unwrap();
+    // Start the reference client, which takes the focus, and check that it
+    // leaves both points uncovered.
+    let (client, other) = reference_client(&mut session);
+    for (x, y) in [strip, block] {
+        let (x, y) = (x as i32, y as i32);
+        let covered = (other.x..other.x + other.width).contains(&x)
+            && (other.y..other.y + other.height).contains(&y);
+        assert!(!covered, "the reference client covers ({x}, {y})");
+    }
+    // Wait longer than a hide takes. The window shows the strip in the
+    // color of a window without the focus, and the block, and rappel
+    // logged no hide.
+    thread::sleep(LEAVE_TIME);
+    let frame = session.frame().unwrap();
+    assert_eq!(rgb(frame.pixel(strip.0, strip.1)), STRIP_BACKDROP);
+    assert_eq!(rgb(frame.pixel(block.0, block.1)), foreground());
+    assert!(!logged(session.dir(), "the band lost the focus"));
+    assert!(!rappel.has_exited(), "rappel exited");
+    assert!(!client.is_finished(), "the reference client stopped");
 }
 
 // Exercises the strip of window mode on GNOME Shell.
