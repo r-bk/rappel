@@ -848,6 +848,20 @@ mod tests {
         }
     }
 
+    // Exercises the icons that come with rappel.
+    // Simulates GNOME looking up an icon by the app ID, in its full form for
+    // the app grid and the dock, and in its symbolic form for the top bar.
+    #[test]
+    fn has_icons_named_after_the_app_id() {
+        // Both icons are SVG files named after the app ID.
+        for name in [
+            format!("icons/{APP_ID}.svg"),
+            format!("icons/{APP_ID}-symbolic.svg"),
+        ] {
+            assert!(data(&name).starts_with("<svg "), "{name}");
+        }
+    }
+
     // Exercises the D-Bus service file and the user unit that come with
     // rappel.
     // Simulates the session bus starting rappel for a call to its name,

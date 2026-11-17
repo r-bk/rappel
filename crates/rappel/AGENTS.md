@@ -103,10 +103,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   synchronized output is set, it takes no snapshot and presents nothing,
   for at most `SYNC_TIMEOUT`.
 - The app ID `io.rbk.rappel` names the window, and in `data/` the desktop
-  file, the D-Bus service file and the user unit, so they change together
-  (vision 16). The service file and the unit start `rappel --hidden` from
-  `/usr/bin`, where a package would put it, and `cargo xtask install-dev`
-  points them at its copy in `~/.local/bin`.
+  file, the D-Bus service file, the user unit and the icons, so they change
+  together (vision 16). The service file and the unit start
+  `rappel --hidden` from `/usr/bin`, where a package would put it, and
+  `cargo xtask install-dev` points them at its copy in `~/.local/bin`.
 - Logs go to stderr. `RAPPEL_LOG` sets the filter, and the default is
   `warn`. Release builds compile `debug` and `trace` out (vision 16.1).
 - skrifa draws the text unless `RAPPEL_RASTER` is `freetype` in a build
