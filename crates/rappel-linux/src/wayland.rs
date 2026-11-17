@@ -83,6 +83,7 @@ use crate::{
     Error,
     clipboard::{self, OFFERED, Selection},
     errors::kind::*,
+    icon::{self, Icon},
     instance::{Request, Requests},
     keyboard::{Keys, Repeat},
     placement::Placement,
@@ -338,6 +339,27 @@ impl Platform {
             })?;
         portal::spawn(self.state.app_id.clone(), shortcut, sender);
         Ok(())
+    }
+
+    pub fn serve_icon(&mut self, title: &str, shown: bool) -> Result<Icon, Error> {
+        let (sender, channel) = channel::channel();
+        self.event_loop
+            .handle()
+            .insert_source(channel, |event, _, state| {
+                if let channel::Event::Msg((request, token)) = event {
+                    state.events.push(Event::Request { request, token });
+                }
+            })
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot add the top-bar icon to the event loop");
+                NO_EVENT_LOOP
+            })?;
+        Ok(icon::spawn(
+            self.state.app_id.clone(),
+            title.to_owned(),
+            shown,
+            sender,
+        ))
     }
 
     pub fn serve(&mut self, requests: Requests) -> Result<(), Error> {

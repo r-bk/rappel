@@ -72,11 +72,11 @@ The root `AGENTS.md` applies; these invariants add to it.
   for a new one that Mutter ignores would empty the selection.
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`.
-- The hotkey, the name `io.rbk.rappel` and a forwarded command each run on
-  a D-Bus thread of their own, with a connection of their own, the only
-  async code here. Their tests run rappel as a client of a
-  `rappel-harness` session: in the test process, the threads would reach
-  the developer's own session bus and portals.
+- The hotkey, the name `io.rbk.rappel`, a forwarded command and the
+  top-bar icon each run on a D-Bus thread of their own, with a connection
+  of their own, the only async code here. Their tests run rappel as a
+  client of a `rappel-harness` session: in the test process, the threads
+  would reach the developer's own session bus and portals.
 - The hotkey reaches the binary as a `Toggle` request, as the command of
   `rappel toggle` does. `ActivateAction` of `org.freedesktop.Application`
   runs the actions `toggle` and `quit` of the desktop file as the commands
@@ -93,3 +93,14 @@ The root `AGENTS.md` applies; these invariants add to it.
   and reads `ServiceUnknown`, `NameHasNoOwner` and `NoReply`, which the bus
   sends when the callee leaves without a reply, as no rappel running.
   `claim` and `forward` give up after 5 s without an answer.
+- The top-bar icon is a StatusNotifierItem at `/StatusNotifierItem`, with
+  its dbusmenu menu at `/MenuBar`. It registers that path with
+  `org.kde.StatusNotifierWatcher`, which takes the bus name from the
+  sender, with `NO_AUTO_START`, and registers again whenever a watcher
+  starts: without one no icon shows. It answers each call by hand, as
+  `claim` does, and hands a command to the main loop only after the reply.
+- `Activate` and `SecondaryActivate` of the icon are a `Toggle`. The menu
+  offers Show or Hide, as the binary last said through `Icon::set_shown`,
+  and Quit, and a click on an item is that command. A token that
+  `ProvideXdgActivationToken` provides goes with the next command of the
+  icon only. `Scroll` does nothing, and does not fail.
