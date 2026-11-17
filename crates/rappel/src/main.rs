@@ -363,6 +363,7 @@ fn run(
                         }
                     }
                 }
+                Event::OpenAbout { .. } | Event::About(_) => {}
                 Event::Close if window => return Ok(()),
                 Event::Close => {
                     tracing::info!("the window of the band was asked to close, so the band hides");

@@ -33,7 +33,8 @@ const NAME_HAS_NO_OWNER: &str = "org.freedesktop.DBus.Error.NameHasNoOwner";
 const ROOT: i32 = 0;
 const SHOW_HIDE: i32 = 1;
 const QUIT: i32 = 2;
-const ITEMS: [i32; 3] = [ROOT, SHOW_HIDE, QUIT];
+const ABOUT: i32 = 3;
+const ITEMS: [i32; 4] = [ROOT, SHOW_HIDE, ABOUT, QUIT];
 const REVISION: u32 = 1;
 const MENU_VERSION: u32 = 2;
 
@@ -148,9 +149,15 @@ const MENU_XML: &str = r#"<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Objec
 
 type Properties = HashMap<&'static str, Variant<'static>>;
 type Layout = (i32, Properties, Vec<Variant<'static>>);
-type Command = (Request, Option<String>);
+type Command = (Order, Option<String>);
 type Answer = (Result<Message, fdo::Error>, Option<Command>);
 type Commands = Sender<Command>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Order {
+    Request(Request),
+    About,
+}
 
 pub struct Icon {
     shared: Arc<Shared>,
@@ -409,7 +416,8 @@ fn registered(reply: &Message) {
 }
 
 async fn changed(bus: &Connection, item: &Item) {
-    let updated: Vec<(i32, Properties)> = menu_properties(SHOW_HIDE, item.shown)
+    let updated: Vec<(i32, Properties)> = item
+        .menu_properties(SHOW_HIDE)
         .map(|properties| (SHOW_HIDE, properties))
         .into_iter()
         .collect();
@@ -509,7 +517,7 @@ impl Item {
                 }
                 Method::Activate => {
                     let _: (i32, i32) = arguments(&body, "ii")?;
-                    request = Some((Request::Toggle, self.token.take()));
+                    request = Some((Order::Request(Request::Toggle), self.token.take()));
                     reply.build(&())
                 }
                 Method::ProvideToken => {
@@ -531,7 +539,8 @@ impl Item {
                 }
                 Method::GetProperty => {
                     let (id, name): (i32, String) = arguments(&body, "is")?;
-                    let value = menu_properties(id, self.shown)
+                    let value = self
+                        .menu_properties(id)
                         .and_then(|mut properties| properties.remove(name.as_str()))
                         .ok_or_else(|| {
                             fdo::Error::InvalidArgs(format!(
@@ -548,7 +557,7 @@ impl Item {
                 }
                 Method::AboutToShow => {
                     let (id,): (i32,) = arguments(&body, "i")?;
-                    menu_properties(id, self.shown).ok_or_else(|| unknown_item(id))?;
+                    self.menu_properties(id).ok_or_else(|| unknown_item(id))?;
                     reply.build(&(false,))
                 }
             };
@@ -586,49 +595,66 @@ impl Item {
         }
     }
 
-    fn layout(&self, parent: i32, depth: i32, names: &[String]) -> Result<Layout, fdo::Error> {
-        let properties = menu_properties(parent, self.shown).ok_or_else(|| unknown_item(parent))?;
-        let children = match (parent, depth) {
-            (ROOT, depth) if depth != 0 => [SHOW_HIDE, QUIT]
+    fn layout(&self, id: i32, depth: i32, names: &[String]) -> Result<Layout, fdo::Error> {
+        let properties = self.menu_properties(id).ok_or_else(|| unknown_item(id))?;
+        let children = match depth {
+            0 => Vec::new(),
+            _ => self
+                .children(id)
                 .into_iter()
-                .filter_map(|id| {
-                    let properties = filtered(menu_properties(id, self.shown)?, names);
-                    Some(Variant::from((id, properties, Vec::<Variant>::new())))
+                .map(|child| {
+                    self.layout(child, depth.saturating_sub(1), names)
+                        .map(Variant::from)
                 })
-                .collect(),
-            _ => Vec::new(),
+                .collect::<Result<_, _>>()?,
         };
-        Ok((parent, filtered(properties, names), children))
+        Ok((id, filtered(properties, names), children))
     }
 
     fn group(&self, ids: &[i32], names: &[String]) -> Vec<(i32, Properties)> {
-        let ids = if ids.is_empty() { &ITEMS[..] } else { ids };
-        ids.iter()
-            .filter_map(|&id| Some((id, filtered(menu_properties(id, self.shown)?, names))))
+        let ids = match ids.is_empty() {
+            true => self.ids(),
+            false => ids.to_vec(),
+        };
+        ids.into_iter()
+            .filter_map(|id| Some((id, filtered(self.menu_properties(id)?, names))))
             .collect()
     }
 
     fn event(&mut self, id: i32, event: &str) -> Result<Option<Command>, fdo::Error> {
-        menu_properties(id, self.shown).ok_or_else(|| unknown_item(id))?;
-        let request = match (id, event) {
-            (SHOW_HIDE, "clicked") if self.shown => Request::Hide,
-            (SHOW_HIDE, "clicked") => Request::Show,
-            (QUIT, "clicked") => Request::Quit,
+        self.menu_properties(id).ok_or_else(|| unknown_item(id))?;
+        let order = match (id, event) {
+            (SHOW_HIDE, "clicked") if self.shown => Order::Request(Request::Hide),
+            (SHOW_HIDE, "clicked") => Order::Request(Request::Show),
+            (ABOUT, "clicked") => Order::About,
+            (QUIT, "clicked") => Order::Request(Request::Quit),
             _ => return Ok(None),
         };
-        Ok(Some((request, self.token.take())))
+        Ok(Some((order, self.token.take())))
     }
-}
 
-fn menu_properties(id: i32, shown: bool) -> Option<Properties> {
-    let (name, value) = match id {
-        ROOT => ("children-display", "submenu"),
-        SHOW_HIDE if shown => ("label", "Hide"),
-        SHOW_HIDE => ("label", "Show"),
-        QUIT => ("label", "Quit"),
-        _ => return None,
-    };
-    Some(HashMap::from([(name, Variant::from(value))]))
+    fn ids(&self) -> Vec<i32> {
+        ITEMS.to_vec()
+    }
+
+    fn children(&self, id: i32) -> Vec<i32> {
+        match id {
+            ROOT => vec![SHOW_HIDE, ABOUT, QUIT],
+            _ => Vec::new(),
+        }
+    }
+
+    fn menu_properties(&self, id: i32) -> Option<Properties> {
+        let (name, value) = match id {
+            ROOT => ("children-display", "submenu"),
+            SHOW_HIDE if self.shown => ("label", "Hide"),
+            SHOW_HIDE => ("label", "Show"),
+            ABOUT => ("label", "About"),
+            QUIT => ("label", "Quit"),
+            _ => return None,
+        };
+        Some(HashMap::from([(name, Variant::from(value))]))
+    }
 }
 
 fn filtered(properties: Properties, names: &[String]) -> Properties {
@@ -702,8 +728,8 @@ mod tests {
         layout
     }
 
-    fn labels(item: &mut Item) -> Vec<(i32, String)> {
-        let (_, _, children) = layout(item, ROOT, -1, &[]);
+    fn labels(item: &mut Item, parent: i32) -> Vec<(i32, String)> {
+        let (_, _, children) = layout(item, parent, -1, &[]);
         children
             .into_iter()
             .map(|child| {
@@ -839,26 +865,30 @@ mod tests {
     // menu lacks.
     #[test]
     fn lays_out_the_menu_as_the_band_is() {
-        // A hidden band offers Show, a shown one Hide, and both Quit.
-        assert_eq!(
-            labels(&mut item(false)),
-            [(SHOW_HIDE, "Show".to_owned()), (QUIT, "Quit".to_owned())]
-        );
+        // A hidden band offers Show, a shown one Hide, and both About and
+        // Quit.
+        let menu = |label: &str| {
+            [
+                (SHOW_HIDE, label.to_owned()),
+                (ABOUT, "About".to_owned()),
+                (QUIT, "Quit".to_owned()),
+            ]
+        };
+        assert_eq!(labels(&mut item(false), ROOT), menu("Show"));
         let mut shown = item(true);
-        assert_eq!(
-            labels(&mut shown),
-            [(SHOW_HIDE, "Hide".to_owned()), (QUIT, "Quit".to_owned())]
-        );
+        assert_eq!(labels(&mut shown, ROOT), menu("Hide"));
         // The root opens its items as a submenu.
         let (id, properties, children) = layout(&mut shown, ROOT, 0, &[]);
         assert_eq!(id, ROOT);
         assert_eq!(text(&properties["children-display"]), "submenu");
         assert!(children.is_empty());
         // Only the properties asked for come, here none of the items'.
-        let (_, _, children) = layout(&mut shown, ROOT, -1, &["type", "children-display"]);
+        let (_, _, children) = layout(&mut shown, ROOT, 1, &["type", "children-display"]);
         for child in children {
-            let (_, properties, _) = Entry::try_from(child).unwrap();
-            assert!(properties.is_empty());
+            let (id, properties, children) = Entry::try_from(child).unwrap();
+            assert!(children.is_empty());
+            let names: Vec<&str> = properties.keys().map(String::as_str).collect();
+            assert!(names.is_empty(), "{id}: {names:?}");
         }
         // An item has no children.
         let (id, properties, children) = layout(&mut shown, QUIT, -1, &[]);
@@ -905,8 +935,8 @@ mod tests {
     // Exercises the commands that the icon hands to the main loop.
     // Simulates the extension, which provides an activation token before a
     // double click, a middle click and a click on a menu item, a click on
-    // each item, the events that only open and close the menu, and a
-    // scroll over the icon.
+    // each item, About included, the events that only open and close the
+    // menu, and a scroll over the icon.
     #[test]
     fn turns_clicks_into_commands() {
         let mut hidden = item(false);
@@ -921,10 +951,13 @@ mod tests {
         assert!(reply.is_ok());
         let (reply, request) = call(&mut hidden, ITEM_PATH, ITEM, "Activate", &(0, 0));
         assert!(reply.is_ok());
-        assert_eq!(request, Some((Request::Toggle, Some("t".to_owned()))));
+        assert_eq!(
+            request,
+            Some((Order::Request(Request::Toggle), Some("t".to_owned())))
+        );
         // A token goes with one command only.
         let (_, request) = call(&mut hidden, ITEM_PATH, ITEM, "SecondaryActivate", &(0, 0));
-        assert_eq!(request, Some((Request::Toggle, None)));
+        assert_eq!(request, Some((Order::Request(Request::Toggle), None)));
         // Show shows a hidden band, Hide hides a shown one, Quit quits.
         let _ = call(
             &mut hidden,
@@ -934,11 +967,25 @@ mod tests {
             &("u",),
         );
         let (_, request) = click(&mut hidden, SHOW_HIDE, "clicked");
-        assert_eq!(request, Some((Request::Show, Some("u".to_owned()))));
+        assert_eq!(
+            request,
+            Some((Order::Request(Request::Show), Some("u".to_owned())))
+        );
         let (_, request) = click(&mut item(true), SHOW_HIDE, "clicked");
-        assert_eq!(request, Some((Request::Hide, None)));
+        assert_eq!(request, Some((Order::Request(Request::Hide), None)));
         let (_, request) = click(&mut hidden, QUIT, "clicked");
-        assert_eq!(request, Some((Request::Quit, None)));
+        assert_eq!(request, Some((Order::Request(Request::Quit), None)));
+        // About asks for the About window, with the token provided before.
+        let (reply, _) = call(
+            &mut hidden,
+            ITEM_PATH,
+            ITEM,
+            "ProvideXdgActivationToken",
+            &("v",),
+        );
+        assert!(reply.is_ok());
+        let (_, request) = click(&mut hidden, ABOUT, "clicked");
+        assert_eq!(request, Some((Order::About, Some("v".to_owned()))));
         // Opening and closing the menu, and a click on its root, do nothing.
         for (id, event) in [(ROOT, "opened"), (ROOT, "closed"), (ROOT, "clicked")] {
             let (reply, request) = click(&mut hidden, id, event);
