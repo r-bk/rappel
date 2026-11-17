@@ -233,13 +233,21 @@ Thirteen steps, one pull request each, stacked where one builds on another:
     icon style, and its symbolic icon, `io.rbk.rappel-symbolic.svg`, for
     the top bar.
     - Drafts as SVG, which the maintainer judges by eye in the app grid,
-      the dock and the top bar, in the light and dark styles.
+      the dock and the top bar, in the light and dark styles. The first
+      drafts showed a terminal that hangs from a rail, from a roller or
+      from a rope, and the second ones carried the letter R, as the
+      maintainer asked. Screenshots of a harness session of GNOME Shell
+      showed the second ones in its dash and its top bar. The maintainer
+      chose a symbolic draft of the first round, a frame that hangs from a
+      bar, and an app icon drawn from it in black and white.
     - The chosen ones go under `crates/rappel/data/icons/`. The desktop
       file names `io.rbk.rappel` in place of `utilities-terminal`.
     - `cargo xtask install-dev` installs them into
       `$XDG_DATA_HOME/icons/hicolor/scalable/apps` and
       `$XDG_DATA_HOME/icons/hicolor/symbolic/apps`, and
       `cargo xtask uninstall-dev` removes them.
+    - Tests: the xtask test of `install-dev` checks that the icons are
+      copies of the tracked ones, and that of `uninstall-dev` that they go.
 12. **The top-bar icon.**
     - The D-Bus thread serves a StatusNotifierItem with the symbolic icon
       and a `com.canonical.dbusmenu` menu: "Show" or "Hide", as the band
@@ -323,6 +331,8 @@ Thirteen steps, one pull request each, stacked where one builds on another:
 | rappel serves the StatusNotifierItem and its menu on its own zbus 6 thread                                                                 | `ksni` depends on zbus 5, its Unlicense license is not on the allowlist of `deny.toml`, and it uses tokio by default ([ksni 0.3.7](https://crates.io/crates/ksni/0.3.7))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | A double click and a middle click on the top-bar icon toggle the band, and a single click opens the menu                                   | The AppIndicator extension opens the menu on a single click, after the double-click time, and calls `Activate` on a double click and `SecondaryActivate` on a middle click ([indicatorStatusIcon.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/indicatorStatusIcon.js#L389-L456))                                                                                                                                                                                                                                                                                                                                                                                                         |
 | rappel has icons of its own, an app icon and a symbolic one                                                                                | Chosen by the maintainer. GNOME's guidelines ask for both: the app icon drawn in a 128 px area, and a symbolic version for small sizes ([app icons](https://developer.gnome.org/hig/guidelines/app-icons.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| rappel's icons show a terminal frame that hangs from a bar, in black and white                                                             | Chosen by the maintainer from the drafts of step 11                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| The icons go into the hicolor theme of the user's data directory                                                                           | Every icon theme falls back to hicolor, the theme where apps install their icons ([icon theme spec](https://specifications.freedesktop.org/icon-theme-spec/latest/)), and hicolor lists scalable app icons and symbolic ones ([index.theme](https://gitlab.freedesktop.org/xdg/default-icon-theme/-/blob/v0.18/index.theme#L3646), [index.theme](https://gitlab.freedesktop.org/xdg/default-icon-theme/-/blob/v0.18/index.theme#L3800))                                                                                                                                                                                                                                                                                                                    |
 | A refused binding ends the hotkey until rappel starts again                                                                                | GNOME answers a Cancel in its dialog with the same refusal as any other failure of the binding ([cc-global-shortcuts-provider.c](https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/51.0/global-shortcuts-provider/cc-global-shortcuts-provider.c#L59-L74), [globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L595-L607)), and a new binding would show the dialog again                                                                                                                                                                                                                                                                                                               |
 | After a stop of the portal, rappel does not bind the hotkey again                                                                          | Chosen by the maintainer. GNOME's backend keeps the session of the portal that stopped, with its grab of the key. The harness shows that a new binding then gets no key presses, also from a new rappel, until the backend stops too, and that a new session at the old path crashes the backend ([globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L278-L323)). Freeing the key takes a call straight to the backend, and the backend interfaces serve the portal, not apps ([impl-dbus-interfaces.rst](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/doc/impl-dbus-interfaces.rst?plain=1#L4-L6))                                                                                |
 
@@ -481,6 +491,6 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
 - [x] The hide animation
 - [x] Hide on focus loss
 - [x] The hotkey, complete
-- [ ] Icons
+- [x] Icons
 - [ ] The top-bar icon
 - [ ] Ubuntu 26.04
