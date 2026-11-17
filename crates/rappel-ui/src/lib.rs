@@ -1,9 +1,11 @@
+mod about;
 mod fonts;
 mod palette;
 mod scene;
 mod strip;
 mod terminal;
 
+pub use about::AboutView;
 pub use fonts::{FontStyle, Fonts, Placed};
 pub use palette::Palette;
 pub use scene::{Area, Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};

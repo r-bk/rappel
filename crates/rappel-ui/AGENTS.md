@@ -41,6 +41,12 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   the close button; the strip places no more of it than fits, since a
   program may set a title of 64 KiB. The strip is laid out again only when
   its title, the focus, the width or the scale change.
+- `AboutView` lays out the About window: the strip of window mode with
+  its title, and below it the lines that the binary gives, left-aligned
+  32 px from the left edge, in the regular terminal font, with the block
+  centered from top to bottom in the rest of the window. The window is at
+  least 360 px wide, with 32 px at the sides of the widest line and 24 px
+  above and below the lines.
 - Building a scene never panics, whatever a snapshot holds.
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the
