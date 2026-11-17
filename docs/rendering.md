@@ -917,11 +917,13 @@ flowchart LR
     gnome["GNOME Shell"]
     portal["GlobalShortcuts portal"]
     command["rappel toggle"]
+    bar["top bar<br/>AppIndicator extension"]
     shell["the shell"]
     subgraph rappel["rappel"]
         main["main thread<br/>event loop, scene, drawing"]
         dbus["D-Bus thread<br/>the hotkey"]
         instance["D-Bus thread<br/>rappel's name"]
+        icon["D-Bus thread<br/>the top-bar icon"]
         io["IO thread<br/>the shell's output"]
         grid[("terminal state<br/>behind a fair lock")]
     end
@@ -930,6 +932,9 @@ flowchart LR
     dbus -->|Toggle, activation token| main
     command -->|session bus| instance
     instance -->|command, activation token| main
+    bar -->|click, activation token| icon
+    icon -->|command, activation token| main
+    main -->|band shown or hidden| icon
     shell <-->|PTY| io
     io -->|parses into| grid
     main -->|copies changed rows from| grid
@@ -938,9 +943,10 @@ flowchart LR
 
 | Thread   | Started by                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| main     | the OS, when rappel starts       | Runs the event loop, calloop: the Wayland events of GNOME Shell, the commands of the hotkey and of other rappels, with their tokens, the wake-ups of the IO thread and the timeouts. Starts the shell, encodes the keys and the pointer, copies and pastes, builds the scene and draws it: parts 2 to 6 all run here                                                                                                                                                                                                                                                                                                                      |
+| main     | the OS, when rappel starts       | Runs the event loop, calloop: the Wayland events of GNOME Shell, the commands of the hotkey, of other rappels and of the top-bar icon, with their tokens, the wake-ups of the IO thread and the timeouts. Starts the shell, encodes the keys and the pointer, copies and pastes, builds the scene and draws it: parts 2 to 6 all run here                                                                                                                                                                                                                                                                                                 |
 | hotkey   | `rappel-linux` (`portal::spawn`) | Registers rappel with the portal and binds the hotkey through the GlobalShortcuts portal, then waits for it to be pressed. Passes each activation token to the main loop over a channel, which wakes the loop                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | instance | `rappel-linux` (`claim`)         | Owns rappel's name, `io.rbk.rappel`, on the session bus and serves its object, before the binary connects to Wayland. Answers each command of another rappel, such as `rappel toggle`, and of launchers, such as an action of the desktop file, then passes it with its activation token to the main loop over a channel, which wakes the loop                                                                                                                                                                                                                                                                                            |
+| icon     | `rappel-linux` (`icon::spawn`)   | Serves the StatusNotifierItem of the top-bar icon and its menu, and registers it with the StatusNotifierWatcher, again whenever one starts. Passes each click and its activation token to the main loop over a channel, which wakes the loop, and changes the label of the menu when the main loop says that the band shows or hides                                                                                                                                                                                                                                                                                                      |
 | IO       | the binary (`Io::start`)         | Owns the shell that `rappel-pty` starts on a PTY, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints, up to 64 KiB at a time, and parses each read into the terminal state under a fair lock, then wakes the main loop: while the band shows, once until the main loop takes its next snapshot, and whenever an event, such as a clipboard write, waits, or a program starts or stops asking for the pointer. Writes to the shell the keys that the main loop encoded and the replies of `rappel-vt`. Tells the main loop when the shell exits: the band then starts a new one, and `rappel --window` exits |
 
 - **The main thread never parses.** It copies the rows that changed under a

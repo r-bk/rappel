@@ -35,6 +35,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   frame comes, or after `FRAME_WAIT`, so that GNOME Shell's fade of the
   destroy shows that frame. A show draws the band at full alpha once the
   new window is configured.
+- The resident serves the top-bar icon, and tells it whenever the band
+  shows or hides, so that its menu offers Show or Hide as the band is.
+  `--window` serves no icon.
 - With `hide-on-focus-loss`, on by default, a band whose window loses the
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel
