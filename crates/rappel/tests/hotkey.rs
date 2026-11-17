@@ -33,6 +33,8 @@ fn takes_the_focus_on_the_hotkey() {
             Ok(logged(session.dir(), "the hotkey is bound").then_some(()))
         })
         .unwrap();
+    // The log names the key that GNOME stored for the hotkey.
+    assert!(logged(session.dir(), "Press F11"));
     // Start the reference client, which takes the focus.
     let socket = session.wayland_socket();
     let client = thread::spawn(move || {

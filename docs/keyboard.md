@@ -587,8 +587,12 @@ GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
 1. At start, the binary binds a shortcut with the ID `toggle` and the
    preferred trigger F11 (`HOTKEY` and `HOTKEY_TRIGGER` in
    `crates/rappel/src/main.rs`). GNOME asks the user to confirm a
-   shortcut whose ID it has not stored yet. `rappel --window` binds none,
-   since GNOME shows and hides its window as any other.
+   shortcut whose ID it has not stored yet, and answers with the key the
+   user picked, as a text such as `Press F11`
+   ([globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L325-L382)),
+   which rappel logs.
+   `rappel --window` binds none, since GNOME shows and hides its window
+   as any other.
 2. The D-Bus thread of `rappel-linux` waits for the portal's `Activated`
    signal, sent when the key goes down, and `Deactivated`, sent when it
    comes up (`crates/rappel-linux/src/portal.rs`).
@@ -599,6 +603,10 @@ GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
    the main loop as a `Toggle` request (`Event::Request`). The binary
    shows the window with it, and GNOME Shell gives the window the focus
    (`Platform::activate`).
+
+When the user changes or removes the key in GNOME Settings, the portal
+sends `ShortcutsChanged`, and rappel logs the new key, or warns when the
+portal names none.
 
 The same toggle comes from `rappel toggle`, which a custom shortcut of
 GNOME can run in place of the portal's (vision 8.5). That process calls

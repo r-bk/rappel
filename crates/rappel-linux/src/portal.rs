@@ -19,6 +19,8 @@ const SESSION: &str = "org.freedesktop.portal.Session";
 const BUS: &str = "org.freedesktop.DBus";
 const BUS_PATH: &str = "/org/freedesktop/DBus";
 
+type Shortcuts = Vec<(String, HashMap<String, OwnedVariant>)>;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shortcut {
     pub id: String,
@@ -88,7 +90,7 @@ async fn run(
         ),
     ]);
     let options = HashMap::from([("handle_token", Variant::from("rappel_bind"))]);
-    request(
+    let results = request(
         &bus,
         "BindShortcuts",
         "rappel_bind",
@@ -100,7 +102,15 @@ async fn run(
         ),
     )
     .await?;
-    tracing::info!(id = shortcut.id, "the hotkey is bound");
+    let mut trigger = bound_trigger(&results, &shortcut.id);
+    match &trigger {
+        Some(trigger) => tracing::info!(id = shortcut.id, trigger, "the hotkey is bound"),
+        None => tracing::warn!(
+            id = shortcut.id,
+            "the hotkey is bound, but the portal names no key for it, and without one only a \
+             custom shortcut that runs `rappel toggle` shows and hides the band"
+        ),
+    }
     let mut repeats = Repeats::default();
     loop {
         let streams = &mut [&mut shortcuts, &mut closed, &mut gone];
@@ -119,6 +129,26 @@ async fn run(
         let pressed = match header.member().map(|member| member.as_str()) {
             Some("Activated") => true,
             Some("Deactivated") => false,
+            Some("ShortcutsChanged") => {
+                let changed: Result<(OwnedObjectPath, Shortcuts), _> = message.body().deserialize();
+                if let Ok((handle, bound)) = changed
+                    && handle == session
+                {
+                    let now = trigger_of(&bound, &shortcut.id);
+                    if now != trigger {
+                        match &now {
+                            Some(now) => tracing::info!(trigger = now, "the hotkey changed"),
+                            None => tracing::warn!(
+                                "the portal names no key for the hotkey any more, and without \
+                                 one only a custom shortcut that runs `rappel toggle` shows and \
+                                 hides the band"
+                            ),
+                        }
+                        trigger = now;
+                    }
+                }
+                continue;
+            }
             _ => continue,
         };
         let activation: Result<(OwnedObjectPath, String, u64, HashMap<String, OwnedVariant>), _> =
@@ -145,6 +175,17 @@ async fn run(
             return Ok(());
         }
     }
+}
+
+fn bound_trigger(results: &HashMap<String, OwnedVariant>, id: &str) -> Option<String> {
+    let bound = Shortcuts::try_from(results.get("shortcuts")?.try_clone().ok()?).ok()?;
+    trigger_of(&bound, id)
+}
+
+fn trigger_of(bound: &Shortcuts, id: &str) -> Option<String> {
+    let (_, properties) = bound.iter().find(|(bound, _)| bound == id)?;
+    let trigger = properties.get("trigger_description")?;
+    String::try_from(trigger.try_clone().ok()?).ok()
 }
 
 #[derive(Debug, Default)]
@@ -297,5 +338,47 @@ mod tests {
         repeats.release();
         assert!(repeats.press());
         assert!(!repeats.press());
+    }
+
+    fn shortcut(id: &str, trigger: Option<&str>) -> (String, HashMap<String, OwnedVariant>) {
+        let mut properties = HashMap::from([(
+            "description".to_owned(),
+            OwnedVariant::try_from(Variant::from("Show and hide rappel")).unwrap(),
+        )]);
+        if let Some(trigger) = trigger {
+            properties.insert(
+                "trigger_description".to_owned(),
+                OwnedVariant::try_from(Variant::from(trigger)).unwrap(),
+            );
+        }
+        (id.to_owned(), properties)
+    }
+
+    // Exercises reading the key of the hotkey from what the portal sends.
+    // Simulates the results of BindShortcuts, whose shortcuts list GNOME
+    // fills with a trigger description for each shortcut that has a key,
+    // and the shortcuts of a ShortcutsChanged signal.
+    #[test]
+    fn reads_the_key_of_the_hotkey() {
+        // The results of a binding name the key of the hotkey.
+        let bound: Shortcuts = vec![
+            shortcut("other", Some("Press F12")),
+            shortcut("toggle", Some("Press F11")),
+        ];
+        let results = HashMap::from([(
+            "shortcuts".to_owned(),
+            OwnedVariant::try_from(Variant::from(bound.clone())).unwrap(),
+        )]);
+        assert_eq!(
+            bound_trigger(&results, "toggle").as_deref(),
+            Some("Press F11")
+        );
+        // A shortcut without a trigger description, or missing from the
+        // list, names no key.
+        let keyless: Shortcuts = vec![shortcut("toggle", None)];
+        assert_eq!(trigger_of(&keyless, "toggle"), None);
+        assert_eq!(trigger_of(&bound, "missing"), None);
+        // Results without a list name no key.
+        assert_eq!(bound_trigger(&HashMap::new(), "toggle"), None);
     }
 }
