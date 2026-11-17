@@ -6,7 +6,7 @@ use crate::{
     errors::kind::*,
     faded,
     gpu::{self, Gpu},
-    opacity,
+    opacity, zoom,
 };
 
 const WINDOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
@@ -112,8 +112,10 @@ impl WindowRenderer {
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let clear = clear(scene, self.draws_translucent());
-        let encoder = self.gpu.encode(draws, &view, clear);
+        let translucent = self.draws_translucent();
+        let clear = clear(scene, translucent);
+        let zoom = zoom(scene).filter(|_| translucent);
+        let encoder = self.gpu.encode(draws, &view, clear, zoom);
         self.gpu.queue.submit([encoder.finish()]);
         self.gpu.queue.present(frame);
         Ok(Presented::Shown)

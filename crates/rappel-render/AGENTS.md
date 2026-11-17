@@ -15,6 +15,13 @@ add to it.
   background included, in the shaders, so a fade uploads no row. A window
   without premultiplied alpha keeps its background opaque and fades the
   rest.
+- A zoom below 1 draws the frame into a texture of its own, then that
+  texture onto a clear target, centered and scaled by the zoom, with
+  linear filtering. Rows, the scissor and the shapes stay in the pixels
+  of the unscaled frame, so they need no change for it. The texture goes
+  with the first frame without a zoom. A window without premultiplied
+  alpha ignores the zoom, since its frame cannot be clear around the
+  image.
 - Subpixel text needs `DUAL_SOURCE_BLENDING`. Without it, drawing a subpixel
   bitmap is the `NO_DUAL_SOURCE` error.
 - Subpixel coverage blends into the target as component alpha, the alpha
