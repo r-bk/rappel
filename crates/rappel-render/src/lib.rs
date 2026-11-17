@@ -1,6 +1,7 @@
 mod atlas;
 mod correction;
 mod gpu;
+mod paint;
 mod rows;
 mod window;
 mod zoom;
@@ -12,6 +13,7 @@ pub mod errors {
 pub use correction::Correction;
 pub use errors::Error;
 pub use gpu::{Frame, Renderer, RendererOptions};
+pub use paint::paint;
 pub use window::{Instance, Presented, WindowRenderer};
 
 use rappel_ui::{Rgba, Scene};
