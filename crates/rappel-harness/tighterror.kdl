@@ -4,6 +4,7 @@ module errors {
         error SPAWN_FAILED display="a session process cannot be started"
         error EXITED display="a session process exited"
         error NOT_READY display="the session did not get ready in time"
+        error STOP_FAILED display="a session process cannot be stopped"
     }
     category Client {
         error NO_COMPOSITOR display="the client cannot connect to the compositor"
