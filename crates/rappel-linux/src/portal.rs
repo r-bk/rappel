@@ -39,6 +39,11 @@ pub(crate) fn spawn(app_id: String, shortcut: Shortcut, sender: Sender<Option<St
                          dialog, so only a custom shortcut that runs `rappel toggle` shows and \
                          hides the band"
                     );
+                } else if error.kind() == PORTAL_STOPPED {
+                    tracing::warn!(
+                        "the desktop portal stopped, and the hotkey with it, so only a custom \
+                         shortcut that runs `rappel toggle` shows and hides the band"
+                    );
                 } else {
                     tracing::warn!(%error, "the hotkey is not available");
                 }
@@ -65,16 +70,31 @@ async fn run(
         &(app_id, HashMap::<&str, Variant>::new()),
     )
     .await?;
+    let mut gone = signals(
+        &bus,
+        BUS,
+        BUS,
+        Some("NameOwnerChanged"),
+        BUS_PATH,
+        Some(PORTAL),
+    )
+    .await?;
     let options = HashMap::from([
         ("handle_token", Variant::from("rappel_session")),
         ("session_handle_token", Variant::from("rappel")),
     ]);
-    let results = request(&bus, "CreateSession", "rappel_session", &(options,))
-        .await?
-        .ok_or_else(|| {
-            tracing::warn!("the portal refused a session for the hotkey");
-            PORTAL_FAILED
-        })?;
+    let results = request(
+        &bus,
+        "CreateSession",
+        "rappel_session",
+        &(options,),
+        &mut gone,
+    )
+    .await?
+    .ok_or_else(|| {
+        tracing::warn!("the portal refused a session for the hotkey");
+        PORTAL_FAILED
+    })?;
     let session = session_handle(&results)?;
     let mut shortcuts = signals(&bus, PORTAL, SHORTCUTS, None, PORTAL_PATH, None).await?;
     let mut closed = signals(
@@ -84,15 +104,6 @@ async fn run(
         Some("Closed"),
         session.as_str(),
         None,
-    )
-    .await?;
-    let mut gone = signals(
-        &bus,
-        BUS,
-        BUS,
-        Some("NameOwnerChanged"),
-        BUS_PATH,
-        Some(PORTAL),
     )
     .await?;
     let properties = HashMap::from([
@@ -113,6 +124,7 @@ async fn run(
             "",
             options,
         ),
+        &mut gone,
     )
     .await?
     .ok_or(HOTKEY_REFUSED)?;
@@ -134,10 +146,7 @@ async fn run(
                 tracing::warn!("the portal closed the hotkey's session");
                 return Ok(());
             }
-            _ => {
-                tracing::warn!("the desktop portal stopped, and the hotkey with it");
-                return Ok(());
-            }
+            _ => return PORTAL_STOPPED.into(),
         };
         let header = message.header();
         let pressed = match header.member().map(|member| member.as_str()) {
@@ -239,6 +248,7 @@ async fn request<B>(
     method: &str,
     token: &str,
     body: &B,
+    gone: &mut MessageStream,
 ) -> Result<Option<HashMap<String, OwnedVariant>>, Error>
 where
     B: Serialize + DynamicType,
@@ -250,7 +260,10 @@ where
     let path = format!("{PORTAL_PATH}/request/{sender}/{token}");
     let mut responses = signals(bus, PORTAL, REQUEST, Some("Response"), &path, None).await?;
     call(bus, SHORTCUTS, method, body).await?;
-    let (_, message) = next(&mut [&mut responses]).await?;
+    let message = match next(&mut [&mut responses, gone]).await? {
+        (0, message) => message,
+        _ => return PORTAL_STOPPED.into(),
+    };
     let (response, results): (u32, HashMap<String, OwnedVariant>) =
         message.body().deserialize().map_err(bad_reply)?;
     if response != 0 {

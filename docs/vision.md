@@ -632,6 +632,13 @@ a non-goal for now.
   ([cc-global-shortcut-dialog.c](https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/51.0/global-shortcuts-provider/cc-global-shortcut-dialog.c#L335)).
   The portal session ends with the D-Bus connection, so rappel binds its
   shortcuts again on every start.
+- When the desktop portal stops, the hotkey stops with it, and rappel
+  does not bind it again. GNOME's backend keeps the session of the portal
+  that stopped, with its grab of the key, and the harness shows that a
+  new binding then gets no key presses, also from a new rappel, until the
+  backend stops too. Freeing the key takes a call straight to the
+  backend, and the backend interfaces serve the portal, not apps
+  ([impl-dbus-interfaces.rst](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/doc/impl-dbus-interfaces.rst?plain=1#L4-L6)).
 - Each `Activated` signal carries an activation token
   (xdg-desktop-portal-gnome 50 and newer,
   [globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L1085)).
