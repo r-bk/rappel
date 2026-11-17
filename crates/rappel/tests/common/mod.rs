@@ -62,6 +62,21 @@ pub fn reference_client(session: &mut Session) -> (JoinHandle<Result<(), Error>>
     (client, window)
 }
 
+pub fn click_below_the_band(session: &mut Session, below: &Window) {
+    let [_, top, _, height] = work_area(session);
+    let band_bottom = top + (f64::from(height) * 0.5).round() as i32;
+    let target = (below.x + below.width / 2, below.y + below.height - 10);
+    assert!(target.1 > band_bottom);
+    session
+        .click(f64::from(target.0), f64::from(target.1))
+        .unwrap();
+    session
+        .wait_for("the reference client to get the focus back", |session| {
+            focused(session, reference::APP_ID)
+        })
+        .unwrap();
+}
+
 pub fn sample() -> OsString {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../rappel-textlab/fixtures/sample.sh")
