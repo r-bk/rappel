@@ -12,6 +12,7 @@ use wayland_client::Connection;
 const KEY_F11: u32 = 87;
 const RED: [u8; 3] = [0xff, 0, 0];
 const KEY_ESC: u32 = 1;
+const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const SHORTCUTS_DIALOG: &str = "org.gnome.Settings.GlobalShortcutsProvider";
 const BOUND: &str = "the hotkey is bound";
 
@@ -287,6 +288,113 @@ fn keeps_running_when_the_user_refuses_the_hotkey() {
         .wait_for("rappel to warn", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
             Ok(logged(session.dir(), "refused the hotkey").then_some(()))
+        })
+        .unwrap();
+    assert!(logged(session.dir(), "`rappel toggle`"));
+    assert!(!logged(session.dir(), BOUND));
+    // rappel still runs, and `rappel toggle` shows the band with the focus.
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    session
+        .wait_for("rappel to get the focus", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            focused(session, APP_ID)
+        })
+        .unwrap();
+}
+
+// Exercises the hotkey after the desktop portal stops.
+// Simulates a portal that stops while rappel runs hidden, as a crash
+// would: rappel warns that only `rappel toggle` is left, keeps running,
+// and `rappel toggle` still shows the band.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn keeps_running_when_the_portal_stops() {
+    logs();
+    let mut session = session(1);
+    // Start rappel hidden, and wait until its hotkey is bound.
+    let mut rappel = session
+        .spawn_with_env(
+            "rappel",
+            env!("CARGO_BIN_EXE_rappel"),
+            ["--hidden"],
+            [
+                ("VK_DRIVER_FILES", lavapipe()),
+                ("SHELL", sample()),
+                ("RAPPEL_LOG", "info".into()),
+            ],
+        )
+        .unwrap();
+    session
+        .wait_for("the hotkey to be bound", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(logged(session.dir(), BOUND).then_some(()))
+        })
+        .unwrap();
+    // Stop the portal; rappel warns that only `rappel toggle` is left.
+    session.stop_service(PORTAL).unwrap();
+    session
+        .wait_for("rappel to warn", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(logged(session.dir(), "the desktop portal stopped").then_some(()))
+        })
+        .unwrap();
+    assert!(logged(session.dir(), "`rappel toggle`"));
+    // rappel still runs, and `rappel toggle` shows the band with the focus.
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    session
+        .wait_for("rappel to get the focus", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            focused(session, APP_ID)
+        })
+        .unwrap();
+}
+
+// Exercises a stop of the desktop portal before it answers.
+// Simulates the first start of rappel, for which GNOME asks in a dialog
+// to add the F11 shortcut, and a portal that stops while the dialog
+// shows: rappel warns that only `rappel toggle` is left instead of
+// waiting for an answer that never comes, keeps running, and
+// `rappel toggle` still shows the band.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn keeps_running_when_the_portal_stops_before_it_answers() {
+    logs();
+    // Start a session in which GNOME has stored no shortcut for rappel.
+    let mut session = Session::start(SessionOptions {
+        apps: vec![App {
+            id: APP_ID.to_owned(),
+            exec: env!("CARGO_BIN_EXE_rappel").into(),
+            shortcuts: Vec::new(),
+        }],
+        ..SessionOptions::default()
+    })
+    .unwrap();
+    // Start rappel hidden; GNOME's dialog asks to add its shortcut.
+    let mut rappel = session
+        .spawn_with_env(
+            "rappel",
+            env!("CARGO_BIN_EXE_rappel"),
+            ["--hidden"],
+            [
+                ("VK_DRIVER_FILES", lavapipe()),
+                ("SHELL", sample()),
+                ("RAPPEL_LOG", "info".into()),
+            ],
+        )
+        .unwrap();
+    session
+        .wait_for("GNOME's dialog to get the focus", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            focused(session, SHORTCUTS_DIALOG)
+        })
+        .unwrap();
+    // Stop the portal while the dialog shows; rappel warns that only
+    // `rappel toggle` is left.
+    session.stop_service(PORTAL).unwrap();
+    session
+        .wait_for("rappel to warn", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(logged(session.dir(), "the desktop portal stopped").then_some(()))
         })
         .unwrap();
     assert!(logged(session.dir(), "`rappel toggle`"));

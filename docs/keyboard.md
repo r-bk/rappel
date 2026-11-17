@@ -608,10 +608,17 @@ When the user changes or removes the key in GNOME Settings, the portal
 sends `ShortcutsChanged`, and rappel logs the new key, or warns when the
 portal names none.
 
-When the user cancels GNOME's dialog, the portal refuses the binding, and
-rappel logs a warning that only a custom shortcut that runs
-`rappel toggle` shows and hides the band. It keeps running without the
-hotkey, and GNOME asks again at its next start.
+Two things take the hotkey away. rappel then logs a warning that only a
+custom shortcut that runs `rappel toggle` shows and hides the band, and
+keeps running without the hotkey:
+
+- The user cancels GNOME's dialog. The portal then refuses the binding,
+  and GNOME asks again at rappel's next start.
+- The desktop portal stops, as on a crash, also before it answers.
+  rappel does not bind the hotkey again: GNOME's portal backend keeps
+  rappel's old session, with its grab of the key, so a new binding, even
+  from a new rappel, gets no key presses until the backend stops too
+  (vision 8.5).
 
 The same toggle comes from `rappel toggle`, which a custom shortcut of
 GNOME can run in place of the portal's (vision 8.5). That process calls

@@ -15,6 +15,7 @@ module errors {
     category Portal {
         error PORTAL_FAILED display="a call to the desktop portal failed"
         error HOTKEY_REFUSED display="the desktop portal refused the hotkey"
+        error PORTAL_STOPPED display="the desktop portal stopped"
     }
     category Unsafe {
         spec {
