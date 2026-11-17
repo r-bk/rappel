@@ -64,10 +64,11 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   them, and only they may be. Run it when a change touches what they
   test.
 - `cargo xtask install-dev` builds rappel in release, copies it to
-  `~/.local/bin`, and installs its desktop file, its D-Bus service file and
-  its systemd user unit into the user's data directory, with their commands
-  pointing at that copy, then reloads systemd and enables the unit. The
-  portal Registry needs the desktop file for the hotkey (vision 8.5).
+  `~/.local/bin`, and installs its desktop file, its D-Bus service file,
+  its systemd user unit and its icons into the user's data directory, with
+  the commands pointing at that copy, then reloads systemd and enables the
+  unit. The portal Registry needs the desktop file for the hotkey (vision
+  8.5).
 - `cargo xtask uninstall-dev` disables the unit, removes what
   `install-dev` installed and reloads systemd. It leaves a running rappel,
   the directories and the build alone.

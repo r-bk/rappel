@@ -835,6 +835,8 @@ mod tests {
         assert_eq!(lines[0], "[Desktop Entry]");
         assert!(lines.contains(&"Type=Application"));
         assert!(lines.contains(&"Exec=rappel"));
+        // It names the icons, which are named after the app ID too.
+        assert!(lines.contains(&format!("Icon={APP_ID}").as_str()));
         // GIO calls the running rappel, with a token, rather than start one.
         assert!(lines.contains(&"DBusActivatable=true"));
         assert!(lines.contains(&"StartupNotify=true"));
