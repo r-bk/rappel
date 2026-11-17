@@ -1087,7 +1087,8 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   `~/.local/bin`, installs the `.desktop` file, the D-Bus service file, the
   systemd user unit and the icons into the user's data directory, and
   enables the unit, all without root. The `.desktop` file comes in M2,
-  because the portal Registry needs it (8.5); the rest comes in M4.
+  because the portal Registry needs it (8.5); the rest comes in M4, with
+  `cargo xtask uninstall-dev`, which removes all of it.
 
 ### 16.1 Logging and profiling
 

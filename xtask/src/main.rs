@@ -26,9 +26,10 @@ fn main() -> ExitCode {
         [cmd] if cmd == "hooks" => hooks(),
         [cmd, filters @ ..] if cmd == "harness" => harness(filters),
         [cmd] if cmd == "install-dev" => install_dev(),
+        [cmd] if cmd == "uninstall-dev" => uninstall_dev(),
         [cmd, options @ ..] if cmd == "fuzz" => fuzz(options),
         _ => Err(
-            "usage: cargo xtask <check|hooks|harness [filter...]|install-dev|fuzz [option...]>"
+            "usage: cargo xtask <check|hooks|harness [filter...]|install-dev|uninstall-dev|fuzz [option...]>"
                 .to_string(),
         ),
     };
@@ -171,6 +172,46 @@ fn install_files(
         installed.push(dest);
     }
     Ok(installed)
+}
+
+fn uninstall_dev() -> Result<(), String> {
+    let data = data_home(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))?;
+    let bin = bin_home(env::var_os("HOME"))?;
+    let unit = Path::new(UNIT_FILE)
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let installed = data_files(&data).any(|(file, _, dest)| file == UNIT_FILE && dest.is_file());
+    if installed {
+        run(Command::new("systemctl").args(["--user", "disable", &unit]))?;
+    }
+    for path in remove_files(&data, &bin)? {
+        eprintln!("xtask: removed {}", path.display());
+    }
+    run(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
+    eprintln!(
+        "xtask: a rappel that runs keeps running until it quits or \
+         `systemctl --user stop {unit}`"
+    );
+    Ok(())
+}
+
+fn remove_files(data: &Path, bin: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut removed = Vec::new();
+    for path in installed_paths(data, bin) {
+        match fs::remove_file(&path) {
+            Ok(()) => removed.push(path),
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => return Err(format!("{}: {err}", path.display())),
+        }
+    }
+    Ok(removed)
+}
+
+fn installed_paths(data: &Path, bin: &Path) -> Vec<PathBuf> {
+    let mut paths = vec![bin.join("rappel")];
+    paths.extend(data_files(data).map(|(_, _, dest)| dest));
+    paths
 }
 
 fn data_files(data: &Path) -> impl Iterator<Item = (&'static str, &'static str, PathBuf)> {
@@ -677,9 +718,8 @@ mod tests {
         fs::set_permissions(&build, fs::Permissions::from_mode(0o755)).unwrap();
         // The copy comes first, then the files of the data directory.
         let installed = install_files(&workspace_root(), &build, &data, &bin).unwrap();
-        let mut expected = vec![binary.clone()];
-        expected.extend(data_files(&data).map(|(_, _, dest)| dest));
-        assert_eq!(installed, expected);
+        assert_eq!(installed, installed_paths(&data, &bin));
+        assert_eq!(installed[0], binary);
         // The copy holds the build and stays executable.
         assert_eq!(fs::read(&binary).unwrap(), b"first");
         let mode = fs::metadata(&binary).unwrap().permissions().mode();
@@ -753,6 +793,34 @@ mod tests {
         // A path that the files would need quoted is refused.
         assert!(with_program(entry, "Exec", Path::new("/my work/rappel")).is_err());
         assert!(with_program(entry, "Exec", Path::new("/w/%f/rappel")).is_err());
+    }
+
+    // Exercises the files that uninstall-dev removes.
+    // Simulates an install into a temporary home that holds a file of
+    // another app, removed twice, as a second uninstall-dev does, and then
+    // a desktop file alone, as an install-dev from before the unit left.
+    #[test]
+    fn removes_every_installed_file_and_nothing_else() {
+        let dir = env::temp_dir().join(format!("rappel-xtask-uninstall-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (build, data, bin) = (dir.join("build/rappel"), dir.join("data"), dir.join("bin"));
+        // An install, next to the desktop file of another app.
+        fs::create_dir_all(dir.join("build")).unwrap();
+        fs::write(&build, "build").unwrap();
+        let installed = install_files(&workspace_root(), &build, &data, &bin).unwrap();
+        let other = data.join("applications/other.desktop");
+        fs::write(&other, "").unwrap();
+        // Every installed file goes, and the other app's file stays.
+        assert_eq!(remove_files(&data, &bin).unwrap(), installed);
+        assert!(installed.iter().all(|path| !path.exists()));
+        assert!(other.is_file());
+        // A second run finds nothing to remove.
+        assert!(remove_files(&data, &bin).unwrap().is_empty());
+        // The desktop file of an older install goes alone.
+        let desktop = data.join("applications/io.rbk.rappel.desktop");
+        fs::write(&desktop, "").unwrap();
+        assert_eq!(remove_files(&data, &bin).unwrap(), vec![desktop]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     // A manifest with the standard `[lints]` table inherits the workspace lints.
