@@ -105,25 +105,15 @@ fn install_dev() -> Result<(), String> {
     let root = workspace_root();
     run(cargo(&root).args(["build", "--locked", "--release", "-p", "rappel"]))?;
     let xtask = env::current_exe().map_err(|err| format!("cannot find xtask's binary: {err}"))?;
-    let binary = release_binary(&xtask)
+    let build = release_binary(&xtask)
         .filter(|binary| binary.is_absolute() && binary.is_file())
         .ok_or_else(|| format!("no release build of rappel next to {}", xtask.display()))?;
     let data = data_home(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))?;
+    let bin = bin_home(env::var_os("HOME"))?;
     let services = data.join("dbus-1/services");
     let new_services = !services.is_dir();
-    for (file, key, dir) in [
-        (DESKTOP_FILE, "Exec", "applications"),
-        (SERVICE_FILE, "Exec", "dbus-1/services"),
-        (UNIT_FILE, "ExecStart", "systemd/user"),
-    ] {
-        let template =
-            fs::read_to_string(root.join(file)).map_err(|err| format!("{file}: {err}"))?;
-        let text = with_program(&template, key, &binary)?;
-        let dir = data.join(dir);
-        fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
-        let dest = dir.join(Path::new(file).file_name().unwrap_or_default());
-        fs::write(&dest, text).map_err(|err| format!("{}: {err}", dest.display()))?;
-        eprintln!("xtask: installed {}", dest.display());
+    for path in install_files(&root, &build, &data, &bin)? {
+        eprintln!("xtask: installed {}", path.display());
     }
     let unit = Path::new(UNIT_FILE)
         .file_name()
@@ -142,7 +132,58 @@ fn install_dev() -> Result<(), String> {
             services.display()
         );
     }
+    let in_path =
+        env::var_os("PATH").is_some_and(|path| env::split_paths(&path).any(|dir| dir == bin));
+    if !in_path {
+        eprintln!(
+            "xtask: {} is not in PATH, so a shell does not find rappel",
+            bin.display()
+        );
+    }
     Ok(())
+}
+
+fn install_files(
+    root: &Path,
+    build: &Path,
+    data: &Path,
+    bin: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let binary = bin.join("rappel");
+    let mut files = Vec::new();
+    for (file, key, dest) in data_files(data) {
+        let template =
+            fs::read_to_string(root.join(file)).map_err(|err| format!("{file}: {err}"))?;
+        files.push((dest, with_program(&template, key, &binary)?));
+    }
+    fs::create_dir_all(bin).map_err(|err| format!("{}: {err}", bin.display()))?;
+    let copy = bin.join(".rappel.xtask");
+    if let Err(err) = fs::copy(build, &copy).and_then(|_| fs::rename(&copy, &binary)) {
+        let _ = fs::remove_file(&copy);
+        return Err(format!("{}: {err}", binary.display()));
+    }
+    let mut installed = vec![binary];
+    for (dest, text) in files {
+        if let Some(dir) = dest.parent() {
+            fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+        }
+        fs::write(&dest, text).map_err(|err| format!("{}: {err}", dest.display()))?;
+        installed.push(dest);
+    }
+    Ok(installed)
+}
+
+fn data_files(data: &Path) -> impl Iterator<Item = (&'static str, &'static str, PathBuf)> {
+    [
+        (DESKTOP_FILE, "Exec", "applications"),
+        (SERVICE_FILE, "Exec", "dbus-1/services"),
+        (UNIT_FILE, "ExecStart", "systemd/user"),
+    ]
+    .into_iter()
+    .map(|(file, key, dir)| {
+        let name = Path::new(file).file_name().unwrap_or_default();
+        (file, key, data.join(dir).join(name))
+    })
 }
 
 fn fuzz(options: &[String]) -> Result<(), String> {
@@ -183,6 +224,13 @@ fn data_home(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Result<
         (_, Some(home)) => Ok(Path::new(&home).join(".local").join("share")),
         _ => Err("neither XDG_DATA_HOME nor HOME is set".to_string()),
     }
+}
+
+fn bin_home(home: Option<OsString>) -> Result<PathBuf, String> {
+    home.map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+        .map(|home| home.join(".local").join("bin"))
+        .ok_or_else(|| "HOME is not set to an absolute path".to_string())
 }
 
 fn with_program(text: &str, key: &str, binary: &Path) -> Result<String, String> {
@@ -581,6 +629,7 @@ fn check_fuzz_lock(root: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     // Exercises the directory that install-dev writes the desktop file to.
     // Simulates the XDG base directory rules: XDG_DATA_HOME when it is an
@@ -597,6 +646,65 @@ mod tests {
         assert_eq!(found, Path::new("/home/u/.local/share"));
         // Without either there is nowhere to install.
         assert!(data_home(None, None).is_err());
+    }
+
+    // Exercises the directory that install-dev copies rappel to.
+    // Simulates the XDG base directory spec, which names ~/.local/bin for
+    // the user's programs, with an absolute, a relative and no HOME.
+    #[test]
+    fn finds_the_bin_home() {
+        // An absolute HOME holds the directory.
+        let found = bin_home(Some("/home/u".into())).unwrap();
+        assert_eq!(found, Path::new("/home/u/.local/bin"));
+        // A relative or missing one gives no path for the installed files.
+        assert!(bin_home(Some("u".into())).is_err());
+        assert!(bin_home(None).is_err());
+    }
+
+    // Exercises the files that install-dev writes after the build.
+    // Simulates a release build and a home without the target directories,
+    // under a temporary directory, installed twice, as a second install-dev
+    // does after a new build.
+    #[test]
+    fn installs_a_copy_of_the_build_and_points_the_files_at_it() {
+        let dir = env::temp_dir().join(format!("rappel-xtask-install-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (build, data, bin) = (dir.join("build/rappel"), dir.join("data"), dir.join("bin"));
+        let binary = bin.join("rappel");
+        // A build that cargo made executable.
+        fs::create_dir_all(dir.join("build")).unwrap();
+        fs::write(&build, "first").unwrap();
+        fs::set_permissions(&build, fs::Permissions::from_mode(0o755)).unwrap();
+        // The copy comes first, then the files of the data directory.
+        let installed = install_files(&workspace_root(), &build, &data, &bin).unwrap();
+        let mut expected = vec![binary.clone()];
+        expected.extend(data_files(&data).map(|(_, _, dest)| dest));
+        assert_eq!(installed, expected);
+        // The copy holds the build and stays executable.
+        assert_eq!(fs::read(&binary).unwrap(), b"first");
+        let mode = fs::metadata(&binary).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+        // Every command line of every file starts the copy.
+        let program = format!("{}", binary.display());
+        for (_, key, dest) in data_files(&data) {
+            let text = fs::read_to_string(&dest).unwrap();
+            let prefix = format!("{key}=");
+            let commands: Vec<&str> = text
+                .lines()
+                .filter_map(|line| line.strip_prefix(&prefix))
+                .collect();
+            assert!(!commands.is_empty(), "{}", dest.display());
+            for command in commands {
+                let args = command.strip_prefix(&program).unwrap();
+                assert!(args.is_empty() || args.starts_with(' '), "{command}");
+            }
+        }
+        // A new build replaces the copy, and no temporary file stays.
+        fs::write(&build, "second").unwrap();
+        install_files(&workspace_root(), &build, &data, &bin).unwrap();
+        assert_eq!(fs::read(&binary).unwrap(), b"second");
+        assert_eq!(fs::read_dir(&bin).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     // Exercises finding the release build of rappel.
@@ -621,25 +729,25 @@ mod tests {
     // Exercises the command lines of the installed files.
     // Simulates the tracked desktop file, whose Exec lines name the binary
     // with and without arguments, and the tracked unit, whose ExecStart
-    // names it by the path of a package, installed for a binary in the
-    // workspace's target directory.
+    // names it by the path of a package, installed for the copy in
+    // ~/.local/bin.
     #[test]
-    fn points_the_commands_at_the_built_binary() {
-        let binary = Path::new("/w/rappel/target/release/rappel");
+    fn points_the_commands_at_the_installed_binary() {
+        let binary = Path::new("/home/u/.local/bin/rappel");
         let entry = "[Desktop Entry]\nExec=rappel\nTerminal=false\n\n\
                      [Desktop Action quit]\nExec=rappel quit\n";
         // Each Exec line gets the absolute path and keeps its arguments;
         // the other lines stay.
         assert_eq!(
             with_program(entry, "Exec", binary).unwrap(),
-            "[Desktop Entry]\nExec=/w/rappel/target/release/rappel\nTerminal=false\n\n\
-             [Desktop Action quit]\nExec=/w/rappel/target/release/rappel quit\n"
+            "[Desktop Entry]\nExec=/home/u/.local/bin/rappel\nTerminal=false\n\n\
+             [Desktop Action quit]\nExec=/home/u/.local/bin/rappel quit\n"
         );
         // The unit's ExecStart line changes, and no line of another key.
         let unit = "[Service]\nExecStart=/usr/bin/rappel --hidden\nExecStop=/usr/bin/true\n";
         assert_eq!(
             with_program(unit, "ExecStart", binary).unwrap(),
-            "[Service]\nExecStart=/w/rappel/target/release/rappel --hidden\n\
+            "[Service]\nExecStart=/home/u/.local/bin/rappel --hidden\n\
              ExecStop=/usr/bin/true\n"
         );
         // A path that the files would need quoted is refused.

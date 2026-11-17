@@ -1083,10 +1083,11 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel --window` opens a normal window, in a process of its own
   - `rappel --config <path>` reads its settings from that file
   - `rappel config defaults` prints every setting with its default
-- **Development.** `cargo xtask install-dev` installs the `.desktop` file,
-  the D-Bus service file, the systemd user unit and the icons into the
-  user's data directory, and enables the unit. The `.desktop` file comes
-  in M2, because the portal Registry needs it (8.5); the rest comes in M4.
+- **Development.** `cargo xtask install-dev` copies rappel to
+  `~/.local/bin`, installs the `.desktop` file, the D-Bus service file, the
+  systemd user unit and the icons into the user's data directory, and
+  enables the unit, all without root. The `.desktop` file comes in M2,
+  because the portal Registry needs it (8.5); the rest comes in M4.
 
 ### 16.1 Logging and profiling
 
