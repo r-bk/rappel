@@ -161,6 +161,8 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Smooth scrolling of the scrollback: the touchpad moves it by pixels.
 - Selection with the clipboard and the primary selection.
 - OSC 8 hyperlinks and URL detection.
+- Right-to-left and bidirectional text, such as Hebrew and Arabic, shown
+  as Guake and Ptyxis show it (10.4).
 - The protocols listed in 11.
 
 ### 5.5 Notifications
@@ -842,6 +844,39 @@ how much contrast and gamma correction changes the text, and keeps it off.
 - Character widths follow Unicode 17 or newer. Grapheme clustering follows
   mode 2027
   ([terminal-unicode-core](https://github.com/contour-terminal/terminal-unicode-core)).
+- Right-to-left text follows the proposal
+  [BiDi in Terminal Emulators](https://terminal-wg.pages.freedesktop.org/bidi/),
+  which VTE implements, Arabic shaping included
+  ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L24-L56)),
+  so rappel shows such text as Guake and Ptyxis do:
+  - The grid keeps the text in the order it arrived. Only the display
+    reorders the cells, within each row, and mirrors some of them, such as
+    brackets, while the whole paragraph decides how
+    ([display-only](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/display-only.html)).
+  - Directional formatting characters, such as U+202E, have no effect on
+    the display, as at level 1 of the proposal
+    ([basic modes](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/basic-modes.html)),
+    so that text cannot use them to look like other text.
+  - The display reorders by default, and a program that reorders its text
+    itself turns that off with `CSI 8 l`
+    ([escape sequences](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/escape-sequences.html)).
+  - The proposal also maps a click on the display back to the text, and
+    swaps the arrow keys in a right-to-left paragraph
+    ([arrow keys](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html)).
+    M7 settles which of these rappel takes on.
+  - Arabic letters join across cells, while rappel shapes the text of each
+    cell alone (`docs/rendering.md`). M7 settles how they join.
+  - VTE marks a row without right-to-left characters as needing no
+    reordering
+    ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L33-L34)).
+    rappel is to do the same, so that such text keeps the throughput of 17.
+  - [unicode-bidi](https://github.com/servo/unicode-bidi), MIT OR
+    Apache-2.0, implements the Unicode Bidirectional Algorithm
+    ([UAX #9](https://www.unicode.org/reports/tr9/)) and is a candidate
+    for the reordering. It leaves out mirroring and the order of combining
+    characters
+    ([lib.rs](https://github.com/servo/unicode-bidi/blob/v0.3.18/src/lib.rs#L589-L592)),
+    which need data of their own.
 - The default fonts come from `monospace-font-name` (terminal) and
   `font-name` (UI), scaled by `text-scaling-factor`.
 
@@ -1172,7 +1207,7 @@ Fuzzing needs a nightly toolchain.
 | M4 Drop-down    | single instance, CLI, `config.kdl` read at start (15) with the placement of 8.3, the full hotkey setup with its fallback, hide on focus loss, a systemd user unit that starts rappel with the session, a top-bar icon and dock actions with icons of rappel's own, the rest of `install-dev`, strategy A as the only show and hide (ADR 0002)                                                                                                                                                                                                 | toggles from the hotkey on Ubuntu 26.04                                                                               |
 | M5 Look         | live settings, themes, tab bar and header bar, a systemd scope per tab (12), the system monitor panel                                                                                                                                                                                                                                                                                                                                                                                                                                         | follows a theme or accent change live                                                                                 |
 | M6 Daily driver | search, OSC 8, IME, color emoji, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measured again                                                                                                                                                                                                                                                                                                                                                                                          | replaces Ptyxis for daily work                                                                                        |
-| M7 Unicode      | ucs-detect (23) run in the harness and compared with its published results for foot, Ghostty, Alacritty and GNOME Terminal, the Unicode cases of Ghostty's terminal tests adapted, golden images of CJK and emoji drawn from fallback fonts, a harness test that prints wide characters, emoji and combining marks through the PTY                                                                                                                                                                                                            | each failure that ucs-detect reports is fixed or recorded as deliberate                                               |
+| M7 Unicode      | ucs-detect (23) run in the harness and compared with its published results for foot, Ghostty, Alacritty and GNOME Terminal, the Unicode cases of Ghostty's terminal tests adapted, golden images of CJK and emoji drawn from fallback fonts, a harness test that prints wide characters, emoji and combining marks through the PTY, right-to-left text shown as in 10.4, checked by golden images and a harness test                                                                                                                          | each failure that ucs-detect reports is fixed or recorded as deliberate, and right-to-left text shows as in Guake     |
 | Later           | accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |                                                                                                                       |
 
 ## 22. Risks
@@ -1208,8 +1243,10 @@ Specifications:
 - [DEC terminal manuals](https://vt100.net/docs/)
 - [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 - [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)
+- [UAX #9, Unicode Bidirectional Algorithm](https://www.unicode.org/reports/tr9/)
 - [UAX #11, East Asian Width](https://www.unicode.org/reports/tr11/)
 - [UAX #29, Text Segmentation](https://www.unicode.org/reports/tr29/)
+- [BiDi in Terminal Emulators](https://terminal-wg.pages.freedesktop.org/bidi/)
 - [Terminal Unicode core (mode 2027)](https://github.com/contour-terminal/terminal-unicode-core)
 - [xdg-shell](https://wayland.app/protocols/xdg-shell)
 - [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/docs/)
