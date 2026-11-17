@@ -68,6 +68,9 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   its systemd user unit into the user's data directory, with their commands
   pointing at that copy, then reloads systemd and enables the unit. The
   portal Registry needs the desktop file for the hotkey (vision 8.5).
+- `cargo xtask uninstall-dev` disables the unit, removes what
+  `install-dev` installed and reloads systemd. It leaves a running rappel,
+  the directories and the build alone.
 - `cargo xtask fuzz [option...]` runs the fuzz target of `rappel-vt` with
   cargo-fuzz on the nightly toolchain, until it finds a crash or is
   stopped. The options go to libFuzzer, such as `-max_total_time=600`.

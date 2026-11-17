@@ -158,6 +158,11 @@ Twelve steps, one pull request each, stacked where one builds on another:
      enables the unit. It needs no root. It says that a rappel that runs
      keeps its build until `rappel quit` or a restart of the unit, and when
      `~/.local/bin` is not in `PATH`.
+   - `cargo xtask uninstall-dev` disables the unit, removes the copy and
+     the files that `install-dev` installed, and reloads systemd. It skips
+     a file that is missing, so it also removes an install from before
+     this step. A rappel that runs keeps running, since a stop would end
+     the band's shells, and the command says how to stop it.
    - The unit gets `WAYLAND_DISPLAY` from gnome-session, as the sources
      of GNOME 50 show (decisions below). rappel logs to stderr without
      color codes, since tracing-subscriber is built without its `ansi`
@@ -194,7 +199,8 @@ Twelve steps, one pull request each, stacked where one builds on another:
       file names `io.rbk.rappel` in place of `utilities-terminal`.
     - `cargo xtask install-dev` installs them into
       `$XDG_DATA_HOME/icons/hicolor/scalable/apps` and
-      `$XDG_DATA_HOME/icons/hicolor/symbolic/apps`.
+      `$XDG_DATA_HOME/icons/hicolor/symbolic/apps`, and
+      `cargo xtask uninstall-dev` removes them.
 11. **The top-bar icon.**
     - The D-Bus thread serves a StatusNotifierItem with the symbolic icon
       and a `com.canonical.dbusmenu` menu: "Show" or "Hide", as the band
@@ -311,6 +317,9 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 14. In Settings, Apps, rappel, remove the shortcut, then add a custom
     shortcut for `rappel toggle` in Settings, Keyboard. It shows the band
     with the focus, and hides it.
+15. `cargo xtask uninstall-dev`, then log out and in again: no rappel
+    runs, the app grid does not list rappel, and
+    `systemctl --user status app-io.rbk.rappel.service` finds no unit.
 
 ## Hidden behaviour changes
 
