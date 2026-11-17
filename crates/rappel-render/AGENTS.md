@@ -5,6 +5,10 @@ add to it.
 
 - The only crate that talks to the GPU. `Renderer` draws offscreen and reads
   the frame back; `WindowRenderer` presents it to a window.
+- `paint` draws rows on the CPU, their backgrounds and their glyphs, into
+  premultiplied ARGB8888 as `wl_shm` lays it out: blue, green, red and
+  alpha bytes. It leaves out decorations and the cursor. It is for small
+  windows that change rarely, such as About.
 - Vulkan only for now. No wgpu call marked `unsafe`: no unchecked shader
   modules, no pipeline caches, no HAL access.
 - The target is `Rgba8Unorm` offscreen and `Bgra8Unorm` in a window, never an
