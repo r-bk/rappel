@@ -4,13 +4,16 @@ use std::{fs, os::unix::net::UnixStream, path::Path, thread, time::Duration};
 
 use common::{
     APP_ID, Band, close, configure, default_band, focused, lavapipe, logged, logs, rappel_window,
-    rgb, session, start, work_area,
+    rgb, run, sample, session, start, work_area,
 };
-use rappel_harness::{Area, reference};
+use rappel_harness::{App, Area, Session, SessionOptions, reference};
 use wayland_client::Connection;
 
 const KEY_F11: u32 = 87;
 const RED: [u8; 3] = [0xff, 0, 0];
+const KEY_ESC: u32 = 1;
+const SHORTCUTS_DIALOG: &str = "org.gnome.Settings.GlobalShortcutsProvider";
+const BOUND: &str = "the hotkey is bound";
 
 // Exercises the hotkey through the GlobalShortcuts portal on GNOME Shell.
 // Simulates a user who approved rappel's F11 shortcut before, turned
@@ -236,4 +239,64 @@ fn shrinks_the_band_around_its_middle_while_it_hides() {
         "none of {} frames shows the band shrunk",
         frames.len()
     );
+}
+
+// Exercises a hotkey that the user refuses.
+// Simulates the first start of rappel, for which GNOME asks in a dialog
+// to add the F11 shortcut, and a user who cancels the dialog with Escape:
+// rappel logs a warning that names the fallback, keeps running, and
+// `rappel toggle` still shows the band.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn keeps_running_when_the_user_refuses_the_hotkey() {
+    logs();
+    // Start a session in which GNOME has stored no shortcut for rappel.
+    let mut session = Session::start(SessionOptions {
+        apps: vec![App {
+            id: APP_ID.to_owned(),
+            exec: env!("CARGO_BIN_EXE_rappel").into(),
+            shortcuts: Vec::new(),
+        }],
+        ..SessionOptions::default()
+    })
+    .unwrap();
+    // Start rappel hidden; GNOME's dialog asks to add its shortcut, and
+    // takes the focus.
+    let mut rappel = session
+        .spawn_with_env(
+            "rappel",
+            env!("CARGO_BIN_EXE_rappel"),
+            ["--hidden"],
+            [
+                ("VK_DRIVER_FILES", lavapipe()),
+                ("SHELL", sample()),
+                ("RAPPEL_LOG", "info".into()),
+            ],
+        )
+        .unwrap();
+    session
+        .wait_for("GNOME's dialog to get the focus", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            focused(session, SHORTCUTS_DIALOG)
+        })
+        .unwrap();
+    // Escape cancels the dialog, and rappel warns that only `rappel toggle`
+    // is left.
+    session.press_key(KEY_ESC).unwrap();
+    session
+        .wait_for("rappel to warn", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(logged(session.dir(), "refused the hotkey").then_some(()))
+        })
+        .unwrap();
+    assert!(logged(session.dir(), "`rappel toggle`"));
+    assert!(!logged(session.dir(), BOUND));
+    // rappel still runs, and `rappel toggle` shows the band with the focus.
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    session
+        .wait_for("rappel to get the focus", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            focused(session, APP_ID)
+        })
+        .unwrap();
 }

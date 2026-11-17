@@ -33,7 +33,15 @@ pub(crate) fn spawn(app_id: String, shortcut: Shortcut, sender: Sender<Option<St
         .name("dbus".to_owned())
         .spawn(move || {
             if let Err(error) = zbus::block_on(run(&app_id, &shortcut, &sender)) {
-                tracing::warn!(%error, "the hotkey is not available");
+                if error.kind() == HOTKEY_REFUSED {
+                    tracing::warn!(
+                        "the desktop portal refused the hotkey, as when the user cancels GNOME's \
+                         dialog, so only a custom shortcut that runs `rappel toggle` shows and \
+                         hides the band"
+                    );
+                } else {
+                    tracing::warn!(%error, "the hotkey is not available");
+                }
             }
         });
     if let Err(error) = spawned {
@@ -61,7 +69,12 @@ async fn run(
         ("handle_token", Variant::from("rappel_session")),
         ("session_handle_token", Variant::from("rappel")),
     ]);
-    let results = request(&bus, "CreateSession", "rappel_session", &(options,)).await?;
+    let results = request(&bus, "CreateSession", "rappel_session", &(options,))
+        .await?
+        .ok_or_else(|| {
+            tracing::warn!("the portal refused a session for the hotkey");
+            PORTAL_FAILED
+        })?;
     let session = session_handle(&results)?;
     let mut shortcuts = signals(&bus, PORTAL, SHORTCUTS, None, PORTAL_PATH, None).await?;
     let mut closed = signals(
@@ -101,7 +114,8 @@ async fn run(
             options,
         ),
     )
-    .await?;
+    .await?
+    .ok_or(HOTKEY_REFUSED)?;
     let mut trigger = bound_trigger(&results, &shortcut.id);
     match &trigger {
         Some(trigger) => tracing::info!(id = shortcut.id, trigger, "the hotkey is bound"),
@@ -225,7 +239,7 @@ async fn request<B>(
     method: &str,
     token: &str,
     body: &B,
-) -> Result<HashMap<String, OwnedVariant>, Error>
+) -> Result<Option<HashMap<String, OwnedVariant>>, Error>
 where
     B: Serialize + DynamicType,
 {
@@ -240,10 +254,10 @@ where
     let (response, results): (u32, HashMap<String, OwnedVariant>) =
         message.body().deserialize().map_err(bad_reply)?;
     if response != 0 {
-        tracing::warn!(method, response, "the portal refused the hotkey");
-        return HOTKEY_REFUSED.into();
+        tracing::info!(method, response, "the portal refused a request");
+        return Ok(None);
     }
-    Ok(results)
+    Ok(Some(results))
 }
 
 fn session_handle(results: &HashMap<String, OwnedVariant>) -> Result<OwnedObjectPath, Error> {
