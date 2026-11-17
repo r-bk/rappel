@@ -62,6 +62,7 @@ impl Drawing {
             background: self.background,
             body: None,
             opacity: self.opacity,
+            zoom: 1.0,
             offset: 0,
             area: None,
             rows: vec![Row {
@@ -93,6 +94,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
         background: DARK,
         body: None,
         opacity: 1.0,
+        zoom: 1.0,
         offset: 0,
         area: None,
         rows: rows
@@ -1551,4 +1553,67 @@ fn draws_a_scene_as_wide_as_a_monitor() {
     };
     let frame = renderer.draw(&drawing.scene()).unwrap();
     assert_eq!(frame.pixels.len(), 2560 * 24 * 4);
+}
+
+// Exercises the zoom of a scene, which shrinks the whole frame around its
+// middle.
+// Simulates a band through a hide: a frame of two fills, green on the left
+// half and blue on the right one, drawn at full size, at half its size,
+// at half its size and half its opacity, and then smaller as a frame of
+// another size, as after a resize.
+#[test]
+fn draws_the_frame_smaller_around_its_middle_at_a_zoom() {
+    let mut renderer = renderer();
+    let green = Rgba::opaque(0, 255, 0);
+    let blue = Rgba::opaque(0, 0, 255);
+    let backgrounds = [rect(0, 0, (32, 32), green), rect(32, 0, (32, 32), blue)];
+    let sized = |width, height, zoom| Scene {
+        width,
+        height,
+        zoom,
+        rows: vec![Row {
+            id: 0,
+            y: 0,
+            damaged: true,
+            backgrounds: &backgrounds,
+            glyphs: &[],
+            decorations: &[],
+        }],
+        ..Default::default()
+    };
+    let scene = |zoom| sized(64, 32, zoom);
+    // At full size the fills cover the frame to its corners.
+    let frame = renderer.draw(&scene(1.0)).unwrap();
+    assert_eq!(pixel(&frame, 0, 0), [0, 255, 0, 255]);
+    assert_eq!(pixel(&frame, 63, 31), [0, 0, 255, 255]);
+    // At half size they cover the middle of the frame, each on its own
+    // side.
+    let frame = renderer.draw(&scene(0.5)).unwrap();
+    assert_eq!(pixel(&frame, 20, 16), [0, 255, 0, 255]);
+    assert_eq!(pixel(&frame, 44, 16), [0, 0, 255, 255]);
+    // Around them the frame is clear.
+    for (x, y) in [(0, 0), (10, 16), (54, 16), (32, 4), (32, 28), (63, 31)] {
+        assert_eq!(pixel(&frame, x, y), [0, 0, 0, 0], "at {x}, {y}");
+    }
+    // At half its opacity too, the fills keep their place at half their
+    // alpha.
+    let frame = renderer
+        .draw(&Scene {
+            opacity: 0.5,
+            ..scene(0.5)
+        })
+        .unwrap();
+    let half = pixel(&frame, 20, 16);
+    assert!(
+        half.iter()
+            .zip([0, 128, 0, 128])
+            .all(|(&a, b)| a.abs_diff(b) <= 1),
+        "{half:?}"
+    );
+    assert_eq!(pixel(&frame, 0, 0), [0, 0, 0, 0]);
+    // A frame of another size shrinks around its own middle.
+    let frame = renderer.draw(&sized(32, 16, 0.5)).unwrap();
+    assert_eq!(pixel(&frame, 16, 8), [0, 255, 0, 255]);
+    assert_eq!(pixel(&frame, 2, 2), [0, 0, 0, 0]);
+    assert_eq!(pixel(&frame, 29, 13), [0, 0, 0, 0]);
 }

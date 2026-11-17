@@ -16,6 +16,8 @@ use crate::{
     errors::kind::*,
     faded, opacity, premultiplied,
     rows::{Draws, Held, INSTANCE_WORDS, Kind, Layer, Runs, Slots},
+    zoom,
+    zoom::Zoom,
 };
 
 const FIRST_ATLAS_SIZE: u32 = 1024;
@@ -125,6 +127,8 @@ pub(crate) struct Gpu {
     once: Vec<Held>,
     frame: u64,
     body: Option<(Area, Rgba)>,
+    target_format: wgpu::TextureFormat,
+    zoom: Option<Zoom>,
 }
 
 impl Renderer {
@@ -184,7 +188,7 @@ impl Renderer {
         } else {
             faded(scene.background, opacity(scene))
         };
-        let encoder = self.gpu.encode(draws, &view, clear);
+        let encoder = self.gpu.encode(draws, &view, clear, zoom(scene));
         self.gpu
             .read_back(encoder, &target, scene.width, scene.height)
     }
@@ -281,6 +285,8 @@ impl Gpu {
             once: Vec::new(),
             frame: 0,
             body: None,
+            target_format: target,
+            zoom: None,
         })
     }
 
@@ -605,6 +611,30 @@ impl Gpu {
     }
 
     pub(crate) fn encode(
+        &mut self,
+        draws: Draws,
+        view: &wgpu::TextureView,
+        clear: [f32; 4],
+        zoom: Option<f32>,
+    ) -> wgpu::CommandEncoder {
+        let Some(zoom) = zoom else {
+            if let Some(pass) = &mut self.zoom {
+                pass.release();
+            }
+            return self.encode_frame(draws, view, clear);
+        };
+        let mut pass = self
+            .zoom
+            .take()
+            .unwrap_or_else(|| Zoom::new(&self.device, self.target_format));
+        let (staged, bind_group) = pass.target(&self.device, draws.frame);
+        let mut encoder = self.encode_frame(draws, &staged, clear);
+        pass.draw(&self.queue, &mut encoder, (view, &bind_group), zoom);
+        self.zoom = Some(pass);
+        encoder
+    }
+
+    fn encode_frame(
         &self,
         draws: Draws,
         view: &wgpu::TextureView,
@@ -1197,7 +1227,7 @@ fn padded_row(width: u32) -> u32 {
     (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT
 }
 
-fn floats_to_bytes(values: &[f32]) -> Vec<u8> {
+pub(crate) fn floats_to_bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_ne_bytes()).collect()
 }
 

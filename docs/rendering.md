@@ -465,6 +465,7 @@ classDiagram
         +Rgba background
         +Option~Area~ body
         +f32 opacity
+        +f32 zoom
         +u32 offset
         +Option~Area~ area
         +Vec~Row~ rows
@@ -526,6 +527,8 @@ classDiagram
 - `opacity` fades the whole scene, its background included. The binary
   lowers it while the band fades out, and `rappel-render` applies it in
   its shaders, so a fade copies no row to the GPU again.
+- `zoom` shrinks the whole image around its middle: at 0.8 it is 80% as
+  wide and as high, and clear around.
 - `offset` moves the rows and the cursor shapes up by that many pixels:
   the fraction of a row by which a view between two rows moves its rows,
   rounded to whole device pixels (`row_offset`). `rappel-render` applies
@@ -627,6 +630,15 @@ rappel uses it). It is the only crate that talks to the GPU.
      Dual-source blending lets the fragment shader return the color and a
      separate coverage for each channel (`shaders/lcd.wgsl`). A GPU without
      it gets grayscale text.
+7. **Zoom.** A scene with a zoom below 1 is drawn into an image of its
+   own first, which stays until a frame comes without a zoom. One more
+   pass clears the target and draws that image onto it, as large as the
+   zoom says and centered, with a linear filter that mixes the four
+   nearest pixels, as GNOME Shell does when it scales a window
+   ([meta-shaped-texture.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/meta-shaped-texture.c#L773-L785),
+   `crates/rappel-render/src/zoom.rs`). A window without premultiplied
+   alpha draws no zoom, since the target could not be clear around the
+   image.
 
 `Renderer` draws the same way into an image in memory and reads it back.
 Tests use it on lavapipe, Mesa's software Vulkan driver, so that their

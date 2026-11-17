@@ -268,6 +268,7 @@ pub fn scene((width, height): (u32, u32), background: Rgba, glyphs: &[Glyph]) ->
         background,
         body: None,
         opacity: 1.0,
+        zoom: 1.0,
         offset: 0,
         area: None,
         rows: vec![Row {
