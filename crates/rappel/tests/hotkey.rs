@@ -13,9 +13,10 @@ const KEY_F11: u32 = 87;
 const RED: [u8; 3] = [0xff, 0, 0];
 
 // Exercises the hotkey through the GlobalShortcuts portal on GNOME Shell.
-// Simulates a user who approved rappel's F11 shortcut before, moved to
-// another window, and presses F11: the portal hands rappel an activation
-// token, with which it takes the focus back.
+// Simulates a user who approved rappel's F11 shortcut before, turned
+// hide-on-focus-loss off, moved to another window, and presses F11: the
+// portal hands rappel an activation token, with which it takes the focus
+// back.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn takes_the_focus_on_the_hotkey() {
@@ -23,6 +24,7 @@ fn takes_the_focus_on_the_hotkey() {
     // Install rappel's desktop file in the session, with its shortcut
     // already approved, so that no dialog asks for it.
     let mut session = session(1);
+    configure(&session, "hide-on-focus-loss #false\n");
     // Start rappel and wait until its hotkey is bound.
     let mut rappel = start(&mut session, &[]);
     session
@@ -63,13 +65,17 @@ fn takes_the_focus_on_the_hotkey() {
 // window. That window lets clicks through outside the band, as the first
 // one did, while the band takes its own. The band is half as high as the
 // work area, so that it shows the whole sample and leaves the reference
-// client in part below it.
+// client in part below it, and hide-on-focus-loss is off, so that the band
+// stays when the reference client takes the click.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn remaps_the_band_on_the_hotkey() {
     logs();
     let mut session = session(1);
-    configure(&session, "placement height=\"50%\"\n");
+    configure(
+        &session,
+        "placement height=\"50%\"\nhide-on-focus-loss #false\n",
+    );
     // Start the reference client, which the band will cover in part.
     let socket = session.wayland_socket();
     let client = thread::spawn(move || {

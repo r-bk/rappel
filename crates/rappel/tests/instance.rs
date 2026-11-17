@@ -144,15 +144,18 @@ fn ends_the_launch_that_started_it() {
 // Exercises rappel toggle with and without an activation token.
 // Simulates a custom shortcut of GNOME, which starts rappel toggle without
 // a token, and a launcher that passes one, while the band shows behind
-// another window, while it has the focus, and while it is hidden. Each
-// show gives the band the focus: without a token in a new window, with one
-// in the window it has.
+// another window with hide-on-focus-loss off, while it has the focus, and
+// while it is hidden. Each show gives the band the focus: without a token
+// in a new window, with one in the window it has.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn toggles_the_band_with_and_without_a_token() {
     logs();
     let mut session = session(1);
-    configure(&session, "placement height=\"50%\"\n");
+    configure(
+        &session,
+        "placement height=\"50%\"\nhide-on-focus-loss #false\n",
+    );
     // Start the reference client, which the band covers in part, then
     // rappel.
     let (client, below) = reference_client(&mut session);
@@ -377,16 +380,20 @@ fn takes_the_focus_after_a_key_in_another_window() {
 
 // Exercises the focus of a band that already shows, activated with a token
 // made before a key press in another window.
-// Simulates a band left behind another window, a token made, and a key
-// typed into that window before the token reaches rappel: Mutter does not
-// move the focus for the token, and only marks the band as demanding
-// attention, while a new window would take the focus (vision 8.4).
+// Simulates a band left behind another window with hide-on-focus-loss
+// off, a token made, and a key typed into that window before the token
+// reaches rappel: Mutter does not move the focus for the token, and only
+// marks the band as demanding attention, while a new window would take the
+// focus (vision 8.4).
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn keeps_the_focus_away_from_a_shown_band_with_a_stale_token() {
     logs();
     let mut session = session(1);
-    configure(&session, "placement height=\"50%\"\n");
+    configure(
+        &session,
+        "placement height=\"50%\"\nhide-on-focus-loss #false\n",
+    );
     let (client, below) = reference_client(&mut session);
     let band = Band::start(&mut session);
     // Leave the band shown behind the reference client, make a token, and

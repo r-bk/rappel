@@ -32,7 +32,7 @@ fn prints_the_defaults() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.starts_with("placement {\n"), "{text}");
     assert!(
-        text.ends_with("opacity 1.0\nhide-on-focus-loss #false\n"),
+        text.ends_with("opacity 1.0\nhide-on-focus-loss #true\n"),
         "{text}"
     );
     // The text parses as KDL, and every node in it is a setting that the

@@ -6,6 +6,7 @@ use rappel_linux::Placement;
 use crate::{Error, errors::kind::*};
 
 const OPACITY: f64 = 1.0;
+const HIDE_ON_FOCUS_LOSS: bool = true;
 
 pub const DEFAULTS: &str = r#"placement {
     edge "top"
@@ -16,7 +17,7 @@ pub const DEFAULTS: &str = r#"placement {
     gap 0
 }
 opacity 1.0
-hide-on-focus-loss #false
+hide-on-focus-loss #true
 "#;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -31,7 +32,7 @@ impl Default for Settings {
         Settings {
             opacity: OPACITY,
             placement: Placement::default(),
-            hide_on_focus_loss: false,
+            hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
         }
     }
 }
@@ -78,7 +79,7 @@ impl Settings {
             hide_on_focus_loss: root
                 .setting("hide-on-focus-loss")
                 .and_then(|value| value.boolean())
-                .unwrap_or(false),
+                .unwrap_or(HIDE_ON_FOCUS_LOSS),
         }
     }
 }
@@ -146,17 +147,17 @@ mod tests {
     }
 
     // Exercises the setting that hides the band when it loses the focus.
-    // Simulates a user who turns it on, and one who writes a value that is
+    // Simulates a user who turns it off, and one who writes a value that is
     // not a boolean.
     #[test]
     fn reads_hide_on_focus_loss() {
-        // #true turns it on, without a problem.
-        let (settings, problems) = read("hide-on-focus-loss #true");
-        assert!(settings.hide_on_focus_loss);
-        assert_eq!(problems, Vec::<String>::new());
-        // A string keeps it off, and is reported at its place.
-        let (settings, problems) = read("hide-on-focus-loss \"yes\"");
+        // #false turns it off, without a problem.
+        let (settings, problems) = read("hide-on-focus-loss #false");
         assert!(!settings.hide_on_focus_loss);
+        assert_eq!(problems, Vec::<String>::new());
+        // A string keeps it on, and is reported at its place.
+        let (settings, problems) = read("hide-on-focus-loss \"no\"");
+        assert!(settings.hide_on_focus_loss);
         assert_eq!(problems, ["1:20: hide-on-focus-loss takes #true or #false"]);
     }
 
