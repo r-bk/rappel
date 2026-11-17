@@ -8,28 +8,13 @@ use std::{
 };
 
 use common::{
-    APP_ID, Band, configure, default_band, focused, foreground, lavapipe, logged, logs,
-    rappel_window, reference_client, rgb, run, sample, session, start_with, work_area,
+    APP_ID, Band, click_below_the_band, configure, default_band, focused, foreground, lavapipe,
+    logged, logs, rappel_window, reference_client, rgb, run, sample, session, start_with,
 };
-use rappel_harness::{Session, Window, reference};
+use rappel_harness::{Session, reference};
 
 const KEY_A: u32 = 30;
 const LAUNCH_ENDS: Duration = Duration::from_secs(10);
-
-fn click_below_the_band(session: &mut Session, below: &Window) {
-    let [_, top, _, height] = work_area(session);
-    let band_bottom = top + (f64::from(height) * 0.5).round() as i32;
-    let target = (below.x + below.width / 2, below.y + below.height - 10);
-    assert!(target.1 > band_bottom);
-    session
-        .click(f64::from(target.0), f64::from(target.1))
-        .unwrap();
-    session
-        .wait_for("the reference client to get the focus back", |session| {
-            focused(session, reference::APP_ID)
-        })
-        .unwrap();
-}
 
 fn no_args() -> [&'static str; 0] {
     []
