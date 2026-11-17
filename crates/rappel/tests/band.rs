@@ -440,13 +440,15 @@ fn hides_and_starts_a_new_shell_when_the_shell_exits() {
 // Exercises the exit of the shell of a band that shows behind another
 // window on GNOME Shell.
 // Simulates a command that ends the shell a few seconds after the user
-// clicked into another window: the band hides and a new shell starts at
-// once, although no event of the band's window follows the hide.
+// clicked into another window, with hide-on-focus-loss off: the band hides
+// and a new shell starts at once, although no event of the band's window
+// follows the hide.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn starts_a_new_shell_behind_another_window() {
     logs();
     let mut session = session(1);
+    configure(&session, "hide-on-focus-loss #false\n");
     let points = points(&session);
     let mut rappel = start_shell(&mut session, &points);
     // End the shell in 3 s, and let another window take the focus.
@@ -492,19 +494,15 @@ fn hides_on_a_close_request() {
     assert_eq!(shells(&session), 1);
 }
 
-// Exercises hide-on-focus-loss on GNOME Shell.
-// Simulates a user who turned it on and clicks a window that the band
-// does not cover: the band hides, and the next toggle shows it again with
-// the focus.
+// Exercises hide-on-focus-loss, which is on by default, on GNOME Shell.
+// Simulates a user who clicks a window that the band does not cover: the
+// band hides, and the next toggle shows it again with the focus.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn hides_when_another_window_takes_the_focus() {
     logs();
     let mut session = session(1);
-    configure(
-        &session,
-        "placement height=\"50%\"\nhide-on-focus-loss #true\n",
-    );
+    configure(&session, "placement height=\"50%\"\n");
     // Start the reference client, which the band covers in part, then
     // rappel, whose band takes the focus.
     let (client, below) = reference_client(&mut session);

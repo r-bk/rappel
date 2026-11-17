@@ -129,10 +129,10 @@ fn opens_a_window_of_80_by_24_cells() {
 }
 
 // Exercises hide-on-focus-loss in window mode on GNOME Shell.
-// Simulates a user who turned it on and runs rappel --window, then opens
-// another window, which takes the focus: rappel's window draws its strip
-// as a window without the focus, and keeps the sample, since the setting
-// applies to the band alone.
+// Simulates a user who runs rappel --window with the setting on, then
+// opens another window, which takes the focus: rappel's window draws its
+// strip as a window without the focus, and keeps the sample, since the
+// setting applies to the band alone.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn keeps_the_window_when_it_loses_the_focus() {
