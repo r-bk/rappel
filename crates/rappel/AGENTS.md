@@ -26,12 +26,15 @@ The binary (vision 6.1): it wires the library crates together. The root
   the focus by destroying its window, and shows a hidden band in a new
   window (ADR 0002), which it activates with the token when one comes. A
   band that shows without the focus is activated with the token, and without
-  one gets a new window, which takes the focus (vision 8.4). A hide fades
-  the band out over `FADE`, then presents an empty frame, because the band's
-  surface keeps its last image for the next window. It destroys the window
-  only once the frame callback of that frame comes, or after `FRAME_WAIT`,
-  so that GNOME Shell's fade of the destroy shows that frame. A show draws
-  the band at full alpha once the new window is configured.
+  one gets a new window, which takes the focus (vision 8.4). A hide shrinks
+  the band to `SHRINK` around its middle and fades it out over `FADE`, on
+  GNOME Shell's curve for a window that goes, unless the GPU cannot draw
+  translucent, where the band keeps its size. Then it presents an empty
+  frame, because the band's surface keeps its last image for the next
+  window. It destroys the window only once the frame callback of that
+  frame comes, or after `FRAME_WAIT`, so that GNOME Shell's fade of the
+  destroy shows that frame. A show draws the band at full alpha once the
+  new window is configured.
 - `--window` opens a window of 80 by 24 cells of scale 1, under a strip, and
   draws the terminal into it, rather than into the band. It binds no hotkey,
   never calls or claims the name on the session bus, and leaves the

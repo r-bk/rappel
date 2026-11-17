@@ -93,8 +93,8 @@ Ubuntu 26.04 LTS ships GNOME 50
 - Placement comes from configurable defaults (8.3): attached to the top
   edge, 80% wide, 80% high, centered.
 - `edge = bottom` makes it rise from the bottom edge instead.
-- The band shows at once, and fades out over 150 ms when it hides.
-  GNOME Shell animates the window as it appears and as it goes (8.4).
+- The band shows at once, and when it hides it shrinks and fades out over
+  150 ms, as GNOME Shell animates a window that goes (8.4).
 - Optional hide on focus loss.
 - A close request on the band's window hides the band, as in Guake
   ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L241-L250)).
@@ -541,9 +541,10 @@ gets close with standard protocols:
 
 rappel remaps its window on every show (ADR 0002):
 
-- Hide: fade the band out over 150 ms, commit a transparent frame, and
-  once its frame callback comes, destroy the band's `wl_subsurface` and
-  the toplevel with its `wl_surface`. The band's own `wl_surface`, and
+- Hide: shrink the band to 80% around its middle and fade it out over
+  150 ms, commit a transparent frame, and once its frame callback comes,
+  destroy the band's `wl_subsurface` and the toplevel with its
+  `wl_surface`. The band's own `wl_surface`, and
   the wgpu surface made from it, stay, and the transparent frame keeps
   their old content from showing when the next window maps. Mutter takes
   a frame only once the GPU has drawn it
@@ -566,9 +567,17 @@ rappel remaps its window on every show (ADR 0002):
   and leaves the animations out when `enable-animations` is off
   ([environment.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/environment.js#L236),
   [animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/animationUtils.js#L23-L33)).
-  rappel adds only the fade out of a hide, which the maintainer found
-  nicer than a band that goes at once, and nothing to a show, so that the
-  band shows as soon as it can.
+  On a hide rappel draws the animation that GNOME Shell gives a normal
+  window that goes: over 150 ms it shrinks the band to 80% around its
+  middle while it fades it out, both on an ease-out-quad curve
+  ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1590-L1610)).
+  Guake gets that animation from GNOME Shell when it hides its window, and
+  the maintainer found it nicer than a fade alone. rappel's window cannot
+  get it from GNOME Shell: the window is maximized, so the animation would
+  shrink the whole work area around its middle, and the band, a
+  subsurface, leaves the window before it goes
+  ([meta-wayland-subsurface.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-subsurface.c#L427-L456)).
+  rappel adds nothing to a show, so that the band shows as soon as it can.
   - The map grows the whole window from the bottom center of the work
     area over 150 ms, so a band at the top grows up into place. GNOME 51
     only fades the window in when reduced motion is on

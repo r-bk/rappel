@@ -609,7 +609,8 @@ fn run(
         }
         scene.body = (frame.margin > 0).then(|| frame.body());
         scene.background.a = alpha;
-        scene.opacity = level as f32;
+        scene.opacity = toggle.opacity(now) as f32;
+        scene.zoom = toggle.zoom(now) as f32;
         platform.request_frame();
         pending = renderer.present(&scene)? == Presented::Skipped;
         if !pending {

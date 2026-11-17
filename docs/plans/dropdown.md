@@ -15,7 +15,7 @@ transparent frames.
 
 ## What
 
-Twelve steps, one pull request each, stacked where one builds on another:
+Thirteen steps, one pull request each, stacked where one builds on another:
 
 1. **Plan.** This file, and the vision changes:
    - Window mode runs one window per process, which takes neither the bus
@@ -173,24 +173,45 @@ Twelve steps, one pull request each, stacked where one builds on another:
      `rappel toggle` starts rappel through the bus and shows the band,
      `rappel quit` starts nothing, `Activate` with a token shows the band
      with the focus, and `ActivateAction` runs both actions.
-8. **Hide on focus loss.** The setting `hide-on-focus-loss`, `#false` by
+8. **`rappel`: the hide animation.** A hide draws GNOME Shell's close
+   animation of a normal window itself: over 150 ms the band shrinks to
+   80% around its middle while it fades out, both on an ease-out-quad
+   curve ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1590-L1610),
+   [clutter-easing.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/clutter/clutter/clutter-easing.c#L24-L30)).
+   Guake shows that animation, since GNOME Shell plays it when Guake hides
+   its window (decisions below), and the maintainer found it nicer than
+   rappel's fade alone.
+   - `rappel-ui`: `Scene::zoom`, 1 by default.
+   - `rappel-render`: a zoom below 1 draws the frame into a texture of its
+     own, then that texture onto a clear target, centered and scaled, with
+     linear filtering. A window without premultiplied alpha ignores the
+     zoom, since the frame could not be clear around the band.
+   - `rappel`: the level of the toggle still falls at an even pace, and
+     the band takes its square as the opacity and 0.8 plus 0.2 times that
+     square as the zoom, which is GNOME Shell's curve on the way out. A
+     show during a hide takes the band back on the same curve.
+   - Tests: the curve; the zoom on lavapipe; a harness test that records
+     a row across the band through a hide and finds a frame with the
+     desktop at the band's edge and the band in its middle, which a fade
+     alone never shows.
+9. **Hide on focus loss.** The setting `hide-on-focus-loss`, `#false` by
    default, hides the band when its window loses the focus. A harness test
    clicks a window outside the band and checks that the band hides.
-9. **The hotkey, complete.**
-   - When the desktop portal stops, rappel creates a new portal session
-     after a growing wait, and the call starts the portal again through
-     D-Bus activation. Until now the hotkey stayed gone until rappel
-     restarted.
-   - When the user cancels GNOME's dialog, rappel logs a warning that names
-     the fallback and keeps running: the hotkey is gone, and
-     `rappel toggle` still works.
-   - rappel logs the key that the user picked, from the results of the
-     binding and from `ShortcutsChanged`.
-   - A harness test stops the portal, and checks that the hotkey shows the
-     band once the portal is back.
-   - `docs/keyboard.md`, in "The hotkey", describes the new binding, the
-     cancelled dialog and the fallback.
-10. **Icons.** rappel's app icon, `io.rbk.rappel.svg`, in GNOME's app
+10. **The hotkey, complete.**
+    - When the desktop portal stops, rappel creates a new portal session
+      after a growing wait, and the call starts the portal again through
+      D-Bus activation. Until now the hotkey stayed gone until rappel
+      restarted.
+    - When the user cancels GNOME's dialog, rappel logs a warning that names
+      the fallback and keeps running: the hotkey is gone, and
+      `rappel toggle` still works.
+    - rappel logs the key that the user picked, from the results of the
+      binding and from `ShortcutsChanged`.
+    - A harness test stops the portal, and checks that the hotkey shows the
+      band once the portal is back.
+    - `docs/keyboard.md`, in "The hotkey", describes the new binding, the
+      cancelled dialog and the fallback.
+11. **Icons.** rappel's app icon, `io.rbk.rappel.svg`, in GNOME's app
     icon style, and its symbolic icon, `io.rbk.rappel-symbolic.svg`, for
     the top bar.
     - Drafts as SVG, which the maintainer judges by eye in the app grid,
@@ -201,7 +222,7 @@ Twelve steps, one pull request each, stacked where one builds on another:
       `$XDG_DATA_HOME/icons/hicolor/scalable/apps` and
       `$XDG_DATA_HOME/icons/hicolor/symbolic/apps`, and
       `cargo xtask uninstall-dev` removes them.
-11. **The top-bar icon.**
+12. **The top-bar icon.**
     - The D-Bus thread serves a StatusNotifierItem with the symbolic icon
       and a `com.canonical.dbusmenu` menu: "Show" or "Hide", as the band
       is, and "Quit". It registers with `org.kde.StatusNotifierWatcher`,
@@ -216,7 +237,7 @@ Twelve steps, one pull request each, stacked where one builds on another:
     - The threads of `docs/rendering.md` describe the icon.
     - Harness tests act as the watcher and the host: they register the
       item, read the menu, click its items and call `Activate`.
-12. **Ubuntu 26.04.** The maintainer runs the checklist below on Ubuntu
+13. **Ubuntu 26.04.** The maintainer runs the checklist below on Ubuntu
     26.04, this plan records the result, and its status becomes done.
 
 ## Crates
@@ -276,6 +297,7 @@ Twelve steps, one pull request each, stacked where one builds on another:
 | `rappel quit` succeeds when no rappel runs, and starts none                                                                                | What it asks for, no rappel running, holds. `Quit` goes out with `NO_AUTO_START`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Every command but `--window` and `config defaults` stops with an error without a session bus                                               | A band without the bus could be neither shown nor hidden: the hotkey and `rappel toggle` both reach it over the bus                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | The band shows at once, and fades out over 150 ms when it hides                                                                            | Chosen by the maintainer, so that the band shows as soon as it can. The first version of step 2 also dropped the fade out of the hide, and the maintainer found the hide with it nicer. GNOME Shell's own animation of the map stays. Until now rappel faded the band in and out over 150 ms, and before the fade in it waited out GNOME Shell's map animation behind a transparent frame (ADR 0002)                                                                                                                                                                                                                                                                                                                                                       |
+| A hide shrinks the band to 80% around its middle while it fades, as GNOME Shell closes a window                                            | Chosen by the maintainer, who found Guake's hide nicer. Guake draws none: it hides its window ([guake_app.py](https://github.com/Guake/guake/blob/3.10.1/guake/guake_app.py#L771-L779)), Mutter unmanages it ([events.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/x11/events.c#L1388-L1396), [window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L1555-L1559)), and GNOME Shell animates that. rappel draws it, since its window is maximized, so GNOME Shell would shrink the whole work area, and the band leaves the window first ([meta-wayland-subsurface.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-subsurface.c#L427-L456))                                              |
 | A hide still commits a transparent frame, and destroys the window once its frame callback comes                                            | The band's surface outlives the window and keeps its last buffer, so without the frame the next window would map with the band as it was at the hide. GNOME Shell fades out a window that goes with what it shows at that moment ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1594-L1610)), and Mutter takes a frame only once the GPU has drawn it ([meta-wayland-transaction.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-transaction.c#L470-L475)), so the wait keeps the band out of that fade                                                                                                                                                                  |
 | rappel reads no animation setting                                                                                                          | GNOME Shell's animations follow `enable-animations` themselves ([environment.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/ui/environment.js#L210-L211), [animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/misc/animationUtils.js#L23-L33)), so M4 needs no Settings portal                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Hide on focus loss is off by default                                                                                                       | As Guake's `window-losefocus` ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L114-L115))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -286,7 +308,7 @@ Twelve steps, one pull request each, stacked where one builds on another:
 
 ## Check on Ubuntu 26.04
 
-On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
 
 1. Build rappel, run `cargo xtask install-dev`, write `opacity 2` into
    `~/.config/rappel/config.kdl`, then log out and in again. rappel runs,
@@ -296,8 +318,9 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 3. F11 shows the band with the focus, typed text reaches the shell, and F11
    hides the band again.
 4. With animations on, the band grows up into place from the bottom center
-   of the work area as GNOME Shell maps the window, and fades out on a
-   hide. Look at both.
+   of the work area as GNOME Shell maps the window, and on a hide shrinks
+   around its middle while it fades out, as Guake's window does. Look at
+   both.
 5. `journalctl --user -u app-io.rbk.rappel.service -b` shows rappel's
    warning about `opacity 2`.
 6. `pkill -KILL -x rappel`: systemd starts rappel again, hidden, and F11
@@ -371,8 +394,12 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
   with the warning of step 5 for `--config`. Until then such a command
   became the resident itself, as it still does where no service file names
   rappel.
-- From step 10 rappel shows its own icon in place of `utilities-terminal`.
-- From step 11 rappel shows an icon in the top bar where a
+- From step 8 a hide shrinks the band to 80% around its middle while it
+  fades out, and the fade starts fast and slows down. Until then the band
+  faded in place at an even pace. Where the GPU cannot draw translucent,
+  the band keeps its size.
+- From step 11 rappel shows its own icon in place of `utilities-terminal`.
+- From step 12 rappel shows an icon in the top bar where a
   StatusNotifierWatcher runs.
 
 ## Known issues
@@ -404,6 +431,13 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
   ([systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Restart=)).
   A crash by a signal, as check 6 sends, ends the process before the bus
   drops the name, so systemd counts a failure and starts rappel again.
+- From step 8, as the fade before it, the hide animates when GNOME's
+  animations are off, where GNOME Shell leaves its own out
+  ([animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/animationUtils.js#L23-L33)),
+  and shrinks the band when reduced motion is on, where GNOME Shell only
+  fades a window that goes
+  ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1588-L1601)). rappel reads
+  neither setting yet (vision 14).
 
 ## Progress
 
@@ -414,6 +448,7 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 11:
 - [x] The single instance
 - [x] The band stays
 - [x] D-Bus activation, the user unit, dock actions and `install-dev`
+- [x] The hide animation
 - [ ] Hide on focus loss
 - [ ] The hotkey, complete
 - [ ] Icons

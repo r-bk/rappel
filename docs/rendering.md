@@ -120,8 +120,8 @@ What GNOME Shell does for rappel:
   it with the token of the hotkey, and tells rappel when the focus comes
   and goes (vision 8.4).
 - **It animates the window** when it appears and when it goes. rappel
-  draws the band as soon as a new window has its size, and fades the band
-  out itself before its window goes (vision 8.4, ADR 0002).
+  draws the band as soon as a new window has its size, and shrinks and
+  fades the band out itself before its window goes (vision 8.4, ADR 0002).
 - **It asks rappel to close** when the user closes the window. rappel
   hides the band, and `rappel --window` quits
   ([xdg_toplevel.close](https://wayland.app/protocols/xdg-shell#xdg_toplevel:event:close)).
@@ -528,7 +528,8 @@ classDiagram
   lowers it while the band fades out, and `rappel-render` applies it in
   its shaders, so a fade copies no row to the GPU again.
 - `zoom` shrinks the whole image around its middle: at 0.8 it is 80% as
-  wide and as high, and clear around.
+  wide and as high, and clear around. The binary lowers it together with
+  the opacity while the band hides.
 - `offset` moves the rows and the cursor shapes up by that many pixels:
   the fraction of a row by which a view between two rows moves its rows,
   rounded to whole device pixels (`row_offset`). `rappel-render` applies
@@ -687,10 +688,11 @@ flowchart TB
 A hide destroys the toplevel, and a show creates a new one (ADR 0002).
 The band's surface stays, and wgpu with it: each new toplevel gives it a
 new `wl_subsurface`. While it has no window, the band keeps the last image
-it took, which would show when the next window maps. So a hide fades the
-band out over 150 ms, then presents an empty frame: transparent, or the
-bare background where the band is drawn opaque (`cleared` in
-`crates/rappel/src/main.rs`). It destroys the toplevel only once the
+it took, which would show when the next window maps. So a hide shrinks
+the band to 80% around its middle and fades it out over 150 ms, as GNOME
+Shell animates a window that goes (vision 8.4), then presents an empty
+frame: transparent, or the bare background where the band is drawn
+opaque (`cleared` in `crates/rappel/src/main.rs`). It destroys the toplevel only once the
 frame callback of that frame comes, or after 50 ms. GNOME Shell fades out
 a window that goes with what it shows at that moment
 ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1594-L1610)),
