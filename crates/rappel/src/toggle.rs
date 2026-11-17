@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use rappel_linux::Request;
 
 pub const FADE: Duration = Duration::from_millis(150);
+pub const SHRINK: f64 = 0.8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Phase {
@@ -134,6 +135,14 @@ impl Toggle {
             Phase::Cleared | Phase::Hidden => 0.0,
         }
     }
+
+    pub fn opacity(&self, now: Instant) -> f64 {
+        self.level(now).powi(2)
+    }
+
+    pub fn zoom(&self, now: Instant) -> f64 {
+        SHRINK + (1.0 - SHRINK) * self.opacity(now)
+    }
 }
 
 fn progress(since: Instant, now: Instant) -> f64 {
@@ -173,7 +182,7 @@ mod tests {
         );
         assert!(toggle.is_hiding());
         assert_level(&toggle, start, 1.0);
-        // Halfway through, the band is drawn at half its alpha.
+        // Halfway through, the fade is at half its level.
         assert!(toggle.step(start + ms(75)));
         assert_level(&toggle, start + ms(75), 0.5);
         assert!(!toggle.faded_out(start + ms(75)));
@@ -196,6 +205,38 @@ mod tests {
         assert!(!toggle.is_hiding());
         assert!(!toggle.step(start + ms(500)));
         assert_level(&toggle, start + ms(500), 0.0);
+    }
+
+    // Exercises how the band looks while it hides.
+    // Simulates the frames of a hide at its start, its middle and its end,
+    // which GNOME Shell's close animation of a window shows over 150 ms
+    // with an ease-out-quad curve: at its middle 25% opaque and at 85% of
+    // its size, at its end clear and at 80%. Then a show halfway through
+    // another hide, which takes the band back on the same curve.
+    #[test]
+    fn shrinks_and_fades_out_as_gnome_shell_closes_a_window() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        let start = Instant::now();
+        let mut toggle = Toggle::new();
+        toggle.request(start, Request::Hide, true, false);
+        // At the start the band is opaque and at its full size.
+        assert!(close(toggle.opacity(start), 1.0));
+        assert!(close(toggle.zoom(start), 1.0));
+        // At the middle it is a quarter opaque and 85% of its size.
+        assert!(close(toggle.opacity(start + ms(75)), 0.25));
+        assert!(close(toggle.zoom(start + ms(75)), 0.85));
+        // At the end it is clear and 80% of its size.
+        assert!(close(toggle.opacity(start + FADE), 0.0));
+        assert!(close(toggle.zoom(start + FADE), SHRINK));
+        // A show halfway through a hide starts where the hide was, and
+        // ends opaque and at full size.
+        let mut toggle = Toggle::new();
+        toggle.request(start, Request::Hide, true, false);
+        toggle.request(start + ms(75), Request::Show, false, true);
+        assert!(close(toggle.opacity(start + ms(75)), 0.25));
+        assert!(close(toggle.zoom(start + ms(75)), 0.85));
+        assert!(close(toggle.opacity(start + FADE), 1.0));
+        assert!(close(toggle.zoom(start + FADE), 1.0));
     }
 
     // Exercises the hotkey while the band is shown behind another window.
