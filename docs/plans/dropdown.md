@@ -211,19 +211,24 @@ Thirteen steps, one pull request each, stacked where one builds on another:
      checks that rappel still draws its window. The harness tests of a band
      left behind another window turn the setting off.
 10. **The hotkey, complete.**
-    - When the desktop portal stops, rappel creates a new portal session
-      after a growing wait, and the call starts the portal again through
-      D-Bus activation. Until now the hotkey stayed gone until rappel
-      restarted.
-    - When the user cancels GNOME's dialog, rappel logs a warning that names
-      the fallback and keeps running: the hotkey is gone, and
-      `rappel toggle` still works.
+    - When the desktop portal stops, also before it answers, rappel logs a
+      warning that names the fallback and keeps running without the
+      hotkey. It does not bind the hotkey again (decisions below). Until
+      now a stop logged no fallback, and a stop before the portal answered
+      left the hotkey's thread waiting for good.
+    - When the portal refuses the binding, as GNOME does when the user
+      cancels its dialog, rappel logs a warning that names the fallback and
+      keeps running: the hotkey is gone, and `rappel toggle` still works.
     - rappel logs the key that the user picked, from the results of the
-      binding and from `ShortcutsChanged`.
-    - A harness test stops the portal, and checks that the hotkey shows the
-      band once the portal is back.
-    - `docs/keyboard.md`, in "The hotkey", describes the new binding, the
-      cancelled dialog and the fallback.
+      binding and from `ShortcutsChanged`, and warns when the hotkey has no
+      key.
+    - Tests: the key read from the portal's messages; harness tests stop
+      the portal, once after the binding and once while GNOME's dialog
+      shows, and another cancels the dialog with Escape. Each checks the
+      warning and that `rappel toggle` shows the band. The harness gains a
+      way to stop a service of its session bus.
+    - `docs/keyboard.md`, in "The hotkey", describes the stop of the
+      portal, the cancelled dialog and the fallback.
 11. **Icons.** rappel's app icon, `io.rbk.rappel.svg`, in GNOME's app
     icon style, and its symbolic icon, `io.rbk.rappel-symbolic.svg`, for
     the top bar.
@@ -318,6 +323,8 @@ Thirteen steps, one pull request each, stacked where one builds on another:
 | rappel serves the StatusNotifierItem and its menu on its own zbus 6 thread                                                                 | `ksni` depends on zbus 5, its Unlicense license is not on the allowlist of `deny.toml`, and it uses tokio by default ([ksni 0.3.7](https://crates.io/crates/ksni/0.3.7))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | A double click and a middle click on the top-bar icon toggle the band, and a single click opens the menu                                   | The AppIndicator extension opens the menu on a single click, after the double-click time, and calls `Activate` on a double click and `SecondaryActivate` on a middle click ([indicatorStatusIcon.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/indicatorStatusIcon.js#L389-L456))                                                                                                                                                                                                                                                                                                                                                                                                         |
 | rappel has icons of its own, an app icon and a symbolic one                                                                                | Chosen by the maintainer. GNOME's guidelines ask for both: the app icon drawn in a 128 px area, and a symbolic version for small sizes ([app icons](https://developer.gnome.org/hig/guidelines/app-icons.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| A refused binding ends the hotkey until rappel starts again                                                                                | GNOME answers a Cancel in its dialog with the same refusal as any other failure of the binding ([cc-global-shortcuts-provider.c](https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/51.0/global-shortcuts-provider/cc-global-shortcuts-provider.c#L59-L74), [globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L595-L607)), and a new binding would show the dialog again                                                                                                                                                                                                                                                                                                               |
+| After a stop of the portal, rappel does not bind the hotkey again                                                                          | Chosen by the maintainer. GNOME's backend keeps the session of the portal that stopped, with its grab of the key. The harness shows that a new binding then gets no key presses, also from a new rappel, until the backend stops too, and that a new session at the old path crashes the backend ([globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L278-L323)). Freeing the key takes a call straight to the backend, and the backend interfaces serve the portal, not apps ([impl-dbus-interfaces.rst](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/doc/impl-dbus-interfaces.rst?plain=1#L4-L6))                                                                                |
 
 ## Check on Ubuntu 26.04
 
@@ -416,6 +423,11 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
   a click on another window, unless `hide-on-focus-loss #false` keeps it.
   Until then the window clicked covered the band. `rappel config defaults`
   prints `hide-on-focus-loss #true` too.
+- From step 10 a refused binding logs a warning that names `rappel toggle`,
+  in place of "the hotkey is not available", and so does a stop of the
+  desktop portal. A stop before the portal answers no longer leaves the
+  hotkey's thread waiting for good. rappel logs the key of the hotkey, and
+  warns when it has none.
 - From step 11 rappel shows its own icon in place of `utilities-terminal`.
 - From step 12 rappel shows an icon in the top bar where a
   StatusNotifierWatcher runs.
@@ -468,7 +480,7 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
 - [x] D-Bus activation, the user unit, dock actions and `install-dev`
 - [x] The hide animation
 - [x] Hide on focus loss
-- [ ] The hotkey, complete
+- [x] The hotkey, complete
 - [ ] Icons
 - [ ] The top-bar icon
 - [ ] Ubuntu 26.04
