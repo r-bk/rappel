@@ -1,0 +1,176 @@
+use rappel_text::Error;
+
+use crate::{FontStyle, Fonts, Glyph, Placed, Rgba, Row, StripView};
+
+const PADDING_X: f64 = 32.0;
+const PADDING_Y: f64 = 24.0;
+const MIN_WIDTH: f64 = 360.0;
+
+pub struct AboutView {
+    lines: Vec<String>,
+    color: Rgba,
+    strip: StripView,
+    glyphs: Vec<Glyph>,
+    placed: Vec<Placed>,
+}
+
+impl AboutView {
+    pub fn new(title: &str, lines: Vec<String>, color: Rgba) -> Self {
+        AboutView {
+            lines,
+            color,
+            strip: StripView::new(title, false),
+            glyphs: Vec::new(),
+            placed: Vec::new(),
+        }
+    }
+
+    pub fn set_focus(&mut self, focused: bool) {
+        self.strip.set_focus(focused);
+    }
+
+    pub fn size(&mut self, fonts: &mut Fonts, scale: f64) -> Result<(u32, u32), Error> {
+        let cell = fonts.cell(scale)?;
+        let mut widest: f64 = 0.0;
+        for index in 0..self.lines.len() {
+            widest = widest.max(self.place(fonts, scale, index, 0)?);
+        }
+        self.placed.clear();
+        let width = (widest + 2.0 * PADDING_X * scale)
+            .max(MIN_WIDTH * scale)
+            .ceil() as u32;
+        let lines = u32::try_from(self.lines.len()).unwrap_or(u32::MAX);
+        let height = StripView::height(scale)
+            + device(2.0 * PADDING_Y, scale)
+            + lines.saturating_mul(cell.height);
+        Ok((width.max(StripView::min_width(scale)), height))
+    }
+
+    pub fn rows(
+        &mut self,
+        fonts: &mut Fonts,
+        scale: f64,
+        (width, height): (u32, u32),
+    ) -> Result<[Row<'_>; 2], Error> {
+        let cell = fonts.cell(scale)?;
+        let top = StripView::height(scale);
+        let lines = u32::try_from(self.lines.len()).unwrap_or(u32::MAX);
+        let block = lines.saturating_mul(cell.height);
+        let first = height.saturating_sub(top).saturating_sub(block) / 2;
+        let left = device(PADDING_X, scale) as i32;
+        self.glyphs.clear();
+        for index in 0..self.lines.len() {
+            let line = u32::try_from(index).unwrap_or(u32::MAX);
+            let baseline = first + line.saturating_mul(cell.height) + cell.ascent;
+            self.place(fonts, scale, index, baseline)?;
+            let color = self.color;
+            self.glyphs
+                .extend(self.placed.drain(..).map(|placed| Glyph {
+                    x: left + placed.x,
+                    y: placed.y,
+                    key: placed.key,
+                    bitmap: placed.bitmap,
+                    color,
+                }));
+        }
+        let strip = self.strip.row(fonts, scale, (0, 0), width)?;
+        let body = Row {
+            id: 1,
+            y: top as i32,
+            damaged: true,
+            backgrounds: &[],
+            glyphs: &self.glyphs,
+            decorations: &[],
+        };
+        Ok([strip, body])
+    }
+
+    fn place(
+        &mut self,
+        fonts: &mut Fonts,
+        scale: f64,
+        index: usize,
+        baseline: u32,
+    ) -> Result<f64, Error> {
+        self.placed.clear();
+        let baseline = i32::try_from(baseline).unwrap_or(i32::MAX);
+        let mut pen = 0.0;
+        let mut text = [0; 4];
+        for ch in self.lines[index].chars() {
+            let ch = ch.encode_utf8(&mut text);
+            let before = self.placed.len();
+            match fonts.place(
+                scale,
+                ch,
+                FontStyle::Regular,
+                (pen, baseline),
+                &mut self.placed,
+            ) {
+                Ok(advance) => pen += advance,
+                Err(_) => self.placed.truncate(before),
+            }
+        }
+        Ok(pen)
+    }
+}
+
+fn device(logical: f64, scale: f64) -> u32 {
+    (logical * scale).round().max(0.0) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use rappel_text::{Antialias, Discovery, RasterKind};
+
+    use super::*;
+
+    fn fonts() -> Option<Fonts> {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return None;
+        }
+        Some(Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap())
+    }
+
+    // Exercises the layout of the About window.
+    // Simulates the lines of a build at scale 1 and 2; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn lays_out_the_lines_under_the_strip() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let lines = vec!["rappel 0.0.0".to_owned(), "built 1763400000".to_owned()];
+        let mut view = AboutView::new("About rappel", lines, Rgba::opaque(0xff, 0xff, 0xff));
+        let cell = fonts.cell(1.0).unwrap();
+        // The window is at least 360 px wide, and as high as the strip, the
+        // padding and one cell for each line.
+        let (width, height) = view.size(&mut fonts, 1.0).unwrap();
+        assert!(width >= 360, "{width}");
+        assert_eq!(height, 37 + 48 + 2 * cell.height);
+        // The strip comes first, at the top, and the lines below it, inside
+        // the window, starting at the padding on the left.
+        let [strip, body] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        assert_eq!((strip.y, body.y), (0, 37));
+        assert!(!body.glyphs.is_empty());
+        let left = body.glyphs.iter().map(|glyph| glyph.x).min().unwrap();
+        let right = body
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.x + glyph.bitmap.width as i32)
+            .max()
+            .unwrap();
+        assert!((32..32 + cell.width as i32).contains(&left), "{left}");
+        assert!(right < width as i32);
+        let bottom = body
+            .glyphs
+            .iter()
+            .map(|glyph| body.y + glyph.y + glyph.bitmap.height as i32)
+            .max()
+            .unwrap();
+        assert!(bottom < height as i32);
+        // At scale 2 the window grows with the scale.
+        let (wide, high) = view.size(&mut fonts, 2.0).unwrap();
+        assert!(wide >= 2 * 360 && high > height, "{wide}x{high}");
+    }
+}
