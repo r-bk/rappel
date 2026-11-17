@@ -18,6 +18,8 @@ const HOOK: &str = ".githooks/pre-push";
 const DESKTOP_FILE: &str = "crates/rappel/data/io.rbk.rappel.desktop";
 const SERVICE_FILE: &str = "crates/rappel/data/dbus-1/io.rbk.rappel.service";
 const UNIT_FILE: &str = "crates/rappel/data/systemd/app-io.rbk.rappel.service";
+const APP_ICON: &str = "crates/rappel/data/icons/io.rbk.rappel.svg";
+const SYMBOLIC_ICON: &str = "crates/rappel/data/icons/io.rbk.rappel-symbolic.svg";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -157,6 +159,10 @@ fn install_files(
             fs::read_to_string(root.join(file)).map_err(|err| format!("{file}: {err}"))?;
         files.push((dest, with_program(&template, key, &binary)?));
     }
+    for (file, dest) in icon_files(data) {
+        let icon = fs::read_to_string(root.join(file)).map_err(|err| format!("{file}: {err}"))?;
+        files.push((dest, icon));
+    }
     fs::create_dir_all(bin).map_err(|err| format!("{}: {err}", bin.display()))?;
     let copy = bin.join(".rappel.xtask");
     if let Err(err) = fs::copy(build, &copy).and_then(|_| fs::rename(&copy, &binary)) {
@@ -211,6 +217,7 @@ fn remove_files(data: &Path, bin: &Path) -> Result<Vec<PathBuf>, String> {
 fn installed_paths(data: &Path, bin: &Path) -> Vec<PathBuf> {
     let mut paths = vec![bin.join("rappel")];
     paths.extend(data_files(data).map(|(_, _, dest)| dest));
+    paths.extend(icon_files(data).map(|(_, dest)| dest));
     paths
 }
 
@@ -224,6 +231,18 @@ fn data_files(data: &Path) -> impl Iterator<Item = (&'static str, &'static str, 
     .map(|(file, key, dir)| {
         let name = Path::new(file).file_name().unwrap_or_default();
         (file, key, data.join(dir).join(name))
+    })
+}
+
+fn icon_files(data: &Path) -> impl Iterator<Item = (&'static str, PathBuf)> {
+    [
+        (APP_ICON, "icons/hicolor/scalable/apps"),
+        (SYMBOLIC_ICON, "icons/hicolor/symbolic/apps"),
+    ]
+    .into_iter()
+    .map(|(file, dir)| {
+        let name = Path::new(file).file_name().unwrap_or_default();
+        (file, data.join(dir).join(name))
     })
 }
 
@@ -705,7 +724,8 @@ mod tests {
     // Exercises the files that install-dev writes after the build.
     // Simulates a release build and a home without the target directories,
     // under a temporary directory, installed twice, as a second install-dev
-    // does after a new build.
+    // does after a new build. The icons go into the hicolor theme of the
+    // data directory unchanged.
     #[test]
     fn installs_a_copy_of_the_build_and_points_the_files_at_it() {
         let dir = env::temp_dir().join(format!("rappel-xtask-install-{}", std::process::id()));
@@ -738,6 +758,19 @@ mod tests {
                 let args = command.strip_prefix(&program).unwrap();
                 assert!(args.is_empty() || args.starts_with(' '), "{command}");
             }
+        }
+        // The icons are copies of the tracked ones, in the hicolor theme.
+        let icons: Vec<PathBuf> = icon_files(&data).map(|(_, dest)| dest).collect();
+        assert_eq!(
+            icons,
+            [
+                data.join("icons/hicolor/scalable/apps/io.rbk.rappel.svg"),
+                data.join("icons/hicolor/symbolic/apps/io.rbk.rappel-symbolic.svg"),
+            ]
+        );
+        for (file, dest) in icon_files(&data) {
+            let tracked = fs::read(workspace_root().join(file)).unwrap();
+            assert_eq!(fs::read(&dest).unwrap(), tracked, "{}", dest.display());
         }
         // A new build replaces the copy, and no temporary file stays.
         fs::write(&build, "second").unwrap();
