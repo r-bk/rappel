@@ -272,6 +272,10 @@ fn run(
             trigger: HOTKEY_TRIGGER.to_owned(),
         })?;
     }
+    let icon = match window {
+        true => None,
+        false => Some(platform.serve_icon(TITLE, !hidden)?),
+    };
     let mut toggle = if hidden {
         Toggle::hidden()
     } else {
@@ -555,6 +559,9 @@ fn run(
             visible = shown;
             if let Some(io) = &io {
                 io.set_visible(visible);
+            }
+            if let Some(icon) = &icon {
+                icon.set_shown(visible);
             }
         }
         if sync.deadline().is_some_and(|until| now >= until) {
