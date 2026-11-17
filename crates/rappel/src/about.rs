@@ -1,0 +1,120 @@
+use std::time::Instant;
+
+use rappel_linux::{AboutEvent, Platform, PointerKind};
+use rappel_ui::{AboutView, Fonts, Rgba, StripView};
+use rappel_vt::{Key, KeyAction};
+
+use crate::strip::{Action, Button, Strip};
+
+const TITLE: &str = "About rappel";
+
+pub struct About {
+    lines: Vec<String>,
+    view: AboutView,
+    background: Rgba,
+    strip: Strip,
+    size: (u32, u32),
+    scale: f64,
+}
+
+impl About {
+    pub fn new(lines: Vec<String>, foreground: Rgba, background: Rgba) -> Self {
+        About {
+            view: AboutView::new(TITLE, lines.clone(), foreground),
+            lines,
+            background,
+            strip: Strip::default(),
+            size: (1, 1),
+            scale: 1.0,
+        }
+    }
+
+    pub fn open(
+        &mut self,
+        platform: &mut Platform,
+        fonts: &mut Fonts,
+        token: Option<String>,
+    ) -> Result<(), rappel_text::Error> {
+        if !platform.is_about_open() {
+            self.size = self.view.size(fonts, 1.0)?;
+            self.strip = Strip::default();
+            self.view.set_focus(false);
+            tracing::info!(lines = ?self.lines, "rappel opens its About window");
+            platform.open_about(TITLE, self.size.0, self.size.1);
+        }
+        if let Some(token) = token {
+            platform.activate_about(token);
+        }
+        Ok(())
+    }
+
+    pub fn handle(
+        &mut self,
+        platform: &mut Platform,
+        fonts: &mut Fonts,
+        event: AboutEvent,
+    ) -> Result<(), rappel_text::Error> {
+        match event {
+            AboutEvent::Configure { scale } => {
+                self.scale = scale;
+                self.draw(platform, fonts)?;
+            }
+            AboutEvent::Focus(focused) => {
+                self.view.set_focus(focused);
+                self.draw(platform, fonts)?;
+            }
+            AboutEvent::Pointer(event) => {
+                let strip = f64::from(StripView::height(1.0));
+                let leave = event.kind == PointerKind::Leave;
+                if !(leave || self.strip.holds() || event.y < strip) {
+                    return Ok(());
+                }
+                match self
+                    .strip
+                    .handle(&event, Instant::now(), self.close_button())
+                {
+                    Some(Action::Move) => platform.start_about_move(),
+                    Some(Action::Menu { x, y }) => platform.show_about_menu(x, y),
+                    Some(Action::Close) => self.close(platform),
+                    Some(Action::ToggleMaximized) | None => {}
+                }
+            }
+            AboutEvent::Key(key) if key.key == Key::Escape && key.action == KeyAction::Press => {
+                self.close(platform);
+            }
+            AboutEvent::Key(_) => {}
+            AboutEvent::Close => self.close(platform),
+        }
+        Ok(())
+    }
+
+    fn close(&mut self, platform: &mut Platform) {
+        tracing::info!("rappel closes its About window");
+        platform.close_about();
+    }
+
+    fn close_button(&self) -> Button {
+        let area = StripView::close_button(1.0, self.size.0);
+        Button {
+            x: f64::from(area.x),
+            y: f64::from(area.y),
+            width: f64::from(area.width),
+            height: f64::from(area.height),
+        }
+    }
+
+    fn draw(
+        &mut self,
+        platform: &mut Platform,
+        fonts: &mut Fonts,
+    ) -> Result<(), rappel_text::Error> {
+        let device = |logical: u32| (f64::from(logical) * self.scale).round().max(1.0) as u32;
+        let (width, height) = (device(self.size.0), device(self.size.1));
+        let rows = self.view.rows(fonts, self.scale, (width, height))?;
+        let background = self.background;
+        platform.present_about(width, height, |canvas| {
+            rappel_render::paint(canvas, width, height, background, &rows);
+        });
+        Ok(())
+    }
+}

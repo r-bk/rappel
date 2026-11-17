@@ -825,6 +825,17 @@ The pixels still stay off the socket.
 
 The links point to Mesa 26.2.4 and Mutter 51.0.
 
+### The About window
+
+About in the menu of the top-bar icon opens a window of its own: a third
+surface, with a toplevel of its own, which rappel destroys when the window
+closes. wgpu does not draw it. `rappel_render::paint` draws its rows, the
+strip of window mode and the lines of About, on the CPU, into memory that
+rappel shares with GNOME Shell through `wl_shm`
+([wl_shm](https://wayland.app/protocols/wayland#wl_shm)). The window is
+small and changes only when it opens, when its scale changes and when it
+gains or loses the focus, so it needs no GPU device of its own.
+
 ## Where the data lives
 
 rappel keeps its data in two kinds of memory:

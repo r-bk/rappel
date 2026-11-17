@@ -38,6 +38,17 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The resident serves the top-bar icon, and tells it whenever the band
   shows or hides, so that its menu offers Show or Hide as the band is.
   `--window` serves no icon.
+- About in the icon's menu opens the About window, which shows the lines
+  of `version::about`: the crate version, the first 10 characters of the
+  git commit with `-dirty` when the tree has changes, the build time and
+  the copyright line of `LICENSE`, which `build.rs` embeds, from its "(c)"
+  on, without the word Copyright. Its close
+  button, Escape and a close request close it, a drag on its strip moves
+  it, and a right click on the strip opens the window menu. A click on
+  About while the window is open activates it with the token. The build script runs again when
+  HEAD, the branch, the index or a file that `git status` looks at
+  changes, and runs git with `--no-optional-locks`, so that it writes no
+  index that it watches.
 - With `hide-on-focus-loss`, on by default, a band whose window loses the
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel

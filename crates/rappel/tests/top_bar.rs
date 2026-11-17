@@ -1,8 +1,19 @@
 mod common;
 
-use common::{APP_ID, Band, logged, logs, run, session};
-use rappel_harness::{Session, StatusItem, Watcher};
+use std::{
+    fs,
+    path::Path,
+    process::Command,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
+use common::{APP_ID, Band, logged, logs, rgb, run, session};
+use rappel_harness::{Session, StatusItem, Watcher, Window};
+use rappel_ui::{Palette, StripView};
+
+const ABOUT_TITLE: &str = "About rappel";
+const KEY_ESC: u32 = 1;
+const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
 const SHOW_HIDE: i32 = 1;
 const QUIT: i32 = 2;
 const ABOUT: i32 = 3;
@@ -21,6 +32,84 @@ fn menu(label: &str) -> Vec<(i32, String)> {
     ]
 }
 
+fn git(root: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .trim_end()
+        .to_owned()
+}
+
+fn about_window(session: &Session) -> Option<Window> {
+    session
+        .windows()
+        .unwrap()
+        .into_iter()
+        .find(|window| window.title == ABOUT_TITLE)
+}
+
+fn open_about(session: &mut Session, item: &StatusItem) -> Window {
+    let token = session.activation_token(APP_ID).unwrap();
+    session.click_item_menu(item, ABOUT, Some(&token)).unwrap();
+    let background = Palette::default().background;
+    let body = [background.r, background.g, background.b];
+    session
+        .wait_for("the About window to show", |session| {
+            let Some(window) = about_window(session).filter(|window| window.focused) else {
+                return Ok(None);
+            };
+            let frame = session.frame()?;
+            let strip = rgb(frame.pixel(window.x as u32 + 8, window.y as u32 + 8));
+            let below = rgb(frame.pixel(window.x as u32 + 8, window.y as u32 + 37 + 8));
+            Ok((strip == STRIP && below == body).then_some(window))
+        })
+        .unwrap()
+}
+
+fn wait_about_closed(session: &mut Session) {
+    session
+        .wait_for("the About window to close", |session| {
+            Ok(about_window(session).is_none().then_some(()))
+        })
+        .unwrap();
+}
+
+fn logged_about(session: &Session) -> String {
+    let log = fs::read_to_string(session.dir().join("log/rappel")).unwrap();
+    log.lines()
+        .find(|line| line.contains("rappel opens its About window"))
+        .unwrap()
+        .to_owned()
+}
+
+fn check_about(about: &[String]) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let sha = &git(&root, &["rev-parse", "HEAD"])[..10];
+    let dirty = match git(&root, &["status", "--porcelain"]).is_empty() {
+        true => "",
+        false => "-dirty",
+    };
+    let license = fs::read_to_string(root.join("LICENSE")).unwrap();
+    let copyright = license
+        .lines()
+        .find_map(|line| line.strip_prefix("Copyright "))
+        .unwrap();
+    assert_eq!(about.len(), 4, "{about:?}");
+    assert_eq!(about[0], format!("rappel {}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(about[1], format!("commit {sha}{dirty}"));
+    let built: u64 = about[2].strip_prefix("built ").unwrap().parse().unwrap();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    assert!(built <= now.as_secs(), "{built}");
+    assert_eq!(about[3], copyright);
+}
+
 fn wait_label(session: &mut Session, watcher: &Watcher, item: &StatusItem, label: &str) {
     session
         .wait_for("the menu to follow the band", |session| {
@@ -32,9 +121,8 @@ fn wait_label(session: &mut Session, watcher: &Watcher, item: &StatusItem, label
 
 // Exercises the top-bar icon and its menu.
 // Simulates the AppIndicator extension of Ubuntu, which owns the watcher
-// before rappel starts, reads the item and its menu, provides an
-// activation token before a double click, and sends a click on each item
-// of the menu.
+// before rappel starts, reads the item and its menu, provides an activation
+// token before a double click, and sends a click on Show, Hide and Quit.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn serves_its_icon_to_the_top_bar() {
@@ -112,4 +200,67 @@ fn registers_its_icon_when_a_watcher_starts() {
     drop(watcher);
     let watcher = session.start_watcher().unwrap();
     assert_eq!(registered(&mut session, &watcher), item);
+}
+
+// Exercises the About window.
+// Simulates a click on About in the extension's menu, with the token that
+// the extension provides, and the three ways to close the window: Escape,
+// its close button, and the close request that Alt+F4 or the dock send.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn shows_about_in_a_window_of_its_own() {
+    logs();
+    let mut session = session(1);
+    let watcher = session.start_watcher().unwrap();
+    let mut band = Band::start(&mut session);
+    let item = registered(&mut session, &watcher);
+    // About opens a window of its own with the focus, under a strip as in
+    // window mode, with rappel's background below it.
+    open_about(&mut session, &item);
+    // rappel shows the version, the first 10 characters of the commit of
+    // this tree with its dirty flag, the build time and the copyright line
+    // of LICENSE, and logs them as it opens the window.
+    let logged = logged_about(&session);
+    let lines: Vec<String> = logged
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    check_about(&lines);
+    // A second click on About keeps one window.
+    session.click_item_menu(&item, ABOUT, None).unwrap();
+    let count = |session: &Session| {
+        let windows = session.windows().unwrap();
+        windows
+            .iter()
+            .filter(|window| window.title == ABOUT_TITLE)
+            .count()
+    };
+    assert_eq!(count(&session), 1);
+    // Escape closes the window.
+    session.press_key(KEY_ESC).unwrap();
+    wait_about_closed(&mut session);
+    // A click on its close button closes it.
+    let window = open_about(&mut session, &item);
+    let button = StripView::close_button(1.0, window.width as u32);
+    let x = window.x + button.x + button.width as i32 / 2;
+    let y = window.y + button.y + button.height as i32 / 2;
+    session.click(f64::from(x), f64::from(y)).unwrap();
+    wait_about_closed(&mut session);
+    // A close request from GNOME Shell closes it.
+    open_about(&mut session, &item);
+    let closed: bool = session
+        .eval(&format!(
+            "const w = global.get_window_actors().map(a => a.meta_window)
+                .find(w => w.get_title() === '{ABOUT_TITLE}');
+            w.delete(global.get_current_time()); true"
+        ))
+        .unwrap();
+    assert!(closed);
+    wait_about_closed(&mut session);
+    // rappel still runs, and the band still shows and hides.
+    assert!(!band.rappel.has_exited());
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    band.wait_shown(&mut session);
 }
