@@ -5,6 +5,7 @@ use rappel_harness::{Session, StatusItem, Watcher};
 
 const SHOW_HIDE: i32 = 1;
 const QUIT: i32 = 2;
+const ABOUT: i32 = 3;
 
 fn registered(session: &mut Session, watcher: &Watcher) -> StatusItem {
     session
@@ -13,7 +14,11 @@ fn registered(session: &mut Session, watcher: &Watcher) -> StatusItem {
 }
 
 fn menu(label: &str) -> Vec<(i32, String)> {
-    vec![(SHOW_HIDE, label.to_owned()), (QUIT, "Quit".to_owned())]
+    vec![
+        (SHOW_HIDE, label.to_owned()),
+        (ABOUT, "About".to_owned()),
+        (QUIT, "Quit".to_owned()),
+    ]
 }
 
 fn wait_label(session: &mut Session, watcher: &Watcher, item: &StatusItem, label: &str) {
@@ -47,7 +52,7 @@ fn serves_its_icon_to_the_top_bar() {
     assert_eq!(property("Status"), "Active");
     let xml = session.introspect(&item.name, &item.path).unwrap();
     assert!(xml.contains("<method name=\"Activate\">"), "{xml}");
-    // The band shows, so the menu offers Hide and Quit.
+    // The band shows, so the menu offers Hide, and About and Quit.
     assert_eq!(session.item_menu(&item).unwrap(), menu("Hide"));
     // Hide hides the band, and the menu then offers Show.
     session.click_item_menu(&item, SHOW_HIDE, None).unwrap();

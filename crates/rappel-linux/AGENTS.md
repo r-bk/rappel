@@ -101,6 +101,16 @@ The root `AGENTS.md` applies; these invariants add to it.
   `claim` does, and hands a command to the main loop only after the reply.
 - `Activate` and `SecondaryActivate` of the icon are a `Toggle`. The menu
   offers Show or Hide, as the binary last said through `Icon::set_shown`,
-  and Quit, and a click on an item is that command. A token that
+  About and Quit. A click on Show, Hide or Quit is that command, and a
+  click on About is `Event::OpenAbout`. A token that
   `ProvideXdgActivationToken` provides goes with the next command of the
   icon only. `Scroll` does nothing, and does not fail.
+- The About window is a toplevel of its own, with a `wl_surface`, a
+  viewport and a fractional scale of its own, which `close_about`
+  destroys. Its minimum and maximum size are the size the binary gives,
+  so it cannot be resized. rappel draws it into `wl_shm` buffers from
+  sctk's `SlotPool`, not through wgpu, so its surface hands out no handle.
+  Its configure, scale, focus, pointer events and close request come as
+  `AboutEvent`s, and so do the keys while its surface has the keyboard
+  focus, since `wl_keyboard.key` names no surface. The pointer over it
+  shows the default arrow.

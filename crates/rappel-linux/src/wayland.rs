@@ -38,6 +38,10 @@ use smithay_client_toolkit::{
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
         },
     },
+    shm::{
+        Shm, ShmHandler,
+        slot::{Buffer, SlotPool},
+    },
 };
 use wayland_client::{
     Connection, Proxy, QueueHandle, WEnum,
@@ -51,6 +55,7 @@ use wayland_client::{
         wl_output::{self, WlOutput},
         wl_pointer::WlPointer,
         wl_seat::WlSeat,
+        wl_shm,
         wl_subcompositor::WlSubcompositor,
         wl_subsurface::WlSubsurface,
         wl_surface::WlSurface,
@@ -83,7 +88,7 @@ use crate::{
     Error,
     clipboard::{self, OFFERED, Selection},
     errors::kind::*,
-    icon::{self, Icon},
+    icon::{self, Icon, Order},
     instance::{Request, Requests},
     keyboard::{Keys, Repeat},
     placement::Placement,
@@ -125,6 +130,19 @@ pub enum Event {
     Pointer(PointerEvent),
     Paste(String),
     Wake,
+    OpenAbout {
+        token: Option<String>,
+    },
+    About(AboutEvent),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum AboutEvent {
+    Configure { scale: f64 },
+    Focus(bool),
+    Pointer(PointerEvent),
+    Key(KeyEvent),
+    Close,
 }
 
 #[derive(Clone, Debug)]
@@ -179,7 +197,32 @@ struct State {
     scale: f64,
     drawn: Option<Drawn>,
     opaque: bool,
+    shm: Shm,
+    about: Option<AboutWindow>,
+    keys_to_about: bool,
     events: Vec<Event>,
+}
+
+struct AboutWindow {
+    window: Window,
+    viewport: WpViewport,
+    fractional: Option<WpFractionalScaleV1>,
+    pool: Option<SlotPool>,
+    buffer: Option<Buffer>,
+    size: (u32, u32),
+    scale: f64,
+    configured: bool,
+    focused: bool,
+    pressed: Option<u32>,
+}
+
+impl Drop for AboutWindow {
+    fn drop(&mut self) {
+        self.viewport.destroy();
+        if let Some(fractional) = &self.fractional {
+            fractional.destroy();
+        }
+    }
 }
 
 struct Keyboard {
@@ -204,6 +247,7 @@ struct Pointer {
     entered: Option<u32>,
     pressed: Option<u32>,
     shown: Option<PointerShape>,
+    on_about: bool,
     wheel: Wheel,
 }
 
@@ -346,8 +390,11 @@ impl Platform {
         self.event_loop
             .handle()
             .insert_source(channel, |event, _, state| {
-                if let channel::Event::Msg((request, token)) = event {
-                    state.events.push(Event::Request { request, token });
+                if let channel::Event::Msg((order, token)) = event {
+                    state.events.push(match order {
+                        Order::Request(request) => Event::Request { request, token },
+                        Order::About => Event::OpenAbout { token },
+                    });
                 }
             })
             .map_err(|error| {
@@ -481,6 +528,63 @@ impl Platform {
         }
     }
 
+    pub fn open_about(&mut self, title: &str, width: u32, height: u32) {
+        self.state.open_about(title, width, height);
+    }
+
+    pub fn is_about_open(&self) -> bool {
+        self.state.about.is_some()
+    }
+
+    pub fn activate_about(&self, token: String) {
+        let Some(about) = &self.state.about else {
+            return;
+        };
+        match (&self.state.activation, fits(&token)) {
+            (Some(activation), true) => activation.activate(token, about.window.wl_surface()),
+            (Some(_), false) => tracing::warn!(
+                bytes = token.len(),
+                "the activation token is too long for a Wayland message, so rappel drops it"
+            ),
+            (None, _) => tracing::info!(
+                "the compositor lacks xdg-activation, so rappel cannot give About the focus"
+            ),
+        }
+    }
+
+    pub fn present_about(&mut self, width: u32, height: u32, paint: impl FnOnce(&mut [u8])) {
+        self.state.present_about(width, height, paint);
+    }
+
+    pub fn close_about(&mut self) {
+        if self.state.about.take().is_some() {
+            self.state.keys_to_about = false;
+            if let Some(pointer) = &mut self.state.pointer
+                && pointer.on_about
+            {
+                pointer.on_about = false;
+                pointer.entered = None;
+            }
+        }
+    }
+
+    pub fn start_about_move(&self) {
+        if let (Some(about), Some(pointer)) = (&self.state.about, &self.state.pointer)
+            && let Some(serial) = about.pressed
+        {
+            about.window.move_(&pointer.seat, serial);
+        }
+    }
+
+    pub fn show_about_menu(&self, x: f64, y: f64) {
+        if let (Some(about), Some(pointer)) = (&self.state.about, &self.state.pointer)
+            && let Some(serial) = about.pressed
+        {
+            let at = (x.round() as i32, y.round() as i32);
+            about.window.show_window_menu(&pointer.seat, serial, at);
+        }
+    }
+
     pub fn request_frame(&self) {
         self.state.surface.frame(
             &self.state.qh,
@@ -527,6 +631,7 @@ impl Platform {
             .bind(&qh, 1..=1, Ignore)
             .map_err(|e| missing("wl_subcompositor", &e))?;
         let xdg_shell = XdgShell::bind(&globals, &qh).map_err(|e| missing("xdg_wm_base", &e))?;
+        let shm = Shm::bind(&globals, &qh).map_err(|e| missing("wl_shm", &e))?;
         let viewporter: WpViewporter = globals
             .bind(&qh, 1..=1, Ignore)
             .map_err(|e| missing("wp_viewporter", &e))?;
@@ -599,6 +704,9 @@ impl Platform {
             scale: 1.0,
             drawn: None,
             opaque: false,
+            shm,
+            about: None,
+            keys_to_about: false,
             events: Vec::new(),
         };
         let hidden = state.band.is_some() && options.hidden;
@@ -692,6 +800,104 @@ impl State {
             target,
             position: None,
         });
+    }
+
+    fn open_about(&mut self, title: &str, width: u32, height: u32) {
+        if self.about.is_some() {
+            return;
+        }
+        let qh = &self.qh;
+        let surface = self.compositor.create_surface(qh);
+        let viewport = self.viewporter.get_viewport(&surface, qh, Ignore);
+        let fractional = self
+            .fractional_manager
+            .as_ref()
+            .map(|manager| manager.get_fractional_scale(&surface, qh, AboutScale));
+        let window = self
+            .xdg_shell
+            .create_window(surface, WindowDecorations::None, qh);
+        window.set_app_id(self.app_id.clone());
+        window.set_title(bounded(title).to_owned());
+        let size = (width.max(1), height.max(1));
+        window.set_min_size(Some(size));
+        window.set_max_size(Some(size));
+        window.commit();
+        let scale = match self.fractional_manager {
+            Some(_) => self.scale,
+            None => 1.0,
+        };
+        self.about = Some(AboutWindow {
+            window,
+            viewport,
+            fractional,
+            pool: None,
+            buffer: None,
+            size,
+            scale,
+            configured: false,
+            focused: false,
+            pressed: None,
+        });
+    }
+
+    fn present_about(&mut self, width: u32, height: u32, paint: impl FnOnce(&mut [u8])) {
+        let Some(about) = &mut self.about else {
+            return;
+        };
+        let (Ok(width), Ok(height)) = (i32::try_from(width.max(1)), i32::try_from(height.max(1)))
+        else {
+            return;
+        };
+        let Some(stride) = width.checked_mul(4) else {
+            return;
+        };
+        if about.pool.is_none() {
+            let len = (stride as usize) * (height as usize);
+            match SlotPool::new(len, &self.shm) {
+                Ok(pool) => about.pool = Some(pool),
+                Err(error) => {
+                    tracing::warn!(%error, "cannot make the memory of the About window");
+                    return;
+                }
+            }
+        }
+        let Some(pool) = &mut about.pool else {
+            return;
+        };
+        let (buffer, canvas) =
+            match pool.create_buffer(width, height, stride, wl_shm::Format::Argb8888) {
+                Ok(created) => created,
+                Err(error) => {
+                    tracing::warn!(%error, "cannot make a buffer for the About window");
+                    return;
+                }
+            };
+        paint(canvas);
+        let surface = about.window.wl_surface();
+        if let Err(error) = buffer.attach_to(surface) {
+            tracing::warn!(%error, "cannot attach the buffer of the About window");
+            return;
+        }
+        surface.damage_buffer(0, 0, width, height);
+        let (logical_width, logical_height) = about.size;
+        about
+            .viewport
+            .set_destination(logical_width as i32, logical_height as i32);
+        about.window.commit();
+        about.buffer = Some(buffer);
+    }
+
+    fn is_about(&self, surface: &WlSurface) -> bool {
+        self.about
+            .as_ref()
+            .is_some_and(|about| about.window.wl_surface() == surface)
+    }
+
+    fn key(&self, event: KeyEvent) -> Event {
+        match self.keys_to_about {
+            true => Event::About(AboutEvent::Key(event)),
+            false => Event::Key(event),
+        }
     }
 
     fn output_named(&self, name: &str) -> Option<WlOutput> {
@@ -811,18 +1017,35 @@ impl State {
 }
 
 impl WindowHandler for State {
-    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
-        self.events.push(Event::Close);
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, window: &Window) {
+        match self.is_about(window.wl_surface()) {
+            true => self.events.push(Event::About(AboutEvent::Close)),
+            false => self.events.push(Event::Close),
+        }
     }
 
     fn configure(
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &Window,
+        window: &Window,
         configure: WindowConfigure,
         _: u32,
     ) {
+        if let Some(about) = &mut self.about
+            && about.window == *window
+        {
+            if !std::mem::replace(&mut about.configured, true) {
+                self.events
+                    .push(Event::About(AboutEvent::Configure { scale: about.scale }));
+            }
+            if configure.is_activated() != about.focused {
+                about.focused = configure.is_activated();
+                self.events
+                    .push(Event::About(AboutEvent::Focus(about.focused)));
+            }
+            return;
+        }
         let (width, height) = match configure.new_size {
             (Some(width), Some(height)) => (width.get(), height.get()),
             _ => self.size.or(self.window_size).unwrap_or(FALLBACK_SIZE),
@@ -857,6 +1080,12 @@ impl CompositorHandler for State {
             self.scale = f64::from(factor);
             self.update_drawn();
             self.commit_toplevel();
+        }
+        if self.fractional_manager.is_none()
+            && let Some(about) = &mut self.about
+            && about.window.wl_surface() == surface
+        {
+            about.rescale(f64::from(factor), &mut self.events);
         }
     }
 
@@ -967,6 +1196,7 @@ impl SeatHandler for State {
                     entered: None,
                     pressed: None,
                     shown: None,
+                    on_about: false,
                     wheel: Wheel::default(),
                 });
             }
@@ -1002,7 +1232,7 @@ impl State {
             .and_then(|keyboard| keyboard.keys.repeat(code))
         {
             Some(event) => {
-                self.events.push(Event::Key(event));
+                self.events.push(self.key(event));
                 true
             }
             None => false,
@@ -1039,7 +1269,7 @@ impl State {
 
     fn show_shape(&mut self) {
         let wanted = self.shape;
-        let Some(pointer) = &mut self.pointer else {
+        let Some(pointer) = self.pointer.as_mut().filter(|pointer| !pointer.on_about) else {
             return;
         };
         let (Some(device), Some(serial)) = (&pointer.shape, pointer.entered) else {
@@ -1318,11 +1548,65 @@ impl PointerHandler for State {
             else {
                 return;
             };
+            if let Some(about) = self
+                .about
+                .as_mut()
+                .filter(|about| *about.window.wl_surface() == event.surface)
+            {
+                let kind = match event.kind {
+                    PointerEventKind::Enter { serial } => {
+                        pointer.on_about = true;
+                        pointer.entered = Some(serial);
+                        pointer.shown = Some(PointerShape::Arrow);
+                        if let Some(device) = &pointer.shape {
+                            device.set_shape(serial, Shape::Default);
+                        }
+                        PointerKind::Enter
+                    }
+                    PointerEventKind::Leave { .. } => {
+                        pointer.on_about = false;
+                        pointer.entered = None;
+                        about.pressed = None;
+                        PointerKind::Leave
+                    }
+                    PointerEventKind::Motion { .. } => PointerKind::Motion,
+                    PointerEventKind::Press { button, serial, .. } => {
+                        self.serial = Some(serial);
+                        about.pressed = Some(serial);
+                        match pointer::button(button) {
+                            Some(button) => PointerKind::Press(button),
+                            None => continue,
+                        }
+                    }
+                    PointerEventKind::Release { button, serial, .. } => {
+                        self.serial = Some(serial);
+                        match pointer::button(button) {
+                            Some(button) => PointerKind::Release(button),
+                            None => continue,
+                        }
+                    }
+                    PointerEventKind::Axis { .. } => continue,
+                };
+                let (x, y) = event.position;
+                let mods = self
+                    .keyboard
+                    .as_ref()
+                    .map_or_else(Mods::default, |keyboard| keyboard.keys.mods());
+                self.events
+                    .push(Event::About(AboutEvent::Pointer(PointerEvent {
+                        kind,
+                        x,
+                        y,
+                        mods,
+                    })));
+                continue;
+            }
             if event.surface != self.surface {
                 continue;
             }
             let kind = match event.kind {
                 PointerEventKind::Enter { serial } => {
+                    pointer.on_about = false;
                     pointer.entered = Some(serial);
                     pointer.shown = None;
                     self.show_shape();
@@ -1425,13 +1709,20 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
                 }
                 None
             }
-            wl_keyboard::Event::Enter { serial, .. } => {
+            wl_keyboard::Event::Enter {
+                serial, surface, ..
+            } => {
                 state.serial = Some(serial);
+                state.keys_to_about = state
+                    .about
+                    .as_ref()
+                    .is_some_and(|about| *about.window.wl_surface() == surface);
                 None
             }
             wl_keyboard::Event::Leave { .. } => {
                 keyboard.repeat.stop();
                 keys.leave();
+                state.keys_to_about = false;
                 None
             }
             wl_keyboard::Event::Key {
@@ -1470,7 +1761,7 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
             _ => None,
         };
         if let Some(event) = event {
-            state.events.push(Event::Key(event));
+            state.events.push(state.key(event));
         }
     }
 }
@@ -1491,6 +1782,43 @@ impl Dispatch2<WpFractionalScaleV1, State> for Scale {
             state.update_drawn();
             state.commit_toplevel();
         }
+    }
+}
+
+struct AboutScale;
+
+impl Dispatch2<WpFractionalScaleV1, State> for AboutScale {
+    fn event(
+        &self,
+        state: &mut State,
+        _: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event
+            && let Some(about) = &mut state.about
+        {
+            about.rescale(f64::from(scale) / SCALE_DENOMINATOR, &mut state.events);
+        }
+    }
+}
+
+impl AboutWindow {
+    fn rescale(&mut self, scale: f64, events: &mut Vec<Event>) {
+        if self.scale == scale {
+            return;
+        }
+        self.scale = scale;
+        if self.configured {
+            events.push(Event::About(AboutEvent::Configure { scale }));
+        }
+    }
+}
+
+impl ShmHandler for State {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
     }
 }
 
