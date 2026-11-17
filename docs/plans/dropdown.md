@@ -249,20 +249,52 @@ Thirteen steps, one pull request each, stacked where one builds on another:
     - Tests: the xtask test of `install-dev` checks that the icons are
       copies of the tracked ones, and that of `uninstall-dev` that they go.
 12. **The top-bar icon.**
-    - The D-Bus thread serves a StatusNotifierItem with the symbolic icon
-      and a `com.canonical.dbusmenu` menu: "Show" or "Hide", as the band
-      is, and "Quit". It registers with `org.kde.StatusNotifierWatcher`,
-      and again whenever a watcher appears. Without a watcher no icon
-      shows, and rappel runs as before.
+    - A D-Bus thread of its own serves a StatusNotifierItem with the
+      symbolic icon and a `com.canonical.dbusmenu` menu: "Show" or "Hide",
+      as the band is, and "Quit". It registers the item's path with
+      `org.kde.StatusNotifierWatcher`, without starting one, and again
+      whenever a watcher appears. Without a watcher no icon shows, and
+      rappel runs as before.
     - `Activate`, which the AppIndicator extension sends on a double
       click, and `SecondaryActivate`, which it sends on a middle click,
       toggle the band. The token that the extension provides with
       `ProvideXdgActivationToken` goes the way of the hotkey's (step 5).
     - The main loop tells the D-Bus thread when the band shows or hides,
       and the menu changes its label.
+    - The menu has "About" too, which opens the About window: a window of
+      its own, under the strip of window mode with its close button only,
+      that shows rappel's version, from the version of the crate; the
+      first 10 characters of the git commit that rappel was built from,
+      with `-dirty` when the tree had changes, when it was built in
+      rappel's git tree; the build time in seconds since the Unix epoch,
+      or `SOURCE_DATE_EPOCH` when set; and the copyright line of
+      `LICENSE` from its "(c)" on, without the word Copyright. The build
+      script of the binary reads them, and runs again when HEAD, the
+      branch, the index or a file that `git status` looks at changes.
+    - The About window closes on its close button, on Escape and on a
+      close request, such as Alt+F4. A drag on its strip moves it, and a
+      right click opens the window menu. It cannot be resized. While it
+      has the keyboard focus, keys go to it, not to the band's shell.
+      `rappel_render::paint` draws it on the CPU into `wl_shm` memory.
+    - Opening the menu leaves the band its focus, so the band stays while
+      `hide-on-focus-loss` is on. GNOME Shell opens the menus of the top
+      bar, the extension's among them, through one menu manager and its
+      grab
+      ([panel.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/panel.js#L730-L753),
+      [popupMenu.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/popupMenu.js#L1559-L1566)),
+      and a temporary harness test showed on GNOME 51 that rappel keeps
+      its focus while the quick settings menu is open; check 10 below
+      looks at the extension's own menu.
     - The threads of `docs/rendering.md` describe the icon.
-    - Harness tests act as the watcher and the host: they register the
-      item, read the menu, click its items and call `Activate`.
+    - The harness gains a StatusNotifierWatcher of its own, and the calls
+      of a host. Harness tests read the item and its menu, click each item,
+      send a double click with a token and a middle click, and check that
+      the menu follows the band, also after `rappel toggle`, and that the
+      item registers with a watcher that starts after rappel. Another opens
+      the About window from the menu, checks its strip and background on
+      the screen and the commit and copyright line that git and `LICENSE`
+      give in the lines it logs, and closes it with Escape, its close
+      button and a close request.
 13. **Ubuntu 26.04.** The maintainer runs the checklist below on Ubuntu
     26.04, this plan records the result, and its status becomes done.
 
@@ -329,7 +361,18 @@ Thirteen steps, one pull request each, stacked where one builds on another:
 | Hide on focus loss is on by default                                                                                                        | Chosen by the maintainer. rappel cannot keep its window above other windows on GNOME (vision 8.4), so a click on another window would leave the band behind it, where Guake keeps its window above others ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L189)). The first version of step 9 left it off, as Guake's `window-losefocus` ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L114-L115))                                                                                                                                                                                                |
 | Both a top-bar icon and dock actions                                                                                                       | Chosen by the maintainer. The top-bar icon shows while rappel is hidden, on Ubuntu, whose session turns on the AppIndicator extension ([ubuntu.json](https://git.launchpad.net/ubuntu/+source/gnome-shell/plain/debian/ubuntu-session-mods/ubuntu.json?h=ubuntu/resolute)), and on KDE Plasma, and its menu can follow the band. The dock actions work on every GNOME and reach rappel through `ActivateAction` ([appMenu.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/ui/appMenu.js#L230-L239), [appIcons.js](https://github.com/micheleg/dash-to-dock/blob/2dfae3474d6984b566ef0c3dab1524a675bbba48/appIcons.js#L1157-L1194), [gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.86.0/gio/gdesktopappinfo.c#L5200-L5216)) |
 | rappel serves the StatusNotifierItem and its menu on its own zbus 6 thread                                                                 | `ksni` depends on zbus 5, its Unlicense license is not on the allowlist of `deny.toml`, and it uses tokio by default ([ksni 0.3.7](https://crates.io/crates/ksni/0.3.7))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| A double click and a middle click on the top-bar icon toggle the band, and a single click opens the menu                                   | The AppIndicator extension opens the menu on a single click, after the double-click time, and calls `Activate` on a double click and `SecondaryActivate` on a middle click ([indicatorStatusIcon.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/indicatorStatusIcon.js#L389-L456))                                                                                                                                                                                                                                                                                                                                                                                                         |
+| A double click and a middle click on the top-bar icon toggle the band, and a single click opens the menu                                   | The AppIndicator extension opens the menu on a single click, after the double-click time, and calls `Activate` on a double click and `SecondaryActivate` on a middle click ([indicatorStatusIcon.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/indicatorStatusIcon.js#L389-L456)) The extension does so by design ([#280](https://github.com/ubuntu/gnome-shell-extension-appindicator/issues/280#issuecomment-826388973)), and a single click does nothing only when the menu is empty, which also empties the menu of a right click. The maintainer chose to keep the menu                                                                                                              |
+| The top-bar icon registers its object path, and the watcher takes the bus name from the sender                                             | The AppIndicator extension ([statusNotifierWatcher.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/statusNotifierWatcher.js#L208-L220)) and KDE's watcher ([statusnotifierwatcher.cpp](https://github.com/KDE/plasma-workspace/blob/6112145cf24209b3600ff371f31211a3606c0996/statusnotifierwatcher/statusnotifierwatcher.cpp#L38-L48)) both read a path that way, so rappel needs no second name on the bus                                                                                                                                                                                                                                                                                 |
+| The top-bar icon registers with `NO_AUTO_START`                                                                                            | Without a watcher rappel runs as before, also where a service file names one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| The menu serves version 2 of the dbusmenu API                                                                                              | The AppIndicator extension calls `GetLayout`, `GetGroupProperties`, `AboutToShow` and `Event` only ([dbusMenu.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/dbusMenu.js#L296-L360), [dbusMenu.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/dbusMenu.js#L509-L549)), all of them methods of version 2, which libdbusmenu-qt serves ([dbusmenuexporterdbus_p.h](https://github.com/lxqt/libdbusmenu-lxqt/blob/a749b9e8fd6079b65996f7376e973703b4b63b3e/src/dbusmenuexporterdbus_p.h#L40-L64), LXQt's copy)                                                                                                                |
+| A scroll over the top-bar icon does nothing, and does not fail                                                                             | The AppIndicator extension logs a critical message for each scroll over an item whose `Scroll` fails ([appIndicator.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/appIndicator.js#L912-L932))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| About shows the version, the git commit, the build time and the copyright notice                                                           | Chosen by the maintainer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| About opens a window of rappel's own, with a close button only                                                                             | Chosen by the maintainer, after a first version that showed the lines in a submenu, which expands inside the menu itself. rappel has no toolkit to draw a dialog with (AGENTS.md), so it draws the window, with the strip of window mode as its title bar                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| The About window is drawn on the CPU into `wl_shm` memory                                                                                  | The band's surface lives as long as the process (`crates/rappel-linux/AGENTS.md`), and each `WindowRenderer` makes a GPU device of its own (`crates/rappel-render/src/window.rs`). The window is small and changes only when it opens, rescales or gains or loses the focus, and its glyphs are already CPU bitmaps                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Escape closes the About window, and it cannot be resized                                                                                   | The keyboard alone then closes it, and its lines fit a fixed size                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| The copyright line of About comes from `LICENSE`                                                                                           | The notice then has one source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `SOURCE_DATE_EPOCH` replaces the build time when set                                                                                       | Reproducible builds ask so ([spec](https://reproducible-builds.org/specs/source-date-epoch/))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| The build script of the binary runs again when HEAD, the branch, the index or a file that `git status` looks at changes                    | The commit and its dirty flag then follow the tree: once a build script names paths, Cargo runs it again only when one of them changes ([build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#rerun-if-changed))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | rappel has icons of its own, an app icon and a symbolic one                                                                                | Chosen by the maintainer. GNOME's guidelines ask for both: the app icon drawn in a 128 px area, and a symbolic version for small sizes ([app icons](https://developer.gnome.org/hig/guidelines/app-icons.html))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | rappel's icons show a terminal frame that hangs from a bar, in black and white                                                             | Chosen by the maintainer from the drafts of step 11                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | The icons go into the hicolor theme of the user's data directory                                                                           | Every icon theme falls back to hicolor, the theme where apps install their icons ([icon theme spec](https://specifications.freedesktop.org/icon-theme-spec/latest/)), and hicolor lists scalable app icons and symbolic ones ([index.theme](https://gitlab.freedesktop.org/xdg/default-icon-theme/-/blob/v0.18/index.theme#L3646), [index.theme](https://gitlab.freedesktop.org/xdg/default-icon-theme/-/blob/v0.18/index.theme#L3800))                                                                                                                                                                                                                                                                                                                    |
@@ -359,8 +402,11 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
    and shows the band with the focus.
 8. Alt+F4 on the band hides it, and F11 shows it with its shell as it was.
 9. `exit` in the band hides it, and F11 shows a new prompt.
-10. The top-bar icon: a right click opens a menu with "Show" or "Hide" and
-    "Quit", whose items work, and a double click toggles the band.
+10. The top-bar icon: a right click opens a menu with "Show" or "Hide",
+    "About" and "Quit", whose items work, and a double click toggles the
+    band. While the menu is open, the band stays shown with the focus.
+    About opens a window with the version, the commit and the copyright
+    notice, which its close button and Escape close.
 11. A right click on rappel in the app grid, and in Ubuntu Dock once
     pinned, lists the actions to show or hide and to quit, and both work.
 12. rappel's icons look right in the app grid, the dock and the top bar, in
@@ -440,7 +486,11 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
   warns when it has none.
 - From step 11 rappel shows its own icon in place of `utilities-terminal`.
 - From step 12 rappel shows an icon in the top bar where a
-  StatusNotifierWatcher runs.
+  StatusNotifierWatcher runs. Its About opens a window, which takes the
+  keyboard while it has the focus; with `hide-on-focus-loss` on, the band
+  hides when that window takes the focus. The build of the binary runs
+  git, and a change of any file that `git status` looks at, docs
+  included, builds the binary again.
 
 ## Known issues
 
@@ -479,6 +529,11 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
   ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1588-L1601)). rappel reads
   neither setting yet (vision 14).
 
+- From step 12, a file that git neither tracks nor ignores, created after
+  the last run of the build script, leaves the dirty flag of About as it
+  was until the script runs again: it watches only the files that existed
+  when it ran.
+
 ## Progress
 
 - [x] Plan
@@ -492,5 +547,5 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
 - [x] Hide on focus loss
 - [x] The hotkey, complete
 - [x] Icons
-- [ ] The top-bar icon
+- [x] The top-bar icon
 - [ ] Ubuntu 26.04
