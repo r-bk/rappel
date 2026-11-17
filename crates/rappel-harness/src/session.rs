@@ -341,6 +341,31 @@ impl Session {
         read_to_end(OwnedFd::from(fd), READY_TIMEOUT)
     }
 
+    pub fn stop_service(&mut self, name: &str) -> Result<(), Error> {
+        let reply = self.call(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetConnectionUnixProcessID",
+            &(name,),
+        )?;
+        let pid: u32 = reply.body().deserialize().map_err(bad_reply)?;
+        let pid = i32::try_from(pid)
+            .ok()
+            .and_then(Pid::from_raw)
+            .ok_or_else(|| {
+                tracing::info!(pid, name, "the bus named no process for the service");
+                BAD_REPLY
+            })?;
+        kill_process(pid, Signal::TERM).map_err(|error| {
+            tracing::warn!(%error, name, "cannot stop the service");
+            STOP_FAILED
+        })?;
+        self.wait_for(&format!("{name} to stop"), |session| {
+            Ok((!session.has_owner(name)?).then_some(()))
+        })
+    }
+
     fn button(&self, code: u32, pressed: bool) -> Result<(), Error> {
         let code = i32::try_from(code).map_err(|_| {
             tracing::info!(code, "the button code does not fit the D-Bus call");

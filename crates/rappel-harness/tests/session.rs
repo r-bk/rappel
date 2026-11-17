@@ -188,6 +188,25 @@ fn starts_the_desktop_portals() {
     assert!(written.starts_with("u "), "{written}");
 }
 
+// Exercises stopping a service of the session bus.
+// Simulates a desktop portal that stops while the session runs, and a
+// client that calls it afterwards, which has the session bus start it
+// again.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn starts_a_stopped_portal_again() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // A call starts the portal.
+    let written = portal_version(&mut session, "busctl");
+    assert!(written.starts_with("u "), "{written}");
+    // Stop the portal, which leaves its name without an owner.
+    session.stop_service(PORTAL).unwrap();
+    // The next call starts a new portal, which answers.
+    let written = portal_version(&mut session, "busctl-again");
+    assert!(written.starts_with("u "), "{written}");
+}
+
 fn portal_version(session: &mut Session, name: &str) -> String {
     let mut client = session
         .spawn(
