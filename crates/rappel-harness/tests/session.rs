@@ -232,3 +232,47 @@ fn portal_version(session: &mut Session, name: &str) -> String {
         })
         .unwrap()
 }
+
+// Exercises the StatusNotifierWatcher that a session offers to tests.
+// Simulates the AppIndicator extension of Ubuntu, which owns the watcher's
+// name, and a client that registers an item by its object path, as
+// libappindicator does.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn acts_as_the_status_notifier_watcher() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    let watcher = session.start_watcher().unwrap();
+    assert!(watcher.items().is_empty());
+    // busctl registers an item by its path, which the watcher takes with
+    // the bus name of the caller.
+    let mut client = session
+        .spawn(
+            "register",
+            "busctl",
+            [
+                "--user",
+                "call",
+                "org.kde.StatusNotifierWatcher",
+                "/StatusNotifierWatcher",
+                "org.kde.StatusNotifierWatcher",
+                "RegisterStatusNotifierItem",
+                "s",
+                "/StatusNotifierItem",
+            ],
+        )
+        .unwrap();
+    let status = session
+        .wait_for("busctl to register", |_| Ok(client.exit_status()))
+        .unwrap();
+    assert!(status.success());
+    let items = watcher.items();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].name.starts_with(':'), "{items:?}");
+    assert_eq!(items[0].path, "/StatusNotifierItem");
+    // A second watcher cannot start while the first owns the name, and can
+    // once the first is dropped.
+    assert!(session.start_watcher().is_err());
+    drop(watcher);
+    assert!(session.start_watcher().unwrap().items().is_empty());
+}

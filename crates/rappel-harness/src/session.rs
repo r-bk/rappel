@@ -30,6 +30,7 @@ use crate::{
     Area, Error, Frame,
     capture::{self, Recorder},
     errors::kind::*,
+    status::Watcher,
 };
 
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -339,6 +340,10 @@ impl Session {
         )?;
         let fd: zbus::OwnedFd = reply.body().deserialize().map_err(bad_reply)?;
         read_to_end(OwnedFd::from(fd), READY_TIMEOUT)
+    }
+
+    pub fn start_watcher(&self) -> Result<Watcher, Error> {
+        Watcher::start(&self.session_bus)
     }
 
     pub fn stop_service(&mut self, name: &str) -> Result<(), Error> {
@@ -718,7 +723,7 @@ impl Session {
         has_owner(bus, name)
     }
 
-    fn call<B>(
+    pub(crate) fn call<B>(
         &self,
         destination: &str,
         path: &str,
@@ -906,7 +911,7 @@ fn make_dir() -> std::io::Result<PathBuf> {
     }
 }
 
-fn connect(address: &str) -> Result<zbus::Connection, Error> {
+pub(crate) fn connect(address: &str) -> Result<zbus::Connection, Error> {
     zbus::block_on(async {
         zbus::connection::Builder::address(address)
             .method_timeout(READY_TIMEOUT)
@@ -1076,7 +1081,7 @@ fn read_to_end(fd: OwnedFd, timeout: Duration) -> Result<String, Error> {
     })
 }
 
-fn bus_failed(error: zbus::Error) -> Error {
+pub(crate) fn bus_failed(error: zbus::Error) -> Error {
     tracing::info!(%error, "a D-Bus call failed");
     BUS_FAILED.into()
 }
@@ -1109,7 +1114,7 @@ fn block_on_timeout<F: Future>(future: F, timeout: Duration) -> Option<F::Output
     output
 }
 
-fn bad_reply(error: zbus::Error) -> Error {
+pub(crate) fn bad_reply(error: zbus::Error) -> Error {
     tracing::info!(%error, "a D-Bus reply cannot be read");
     BAD_REPLY.into()
 }

@@ -2,6 +2,7 @@ mod capture;
 mod measure;
 pub mod reference;
 mod session;
+mod status;
 
 pub mod errors {
     tighterror::include_errors!(errors);
@@ -14,3 +15,4 @@ pub use measure::{
     summary,
 };
 pub use session::{App, Client, Recording, Session, SessionOptions, Setting, Window};
+pub use status::{StatusItem, Watcher};
