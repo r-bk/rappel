@@ -356,11 +356,12 @@ frame
 - **Resize** reflows the grid first, then tells the PTY (`TIOCSWINSZ`).
 - **D-Bus** code runs on threads of its own, one for each connection: the
   one that owns rappel's name and serves its object (16), the one of the
-  hotkey (8.5), and the one of the top-bar icon (5.1). Each stays inside
-  one `zbus::block_on` call for as long as its connection lives. zbus 6
-  runs a connection's work on the thread that built it, starting
-  short-lived worker threads only for a few blocking system calls, and a
-  helper thread if `block_on` returns while a connection is still alive
+  hotkey (8.5), the one of the top-bar icon (5.1), and the one that reads
+  the desktop's settings (14). Each stays inside one `zbus::block_on` call
+  for as long as its connection lives. zbus 6 runs a connection's work on
+  the thread that built it, starting short-lived worker threads only for a
+  few blocking system calls, and a helper thread if `block_on` returns while
+  a connection is still alive
   ([utils.rs](https://docs.rs/crate/zbus/6.2.0/source/src/utils.rs)). The
   main loop talks to those threads over channels it can await, so that a
   blocking receive never stalls D-Bus traffic.

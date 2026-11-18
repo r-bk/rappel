@@ -214,6 +214,7 @@ fn run(
     if let (Some(token), false) = (token, hidden) {
         platform.activate(token);
     }
+    platform.follow_desktop()?;
     let mut renderer = WindowRenderer::new(
         &instance,
         RendererOptions::default(),
@@ -387,6 +388,7 @@ fn run(
                         tracing::warn!(%error, "the About window cannot be laid out");
                     }
                 }
+                Event::Desktop(_) => {}
                 Event::About(event) => {
                     let handled = about
                         .as_mut()
