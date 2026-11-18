@@ -10,14 +10,14 @@ use zbus::{
 
 use crate::{Error, errors::kind::*};
 
-const PORTAL: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+pub(crate) const PORTAL: &str = "org.freedesktop.portal.Desktop";
+pub(crate) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";
-const BUS: &str = "org.freedesktop.DBus";
-const BUS_PATH: &str = "/org/freedesktop/DBus";
+pub(crate) const BUS: &str = "org.freedesktop.DBus";
+pub(crate) const BUS_PATH: &str = "/org/freedesktop/DBus";
 
 type Shortcuts = Vec<(String, HashMap<String, OwnedVariant>)>;
 
@@ -226,7 +226,7 @@ impl Repeats {
     }
 }
 
-async fn call<B>(
+pub(crate) async fn call<B>(
     bus: &Connection,
     interface: &str,
     method: &str,
@@ -291,7 +291,7 @@ fn session_handle(results: &HashMap<String, OwnedVariant>) -> Result<OwnedObject
     }
 }
 
-async fn signals(
+pub(crate) async fn signals(
     bus: &Connection,
     sender: &str,
     interface: &str,
@@ -319,7 +319,7 @@ async fn signals(
         })
 }
 
-async fn next(streams: &mut [&mut MessageStream]) -> Result<(usize, Message), Error> {
+pub(crate) async fn next(streams: &mut [&mut MessageStream]) -> Result<(usize, Message), Error> {
     let (index, item) = poll_fn(|cx| {
         for (index, stream) in streams.iter_mut().enumerate() {
             if let Poll::Ready(item) = Pin::new(&mut **stream).poll_next(cx) {
@@ -342,7 +342,7 @@ async fn next(streams: &mut [&mut MessageStream]) -> Result<(usize, Message), Er
     }
 }
 
-fn bad_reply(error: zbus::Error) -> Error {
+pub(crate) fn bad_reply(error: zbus::Error) -> Error {
     tracing::warn!(%error, "the portal sent an unexpected message");
     PORTAL_FAILED.into()
 }
