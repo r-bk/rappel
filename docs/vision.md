@@ -146,6 +146,10 @@ Tabs behave like Guake's and look like Google Chrome's:
   minimum width. Past that the bar scrolls.
 - **Controls.** The close button shows on the active tab and on hover. The
   new-tab button follows the last tab.
+- **Tab list.** A button at the end of the bar, which stays in place while
+  the bar scrolls, opens a list of every tab by its title, as in Guake.
+  Typing filters the list, and choosing a tab switches to it. A shortcut
+  opens it too, so a tab can be found by name without the pointer.
 - **Motion.** Opening, closing and reordering a tab animate, unless
   animations are off or reduced motion is on.
 - **Colors and fonts** come from the system theme, the accent color and
@@ -158,7 +162,8 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Double-click a tab to rename it. Otherwise the title comes from the shell
   (OSC 0/2).
 - Drag to reorder. Scroll over the bar to switch tabs.
-- Shortcuts: new, close, next, previous, Alt+1..9, move left, move right.
+- Shortcuts: new, close, next, previous, Alt+1..9, move left, move right,
+  the tab list.
 - Closing a tab, or quitting, while a foreground process runs asks first.
 - Tabs come back after a restart, with their names and working directories.
 
@@ -179,6 +184,7 @@ Tabs behave like Guake's and look like Google Chrome's:
 - OSC 9 and OSC 777 notifications.
 - OSC 9;4 progress, shown on the tab.
 - A tab that changed while rappel was hidden is marked.
+- A tab that a panic closed (7) is reported in a desktop notification.
 
 ### 5.6 Look
 
@@ -328,6 +334,10 @@ frame
   - It writes the bytes the main loop queued for it, as fast as the child
     takes them. A large paste into a program that is not reading waits in
     the queue and never blocks the UI.
+  - A panic of the thread closes its tab only, since the thread parses
+    what programs print, and a bug there should cost one tab, not every
+    shell. The tab's shell is hung up, waited for with a timeout, then
+    killed and reaped. A panic of the main thread ends rappel.
 - **Waking the main loop.**
   - Damage wakes it only when the tab is visible, and then once until the
     main loop takes its next snapshot. A background tab, or any tab while
@@ -449,7 +459,7 @@ rappel places itself from defaults that the config can override:
 | `height`  | `80%`    | percent of the work area height                                                                 |
 | `align`   | `center` | `left`, `center`, `right`                                                                       |
 | `gap`     | `0`      | distance from the anchored edge, in logical pixels                                              |
-| `panel`   | visible  | the system monitor strip and its height (default height set in M5)                              |
+| `panel`   | visible  | the system monitor strip and its height (default height set with it)                            |
 
 The band is laid out from the anchored edge inward:
 
@@ -967,6 +977,17 @@ how much contrast and gamma correction changes the text, and keeps it off.
   ([VTE commit](https://gitlab.gnome.org/GNOME/vte/-/commit/1d488966c70f97a86962e0f4a470451bf1cd223d)).
   When the OOM killer picks one tab's processes, rappel and the other tabs
   survive.
+  - As in VTE, the scope is made once the shell runs, with the shell's
+    PID, and only when rappel runs in a unit of the systemd user manager
+    ([systemd.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/systemd.cc#L33-L115)),
+    so a process that the shell starts before the move stays in rappel's
+    cgroup. A failure is logged, and the tab runs on.
+  - It is named `app-rappel-<shell>-<random>.scope` in `app.slice`, as
+    systemd names a program that a launcher starts without an application
+    ID, a name that must hold no `-`
+    ([DESKTOP_ENVIRONMENTS.md](https://github.com/systemd/systemd/blob/v259/docs/DESKTOP_ENVIRONMENTS.md#L49-L100)).
+    `<shell>` is the file name of the shell, with every character but
+    ASCII letters, digits, `_` and `.` replaced by `_`.
 - A crash of rappel itself still ends every shell in it. Restored tabs come
   back with their names and directories, but not with their processes.
 
@@ -1052,6 +1073,21 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - A switch changes everything at once and live: the terminal palette
   (background, foreground, the 16 ANSI colors, cursor, selection), the tab
   bar, the header bar and the system monitor panel.
+- rappel ships two themes of its own, `gnome-light` and `gnome-dark`. They
+  take the background and the foreground of libadwaita's views
+  ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L32-L149))
+  and the 16 colors from GNOME's palette
+  ([palette](https://developer.gnome.org/hig/reference/palette.html)).
+- The accent colors the cursor and the selection. The cursor takes the
+  standalone accent color of the style
+  ([adw-accent-color.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-accent-color.c#L129-L151)).
+  The selection fills its cells with the accent at 30% over the
+  background, or the foreground at 10% while the window lacks the focus,
+  and its text keeps its colors, as libadwaita selects text
+  ([_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L61-L70)).
+- High contrast raises the opacity of borders and dimmed parts and keeps
+  the colors, as libadwaita does
+  ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L322-L335)).
 - The config names one theme for each case, `theme light="..." dark="..."`,
   or a single theme that ignores the system.
 - Programs inside the terminal learn about the switch too:
@@ -1228,10 +1264,10 @@ Fuzzing needs a nightly toolchain.
 | M2 Window       | the surface structure (8.2), wgpu, fractional scale, transparency, a static grid, a minimal GlobalShortcuts binding as the source of activation tokens, the `.desktop` file through `install-dev`, show and hide strategies A and B, the headless GNOME harness, start-up and latency measured against foot and Alacritty                                                                                                                                                                                                                     | ADRs record the show and hide strategy, and whether wgpu stays (9)                                                    |
 | M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, xterm and kitty key encoding, mouse, selection, clipboard, scrollback with smooth scrolling, a lasting glyph atlas (9), box drawing and the other symbols of 10.4 drawn in code, the shell in the band and in window mode, minimal client-side decorations (move, resize, close), key latency through the PTY, frame pacing and throughput measured against Ptyxis, foot and Alacritty, and the costs that the profiles show removed, to bring rappel on par with foot and Alacritty | daily use as a shell in window mode; vttest basics pass                                                               |
 | M4 Drop-down    | single instance, CLI, `config.kdl` read at start (15) with the placement of 8.3, the full hotkey setup with its fallback, hide on focus loss, a systemd user unit that starts rappel with the session, a top-bar icon and dock actions with icons of rappel's own, the rest of `install-dev`, strategy A as the only show and hide (ADR 0002)                                                                                                                                                                                                 | toggles from the hotkey on Ubuntu 26.04                                                                               |
-| M5 Look         | live settings, themes, tab bar and header bar, a systemd scope per tab (12), the system monitor panel                                                                                                                                                                                                                                                                                                                                                                                                                                         | follows a theme or accent change live                                                                                 |
-| M6 Daily driver | search, OSC 8, IME, color emoji, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measured again                                                                                                                                                                                                                                                                                                                                                                                          | replaces Ptyxis for daily work                                                                                        |
+| M5 Look         | the desktop's settings followed live (14), themes (14.1), the font settings (10.1), cursor blinking, tabs with drag and motion (5.3), the tab bar and the header bar (8.7), a systemd scope per tab (12)                                                                                                                                                                                                                                                                                                                                      | follows a theme or accent change live                                                                                 |
+| M6 Daily driver | search, renaming tabs, asking before closing a busy tab, tabs restored after a restart (16), OSC 8, IME, color emoji, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measured again                                                                                                                                                                                                                                                                                                     | replaces Ptyxis for daily work                                                                                        |
 | M7 Unicode      | ucs-detect (23) run in the harness and compared with its published results for foot, Ghostty, Alacritty and GNOME Terminal, the Unicode cases of Ghostty's terminal tests adapted, golden images of CJK and emoji drawn from fallback fonts, a harness test that prints wide characters, emoji and combining marks through the PTY, right-to-left text shown as in 10.4, checked by golden images and a harness test                                                                                                                          | each failure that ucs-detect reports is fixed or recorded as deliberate, and right-to-left text shows as in Guake     |
-| Later           | accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |                                                                                                                       |
+| Later           | accessibility, the system monitor panel (13), layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                                                                                                                                                                                                     |                                                                                                                       |
 
 ## 22. Risks
 
