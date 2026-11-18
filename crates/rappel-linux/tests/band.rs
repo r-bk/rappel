@@ -168,7 +168,8 @@ impl Band {
                         | Event::Request { .. }
                         | Event::Wake
                         | Event::OpenAbout { .. }
-                        | Event::About(_) => {}
+                        | Event::About(_)
+                        | Event::Desktop(_) => {}
                     }
                 }
             }

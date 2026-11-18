@@ -87,6 +87,7 @@ use wayland_protocols::{
 use crate::{
     Error,
     clipboard::{self, OFFERED, Selection},
+    desktop::{self, Desktop},
     errors::kind::*,
     icon::{self, Icon, Order},
     instance::{Request, Requests},
@@ -134,6 +135,7 @@ pub enum Event {
         token: Option<String>,
     },
     About(AboutEvent),
+    Desktop(Desktop),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -382,6 +384,23 @@ impl Platform {
                 NO_EVENT_LOOP
             })?;
         portal::spawn(self.state.app_id.clone(), shortcut, sender);
+        Ok(())
+    }
+
+    pub fn follow_desktop(&mut self) -> Result<(), Error> {
+        let (sender, channel) = channel::channel();
+        self.event_loop
+            .handle()
+            .insert_source(channel, |event, _, state| {
+                if let channel::Event::Msg(desktop) = event {
+                    state.events.push(Event::Desktop(desktop));
+                }
+            })
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot add the desktop's settings to the event loop");
+                NO_EVENT_LOOP
+            })?;
+        desktop::spawn(sender);
         Ok(())
     }
 

@@ -1,4 +1,5 @@
 mod clipboard;
+mod desktop;
 mod icon;
 mod instance;
 mod keyboard;
@@ -12,6 +13,7 @@ pub mod errors {
 }
 
 pub use clipboard::Selection;
+pub use desktop::{Antialiasing, ColorScheme, Desktop, Hinting, SubpixelOrder, TitlebarAction};
 pub use errors::Error;
 pub use icon::Icon;
 pub use instance::{Claim, Forwarded, Name, Request, Requests, claim, forward};
