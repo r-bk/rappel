@@ -22,6 +22,9 @@ invariants add to it.
 - `activation_token` makes the token that a launch from the dock carries:
   a startup sequence of Mutter, stamped with the current time, which brings
   the focus only while no key press or click came after it.
+- `set_setting` changes a string or enum key of GSettings from inside
+  GNOME Shell, which writes it to the session's keyfile, so that the
+  portal signals the change as on a desktop.
 - `start_watcher` owns `org.kde.StatusNotifierWatcher` on a connection of
   its own, as the AppIndicator extension does in Ubuntu's session, and
   records each item that registers and each label that a menu's

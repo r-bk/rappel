@@ -248,6 +248,29 @@ impl Session {
         ))
     }
 
+    pub fn set_setting(&self, schema: &str, key: &str, value: &str) -> Result<(), Error> {
+        let quote = |text: &str| {
+            serde_json::to_string(text).map_err(|error| {
+                tracing::info!(%error, schema, key, "cannot quote a setting");
+                BAD_REPLY
+            })
+        };
+        let (schema_id, name, text) = (quote(schema)?, quote(key)?, quote(value)?);
+        let set: bool = self.eval(&format!(
+            "(() => {{
+                const settings = new Gio.Settings({{ schema_id: {schema_id} }});
+                const set = settings.set_string({name}, {text});
+                Gio.Settings.sync();
+                return set;
+            }})()"
+        ))?;
+        if !set {
+            tracing::info!(schema, key, value, "GNOME Shell did not change the setting");
+            return EVAL_FAILED.into();
+        }
+        Ok(())
+    }
+
     pub fn frame(&self) -> Result<Frame, Error> {
         let bus = self.bus.as_ref().ok_or(NOT_READY)?;
         let cast = DropGuard::new(create_cast(bus)?, |cast| stop_cast(bus, &cast));
