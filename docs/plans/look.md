@@ -310,8 +310,8 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 ## Progress
 
-- [ ] Plan
-- [ ] The desktop's settings
+- [x] Plan
+- [x] The desktop's settings
 - [ ] Themes
 - [ ] Follow the style and the accent
 - [ ] Every antialiasing and subpixel order
