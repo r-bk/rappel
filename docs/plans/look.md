@@ -1,0 +1,326 @@
+# M5 look: rappel follows the desktop
+
+Status: in progress.
+
+## Why
+
+M5 makes rappel look at home on GNOME and switch with the desktop, live: its
+colors follow the light or dark style, the accent color and high contrast,
+its font follows the desktop's monospace font, and the band gets tabs, as
+Guake has (vision 21). Until now the palette is fixed and dark, the font is
+Ubuntu Mono 13 whatever the desktop says, the antialiasing depends only on
+the GPU, the cursor does not blink, and the band holds one shell.
+
+M5 is done when rappel follows a theme or accent change live.
+
+## What
+
+Fourteen steps, one pull request each, stacked where one builds on another:
+
+1. **Plan.** This file, and the vision changes:
+   - The system monitor panel moves out of M5, to later (21).
+   - Renaming a tab, asking before closing a busy tab, and restoring tabs
+     after a restart move to M6 (21).
+   - rappel ships two themes of its own, built from GNOME's palette, and
+     the accent colors the cursor and the selection (14.1).
+   - The tab bar gains a tab list, with a filter and a shortcut (5.3).
+   - A panic of a tab's IO thread closes that tab only (7, 5.5).
+   - How rappel names and creates the systemd scope of a tab (12).
+2. **`rappel-linux`: the desktop's settings.** A D-Bus thread of its own
+   listens to `SettingChanged` and to the portal's owner, then reads the
+   Settings portal with `ReadAll`, so that no change between the two is
+   lost, and sends the main loop the values that rappel uses, parsed into
+   types: the four keys of `org.freedesktop.appearance`, and the keys of
+   the GNOME namespaces that the later steps use.
+   - A key the portal lacks takes GNOME's default, logged at `info`,
+     since portals that lack keys are common: KDE's has none of GNOME's
+     namespaces. A value of the wrong type takes the default with a
+     warning. An unknown value of `color-scheme`, `contrast` or
+     `reduced-motion` means no preference, and an `accent-color` outside
+     the sRGB range means no accent, as the spec says.
+   - Without a portal every value takes GNOME's default. Whenever the
+     portal starts, the first time or again, the thread reads every value
+     again.
+   - Every reading reaches the main loop as an event, the first one too.
+   - `rappel-linux` logs the settings it reads and each change, at
+     `info`.
+   - The harness gains a call that changes a GSettings key in its session
+     through GNOME Shell, and a test checks that rappel logs the change.
+   - Vision 7 and `docs/rendering.md` list the new thread.
+3. **`rappel-ui`: themes.** A theme gives the terminal palette and the
+   colors of the strip, from the color scheme, the accent and the
+   contrast:
+   - The light and dark themes take the background and the foreground of
+     libadwaita's views, and the 16 colors from GNOME's palette. The light
+     foreground, `rgb(0 0 6 / 80%)`, is made opaque over the light
+     background, since text stays opaque (vision 5.6.1). The palette has no
+     cyan, so cyan comes from libadwaita's teal accent, `#2190a4`
+     ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L163)).
+     The maintainer judges both themes by eye from screenshots before the
+     step lands.
+   - Without an accent, from a portal that has none, the theme takes
+     libadwaita's default, blue `#3584e4`
+     ([adw-accent-color.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-accent-color.c#L43-L86)).
+   - The cursor takes libadwaita's standalone accent color of the scheme,
+     and the character under a block cursor takes the background.
+   - The selection mixes the accent at 30% into the background of each
+     cell, the default one or one that a program set, or the foreground at
+     10% while the window lacks the focus, and its text keeps its colors,
+     as libadwaita selects text.
+   - The strip takes the colors of libadwaita's header bar in the light or
+     dark style.
+   - High contrast raises the opacity of borders and of dimmed parts, such
+     as the strip of an unfocused window, as libadwaita does, and leaves the
+     colors alone.
+   - Snapshot tests of the scene in both styles, with two accents and with
+     high contrast.
+4. **`rappel`: follow the style and the accent.** The binary starts the
+   thread of step 2 before it sets up the GPU, and waits after, up to half
+   a second from the start of the thread, for the first reading, so that
+   its first frame already follows the desktop. It builds the theme from
+   the desktop's settings, and on every change of the color
+   scheme, the accent or the contrast lays out every row again and gives
+   each terminal its new colors, so that OSC 10 and 11 and the reports of
+   mode 2031 follow. `theme light="gnome-light" dark="gnome-dark"` in
+   `config.kdl` names the theme of each scheme, and `theme "gnome-dark"`
+   one theme that ignores the system; another name is a problem of the
+   file, which keeps the default. A harness test switches the color
+   scheme and the accent while the band shows, and checks the colors on the
+   screen and the reply to `CSI ? 996 n`.
+5. **`rappel-text`: every antialiasing and subpixel order.** Antialiasing
+   `none`, and the BGR, vertical RGB and vertical BGR subpixel orders, in
+   both rasterizers, with golden tests, as vision 10.1 asks for every value
+   of `font-antialiasing` and `font-rgba-order`. `docs/rendering.md`
+   describes them.
+6. **`rappel`: follow the font settings.** The font comes from
+   `monospace-font-name`, read as a Pango font description, and its size is
+   multiplied by `text-scaling-factor`. `font-antialiasing`,
+   `font-rgba-order` and `font-hinting` decide how glyphs are drawn, merged
+   with the settings of fontconfig in the order that Pango and cairo merge
+   them, which the step reads and records with links. `font { family "..."
+   size ... }` in `config.kdl` overrides the family and the size, and
+   `text-scaling-factor` multiplies that size too, as Pango scales every
+   font (vision 10.1). `rappel config defaults` prints the `font` group
+   commented out with `/-`, since by default it follows the desktop. A
+   change lays out the terminal again and resizes its grid. A GPU without
+   dual-source blending still draws grayscale. `docs/rendering.md`, which
+   says that rappel is meant to follow `font-antialiasing` and draws Ubuntu
+   Mono 13, follows. A harness test changes the font and the scaling
+   factor while the band shows.
+7. **`rappel`: follow the motion and pointer settings.** With
+   `enable-animations` off the band hides at once, and with
+   `reduced-motion` it fades out without shrinking, as GNOME Shell 51 does
+   with its own windows; GNOME 50's portal already serves the key. A double
+   click takes the time of `double-click`. The middle button pastes the
+   primary selection only when `gtk-enable-primary-paste` is on.
+8. **`rappel`: cursor blinking.** The cursor blinks while the window has
+   the focus and the band shows, as VTE blinks it: `cursor-blink-time` is
+   the whole cycle, blinking stops with the cursor shown after
+   `cursor-blink-timeout` seconds, and starts again on the focus and on a
+   move of the cursor; a key press while it blinks starts the cycle again
+   with the cursor shown. DECSCUSR 0, the default shape, blinks as
+   `cursor-blink` says, 1, 3 and 5 always blink, and 2, 4 and 6 never do.
+   `docs/sequences.md` changes its DECSCUSR row.
+9. **`rappel-ui`: the tab bar.** A view of the tab bar of vision 5.3: the
+   shape, the widths, the dividers, the close button of the active and the
+   hovered tab, the new-tab button, and a bar that scrolls once its tabs
+   reach their minimum width. Its colors come from the theme and the
+   accent, and its text from `font-name`. The bar is mirrored when it sits
+   under the terminal, so that the active tab flows upward into it (vision
+   5.3).
+   - The tab-list button sits at the end of the bar and stays in place
+     while the tabs scroll. The list it opens is drawn inside the band, over
+     the terminal, growing from the button away from the bar: a line with
+     the filter text, then a row per tab with its title, the current tab
+     selected. It is never taller than the terminal and scrolls when its
+     rows do not fit, keeping the selected row in view.
+   - Snapshot tests, of a long list and a filtered one too.
+10. **`rappel`: tabs.** The band holds several tabs, each with its shell
+    and its IO thread, and shows the tab bar on its free edge. A first
+    commit moves the shell and terminal of the band into a tab, with no
+    change of behaviour.
+    - Keys: Ctrl+Shift+T opens a tab, Ctrl+Shift+W closes one,
+      Ctrl+Page Up and Ctrl+Page Down switch to the previous and next one,
+      Ctrl+Shift+Page Up and Ctrl+Shift+Page Down move the tab,
+      Alt+1 to Alt+9 switch to a tab by its place, and Ctrl+Shift+O opens
+      the tab list.
+    - The pointer: a click switches, the close button and the middle button
+      close, the new-tab button opens a tab, the tab-list button opens the
+      list, and scrolling over the bar switches.
+    - The tab list: typing filters it to the tabs whose title holds the
+      typed text, ignoring case, and Backspace removes the last character.
+      Up and Down move the selection, and Enter or a click on a row switches
+      to that tab. Esc, a click outside the list, or hiding the band closes
+      it. While it is open the keys go to it and not to the shell.
+    - A tab's title comes from OSC 0 and 2. A new tab opens in the working
+      directory of the current one (vision 12).
+    - When a tab's shell exits, or the tab is closed, the tab goes. When
+      the last one goes, the band hides and a new tab starts, as when its
+      shell exits now, and `rappel --window` exits, as Chrome closes the
+      window of its last tab. When the shell of the last tab exits within
+      a second of its start, rappel exits with an error instead of starting
+      a new one, as now.
+    - A panic of a tab's IO thread closes that tab, logged as an error. The
+      thread marks the terminal failed under the lock before the lock is
+      released, so that the main loop never takes a snapshot of a terminal
+      that the panic left half changed. Then the thread frees what it
+      held: it hangs up the shell, waits for it with a timeout, then kills
+      and reaps it, so the main loop never waits.
+    - rappel's D-Bus object gains `NewTab` (vision 16).
+    - `docs/keyboard.md` lists the keys rappel keeps for itself, and
+      `docs/rendering.md` the IO thread of each tab.
+    - Harness tests open, switch, move and close tabs with the keys and the
+      pointer, switch through the tab list with a filter, and make an IO
+      thread panic.
+11. **`rappel`: a systemd scope per tab.** Once a tab's shell starts, the
+    D-Bus thread of step 2 asks systemd for a transient scope that holds it:
+    `StartTransientUnit` on the user manager, with the shell's PID, named
+    `app-rappel-<shell>-<random>.scope` in `app.slice`. `<shell>` is the
+    file name of the shell, with every character but ASCII letters, digits,
+    `_` and `.` replaced by `_`, since the name must hold no `-`, and
+    `<random>` comes from `/proc/sys/kernel/random/uuid`.
+    - As VTE, rappel asks only when it runs in a unit of the systemd user
+      manager, as `/proc/self/cgroup` shows: otherwise its shells stay in
+      its own cgroup, which it logs once at `info`.
+    - A call that fails is logged as a warning, and the tab runs on.
+    - A harness test reads the cgroup of the shell from `/proc`.
+12. **`rappel`: drag and motion.** A drag of a tab reorders the tabs.
+    Opening, closing and moving a tab animate, unless animations are off or
+    reduced motion is on.
+13. **`rappel`: the header bar.** In window mode the strip becomes a header
+    bar that holds the tabs, as in Chrome (vision 8.7). Its buttons follow
+    `button-layout`, and a double, middle or right click on it follows the
+    `action-*-click-titlebar` settings.
+14. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
+    this plan records the result.
+
+## Crates
+
+None. The Settings portal and systemd are reached with zbus, which rappel
+already uses.
+
+## Decisions and their reasons
+
+| Decision                                                                                                                                                                                         | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The system monitor panel moves out of M5, to later                                                                                                                                               | Chosen by the maintainer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Renaming a tab, asking before closing a busy tab, and restoring tabs after a restart move to M6                                                                                                  | Chosen by the maintainer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| rappel ships two themes of its own, `gnome-light` and `gnome-dark`, with the views' background and foreground of libadwaita and the 16 colors from GNOME's palette                               | Chosen by the maintainer. Vision 14 takes the palette from Adwaita's colors on GNOME. GNOME's palette ([_palette.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_palette.scss#L1-L45)) is the one of the [HIG](https://developer.gnome.org/hig/reference/palette.html), and the views' colors are those of libadwaita 1.9, which Ubuntu 26.04 ships ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L32-L149), [libadwaita-1](https://launchpad.net/ubuntu/+source/libadwaita-1)). Theme files are left for later                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| The cursor takes the standalone accent color, and the selection the accent at 30% over the background, or the foreground at 10% while the window lacks the focus; selected text keeps its colors | Chosen by the maintainer: the accent colors the cursor and the selection. libadwaita selects text with these mixes and keeps its color ([_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L61-L70)), and makes the standalone accent by clamping the lightness of the accent in oklab, to at most 0.5 in the light style and at least 0.85 in the dark one ([adw-accent-color.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-accent-color.c#L129-L151)). Until now both inverted the default colors                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| High contrast raises the opacity of borders and dimmed parts and keeps the colors                                                                                                                | libadwaita keeps its named colors and raises its border opacity from 15% to 50% and its dim opacity from 55% to 90% ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L322-L335))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| The font follows `monospace-font-name` and `text-scaling-factor`, and `font` in `config.kdl` overrides the family and the size                                                                   | Chosen by the maintainer, as vision 15 has every setting follow the system by default. Ubuntu's session sets Ubuntu Sans Mono 11 ([ubuntu-settings](https://git.launchpad.net/ubuntu/+source/ubuntu-settings/tree/debian/ubuntu-settings.gsettings-override?h=applied/26.04.6#n98)), and GNOME Adwaita Mono 11 ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in#L165))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| The settings come from the Settings portal: `ReadAll` once, then `SettingChanged`                                                                                                                | Vision 14. GNOME's backend serves every key of ten schemas, `org.gnome.desktop.interface`, `org.gnome.desktop.peripherals.mouse` and `org.gnome.desktop.wm.preferences` among them ([settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/settings.c#L444-L455)), and `enable-animations` from GNOME Shell itself ([settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/settings.c#L518-L532)). Unknown values of the appearance keys count as no preference ([spec](https://github.com/flatpak/xdg-desktop-portal/blob/1.22.1/data/org.freedesktop.portal.Settings.xml#L38-L73))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| A missing or wrong value takes GNOME's default                                                                                                                                                   | GNOME is the desktop rappel targets first (vision 4), and its defaults are what a GNOME without changes shows ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| One D-Bus thread reads the settings and asks systemd for the scopes of tabs                                                                                                                      | Both talk to services on the session bus, and vision 7 gives each connection a thread of its own                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| A tab's scope is made once its shell runs, with the shell's PID, only when rappel runs in a unit of the user manager, and a failure leaves the tab running                                       | VTE does so, and checks first that it runs in a user unit ([systemd.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/systemd.cc#L33-L115), [spawn.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/spawn.cc#L741-L755)). Starting each shell through `systemd-run`, as Ptyxis does ([ptyxis-run-context.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/agent/ptyxis-run-context.c#L1118-L1152)), runs a second program for every tab, and holding the shell before its `exec` until it moves takes code in `pre_exec`, which is unsafe                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| The scope is `app-rappel-<shell>-<random>.scope` in `app.slice`                                                                                                                                  | systemd's naming for a launcher that starts a program with no application ID, whose name then comes from its file name, which must hold no `-`, with a random part that a scope must have ([DESKTOP_ENVIRONMENTS.md](https://github.com/systemd/systemd/blob/v259/docs/DESKTOP_ENVIRONMENTS.md#L49-L100))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| The tab keys are Guake's, with Alt+1 to Alt+9 to switch                                                                                                                                          | Guake opens, closes, switches and moves tabs with these keys ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L426-L472)), and switches by place with Ctrl+F1 to Ctrl+F9 (L486-L527), where vision 5.3 chose Alt+1 to Alt+9. Key bindings become settings in M6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| The tab bar has a tab list: a button at its end and Ctrl+Shift+O open a list of every tab by its title, which typing filters                                                                     | Chosen by the maintainer, for a bar that holds more tabs than it shows. Guake has the button and the list, with neither a filter nor a key ([notebook.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/notebook.py#L110-L122), [notebook.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/notebook.py#L164-L249), [org.guake.gschema.xml](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/data/org.guake.gschema.xml#L403-L671)). Ptyxis opens its tab overview with Ctrl+Shift+O ([org.gnome.Ptyxis.gschema.xml.in](https://gitlab.gnome.org/chergert/ptyxis/-/blob/34eb74fea4ac2fd19d01c34c99e1ce706c34e2ed/src/org.gnome.Ptyxis.gschema.xml.in#L447-L451)), where libadwaita filters the tabs by title, ignoring case ([adw-tab-grid.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-grid.c#L3532-L3539), [gtkstringfilter.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.20.0/gtk/gtkstringfilter.c#L293-L297)). rappel draws the list inside the band, which needs no second Wayland surface |
+| A panic of a tab's IO thread closes that tab only                                                                                                                                                | Chosen by the maintainer: the IO thread parses what programs print, and a bug there should cost one tab, not every shell. The desktop notification that says why comes with the notifications of M6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Blinking follows VTE: the whole cycle is `cursor-blink-time`, it stops after `cursor-blink-timeout` seconds with the cursor shown, and a program's DECSCUSR shape overrides `cursor-blink`       | VTE's blinking ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L775-L793), [vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L8645-L8657), [vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L10450-L10472)); the schema calls the time the length of the cycle ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in#L70-L85))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| With animations off the band hides at once, and with reduced motion it only fades, on GNOME 50 too                                                                                               | GNOME Shell leaves its animations out when animations are off ([animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/animationUtils.js#L23-L33)), and from GNOME 51 only fades a window that goes when reduced motion is on ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1588-L1601)). GNOME 50's portal already serves `reduced-motion` ([settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/50.0/src/settings.c#L130-L148))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| The maintainer checks M5 on Ubuntu 26.04 by hand                                                                                                                                                 | As for M4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+## Check on Ubuntu 26.04
+
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 13, with
+rappel installed by `cargo xtask install-dev` and no `config.kdl`:
+
+1. In Settings, Appearance, switch between the light and dark styles while
+   the band shows: the terminal, the tab bar and the strip follow at once.
+2. Pick another accent color: the cursor, the selection and the tab bar
+   follow at once.
+3. Turn high contrast on in Settings, Accessibility: the borders and the
+   dimmed parts grow stronger.
+4. The band uses the monospace font of the desktop. Raise Text Size in
+   Settings, Accessibility: the text grows, and the grid gets fewer rows
+   and columns.
+5. The cursor blinks, and stops after 10 seconds. Typing starts it again.
+6. After `gsettings set org.gnome.desktop.interface enable-animations
+   false`, which GNOME 50's Settings no longer offers, the band hides at
+   once. With Reduced Motion on in Settings, Accessibility, and animations
+   on again, it fades out without shrinking.
+7. Open, switch, move and close tabs with the keys of step 10, the pointer
+   and a drag; scrolling over the bar switches tabs. The tabs move into
+   place as they open, close and move.
+8. Open more tabs than the bar shows. The tab-list button and Ctrl+Shift+O
+   open the list of every tab; typing part of a title and Enter switches to
+   that tab.
+9. `exit` in a tab closes it; `exit` in the last one hides the band, and
+   the next show has a new tab.
+10. `systemctl --user status` lists an `app-rappel-...scope` for every tab.
+11. `rappel --window` shows a header bar with the tabs and the window
+    buttons; a double click on it maximizes the window.
+
+## Hidden behaviour changes
+
+- From step 4 the band follows the system's style. Until now it was always
+  dark. GNOME's Default style counts as light (vision 14.1).
+- From step 4 the dark style takes the GNOME palette on libadwaita's dark
+  view background. Until now the palette was Tango Dark on black, which
+  no setting brings back until theme files come.
+- From step 4 the cursor takes the accent color, and selected text keeps
+  its colors on a background tinted by the accent. Until now both inverted
+  the default colors.
+- From step 4 the strip of window mode turns light in the light style.
+- From step 6 the font is the desktop's monospace font: Ubuntu Sans Mono 11
+  on Ubuntu, Adwaita Mono 11 on GNOME. Until now it was Ubuntu Mono 13.
+  `font { family "Ubuntu Mono"; size 13 }` brings it back, at a text
+  scaling factor of 1.
+- From step 6 the antialiasing follows `font-antialiasing`. GNOME's
+  default is `grayscale`
+  ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in#L277-L278)),
+  so outside Ubuntu's session, which sets `rgba`
+  ([ubuntu-settings](https://git.launchpad.net/ubuntu/+source/ubuntu-settings/tree/debian/ubuntu-settings.gsettings-override?h=applied/26.04.6#n98)),
+  text turns grayscale where it was subpixel.
+- From step 7 a double or triple click in the terminal takes the time of
+  `double-click`, 400 ms by default. Until now it took 500 ms.
+- From step 7 the middle button no longer pastes by default:
+  `gtk-enable-primary-paste` is off by default in GNOME 50 and 51
+  ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in#L254-L255)),
+  and Ubuntu leaves it so. Until now it always pasted.
+- From step 8 the cursor blinks. Until now it never did.
+- From step 10 the keys of tabs no longer reach the shell. Alt+1 to Alt+9
+  reached it as `ESC 1` to `ESC 9`, which readline reads as a numeric
+  argument
+  ([bash manual](https://www.gnu.org/software/bash/manual/html_node/Commands-For-Arguments.html)).
+- From step 10 the tab bar takes the height of a bar from the terminal,
+  which gets fewer rows.
+- From step 10 a panic of the IO thread closes its tab, and rappel runs on.
+  Until now rappel exited.
+- From step 11 the shells run outside rappel's unit, so stopping or
+  restarting `app-io.rbk.rappel.service` no longer kills the processes
+  that ignore the hangup when rappel exits.
+- From step 13 window mode shows the buttons of `button-layout`, which on
+  Ubuntu adds minimize and maximize
+  ([ubuntu-settings](https://git.launchpad.net/ubuntu/+source/ubuntu-settings/tree/debian/ubuntu-settings.gsettings-override?h=applied/26.04.6#n135)).
+  Until now it showed a close button only.
+
+## Known issues
+
+- From step 10 until M6, closing a tab and `rappel quit` end the programs
+  running in it without asking, as `rappel quit` does now.
+
+- From step 11 a process that the shell starts before systemd moves it
+  stays in rappel's cgroup: a forked process is born into the cgroup that
+  its parent belongs to at the time of the fork
+  ([cgroup-v2.rst](https://github.com/torvalds/linux/blob/v7.3/Documentation/admin-guide/cgroup-v2.rst),
+  "Processes"), and the scope gets the shell's PID alone. VTE has the same
+  gap.
+
+## Progress
+
+- [ ] Plan
+- [ ] The desktop's settings
+- [ ] Themes
+- [ ] Follow the style and the accent
+- [ ] Every antialiasing and subpixel order
+- [ ] Follow the font settings
+- [ ] Follow the motion and pointer settings
+- [ ] Cursor blinking
+- [ ] The tab bar
+- [ ] Tabs
+- [ ] A systemd scope per tab
+- [ ] Drag and motion
+- [ ] The header bar
+- [ ] Check

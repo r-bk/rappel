@@ -452,7 +452,7 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
     `rappel`.
   - A hidden start starts its shell before the first show.
   - `rappel quit` ends the band's shell and the programs in it without
-    asking. The question of vision 5.3 comes with the tabs of M5.
+    asking. The question of vision 5.3 comes with M6.
 - From step 6 `exit` in the band starts a new shell and hides the band,
   and a close request on the band's window hides it. Until then rappel
   exited on both. A shell that exits within a second of its start ends
