@@ -1,0 +1,708 @@
+use std::{collections::HashMap, thread, time::Duration};
+
+use smithay_client_toolkit::reexports::calloop::channel::Sender;
+use zbus::{Connection, Message, OwnedVariant, Variant};
+
+use crate::{
+    Error,
+    errors::kind::*,
+    portal::{BUS, BUS_PATH, PORTAL, PORTAL_PATH, bad_reply, call, next, signals},
+};
+
+const SETTINGS: &str = "org.freedesktop.portal.Settings";
+const APPEARANCE: &str = "org.freedesktop.appearance";
+const INTERFACE: &str = "org.gnome.desktop.interface";
+const MOUSE: &str = "org.gnome.desktop.peripherals.mouse";
+const WM: &str = "org.gnome.desktop.wm.preferences";
+
+const KEYS: [(&str, &[&str]); 4] = [
+    (
+        APPEARANCE,
+        &["color-scheme", "accent-color", "contrast", "reduced-motion"],
+    ),
+    (
+        INTERFACE,
+        &[
+            "font-name",
+            "monospace-font-name",
+            "text-scaling-factor",
+            "font-antialiasing",
+            "font-rgba-order",
+            "font-hinting",
+            "cursor-blink",
+            "cursor-blink-time",
+            "cursor-blink-timeout",
+            "enable-animations",
+            "gtk-enable-primary-paste",
+        ],
+    ),
+    (MOUSE, &["double-click"]),
+    (
+        WM,
+        &[
+            "button-layout",
+            "action-double-click-titlebar",
+            "action-middle-click-titlebar",
+            "action-right-click-titlebar",
+        ],
+    ),
+];
+
+type All = HashMap<String, HashMap<String, OwnedVariant>>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorScheme {
+    NoPreference,
+    Dark,
+    Light,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Antialiasing {
+    None,
+    Grayscale,
+    Rgba,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubpixelOrder {
+    Rgb,
+    Bgr,
+    Vrgb,
+    Vbgr,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hinting {
+    None,
+    Slight,
+    Medium,
+    Full,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TitlebarAction {
+    ToggleShade,
+    ToggleMaximize,
+    ToggleMaximizeHorizontally,
+    ToggleMaximizeVertically,
+    Minimize,
+    None,
+    Lower,
+    Menu,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Desktop {
+    pub color_scheme: ColorScheme,
+    pub accent: Option<[u8; 3]>,
+    pub high_contrast: bool,
+    pub reduced_motion: bool,
+    pub font: String,
+    pub monospace_font: String,
+    pub text_scaling: f64,
+    pub antialiasing: Antialiasing,
+    pub subpixel_order: SubpixelOrder,
+    pub hinting: Hinting,
+    pub cursor_blink: bool,
+    pub cursor_blink_time: Duration,
+    pub cursor_blink_timeout: Duration,
+    pub animations: bool,
+    pub primary_paste: bool,
+    pub double_click: Duration,
+    pub button_layout: String,
+    pub double_click_titlebar: TitlebarAction,
+    pub middle_click_titlebar: TitlebarAction,
+    pub right_click_titlebar: TitlebarAction,
+}
+
+impl Default for Desktop {
+    fn default() -> Self {
+        Desktop {
+            color_scheme: ColorScheme::NoPreference,
+            accent: None,
+            high_contrast: false,
+            reduced_motion: false,
+            font: "Adwaita Sans 11".to_owned(),
+            monospace_font: "Adwaita Mono 11".to_owned(),
+            text_scaling: 1.0,
+            antialiasing: Antialiasing::Grayscale,
+            subpixel_order: SubpixelOrder::Rgb,
+            hinting: Hinting::Slight,
+            cursor_blink: true,
+            cursor_blink_time: Duration::from_millis(1200),
+            cursor_blink_timeout: Duration::from_secs(10),
+            animations: true,
+            primary_paste: false,
+            double_click: Duration::from_millis(400),
+            button_layout: "appmenu:close".to_owned(),
+            double_click_titlebar: TitlebarAction::ToggleMaximize,
+            middle_click_titlebar: TitlebarAction::None,
+            right_click_titlebar: TitlebarAction::Menu,
+        }
+    }
+}
+
+impl Desktop {
+    fn read(all: &All) -> Desktop {
+        let mut desktop = Desktop::default();
+        for (namespace, keys) in KEYS {
+            let Some(values) = all.get(namespace) else {
+                tracing::info!(
+                    namespace,
+                    "the desktop portal serves no settings in this namespace, so they keep \
+                     GNOME's defaults"
+                );
+                continue;
+            };
+            for key in keys {
+                match values.get(*key) {
+                    Some(value) => {
+                        desktop.set(namespace, key, value);
+                    }
+                    None => tracing::info!(
+                        namespace,
+                        key,
+                        "the desktop portal lacks a setting, so it keeps GNOME's default"
+                    ),
+                }
+            }
+        }
+        desktop
+    }
+
+    fn set(&mut self, namespace: &str, key: &str, value: &Variant<'_>) -> Option<bool> {
+        let value = innermost(value);
+        let changed = match (namespace, key) {
+            (APPEARANCE, "color-scheme") => assign(
+                &mut self.color_scheme,
+                u32::try_from(value).ok().map(|scheme| match scheme {
+                    1 => ColorScheme::Dark,
+                    2 => ColorScheme::Light,
+                    _ => ColorScheme::NoPreference,
+                }),
+                |defaults| defaults.color_scheme,
+                key,
+            ),
+            (APPEARANCE, "accent-color") => assign(
+                &mut self.accent,
+                accent(value),
+                |defaults| defaults.accent,
+                key,
+            ),
+            (APPEARANCE, "contrast") => assign(
+                &mut self.high_contrast,
+                u32::try_from(value).ok().map(|contrast| contrast == 1),
+                |defaults| defaults.high_contrast,
+                key,
+            ),
+            (APPEARANCE, "reduced-motion") => assign(
+                &mut self.reduced_motion,
+                u32::try_from(value).ok().map(|motion| motion == 1),
+                |defaults| defaults.reduced_motion,
+                key,
+            ),
+            (INTERFACE, "font-name") => assign(
+                &mut self.font,
+                String::try_from(value).ok(),
+                |defaults| defaults.font,
+                key,
+            ),
+            (INTERFACE, "monospace-font-name") => assign(
+                &mut self.monospace_font,
+                String::try_from(value).ok(),
+                |defaults| defaults.monospace_font,
+                key,
+            ),
+            (INTERFACE, "text-scaling-factor") => assign(
+                &mut self.text_scaling,
+                f64::try_from(value)
+                    .ok()
+                    .filter(|factor| factor.is_finite() && *factor > 0.0),
+                |defaults| defaults.text_scaling,
+                key,
+            ),
+            (INTERFACE, "font-antialiasing") => assign(
+                &mut self.antialiasing,
+                nick(value, |nick| match nick {
+                    "none" => Some(Antialiasing::None),
+                    "grayscale" => Some(Antialiasing::Grayscale),
+                    "rgba" => Some(Antialiasing::Rgba),
+                    _ => None,
+                }),
+                |defaults| defaults.antialiasing,
+                key,
+            ),
+            (INTERFACE, "font-rgba-order") => assign(
+                &mut self.subpixel_order,
+                nick(value, |nick| match nick {
+                    "rgb" => Some(SubpixelOrder::Rgb),
+                    "bgr" => Some(SubpixelOrder::Bgr),
+                    "vrgb" => Some(SubpixelOrder::Vrgb),
+                    "vbgr" => Some(SubpixelOrder::Vbgr),
+                    _ => None,
+                }),
+                |defaults| defaults.subpixel_order,
+                key,
+            ),
+            (INTERFACE, "font-hinting") => assign(
+                &mut self.hinting,
+                nick(value, |nick| match nick {
+                    "none" => Some(Hinting::None),
+                    "slight" => Some(Hinting::Slight),
+                    "medium" => Some(Hinting::Medium),
+                    "full" => Some(Hinting::Full),
+                    _ => None,
+                }),
+                |defaults| defaults.hinting,
+                key,
+            ),
+            (INTERFACE, "cursor-blink") => assign(
+                &mut self.cursor_blink,
+                bool::try_from(value).ok(),
+                |defaults| defaults.cursor_blink,
+                key,
+            ),
+            (INTERFACE, "cursor-blink-time") => assign(
+                &mut self.cursor_blink_time,
+                positive(value).map(Duration::from_millis),
+                |defaults| defaults.cursor_blink_time,
+                key,
+            ),
+            (INTERFACE, "cursor-blink-timeout") => assign(
+                &mut self.cursor_blink_timeout,
+                positive(value).map(Duration::from_secs),
+                |defaults| defaults.cursor_blink_timeout,
+                key,
+            ),
+            (INTERFACE, "enable-animations") => assign(
+                &mut self.animations,
+                bool::try_from(value).ok(),
+                |defaults| defaults.animations,
+                key,
+            ),
+            (INTERFACE, "gtk-enable-primary-paste") => assign(
+                &mut self.primary_paste,
+                bool::try_from(value).ok(),
+                |defaults| defaults.primary_paste,
+                key,
+            ),
+            (MOUSE, "double-click") => assign(
+                &mut self.double_click,
+                positive(value).map(Duration::from_millis),
+                |defaults| defaults.double_click,
+                key,
+            ),
+            (WM, "button-layout") => assign(
+                &mut self.button_layout,
+                String::try_from(value).ok(),
+                |defaults| defaults.button_layout,
+                key,
+            ),
+            (WM, "action-double-click-titlebar") => assign(
+                &mut self.double_click_titlebar,
+                nick(value, titlebar_action),
+                |defaults| defaults.double_click_titlebar,
+                key,
+            ),
+            (WM, "action-middle-click-titlebar") => assign(
+                &mut self.middle_click_titlebar,
+                nick(value, titlebar_action),
+                |defaults| defaults.middle_click_titlebar,
+                key,
+            ),
+            (WM, "action-right-click-titlebar") => assign(
+                &mut self.right_click_titlebar,
+                nick(value, titlebar_action),
+                |defaults| defaults.right_click_titlebar,
+                key,
+            ),
+            _ => return None,
+        };
+        Some(changed)
+    }
+}
+
+pub(crate) fn spawn(changes: Sender<Desktop>) {
+    let spawned = thread::Builder::new()
+        .name("dbus".to_owned())
+        .spawn(move || {
+            if let Err(error) = zbus::block_on(run(&changes)) {
+                tracing::warn!(%error, "rappel no longer follows the desktop's settings");
+            }
+        });
+    if let Err(error) = spawned {
+        tracing::warn!(
+            %error,
+            "cannot start the D-Bus thread, so the desktop's settings keep GNOME's defaults"
+        );
+    }
+}
+
+async fn run(changes: &Sender<Desktop>) -> Result<(), Error> {
+    let bus = Connection::session().await.map_err(|error| {
+        tracing::warn!(%error, "cannot connect to the session bus");
+        NO_SESSION_BUS
+    })?;
+    let mut owners = signals(
+        &bus,
+        BUS,
+        BUS,
+        Some("NameOwnerChanged"),
+        BUS_PATH,
+        Some(PORTAL),
+    )
+    .await?;
+    let mut changed = signals(
+        &bus,
+        PORTAL,
+        SETTINGS,
+        Some("SettingChanged"),
+        PORTAL_PATH,
+        None,
+    )
+    .await?;
+    let mut desktop = match read_all(&bus).await {
+        Ok(all) => Desktop::read(&all),
+        Err(_) => {
+            tracing::warn!(
+                "the desktop portal does not answer, so the desktop's settings keep GNOME's \
+                 defaults until it starts"
+            );
+            Desktop::default()
+        }
+    };
+    tracing::info!(?desktop, "the desktop's settings");
+    if changes.send(desktop.clone()).is_err() {
+        return Ok(());
+    }
+    loop {
+        let (index, message) = next(&mut [&mut changed, &mut owners]).await?;
+        let fresh = match index {
+            0 => match changed_setting(&mut desktop, &message) {
+                Some(()) => desktop.clone(),
+                None => continue,
+            },
+            _ => {
+                let owner: Result<(String, String, String), _> = message.body().deserialize();
+                if !owner.is_ok_and(|(_, _, new)| !new.is_empty()) {
+                    continue;
+                }
+                let Ok(all) = read_all(&bus).await else {
+                    continue;
+                };
+                let fresh = Desktop::read(&all);
+                if fresh == desktop {
+                    continue;
+                }
+                tracing::info!(desktop = ?fresh, "the desktop portal started again");
+                desktop = fresh;
+                desktop.clone()
+            }
+        };
+        if changes.send(fresh).is_err() {
+            return Ok(());
+        }
+    }
+}
+
+async fn read_all(bus: &Connection) -> Result<All, Error> {
+    let namespaces: Vec<&str> = KEYS.iter().map(|(namespace, _)| *namespace).collect();
+    let reply = call(bus, SETTINGS, "ReadAll", &(namespaces,)).await?;
+    reply.body().deserialize().map_err(bad_reply)
+}
+
+fn changed_setting(desktop: &mut Desktop, message: &Message) -> Option<()> {
+    let setting: Result<(String, String, OwnedVariant), _> = message.body().deserialize();
+    let (namespace, key, value) = setting
+        .inspect_err(|error| tracing::info!(%error, "skipped a setting that cannot be read"))
+        .ok()?;
+    if !desktop.set(&namespace, &key, &value)? {
+        return None;
+    }
+    tracing::info!(namespace, key, value = %*value, "a desktop setting changed");
+    Some(())
+}
+
+fn assign<T: PartialEq>(
+    slot: &mut T,
+    value: Option<T>,
+    default: impl FnOnce(Desktop) -> T,
+    key: &str,
+) -> bool {
+    let value = value.unwrap_or_else(|| {
+        tracing::warn!(
+            key,
+            "a desktop setting has a value that rappel cannot read, so it takes GNOME's default"
+        );
+        default(Desktop::default())
+    });
+    if *slot == value {
+        return false;
+    }
+    *slot = value;
+    true
+}
+
+fn innermost<'a, 'b>(mut value: &'a Variant<'b>) -> &'a Variant<'b> {
+    while let Variant::Variant(inner) = value {
+        value = inner;
+    }
+    value
+}
+
+fn accent(value: &Variant<'_>) -> Option<Option<[u8; 3]>> {
+    let (r, g, b) = <(f64, f64, f64)>::try_from(value).ok()?;
+    let channel = |c: f64| (0.0..=1.0).contains(&c).then(|| (c * 255.0).round() as u8);
+    Some(
+        channel(r)
+            .zip(channel(g))
+            .zip(channel(b))
+            .map(|((r, g), b)| [r, g, b]),
+    )
+}
+
+fn nick<T>(value: &Variant<'_>, parse: impl FnOnce(&str) -> Option<T>) -> Option<T> {
+    parse(<&str>::try_from(value).ok()?)
+}
+
+fn positive(value: &Variant<'_>) -> Option<u64> {
+    i32::try_from(value)
+        .ok()
+        .filter(|value| *value > 0)
+        .and_then(|value| u64::try_from(value).ok())
+}
+
+fn titlebar_action(nick: &str) -> Option<TitlebarAction> {
+    Some(match nick {
+        "toggle-shade" => TitlebarAction::ToggleShade,
+        "toggle-maximize" => TitlebarAction::ToggleMaximize,
+        "toggle-maximize-horizontally" => TitlebarAction::ToggleMaximizeHorizontally,
+        "toggle-maximize-vertically" => TitlebarAction::ToggleMaximizeVertically,
+        "minimize" => TitlebarAction::Minimize,
+        "none" => TitlebarAction::None,
+        "lower" => TitlebarAction::Lower,
+        "menu" => TitlebarAction::Menu,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn variant<'a>(value: impl Into<Variant<'a>>) -> OwnedVariant {
+        OwnedVariant::try_from(value.into()).unwrap()
+    }
+
+    fn gnome() -> All {
+        let appearance = HashMap::from([
+            ("color-scheme".to_owned(), variant(1u32)),
+            (
+                "accent-color".to_owned(),
+                variant(Variant::new((1.0, 0.5, 0.0))),
+            ),
+            ("contrast".to_owned(), variant(1u32)),
+            ("reduced-motion".to_owned(), variant(1u32)),
+        ]);
+        let interface = HashMap::from([
+            ("font-name".to_owned(), variant("Ubuntu Sans 11")),
+            (
+                "monospace-font-name".to_owned(),
+                variant("Ubuntu Sans Mono 11"),
+            ),
+            ("text-scaling-factor".to_owned(), variant(1.25)),
+            ("font-antialiasing".to_owned(), variant("rgba")),
+            ("font-rgba-order".to_owned(), variant("bgr")),
+            ("font-hinting".to_owned(), variant("full")),
+            ("cursor-blink".to_owned(), variant(false)),
+            ("cursor-blink-time".to_owned(), variant(1000i32)),
+            ("cursor-blink-timeout".to_owned(), variant(5i32)),
+            ("enable-animations".to_owned(), variant(false)),
+            ("gtk-enable-primary-paste".to_owned(), variant(true)),
+            ("gtk-theme".to_owned(), variant("Yaru")),
+        ]);
+        let mouse = HashMap::from([("double-click".to_owned(), variant(300i32))]);
+        let wm = HashMap::from([
+            (
+                "button-layout".to_owned(),
+                variant(":minimize,maximize,close"),
+            ),
+            (
+                "action-double-click-titlebar".to_owned(),
+                variant("minimize"),
+            ),
+            ("action-middle-click-titlebar".to_owned(), variant("lower")),
+            ("action-right-click-titlebar".to_owned(), variant("none")),
+        ]);
+        HashMap::from([
+            (APPEARANCE.to_owned(), appearance),
+            (INTERFACE.to_owned(), interface),
+            (MOUSE.to_owned(), mouse),
+            (WM.to_owned(), wm),
+        ])
+    }
+
+    // Exercises reading the settings that the portal serves.
+    // Simulates the reply of GNOME's portal to ReadAll on a desktop where
+    // every setting rappel reads differs from GNOME's default, with a key
+    // that rappel does not read.
+    #[test]
+    fn reads_the_settings_of_the_portal() {
+        // Every setting comes from the reply.
+        let desktop = Desktop::read(&gnome());
+        assert_eq!(
+            desktop,
+            Desktop {
+                color_scheme: ColorScheme::Dark,
+                accent: Some([255, 128, 0]),
+                high_contrast: true,
+                reduced_motion: true,
+                font: "Ubuntu Sans 11".to_owned(),
+                monospace_font: "Ubuntu Sans Mono 11".to_owned(),
+                text_scaling: 1.25,
+                antialiasing: Antialiasing::Rgba,
+                subpixel_order: SubpixelOrder::Bgr,
+                hinting: Hinting::Full,
+                cursor_blink: false,
+                cursor_blink_time: Duration::from_millis(1000),
+                cursor_blink_timeout: Duration::from_secs(5),
+                animations: false,
+                primary_paste: true,
+                double_click: Duration::from_millis(300),
+                button_layout: ":minimize,maximize,close".to_owned(),
+                double_click_titlebar: TitlebarAction::Minimize,
+                middle_click_titlebar: TitlebarAction::Lower,
+                right_click_titlebar: TitlebarAction::None,
+            }
+        );
+    }
+
+    // Exercises the settings that the portal does not give.
+    // Simulates a portal with no GNOME namespaces, as KDE's, one that
+    // lacks a key, and one that sends values of the wrong type or outside
+    // their range.
+    #[test]
+    fn keeps_gnome_defaults_for_what_the_portal_lacks() {
+        // Without any namespace every setting keeps GNOME's default.
+        assert_eq!(Desktop::read(&HashMap::new()), Desktop::default());
+        // A missing key keeps its default, and the others are read.
+        let mut all = gnome();
+        all.get_mut(INTERFACE)
+            .unwrap()
+            .remove("monospace-font-name");
+        let desktop = Desktop::read(&all);
+        assert_eq!(desktop.monospace_font, "Adwaita Mono 11");
+        assert_eq!(desktop.font, "Ubuntu Sans 11");
+        // A value of the wrong type, an unknown name or a number out of
+        // range takes the default.
+        let interface = all.get_mut(INTERFACE).unwrap();
+        interface.insert("font-name".to_owned(), variant(11i32));
+        interface.insert("font-hinting".to_owned(), variant("extreme"));
+        interface.insert("cursor-blink-time".to_owned(), variant(0i32));
+        interface.insert("text-scaling-factor".to_owned(), variant(f64::NAN));
+        let desktop = Desktop::read(&all);
+        assert_eq!(desktop.font, "Adwaita Sans 11");
+        assert_eq!(desktop.hinting, Hinting::Slight);
+        assert_eq!(desktop.cursor_blink_time, Duration::from_millis(1200));
+        assert_eq!(desktop.text_scaling, 1.0);
+    }
+
+    // Exercises the values of the appearance keys that the spec defines.
+    // Simulates a portal that sends unknown values, which the spec reads as
+    // no preference, and an accent outside the sRGB range, which it reads
+    // as no accent.
+    #[test]
+    fn reads_unknown_appearance_values_as_no_preference() {
+        let mut desktop = Desktop::read(&gnome());
+        // An unknown color scheme, contrast or motion is no preference.
+        assert_eq!(
+            desktop.set(APPEARANCE, "color-scheme", &Variant::from(7u32)),
+            Some(true)
+        );
+        assert_eq!(desktop.color_scheme, ColorScheme::NoPreference);
+        assert_eq!(
+            desktop.set(APPEARANCE, "contrast", &Variant::from(2u32)),
+            Some(true)
+        );
+        assert!(!desktop.high_contrast);
+        assert_eq!(
+            desktop.set(APPEARANCE, "reduced-motion", &Variant::from(9u32)),
+            Some(true)
+        );
+        assert!(!desktop.reduced_motion);
+        // An accent outside the range is no accent.
+        let outside = Variant::new((1.5, 0.0, 0.0));
+        assert_eq!(
+            desktop.set(APPEARANCE, "accent-color", &outside),
+            Some(true)
+        );
+        assert_eq!(desktop.accent, None);
+    }
+
+    // Exercises reading a SettingChanged signal.
+    // Simulates a signal with the arguments of the spec, the same signal
+    // again, and one whose arguments have other types.
+    #[test]
+    fn reads_the_signals_of_changes() {
+        let mut desktop = Desktop::default();
+        // A signal with the spec's arguments changes the setting.
+        let dark = Message::signal(PORTAL_PATH, SETTINGS, "SettingChanged")
+            .build(&(APPEARANCE, "color-scheme", Variant::from(1u32)))
+            .unwrap();
+        assert_eq!(changed_setting(&mut desktop, &dark), Some(()));
+        assert_eq!(desktop.color_scheme, ColorScheme::Dark);
+        // The same signal again changes nothing.
+        assert_eq!(changed_setting(&mut desktop, &dark), None);
+        // A signal whose arguments have other types is skipped.
+        let malformed = Message::signal(PORTAL_PATH, SETTINGS, "SettingChanged")
+            .build(&(APPEARANCE, 1u32))
+            .unwrap();
+        assert_eq!(changed_setting(&mut desktop, &malformed), None);
+        assert_eq!(
+            desktop,
+            Desktop {
+                color_scheme: ColorScheme::Dark,
+                ..Desktop::default()
+            }
+        );
+    }
+
+    // Exercises applying a change that the portal signals.
+    // Simulates SettingChanged for a setting rappel reads, again with the
+    // same value, for a key it does not read, and a value wrapped in a
+    // second variant, as the deprecated Read returns it.
+    #[test]
+    fn applies_the_changes_it_reads() {
+        let mut desktop = Desktop::default();
+        // A new value changes the setting.
+        let dark = Variant::from(1u32);
+        assert_eq!(desktop.set(APPEARANCE, "color-scheme", &dark), Some(true));
+        assert_eq!(desktop.color_scheme, ColorScheme::Dark);
+        // The same value again changes nothing.
+        assert_eq!(desktop.set(APPEARANCE, "color-scheme", &dark), Some(false));
+        // A key that rappel does not read is skipped.
+        assert_eq!(
+            desktop.set(INTERFACE, "gtk-theme", &Variant::from("Yaru")),
+            None
+        );
+        assert_eq!(
+            desktop.set(INTERFACE, "color-scheme", &Variant::from("prefer-light")),
+            None
+        );
+        assert_eq!(
+            desktop,
+            Desktop {
+                color_scheme: ColorScheme::Dark,
+                ..Desktop::default()
+            }
+        );
+        // A value in a second variant is read through it.
+        let wrapped = Variant::Variant(Box::new(Variant::from("Ubuntu Mono 13")));
+        assert_eq!(
+            desktop.set(INTERFACE, "monospace-font-name", &wrapped),
+            Some(true)
+        );
+        assert_eq!(desktop.monospace_font, "Ubuntu Mono 13");
+    }
+}

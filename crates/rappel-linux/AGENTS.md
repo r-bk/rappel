@@ -72,11 +72,11 @@ The root `AGENTS.md` applies; these invariants add to it.
   for a new one that Mutter ignores would empty the selection.
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`.
-- The hotkey, the name `io.rbk.rappel`, a forwarded command and the
-  top-bar icon each run on a D-Bus thread of their own, with a connection
-  of their own, the only async code here. Their tests run rappel as a
-  client of a `rappel-harness` session: in the test process, the threads
-  would reach the developer's own session bus and portals.
+- The hotkey, the name `io.rbk.rappel`, a forwarded command, the top-bar
+  icon and the desktop's settings each run on a D-Bus thread of their own,
+  with a connection of their own, the only async code here. Their tests run
+  rappel as a client of a `rappel-harness` session: in the test process, the
+  threads would reach the developer's own session bus and portals.
 - The hotkey reaches the binary as a `Toggle` request, as the command of
   `rappel toggle` does. `ActivateAction` of `org.freedesktop.Application`
   runs the actions `toggle` and `quit` of the desktop file as the commands
@@ -93,6 +93,14 @@ The root `AGENTS.md` applies; these invariants add to it.
   and reads `ServiceUnknown`, `NameHasNoOwner` and `NoReply`, which the bus
   sends when the callee leaves without a reply, as no rappel running.
   `claim` and `forward` give up after 5 s without an answer.
+- The desktop's settings come from the Settings portal. The thread listens
+  to `SettingChanged` and to the portal's owner before it calls `ReadAll`,
+  so that no change is lost, and calls `ReadAll` again whenever the portal
+  starts again. A setting the portal lacks takes GNOME's default, logged at
+  `info`, since many portals lack some; one whose value cannot be read takes
+  it with a warning. The binary gets every setting as an `Event::Desktop`:
+  once after the first `ReadAll`, and again after each change of a value.
+  `follow_desktop` does not wait for it.
 - The top-bar icon is a StatusNotifierItem at `/StatusNotifierItem`, with
   its dbusmenu menu at `/MenuBar`. It registers that path with
   `org.kde.StatusNotifierWatcher`, which takes the bus name from the
