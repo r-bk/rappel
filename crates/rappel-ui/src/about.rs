@@ -1,6 +1,6 @@
 use rappel_text::Error;
 
-use crate::{FontStyle, Fonts, Glyph, Placed, Rgba, Row, StripView};
+use crate::{FontStyle, Fonts, Glyph, Placed, Rgba, Row, StripView, Theme};
 
 const PADDING_X: f64 = 32.0;
 const PADDING_Y: f64 = 24.0;
@@ -15,14 +15,19 @@ pub struct AboutView {
 }
 
 impl AboutView {
-    pub fn new(title: &str, lines: Vec<String>, color: Rgba) -> Self {
+    pub fn new(title: &str, lines: Vec<String>, theme: &Theme) -> Self {
         AboutView {
             lines,
-            color,
-            strip: StripView::new(title, false),
+            color: theme.palette.foreground,
+            strip: StripView::new(title, false, theme.strip),
             glyphs: Vec::new(),
             placed: Vec::new(),
         }
+    }
+
+    pub fn set_theme(&mut self, theme: &Theme) {
+        self.color = theme.palette.foreground;
+        self.strip.set_colors(theme.strip);
     }
 
     pub fn set_focus(&mut self, focused: bool) {
@@ -121,6 +126,7 @@ fn device(logical: f64, scale: f64) -> u32 {
 #[cfg(test)]
 mod tests {
     use rappel_text::{Antialias, Discovery, RasterKind};
+    use rappel_vt::ColorScheme;
 
     use super::*;
 
@@ -141,7 +147,8 @@ mod tests {
             return;
         };
         let lines = vec!["rappel 0.0.0".to_owned(), "built 1763400000".to_owned()];
-        let mut view = AboutView::new("About rappel", lines, Rgba::opaque(0xff, 0xff, 0xff));
+        let theme = Theme::gnome(ColorScheme::Dark, None, false);
+        let mut view = AboutView::new("About rappel", lines, &theme);
         let cell = fonts.cell(1.0).unwrap();
         // The window is at least 360 px wide, and as high as the strip, the
         // padding and one cell for each line.
@@ -169,8 +176,24 @@ mod tests {
             .max()
             .unwrap();
         assert!(bottom < height as i32);
+        // The lines take the theme's foreground.
+        assert!(
+            body.glyphs
+                .iter()
+                .all(|glyph| glyph.color == theme.palette.foreground)
+        );
         // At scale 2 the window grows with the scale.
         let (wide, high) = view.size(&mut fonts, 2.0).unwrap();
         assert!(wide >= 2 * 360 && high > height, "{wide}x{high}");
+        // A new theme colors the lines and the strip.
+        let light = Theme::gnome(ColorScheme::Light, None, false);
+        view.set_theme(&light);
+        let [strip, body] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        assert_eq!(strip.backgrounds[0].color, light.strip.backdrop);
+        assert!(
+            body.glyphs
+                .iter()
+                .all(|glyph| glyph.color == light.palette.foreground)
+        );
     }
 }

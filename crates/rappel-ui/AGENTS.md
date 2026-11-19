@@ -34,14 +34,15 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   change. A move of its place up or down changes only the tops. It reads
   the damage of each snapshot only once, so it must see every snapshot
   taken into the same `Snapshot`.
-- The strip of window mode, `StripView`, takes the sizes and colors of
-  the default title bar of libadwaita in its dark style: 37 px tall, its
-  title in the middle in the bold terminal font, and a close button at the
-  right, which fade while the window lacks the focus. Each character of
-  the title comes from the font that covers it, and the title stops before
-  the close button; the strip places no more of it than fits, since a
-  program may set a title of 64 KiB. The strip is laid out again only when
-  its title, the focus, the width or the scale change.
+- The strip of window mode, `StripView`, takes the sizes of the default
+  title bar of libadwaita and the colors that the theme gives it: 37 px
+  tall, its title in the middle in the bold terminal font, a close button
+  at the right, which fade to half their opacity while the window lacks
+  the focus, and a line 1 px thick along its bottom edge. Each character
+  of the title comes from the font that covers it, and the title stops
+  before the close button; the strip places no more of it than fits, since
+  a program may set a title of 64 KiB. The strip is laid out again only
+  when its title, the focus, its colors, the width or the scale change.
 - `AboutView` lays out the About window: the strip of window mode with
   its title, and below it the lines that the binary gives, left-aligned
   32 px from the left edge, in the regular terminal font, with the block
