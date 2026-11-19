@@ -1,8 +1,9 @@
 mod common;
 
-use common::{configure, default_band, lavapipe, logged, logs, session, start_with, work_area};
+use common::{
+    configure, default_band, lavapipe, logged, logs, session, start_with, theme, work_area,
+};
 use rappel_harness::{Client, Session};
-use rappel_ui::Palette;
 
 type Probes = Vec<(u32, u32)>;
 
@@ -14,7 +15,7 @@ fn rgb(pixel: [u8; 4]) -> [u8; 3] {
 }
 
 fn background() -> [u8; 3] {
-    let color = Palette::default().background;
+    let color = theme().palette.background;
     [color.r, color.g, color.b]
 }
 

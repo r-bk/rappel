@@ -5,12 +5,13 @@ use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, Style, Underline}
 
 use crate::{
     Area, Decoration, FontStyle, Fonts, Glyph, LineStyle, Palette, Placed, Rect, Rgba, Row, Scene,
+    Theme, theme::over,
 };
 
 const FAINT_ALPHA: u8 = 128;
 
 pub struct TerminalView {
-    palette: Palette,
+    theme: Theme,
     focused: bool,
     scale: Option<f64>,
     layout: Layout,
@@ -28,6 +29,7 @@ struct Layout {
     spare: Vec<RowLayout>,
     context: Option<Context>,
     block: Option<(u64, Range<usize>)>,
+    focused: Option<bool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -80,9 +82,9 @@ struct Defaults {
 }
 
 impl TerminalView {
-    pub fn new(palette: Palette) -> Self {
+    pub fn new(theme: Theme) -> Self {
         TerminalView {
-            palette,
+            theme,
             focused: true,
             scale: None,
             layout: Layout::default(),
@@ -93,6 +95,13 @@ impl TerminalView {
 
     pub fn set_focus(&mut self, focused: bool) {
         self.focused = focused;
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        if self.theme != theme {
+            self.theme = theme;
+            self.layout.context = None;
+        }
     }
 
     pub fn scene(
@@ -108,7 +117,7 @@ impl TerminalView {
             .and_then(|cell| Ok((cell, fonts.strokes(scale)?)));
         let (cell, strokes) = metrics.inspect_err(|_| self.layout.context = None)?;
         let TerminalView {
-            palette,
+            theme,
             focused,
             scale: laid_out,
             layout,
@@ -120,7 +129,7 @@ impl TerminalView {
             layout.context = None;
         }
         let origin = (place.x, place.y);
-        layout.build(snapshot, (cell, strokes), origin, palette, *focused);
+        layout.build(snapshot, (cell, strokes), origin, theme, *focused);
         for (row, cells) in layout.rows.iter_mut().zip(snapshot.rows()) {
             if !row.damaged {
                 continue;
@@ -179,10 +188,11 @@ impl Layout {
         snapshot: &Snapshot,
         (cell, strokes): (CellMetrics, Strokes),
         (left, top): (i32, i32),
-        palette: &Palette,
+        theme: &Theme,
         focused: bool,
     ) {
         self.cursor.clear();
+        let palette = &theme.palette;
         let stripes = Stripes::new(cell, strokes);
         let defaults = if snapshot.reverse_video() {
             Defaults {
@@ -204,6 +214,18 @@ impl Layout {
             left,
         };
         let all = self.context.replace(context) != Some(context);
+        let refocused = self.focused.replace(focused) != Some(focused);
+        let reverse = snapshot.reverse_video();
+        let cursor = if reverse {
+            theme.reverse_cursor
+        } else {
+            theme.cursor
+        };
+        let selection = match (focused, reverse) {
+            (true, _) => theme.selection,
+            (false, false) => theme.unfocused_selection,
+            (false, true) => theme.reverse_unfocused_selection,
+        };
         let shape = snapshot.cursor().shape;
         let cells = cursor_cells(snapshot);
         let block = cells
@@ -225,8 +247,11 @@ impl Layout {
             .extend(self.rows.drain(..).map(|row| (row.id, row)));
         for (r, row) in snapshot.rows().iter().enumerate() {
             let kept = self.kept.remove(&row.id());
-            let damaged =
-                all || row.damaged() || kept.is_none() || (moved && holds_block(row.id()));
+            let damaged = all
+                || row.damaged()
+                || kept.is_none()
+                || (moved && holds_block(row.id()))
+                || (refocused && row.selected().is_some());
             let mut out = kept.or_else(|| self.spare.pop()).unwrap_or_default();
             out.id = row.id();
             out.top = top + r as i32 * height;
@@ -250,7 +275,13 @@ impl Layout {
                     .as_ref()
                     .is_some_and(|(line, cols)| *line == r && cols.contains(&c));
                 let style = content.style();
-                let (color, fill) = colors(style, palette, defaults, in_selection, in_cursor);
+                let (color, fill) = colors(
+                    style,
+                    palette,
+                    defaults,
+                    in_selection.then_some(selection),
+                    in_cursor.then_some(cursor),
+                );
                 match (&mut run, fill) {
                     (Some(rect), Some(fill)) if rect.color == fill => rect.width += cell.width,
                     (run, fill) => {
@@ -323,7 +354,7 @@ impl Layout {
                 y,
                 width,
                 height,
-                color: defaults.foreground,
+                color: cursor,
             };
             match (focused, shape) {
                 (true, CursorShape::Block) => {}
@@ -402,20 +433,22 @@ fn colors(
     style: &Style,
     palette: &Palette,
     defaults: Defaults,
-    selected: bool,
-    cursor: bool,
+    selection: Option<Rgba>,
+    cursor: Option<Rgba>,
 ) -> (Rgba, Option<Rgba>) {
-    if cursor {
-        return (defaults.background, Some(defaults.foreground));
+    if let Some(cursor) = cursor {
+        return (defaults.background, Some(cursor));
     }
     let foreground = palette.color(style.fg).unwrap_or(defaults.foreground);
     let background = palette.color(style.bg);
-    let (mut color, fill) = if selected {
-        (defaults.background, Some(defaults.foreground))
-    } else if style.attrs.contains(Attrs::INVERSE) {
+    let (mut color, fill) = if style.attrs.contains(Attrs::INVERSE) {
         (background.unwrap_or(defaults.background), Some(foreground))
     } else {
         (foreground, background)
+    };
+    let fill = match selection {
+        Some(selection) => Some(over(selection, fill.unwrap_or(defaults.background))),
+        None => fill,
     };
     if style.attrs.contains(Attrs::FAINT) {
         color.a = FAINT_ALPHA;
@@ -474,7 +507,7 @@ mod tests {
     use std::{fmt::Write, rc::Rc};
 
     use rappel_text::{Antialias, Bitmap, Discovery, Format, RasterKind, Stroke};
-    use rappel_vt::{SelectionKind, Terminal};
+    use rappel_vt::{ColorScheme, SelectionKind, Terminal};
 
     use super::*;
 
@@ -494,6 +527,10 @@ mod tests {
         },
     };
     const HIDE_CURSOR: &str = "\x1b[?25l";
+
+    fn theme() -> Theme {
+        Theme::gnome(ColorScheme::Dark, None, false)
+    }
 
     fn terminal(cols: u16, rows: u16, input: &str) -> Terminal {
         let mut term = Terminal::new(cols, rows);
@@ -524,9 +561,8 @@ mod tests {
 
         fn build(&mut self, term: &mut Terminal, cell: CellMetrics, focused: bool) -> Vec<bool> {
             term.snapshot(&mut self.snap);
-            let palette = Palette::default();
             self.layout
-                .build(&self.snap, (cell, STROKES), self.origin, &palette, focused);
+                .build(&self.snap, (cell, STROKES), self.origin, &theme(), focused);
             self.layout.rows.iter().map(|row| row.damaged).collect()
         }
     }
@@ -538,8 +574,7 @@ mod tests {
     fn lay_out_at(term: &mut Terminal, focused: bool, origin: (i32, i32)) -> (Snapshot, Layout) {
         let snap = snapshot(term);
         let mut layout = Layout::default();
-        let palette = Palette::default();
-        layout.build(&snap, (CELL, STROKES), origin, &palette, focused);
+        layout.build(&snap, (CELL, STROKES), origin, &theme(), focused);
         (snap, layout)
     }
 
@@ -640,7 +675,7 @@ mod tests {
     fn draws_text_in_the_default_colors() {
         let mut term = terminal(8, 2, &format!("{HIDE_CURSOR}ab c\r\nd"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
+        background #1d1d20
         text 0:0 at 0,15 "a" Regular #ffffff
         text 0:1 at 10,15 "b" Regular #ffffff
         text 0:3 at 30,15 "c" Regular #ffffff
@@ -660,9 +695,9 @@ mod tests {
             &format!("{HIDE_CURSOR}\x1b[41mab\x1b[42mc\x1b[m d\x1b[48;2;0;0;0me"),
         );
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
-        fill 0,0 20x20 #d30808
-        fill 20,0 10x20 #5aa80f
+        background #1d1d20
+        fill 0,0 20x20 #ed333b
+        fill 20,0 10x20 #26a269
         fill 50,0 10x20 #000000
         text 0:0 at 0,15 "a" Regular #ffffff
         text 0:1 at 10,15 "b" Regular #ffffff
@@ -679,19 +714,20 @@ mod tests {
     fn swaps_the_colors_of_inverse_cells() {
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[7mA\x1b[31;42mB"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
+        background #1d1d20
         fill 0,0 10x20 #ffffff
-        fill 10,0 10x20 #d30808
-        text 0:0 at 0,15 "A" Regular #000000
-        text 0:1 at 10,15 "B" Regular #5aa80f
+        fill 10,0 10x20 #ed333b
+        text 0:0 at 0,15 "A" Regular #1d1d20
+        text 0:1 at 10,15 "B" Regular #26a269
         "#);
     }
 
     // Exercises the selection.
     // Simulates a drag over the first four cells of a row whose first
-    // three cells are red and whose second one is inverse.
+    // three cells are red and whose second one is inverse, in a focused
+    // window and in one that lost the focus.
     #[test]
-    fn draws_the_selection_in_the_inverted_default_colors() {
+    fn mixes_the_accent_into_the_selection() {
         let mut term = terminal(
             8,
             1,
@@ -699,13 +735,30 @@ mod tests {
         );
         term.select(0, 0, SelectionKind::Cells);
         term.extend_selection(0, 3);
+        // Each selected cell mixes the accent at 30% into its background,
+        // the default one or the red of the inverse cell, and its text
+        // keeps its color.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
-        fill 0,0 40x20 #ffffff
-        text 0:0 at 0,15 "h" Regular #000000
-        text 0:1 at 10,15 "e" Regular #000000
-        text 0:2 at 20,15 "l" Regular #000000
-        text 0:3 at 30,15 "l" Regular #000000
+        background #1d1d20
+        fill 0,0 10x20 #243c5b
+        fill 10,0 10x20 #b54b6e
+        fill 20,0 20x20 #243c5b
+        text 0:0 at 0,15 "h" Regular #ed333b
+        text 0:1 at 10,15 "e" Regular #1d1d20
+        text 0:2 at 20,15 "l" Regular #ed333b
+        text 0:3 at 30,15 "l" Regular #ffffff
+        text 0:4 at 40,15 "o" Regular #ffffff
+        "#);
+        // Without the focus the cells mix the foreground at 10% instead.
+        insta::assert_snapshot!(dump(&mut term, false), @r#"
+        background #1d1d20
+        fill 0,0 10x20 #343437
+        fill 10,0 10x20 #ef484f
+        fill 20,0 20x20 #343437
+        text 0:0 at 0,15 "h" Regular #ed333b
+        text 0:1 at 10,15 "e" Regular #1d1d20
+        text 0:2 at 20,15 "l" Regular #ed333b
+        text 0:3 at 30,15 "l" Regular #ffffff
         text 0:4 at 40,15 "o" Regular #ffffff
         "#);
     }
@@ -717,25 +770,56 @@ mod tests {
     fn applies_the_block_cursor_as_cell_colors() {
         let mut term = terminal(4, 1, "\x1b[2;41mab\x1b[1G");
         term.select(0, 0, SelectionKind::Cells);
-        // The cursor cell takes the default foreground as its background
-        // and the default background as its text color, over the
-        // selection and without the fading of SGR 2.
+        // The cursor cell takes the cursor color of the theme as its
+        // background and the default background as its text color, over
+        // the selection and without the fading of SGR 2.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
-        fill 0,0 10x20 #ffffff
-        fill 10,0 10x20 #d30808
-        text 0:0 at 0,15 "a" Regular #000000
+        background #1d1d20
+        fill 0,0 10x20 #81d0ff
+        fill 10,0 10x20 #ed333b
+        text 0:0 at 0,15 "a" Regular #1d1d20
         text 0:1 at 10,15 "b" Regular #ffffff/80
         "#);
         // On an empty cell the cursor is a filled cell.
         term.clear_selection();
         term.advance(b"\x1b[3G");
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
-        fill 0,0 20x20 #d30808
-        fill 20,0 10x20 #ffffff
+        background #1d1d20
+        fill 0,0 20x20 #ed333b
+        fill 20,0 10x20 #81d0ff
         text 0:0 at 0,15 "a" Regular #ffffff/80
         text 0:1 at 10,15 "b" Regular #ffffff/80
+        "#);
+    }
+
+    // Exercises the cursor and the selection in reverse video.
+    // Simulates DECSCNM, which a visual bell sets, over a selected letter
+    // with the cursor on the next one, focused and unfocused.
+    #[test]
+    fn keeps_the_cursor_and_the_selection_visible_in_reverse_video() {
+        let mut term = terminal(4, 1, "\x1b[?5hab\x1b[2G");
+        term.select(0, 0, SelectionKind::Cells);
+        // The block takes the cursor color of the light style, which
+        // contrasts with the white background, and the selection mixes the
+        // accent into white.
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #ffffff
+        fill 0,0 10x20 #c2daf7
+        fill 10,0 10x20 #0461be
+        text 0:0 at 0,15 "a" Regular #1d1d20
+        text 0:1 at 10,15 "b" Regular #ffffff
+        "#);
+        // Without the focus the frame keeps that color, and the selection
+        // mixes the dark foreground of reverse video at 10%.
+        insta::assert_snapshot!(dump(&mut term, false), @r#"
+        background #ffffff
+        fill 0,0 10x20 #e8e8e8
+        cursor 10,0 10x1 #0461be
+        cursor 10,19 10x1 #0461be
+        cursor 10,1 1x18 #0461be
+        cursor 19,1 1x18 #0461be
+        text 0:0 at 0,15 "a" Regular #1d1d20
+        text 0:1 at 10,15 "b" Regular #1d1d20
         "#);
     }
 
@@ -747,9 +831,9 @@ mod tests {
         let mut term = terminal(4, 1, "\u{4e2d}\r");
         let first = dump(&mut term, true);
         insta::assert_snapshot!(first, @r#"
-        background #000000
-        fill 0,0 20x20 #ffffff
-        text 0:0 at 0,15 "\u{4e2d}" Regular #000000
+        background #1d1d20
+        fill 0,0 20x20 #81d0ff
+        text 0:0 at 0,15 "\u{4e2d}" Regular #1d1d20
         "#);
         // On the second cell the cursor still covers both.
         term.advance(b"\x1b[2G");
@@ -784,8 +868,8 @@ mod tests {
         // cell, and leaves the cell colors alone.
         let mut term = terminal(4, 1, "\x1b[6 qab");
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
-        cursor 20,0 1x20 #ffffff
+        background #1d1d20
+        cursor 20,0 1x20 #81d0ff
         text 0:0 at 0,15 "a" Regular #ffffff
         text 0:1 at 10,15 "b" Regular #ffffff
         "#);
@@ -793,8 +877,8 @@ mod tests {
         // a wide character.
         let mut term = terminal(4, 1, "\x1b[4 q\u{4e2d}\r");
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
-        cursor 0,17 20x1 #ffffff
+        background #1d1d20
+        cursor 0,17 20x1 #81d0ff
         text 0:0 at 0,15 "\u{4e2d}" Regular #ffffff
         "#);
     }
@@ -808,23 +892,24 @@ mod tests {
         // underline around the cell.
         let mut term = terminal(4, 1, "\x1b[6 qa\r");
         insta::assert_snapshot!(dump(&mut term, false), @r#"
-        background #000000
-        cursor 0,0 10x1 #ffffff
-        cursor 0,19 10x1 #ffffff
-        cursor 0,1 1x18 #ffffff
-        cursor 9,1 1x18 #ffffff
+        background #1d1d20
+        cursor 0,0 10x1 #81d0ff
+        cursor 0,19 10x1 #81d0ff
+        cursor 0,1 1x18 #81d0ff
+        cursor 9,1 1x18 #81d0ff
         text 0:0 at 0,15 "a" Regular #ffffff
         "#);
-        // Around a wide character it frames both cells, in the default
-        // foreground of reverse video.
+        // Around a wide character it frames both cells, in reverse video in
+        // the cursor color of the opposite style, which contrasts with the
+        // swapped background.
         let mut term = terminal(4, 1, "\x1b[?5h\u{4e2d}\r");
         insta::assert_snapshot!(dump(&mut term, false), @r#"
         background #ffffff
-        cursor 0,0 20x1 #000000
-        cursor 0,19 20x1 #000000
-        cursor 0,1 1x18 #000000
-        cursor 19,1 1x18 #000000
-        text 0:0 at 0,15 "\u{4e2d}" Regular #000000
+        cursor 0,0 20x1 #0461be
+        cursor 0,19 20x1 #0461be
+        cursor 0,1 1x18 #0461be
+        cursor 19,1 1x18 #0461be
+        text 0:0 at 0,15 "\u{4e2d}" Regular #1d1d20
         "#);
     }
 
@@ -854,8 +939,8 @@ mod tests {
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[?5ha\x1b[31mb"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
         background #ffffff
-        text 0:0 at 0,15 "a" Regular #000000
-        text 0:1 at 10,15 "b" Regular #d30808
+        text 0:0 at 0,15 "a" Regular #1d1d20
+        text 0:1 at 10,15 "b" Regular #ed333b
         "#);
     }
 
@@ -870,7 +955,7 @@ mod tests {
         );
         // The hidden letter draws no glyph.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
+        background #1d1d20
         text 0:0 at 0,15 "a" Regular #ffffff/80
         text 0:2 at 20,15 "c" Bold #ffffff
         text 0:3 at 30,15 "d" Italic #ffffff
@@ -885,7 +970,7 @@ mod tests {
     fn draws_a_wide_character_and_a_cluster_once() {
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\u{4e2d}e\u{301}"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
+        background #1d1d20
         text 0:0 at 0,15 "\u{4e2d}" Regular #ffffff
         text 0:2 at 20,15 "e\u{301}" Regular #ffffff
         "#);
@@ -905,7 +990,7 @@ mod tests {
         // the 4 px of its wave plus a stroke, raised to end at the bottom
         // of the cell; dotted and dashed lines lie where a single one does.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
+        background #1d1d20
         line 0,17 10x1 by 1 Single #ffffff
         line 10,16 10x3 by 1 Double #ffffff
         line 20,15 10x5 by 1 Curly #ffffff
@@ -933,13 +1018,13 @@ mod tests {
         // SGR 58 colors the underline blue, at the alpha of faint text;
         // without it the underline takes the color of the text.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
-        line 0,17 10x1 by 1 Single #4071ad
-        line 10,17 10x1 by 1 Single #4071ad/80
-        line 20,17 10x1 by 1 Single #d30808
-        text 0:0 at 0,15 "a" Regular #d30808
-        text 0:1 at 10,15 "b" Regular #d30808/80
-        text 0:2 at 20,15 "c" Regular #d30808
+        background #1d1d20
+        line 0,17 10x1 by 1 Single #3584e4
+        line 10,17 10x1 by 1 Single #3584e4/80
+        line 20,17 10x1 by 1 Single #ed333b
+        text 0:0 at 0,15 "a" Regular #ed333b
+        text 0:1 at 10,15 "b" Regular #ed333b/80
+        text 0:2 at 20,15 "c" Regular #ed333b
         "#);
         // Under the cursor the underline takes the text color of the
         // cursor.
@@ -947,7 +1032,7 @@ mod tests {
         let (_, layout) = lay_out(&mut term, true);
         assert_eq!(
             layout.rows[0].decorations[0].color,
-            Palette::default().background
+            theme().palette.background
         );
     }
 
@@ -957,7 +1042,7 @@ mod tests {
     fn strikes_and_overlines_cells() {
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[9ma\x1b[29;53mb"));
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
+        background #1d1d20
         line 0,9 10x1 by 1 Single #ffffff
         line 10,0 10x1 by 1 Single #ffffff
         text 0:0 at 0,15 "a" Regular #ffffff
@@ -974,7 +1059,7 @@ mod tests {
         // The space and both halves of the wide character are underlined;
         // the hidden letter has neither glyph nor lines.
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
+        background #1d1d20
         line 0,17 10x1 by 1 Single #ffffff
         line 10,17 10x1 by 1 Single #ffffff
         line 20,17 10x1 by 1 Single #ffffff
@@ -1121,6 +1206,22 @@ mod tests {
         assert_eq!(frames.build(&mut term, CELL, false), [false; 3]);
     }
 
+    // Exercises the rows that a change of the focus lays out again.
+    // Simulates a selection on the second of three rows, with the cursor
+    // hidden, in a window that loses the focus and gets it back.
+    #[test]
+    fn lays_out_the_selected_rows_when_the_focus_changes() {
+        let mut term = terminal(4, 3, &format!("{HIDE_CURSOR}a\r\nb\r\nc"));
+        term.select(1, 0, SelectionKind::Cells);
+        let mut frames = Frames::new();
+        frames.build(&mut term, CELL, true);
+        // The selection changes its color with the focus, so its row is
+        // laid out again, once.
+        assert_eq!(frames.build(&mut term, CELL, false), [false, true, false]);
+        assert_eq!(frames.build(&mut term, CELL, false), [false; 3]);
+        assert_eq!(frames.build(&mut term, CELL, true), [false, true, false]);
+    }
+
     // Exercises the changes that lay out every row.
     // Simulates DECSCNM, which swaps the default colors, and cells of
     // another size, as at another scale.
@@ -1151,14 +1252,14 @@ mod tests {
     fn lays_out_the_terminal_at_its_place() {
         let mut term = terminal(4, 2, "\x1b[31;47mab\x1b[m\r\n");
         insta::assert_snapshot!(dump_at(&mut term, false, (5, 37)), @r#"
-        background #000000
-        fill 5,37 20x20 #d8dcd5
-        cursor 5,57 10x1 #ffffff
-        cursor 5,76 10x1 #ffffff
-        cursor 5,58 1x18 #ffffff
-        cursor 14,58 1x18 #ffffff
-        text 0:0 at 5,52 "a" Regular #d30808
-        text 0:1 at 15,52 "b" Regular #d30808
+        background #1d1d20
+        fill 5,37 20x20 #deddda
+        cursor 5,57 10x1 #81d0ff
+        cursor 5,76 10x1 #81d0ff
+        cursor 5,58 1x18 #81d0ff
+        cursor 14,58 1x18 #81d0ff
+        text 0:0 at 5,52 "a" Regular #ed333b
+        text 0:1 at 15,52 "b" Regular #ed333b
         "#);
     }
 
@@ -1189,7 +1290,7 @@ mod tests {
         let mut term = terminal(4, 3, &format!("{HIDE_CURSOR}a\r\nb\r\nc\r\nd\r\ne"));
         term.scroll_view_by(0.25);
         insta::assert_snapshot!(dump(&mut term, true), @r#"
-        background #000000
+        background #1d1d20
         offset 15
         text 0:0 at 0,15 "b" Regular #ffffff
         text 1:0 at 0,35 "c" Regular #ffffff
@@ -1262,16 +1363,16 @@ mod tests {
         let cell = fonts.cell(1.0).unwrap();
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[31ma b"));
         let mut snap = snapshot(&mut term);
-        let mut view = TerminalView::new(Palette::default());
+        let mut view = TerminalView::new(theme());
         let scene = view
             .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
             .unwrap();
         // The scene has the given size and the palette's background.
         assert_eq!((scene.width, scene.height), (400, 300));
-        assert_eq!(scene.background, Palette::default().background);
+        assert_eq!(scene.background, theme().palette.background);
         // One row, at the top. One glyph per letter, in red, each near its
         // own cell; the space draws none.
-        let red = Palette::default().colors[1];
+        let red = theme().palette.colors[1];
         assert_eq!(scene.rows.len(), 1);
         let row = scene.rows[0];
         assert_eq!((row.id, row.y), (snap.rows()[0].id(), 0));
@@ -1297,5 +1398,40 @@ mod tests {
             .unwrap();
         assert!(scene.rows[0].damaged);
         assert!(scene.rows[0].glyphs[0].bitmap.height > height);
+    }
+
+    // Exercises a change of the theme.
+    // Simulates the desktop switching to the light style while a word in
+    // red shows, then a theme change that changes nothing.
+    #[test]
+    fn lays_out_every_row_in_the_colors_of_a_new_theme() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut fonts =
+            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
+        let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[31ma"));
+        let mut snap = snapshot(&mut term);
+        let mut view = TerminalView::new(theme());
+        view.scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
+            .unwrap();
+        // The light theme lays out the row again, in its own colors.
+        let light = Theme::gnome(ColorScheme::Light, None, false);
+        view.set_theme(light.clone());
+        term.snapshot(&mut snap);
+        let scene = view
+            .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
+            .unwrap();
+        assert_eq!(scene.background, light.palette.background);
+        assert!(scene.rows[0].damaged);
+        assert_eq!(scene.rows[0].glyphs[0].color, light.palette.colors[1]);
+        // The same theme again lays out nothing.
+        view.set_theme(light);
+        term.snapshot(&mut snap);
+        let scene = view
+            .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
+            .unwrap();
+        assert!(!scene.rows[0].damaged);
     }
 }

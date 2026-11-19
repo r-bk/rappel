@@ -8,11 +8,11 @@ use std::{
 
 use common::{
     APP_ID, configure, focused, lavapipe, logged, logs, reference_client, session, start,
-    start_with,
+    start_with, theme,
 };
 use rappel_harness::{Client, Frame, Session, Window};
 use rappel_text::{Antialias, RasterKind};
-use rappel_ui::{Fonts, Palette};
+use rappel_ui::Fonts;
 
 const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
@@ -39,7 +39,7 @@ fn rgb(pixel: [u8; 4]) -> [u8; 3] {
 }
 
 fn foreground() -> [u8; 3] {
-    let color = Palette::default().foreground;
+    let color = theme().palette.foreground;
     [color.r, color.g, color.b]
 }
 

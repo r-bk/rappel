@@ -11,11 +11,11 @@ use std::{
 
 use common::{
     Band, click_below_the_band, configure, default_band, lavapipe, logged, logs, rappel_window,
-    reference_client, run, sample, session, start, start_with,
+    reference_client, run, sample, session, start, start_with, theme,
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::{Antialias, RasterKind};
-use rappel_ui::{Fonts, Palette};
+use rappel_ui::Fonts;
 
 const KEY_E: u32 = 18;
 const KEY_P: u32 = 25;
@@ -79,12 +79,12 @@ fn rgb(pixel: [u8; 4]) -> [u8; 3] {
 }
 
 fn foreground() -> [u8; 3] {
-    let color = Palette::default().foreground;
+    let color = theme().palette.foreground;
     [color.r, color.g, color.b]
 }
 
 fn background() -> [u8; 3] {
-    let color = Palette::default().background;
+    let color = theme().palette.background;
     [color.r, color.g, color.b]
 }
 

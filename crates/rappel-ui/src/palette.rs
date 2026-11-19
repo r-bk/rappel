@@ -11,33 +11,6 @@ pub struct Palette {
     pub colors: [Rgba; 16],
 }
 
-impl Default for Palette {
-    fn default() -> Self {
-        Palette {
-            foreground: Rgba::opaque(0xff, 0xff, 0xff),
-            background: Rgba::opaque(0x00, 0x00, 0x00),
-            colors: [
-                Rgba::opaque(0x00, 0x00, 0x00),
-                Rgba::opaque(0xd3, 0x08, 0x08),
-                Rgba::opaque(0x5a, 0xa8, 0x0f),
-                Rgba::opaque(0xcf, 0xaf, 0x10),
-                Rgba::opaque(0x40, 0x71, 0xad),
-                Rgba::opaque(0x80, 0x59, 0x84),
-                Rgba::opaque(0x0f, 0xa7, 0xa8),
-                Rgba::opaque(0xd8, 0xdc, 0xd5),
-                Rgba::opaque(0x55, 0x57, 0x53),
-                Rgba::opaque(0xef, 0x29, 0x29),
-                Rgba::opaque(0x8a, 0xe2, 0x34),
-                Rgba::opaque(0xfc, 0xe9, 0x4f),
-                Rgba::opaque(0x72, 0x9f, 0xcf),
-                Rgba::opaque(0xad, 0x7f, 0xa8),
-                Rgba::opaque(0x34, 0xe2, 0xe2),
-                Rgba::opaque(0xee, 0xee, 0xec),
-            ],
-        }
-    }
-}
-
 impl Palette {
     pub fn color(&self, color: Color) -> Option<Rgba> {
         match color {
@@ -64,14 +37,17 @@ impl Palette {
 
 #[cfg(test)]
 mod tests {
+    use rappel_vt::ColorScheme;
+
     use super::*;
+    use crate::Theme;
 
     // Exercises the colors that a cell can name.
     // Simulates the default color, an RGB color and indexes at the edges
     // of the 16 named colors, the 6x6x6 cube and the gray ramp.
     #[test]
     fn resolves_the_colors_of_cells() {
-        let palette = Palette::default();
+        let palette = Theme::gnome(ColorScheme::Dark, None, false).palette;
         // The default color is left to the caller, which knows whether it
         // is a foreground or a background.
         assert_eq!(palette.color(Color::Default), None);

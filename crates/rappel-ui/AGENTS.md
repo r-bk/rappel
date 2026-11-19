@@ -28,8 +28,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - A row that is not damaged holds what it held in the last scene with its
   id. The terminal view keeps the layout and the glyphs of each row by its
   id, and lays out again only the rows that the snapshot marks damaged,
-  the rows that a block cursor enters or leaves, and every row when the
-  scale, the cell metrics, reverse video or the left of its place
+  the rows that a block cursor enters or leaves, the rows with a
+  selection when the focus changes, and every row when the scale, the
+  cell metrics, reverse video, the left of its place or the theme
   change. A move of its place up or down changes only the tops. It reads
   the damage of each snapshot only once, so it must see every snapshot
   taken into the same `Snapshot`.
@@ -48,9 +49,18 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   least 360 px wide, with 32 px at the sides of the widest line and 24 px
   above and below the lines.
 - Building a scene never panics, whatever a snapshot holds.
+- `Theme::gnome` builds rappel's own themes from GNOME's palette and the
+  colors of libadwaita, for a color scheme, an accent and high contrast.
+  The cursor takes the standalone color of the accent, which it computes
+  in oklab as libadwaita does, clamping the channels that leave sRGB. In
+  reverse video the cursor takes the standalone color of the opposite
+  style, and an unfocused selection the background at 10%, so that both
+  contrast with the swapped background.
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the
-  terminal view adds is opaque. The binary gives the background of the
+  terminal view adds is opaque: the selection colors of the theme are
+  translucent, and the terminal view mixes them into the background of
+  each selected cell. The binary gives the background of the
   scene its opacity, and fades and shrinks the whole scene through
   `Scene::opacity` and `Scene::zoom`, which the terminal view leaves at 1.
 - A decoration fills its box with strokes `thickness` px thick: one

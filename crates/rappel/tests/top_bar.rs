@@ -7,9 +7,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use common::{APP_ID, Band, logged, logs, rgb, run, session};
+use common::{APP_ID, Band, logged, logs, rgb, run, session, theme};
 use rappel_harness::{Session, StatusItem, Watcher, Window};
-use rappel_ui::{Palette, StripView};
+use rappel_ui::StripView;
 
 const ABOUT_TITLE: &str = "About rappel";
 const KEY_ESC: u32 = 1;
@@ -58,7 +58,7 @@ fn about_window(session: &Session) -> Option<Window> {
 fn open_about(session: &mut Session, item: &StatusItem) -> Window {
     let token = session.activation_token(APP_ID).unwrap();
     session.click_item_menu(item, ABOUT, Some(&token)).unwrap();
-    let background = Palette::default().background;
+    let background = theme().palette.background;
     let body = [background.r, background.g, background.b];
     session
         .wait_for("the About window to show", |session| {
