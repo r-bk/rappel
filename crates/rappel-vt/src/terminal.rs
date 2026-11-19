@@ -699,12 +699,18 @@ impl State {
         let (cols, rows, view) = (self.cols, self.shown_rows(), self.view);
         let fraction = self.fraction();
         let row = self.cursor.row.saturating_add(view);
+        let above = match self.alternate_active {
+            true => 0,
+            false => self.scrollback.evicted() + self.scrollback.len() as u64,
+        };
         let cursor = SnapshotCursor {
             row: to_u16(row.min(rows - 1)),
             col: to_u16(self.cursor.col),
             visible: self.modes.cursor_visible && row < rows,
             shape: self.shape,
             blink: self.blink,
+            line: above + self.cursor.row as u64,
+            shown: self.modes.cursor_visible,
         };
         let reverse_video = self.modes.reverse_video;
         let selection = self.selection.as_ref();
