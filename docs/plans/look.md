@@ -133,7 +133,7 @@ Fourteen steps, one pull request each, stacked where one builds on another:
    `font-rgba-order` and `font-hinting` decide how glyphs are drawn, merged
    with the settings of fontconfig in the order that Pango and cairo merge
    them, which the step reads and records with links. `font { family "..."
-   size ... }` in `config.kdl` overrides the family and the size, and
+   size ... }` in `config.kdl` overrides the font name and the size, and
    `text-scaling-factor` multiplies that size too, as Pango scales every
    font (vision 10.1). `rappel config defaults` prints the `font` group
    commented out with `/-`, since by default it follows the desktop. A
@@ -142,6 +142,58 @@ Fourteen steps, one pull request each, stacked where one builds on another:
    says that rappel is meant to follow `font-antialiasing` and draws Ubuntu
    Mono 13, follows. A harness test changes the font and the scaling
    factor while the band shows.
+   - GNOME turns its font settings into XSETTINGS, which GTK 3 turns into
+     cairo's font options: `rgba` gives subpixel text in the order of
+     `font-rgba-order`, `grayscale` gray, `none` none, and `font-hinting`
+     the hint style
+     ([gsd-xsettings-manager.c](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/51.0/plugins/xsettings/gsd-xsettings-manager.c#L646-L723),
+     [gtksettings.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/3.24.52/gtk/gtksettings.c#L3082-L3164)).
+     Pango runs fontconfig's pattern rules, then adds the options that the
+     pattern lacks, then fontconfig's defaults
+     ([pangocairo-fcfontmap.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/pangocairo-fcfontmap.c#L106-L114)).
+     cairo keeps the antialiasing, the order and the hint style of the
+     options, turns hinting off when the font's hint style is `none`, and
+     takes the font's LCD filter, since GTK sets none
+     ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L1911-L2002)).
+     The fontconfig crate runs the rules again before every match, so
+     rappel runs them on a copy of the pattern first, to see whether they
+     set a hint style.
+   - As VTE, the terminal takes the weight of the name, at most 700, and
+     draws bold 300 heavier, and drops the style of the name
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L7955-L7977),
+     [drawing-context.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/drawing-context.cc#L65-L81)).
+   - `family` in `config.kdl` takes a font name, read as
+     `monospace-font-name` is, since fontconfig knows a style such as Ubuntu
+     Mono Medium only inside its family. The name is merged over the
+     desktop's as VTE merges its font name over the font of its widget
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L7936-L7939)):
+     the family and the size come from `family` where it names them, and
+     the weight always, since Pango gives every name a weight
+     ([fonts.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/fonts.c#L1623-L1626),
+     [merge](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/fonts.c#L977-L993)).
+     So `family "Ubuntu Mono"` is regular on a desktop whose monospace font
+     is bold. `size` wins over the size of the name.
+   - A name without a size takes fontconfig's default, 12 points, as Pango
+     alone gives it
+     ([fcdefault.c](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/src/fcdefault.c#L318)),
+     where VTE keeps the size of its widget's font
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L7917-L7939)).
+     GNOME's settings always name a size. A size outside the range of the
+     `font` setting, 1 to 200 points, takes the nearest end of it.
+   - rappel measures the cells of new fonts before it takes them, since
+     the rasterizer fails only then, on a font without outlines or one too
+     large to draw. A font that it cannot draw leaves the old fonts, or at
+     start GNOME's default font, and is not tried again until the desktop
+     names another one.
+   - The title of the strip of window mode and the About window take the
+     interface font, `font-name`, at the same dpi, the title in bold as
+     libadwaita draws a window title
+     ([_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L214-L219)),
+     in grayscale with slight hinting whatever the desktop asks, as GTK 4
+     draws text in its default `font-rendering` mode
+     ([gtkwidget.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwidget.c#L6816-L6830)),
+     and follow its changes; an open About window takes the size of the
+     new font. The harness test of the About window checks it.
 7. **`rappel`: follow the motion and pointer settings.** With
    `enable-animations` off the band hides at once, and with
    `reduced-motion` it fades out without shrinking, as GNOME Shell 51 does
@@ -282,7 +334,7 @@ already uses.
 | rappel ships two themes of its own, `gnome-light` and `gnome-dark`, with the views' background and foreground of libadwaita and the 16 colors from GNOME's palette                               | Chosen by the maintainer. Vision 14 takes the palette from Adwaita's colors on GNOME. GNOME's palette ([_palette.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_palette.scss#L1-L45)) is the one of the [HIG](https://developer.gnome.org/hig/reference/palette.html), and the views' colors are those of libadwaita 1.9, which Ubuntu 26.04 ships ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L32-L149), [libadwaita-1](https://launchpad.net/ubuntu/+source/libadwaita-1)). Theme files are left for later                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | The cursor takes the standalone accent color, and the selection the accent at 30% over the background, or the foreground at 10% while the window lacks the focus; selected text keeps its colors | Chosen by the maintainer: the accent colors the cursor and the selection. libadwaita selects text with these mixes and keeps its color ([_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L61-L70)), and makes the standalone accent by clamping the lightness of the accent in oklab, to at most 0.5 in the light style and at least 0.85 in the dark one ([adw-accent-color.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-accent-color.c#L129-L151)). Until now both inverted the default colors                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | High contrast raises the opacity of borders and dimmed parts and keeps the colors                                                                                                                | libadwaita keeps its named colors and raises its border opacity from 15% to 50% and its dim opacity from 55% to 90% ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L322-L335))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| The font follows `monospace-font-name` and `text-scaling-factor`, and `font` in `config.kdl` overrides the family and the size                                                                   | Chosen by the maintainer, as vision 15 has every setting follow the system by default. Ubuntu's session sets Ubuntu Sans Mono 11 ([ubuntu-settings](https://git.launchpad.net/ubuntu/+source/ubuntu-settings/tree/debian/ubuntu-settings.gsettings-override?h=applied/26.04.6#n98)), and GNOME Adwaita Mono 11 ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in#L165))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| The font follows `monospace-font-name` and `text-scaling-factor`, and `font` in `config.kdl` overrides the font name and the size                                                                | Chosen by the maintainer, as vision 15 has every setting follow the system by default. Ubuntu's session sets Ubuntu Sans Mono 11 ([ubuntu-settings](https://git.launchpad.net/ubuntu/+source/ubuntu-settings/tree/debian/ubuntu-settings.gsettings-override?h=applied/26.04.6#n98)), and GNOME Adwaita Mono 11 ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in#L165))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | The settings come from the Settings portal: `ReadAll` once, then `SettingChanged`                                                                                                                | Vision 14. GNOME's backend serves every key of ten schemas, `org.gnome.desktop.interface`, `org.gnome.desktop.peripherals.mouse` and `org.gnome.desktop.wm.preferences` among them ([settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/settings.c#L444-L455)), and `enable-animations` from GNOME Shell itself ([settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/settings.c#L518-L532)). Unknown values of the appearance keys count as no preference ([spec](https://github.com/flatpak/xdg-desktop-portal/blob/1.22.1/data/org.freedesktop.portal.Settings.xml#L38-L73))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | A missing or wrong value takes GNOME's default                                                                                                                                                   | GNOME is the desktop rappel targets first (vision 4), and its defaults are what a GNOME without changes shows ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | One D-Bus thread reads the settings and asks systemd for the scopes of tabs                                                                                                                      | Both talk to services on the session bus, and vision 7 gives each connection a thread of its own                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -308,7 +360,8 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
    strip of window mode and the dividers of the tab bar grow stronger.
 4. The band uses the monospace font of the desktop. Raise Text Size in
    Settings, Accessibility: the text grows, and the grid gets fewer rows
-   and columns.
+   and columns. The title of `rappel --window` and the About window take
+   the interface font and grow too.
 5. The cursor blinks, and stops after 10 seconds. Typing starts it again.
 6. After `gsettings set org.gnome.desktop.interface enable-animations
    false`, which GNOME 50's Settings no longer offers, the band hides at
@@ -354,6 +407,18 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   so outside Ubuntu's session, which sets `rgba`
   ([ubuntu-settings](https://git.launchpad.net/ubuntu/+source/ubuntu-settings/tree/debian/ubuntu-settings.gsettings-override?h=applied/26.04.6#n98)),
   text turns grayscale where it was subpixel.
+- From step 6 the hint style follows `font-hinting`, and a font whose
+  fontconfig rules set the hint style `none` is drawn without hinting.
+  Until now the hint style was always slight.
+- From step 6 the strip of window mode and the About window draw the
+  interface font: Ubuntu Sans 11 on Ubuntu, Adwaita Sans 11 on GNOME,
+  always in grayscale. Until now they drew Ubuntu Mono 13, the title in
+  bold, in subpixel text wherever the GPU could blend it.
+- From step 6 rappel sets up its fonts after the desktop's settings come,
+  so a portal that answers late delays the start by the setup of the fonts
+  too.
+- From step 6 `rappel config defaults` prints the `font` group, commented
+  out.
 - From step 7 a double or triple click in the terminal takes the time of
   `double-click`, 400 ms by default. Until now it took 500 ms.
 - From step 7 the middle button no longer pastes by default:
@@ -379,6 +444,24 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 ## Known issues
 
+- From step 6 rappel does not follow fontconfig's `antialias`, `hinting`,
+  `autohint` and `embeddedbitmap` for a font, which cairo reads: the
+  fontconfig crate reads no boolean values, and an item of `rappel-unsafe`
+  that reads them waits for the maintainer's approval. Every face, the
+  fallbacks too, takes the render options of the match of the main font,
+  where cairo takes those of each face.
+
+- From step 6 rappel drops the width of a font name, such as `Condensed`
+  in `Roboto Condensed 11`, and matches the face of normal width, where
+  Pango passes the width to fontconfig
+  ([pangofc-fontmap.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/pangofc-fontmap.c#L2135-L2136))
+  and VTE keeps it. Pango also lets fontconfig pick a variable face at a
+  weight between its named instances, while rappel leaves fontconfig's
+  default, no variable face
+  ([fcdefault.c](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/src/fcdefault.c#L43)),
+  and takes the nearest named instance, so a weight such as `Book` can
+  draw another instance.
+
 - From step 10 until M6, closing a tab and `rappel quit` end the programs
   running in it without asking, as `rappel quit` does now.
 
@@ -396,7 +479,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Themes
 - [x] Follow the style and the accent
 - [x] Every antialiasing and subpixel order
-- [ ] Follow the font settings
+- [x] Follow the font settings
 - [ ] Follow the motion and pointer settings
 - [ ] Cursor blinking
 - [ ] The tab bar
