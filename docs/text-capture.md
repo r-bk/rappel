@@ -9,8 +9,9 @@ reads. Screenshots stay outside the repository.
 - Settings, Displays: scale 100%.
 - Record the font settings the shots are taken with:
   `gsettings list-recursively org.gnome.desktop.interface | grep -E 'font|text-scaling'`.
-  `text-scaling-factor` must be 1.0, `font-hinting` 'slight' and
-  `font-rgba-order` 'rgb': `shot` draws only those.
+  `text-scaling-factor` must be 1.0 and `font-hinting` 'slight': `shot`
+  draws only those. Give `shot` the antialiasing and the subpixel order
+  with `--aa` and `--rgba`.
 - Night Light off.
 - Make a folder outside the repository for the shots, for example
   `../rappel-refs`.

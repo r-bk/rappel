@@ -33,8 +33,9 @@ use crate::{
 
 const USAGE: &str = "usage:
   rappel-textlab shot --out FILE.png [--font NAME | --font-file PATH] [--size PT]
-                 [--scale S] [--aa gray|subpixel] [--raster skrifa|freetype]
-                 [--layout device|gtk4] [--gpu [--gamma G] [--contrast K]]
+                 [--scale S] [--aa none|gray|subpixel [--rgba rgb|bgr|vrgb|vbgr]]
+                 [--raster skrifa|freetype] [--layout device|gtk4]
+                 [--gpu [--gamma G] [--contrast K]]
                  [--fg RRGGBB[AA]] [--bg RRGGBB[AA]] [--sample PATH]
   rappel-textlab compare REFERENCE.png OURS.png --out DIR [--sample PATH]
   rappel-textlab bench [--font NAME | --font-file PATH] [--size PT]
@@ -51,6 +52,7 @@ const SHOT: &[&str] = &[
     "size",
     "scale",
     "aa",
+    "rgba",
     "raster",
     "layout",
     "gpu",
@@ -208,6 +210,26 @@ fn bad_choice(name: &str, value: &str, choices: &str) -> Error {
     failed(BAD_VALUE, format_args!("--{name} {value} is not {choices}"))
 }
 
+fn antialias(args: &Args) -> Result<Antialias, Error> {
+    let order = match args.get("rgba") {
+        None | Some("rgb") => SubpixelOrder::Rgb,
+        Some("bgr") => SubpixelOrder::Bgr,
+        Some("vrgb") => SubpixelOrder::Vrgb,
+        Some("vbgr") => SubpixelOrder::Vbgr,
+        Some(other) => return Err(bad_choice("rgba", other, "rgb, bgr, vrgb or vbgr")),
+    };
+    let antialias = match args.get("aa").unwrap_or("subpixel") {
+        "none" => Antialias::None,
+        "gray" => Antialias::Gray,
+        "subpixel" => Antialias::Subpixel(order),
+        other => return Err(bad_choice("aa", other, "none, gray or subpixel")),
+    };
+    if args.get("rgba").is_some() && !matches!(antialias, Antialias::Subpixel(_)) {
+        return Err(failed(BAD_COMMAND, "--rgba needs --aa subpixel"));
+    }
+    Ok(antialias)
+}
+
 fn shot_options(args: &Args) -> Result<ShotOptions, Error> {
     let correction = Correction {
         gamma: args.number("gamma", 1.0, (1.0, 2.2))? as f32,
@@ -222,11 +244,7 @@ fn shot_options(args: &Args) -> Result<ShotOptions, Error> {
         font_file: args.get("font-file").map(PathBuf::from),
         points: args.number("size", 13.0, (1.0, 200.0))?,
         scale: args.number("scale", 1.0, (0.5, 4.0))?,
-        antialias: match args.get("aa").unwrap_or("subpixel") {
-            "gray" => Antialias::Gray,
-            "subpixel" => Antialias::Subpixel(SubpixelOrder::Rgb),
-            other => return Err(bad_choice("aa", other, "gray or subpixel")),
-        },
+        antialias: antialias(args)?,
         raster: match args.get("raster") {
             None | Some("skrifa") => RasterKind::Skrifa,
             #[cfg(feature = "freetype")]
@@ -439,6 +457,35 @@ mod tests {
         // A gamma past the table is refused.
         let past = shot_options(&fixture_args(&["--gpu", "--gamma", "2.5"]));
         assert_eq!(past.err().map(|e| e.kind()), Some(BAD_VALUE));
+    }
+
+    // Exercises the antialiasing options.
+    // Simulates `font-antialiasing` and `font-rgba-order` as GNOME names
+    // their values, and an order given with grayscale.
+    #[test]
+    fn parses_the_antialiasing() {
+        let antialias = |args: &[&str]| shot_options(&fixture_args(args)).map(|o| o.antialias);
+        // Subpixel in the RGB order by default.
+        assert_eq!(
+            antialias(&[]).unwrap(),
+            Antialias::Subpixel(SubpixelOrder::Rgb)
+        );
+        // Each mode and each order.
+        assert_eq!(antialias(&["--aa", "none"]).unwrap(), Antialias::None);
+        assert_eq!(antialias(&["--aa", "gray"]).unwrap(), Antialias::Gray);
+        assert_eq!(
+            antialias(&["--rgba", "vbgr"]).unwrap(),
+            Antialias::Subpixel(SubpixelOrder::Vbgr)
+        );
+        assert_eq!(
+            antialias(&["--aa", "subpixel", "--rgba", "bgr"]).unwrap(),
+            Antialias::Subpixel(SubpixelOrder::Bgr)
+        );
+        // An unknown value and an order without subpixel are refused.
+        let unknown = antialias(&["--rgba", "rgbw"]);
+        assert_eq!(unknown.err().map(|e| e.kind()), Some(BAD_VALUE));
+        let gray = antialias(&["--aa", "gray", "--rgba", "bgr"]);
+        assert_eq!(gray.err().map(|e| e.kind()), Some(BAD_COMMAND));
     }
 
     // Exercises a whole shot and a comparison with itself.
