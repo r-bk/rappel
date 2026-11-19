@@ -63,6 +63,10 @@ The root `AGENTS.md` applies; these invariants add to it.
   of the whole surface, the margin, and whether the window takes a
   resize, which it does not while an edge of it is tiled: sctk binds
   `xdg_wm_base` at version 6, which tells no edge that can still move.
+- A configure that leaves the size of window mode to rappel before the
+  binary has set one gives the window `FALLBACK_SIZE`, and a later
+  `set_window_size` resizes it, since the binary sets the size only once
+  the fonts are set up.
 - The pipes of the clipboard and the primary selection are non-blocking,
   and the event loop serves them: rappel never waits on another program.
 - rappel sets a selection with the serial of its newest input event.

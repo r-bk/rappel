@@ -201,6 +201,7 @@ struct State {
     margin: u32,
     size: Option<(u32, u32)>,
     window_size: Option<(u32, u32)>,
+    fallback_size: bool,
     scale: f64,
     drawn: Option<Drawn>,
     opaque: bool,
@@ -343,7 +344,11 @@ impl Platform {
     }
 
     pub fn set_window_size(&mut self, width: u32, height: u32) {
-        self.state.window_size = Some((width.max(1), height.max(1)));
+        let (width, height) = (width.max(1), height.max(1));
+        self.state.window_size = Some((width, height));
+        if std::mem::take(&mut self.state.fallback_size) {
+            self.state.resize(width, height);
+        }
     }
 
     pub fn set_min_size(&self, width: u32, height: u32) {
@@ -734,6 +739,7 @@ impl Platform {
             margin: 0,
             size: None,
             window_size: None,
+            fallback_size: false,
             scale: 1.0,
             drawn: None,
             opaque: false,
@@ -1080,8 +1086,17 @@ impl WindowHandler for State {
             return;
         }
         let (width, height) = match configure.new_size {
-            (Some(width), Some(height)) => (width.get(), height.get()),
-            _ => self.size.or(self.window_size).unwrap_or(FALLBACK_SIZE),
+            (Some(width), Some(height)) => {
+                self.fallback_size = false;
+                (width.get(), height.get())
+            }
+            _ => match self.size.or(self.window_size) {
+                Some(size) => size,
+                None => {
+                    self.fallback_size = true;
+                    FALLBACK_SIZE
+                }
+            },
         };
         self.maximized = configure.is_maximized();
         self.fullscreen = configure.is_fullscreen();
