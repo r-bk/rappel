@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rappel_text::{Error, GlyphKey, draw};
 
-use crate::{Area, FontStyle, Fonts, Glyph, Placed, Rect, Rgba, Row};
+use crate::{Area, FontStyle, Fonts, Glyph, Placed, Rect, Rgba, Row, StripColors};
 
 const HEIGHT: f64 = 37.0;
 const BUTTON: f64 = 30.0;
@@ -10,23 +10,22 @@ const BUTTON_TOP: f64 = 3.0;
 const BUTTON_RIGHT: f64 = 4.0;
 const ICON: f64 = 10.0;
 const PADDING: f64 = 12.0;
+const LINE: f64 = 1.0;
 const CLOSE: char = '\u{2573}';
-const BACKGROUND: Rgba = Rgba::opaque(0x2e, 0x2e, 0x32);
-const BACKDROP: Rgba = Rgba::opaque(0x22, 0x22, 0x26);
-const FOREGROUND: Rgba = Rgba::opaque(0xff, 0xff, 0xff);
-const BACKDROP_ALPHA: u8 = 128;
 
 struct Shown {
     scale: f64,
     left: i32,
     width: u32,
     focused: bool,
+    colors: StripColors,
     title: String,
 }
 
 pub struct StripView {
     title: String,
     focused: bool,
+    colors: StripColors,
     shown: Option<Shown>,
     damaged: bool,
     backgrounds: Vec<Rect>,
@@ -35,10 +34,11 @@ pub struct StripView {
 }
 
 impl StripView {
-    pub fn new(title: &str, focused: bool) -> Self {
+    pub fn new(title: &str, focused: bool, colors: StripColors) -> Self {
         StripView {
             title: title.to_owned(),
             focused,
+            colors,
             shown: None,
             damaged: true,
             backgrounds: Vec::new(),
@@ -73,6 +73,10 @@ impl StripView {
         self.focused = focused;
     }
 
+    pub fn set_colors(&mut self, colors: StripColors) {
+        self.colors = colors;
+    }
+
     pub fn row(
         &mut self,
         fonts: &mut Fonts,
@@ -85,6 +89,7 @@ impl StripView {
                 && shown.left == left
                 && shown.width == width
                 && shown.focused == self.focused
+                && shown.colors == self.colors
                 && shown.title == self.title
         });
         if self.damaged {
@@ -106,6 +111,7 @@ impl StripView {
                 left,
                 width,
                 focused: self.focused,
+                colors: self.colors,
                 title,
             });
         }
@@ -121,25 +127,36 @@ impl StripView {
 
     fn lay_out(&mut self, fonts: &mut Fonts, scale: f64, width: u32) -> Result<(), Error> {
         let height = Self::height(scale);
+        let colors = self.colors;
         let (background, color) = if self.focused {
-            (BACKGROUND, FOREGROUND)
+            (colors.background, colors.foreground)
         } else {
             (
-                BACKDROP,
+                colors.backdrop,
                 Rgba {
-                    a: BACKDROP_ALPHA,
-                    ..FOREGROUND
+                    a: colors.foreground.a.div_ceil(2),
+                    ..colors.foreground
                 },
             )
         };
+        let line = device(LINE, scale).max(1) as u32;
         self.backgrounds.clear();
-        self.backgrounds.push(Rect {
-            x: 0,
-            y: 0,
-            width,
-            height,
-            color: background,
-        });
+        self.backgrounds.extend([
+            Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+                color: background,
+            },
+            Rect {
+                x: 0,
+                y: height.saturating_sub(line) as i32,
+                width,
+                height: line.min(height),
+                color: colors.line,
+            },
+        ]);
         self.glyphs.clear();
         let button = Self::close_button(scale, width);
         let padding = device(PADDING, scale);
@@ -197,8 +214,14 @@ fn device(logical: f64, scale: f64) -> i32 {
 #[cfg(test)]
 mod tests {
     use rappel_text::{Antialias, Discovery, RasterKind};
+    use rappel_vt::ColorScheme;
 
     use super::*;
+    use crate::Theme;
+
+    fn colors() -> StripColors {
+        Theme::gnome(ColorScheme::Dark, None, false).strip
+    }
 
     fn fonts() -> Option<Fonts> {
         if Discovery::new().is_err() {
@@ -217,25 +240,33 @@ mod tests {
             return;
         };
         let cell = fonts.cell(1.0).unwrap();
-        let mut strip = StripView::new("abc", true);
+        let mut strip = StripView::new("abc", true, colors());
         let row = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
-        // The strip fills its 37 px with its background, at the top.
+        // The strip fills its 37 px with its background, at the top, and
+        // draws its line along its bottom edge.
         assert_eq!((row.y, row.damaged), (0, true));
         let fill = Rect {
             x: 0,
             y: 0,
             width: 400,
             height: 37,
-            color: BACKGROUND,
+            color: colors().background,
         };
-        assert_eq!(row.backgrounds, [fill]);
+        let line = Rect {
+            x: 0,
+            y: 36,
+            width: 400,
+            height: 1,
+            color: colors().line,
+        };
+        assert_eq!(row.backgrounds, [fill, line]);
         // The title comes first, in the middle of the strip, and the cross
         // of the close button last.
         let (cross, title) = row.glyphs.split_last().unwrap();
         assert_eq!(title.len(), 3);
         let middle = 200 - (3 * cell.width as i32) / 2;
         assert!((title[0].x - middle).abs() <= 2);
-        assert!(title.iter().all(|glyph| glyph.color == FOREGROUND));
+        assert!(title.iter().all(|glyph| glyph.color == colors().foreground));
         // The cross is drawn in code in a box of 10 px in the middle of
         // the button, which is 30 px wide and 4 px from the right edge.
         let button = StripView::close_button(1.0, 400);
@@ -265,7 +296,7 @@ mod tests {
         let Some(mut fonts) = fonts() else {
             return;
         };
-        let mut strip = StripView::new("abc", true);
+        let mut strip = StripView::new("abc", true, colors());
         let at = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
         let (x, cross) = (at.backgrounds[0].x, at.glyphs.last().unwrap().x);
         // Inside the margin the strip lies 12 px lower and further right,
@@ -291,7 +322,7 @@ mod tests {
             return;
         };
         let end = StripView::close_button(1.0, 400).x - 12;
-        let mut strip = StripView::new(&"a".repeat(100), true);
+        let mut strip = StripView::new(&"a".repeat(100), true, colors());
         let row = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
         let (_, title) = row.glyphs.split_last().unwrap();
         let shown = title.len();
@@ -317,14 +348,37 @@ mod tests {
         let Some(mut fonts) = fonts() else {
             return;
         };
-        let mut strip = StripView::new("rappel", false);
+        let mut strip = StripView::new("rappel", false, colors());
         let row = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
-        assert_eq!(row.backgrounds[0].color, BACKDROP);
+        assert_eq!(row.backgrounds[0].color, colors().backdrop);
+        assert!(row.glyphs.iter().all(|glyph| glyph.color.a == 128));
+    }
+
+    // Exercises the strip in the light style.
+    // Simulates a window in the light style that has the focus, then
+    // loses it.
+    #[test]
+    fn takes_the_colors_of_the_light_header_bar() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let light = Theme::gnome(ColorScheme::Light, None, false).strip;
+        let mut strip = StripView::new("rappel", true, light);
+        // The title keeps the translucent foreground of the header bar, and
+        // the line its shade at half its opacity.
+        let row = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
+        assert_eq!(row.backgrounds[0].color, Rgba::opaque(0xff, 0xff, 0xff));
+        assert_eq!(row.backgrounds[1].color, light.line);
         assert!(
             row.glyphs
                 .iter()
-                .all(|glyph| glyph.color.a == BACKDROP_ALPHA)
+                .all(|glyph| glyph.color == light.foreground)
         );
+        // Without the focus the title fades to half of its opacity.
+        strip.set_focus(false);
+        let row = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
+        assert_eq!(row.backgrounds[0].color, Rgba::opaque(0xfa, 0xfa, 0xfb));
+        assert!(row.glyphs.iter().all(|glyph| glyph.color.a == 102));
     }
 
     // Exercises when the strip is laid out again.
@@ -335,7 +389,7 @@ mod tests {
         let Some(mut fonts) = fonts() else {
             return;
         };
-        let mut strip = StripView::new("rappel", true);
+        let mut strip = StripView::new("rappel", true, colors());
         let fonts = &mut fonts;
         let damaged = |strip: &mut StripView, fonts: &mut Fonts, scale, width| {
             strip.row(fonts, scale, (0, 0), width).unwrap().damaged
@@ -353,12 +407,19 @@ mod tests {
         strip.set_focus(false);
         assert!(damaged(&mut strip, fonts, 1.0, 400));
         let row = strip.row(fonts, 1.0, (0, 0), 400).unwrap();
-        assert_eq!(row.backgrounds[0].color, BACKDROP);
+        assert_eq!(row.backgrounds[0].color, colors().backdrop);
         assert!(row.glyphs.iter().all(|glyph| glyph.color.a == 128));
-        // A new width or scale lays it out again, twice as tall at scale 2.
+        // New colors lay it out again.
+        let light = Theme::gnome(ColorScheme::Light, None, false).strip;
+        strip.set_colors(light);
+        assert!(damaged(&mut strip, fonts, 1.0, 400));
+        assert!(!damaged(&mut strip, fonts, 1.0, 400));
+        // A new width or scale lays it out again, twice as tall at scale 2,
+        // with a line 2 px thick.
         assert!(damaged(&mut strip, fonts, 1.0, 500));
         assert!(damaged(&mut strip, fonts, 2.0, 500));
         let row = strip.row(fonts, 2.0, (0, 0), 500).unwrap();
         assert_eq!(row.backgrounds[0].height, 74);
+        assert_eq!((row.backgrounds[1].y, row.backgrounds[1].height), (72, 2));
     }
 }

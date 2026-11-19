@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use rappel_linux::{AboutEvent, Platform, PointerKind};
-use rappel_ui::{AboutView, Fonts, Rgba, StripView};
+use rappel_ui::{AboutView, Fonts, Rgba, StripView, Theme};
 use rappel_vt::{Key, KeyAction};
 
 use crate::strip::{Action, Button, Strip};
@@ -18,11 +18,11 @@ pub struct About {
 }
 
 impl About {
-    pub fn new(lines: Vec<String>, foreground: Rgba, background: Rgba) -> Self {
+    pub fn new(lines: Vec<String>, theme: &Theme) -> Self {
         About {
-            view: AboutView::new(TITLE, lines.clone(), foreground),
+            view: AboutView::new(TITLE, lines.clone(), theme),
             lines,
-            background,
+            background: theme.palette.background,
             strip: Strip::default(),
             size: (1, 1),
             scale: 1.0,

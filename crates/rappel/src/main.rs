@@ -258,7 +258,7 @@ fn run(
     }
     let mut focused = false;
     let theme = Theme::gnome(ColorScheme::Dark, None, false);
-    let mut strip = window.then(|| StripView::new(TITLE, focused));
+    let mut strip = window.then(|| StripView::new(TITLE, focused, theme.strip));
     let mut strip_input = Strip::default();
     let mut chrome: Option<PointerShape> = None;
     let colors = Colors {
@@ -267,13 +267,7 @@ fn run(
         scheme: theme.scheme,
     };
     let background = theme.palette.background;
-    let mut about = (!window).then(|| {
-        About::new(
-            version::about(TITLE),
-            theme.palette.foreground,
-            theme.palette.background,
-        )
-    });
+    let mut about = (!window).then(|| About::new(version::about(TITLE), &theme));
     let mut view = TerminalView::new(theme);
     let waker = platform.waker()?;
     if !window {
