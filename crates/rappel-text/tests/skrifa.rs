@@ -92,14 +92,16 @@ fn cell_metrics_match_vte_for_ubuntu_fonts() {
 // Exercises the FreeType rasterizer against the skrifa one on the same
 // text.
 // Simulates the sample line in Adwaita Mono 13 at scales 1, 1.25 and 2,
-// grayscale and subpixel, laid out in FreeType's cells; the two must stay
-// close, and the measured difference is printed for the M1 comparison.
+// without antialiasing, grayscale and subpixel, laid out in FreeType's
+// cells; the two must stay close, and the measured difference is printed
+// for the M1 comparison.
 #[cfg(feature = "freetype")]
 #[test]
 fn freetype_stays_close_to_skrifa() {
     let face = adwaita_mono();
     for scale in [1.0, 1.25, 2.0] {
         for (antialias, format) in [
+            (Antialias::None, Format::Gray),
             (Antialias::Gray, Format::Gray),
             (Antialias::Subpixel, Format::Lcd),
         ] {
@@ -121,22 +123,24 @@ fn freetype_stays_close_to_skrifa() {
 }
 
 // Exercises the full skrifa path against stored images.
-// Simulates a line of Adwaita Mono 13 at scales 1, 1.25 and 2, grayscale
-// and subpixel; rerun with RAPPEL_BLESS=1 to accept a reviewed change.
+// Simulates a line of Adwaita Mono 13 at scales 1, 1.25 and 2, without
+// antialiasing, grayscale and subpixel; rerun with RAPPEL_BLESS=1 to
+// accept a reviewed change.
 #[test]
 fn draws_the_sample_as_stored() {
     let face = adwaita_mono();
     for scale in [1.0, 1.25, 2.0] {
-        for (antialias, format, ext) in [
-            (Antialias::Gray, Format::Gray, "pgm"),
-            (Antialias::Subpixel, Format::Lcd, "ppm"),
+        for (antialias, format, end) in [
+            (Antialias::None, Format::Gray, "-none.pgm"),
+            (Antialias::Gray, Format::Gray, ".pgm"),
+            (Antialias::Subpixel, Format::Lcd, ".ppm"),
         ] {
             // Draw the sample line into a cell grid.
             let mut sk = skrifa(&face, 13.0, scale, antialias);
             let cells = grid(&mut sk);
             let image = sheet(cells, &mut sk, SAMPLE, 0, format);
             // Compare it with the stored image.
-            let name = format!("skrifa-adwaita-mono-13-x{}.{ext}", scale * 100.0);
+            let name = format!("skrifa-adwaita-mono-13-x{}{end}", scale * 100.0);
             check_snapshot(&name, &image);
         }
     }
@@ -148,13 +152,31 @@ fn draws_the_sample_as_stored() {
 fn draws_nothing_for_a_space() {
     let face = adwaita_mono();
     let glyph = face.font().charmap().map_unicode(' ').unwrap().to_u32();
-    // Both antialiasing modes give an empty bitmap and a positive advance.
-    for antialias in [Antialias::Gray, Antialias::Subpixel] {
+    // Every antialiasing mode gives an empty bitmap and a positive advance.
+    for antialias in [Antialias::None, Antialias::Gray, Antialias::Subpixel] {
         let mut sk = skrifa(&face, 13.0, 1.0, antialias);
         let bitmap = sk.render(glyph, 0).unwrap();
         assert_eq!((bitmap.width, bitmap.height), (0, 0));
         assert!(sk.advance(glyph).unwrap() > 0.0);
     }
+}
+
+// Exercises drawing without antialiasing.
+// Simulates the sample line in Adwaita Mono 13 with `font-antialiasing`
+// set to `none`, next to the same line in grayscale.
+#[test]
+fn draws_without_antialiasing() {
+    let face = adwaita_mono();
+    let mut gray = skrifa(&face, 13.0, 1.0, Antialias::Gray);
+    let cells = grid(&mut gray);
+    let mut aliased = skrifa(&face, 13.0, 1.0, Antialias::None);
+    let smooth = sheet(cells, &mut gray, SAMPLE, 0, Format::Gray);
+    let sharp = sheet(cells, &mut aliased, SAMPLE, 0, Format::Gray);
+    // Every pixel is either empty or fully covered.
+    assert!(sharp.data.iter().all(|&v| v == 0 || v == u8::MAX));
+    // The line keeps about the ink of its grayscale form.
+    let ratio = sharp.ink() as f64 / smooth.ink() as f64;
+    assert!((ratio - 1.0).abs() < 0.15, "ink ratio {ratio}");
 }
 
 // Exercises the horizontal phase used at fractional scales.

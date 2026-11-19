@@ -4,6 +4,7 @@ use crate::{Error, Face, HintStyle, LcdFilter, Skrifa};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Antialias {
+    None,
     Gray,
     Subpixel,
 }

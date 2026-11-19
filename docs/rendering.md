@@ -407,7 +407,7 @@ In the band, a vertical line broke by a pixel or two at every row. So
    diagonals, triangles and circles are paths that zeno, the rasterizer
    of the skrifa backend, antialiases. A few symbols for legacy computing
    invert a shape, to cover the rest of the cell. The coverage is gray,
-   with either antialiasing.
+   in every antialiasing mode.
 2. **Make the lines as thick as in Guake.** A light line is a fifth of the
    cell width, at least a pixel, and a heavy one two pixels more. A double
    line is two light lines with a light line between them. At an edge of
@@ -444,8 +444,18 @@ value a little to its neighbours
 FreeType runs its own filter, and for skrifa rappel runs one with the same
 weights (`filter_lcd` in `crates/rappel-text/src/skrifa_zeno.rs`).
 
+Without antialiasing a pixel is either empty or fully covered. FreeType
+draws such a glyph with one bit per pixel
+([FT_RENDER_MODE_MONO](https://freetype.org/freetype2/docs/reference/ft2-glyph_retrieval.html#ft_render_mode)),
+after hinting it for that, as cairo asks
+([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L1947-L1952)).
+zeno draws gray coverage only, so for skrifa rappel keeps every pixel that
+a glyph covers at least half, and empties the others (`render` in
+`crates/rappel-text/src/skrifa_zeno.rs`).
+
 rappel is meant to follow GNOME's `font-antialiasing` setting: `rgba` gives
-subpixel text and `grayscale` gives grayscale (vision 10.1).
+subpixel text, `grayscale` gives grayscale and `none` gives none (vision
+10.1).
 
 > Not built yet: rappel does not read GNOME's settings. It draws Ubuntu
 > Mono 13, in subpixel text when the GPU can blend it (part 5), else in

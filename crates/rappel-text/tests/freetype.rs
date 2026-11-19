@@ -33,6 +33,23 @@ fn renders_gray_and_lcd_bitmaps() {
     assert_eq!(lcd.top, gray.top);
 }
 
+// Exercises drawing without antialiasing.
+// Simulates the letter A in Adwaita Mono 13 with `font-antialiasing` set
+// to `none`, which FreeType draws with one bit per pixel.
+#[test]
+fn renders_aliased_bitmaps() {
+    let face = adwaita_mono();
+    let glyph = face.font().charmap().map_unicode('A').unwrap().to_u32();
+    let bitmap = freetype(&face, 13.0, 1.0, Antialias::None)
+        .render(glyph, 0)
+        .unwrap();
+    // A grayscale bitmap whose pixels are either empty or fully covered.
+    assert_eq!(bitmap.format, Format::Gray);
+    assert_eq!(bitmap.data.len(), (bitmap.width * bitmap.height) as usize);
+    assert!(bitmap.data.iter().all(|&v| v == 0 || v == u8::MAX));
+    assert!(bitmap.data.contains(&u8::MAX));
+}
+
 // Exercises the size and face a rasterizer reports.
 // Simulates Adwaita Mono 13 at scale 1.25, which cell metrics read back.
 #[test]

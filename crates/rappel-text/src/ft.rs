@@ -53,6 +53,7 @@ impl FreeType {
             descent: -metrics.descender as f64 / 64.0,
         };
         let (render_mode, format) = match options.antialias {
+            Antialias::None => (RenderMode::Mono, Format::Gray),
             Antialias::Gray => (RenderMode::Normal, Format::Gray),
             Antialias::Subpixel => (RenderMode::Lcd, Format::Lcd),
         };
@@ -127,11 +128,16 @@ fn glyph_failed(error: freetype::Error, glyph: u32) -> Error {
 fn load_flags(options: &RenderOptions) -> LoadFlag {
     let target = match (options.hint_style, options.antialias) {
         (HintStyle::None, _) => LoadFlag::NO_HINTING | LoadFlag::NO_BITMAP,
+        (_, Antialias::None) => LoadFlag::TARGET_MONO,
         (HintStyle::Slight, _) => LoadFlag::TARGET_LIGHT,
         (HintStyle::Medium, _) | (HintStyle::Full, Antialias::Gray) => LoadFlag::TARGET_NORMAL,
         (HintStyle::Full, Antialias::Subpixel) => LoadFlag::TARGET_LCD,
     };
-    target | LoadFlag::IGNORE_GLOBAL_ADVANCE_WITH
+    let mono = match options.antialias {
+        Antialias::None => LoadFlag::MONOCHROME,
+        Antialias::Gray | Antialias::Subpixel => LoadFlag::empty(),
+    };
+    target | mono | LoadFlag::IGNORE_GLOBAL_ADVANCE_WITH
 }
 
 fn lcd_filter(filter: LcdFilter) -> freetype::LcdFilter {
@@ -237,10 +243,19 @@ mod tests {
     fn loads_glyphs_as_cairo_does() {
         let common = LoadFlag::IGNORE_GLOBAL_ADVANCE_WITH;
         let none = LoadFlag::NO_HINTING | LoadFlag::NO_BITMAP | common;
+        let mono = LoadFlag::TARGET_MONO | LoadFlag::MONOCHROME | common;
         // Each row: hint style, antialiasing, expected flags.
         for (style, antialias, expected) in [
+            (
+                HintStyle::None,
+                Antialias::None,
+                none | LoadFlag::MONOCHROME,
+            ),
             (HintStyle::None, Antialias::Gray, none),
             (HintStyle::None, Antialias::Subpixel, none),
+            (HintStyle::Slight, Antialias::None, mono),
+            (HintStyle::Medium, Antialias::None, mono),
+            (HintStyle::Full, Antialias::None, mono),
             (
                 HintStyle::Slight,
                 Antialias::Gray,
