@@ -868,8 +868,16 @@ closes. wgpu does not draw it. `rappel_render::paint` draws its rows, the
 strip of window mode and the lines of About, on the CPU, into memory that
 rappel shares with GNOME Shell through `wl_shm`
 ([wl_shm](https://wayland.app/protocols/wayland#wl_shm)). The window is
-small and changes only when it opens, when its scale changes and when it
-gains or loses the focus, so it needs no GPU device of its own.
+small and changes only when it opens, when its scale changes, when it
+gains or loses the focus and when the desktop's interface font changes,
+which also gives it a new size, so it needs no GPU device of its own. Its
+text and the title of window mode are in the interface font, `font-name`,
+as GTK draws them, with the title in bold as libadwaita draws a window
+title
+([_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L214-L219)),
+in grayscale with slight hinting whatever the desktop asks, as GTK 4 draws
+text by default
+([gtkwidget.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwidget.c#L6816-L6830)).
 
 ## Where the data lives
 

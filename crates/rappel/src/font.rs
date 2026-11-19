@@ -8,6 +8,7 @@ use crate::settings::{FONT_SIZES, FontSetting};
 
 const DPI: f64 = 96.0;
 const MONOSPACE: &str = "Monospace";
+const SANS: &str = "Sans";
 const POINTS: f64 = 12.0;
 const BOLDENING: u16 = 300;
 
@@ -36,6 +37,20 @@ pub fn terminal(desktop: &Desktop, setting: &FontSetting, subpixel: bool) -> Fon
     }
 }
 
+pub fn interface(desktop: &Desktop) -> FontSpec {
+    let description = FontDescription::parse(&desktop.font);
+    let dpi = DPI * desktop.text_scaling;
+    FontSpec {
+        family: description.family.unwrap_or_else(|| SANS.to_owned()),
+        points: points(description.size, dpi),
+        dpi,
+        regular: description.weight,
+        bold: Weight::BOLD,
+        antialias: Antialias::Gray,
+        hint_style: HintStyle::Slight,
+    }
+}
+
 pub fn fallback(desktop: &Desktop) -> Desktop {
     let defaults = Desktop::default();
     Desktop {
@@ -53,6 +68,55 @@ pub fn set_up(
     let mut fonts = Fonts::new(spec, raster)?;
     fonts.cell(scale)?;
     Ok(fonts)
+}
+
+pub fn set_up_or(
+    wanted: FontSpec,
+    fallback: &FontSpec,
+    raster: RasterKind,
+) -> Result<(Fonts, Option<FontSpec>), rappel_text::Error> {
+    match set_up(&wanted, raster, 1.0) {
+        Ok(fonts) => Ok((fonts, None)),
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                family = wanted.family,
+                points = wanted.points,
+                fallback = fallback.family,
+                "rappel cannot draw a font of the desktop, so it takes GNOME's default font in its place"
+            );
+            Ok((set_up(fallback, raster, 1.0)?, Some(wanted)))
+        }
+    }
+}
+
+pub fn change(
+    fonts: &mut Fonts,
+    refused: &mut Option<FontSpec>,
+    wanted: FontSpec,
+    raster: RasterKind,
+    scale: f64,
+) -> bool {
+    if wanted == *fonts.spec() || refused.as_ref() == Some(&wanted) {
+        return false;
+    }
+    match set_up(&wanted, raster, scale) {
+        Ok(new) => {
+            *fonts = new;
+            *refused = None;
+            true
+        }
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                family = wanted.family,
+                points = wanted.points,
+                "rappel cannot draw the desktop's new font, so it keeps the font it draws"
+            );
+            *refused = Some(wanted);
+            false
+        }
+    }
 }
 
 fn points(size: Option<FontSize>, dpi: f64) -> f64 {
@@ -219,6 +283,50 @@ mod tests {
         );
     }
 
+    // Exercises the interface font of the strip and the About window.
+    // Simulates GNOME's Adwaita Sans 11 at a larger text size, with
+    // subpixel text and full hinting on the desktop, a light interface
+    // font, and a name without a family.
+    #[test]
+    fn takes_the_desktops_interface_font() {
+        // The family, the size and the weight of font-name, with bold at
+        // libadwaita's bold title, at the dpi of the terminal font, in
+        // grayscale with slight hinting whatever the desktop asks, as GTK 4
+        // draws by default.
+        let large = Desktop {
+            text_scaling: 1.25,
+            antialiasing: Antialiasing::Rgba,
+            hinting: Hinting::Full,
+            ..Desktop::default()
+        };
+        let spec = interface(&large);
+        assert_eq!(
+            spec,
+            FontSpec {
+                family: "Adwaita Sans".to_owned(),
+                points: 11.0,
+                dpi: 120.0,
+                regular: Weight::REGULAR,
+                bold: Weight::BOLD,
+                antialias: Antialias::Gray,
+                hint_style: HintStyle::Slight,
+            }
+        );
+        // A light font keeps its weight, and its bold stays at 700.
+        let light = Desktop {
+            font: "Ubuntu Sans Light 10".to_owned(),
+            ..Desktop::default()
+        };
+        let spec = interface(&light);
+        assert_eq!((spec.regular, spec.bold), (Weight(300), Weight::BOLD));
+        // Without a family, Sans.
+        let bare = Desktop {
+            font: "12".to_owned(),
+            ..Desktop::default()
+        };
+        assert_eq!(interface(&bare).family, "Sans");
+    }
+
     // Exercises the antialiasing and the hinting of the terminal font.
     // Simulates every value of font-antialiasing and font-hinting, each
     // subpixel order, and a GPU that cannot blend subpixel text.
@@ -299,6 +407,45 @@ mod tests {
         assert_eq!(
             (fallback.text_scaling, fallback.antialiasing),
             (1.5, Antialiasing::Rgba)
+        );
+    }
+
+    // Exercises the fonts that rappel keeps when it cannot draw new ones.
+    // Simulates a desktop font too large to draw at start, the same font
+    // again on a later change of another setting, a font that can be
+    // drawn, and another one too large.
+    #[test]
+    fn keeps_its_fonts_when_it_cannot_draw_new_ones() {
+        let raster = RasterKind::default();
+        let huge = FontSpec::new("monospace", 100_000.0);
+        let usual = FontSpec::new("monospace", 13.0);
+        // At start the fallback takes the place of the refused font.
+        let (mut fonts, mut refused) = set_up_or(huge.clone(), &usual, raster).unwrap();
+        assert_eq!((fonts.spec(), refused.as_ref()), (&usual, Some(&huge)));
+        // The refused font is not tried again.
+        assert!(!change(&mut fonts, &mut refused, huge.clone(), raster, 1.0));
+        // A font that can be drawn replaces the fonts.
+        let larger = FontSpec::new("monospace", 14.0);
+        assert!(change(
+            &mut fonts,
+            &mut refused,
+            larger.clone(),
+            raster,
+            1.0
+        ));
+        assert_eq!((fonts.spec(), refused.as_ref()), (&larger, None));
+        // Another font too large leaves the fonts as they are.
+        let larger_still = FontSpec::new("monospace", 200_000.0);
+        assert!(!change(
+            &mut fonts,
+            &mut refused,
+            larger_still.clone(),
+            raster,
+            1.0
+        ));
+        assert_eq!(
+            (fonts.spec(), refused.as_ref()),
+            (&larger, Some(&larger_still))
         );
     }
 }

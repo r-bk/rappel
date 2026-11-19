@@ -204,8 +204,9 @@ fn registers_its_icon_when_a_watcher_starts() {
 
 // Exercises the About window.
 // Simulates a click on About in the extension's menu, with the token that
-// the extension provides, and the three ways to close the window: Escape,
-// its close button, and the close request that Alt+F4 or the dock send.
+// the extension provides, a larger interface font while the window shows,
+// and the three ways to close the window: Escape, its close button, and
+// the close request that Alt+F4 or the dock send.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_about_in_a_window_of_its_own() {
@@ -238,6 +239,38 @@ fn shows_about_in_a_window_of_its_own() {
             .count()
     };
     assert_eq!(count(&session), 1);
+    // A larger interface font makes the open window wider and taller, and
+    // the first font gives it its first size again. GNOME Shell draws its
+    // top bar in that font too, so the font goes back before the band
+    // shows again.
+    let before = about_window(&session).unwrap();
+    let resized = |session: &mut Session, font: &str, what: &str, grown: bool| {
+        session
+            .set_setting("org.gnome.desktop.interface", "font-name", font)
+            .unwrap();
+        session
+            .wait_for(what, |session| {
+                let window = about_window(session).filter(|window| {
+                    let larger = window.width > before.width && window.height > before.height;
+                    let first = window.width == before.width && window.height == before.height;
+                    if grown { larger } else { first }
+                });
+                Ok(window.map(|_| ()))
+            })
+            .unwrap();
+    };
+    resized(
+        &mut session,
+        "Ubuntu Sans 22",
+        "the About window to grow",
+        true,
+    );
+    resized(
+        &mut session,
+        "Ubuntu Sans 11",
+        "the About window to shrink",
+        false,
+    );
     // Escape closes the window.
     session.press_key(KEY_ESC).unwrap();
     wait_about_closed(&mut session);

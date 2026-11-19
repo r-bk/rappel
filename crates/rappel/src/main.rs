@@ -251,27 +251,21 @@ fn run(
             Desktop::default()
         }
     };
-    let wanted = font::terminal(&desktop, &settings.font, subpixel);
-    let mut refused = None;
-    let mut fonts = match font::set_up(&wanted, raster, 1.0) {
-        Ok(fonts) => fonts,
-        Err(error) => {
-            tracing::warn!(
-                %error,
-                family = wanted.family,
-                points = wanted.points,
-                "the terminal cannot draw the desktop's font, so it takes GNOME's default font"
-            );
-            refused = Some(wanted);
-            let fallback = font::fallback(&desktop);
-            font::set_up(
-                &font::terminal(&fallback, &FontSetting::default(), subpixel),
-                raster,
-                1.0,
-            )?
-        }
-    };
+    let (mut fonts, mut refused) = font::set_up_or(
+        font::terminal(&desktop, &settings.font, subpixel),
+        &font::terminal(&font::fallback(&desktop), &FontSetting::default(), subpixel),
+        raster,
+    )?;
     log_font(fonts.spec(), "the terminal draws this font");
+    let (mut ui_fonts, mut ui_refused) = font::set_up_or(
+        font::interface(&desktop),
+        &font::interface(&font::fallback(&desktop)),
+        raster,
+    )?;
+    log_font(
+        ui_fonts.spec(),
+        "the strip and the About window draw this font",
+    );
     if window {
         let cell = fonts.cell(1.0)?;
         let height = WINDOW_ROWS * cell.height + StripView::height(1.0);
@@ -399,7 +393,7 @@ fn run(
                 Event::OpenAbout { token } => {
                     let opened = about
                         .as_mut()
-                        .map(|about| about.open(&mut platform, &mut fonts, token));
+                        .map(|about| about.open(&mut platform, &mut ui_fonts, token));
                     if let Some(Err(error)) = opened {
                         tracing::warn!(%error, "the About window cannot be laid out");
                     }
@@ -423,43 +417,42 @@ fn run(
                         }
                         let recolored = about
                             .as_mut()
-                            .map(|about| about.set_theme(&mut platform, &mut fonts, &theme));
+                            .map(|about| about.set_theme(&mut platform, &mut ui_fonts, &theme));
                         if let Some(Err(error)) = recolored {
                             tracing::warn!(%error, "the About window cannot be drawn");
                         }
                         pending = true;
                     }
+                    let scale = frame.map_or(1.0, |frame| frame.scale);
                     let wanted = font::terminal(&desktop, &settings.font, subpixel);
-                    if wanted != *fonts.spec() && refused.as_ref() != Some(&wanted) {
-                        let scale = frame.map_or(1.0, |frame| frame.scale);
-                        match font::set_up(&wanted, raster, scale) {
-                            Ok(new) => {
-                                log_font(&wanted, "the terminal takes the desktop's new font");
-                                fonts = new;
-                                refused = None;
-                                resized = true;
-                                pending = true;
-                                if let (true, Ok(cell)) = (window, fonts.cell(1.0)) {
-                                    let (min_width, min_height) = min_size(cell);
-                                    platform.set_min_size(min_width, min_height);
-                                }
-                            }
-                            Err(error) => {
-                                tracing::warn!(
-                                    %error,
-                                    family = wanted.family,
-                                    points = wanted.points,
-                                    "the terminal cannot draw the desktop's new font, so it keeps its font"
-                                );
-                                refused = Some(wanted);
-                            }
+                    if font::change(&mut fonts, &mut refused, wanted, raster, scale) {
+                        log_font(fonts.spec(), "the terminal takes the desktop's new font");
+                        resized = true;
+                        pending = true;
+                        if let (true, Ok(cell)) = (window, fonts.cell(1.0)) {
+                            let (min_width, min_height) = min_size(cell);
+                            platform.set_min_size(min_width, min_height);
+                        }
+                    }
+                    let wanted = font::interface(&desktop);
+                    if font::change(&mut ui_fonts, &mut ui_refused, wanted, raster, scale) {
+                        log_font(
+                            ui_fonts.spec(),
+                            "the strip and the About window take the desktop's new font",
+                        );
+                        pending = true;
+                        let refitted = about
+                            .as_mut()
+                            .map(|about| about.set_fonts(&mut platform, &mut ui_fonts));
+                        if let Some(Err(error)) = refitted {
+                            tracing::warn!(%error, "the About window cannot be drawn");
                         }
                     }
                 }
                 Event::About(event) => {
                     let handled = about
                         .as_mut()
-                        .map(|about| about.handle(&mut platform, &mut fonts, event));
+                        .map(|about| about.handle(&mut platform, &mut ui_fonts, event));
                     if let Some(Err(error)) = handled {
                         tracing::warn!(%error, "the About window cannot be drawn");
                     }
@@ -713,7 +706,7 @@ fn run(
         let terminal = frame.terminal();
         let mut scene = view.scene(&snapshot, &mut fonts, scale, frame.device(), terminal)?;
         if let (Some(strip), Some(area)) = (&mut strip, frame.strip()) {
-            let row = strip.row(&mut fonts, scale, (area.x, area.y), area.width)?;
+            let row = strip.row(&mut ui_fonts, scale, (area.x, area.y), area.width)?;
             scene.strips.push(row);
         }
         scene.body = (frame.margin > 0).then(|| frame.body());
