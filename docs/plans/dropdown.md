@@ -245,9 +245,14 @@ Thirteen steps, one pull request each, stacked where one builds on another:
     - `cargo xtask install-dev` installs them into
       `$XDG_DATA_HOME/icons/hicolor/scalable/apps` and
       `$XDG_DATA_HOME/icons/hicolor/symbolic/apps`, and
-      `cargo xtask uninstall-dev` removes them.
+      `cargo xtask uninstall-dev` removes them. Both then update the
+      modification time of `$XDG_DATA_HOME/icons/hicolor`, since GNOME Shell
+      reads the files of a theme again only when that time changes
+      ([st-icon-theme.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/src/st/st-icon-theme.c#L2107-L2136)).
+      Without that, a new icon showed as three dots in the top bar.
     - Tests: the xtask test of `install-dev` checks that the icons are
-      copies of the tracked ones, and that of `uninstall-dev` that they go.
+      copies of the tracked ones, and that of `uninstall-dev` that they go;
+      both check the modification time of the theme's directory.
 12. **The top-bar icon.**
     - A D-Bus thread of its own serves a StatusNotifierItem with the
       symbolic icon and a `com.canonical.dbusmenu` menu: "Show" or "Hide",
@@ -485,6 +490,10 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
   hotkey's thread waiting for good. rappel logs the key of the hotkey, and
   warns when it has none.
 - From step 11 rappel shows its own icon in place of `utilities-terminal`.
+  `install-dev`, and `uninstall-dev` when it removes an icon, make GNOME
+  Shell read the user's hicolor theme again, and GNOME Shell ignores an
+  `icon-theme.cache` there that is older than the directory
+  ([st-icon-cache.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/src/st/st-icon-cache.c#L99-L104)).
 - From step 12 rappel shows an icon in the top bar where a
   StatusNotifierWatcher runs. Its About opens a window, which takes the
   keyboard while it has the focus; with `hide-on-focus-loss` on, the band
