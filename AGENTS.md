@@ -68,10 +68,14 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   its systemd user unit and its icons into the user's data directory, with
   the commands pointing at that copy, then reloads systemd and enables the
   unit. The portal Registry needs the desktop file for the hotkey (vision
-  8.5).
+  8.5). It updates the modification time of the icon theme's directory,
+  since GNOME Shell reads the files of a theme again only when that time
+  changes
+  ([st-icon-theme.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/src/st/st-icon-theme.c#L2107-L2136)).
 - `cargo xtask uninstall-dev` disables the unit, removes what
-  `install-dev` installed and reloads systemd. It leaves a running rappel,
-  the directories and the build alone.
+  `install-dev` installed and reloads systemd. When it removes an icon, it
+  updates the time of the icon theme's directory too. It leaves a running
+  rappel, the directories and the build alone.
 - `cargo xtask fuzz [option...]` runs the fuzz target of `rappel-vt` with
   cargo-fuzz on the nightly toolchain, until it finds a crash or is
   stopped. The options go to libFuzzer, such as `-max_total_time=600`.
