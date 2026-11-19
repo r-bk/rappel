@@ -28,6 +28,8 @@ pub struct SnapshotCursor {
     pub visible: bool,
     pub shape: CursorShape,
     pub blink: CursorBlink,
+    pub line: u64,
+    pub shown: bool,
 }
 
 #[derive(Clone, Debug, Default)]

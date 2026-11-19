@@ -166,3 +166,42 @@ fn reports_the_blinking_that_decscusr_sets() {
     style("\x1b[5 q");
     assert_eq!(style("\x1bc"), (Block, CursorBlink::Default));
 }
+
+// Exercises the line of the cursor and DECTCEM, which the snapshot reports
+// whatever the view shows.
+// Simulates a shell that prints five lines into a terminal of two rows,
+// so that three go to the scrollback, a view scrolled back past the
+// cursor, a program that hides the cursor, a line feed, and the alternate
+// screen.
+#[test]
+fn reports_the_line_of_the_cursor_whatever_the_view() {
+    let mut terminal = Terminal::new(5, 2);
+    let mut snapshot = Snapshot::default();
+    let mut cursor = |terminal: &mut Terminal| {
+        terminal.snapshot(&mut snapshot);
+        snapshot.cursor()
+    };
+    // The cursor is on the fifth line, below three in the scrollback.
+    terminal.advance(b"a\r\nb\r\nc\r\nd\r\ne");
+    let at = cursor(&mut terminal);
+    assert_eq!((at.line, at.row, at.shown, at.visible), (4, 1, true, true));
+    // Scrolled back past the cursor, the view no longer shows it, and its
+    // line stays.
+    terminal.scroll_view_up(3);
+    let scrolled = cursor(&mut terminal);
+    assert_eq!(
+        (scrolled.line, scrolled.shown, scrolled.visible),
+        (4, true, false)
+    );
+    terminal.scroll_view_to_bottom();
+    // DECTCEM hides it wherever the view is.
+    terminal.advance(b"\x1b[?25l");
+    assert!(!cursor(&mut terminal).shown);
+    terminal.advance(b"\x1b[?25h");
+    // A line feed at the bottom moves it to the next line.
+    terminal.advance(b"\r\n");
+    assert_eq!(cursor(&mut terminal).line, 5);
+    // On the alternate screen the line counts from its top.
+    terminal.advance(b"\x1b[?1049h\x1b[2;1H");
+    assert_eq!(cursor(&mut terminal).line, 1);
+}
