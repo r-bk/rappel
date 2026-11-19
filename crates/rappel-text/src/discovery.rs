@@ -270,9 +270,11 @@ impl Discovery {
 
     fn styled(&self, query: &FontQuery) -> Result<Pattern<'_>, Error> {
         let mut pattern = Pattern::new(&self.fc).map_err(fontconfig_failed)?;
-        pattern
-            .add_string(FC_FAMILY, &c_string(&query.family)?)
-            .map_err(fontconfig_failed)?;
+        for family in query.family.split(',') {
+            pattern
+                .add_string(FC_FAMILY, &c_string(family.trim())?)
+                .map_err(fontconfig_failed)?;
+        }
         pattern
             .add_integer(FC_WEIGHT, query.weight.fontconfig())
             .map_err(fontconfig_failed)?;

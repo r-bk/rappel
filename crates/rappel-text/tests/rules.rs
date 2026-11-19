@@ -2,8 +2,10 @@ use std::{env, fs, path::Path, process::Command};
 
 use rappel_text::{Antialias, Discovery, FontQuery, HintStyle, Slant, Weight};
 
-const RULE: &str = "RAPPEL_TEST_HINT_RULE";
-const TEST: &str = "leaves_the_hint_style_to_fontconfig_rules";
+const RULE: &str = "RAPPEL_TEST_RULE";
+const HINT_TEST: &str = "leaves_the_hint_style_to_fontconfig_rules";
+const LIST_TEST: &str = "reads_every_family_of_a_list";
+const HINT_NONE: &str = r#"<match target="pattern"><edit name="hintstyle" mode="append"><const>hintnone</const></edit></match>"#;
 
 // Exercises the order in which the desktop's hint style meets fontconfig's
 // rules.
@@ -17,33 +19,69 @@ fn leaves_the_hint_style_to_fontconfig_rules() {
         check(&rule);
         return;
     }
-    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/fonts");
-    for rule in ["none", "absent"] {
-        // Write the setup: the fonts, a cache of its own, and the rule.
-        let dir = env::temp_dir().join(format!("rappel-rules-{}-{rule}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let edit = match rule {
-            "none" => {
-                r#"<match target="pattern"><edit name="hintstyle" mode="append"><const>hintnone</const></edit></match>"#
-            }
-            _ => "",
-        };
-        let setup = format!(
-            "<?xml version=\"1.0\"?>\n<fontconfig>\n<dir>{}</dir>\n<cachedir>{}</cachedir>\n{edit}\n</fontconfig>\n",
-            fonts.display(),
-            dir.join("cache").display()
-        );
-        fs::write(dir.join("fonts.conf"), setup).unwrap();
-        // Run the check in a process that reads that setup.
-        let status = Command::new(env::current_exe().unwrap())
-            .args([TEST, "--exact", "--test-threads=1", "--nocapture"])
-            .env(RULE, rule)
-            .env("FONTCONFIG_FILE", dir.join("fonts.conf"))
-            .status()
-            .unwrap();
-        fs::remove_dir_all(&dir).unwrap();
-        assert!(status.success(), "the check with the rule {rule} failed");
+    run_with(HINT_TEST, "none", HINT_NONE);
+    run_with(HINT_TEST, "absent", "");
+}
+
+// Exercises a list of families, as a Pango font description names one.
+// Simulates fontconfig set up with the bundled Adwaita Mono alone and a
+// rule that turns hinting off for a pattern that names Adwaita Mono as a
+// family of its own, in a process of its own: a query for an unknown
+// family and Adwaita Mono meets the rule.
+#[test]
+fn reads_every_family_of_a_list() {
+    if env::var(RULE).is_ok() {
+        check_list();
+        return;
     }
+    let rule = r#"<match target="pattern"><test name="family"><string>Adwaita Mono</string></test><edit name="hintstyle" mode="append"><const>hintnone</const></edit></match>"#;
+    run_with(LIST_TEST, "list", rule);
+}
+
+fn run_with(test: &str, case: &str, edit: &str) {
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/fonts");
+    // Write the setup: the fonts, a cache of its own, and the rule.
+    let dir = env::temp_dir().join(format!("rappel-rules-{}-{case}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let setup = format!(
+        "<?xml version=\"1.0\"?>\n<fontconfig>\n<dir>{}</dir>\n<cachedir>{}</cachedir>\n{edit}\n</fontconfig>\n",
+        fonts.display(),
+        dir.join("cache").display()
+    );
+    fs::write(dir.join("fonts.conf"), setup).unwrap();
+    // Run the check in a process that reads that setup.
+    let status = Command::new(env::current_exe().unwrap())
+        .args([test, "--exact", "--test-threads=1", "--nocapture"])
+        .env(RULE, case)
+        .env("FONTCONFIG_FILE", dir.join("fonts.conf"))
+        .status()
+        .unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(status.success(), "the check {case} of {test} failed");
+}
+
+fn query(family: &str) -> FontQuery {
+    FontQuery {
+        family: family.to_owned(),
+        weight: Weight::REGULAR,
+        slant: Slant::Roman,
+        points: 13.0,
+        dpi: 96.0,
+        hint_style: HintStyle::Slight,
+    }
+}
+
+fn check_list() {
+    let Ok(discovery) = Discovery::new() else {
+        eprintln!("skipped: fontconfig is not available");
+        return;
+    };
+    // The second family of the list reaches the rule on its own.
+    let found = discovery
+        .best(&query("No Such Family, Adwaita Mono"))
+        .unwrap();
+    assert_eq!(found.candidate.family, "Adwaita Mono");
+    assert_eq!(found.hint_style, Some(HintStyle::None));
 }
 
 fn check(rule: &str) {
@@ -51,15 +89,7 @@ fn check(rule: &str) {
         eprintln!("skipped: fontconfig is not available");
         return;
     };
-    let query = FontQuery {
-        family: "Adwaita Mono".to_owned(),
-        weight: Weight::REGULAR,
-        slant: Slant::Roman,
-        points: 13.0,
-        dpi: 96.0,
-        hint_style: HintStyle::Slight,
-    };
-    let found = discovery.best(&query).unwrap();
+    let found = discovery.best(&query("Adwaita Mono")).unwrap();
     assert_eq!(found.candidate.family, "Adwaita Mono");
     let options = found.render_options(Antialias::Gray, HintStyle::Slight, 17.0);
     match rule {
