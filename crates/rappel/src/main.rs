@@ -22,14 +22,14 @@ use std::{
 };
 
 use rappel_linux::{
-    Claim, Event, Forwarded, Name, Platform, PlatformOptions, PointerEvent, PointerKind,
+    Claim, Desktop, Event, Forwarded, Name, Platform, PlatformOptions, PointerEvent, PointerKind,
     PointerShape, Request, Requests, Selection, Shortcut,
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
 use rappel_ui::{Fonts, Rgba, Scene, StripView, TerminalView, Theme};
-use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
+use rappel_vt::{Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
     about::About,
@@ -51,6 +51,7 @@ const POINTS: f64 = 13.0;
 const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(1);
+const DESKTOP_WAIT: Duration = Duration::from_millis(500);
 const HOTKEY: &str = "toggle";
 const RASTER: &str = "RAPPEL_RASTER";
 const HOTKEY_TRIGGER: &str = "F11";
@@ -214,6 +215,7 @@ fn run(
     if let (Some(token), false) = (token, hidden) {
         platform.activate(token);
     }
+    let asked = Instant::now();
     platform.follow_desktop()?;
     let mut renderer = WindowRenderer::new(
         &instance,
@@ -256,19 +258,24 @@ fn run(
             platform.set_margin(MARGIN);
         }
     }
+    let desktop = match platform.first_desktop(asked + DESKTOP_WAIT)? {
+        Some(desktop) => desktop,
+        None => {
+            tracing::info!(
+                "the desktop's settings did not come within half a second, so rappel starts with GNOME's defaults"
+            );
+            Desktop::default()
+        }
+    };
+    let mut theme = settings.themes.pick(&desktop);
     let mut focused = false;
-    let theme = Theme::gnome(ColorScheme::Dark, None, false);
     let mut strip = window.then(|| StripView::new(TITLE, focused, theme.strip));
     let mut strip_input = Strip::default();
     let mut chrome: Option<PointerShape> = None;
-    let colors = Colors {
-        foreground: rgb(theme.palette.foreground),
-        background: rgb(theme.palette.background),
-        scheme: theme.scheme,
-    };
-    let background = theme.palette.background;
+    let mut colors = terminal_colors(&theme);
+    let mut background = theme.palette.background;
     let mut about = (!window).then(|| About::new(version::about(TITLE), &theme));
-    let mut view = TerminalView::new(theme);
+    let mut view = TerminalView::new(theme.clone());
     let waker = platform.waker()?;
     if !window {
         platform.bind_hotkey(Shortcut {
@@ -382,7 +389,33 @@ fn run(
                         tracing::warn!(%error, "the About window cannot be laid out");
                     }
                 }
-                Event::Desktop(_) => {}
+                Event::Desktop(desktop) => {
+                    let picked = settings.themes.pick(&desktop);
+                    if picked == theme {
+                        continue;
+                    }
+                    tracing::info!(
+                        scheme = ?picked.scheme,
+                        "rappel takes the colors of the desktop's new style or accent"
+                    );
+                    theme = picked;
+                    colors = terminal_colors(&theme);
+                    background = theme.palette.background;
+                    view.set_theme(theme.clone());
+                    if let Some(strip) = &mut strip {
+                        strip.set_colors(theme.strip);
+                    }
+                    if let Some(io) = &io {
+                        io.set_colors(colors);
+                    }
+                    let recolored = about
+                        .as_mut()
+                        .map(|about| about.set_theme(&mut platform, &mut fonts, &theme));
+                    if let Some(Err(error)) = recolored {
+                        tracing::warn!(%error, "the About window cannot be drawn");
+                    }
+                    pending = true;
+                }
                 Event::About(event) => {
                     let handled = about
                         .as_mut()
@@ -676,6 +709,14 @@ fn start_shell(
         "the shell started"
     );
     Io::start(shell, terminal, waker)
+}
+
+fn terminal_colors(theme: &Theme) -> Colors {
+    Colors {
+        foreground: rgb(theme.palette.foreground),
+        background: rgb(theme.palette.background),
+        scheme: theme.scheme,
+    }
 }
 
 fn after_exit(window: bool, lived: Duration) -> AfterExit {

@@ -28,7 +28,7 @@ pub fn logs() {
 }
 
 pub fn session(monitors: u32) -> Session {
-    Session::start(SessionOptions {
+    let session = Session::start(SessionOptions {
         monitors,
         apps: vec![App {
             id: APP_ID.to_owned(),
@@ -37,7 +37,11 @@ pub fn session(monitors: u32) -> Session {
         }],
         ..SessionOptions::default()
     })
-    .unwrap()
+    .unwrap();
+    session
+        .set_setting("org.gnome.desktop.interface", "color-scheme", "prefer-dark")
+        .unwrap();
+    session
 }
 
 pub fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error> {

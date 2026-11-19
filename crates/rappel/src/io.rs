@@ -8,7 +8,7 @@ use std::{
 
 use parking_lot::FairMutex;
 use rappel_pty::{Output, Shell, Size};
-use rappel_vt::{Event, KeyEvent, Snapshot, Terminal};
+use rappel_vt::{Colors, Event, KeyEvent, Snapshot, Terminal};
 use rustix::{
     buffer::spare_capacity,
     event::{
@@ -150,6 +150,16 @@ impl Io {
     pub fn set_focus(&self, focused: bool) {
         let mut shared = self.shared.lock();
         shared.terminal.set_focus(focused);
+        let sent = shared.queue_replies();
+        drop(shared);
+        if sent {
+            self.notify();
+        }
+    }
+
+    pub fn set_colors(&self, colors: Colors) {
+        let mut shared = self.shared.lock();
+        shared.terminal.set_colors(colors);
         let sent = shared.queue_replies();
         drop(shared);
         if sent {
@@ -367,7 +377,7 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use rappel_vt::{CopyTarget, Key, KeyAction, ModifierKey, Mods};
+    use rappel_vt::{ColorScheme, CopyTarget, Key, KeyAction, ModifierKey, Mods};
 
     use super::*;
 
@@ -509,6 +519,32 @@ mod tests {
             lines(snapshot)
                 .iter()
                 .any(|line| line.contains("^[[?62;22;52c"))
+        });
+    }
+
+    // Exercises new colors of a running terminal.
+    // Simulates a program that turns on the reports of the color scheme,
+    // then the desktop switching to the light style: the report reaches the
+    // PTY, whose line discipline echoes it while the shell waits.
+    #[test]
+    fn reports_new_colors_to_the_shell() {
+        let mut running = Running::start();
+        // Turn on mode 2031 and wait for the next prompt.
+        running.wait_for_prompt();
+        running.type_text("printf '\\033[?2031h'; echo set\r");
+        running.wait_for("the mode to be set", |_, snapshot| {
+            lines(snapshot).iter().any(|line| line == "set")
+        });
+        // New colors in the light scheme send the report.
+        running.io.set_colors(Colors {
+            foreground: [0x33, 0x33, 0x38],
+            background: [0xff, 0xff, 0xff],
+            scheme: ColorScheme::Light,
+        });
+        running.wait_for("the echoed report", |_, snapshot| {
+            lines(snapshot)
+                .iter()
+                .any(|line| line.contains("^[[?997;2n"))
         });
     }
 
