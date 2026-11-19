@@ -365,3 +365,36 @@ fn reads_nothing_from_an_absent_group() {
     assert!(group.setting("edge").is_none());
     assert_eq!(messages(&config), Vec::<String>::new());
 }
+
+// Exercises a name that a file may give one value or settings.
+// Simulates a theme named once, a theme for each style, both in one file,
+// and a file without a theme.
+#[test]
+fn tells_a_value_from_a_group() {
+    // A node with one argument holds a value, which reads as a setting.
+    let config = Config::parse(b"theme \"dark\"\n");
+    let root = config.root();
+    assert!(root.holds_value("theme"));
+    assert_eq!(root.setting("theme").and_then(|v| v.string()), Some("dark"));
+    assert_eq!(messages(&config), Vec::<String>::new());
+    // A node with properties holds settings, which read as a group.
+    let config = Config::parse(b"theme light=\"a\" dark=\"b\"\n");
+    let root = config.root();
+    assert!(!root.holds_value("theme"));
+    let theme = root.group("theme");
+    assert_eq!(theme.setting("light").and_then(|v| v.string()), Some("a"));
+    assert_eq!(theme.setting("dark").and_then(|v| v.string()), Some("b"));
+    assert_eq!(messages(&config), Vec::<String>::new());
+    // The later node decides, and the setting reports the earlier one.
+    let config = Config::parse(b"theme light=\"a\"\ntheme \"dark\"\n");
+    let root = config.root();
+    assert!(root.holds_value("theme"));
+    assert_eq!(root.setting("theme").and_then(|v| v.string()), Some("dark"));
+    assert_eq!(
+        messages(&config),
+        ["1:1: theme is set again at 2:1, so this value is ignored"]
+    );
+    // An absent name holds no value.
+    let config = Config::parse(b"");
+    assert!(!config.root().holds_value("theme"));
+}
