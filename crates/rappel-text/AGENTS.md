@@ -19,6 +19,12 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   file or its cmap leaves the next font that has the character.
   The answer for each character is remembered, and `FontChain` loads only
   the fonts it uses.
+- A font name such as GNOME's `monospace-font-name` is read as Pango 1.58
+  reads a font description (`pango_font_description_from_string`): a size
+  last, in points or with `px` in pixels, then style words, and the rest a
+  list of families. Widths, which Pango passes to fontconfig, the words
+  that only Pango uses, such as small caps, and the variations and
+  features at the end are read and dropped.
 - A face index follows fontconfig and FreeType: the low 16 bits pick the face
   in a collection, the high bits the named instance, counted from 1, with 0
   for the default instance.

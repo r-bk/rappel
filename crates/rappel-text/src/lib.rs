@@ -1,5 +1,6 @@
 mod cache;
 mod chain;
+mod description;
 mod discovery;
 mod drawn;
 mod face;
@@ -16,6 +17,7 @@ pub mod errors {
 
 pub use cache::{GlyphCache, GlyphKey};
 pub use chain::FontChain;
+pub use description::{FontDescription, FontSize};
 pub use discovery::{Candidate, Discovery, FontQuery, HintStyle, LcdFilter, Match, Slant, Weight};
 pub use drawn::{draw, is_drawn};
 pub use errors::Error;
