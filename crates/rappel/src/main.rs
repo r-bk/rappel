@@ -42,7 +42,7 @@ use crate::{
     pointer::Pointer,
     settings::{DEFAULTS, FontSetting, Settings},
     strip::{Action, Strip},
-    toggle::{Effect, Toggle},
+    toggle::{Effect, Motion, Toggle},
 };
 
 const APP_ID: &str = "io.rbk.rappel";
@@ -302,6 +302,7 @@ fn run(
     } else {
         Toggle::new()
     };
+    toggle.set_motion(Motion::of(&desktop));
     view.set_focus(focused);
     let mut frame: Option<Frame> = None;
     let mut resized = false;
@@ -399,6 +400,7 @@ fn run(
                     }
                 }
                 Event::Desktop(desktop) => {
+                    toggle.set_motion(Motion::of(&desktop));
                     let picked = settings.themes.pick(&desktop);
                     if picked != theme {
                         tracing::info!(

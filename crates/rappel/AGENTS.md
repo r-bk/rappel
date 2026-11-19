@@ -29,12 +29,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   one gets a new window, which takes the focus (vision 8.4). A hide shrinks
   the band to `SHRINK` around its middle and fades it out over `FADE`, on
   GNOME Shell's curve for a window that goes, unless the GPU cannot draw
-  translucent, where the band keeps its size. Then it presents an empty
-  frame, because the band's surface keeps its last image for the next
-  window. It destroys the window only once the frame callback of that
-  frame comes, or after `FRAME_WAIT`, so that GNOME Shell's fade of the
-  destroy shows that frame. A show draws the band at full alpha once the
-  new window is configured.
+  translucent, where the band keeps its size. With the desktop's animations
+  off the band goes at once, and with reduced motion it keeps its size. Then
+  it presents an empty frame, because the band's surface keeps its last
+  image for the next window. It destroys the window only once the frame
+  callback of that frame comes, or after `FRAME_WAIT`, so that GNOME Shell's
+  fade of the destroy shows that frame. A show draws the band at full alpha
+  once the new window is configured.
 - The resident serves the top-bar icon, and tells it whenever the band
   shows or hides, so that its menu offers Show or Hide as the band is.
   `--window` serves no icon.
