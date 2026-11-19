@@ -7,7 +7,6 @@ use rappel_vt::{
 };
 
 const ROWS_PER_STEP: usize = 3;
-const REPEAT: Duration = Duration::from_millis(500);
 const MAX_CLICKS: u8 = 3;
 
 pub struct Pointer {
@@ -20,6 +19,8 @@ pub struct Pointer {
     tracking: bool,
     clicks: Clicks,
     drag: Drag,
+    double_click: Duration,
+    primary_paste: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -57,7 +58,7 @@ struct Swipe {
 }
 
 impl Pointer {
-    pub fn new() -> Pointer {
+    pub fn new(double_click: Duration, primary_paste: bool) -> Pointer {
         Pointer {
             cell: (1.0, 1.0),
             row_height: 1,
@@ -68,7 +69,14 @@ impl Pointer {
             tracking: false,
             clicks: Clicks::default(),
             drag: Drag::Off,
+            double_click,
+            primary_paste,
         }
+    }
+
+    pub fn set_clicks(&mut self, double_click: Duration, primary_paste: bool) {
+        self.double_click = double_click;
+        self.primary_paste = primary_paste;
     }
 
     pub fn set_cell(&mut self, (width, height): (u32, u32), scale: f64) {
@@ -128,10 +136,12 @@ impl Pointer {
         let reports = self.reports(event);
         let outcome = match event.kind {
             PointerKind::Press(MouseButton::Left) if !reports => {
-                let count = self.clicks.press(now, (event.x, event.y), self.cell.0);
+                let count =
+                    self.clicks
+                        .press(now, self.double_click, (event.x, event.y), self.cell.0);
                 self.select(count, cell, terminal)
             }
-            PointerKind::Press(MouseButton::Middle) if !reports => Outcome {
+            PointerKind::Press(MouseButton::Middle) if !reports && self.primary_paste => Outcome {
                 paste: true,
                 ..Outcome::default()
             },
@@ -317,10 +327,10 @@ impl Pointer {
 }
 
 impl Clicks {
-    fn press(&mut self, now: Instant, at: (f64, f64), reach: f64) -> u8 {
+    fn press(&mut self, now: Instant, repeat: Duration, at: (f64, f64), reach: f64) -> u8 {
         let soon = self
             .at
-            .is_some_and(|before| now.saturating_duration_since(before) <= REPEAT);
+            .is_some_and(|before| now.saturating_duration_since(before) <= repeat);
         let near = (at.0 - self.from.0).hypot(at.1 - self.from.1) <= reach;
         if self.count > 0 && soon && near {
             self.count = (self.count + 1).min(MAX_CLICKS);
@@ -394,9 +404,10 @@ mod tests {
     use super::*;
 
     const CELL: (u32, u32) = (10, 20);
+    const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
     fn pointer() -> Pointer {
-        let mut pointer = Pointer::new();
+        let mut pointer = Pointer::new(DOUBLE_CLICK, true);
         pointer.set_cell(CELL, 1.0);
         pointer
     }
@@ -743,7 +754,8 @@ mod tests {
     // the primary selection when the button comes up.
     // Simulates a drag across a word, a click that clears the selection,
     // double and triple clicks, clicks too slow or too far apart to count
-    // as one, a fourth quick click, and a drag with Shift held over a
+    // as one, a fourth quick click, clicks as slow under a longer
+    // double-click time of the desktop, and a drag with Shift held over a
     // program that asks for the pointer.
     #[test]
     fn selects_text_with_drags_and_clicks() {
@@ -783,12 +795,18 @@ mod tests {
         // A fourth quick click still selects the line.
         let copy = copied(&mut pointer, &mut terminal, start, &click(1, 1, 3900, none));
         assert_eq!(copy.as_deref(), Some("second line\n"));
-        // A second click after half a second starts over.
+        // A second click after the double-click time starts over.
         let slow = [click(7, 0, 5000, none), click(7, 0, 5600, none)].concat();
         assert_eq!(copied(&mut pointer, &mut terminal, start, &slow), None);
         // So does a second click more than a cell away from the first.
         let far = [click(7, 0, 7000, none), click(9, 0, 7100, none)].concat();
         assert_eq!(copied(&mut pointer, &mut terminal, start, &far), None);
+        // With a double-click time of a second, the slow clicks select a
+        // word.
+        pointer.set_clicks(Duration::from_secs(1), true);
+        let slow = [click(7, 0, 9000, none), click(7, 0, 9600, none)].concat();
+        let copy = copied(&mut pointer, &mut terminal, start, &slow);
+        assert_eq!(copy.as_deref(), Some("world"));
         // With Shift held, a program that asks for the pointer gets nothing,
         // and the drag selects.
         terminal.advance(b"\x1b[?1000h");
@@ -798,25 +816,58 @@ mod tests {
 
     // Exercises the middle button, which pastes the primary selection.
     // Simulates a middle click over a shell, over a program that asks for
-    // the pointer, and over that program with Shift held.
+    // the pointer, and over that program with Shift held, then the same
+    // clicks with `gtk-enable-primary-paste` off.
     #[test]
     fn pastes_the_primary_selection_on_a_middle_click() {
+        let middle = |mods| at(PointerKind::Press(MouseButton::Middle), 1, 1, mods);
+        let press = |pointer: &mut Pointer, mods, terminal: &mut Terminal, input: &mut Vec<u8>| {
+            pointer
+                .handle(&middle(mods), Instant::now(), terminal, input)
+                .paste
+        };
         let mut terminal = Terminal::new(20, 3);
         let mut pointer = pointer();
         let mut input = Vec::new();
-        let middle = |mods| at(PointerKind::Press(MouseButton::Middle), 1, 1, mods);
-        let mut press = |mods, terminal: &mut Terminal| {
-            pointer
-                .handle(&middle(mods), Instant::now(), terminal, &mut input)
-                .paste
-        };
         // Over a shell, the click pastes.
-        assert!(press(Mods::default(), &mut terminal));
+        assert!(press(
+            &mut pointer,
+            Mods::default(),
+            &mut terminal,
+            &mut input
+        ));
         // A program that asks for the pointer gets the click instead.
         terminal.advance(b"\x1b[?1000h");
-        assert!(!press(Mods::default(), &mut terminal));
+        assert!(!press(
+            &mut pointer,
+            Mods::default(),
+            &mut terminal,
+            &mut input
+        ));
         // With Shift held, the click pastes again.
-        assert!(press(Mods::SHIFT, &mut terminal));
+        assert!(press(&mut pointer, Mods::SHIFT, &mut terminal, &mut input));
+        assert_eq!(input, b"\x1b[M!\"\"");
+        // With primary paste off, the click pastes nothing over a shell,
+        // nor with Shift held over the program, which still gets the click
+        // without Shift.
+        let mut terminal = Terminal::new(20, 3);
+        pointer.set_clicks(DOUBLE_CLICK, false);
+        let mut input = Vec::new();
+        assert!(!press(
+            &mut pointer,
+            Mods::default(),
+            &mut terminal,
+            &mut input
+        ));
+        terminal.advance(b"\x1b[?1000h");
+        assert!(!press(&mut pointer, Mods::SHIFT, &mut terminal, &mut input));
+        assert!(input.is_empty());
+        assert!(!press(
+            &mut pointer,
+            Mods::default(),
+            &mut terminal,
+            &mut input
+        ));
         assert_eq!(input, b"\x1b[M!\"\"");
     }
 

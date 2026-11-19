@@ -279,11 +279,12 @@ fn run(
     let mut theme = settings.themes.pick(&desktop);
     let mut focused = false;
     let mut strip = window.then(|| StripView::new(TITLE, focused, theme.strip));
-    let mut strip_input = Strip::default();
+    let mut strip_input = Strip::new(desktop.double_click);
     let mut chrome: Option<PointerShape> = None;
     let mut colors = terminal_colors(&theme);
     let mut background = theme.palette.background;
-    let mut about = (!window).then(|| About::new(version::about(TITLE), &theme));
+    let mut about =
+        (!window).then(|| About::new(version::about(TITLE), &theme, desktop.double_click));
     let mut view = TerminalView::new(theme.clone());
     let waker = platform.waker()?;
     if !window {
@@ -325,7 +326,7 @@ fn run(
         io = Some(start_shell(grid, colors, focused, move || waker.wake())?);
         spawned = Instant::now();
     }
-    let mut pointer = Pointer::new();
+    let mut pointer = Pointer::new(desktop.double_click, desktop.primary_paste);
     let mut bindings = Bindings::default();
     let mut snapshot = Snapshot::default();
     let mut sync = Sync::Off;
@@ -401,6 +402,11 @@ fn run(
                 }
                 Event::Desktop(desktop) => {
                     toggle.set_motion(Motion::of(&desktop));
+                    pointer.set_clicks(desktop.double_click, desktop.primary_paste);
+                    strip_input.set_double_click(desktop.double_click);
+                    if let Some(about) = &mut about {
+                        about.set_double_click(desktop.double_click);
+                    }
                     let picked = settings.themes.pick(&desktop);
                     if picked != theme {
                         tracing::info!(

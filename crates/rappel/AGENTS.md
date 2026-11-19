@@ -92,13 +92,14 @@ The binary (vision 6.1): it wires the library crates together. The root
   that the shell sets, which the window takes as its title too. The pointer
   above the terminal is the strip's, unless it holds a button pressed in the
   terminal, and a press on the strip keeps the pointer until its release,
-  also below the strip. The strip acts as a title bar, with GTK's
-  thresholds: a drag moves the window, a double click toggles its maximized
-  state, a right click opens the window menu, and the close button ends
-  rappel. Around the window a transparent margin of 12 px takes the resize,
-  with corners 24 px long, as GTK draws it, except while the window is
-  maximized or fullscreen. On a GPU without premultiplied alpha the window
-  has no margin, and a resize starts 5 px inside its edges.
+  also below the strip. The strip acts as a title bar, with GTK's thresholds
+  and the desktop's double-click time: a drag moves the window, a double
+  click toggles its maximized state, a right click opens the window menu,
+  and the close button ends rappel. Around the window a transparent margin
+  of 12 px takes the resize, with corners 24 px long, as GTK draws it,
+  except while the window is maximized or fullscreen. On a GPU without
+  premultiplied alpha the window has no margin, and a resize starts 5 px
+  inside its edges.
 - rappel reads `config.kdl`, or the file that `--config` names, once, at
   start, before it connects to Wayland. A named file that does not exist
   stops rappel with `NO_SUCH_FILE` and the usage, and one that cannot be
@@ -126,6 +127,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   resize the grid, read the state of the thread and take snapshots.
 - Ctrl+Shift+C copies and Ctrl+Shift+V pastes. Neither key, nor its
   repeats and its release, reaches the shell.
+- A double or triple click in the terminal takes the desktop's
+  double-click time, and the middle button pastes the primary selection
+  only while the desktop's `gtk-enable-primary-paste` is on.
 - On the primary screen the touchpad moves the view by its distance, and
   the cell under the pointer counts in the offset of the rows. A program
   on the alternate screen, or one that asks for the pointer, gets a key
