@@ -11,8 +11,8 @@ use common::{
     start_with, theme,
 };
 use rappel_harness::{Client, Frame, Session, Window};
-use rappel_text::{Antialias, RasterKind};
-use rappel_ui::Fonts;
+use rappel_text::RasterKind;
+use rappel_ui::{FontSpec, Fonts};
 
 const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
@@ -44,7 +44,7 @@ fn foreground() -> [u8; 3] {
 }
 
 fn cell() -> (i32, i32) {
-    let mut fonts = Fonts::new(FAMILY, POINTS, Antialias::Gray, RasterKind::default()).unwrap();
+    let mut fonts = Fonts::new(&FontSpec::new(FAMILY, POINTS), RasterKind::default()).unwrap();
     let cell = fonts.cell(1.0).unwrap();
     (cell.width as i32, cell.height as i32)
 }

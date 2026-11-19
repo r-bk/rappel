@@ -14,8 +14,8 @@ use common::{
     reference_client, run, sample, session, start, start_with, theme,
 };
 use rappel_harness::{Client, Error, Frame, Session};
-use rappel_text::{Antialias, RasterKind};
-use rappel_ui::Fonts;
+use rappel_text::RasterKind;
+use rappel_ui::{FontSpec, Fonts};
 
 const KEY_E: u32 = 18;
 const KEY_P: u32 = 25;
@@ -112,7 +112,7 @@ fn type_text(session: &Session, text: &str) {
 }
 
 fn cell() -> (f64, f64) {
-    let mut fonts = Fonts::new(FAMILY, POINTS, Antialias::Gray, RasterKind::default()).unwrap();
+    let mut fonts = Fonts::new(&FontSpec::new(FAMILY, POINTS), RasterKind::default()).unwrap();
     let cell = fonts.cell(1.0).unwrap();
     (f64::from(cell.width), f64::from(cell.height))
 }

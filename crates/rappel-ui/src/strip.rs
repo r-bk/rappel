@@ -14,6 +14,7 @@ const LINE: f64 = 1.0;
 const CLOSE: char = '\u{2573}';
 
 struct Shown {
+    fonts: u64,
     scale: f64,
     left: i32,
     width: u32,
@@ -84,8 +85,10 @@ impl StripView {
         (left, top): (i32, i32),
         width: u32,
     ) -> Result<Row<'_>, Error> {
+        let fonts_id = fonts.id();
         self.damaged = !self.shown.as_ref().is_some_and(|shown| {
-            shown.scale == scale
+            shown.fonts == fonts_id
+                && shown.scale == scale
                 && shown.left == left
                 && shown.width == width
                 && shown.focused == self.focused
@@ -107,6 +110,7 @@ impl StripView {
             }
             title.clone_from(&self.title);
             self.shown = Some(Shown {
+                fonts: fonts_id,
                 scale,
                 left,
                 width,
@@ -213,11 +217,11 @@ fn device(logical: f64, scale: f64) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use rappel_text::{Antialias, Discovery, RasterKind};
+    use rappel_text::{Discovery, RasterKind};
     use rappel_vt::ColorScheme;
 
     use super::*;
-    use crate::Theme;
+    use crate::{FontSpec, Theme};
 
     fn colors() -> StripColors {
         Theme::gnome(ColorScheme::Dark, None, false).strip
@@ -228,7 +232,7 @@ mod tests {
             eprintln!("skipped: fontconfig is not available");
             return None;
         }
-        Some(Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap())
+        Some(Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap())
     }
 
     // Exercises the layout of the strip of window mode.
@@ -383,7 +387,8 @@ mod tests {
 
     // Exercises when the strip is laid out again.
     // Simulates frames with nothing new, a new title, the same title set
-    // again, the loss of the focus, a wider window and another scale.
+    // again, the loss of the focus, a wider window, another scale and new
+    // fonts.
     #[test]
     fn lays_out_the_strip_again_only_when_it_changes() {
         let Some(mut fonts) = fonts() else {
@@ -421,5 +426,10 @@ mod tests {
         let row = strip.row(fonts, 2.0, (0, 0), 500).unwrap();
         assert_eq!(row.backgrounds[0].height, 74);
         assert_eq!((row.backgrounds[1].y, row.backgrounds[1].height), (72, 2));
+        // New fonts lay it out again, and the same fonts again do not.
+        let mut renewed =
+            Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap();
+        assert!(damaged(&mut strip, &mut renewed, 2.0, 500));
+        assert!(!damaged(&mut strip, &mut renewed, 2.0, 500));
     }
 }

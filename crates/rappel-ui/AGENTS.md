@@ -30,10 +30,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   id, and lays out again only the rows that the snapshot marks damaged,
   the rows that a block cursor enters or leaves, the rows with a
   selection when the focus changes, and every row when the scale, the
-  cell metrics, reverse video, the left of its place or the theme
-  change. A move of its place up or down changes only the tops. It reads
-  the damage of each snapshot only once, so it must see every snapshot
-  taken into the same `Snapshot`.
+  cell metrics, reverse video, the left of its place, the theme or the
+  fonts change. A move of its place up or down changes only the tops. It
+  reads the damage of each snapshot only once, so it must see every
+  snapshot taken into the same `Snapshot`.
 - The strip of window mode, `StripView`, takes the sizes of the default
   title bar of libadwaita and the colors that the theme gives it: 37 px
   tall, its title in the middle in the bold terminal font, a close button
@@ -69,6 +69,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   a wave for `Curly`, and dots or dashes for `Dotted` and `Dashed`. The
   terminal view gives each cell decorations of its own, so a pattern
   starts again in every cell.
+- `Fonts` draws the font of one `FontSpec`, the regular style and bold
+  in the weights that the spec names, with the render options that the
+  match of the regular style gives (`Match::render_options`). Each `Fonts`
+  has an id of its own, which the views compare, so new fonts are laid
+  out again even when their cells keep their size.
 - A glyph that cannot be drawn is left out of the scene. `Fonts`
   remembers a face that its rasterizer cannot set up, so its failure is
   logged once.
