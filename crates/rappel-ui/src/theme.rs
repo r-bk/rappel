@@ -1,0 +1,403 @@
+use rappel_vt::ColorScheme;
+
+use crate::{Palette, Rgba};
+
+const BLUE: [u8; 3] = [0x35, 0x84, 0xe4];
+const TEAL: [u8; 3] = [0x21, 0x90, 0xa4];
+const SHADE: [u8; 3] = [0x00, 0x00, 0x06];
+
+const BLUE_1: Rgba = Rgba::opaque(0x99, 0xc1, 0xf1);
+const BLUE_3: Rgba = Rgba::opaque(0x35, 0x84, 0xe4);
+const BLUE_4: Rgba = Rgba::opaque(0x1c, 0x71, 0xd8);
+const GREEN_2: Rgba = Rgba::opaque(0x57, 0xe3, 0x89);
+const GREEN_4: Rgba = Rgba::opaque(0x2e, 0xc2, 0x7e);
+const GREEN_5: Rgba = Rgba::opaque(0x26, 0xa2, 0x69);
+const YELLOW_2: Rgba = Rgba::opaque(0xf8, 0xe4, 0x5c);
+const YELLOW_4: Rgba = Rgba::opaque(0xf5, 0xc2, 0x11);
+const YELLOW_5: Rgba = Rgba::opaque(0xe5, 0xa5, 0x0a);
+const RED_1: Rgba = Rgba::opaque(0xf6, 0x61, 0x51);
+const RED_2: Rgba = Rgba::opaque(0xed, 0x33, 0x3b);
+const RED_4: Rgba = Rgba::opaque(0xc0, 0x1c, 0x28);
+const PURPLE_1: Rgba = Rgba::opaque(0xdc, 0x8a, 0xdd);
+const PURPLE_2: Rgba = Rgba::opaque(0xc0, 0x61, 0xcb);
+const PURPLE_4: Rgba = Rgba::opaque(0x81, 0x3d, 0x9c);
+const LIGHT_1: Rgba = Rgba::opaque(0xff, 0xff, 0xff);
+const LIGHT_3: Rgba = Rgba::opaque(0xde, 0xdd, 0xda);
+const LIGHT_5: Rgba = Rgba::opaque(0x9a, 0x99, 0x96);
+const DARK_1: Rgba = Rgba::opaque(0x77, 0x76, 0x7b);
+const DARK_3: Rgba = Rgba::opaque(0x3d, 0x38, 0x46);
+const DARK_4: Rgba = Rgba::opaque(0x24, 0x1f, 0x31);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StripColors {
+    pub background: Rgba,
+    pub backdrop: Rgba,
+    pub foreground: Rgba,
+    pub line: Rgba,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Theme {
+    pub scheme: ColorScheme,
+    pub palette: Palette,
+    pub cursor: Rgba,
+    pub reverse_cursor: Rgba,
+    pub selection: Rgba,
+    pub unfocused_selection: Rgba,
+    pub reverse_unfocused_selection: Rgba,
+    pub strip: StripColors,
+}
+
+impl Theme {
+    pub fn gnome(scheme: ColorScheme, accent: Option<[u8; 3]>, high_contrast: bool) -> Theme {
+        let accent = accent.unwrap_or(BLUE);
+        let teal = Rgba::opaque(TEAL[0], TEAL[1], TEAL[2]);
+        let (background, ink, headerbar, backdrop, shade, colors) = match scheme {
+            ColorScheme::Dark => (
+                Rgba::opaque(0x1d, 0x1d, 0x20),
+                Rgba::opaque(0xff, 0xff, 0xff),
+                Rgba::opaque(0x2e, 0x2e, 0x32),
+                Rgba::opaque(0x22, 0x22, 0x26),
+                0.36,
+                [
+                    DARK_3,
+                    RED_2,
+                    GREEN_5,
+                    YELLOW_5,
+                    BLUE_3,
+                    PURPLE_2,
+                    teal,
+                    LIGHT_3,
+                    DARK_1,
+                    RED_1,
+                    GREEN_2,
+                    YELLOW_2,
+                    BLUE_1,
+                    PURPLE_1,
+                    standalone(TEAL, scheme),
+                    LIGHT_1,
+                ],
+            ),
+            ColorScheme::Light => (
+                Rgba::opaque(0xff, 0xff, 0xff),
+                translucent(SHADE, 0.8),
+                Rgba::opaque(0xff, 0xff, 0xff),
+                Rgba::opaque(0xfa, 0xfa, 0xfb),
+                0.12,
+                [
+                    DARK_4,
+                    RED_4,
+                    GREEN_5,
+                    YELLOW_5,
+                    BLUE_4,
+                    PURPLE_4,
+                    standalone(TEAL, scheme),
+                    LIGHT_5,
+                    DARK_1,
+                    RED_2,
+                    GREEN_4,
+                    YELLOW_4,
+                    BLUE_3,
+                    PURPLE_2,
+                    teal,
+                    LIGHT_3,
+                ],
+            ),
+        };
+        let opposite = match scheme {
+            ColorScheme::Dark => ColorScheme::Light,
+            ColorScheme::Light => ColorScheme::Dark,
+        };
+        let line = if high_contrast {
+            faded(ink, 0.5)
+        } else {
+            translucent(SHADE, shade * 0.5)
+        };
+        Theme {
+            scheme,
+            palette: Palette {
+                foreground: over(ink, background),
+                background,
+                colors,
+            },
+            cursor: standalone(accent, scheme),
+            reverse_cursor: standalone(accent, opposite),
+            selection: translucent(accent, 0.3),
+            unfocused_selection: faded(ink, 0.1),
+            reverse_unfocused_selection: faded(background, 0.1),
+            strip: StripColors {
+                background: headerbar,
+                backdrop,
+                foreground: ink,
+                line,
+            },
+        }
+    }
+}
+
+pub(crate) fn over(top: Rgba, bottom: Rgba) -> Rgba {
+    let a = u32::from(top.a);
+    let mix = |top: u8, bottom: u8| {
+        let mixed = (u32::from(top) * a + u32::from(bottom) * (255 - a) + 127) / 255;
+        mixed as u8
+    };
+    Rgba::opaque(
+        mix(top.r, bottom.r),
+        mix(top.g, bottom.g),
+        mix(top.b, bottom.b),
+    )
+}
+
+fn translucent([r, g, b]: [u8; 3], alpha: f64) -> Rgba {
+    Rgba {
+        r,
+        g,
+        b,
+        a: (alpha * 255.0).round() as u8,
+    }
+}
+
+fn faded(color: Rgba, by: f64) -> Rgba {
+    Rgba {
+        a: (f64::from(color.a) * by).round() as u8,
+        ..color
+    }
+}
+
+fn standalone(color: [u8; 3], scheme: ColorScheme) -> Rgba {
+    let [lightness, a, b] = oklab(color);
+    let lightness = match scheme {
+        ColorScheme::Dark => lightness.max(0.85),
+        ColorScheme::Light => lightness.min(0.5),
+    };
+    let [r, g, b] = srgb([lightness, a, b]);
+    Rgba::opaque(r, g, b)
+}
+
+fn oklab(color: [u8; 3]) -> [f64; 3] {
+    let [r, g, b] = color.map(|channel| linear(f64::from(channel) / 255.0));
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    [
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    ]
+}
+
+fn srgb([lightness, a, b]: [f64; 3]) -> [u8; 3] {
+    let l = (lightness + 0.3963377774 * a + 0.2158037573 * b).powi(3);
+    let m = (lightness - 0.1055613458 * a - 0.0638541728 * b).powi(3);
+    let s = (lightness - 0.0894841775 * a - 1.2914855480 * b).powi(3);
+    [
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+    ]
+    .map(|channel| (encoded(channel.clamp(0.0, 1.0)) * 255.0).round() as u8)
+}
+
+fn linear(channel: f64) -> f64 {
+    if channel <= 0.04045 {
+        channel / 12.92
+    } else {
+        ((channel + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn encoded(channel: f64) -> f64 {
+    if channel <= 0.0031308 {
+        12.92 * channel
+    } else {
+        1.055 * channel.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write;
+
+    use super::*;
+
+    fn hex(color: Rgba) -> String {
+        let mut out = format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b);
+        if color.a != u8::MAX {
+            write!(out, "/{:02x}", color.a).unwrap();
+        }
+        out
+    }
+
+    fn colors(theme: &Theme) -> Vec<String> {
+        theme.palette.colors.iter().copied().map(hex).collect()
+    }
+
+    // Exercises the dark theme of GNOME.
+    // Simulates a desktop in the dark style that sets no accent color, as a
+    // portal without the key reports it.
+    #[test]
+    fn builds_the_dark_theme() {
+        let theme = Theme::gnome(ColorScheme::Dark, None, false);
+        assert_eq!(theme.scheme, ColorScheme::Dark);
+        // The background and the foreground are those of libadwaita's views
+        // in the dark style.
+        assert_eq!(hex(theme.palette.background), "#1d1d20");
+        assert_eq!(hex(theme.palette.foreground), "#ffffff");
+        // The 16 colors come from GNOME's palette, cyan from the teal
+        // accent and bright cyan from its standalone color.
+        assert_eq!(
+            colors(&theme),
+            [
+                "#3d3846", "#ed333b", "#26a269", "#e5a50a", "#3584e4", "#c061cb", "#2190a4",
+                "#deddda", "#77767b", "#f66151", "#57e389", "#f8e45c", "#99c1f1", "#dc8add",
+                "#7bdff4", "#ffffff",
+            ]
+        );
+        // The cursor takes the standalone color of the default blue accent,
+        // the selection the accent at 30%, and the selection of an unfocused
+        // window the foreground at 10%.
+        assert_eq!(hex(theme.cursor), "#81d0ff");
+        assert_eq!(hex(theme.selection), "#3584e4/4d");
+        assert_eq!(hex(theme.unfocused_selection), "#ffffff/1a");
+        // Reverse video shows the background in the foreground's place, so
+        // the cursor takes the standalone blue of the light style, and the
+        // unfocused selection the background at 10%.
+        assert_eq!(hex(theme.reverse_cursor), "#0461be");
+        assert_eq!(hex(theme.reverse_unfocused_selection), "#1d1d20/1a");
+        // The strip takes the colors of libadwaita's header bar, and its
+        // line the header bar's shade at half its opacity.
+        assert_eq!(
+            theme.strip,
+            StripColors {
+                background: Rgba::opaque(0x2e, 0x2e, 0x32),
+                backdrop: Rgba::opaque(0x22, 0x22, 0x26),
+                foreground: Rgba::opaque(0xff, 0xff, 0xff),
+                line: Rgba {
+                    r: 0,
+                    g: 0,
+                    b: 6,
+                    a: 46,
+                },
+            }
+        );
+    }
+
+    // Exercises the light theme of GNOME.
+    // Simulates a desktop in the light style that sets no accent color.
+    #[test]
+    fn builds_the_light_theme() {
+        let theme = Theme::gnome(ColorScheme::Light, None, false);
+        assert_eq!(theme.scheme, ColorScheme::Light);
+        // The foreground of libadwaita's light views is translucent, and
+        // the palette takes it over the background, opaque.
+        assert_eq!(hex(theme.palette.background), "#ffffff");
+        assert_eq!(hex(theme.palette.foreground), "#333338");
+        // The light theme takes the darker shades of the palette, cyan from
+        // the standalone color of the teal accent and bright cyan from the
+        // accent itself.
+        assert_eq!(
+            colors(&theme),
+            [
+                "#241f31", "#c01c28", "#26a269", "#e5a50a", "#1c71d8", "#813d9c", "#007184",
+                "#9a9996", "#77767b", "#ed333b", "#2ec27e", "#f5c211", "#3584e4", "#c061cb",
+                "#2190a4", "#deddda",
+            ]
+        );
+        // The standalone blue is darker in the light style, and the
+        // foreground at 10% keeps the 80% of the foreground.
+        assert_eq!(hex(theme.cursor), "#0461be");
+        assert_eq!(hex(theme.selection), "#3584e4/4d");
+        assert_eq!(hex(theme.unfocused_selection), "#000006/14");
+        // In reverse video the colors of the dark style take their place.
+        assert_eq!(hex(theme.reverse_cursor), "#81d0ff");
+        assert_eq!(hex(theme.reverse_unfocused_selection), "#ffffff/1a");
+        // The strip's text keeps the header bar's translucent foreground.
+        assert_eq!(
+            theme.strip,
+            StripColors {
+                background: Rgba::opaque(0xff, 0xff, 0xff),
+                backdrop: Rgba::opaque(0xfa, 0xfa, 0xfb),
+                foreground: Rgba {
+                    r: 0,
+                    g: 0,
+                    b: 6,
+                    a: 204,
+                },
+                line: Rgba {
+                    r: 0,
+                    g: 0,
+                    b: 6,
+                    a: 15,
+                },
+            }
+        );
+    }
+
+    // Exercises the cursor's standalone color for accents of the desktop.
+    // Simulates Ubuntu's orange accent, yellow, whose lighter color leaves
+    // the sRGB gamut, and accents already light or dark enough.
+    #[test]
+    fn takes_the_standalone_color_of_the_accent() {
+        let cursor = |scheme, accent| hex(Theme::gnome(scheme, Some(accent), false).cursor);
+        // The dark style raises the lightness to at least 0.85 and the
+        // light style lowers it to at most 0.5.
+        assert_eq!(cursor(ColorScheme::Dark, [0xed, 0x5b, 0x00]), "#ff9c5b");
+        assert_eq!(cursor(ColorScheme::Light, [0xed, 0x5b, 0x00]), "#b62200");
+        // A channel outside the gamut is clamped, as libadwaita does.
+        assert_eq!(cursor(ColorScheme::Dark, [0xc8, 0x88, 0x00]), "#ffc057");
+        // An accent already light enough for the dark style, or dark
+        // enough for the light one, stays as it is.
+        assert_eq!(cursor(ColorScheme::Dark, [0xf9, 0xf0, 0x6b]), "#f9f06b");
+        assert_eq!(cursor(ColorScheme::Light, [0x61, 0x35, 0x83]), "#613583");
+        // The selection takes the accent as the desktop gives it.
+        let theme = Theme::gnome(ColorScheme::Dark, Some([0xed, 0x5b, 0x00]), false);
+        assert_eq!(hex(theme.selection), "#ed5b00/4d");
+    }
+
+    // Exercises high contrast.
+    // Simulates the desktop's high contrast setting in both styles.
+    #[test]
+    fn raises_the_line_of_the_strip_in_high_contrast() {
+        for scheme in [ColorScheme::Dark, ColorScheme::Light] {
+            let normal = Theme::gnome(scheme, None, false);
+            let high = Theme::gnome(scheme, None, true);
+            // The line takes the foreground at half its opacity, as
+            // libadwaita's borders with high contrast.
+            let ink = normal.strip.foreground;
+            assert_eq!(high.strip.line, faded(ink, 0.5));
+            // Everything else keeps its colors.
+            let lined = |theme: Theme| Theme {
+                strip: StripColors {
+                    line: Rgba::default(),
+                    ..theme.strip
+                },
+                ..theme
+            };
+            assert_eq!(lined(high), lined(normal));
+        }
+        assert_eq!(
+            hex(Theme::gnome(ColorScheme::Dark, None, true).strip.line),
+            "#ffffff/80"
+        );
+        assert_eq!(
+            hex(Theme::gnome(ColorScheme::Light, None, true).strip.line),
+            "#000006/66"
+        );
+    }
+
+    // Exercises the mix of a translucent color over an opaque one.
+    // Simulates the selection over the dark background and over a cell
+    // that a program colored red.
+    #[test]
+    fn mixes_a_translucent_color_over_another() {
+        let theme = Theme::gnome(ColorScheme::Dark, None, false);
+        let background = theme.palette.background;
+        // The accent at 30% over the dark background.
+        assert_eq!(hex(over(theme.selection, background)), "#243c5b");
+        // The same over red.
+        assert_eq!(hex(over(theme.selection, RED_2)), "#b54b6e");
+        // An opaque color covers, and a clear one leaves the other.
+        assert_eq!(over(RED_2, background), RED_2);
+        assert_eq!(over(Rgba::default(), background), background);
+    }
+}
