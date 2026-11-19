@@ -95,18 +95,23 @@ Fourteen steps, one pull request each, stacked where one builds on another:
    - Tests of both themes, with several accents and with high contrast,
      and snapshot tests of the terminal view in the new colors.
 4. **`rappel`: follow the style and the accent.** The binary starts the
-   thread of step 2 before it sets up the GPU, and waits after, up to half
-   a second from the start of the thread, for the first reading, so that
-   its first frame already follows the desktop. It builds the theme from
-   the desktop's settings, and on every change of the color
-   scheme, the accent or the contrast lays out every row again and gives
-   each terminal its new colors, so that OSC 10 and 11 and the reports of
-   mode 2031 follow. `theme light="gnome-light" dark="gnome-dark"` in
-   `config.kdl` names the theme of each scheme, and `theme "gnome-dark"`
-   one theme that ignores the system; another name is a problem of the
-   file, which keeps the default. A harness test switches the color
-   scheme and the accent while the band shows, and checks the colors on the
-   screen and the reply to `CSI ? 996 n`.
+   thread of step 2 before it sets up the GPU and the fonts, and waits
+   after, up to half a second from the start of the thread, for the first
+   reading, so that its first frame already follows the desktop; without
+   one it takes GNOME's defaults. It builds the theme from the desktop's
+   settings, and on every change of the color scheme, the accent or the
+   contrast lays out every row again and gives each terminal its new
+   colors, so that OSC 10 and 11 and the reports of mode 2031 follow.
+   - `theme light="gnome-light" dark="gnome-dark"` in `config.kdl` names
+     the theme of each scheme, and `theme "gnome-dark"` one theme that
+     ignores the system; another name is a problem of the file, which
+     keeps the default. `rappel config defaults` prints the first form.
+     The config reader learns to tell a name that holds one value from one
+     that holds settings.
+   - A harness test switches the color scheme and the accent while the
+     band shows, and checks the colors on the screen, the reply to
+     `CSI ? 996 n` and the report of mode 2031. The other harness tests
+     start their session in the dark style, whose colors they expect.
 5. **`rappel-text`: every antialiasing and subpixel order.** Antialiasing
    `none`, and the BGR, vertical RGB and vertical BGR subpixel orders, in
    both rasterizers, with golden tests, as vision 10.1 asks for every value
@@ -326,6 +331,9 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - From step 3 the strips of window mode and of the About window have a
   line along their bottom edge.
 - From step 4 the strip of window mode turns light in the light style.
+- From step 4 rappel waits at start, up to half a second, for the
+  desktop's settings, while it sets up the GPU and the fonts. A portal
+  that answers late delays the first frame by the rest of that time.
 - From step 6 the font is the desktop's monospace font: Ubuntu Sans Mono 11
   on Ubuntu, Adwaita Mono 11 on GNOME. Until now it was Ubuntu Mono 13.
   `font { family "Ubuntu Mono"; size 13 }` brings it back, at a text
@@ -376,7 +384,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Plan
 - [x] The desktop's settings
 - [x] Themes
-- [ ] Follow the style and the accent
+- [x] Follow the style and the accent
 - [ ] Every antialiasing and subpixel order
 - [ ] Follow the font settings
 - [ ] Follow the motion and pointer settings
