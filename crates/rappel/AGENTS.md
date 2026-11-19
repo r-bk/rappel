@@ -130,6 +130,17 @@ The binary (vision 6.1): it wires the library crates together. The root
 - A double or triple click in the terminal takes the desktop's
   double-click time, and the middle button pastes the primary selection
   only while the desktop's `gtk-enable-primary-paste` is on.
+- The cursor blinks as VTE blinks it (`Blink` in `blink.rs`): while the
+  window has the focus, the band shows and DECTCEM shows the cursor, for
+  `cursor-blink-time` per cycle, shown at first, until the first shown phase
+  after `cursor-blink-timeout`. The default style of DECSCUSR blinks as
+  `cursor-blink` says, its blinking styles always, its steady ones never.
+  The focus, a show of the band, a move of the cursor on the screen, which a
+  scroll of the view is not (`blink::Cursor`), DECTCEM, a change of its
+  style or of the settings start a stopped cycle again, and a key press
+  restarts a running one with the cursor shown. The main loop wakes at each
+  change of phase and draws a frame, and tells the terminal view the phase
+  with `set_cursor_shown`.
 - On the primary screen the touchpad moves the view by its distance, and
   the cell under the pointer counts in the offset of the rows. A program
   on the alternate screen, or one that asks for the pointer, gets a key
