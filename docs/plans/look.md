@@ -117,6 +117,16 @@ Fourteen steps, one pull request each, stacked where one builds on another:
    both rasterizers, with golden tests, as vision 10.1 asks for every value
    of `font-antialiasing` and `font-rgba-order`. `docs/rendering.md`
    describes them.
+   - FreeType loads and draws the glyphs as cairo asks it to, and skrifa
+     hints them for the same targets. zeno draws gray coverage only, so
+     without antialiasing skrifa keeps the pixels that a glyph covers at
+     least half, counting half as covered, since FreeType turns on a pixel
+     whose center lies on an edge. Its text then differs from FreeType's by
+     less than 2 per pixel on average, out of 255, with every hint style.
+   - A subpixel bitmap holds red, green and blue in that order for every
+     order of the screen, so the GPU draws every order alike.
+   - `rappel-textlab shot` takes `--aa none` and `--rgba`, so that the new
+     modes can be shot and compared.
 6. **`rappel`: follow the font settings.** The font comes from
    `monospace-font-name`, read as a Pango font description, and its size is
    multiplied by `text-scaling-factor`. `font-antialiasing`,
@@ -385,7 +395,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] The desktop's settings
 - [x] Themes
 - [x] Follow the style and the accent
-- [ ] Every antialiasing and subpixel order
+- [x] Every antialiasing and subpixel order
 - [ ] Follow the font settings
 - [ ] Follow the motion and pointer settings
 - [ ] Cursor blinking
