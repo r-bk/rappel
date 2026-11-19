@@ -589,7 +589,10 @@ classDiagram
 - `decorations` are underlines, overlines and strikeouts.
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
   underline, and the hollow box of a window without the focus. They are
-  placed in the band, outside the rows.
+  placed in the band, outside the rows. While the cursor blinks, the main
+  loop draws a frame at each change of its phase, and in the off phase a
+  focused cursor is neither in `backgrounds` nor in `cursor`
+  (`crates/rappel/src/blink.rs`).
 - `strips` are rows outside the terminal: in window mode, the strip at
   the top with the title of the shell and a close button (`StripView` in
   `crates/rappel-ui/src/strip.rs`). The offset does not move them and the

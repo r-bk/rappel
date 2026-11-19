@@ -1,6 +1,7 @@
 mod about;
 mod args;
 mod bindings;
+mod blink;
 mod font;
 mod frame;
 mod io;
@@ -30,12 +31,13 @@ use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::CellMetrics;
 use rappel_ui::{FontSpec, Fonts, Rgba, Scene, StripView, TerminalView, Theme};
-use rappel_vt::{Colors, CopyTarget, Snapshot, Terminal};
+use rappel_vt::{Colors, CopyTarget, KeyAction, Snapshot, Terminal};
 
 use crate::{
     about::About,
     args::{Command, Mode, Options},
     bindings::{Binding, Bindings},
+    blink::Blink,
     errors::{Error, category, kind::*},
     frame::{Frame, Hit, MARGIN},
     io::Io,
@@ -304,6 +306,8 @@ fn run(
         Toggle::new()
     };
     toggle.set_motion(Motion::of(&desktop));
+    let mut blink = Blink::new(&desktop);
+    let mut blinked = true;
     view.set_focus(focused);
     let mut frame: Option<Frame> = None;
     let mut resized = false;
@@ -341,11 +345,13 @@ fn run(
         None => None,
     };
     loop {
+        let started = Instant::now();
+        let deadline = sync.deadline().into_iter().chain(blink.deadline(started));
         let timeout = timeout(
-            Instant::now(),
+            started,
             pending && awaited.is_none(),
             awaited,
-            sync.deadline(),
+            deadline.min(),
         );
         for event in platform.dispatch(timeout)? {
             match event {
@@ -375,6 +381,7 @@ fn run(
                         strip.set_focus(has);
                     }
                     view.set_focus(has);
+                    blink.set_focus(has, Instant::now());
                     if let Some(io) = &io {
                         io.set_focus(has);
                     }
@@ -402,6 +409,7 @@ fn run(
                 }
                 Event::Desktop(desktop) => {
                     toggle.set_motion(Motion::of(&desktop));
+                    blink.set_desktop(&desktop, Instant::now());
                     pointer.set_clicks(desktop.double_click, desktop.primary_paste);
                     strip_input.set_double_click(desktop.double_click);
                     if let Some(about) = &mut about {
@@ -495,6 +503,9 @@ fn run(
                     let Some(io) = &io else {
                         continue;
                     };
+                    if matches!(event.action, KeyAction::Press | KeyAction::Repeat) {
+                        blink.key(Instant::now());
+                    }
                     match bindings.take(&event) {
                         Some(Binding::Copy) => {
                             let text = io.update(|terminal, _| terminal.selection_text());
@@ -660,6 +671,10 @@ fn run(
                 icon.set_shown(visible);
             }
         }
+        blink.set_shown(visible, now);
+        if blink.cursor_shown(now) != blinked {
+            pending = true;
+        }
         if sync.deadline().is_some_and(|until| now >= until) {
             pending = true;
         }
@@ -704,6 +719,9 @@ fn run(
             pending = false;
             continue;
         }
+        blink.set_cursor(blink::Cursor::of(&snapshot), now);
+        blinked = blink.cursor_shown(now);
+        view.set_cursor_shown(blinked);
         let level = toggle.level(now);
         let wanted = alpha == u8::MAX && level == 1.0;
         if wanted != opaque {

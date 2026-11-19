@@ -575,7 +575,10 @@ part 6).
 - **The binary tells `rappel-vt` about the focus** (`Io::set_focus`),
   which reports it to a program that set mode 1004
   (`docs/sequences.md`, modes), and draws the cursor as a hollow box while
-  the focus is away.
+  the focus is away. While the focus is in, the cursor blinks as the
+  desktop and the program's DECSCUSR say, and a key press starts its cycle
+  again with the cursor shown, as in VTE (`Blink::key` in
+  `crates/rappel/src/blink.rs`).
 
 ## The hotkey
 

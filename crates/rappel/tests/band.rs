@@ -828,3 +828,84 @@ fn scrolls_back_by_pixels_with_the_touchpad() {
         .collect();
     assert!(strip.is_empty(), "the strip shows rows at {strip:?}");
 }
+
+fn shows_the_cursor(session: &Session, at: (u32, u32)) -> Result<bool, Error> {
+    Ok(!close(
+        rgb(session.frame()?.pixel(at.0, at.1)),
+        background(),
+    ))
+}
+
+fn wait_for_cursor(session: &mut Session, band: &mut Band, at: (u32, u32), shown: bool) {
+    let what = if shown {
+        "the cursor to show"
+    } else {
+        "the cursor to go"
+    };
+    session
+        .wait_for(what, |session| {
+            assert!(!band.rappel.has_exited(), "rappel exited");
+            Ok((shows_the_cursor(session, at)? == shown).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises the blinking of the cursor.
+// Simulates a user who turns cursor blinking on, with the longest cycle
+// that GNOME allows, 2.5 s, and a timeout of a second, while the band
+// shows a script that prints a block and leaves the cursor right of it:
+// the cursor goes and comes back, then stays once the timeout has passed,
+// and a typed space, which the terminal echoes and so moves the cursor,
+// starts the blinking again.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn blinks_the_cursor_until_the_timeout() {
+    logs();
+    let mut session = session(1);
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/blink.sh");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into_os_string()),
+    ];
+    let mut band = Band::start_with(&mut session, vars);
+    // The middle of the second and the third cell of the first row.
+    let (width, height) = cell();
+    let (left, top) = (f64::from(band.block.0 - 3), f64::from(band.block.1 - 3));
+    let middle = |col: f64| ((left + col * width) as u32, (top + height / 2.0) as u32);
+    let (second, third) = (middle(1.5), middle(2.5));
+    // The cursor shows and stays, as the session has blinking off.
+    wait_for_cursor(&mut session, &mut band, second, true);
+    // A cycle of 2.5 s, which leaves the cursor gone for 1.25 s, a timeout
+    // of a second, then blinking on, which starts it at once.
+    let interface = "org.gnome.desktop.interface";
+    session
+        .set_integer(interface, "cursor-blink-time", 2500)
+        .unwrap();
+    session
+        .set_integer(interface, "cursor-blink-timeout", 1)
+        .unwrap();
+    session.set_flag(interface, "cursor-blink", true).unwrap();
+    session
+        .wait_for("rappel to follow cursor blinking", |session| {
+            Ok(changed(session.dir(), "cursor-blink", "true").then_some(()))
+        })
+        .unwrap();
+    // The cursor goes, then comes back.
+    wait_for_cursor(&mut session, &mut band, second, false);
+    wait_for_cursor(&mut session, &mut band, second, true);
+    // Once the timeout has passed, it stays for longer than a phase.
+    thread::sleep(Duration::from_millis(500));
+    let end = Instant::now() + Duration::from_millis(2000);
+    while Instant::now() < end {
+        assert!(
+            shows_the_cursor(&session, second).unwrap(),
+            "the cursor went"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    // A typed space moves the cursor to the third cell, where it blinks
+    // again.
+    session.press_key(KEY_SPACE).unwrap();
+    wait_for_cursor(&mut session, &mut band, third, true);
+    wait_for_cursor(&mut session, &mut band, third, false);
+}
