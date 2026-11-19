@@ -13,6 +13,7 @@ const FAINT_ALPHA: u8 = 128;
 pub struct TerminalView {
     theme: Theme,
     focused: bool,
+    cursor_shown: bool,
     scale: Option<f64>,
     layout: Layout,
     text: String,
@@ -87,6 +88,7 @@ impl TerminalView {
         TerminalView {
             theme,
             focused: true,
+            cursor_shown: true,
             scale: None,
             layout: Layout::default(),
             text: String::new(),
@@ -96,6 +98,10 @@ impl TerminalView {
 
     pub fn set_focus(&mut self, focused: bool) {
         self.focused = focused;
+    }
+
+    pub fn set_cursor_shown(&mut self, shown: bool) {
+        self.cursor_shown = shown;
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
@@ -121,6 +127,7 @@ impl TerminalView {
         let TerminalView {
             theme,
             focused,
+            cursor_shown,
             scale: laid_out,
             layout,
             text,
@@ -131,7 +138,13 @@ impl TerminalView {
             layout.context = None;
         }
         let origin = (place.x, place.y);
-        layout.build(snapshot, (fonts_id, cell, strokes), origin, theme, *focused);
+        layout.build(
+            snapshot,
+            (fonts_id, cell, strokes),
+            origin,
+            theme,
+            (*focused, *cursor_shown),
+        );
         for (row, cells) in layout.rows.iter_mut().zip(snapshot.rows()) {
             if !row.damaged {
                 continue;
@@ -191,7 +204,7 @@ impl Layout {
         (fonts, cell, strokes): (u64, CellMetrics, Strokes),
         (left, top): (i32, i32),
         theme: &Theme,
-        focused: bool,
+        (focused, cursor_shown): (bool, bool),
     ) {
         self.cursor.clear();
         let palette = &theme.palette;
@@ -230,7 +243,7 @@ impl Layout {
             (false, true) => theme.reverse_unfocused_selection,
         };
         let shape = snapshot.cursor().shape;
-        let cells = cursor_cells(snapshot);
+        let cells = cursor_cells(snapshot).filter(|_| !focused || cursor_shown);
         let block = cells
             .clone()
             .filter(|_| focused && shape == CursorShape::Block);
@@ -570,7 +583,7 @@ mod tests {
                 (0, cell, STROKES),
                 self.origin,
                 &theme(),
-                focused,
+                (focused, true),
             );
             self.layout.rows.iter().map(|row| row.damaged).collect()
         }
@@ -583,7 +596,7 @@ mod tests {
     fn lay_out_at(term: &mut Terminal, focused: bool, origin: (i32, i32)) -> (Snapshot, Layout) {
         let snap = snapshot(term);
         let mut layout = Layout::default();
-        layout.build(&snap, (0, CELL, STROKES), origin, &theme(), focused);
+        layout.build(&snap, (0, CELL, STROKES), origin, &theme(), (focused, true));
         (snap, layout)
     }
 
@@ -865,6 +878,39 @@ mod tests {
         assert!(!filled(&mut term, false));
         // Nor with a bar cursor.
         assert!(!filled(&mut terminal(4, 2, "\x1b[6 q"), true));
+    }
+
+    // Exercises the off phase of a blinking cursor.
+    // Simulates a block cursor after a letter in a focused terminal whose
+    // cursor blinks off, a bar cursor that does the same, and the block
+    // without the focus.
+    #[test]
+    fn hides_a_focused_cursor_in_the_off_phase() {
+        let build = |layout: &mut Layout, snap: &Snapshot, focus| {
+            layout.build(snap, (0, CELL, STROKES), (0, 0), &theme(), focus);
+        };
+        let mut term = terminal(4, 1, "a");
+        let snap = snapshot(&mut term);
+        let mut layout = Layout::default();
+        // Shown, the block fills the cell after the letter.
+        build(&mut layout, &snap, (true, true));
+        assert!(layout.rows[0].backgrounds.iter().any(|rect| rect.x == 10));
+        // Off, the row is laid out again without the block.
+        build(&mut layout, &snap, (true, false));
+        assert!(layout.rows[0].damaged);
+        assert!(layout.rows[0].backgrounds.is_empty());
+        assert!(layout.cursor.is_empty());
+        // Without the focus, the hollow box shows whatever the phase.
+        build(&mut layout, &snap, (false, false));
+        assert_eq!(layout.cursor.len(), 4);
+        // A bar goes in the off phase too.
+        let mut term = terminal(4, 1, "\x1b[5 qa");
+        let snap = snapshot(&mut term);
+        let mut layout = Layout::default();
+        build(&mut layout, &snap, (true, true));
+        assert_eq!(layout.cursor.len(), 1);
+        build(&mut layout, &snap, (true, false));
+        assert!(layout.cursor.is_empty());
     }
 
     // Exercises the cursor shapes that DECSCUSR sets in a focused
