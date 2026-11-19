@@ -32,32 +32,13 @@ impl Skrifa {
         let extents = extents(face, ppem);
         let ppem = ppem as f32;
         let font = face.font().clone();
-        let target = match options.antialias {
-            Antialias::None => RasterTarget::Mono,
-            Antialias::Gray => RasterTarget::Normal,
-            Antialias::Subpixel => RasterTarget::Lcd,
-        };
         let postscript = matches!(
             ScalerFont::unhinted(font.clone(), Some(ppem)).outline_source(),
             Some(OutlineSource::Cff | OutlineSource::Cff2 | OutlineSource::Type1)
         );
-        let scaler = match (options.hint_style, options.antialias) {
-            (HintStyle::None, _) => ScalerFont::unhinted(font, Some(ppem)),
-            (HintStyle::Slight, Antialias::Gray | Antialias::Subpixel) if postscript => {
-                ScalerFont::hinted(
-                    font,
-                    ppem,
-                    HintOptions::interpreter().with_target(RasterTarget::Light),
-                )
-            }
-            (HintStyle::Slight, Antialias::Gray | Antialias::Subpixel) => ScalerFont::hinted(
-                font,
-                ppem,
-                HintOptions::auto().with_target(RasterTarget::Light),
-            ),
-            (HintStyle::Slight, Antialias::None) | (HintStyle::Medium | HintStyle::Full, _) => {
-                ScalerFont::hinted(font, ppem, HintOptions::auto_fallback().with_target(target))
-            }
+        let scaler = match hinting(options.hint_style, options.antialias, postscript) {
+            Some(hinting) => ScalerFont::hinted(font, ppem, hinting),
+            None => ScalerFont::unhinted(font, Some(ppem)),
         };
         if scaler.outline_source().is_none() {
             tracing::warn!(path = %face.path().display(), "skrifa finds no outlines in a face");
@@ -73,10 +54,10 @@ impl Skrifa {
         })
     }
 
-    fn draw(&self, glyph: u32, x_scale: f32, x_shift: f32) -> Result<(Outline, f64), Error> {
+    fn draw(&self, glyph: u32, scale: [f32; 2], x_shift: f32) -> Result<(Outline, f64), Error> {
         let glyph_id = GlyphId::new(glyph);
         let outline = self.scaler.outline(glyph_id).ok_or(NO_GLYPH)?;
-        let mut sink = Outline::new(x_scale, x_shift);
+        let mut sink = Outline::new(scale, x_shift);
         let metrics = outline
             .draw(DrawMemory::Scratch, &mut sink)
             .map_err(|error| {
@@ -108,14 +89,14 @@ impl Rasterizer for Skrifa {
     }
 
     fn advance(&mut self, glyph: u32) -> Result<f64, Error> {
-        Ok(self.draw(glyph, 1.0, 0.0)?.1)
+        Ok(self.draw(glyph, [1.0, 1.0], 0.0)?.1)
     }
 
     fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error> {
         let shift = f32::from(x_phase.min(PHASES - 1)) / f32::from(PHASES);
         match self.antialias {
             Antialias::None | Antialias::Gray => {
-                let (outline, _) = self.draw(glyph, 1.0, shift)?;
+                let (outline, _) = self.draw(glyph, [1.0, 1.0], shift)?;
                 if outline.commands.is_empty() {
                     return Ok(Bitmap::empty(Format::Gray));
                 }
@@ -134,22 +115,56 @@ impl Rasterizer for Skrifa {
                     data,
                 })
             }
-            Antialias::Subpixel => {
-                let scale = SUBPIXELS as f32;
-                let (outline, _) = self.draw(glyph, scale, shift * scale)?;
+            Antialias::Subpixel(order) => {
+                let thirds = SUBPIXELS as f32;
+                let (scale, shift) = if order.vertical() {
+                    ([1.0, thirds], shift)
+                } else {
+                    ([thirds, 1.0], shift * thirds)
+                };
+                let (outline, _) = self.draw(glyph, scale, shift)?;
                 if outline.commands.is_empty() {
                     return Ok(Bitmap::empty(Format::Lcd));
                 }
                 let (data, placement) = Mask::new(&outline.commands[..]).render();
-                Ok(filter_lcd(&data, placement, &self.weights))
+                let mut bitmap = if order.vertical() {
+                    filter_lcd_vertically(&data, placement, &self.weights)
+                } else {
+                    filter_lcd(&data, placement, &self.weights)
+                };
+                if order.blue_first() {
+                    for pixel in bitmap.data.as_chunks_mut::<3>().0 {
+                        pixel.swap(0, 2);
+                    }
+                }
+                Ok(bitmap)
             }
         }
     }
 }
 
+fn hinting(hint_style: HintStyle, antialias: Antialias, postscript: bool) -> Option<HintOptions> {
+    let target = match (hint_style, antialias) {
+        (HintStyle::None, _) => return None,
+        (_, Antialias::None) => RasterTarget::Mono,
+        (HintStyle::Slight, _) if postscript => {
+            return Some(HintOptions::interpreter().with_target(RasterTarget::Light));
+        }
+        (HintStyle::Slight, _) => {
+            return Some(HintOptions::auto().with_target(RasterTarget::Light));
+        }
+        (HintStyle::Medium, _) | (HintStyle::Full, Antialias::Gray) => RasterTarget::Normal,
+        (HintStyle::Full, Antialias::Subpixel(order)) if order.vertical() => {
+            RasterTarget::VerticalLcd
+        }
+        (HintStyle::Full, Antialias::Subpixel(_)) => RasterTarget::Lcd,
+    };
+    Some(HintOptions::auto_fallback().with_target(target))
+}
+
 struct Outline {
     commands: Vec<Command>,
-    x_scale: f32,
+    scale: [f32; 2],
     x_shift: f32,
     finite: bool,
     min: [f32; 2],
@@ -157,10 +172,10 @@ struct Outline {
 }
 
 impl Outline {
-    fn new(x_scale: f32, x_shift: f32) -> Self {
+    fn new(scale: [f32; 2], x_shift: f32) -> Self {
         Outline {
             commands: Vec::new(),
-            x_scale,
+            scale,
             x_shift,
             finite: true,
             min: [f32::MAX; 2],
@@ -169,7 +184,7 @@ impl Outline {
     }
 
     fn point(&mut self, x: f32, y: f32) -> [f32; 2] {
-        let p = [x * self.x_scale + self.x_shift, -y];
+        let p = [x * self.scale[0] + self.x_shift, -y * self.scale[1]];
         if !p.iter().all(|v| v.is_finite() && v.abs() <= LIMIT) {
             self.finite = false;
             return [0.0, 0.0];
@@ -277,9 +292,118 @@ fn filter_lcd(data: &[u8], placement: zeno::Placement, weights: &[u32; 5]) -> Bi
     }
 }
 
+fn filter_lcd_vertically(data: &[u8], placement: zeno::Placement, weights: &[u32; 5]) -> Bitmap {
+    if placement.width == 0 || placement.height == 0 {
+        return Bitmap::empty(Format::Lcd);
+    }
+    let (width, height) = (placement.width as usize, placement.height as usize);
+    let mut turned = vec![0; width * height];
+    for (y, row) in data.chunks_exact(width).take(height).enumerate() {
+        for (x, &v) in row.iter().enumerate() {
+            turned[x * height + y] = v;
+        }
+    }
+    let turned_placement = zeno::Placement {
+        left: placement.top,
+        top: placement.left,
+        width: placement.height,
+        height: placement.width,
+    };
+    let across = filter_lcd(&turned, turned_placement, weights);
+    let (columns, rows) = (across.height as usize, across.width as usize);
+    let mut out = vec![0; across.data.len()];
+    for (x, line) in across.data.chunks_exact(3 * rows).enumerate() {
+        for (y, pixel) in line.as_chunks::<3>().0.iter().enumerate() {
+            let at = 3 * (y * columns + x);
+            out[at..at + 3].copy_from_slice(pixel);
+        }
+    }
+    Bitmap {
+        format: Format::Lcd,
+        width: across.height,
+        height: across.width,
+        left: placement.left,
+        top: -across.left,
+        data: out,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SubpixelOrder;
+
+    // Exercises the hinting for every hint style and antialiasing mode.
+    // Simulates cairo's _cairo_ft_options_merge, which picks FreeType's load
+    // target, for a TrueType font and for a PostScript one.
+    #[test]
+    fn hints_as_cairo_loads() {
+        let interpreter = |target| Some(HintOptions::interpreter().with_target(target));
+        let auto = |target| Some(HintOptions::auto().with_target(target));
+        let fallback = |target| Some(HintOptions::auto_fallback().with_target(target));
+        let rgb = Antialias::Subpixel(SubpixelOrder::Rgb);
+        let vbgr = Antialias::Subpixel(SubpixelOrder::Vbgr);
+        // Each row: hint style, antialiasing, the hinting of a TrueType font.
+        for (style, antialias, expected) in [
+            (HintStyle::None, Antialias::None, None),
+            (HintStyle::None, rgb, None),
+            (
+                HintStyle::Slight,
+                Antialias::None,
+                fallback(RasterTarget::Mono),
+            ),
+            (
+                HintStyle::Medium,
+                Antialias::None,
+                fallback(RasterTarget::Mono),
+            ),
+            (
+                HintStyle::Full,
+                Antialias::None,
+                fallback(RasterTarget::Mono),
+            ),
+            (
+                HintStyle::Slight,
+                Antialias::Gray,
+                auto(RasterTarget::Light),
+            ),
+            (HintStyle::Slight, vbgr, auto(RasterTarget::Light)),
+            (
+                HintStyle::Medium,
+                Antialias::Gray,
+                fallback(RasterTarget::Normal),
+            ),
+            (HintStyle::Medium, rgb, fallback(RasterTarget::Normal)),
+            (HintStyle::Medium, vbgr, fallback(RasterTarget::Normal)),
+            (
+                HintStyle::Full,
+                Antialias::Gray,
+                fallback(RasterTarget::Normal),
+            ),
+            (HintStyle::Full, rgb, fallback(RasterTarget::Lcd)),
+            (HintStyle::Full, vbgr, fallback(RasterTarget::VerticalLcd)),
+        ] {
+            assert_eq!(
+                hinting(style, antialias, false),
+                expected,
+                "{style:?} {antialias:?}"
+            );
+        }
+        // A PostScript font runs its own hints for slight hinting, and
+        // otherwise hints as a TrueType font does.
+        assert_eq!(
+            hinting(HintStyle::Slight, rgb, true),
+            interpreter(RasterTarget::Light)
+        );
+        assert_eq!(
+            hinting(HintStyle::Slight, Antialias::None, true),
+            fallback(RasterTarget::Mono)
+        );
+        assert_eq!(
+            hinting(HintStyle::Full, rgb, true),
+            fallback(RasterTarget::Lcd)
+        );
+    }
 
     // Exercises the guard in front of zeno.
     // Simulates outlines that a crafted font or runaway hinting produces:
@@ -288,22 +412,22 @@ mod tests {
     #[test]
     fn refuses_outlines_too_large_to_draw() {
         // A small outline is drawable.
-        let mut small = Outline::new(1.0, 0.0);
+        let mut small = Outline::new([1.0, 1.0], 0.0);
         small.move_to(0.0, 0.0);
         small.line_to(10.0, 10.0);
         assert!(small.drawable());
         // A point past the limit is not.
-        let mut far = Outline::new(1.0, 0.0);
+        let mut far = Outline::new([1.0, 1.0], 0.0);
         far.move_to(0.0, 0.0);
         far.line_to(LIMIT + 1.0, 0.0);
         assert!(!far.drawable());
         // A box within the limit but too large in area is not.
-        let mut wide = Outline::new(1.0, 0.0);
+        let mut wide = Outline::new([1.0, 1.0], 0.0);
         wide.move_to(-LIMIT, -LIMIT);
         wide.line_to(LIMIT, LIMIT);
         assert!(!wide.drawable());
         // A coordinate that is not a number is not.
-        let mut nan = Outline::new(1.0, 0.0);
+        let mut nan = Outline::new([1.0, 1.0], 0.0);
         nan.move_to(f32::NAN, 0.0);
         assert!(!nan.drawable());
     }
@@ -328,5 +452,39 @@ mod tests {
         // The light filter spreads it over three.
         let light = filter_lcd(&[255], placement, &[0x00, 0x55, 0x56, 0x55, 0x00]);
         assert_eq!(light.data.iter().filter(|&&v| v > 0).count(), 3);
+    }
+
+    // Exercises the LCD filter of the vertical subpixel orders.
+    // Simulates one covered subpixel in each of the three rows of a pixel,
+    // as a horizontal edge in each third of it gives, without a filter.
+    #[test]
+    fn takes_vertical_subpixels_from_the_top_down() {
+        for (top, expected) in [(0, [255, 0, 0]), (1, [0, 255, 0]), (2, [0, 0, 255])] {
+            let placement = zeno::Placement {
+                left: 4,
+                top,
+                width: 1,
+                height: 1,
+            };
+            let bitmap = filter_lcd_vertically(&[255], placement, &[0, 0, 0x100, 0, 0]);
+            // One column, at the column of the subpixel.
+            assert_eq!((bitmap.width, bitmap.left), (1, 4));
+            assert_eq!(bitmap.data.len(), 3 * bitmap.height as usize);
+            // The pixel row on the baseline holds the subpixel in the channel
+            // of its third, and every other value is empty.
+            let row = bitmap.top as usize;
+            assert_eq!(bitmap.data[3 * row..3 * row + 3], expected, "{top}");
+            assert_eq!(bitmap.data.iter().map(|&v| u32::from(v)).sum::<u32>(), 255);
+        }
+        // A subpixel in the next pixel row lands one row lower.
+        let placement = zeno::Placement {
+            left: 0,
+            top: 3,
+            width: 1,
+            height: 1,
+        };
+        let bitmap = filter_lcd_vertically(&[255], placement, &[0, 0, 0x100, 0, 0]);
+        let row = (bitmap.top + 1) as usize;
+        assert_eq!(bitmap.data[3 * row..3 * row + 3], [255, 0, 0]);
     }
 }

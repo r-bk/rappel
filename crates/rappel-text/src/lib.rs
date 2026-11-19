@@ -25,6 +25,7 @@ pub use ft::FreeType;
 pub use metrics::{CellMetrics, Stroke, Strokes, cell_metrics, strokes};
 pub use raster::{
     Antialias, Bitmap, Extents, Format, PHASES, Raster, RasterKind, Rasterizer, RenderOptions,
+    SubpixelOrder,
 };
 pub use shape::{ShapedGlyph, Shaper};
 pub use skrifa_zeno::Skrifa;

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use rappel_text::{
     Antialias, Discovery, Face, FontQuery, Format, HintStyle, LcdFilter, Rasterizer, RenderOptions,
-    Shaper, Slant, Weight,
+    Shaper, Slant, SubpixelOrder, Weight,
 };
 
 pub const ADWAITA_MONO: &str = concat!(
@@ -88,6 +88,62 @@ impl Image {
     pub fn ink(&self) -> u64 {
         self.data.iter().map(|&v| u64::from(v)).sum()
     }
+
+    pub fn channel_centroid(&self, channel: usize) -> (f64, f64) {
+        let (mut x_sum, mut y_sum, mut weight) = (0.0, 0.0, 0.0);
+        for (i, pixel) in self.data.chunks_exact(self.channels).enumerate() {
+            let v = f64::from(pixel[channel]);
+            x_sum += (i % self.width) as f64 * v;
+            y_sum += (i / self.width) as f64 * v;
+            weight += v;
+        }
+        (x_sum / weight, y_sum / weight)
+    }
+
+    pub fn swapped(&self) -> Vec<u8> {
+        let mut data = self.data.clone();
+        for pixel in data.as_chunks_mut::<3>().0 {
+            pixel.swap(0, 2);
+        }
+        data
+    }
+}
+
+pub fn check_subpixel_orders(rasterizer: &mut dyn FnMut(SubpixelOrder) -> Image) {
+    let rgb = rasterizer(SubpixelOrder::Rgb);
+    let bgr = rasterizer(SubpixelOrder::Bgr);
+    let vrgb = rasterizer(SubpixelOrder::Vrgb);
+    let vbgr = rasterizer(SubpixelOrder::Vbgr);
+    // The orders that start with blue swap the red and blue coverage of
+    // those that start with red, and nothing else.
+    assert_eq!(bgr.data, rgb.swapped());
+    assert_eq!(vbgr.data, vrgb.swapped());
+    assert_ne!(vrgb.data, rgb.data);
+    // In RGB a pixel takes its red from its left third and its blue from
+    // its right third, so the red coverage shows the line about two thirds
+    // of a pixel right of the blue coverage. BGR turns that around.
+    let (red, blue) = (rgb.channel_centroid(0), rgb.channel_centroid(2));
+    assert!(red.0 - blue.0 > 0.3, "RGB red {red:?} blue {blue:?}");
+    assert!(
+        (red.1 - blue.1).abs() < 0.1,
+        "RGB red {red:?} blue {blue:?}"
+    );
+    let (red, blue) = (bgr.channel_centroid(0), bgr.channel_centroid(2));
+    assert!(blue.0 - red.0 > 0.3, "BGR red {red:?} blue {blue:?}");
+    // In VRGB red comes from the top third and blue from the bottom one,
+    // so the red coverage shows the line below the blue coverage. VBGR
+    // turns that around.
+    let (red, blue) = (vrgb.channel_centroid(0), vrgb.channel_centroid(2));
+    assert!(red.1 - blue.1 > 0.3, "VRGB red {red:?} blue {blue:?}");
+    assert!(
+        (red.0 - blue.0).abs() < 0.1,
+        "VRGB red {red:?} blue {blue:?}"
+    );
+    let (red, blue) = (vbgr.channel_centroid(0), vbgr.channel_centroid(2));
+    assert!(blue.1 - red.1 > 0.3, "VBGR red {red:?} blue {blue:?}");
+    // Every order draws about the ink of the others.
+    let ratio = vrgb.ink() as f64 / rgb.ink() as f64;
+    assert!((ratio - 1.0).abs() < 0.05, "ink ratio {ratio}");
 }
 
 pub fn sheet(

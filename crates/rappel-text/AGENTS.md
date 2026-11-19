@@ -27,6 +27,10 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   `fixtures/fonts/`, which are OFL only.
 - A rasterizer holds one face at one size with one set of render options.
   `FreeType` is not `Send`: each thread that draws glyphs makes its own.
+- A subpixel bitmap holds the red, green and blue coverage of each pixel in
+  that order, whatever the subpixel order of the screen: the rasterizers
+  swap the coverage for BGR and take it from three rows for the vertical
+  orders, so that the GPU draws every order alike.
 - skrifa is the rasterizer. `FreeType` and the `freetype-rs` dependency
   exist only with the `freetype` feature, and code that names them is
   behind `#[cfg(feature = "freetype")]` (ADR 0004).

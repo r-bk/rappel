@@ -5,6 +5,7 @@ use rappel_render::{Renderer, RendererOptions};
 use rappel_text::FreeType;
 use rappel_text::{
     Antialias, Face, HintStyle, LcdFilter, RasterKind, Rasterizer, RenderOptions, Skrifa,
+    SubpixelOrder,
 };
 use rappel_ui::Rgba;
 
@@ -42,7 +43,7 @@ pub fn bench(
 ) -> Result<String, Error> {
     let mut out = String::new();
     let glyphs = glyphs(face);
-    for antialias in [Antialias::Gray, Antialias::Subpixel] {
+    for antialias in [Antialias::Gray, Antialias::Subpixel(SubpixelOrder::Rgb)] {
         let render = RenderOptions {
             pixels,
             antialias,

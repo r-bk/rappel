@@ -2,8 +2,8 @@
 
 mod common;
 
-use common::{Grid, adwaita_mono, options, pixels, sheet};
-use rappel_text::{Antialias, Face, Format, FreeType, Rasterizer};
+use common::{Grid, adwaita_mono, check_subpixel_orders, options, pixels, sheet};
+use rappel_text::{Antialias, Face, Format, FreeType, Rasterizer, SubpixelOrder};
 
 fn freetype(face: &Face, points: f64, scale: f64, antialias: Antialias) -> FreeType {
     FreeType::new(face, &options(pixels(points, scale), antialias)).unwrap()
@@ -23,7 +23,7 @@ fn renders_gray_and_lcd_bitmaps() {
     assert_eq!(gray.data.len(), (gray.width * gray.height) as usize);
     // Subpixel: three bytes per pixel, and the filter spreads the glyph
     // into the pixels around it.
-    let lcd = freetype(&face, 13.0, 1.0, Antialias::Subpixel)
+    let lcd = freetype(&face, 13.0, 1.0, Antialias::Subpixel(SubpixelOrder::Rgb))
         .render(glyph, 0)
         .unwrap();
     assert_eq!(lcd.format, Format::Lcd);
@@ -48,6 +48,24 @@ fn renders_aliased_bitmaps() {
     assert_eq!(bitmap.data.len(), (bitmap.width * bitmap.height) as usize);
     assert!(bitmap.data.iter().all(|&v| v == 0 || v == u8::MAX));
     assert!(bitmap.data.contains(&u8::MAX));
+}
+
+// Exercises the four subpixel orders of `font-rgba-order`.
+// Simulates the sample line in Adwaita Mono 13 on screens whose subpixels
+// run red to blue or blue to red, across or down, which FreeType draws as
+// cairo asks it to.
+#[test]
+fn follows_the_subpixel_order() {
+    let face = adwaita_mono();
+    let grid = Grid {
+        width: 10,
+        height: 22,
+        ascent: 17,
+    };
+    check_subpixel_orders(&mut |order| {
+        let mut ft = freetype(&face, 13.0, 1.0, Antialias::Subpixel(order));
+        sheet(grid, &mut ft, "Hamburgefonstiv 0123 {}[]|", 0, Format::Lcd)
+    });
 }
 
 // Exercises the size and face a rasterizer reports.
