@@ -3,7 +3,7 @@
 mod common;
 
 use common::{adwaita_mono, options, pixels};
-use rappel_text::{Antialias, FreeType, Raster, RasterKind, Rasterizer, Skrifa};
+use rappel_text::{Antialias, FreeType, Raster, RasterKind, Rasterizer, Skrifa, SubpixelOrder};
 
 // Exercises the rasterizer picked at run time.
 // Simulates a letter of Adwaita Mono at 13 pt drawn by each kind, in
@@ -12,7 +12,7 @@ use rappel_text::{Antialias, FreeType, Raster, RasterKind, Rasterizer, Skrifa};
 fn draws_as_the_backend_it_picks() {
     let face = adwaita_mono();
     let glyph = face.font().charmap().map_unicode('a').unwrap().to_u32();
-    for antialias in [Antialias::Gray, Antialias::Subpixel] {
+    for antialias in [Antialias::Gray, Antialias::Subpixel(SubpixelOrder::Rgb)] {
         let options = options(pixels(13.0, 1.0), antialias);
         let mut freetype = FreeType::new(&face, &options).unwrap();
         let mut skrifa = Skrifa::new(&face, &options).unwrap();

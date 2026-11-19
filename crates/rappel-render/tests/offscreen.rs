@@ -3,7 +3,7 @@ use std::{f64::consts::PI, path::Path, rc::Rc};
 use rappel_render::{Correction, Frame, Renderer, RendererOptions, errors::kind::*};
 use rappel_text::{
     Antialias, Bitmap, Face, Format, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions,
-    Shaper, Skrifa,
+    Shaper, Skrifa, SubpixelOrder,
 };
 use rappel_ui::{Area, Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};
 
@@ -482,7 +482,7 @@ fn draws_subpixel_text_like_the_reference() {
     let mut renderer = renderer();
     assert!(renderer.draws_subpixel());
     // Draw a few letters.
-    let bitmaps = bitmaps("Ag|", Antialias::Subpixel);
+    let bitmaps = bitmaps("Ag|", Antialias::Subpixel(SubpixelOrder::Rgb));
     let drawing = drawing(line(&bitmaps, 4, WHITE), DARK);
     let scene = drawing.scene();
     // Every channel is within one step of the reference.
@@ -501,7 +501,7 @@ fn draws_colored_and_translucent_text() {
         b: 0x00,
         a: 200,
     };
-    for antialias in [Antialias::Gray, Antialias::Subpixel] {
+    for antialias in [Antialias::Gray, Antialias::Subpixel(SubpixelOrder::Rgb)] {
         // Draw an opaque and a translucent word next to each other.
         let bitmaps = bitmaps("Ag", antialias);
         let mut glyphs = line(&bitmaps, 2, green);
@@ -519,7 +519,7 @@ fn draws_colored_and_translucent_text() {
 #[test]
 fn keeps_subpixel_text_over_a_translucent_background() {
     // Draw the letters over a background at 73 percent opacity.
-    let bitmaps = bitmaps("Ag|", Antialias::Subpixel);
+    let bitmaps = bitmaps("Ag|", Antialias::Subpixel(SubpixelOrder::Rgb));
     let background = Rgba {
         r: 0,
         g: 0,
@@ -558,7 +558,10 @@ fn corrects_contrast_and_gamma_like_the_reference() {
         a: 0x80,
     };
     let gray = Rgba::opaque(0xa0, 0xa0, 0xa0);
-    for (antialias, contrast) in [(Antialias::Gray, 1.0), (Antialias::Subpixel, 0.5)] {
+    for (antialias, contrast) in [
+        (Antialias::Gray, 1.0),
+        (Antialias::Subpixel(SubpixelOrder::Rgb), 0.5),
+    ] {
         let mut renderer = renderer_with(Correction {
             gamma: 1.8,
             contrast,
@@ -610,7 +613,7 @@ fn refuses_a_correction_out_of_range() {
 fn keeps_scene_order_across_formats() {
     // A grayscale A, a subpixel A on top of it, and a grayscale A again.
     let gray = bitmaps("A", Antialias::Gray);
-    let lcd = bitmaps("A", Antialias::Subpixel);
+    let lcd = bitmaps("A", Antialias::Subpixel(SubpixelOrder::Rgb));
     let mut glyphs = line(&gray, 10, Rgba::opaque(255, 0, 0));
     glyphs.extend(line(&lcd, 11, Rgba::opaque(0, 255, 0)));
     glyphs.extend(line(&gray, 12, Rgba::opaque(0, 0, 255)));
@@ -669,7 +672,7 @@ fn draws_cell_backgrounds_under_the_glyphs() {
         b: 0,
         a: 186,
     };
-    for antialias in [Antialias::Gray, Antialias::Subpixel] {
+    for antialias in [Antialias::Gray, Antialias::Subpixel(SubpixelOrder::Rgb)] {
         for background in [DARK, glass] {
             // Draw the letters over the fills.
             let bitmaps = bitmaps("Ag", antialias);
@@ -833,7 +836,11 @@ fn draws_each_row_from_its_top() {
 fn fades_the_whole_scene_by_its_opacity() {
     let keys = keys(4);
     let mut glyphs = line(&bitmaps("Ag", Antialias::Gray), 4, WHITE);
-    glyphs.extend(line(&bitmaps("Ag", Antialias::Subpixel), 30, LIGHT));
+    glyphs.extend(line(
+        &bitmaps("Ag", Antialias::Subpixel(SubpixelOrder::Rgb)),
+        30,
+        LIGHT,
+    ));
     for (glyph, &key) in glyphs.iter_mut().zip(&keys) {
         glyph.key = Some(key);
     }
@@ -915,7 +922,11 @@ fn keeps_rows_of_both_formats() {
     let row =
         |id, antialias, color| content(id, 10 * (id as i32 - 1), DARK, letters(antialias, color));
     let mut renderer = renderer();
-    let modes = [Antialias::Gray, Antialias::Subpixel, Antialias::Gray];
+    let modes = [
+        Antialias::Gray,
+        Antialias::Subpixel(SubpixelOrder::Rgb),
+        Antialias::Gray,
+    ];
     // The first frame draws the three rows.
     let first: Vec<Content> = modes
         .iter()

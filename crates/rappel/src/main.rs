@@ -27,7 +27,7 @@ use rappel_linux::{
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
-use rappel_text::Antialias;
+use rappel_text::{Antialias, SubpixelOrder};
 use rappel_ui::{Fonts, Rgba, Scene, StripView, TerminalView, Theme};
 use rappel_vt::{Colors, CopyTarget, Snapshot, Terminal};
 
@@ -241,7 +241,7 @@ fn run(
     let mut opaque = alpha == u8::MAX;
     platform.set_opaque(opaque);
     let antialias = if renderer.draws_subpixel() {
-        Antialias::Subpixel
+        Antialias::Subpixel(SubpixelOrder::Rgb)
     } else {
         Antialias::Gray
     };

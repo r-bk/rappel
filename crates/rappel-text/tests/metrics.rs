@@ -2,7 +2,7 @@ mod common;
 
 use common::{adwaita_mono, options, pixels, system_face};
 use rappel_text::{
-    Antialias, CellMetrics, Face, Raster, RasterKind, Stroke, cell_metrics, strokes,
+    Antialias, CellMetrics, Face, Raster, RasterKind, Stroke, SubpixelOrder, cell_metrics, strokes,
 };
 
 fn cell(width: u32, height: u32, ascent: u32) -> CellMetrics {
@@ -54,7 +54,10 @@ fn match_vte_for_adwaita_mono() {
 fn match_vte_for_ubuntu_fonts() {
     // Ubuntu Mono 13, Guake's font.
     if let Some(face) = system_face("Ubuntu Mono", 13.0) {
-        assert_eq!(measure(&face, 13.0, Antialias::Subpixel), cell(10, 21, 17));
+        assert_eq!(
+            measure(&face, 13.0, Antialias::Subpixel(SubpixelOrder::Rgb)),
+            cell(10, 21, 17)
+        );
     }
     // Ubuntu Sans Mono 11, GNOME's monospace font on Ubuntu.
     if let Some(face) = system_face("Ubuntu Sans Mono", 11.0) {

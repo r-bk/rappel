@@ -444,6 +444,21 @@ value a little to its neighbours
 FreeType runs its own filter, and for skrifa rappel runs one with the same
 weights (`filter_lcd` in `crates/rappel-text/src/skrifa_zeno.rs`).
 
+Screens order their subpixels in one of four ways, which GNOME's
+`font-rgba-order` names: red, green and blue from left to right (`rgb`),
+from right to left (`bgr`), from top to bottom (`vrgb`) or from bottom to
+top (`vbgr`). A subpixel bitmap holds red, green and blue in that order
+whatever the screen's order, so the GPU draws every order alike (part 5).
+For `bgr` and `vbgr` the rasterizer swaps red and blue. For `vrgb` and
+`vbgr` it splits each pixel into three rows rather than three columns, and
+filters down the columns rather than across the rows: FreeType draws such a
+bitmap with three rows per pixel, as cairo asks it to, and rappel takes one
+coverage from each of the three rows, as cairo does
+([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L1439-L1449),
+[cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L1132-L1191)).
+For skrifa rappel draws the glyph three times as tall
+(`filter_lcd_vertically` in `crates/rappel-text/src/skrifa_zeno.rs`).
+
 Without antialiasing a pixel is either empty or fully covered. FreeType
 draws such a glyph with one bit per pixel
 ([FT_RENDER_MODE_MONO](https://freetype.org/freetype2/docs/reference/ft2-glyph_retrieval.html#ft_render_mode)),
@@ -454,8 +469,8 @@ a glyph covers at least half, and empties the others (`render` in
 `crates/rappel-text/src/skrifa_zeno.rs`).
 
 rappel is meant to follow GNOME's `font-antialiasing` setting: `rgba` gives
-subpixel text, `grayscale` gives grayscale and `none` gives none (vision
-10.1).
+subpixel text in the order of `font-rgba-order`, `grayscale` gives
+grayscale and `none` gives none (vision 10.1).
 
 > Not built yet: rappel does not read GNOME's settings. It draws Ubuntu
 > Mono 13, in subpixel text when the GPU can blend it (part 5), else in

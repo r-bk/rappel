@@ -19,7 +19,9 @@ use std::{
 };
 
 use rappel_render::Correction;
-use rappel_text::{Antialias, Discovery, Face, FontQuery, HintStyle, RasterKind, Slant, Weight};
+use rappel_text::{
+    Antialias, Discovery, Face, FontQuery, HintStyle, RasterKind, Slant, SubpixelOrder, Weight,
+};
 use rappel_ui::Rgba;
 
 use crate::{
@@ -222,7 +224,7 @@ fn shot_options(args: &Args) -> Result<ShotOptions, Error> {
         scale: args.number("scale", 1.0, (0.5, 4.0))?,
         antialias: match args.get("aa").unwrap_or("subpixel") {
             "gray" => Antialias::Gray,
-            "subpixel" => Antialias::Subpixel,
+            "subpixel" => Antialias::Subpixel(SubpixelOrder::Rgb),
             other => return Err(bad_choice("aa", other, "gray or subpixel")),
         },
         raster: match args.get("raster") {

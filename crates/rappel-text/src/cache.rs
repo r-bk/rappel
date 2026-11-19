@@ -121,7 +121,7 @@ mod tests {
     use std::{cell::Cell, path::Path};
 
     use super::*;
-    use crate::{Format, errors::kind::*};
+    use crate::{Format, SubpixelOrder, errors::kind::*};
 
     const ADWAITA_MONO: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -193,7 +193,7 @@ mod tests {
                 &face,
                 36,
                 &RenderOptions {
-                    antialias: Antialias::Subpixel,
+                    antialias: Antialias::Subpixel(SubpixelOrder::Rgb),
                     ..base
                 },
                 0,

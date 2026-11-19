@@ -30,13 +30,14 @@ pub struct FreeType {
     load_flags: LoadFlag,
     render_mode: RenderMode,
     format: Format,
+    blue_first: bool,
     extents: Extents,
 }
 
 impl FreeType {
     pub fn new(face: &Face, options: &RenderOptions) -> Result<Self, Error> {
         let library = Library::init().map_err(setup_failed)?;
-        if options.antialias == Antialias::Subpixel {
+        if let Antialias::Subpixel(_) = options.antialias {
             let _ = library.set_lcd_filter(lcd_filter(options.lcd_filter));
         }
         let index = isize::try_from(face.index()).map_err(|_| NO_FACE)?;
@@ -55,8 +56,11 @@ impl FreeType {
         let (render_mode, format) = match options.antialias {
             Antialias::None => (RenderMode::Mono, Format::Gray),
             Antialias::Gray => (RenderMode::Normal, Format::Gray),
-            Antialias::Subpixel => (RenderMode::Lcd, Format::Lcd),
+            Antialias::Subpixel(order) if order.vertical() => (RenderMode::LcdV, Format::Lcd),
+            Antialias::Subpixel(_) => (RenderMode::Lcd, Format::Lcd),
         };
+        let blue_first =
+            matches!(options.antialias, Antialias::Subpixel(order) if order.blue_first());
         Ok(FreeType {
             face: face.clone(),
             pixels: options.pixels,
@@ -64,6 +68,7 @@ impl FreeType {
             load_flags: load_flags(options),
             render_mode,
             format,
+            blue_first,
             extents,
         })
     }
@@ -110,6 +115,7 @@ impl Rasterizer for FreeType {
             slot.bitmap_left(),
             slot.bitmap_top(),
             self.format,
+            self.blue_first,
             glyph,
         )
     }
@@ -131,11 +137,12 @@ fn load_flags(options: &RenderOptions) -> LoadFlag {
         (_, Antialias::None) => LoadFlag::TARGET_MONO,
         (HintStyle::Slight, _) => LoadFlag::TARGET_LIGHT,
         (HintStyle::Medium, _) | (HintStyle::Full, Antialias::Gray) => LoadFlag::TARGET_NORMAL,
-        (HintStyle::Full, Antialias::Subpixel) => LoadFlag::TARGET_LCD,
+        (HintStyle::Full, Antialias::Subpixel(order)) if order.vertical() => LoadFlag::TARGET_LCD_V,
+        (HintStyle::Full, Antialias::Subpixel(_)) => LoadFlag::TARGET_LCD,
     };
     let mono = match options.antialias {
         Antialias::None => LoadFlag::MONOCHROME,
-        Antialias::Gray | Antialias::Subpixel => LoadFlag::empty(),
+        Antialias::Gray | Antialias::Subpixel(_) => LoadFlag::empty(),
     };
     target | mono | LoadFlag::IGNORE_GLOBAL_ADVANCE_WITH
 }
@@ -154,21 +161,25 @@ enum Source {
     Mono,
     Gray,
     Lcd,
+    LcdV,
 }
 
-fn pixel(source: Source, row: &[u8], x: usize) -> [u8; 3] {
+fn pixel(source: Source, lines: &[&[u8]], x: usize) -> [u8; 3] {
+    let at = |line: usize, i: usize| {
+        lines
+            .get(line)
+            .and_then(|row| row.get(i))
+            .copied()
+            .unwrap_or(0)
+    };
     match source {
         Source::Mono => {
-            let on = row
-                .get(x / 8)
-                .is_some_and(|byte| byte & (0x80 >> (x % 8)) != 0);
+            let on = at(0, x / 8) & (0x80 >> (x % 8)) != 0;
             if on { [255; 3] } else { [0; 3] }
         }
-        Source::Gray => [row.get(x).copied().unwrap_or(0); 3],
-        Source::Lcd => {
-            let at = |i: usize| row.get(3 * x + i).copied().unwrap_or(0);
-            [at(0), at(1), at(2)]
-        }
+        Source::Gray => [at(0, x); 3],
+        Source::Lcd => [at(0, 3 * x), at(0, 3 * x + 1), at(0, 3 * x + 2)],
+        Source::LcdV => [at(0, x), at(1, x), at(2, x)],
     }
 }
 
@@ -177,6 +188,7 @@ fn copy_bitmap(
     left: i32,
     top: i32,
     format: Format,
+    blue_first: bool,
     glyph: u32,
 ) -> Result<Bitmap, Error> {
     let source = match bitmap
@@ -186,26 +198,41 @@ fn copy_bitmap(
         PixelMode::Mono => Source::Mono,
         PixelMode::Gray => Source::Gray,
         PixelMode::Lcd => Source::Lcd,
+        PixelMode::LcdV => Source::LcdV,
         _ => return UNSUPPORTED_BITMAP.into(),
     };
-    let rows = usize::try_from(bitmap.rows()).unwrap_or(0);
+    let raw_rows = usize::try_from(bitmap.rows()).unwrap_or(0);
     let raw_width = usize::try_from(bitmap.width()).unwrap_or(0);
-    let (width, row_bytes) = match source {
-        Source::Mono => (raw_width, raw_width.div_ceil(8)),
-        Source::Gray => (raw_width, raw_width),
-        Source::Lcd => (raw_width / 3, raw_width / 3 * 3),
+    let (width, rows, row_bytes, lines) = match source {
+        Source::Mono => (raw_width, raw_rows, raw_width.div_ceil(8), 1),
+        Source::Gray => (raw_width, raw_rows, raw_width, 1),
+        Source::Lcd => (raw_width / 3, raw_rows, raw_width / 3 * 3, 1),
+        Source::LcdV => (raw_width, raw_rows / 3, raw_width, 3),
     };
     let stride = bitmap.pitch().unsigned_abs() as usize;
     let buffer = bitmap.buffer();
     let mut data = Vec::with_capacity(rows * width * format.bytes_per_pixel());
     for y in 0..rows {
-        let line = if bitmap.pitch() >= 0 { y } else { rows - 1 - y };
-        let start = line * stride;
-        let row = buffer
-            .get(start..start + row_bytes)
-            .ok_or(UNSUPPORTED_BITMAP)?;
+        let mut row = Vec::with_capacity(lines);
+        for i in 0..lines {
+            let line = y * lines + i;
+            let line = if bitmap.pitch() >= 0 {
+                line
+            } else {
+                raw_rows - 1 - line
+            };
+            let start = line * stride;
+            row.push(
+                buffer
+                    .get(start..start + row_bytes)
+                    .ok_or(UNSUPPORTED_BITMAP)?,
+            );
+        }
         for x in 0..width {
-            let rgb = pixel(source, row, x);
+            let mut rgb = pixel(source, &row, x);
+            if blue_first {
+                rgb.swap(0, 2);
+            }
             match format {
                 Format::Gray => data
                     .push(((u16::from(rgb[0]) + u16::from(rgb[1]) + u16::from(rgb[2])) / 3) as u8),
@@ -226,6 +253,10 @@ fn copy_bitmap(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SubpixelOrder;
+
+    const RGB: Antialias = Antialias::Subpixel(SubpixelOrder::Rgb);
+    const VRGB: Antialias = Antialias::Subpixel(SubpixelOrder::Vrgb);
 
     fn options(hint_style: HintStyle, antialias: Antialias) -> RenderOptions {
         RenderOptions {
@@ -252,7 +283,7 @@ mod tests {
                 none | LoadFlag::MONOCHROME,
             ),
             (HintStyle::None, Antialias::Gray, none),
-            (HintStyle::None, Antialias::Subpixel, none),
+            (HintStyle::None, RGB, none),
             (HintStyle::Slight, Antialias::None, mono),
             (HintStyle::Medium, Antialias::None, mono),
             (HintStyle::Full, Antialias::None, mono),
@@ -261,31 +292,32 @@ mod tests {
                 Antialias::Gray,
                 LoadFlag::TARGET_LIGHT | common,
             ),
-            (
-                HintStyle::Slight,
-                Antialias::Subpixel,
-                LoadFlag::TARGET_LIGHT | common,
-            ),
+            (HintStyle::Slight, RGB, LoadFlag::TARGET_LIGHT | common),
             (
                 HintStyle::Medium,
                 Antialias::Gray,
                 LoadFlag::TARGET_NORMAL | common,
             ),
-            (
-                HintStyle::Medium,
-                Antialias::Subpixel,
-                LoadFlag::TARGET_NORMAL | common,
-            ),
+            (HintStyle::Medium, RGB, LoadFlag::TARGET_NORMAL | common),
             (
                 HintStyle::Full,
                 Antialias::Gray,
                 LoadFlag::TARGET_NORMAL | common,
             ),
+            (HintStyle::Full, RGB, LoadFlag::TARGET_LCD | common),
             (
                 HintStyle::Full,
-                Antialias::Subpixel,
+                Antialias::Subpixel(SubpixelOrder::Bgr),
                 LoadFlag::TARGET_LCD | common,
             ),
+            (HintStyle::Full, VRGB, LoadFlag::TARGET_LCD_V | common),
+            (
+                HintStyle::Full,
+                Antialias::Subpixel(SubpixelOrder::Vbgr),
+                LoadFlag::TARGET_LCD_V | common,
+            ),
+            (HintStyle::Slight, VRGB, LoadFlag::TARGET_LIGHT | common),
+            (HintStyle::Medium, VRGB, LoadFlag::TARGET_NORMAL | common),
         ] {
             assert_eq!(
                 load_flags(&options(style, antialias)),
@@ -295,21 +327,25 @@ mod tests {
         }
     }
 
-    // Exercises reading pixels from the three bitmap formats FreeType gives.
-    // Simulates a one-bit embedded bitmap row, a grayscale row and a
-    // subpixel row.
+    // Exercises reading pixels from the four bitmap formats FreeType gives.
+    // Simulates a one-bit embedded bitmap row, a grayscale row, a subpixel
+    // row and the three rows of a vertical subpixel row.
     #[test]
     fn reads_mono_gray_and_lcd_pixels() {
         // A one-bit row: pixels 0 and 9 on, the rest off.
-        let mono = [0b1000_0000, 0b0100_0000];
-        assert_eq!(pixel(Source::Mono, &mono, 0), [255; 3]);
-        assert_eq!(pixel(Source::Mono, &mono, 1), [0; 3]);
-        assert_eq!(pixel(Source::Mono, &mono, 9), [255; 3]);
+        let mono: &[u8] = &[0b1000_0000, 0b0100_0000];
+        assert_eq!(pixel(Source::Mono, &[mono], 0), [255; 3]);
+        assert_eq!(pixel(Source::Mono, &[mono], 1), [0; 3]);
+        assert_eq!(pixel(Source::Mono, &[mono], 9), [255; 3]);
         // A pixel past the row reads as empty.
-        assert_eq!(pixel(Source::Mono, &mono, 16), [0; 3]);
+        assert_eq!(pixel(Source::Mono, &[mono], 16), [0; 3]);
         // A grayscale pixel fills all three subpixels.
-        assert_eq!(pixel(Source::Gray, &[7, 9], 1), [9; 3]);
+        assert_eq!(pixel(Source::Gray, &[&[7, 9]], 1), [9; 3]);
         // A subpixel pixel keeps its three values in order.
-        assert_eq!(pixel(Source::Lcd, &[1, 2, 3, 4, 5, 6], 1), [4, 5, 6]);
+        assert_eq!(pixel(Source::Lcd, &[&[1, 2, 3, 4, 5, 6]], 1), [4, 5, 6]);
+        // A vertical subpixel pixel takes one value from each row, from the
+        // top one down.
+        let rows: [&[u8]; 3] = [&[1, 2], &[3, 4], &[5, 6]];
+        assert_eq!(pixel(Source::LcdV, &rows, 1), [2, 4, 6]);
     }
 }

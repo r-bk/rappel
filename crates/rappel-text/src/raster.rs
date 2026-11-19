@@ -6,7 +6,25 @@ use crate::{Error, Face, HintStyle, LcdFilter, Skrifa};
 pub enum Antialias {
     None,
     Gray,
-    Subpixel,
+    Subpixel(SubpixelOrder),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SubpixelOrder {
+    Rgb,
+    Bgr,
+    Vrgb,
+    Vbgr,
+}
+
+impl SubpixelOrder {
+    pub(crate) fn vertical(self) -> bool {
+        matches!(self, SubpixelOrder::Vrgb | SubpixelOrder::Vbgr)
+    }
+
+    pub(crate) fn blue_first(self) -> bool {
+        matches!(self, SubpixelOrder::Bgr | SubpixelOrder::Vbgr)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
