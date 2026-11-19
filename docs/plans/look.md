@@ -200,6 +200,18 @@ Fourteen steps, one pull request each, stacked where one builds on another:
    with its own windows; GNOME 50's portal already serves the key. A double
    click takes the time of `double-click`. The middle button pastes the
    primary selection only when `gtk-enable-primary-paste` is on.
+   - The time counts for the clicks in the terminal and on the strips of
+     window mode and of the About window, as GTK 4 takes
+     `gtk-double-click-time` from `double-click`
+     ([gdksettings-wayland.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.20.0/gdk/wayland/gdksettings-wayland.c#L322)).
+   - Without primary paste, a middle click over a shell does nothing, as
+     in VTE
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L7419-L7427)).
+   - The sessions of the harness run with animations off, so the tests of
+     the shrink and of the next show after a hide turn them on, and two new
+     tests hide the band without animations and with reduced motion. The
+     test of the middle click checks that it pastes nothing until it turns
+     primary paste on.
 8. **`rappel`: cursor blinking.** The cursor blinks while the window has
    the focus and the band shows, as VTE blinks it: `cursor-blink-time` is
    the whole cycle, blinking stops with the cursor shown after
@@ -419,12 +431,19 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   too.
 - From step 6 `rappel config defaults` prints the `font` group, commented
   out.
+- From step 7 the band hides at once when the desktop's animations are
+  off, and only fades with reduced motion. Until now it always shrank and
+  faded.
 - From step 7 a double or triple click in the terminal takes the time of
-  `double-click`, 400 ms by default. Until now it took 500 ms.
+  `double-click`, 400 ms by default. Until now it took 500 ms. The strips
+  of window mode and of the About window took 400 ms whatever the
+  desktop said.
 - From step 7 the middle button no longer pastes by default:
   `gtk-enable-primary-paste` is off by default in GNOME 50 and 51
   ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in#L254-L255)),
-  and Ubuntu leaves it so. Until now it always pasted.
+  and Ubuntu leaves it so. Until now it always pasted. `gsettings set
+  org.gnome.desktop.interface gtk-enable-primary-paste true` brings it
+  back, for the GTK apps too.
 - From step 8 the cursor blinks. Until now it never did.
 - From step 10 the keys of tabs no longer reach the shell. Alt+1 to Alt+9
   reached it as `ESC 1` to `ESC 9`, which readline reads as a numeric
@@ -480,7 +499,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Follow the style and the accent
 - [x] Every antialiasing and subpixel order
 - [x] Follow the font settings
-- [ ] Follow the motion and pointer settings
+- [x] Follow the motion and pointer settings
 - [ ] Cursor blinking
 - [ ] The tab bar
 - [ ] Tabs
