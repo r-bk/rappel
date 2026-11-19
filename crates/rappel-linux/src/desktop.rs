@@ -324,11 +324,16 @@ impl Desktop {
 }
 
 pub(crate) fn spawn(changes: Sender<Desktop>) {
+    let fallback = changes.clone();
     let spawned = thread::Builder::new()
         .name("dbus".to_owned())
         .spawn(move || {
-            if let Err(error) = zbus::block_on(run(&changes)) {
+            let mut sent = false;
+            if let Err(error) = zbus::block_on(run(&changes, &mut sent)) {
                 tracing::warn!(%error, "rappel no longer follows the desktop's settings");
+                if !sent {
+                    let _ = changes.send(Desktop::default());
+                }
             }
         });
     if let Err(error) = spawned {
@@ -336,10 +341,11 @@ pub(crate) fn spawn(changes: Sender<Desktop>) {
             %error,
             "cannot start the D-Bus thread, so the desktop's settings keep GNOME's defaults"
         );
+        let _ = fallback.send(Desktop::default());
     }
 }
 
-async fn run(changes: &Sender<Desktop>) -> Result<(), Error> {
+async fn run(changes: &Sender<Desktop>, sent: &mut bool) -> Result<(), Error> {
     let bus = Connection::session().await.map_err(|error| {
         tracing::warn!(%error, "cannot connect to the session bus");
         NO_SESSION_BUS
@@ -373,6 +379,7 @@ async fn run(changes: &Sender<Desktop>) -> Result<(), Error> {
         }
     };
     tracing::info!(?desktop, "the desktop's settings");
+    *sent = true;
     if changes.send(desktop.clone()).is_err() {
         return Ok(());
     }
