@@ -100,7 +100,11 @@ The root `AGENTS.md` applies; these invariants add to it.
   `info`, since many portals lack some; one whose value cannot be read takes
   it with a warning. The binary gets every setting as an `Event::Desktop`:
   once after the first `ReadAll`, and again after each change of a value.
-  `follow_desktop` does not wait for it.
+  A thread that fails before its first reading sends GNOME's defaults
+  instead, so that nothing waits for a reading that cannot come.
+  `follow_desktop` does not wait for it. `first_desktop` runs the event
+  loop until the first one comes or a deadline passes, and keeps the other
+  events for the next `dispatch`.
 - The top-bar icon is a StatusNotifierItem at `/StatusNotifierItem`, with
   its dbusmenu menu at `/MenuBar`. It registers that path with
   `org.kde.StatusNotifierWatcher`, which takes the bus name from the

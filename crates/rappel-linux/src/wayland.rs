@@ -1,4 +1,9 @@
-use std::{os::unix::net::UnixStream, path::Path, rc::Rc, time::Duration};
+use std::{
+    os::unix::net::UnixStream,
+    path::Path,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use rappel_unsafe::WaylandSurfaceHandle;
 use rappel_vt::{KeyEvent, Mods};
@@ -404,6 +409,10 @@ impl Platform {
         Ok(())
     }
 
+    pub fn first_desktop(&mut self, until: Instant) -> Result<Option<Desktop>, Error> {
+        first_desktop(self, until)
+    }
+
     pub fn serve_icon(&mut self, title: &str, shown: bool) -> Result<Icon, Error> {
         let (sender, channel) = channel::channel();
         self.event_loop
@@ -612,19 +621,24 @@ impl Platform {
     }
 
     pub fn dispatch(&mut self, timeout: Option<Duration>) -> Result<Vec<Event>, Error> {
-        let _ = self.connection.flush();
         let timeout = if self.state.events.is_empty() {
             timeout
         } else {
             Some(Duration::ZERO)
         };
+        self.run_loop(timeout)?;
+        Ok(std::mem::take(&mut self.state.events))
+    }
+
+    fn run_loop(&mut self, timeout: Option<Duration>) -> Result<(), Error> {
+        let _ = self.connection.flush();
         self.event_loop
             .dispatch(timeout, &mut self.state)
             .map_err(|error| {
                 tracing::warn!(%error, "the connection to the compositor failed");
                 DISCONNECTED
             })?;
-        Ok(std::mem::take(&mut self.state.events))
+        Ok(())
     }
 
     fn with_connection(
@@ -1852,9 +1866,131 @@ fn bounded(title: &str) -> &str {
     &title[..title.floor_char_boundary(TITLE_BYTES)]
 }
 
+trait Dispatch {
+    fn events(&mut self) -> &mut Vec<Event>;
+    fn dispatch_for(&mut self, timeout: Duration) -> Result<(), Error>;
+}
+
+impl Dispatch for Platform {
+    fn events(&mut self) -> &mut Vec<Event> {
+        &mut self.state.events
+    }
+
+    fn dispatch_for(&mut self, timeout: Duration) -> Result<(), Error> {
+        self.run_loop(Some(timeout))
+    }
+}
+
+fn first_desktop(source: &mut impl Dispatch, until: Instant) -> Result<Option<Desktop>, Error> {
+    let mut dispatched = false;
+    loop {
+        let found = source
+            .events()
+            .extract_if(.., |event| matches!(event, Event::Desktop(_)))
+            .last();
+        if let Some(Event::Desktop(desktop)) = found {
+            return Ok(Some(desktop));
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if dispatched && left.is_zero() {
+            return Ok(None);
+        }
+        source.dispatch_for(left)?;
+        dispatched = true;
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+
     use super::*;
+
+    struct Source {
+        events: Vec<Event>,
+        arriving: VecDeque<Vec<Event>>,
+        timeouts: Vec<Duration>,
+    }
+
+    impl Source {
+        fn new(events: Vec<Event>, arriving: Vec<Vec<Event>>) -> Source {
+            Source {
+                events,
+                arriving: arriving.into(),
+                timeouts: Vec::new(),
+            }
+        }
+    }
+
+    impl Dispatch for Source {
+        fn events(&mut self) -> &mut Vec<Event> {
+            &mut self.events
+        }
+
+        fn dispatch_for(&mut self, timeout: Duration) -> Result<(), Error> {
+            self.timeouts.push(timeout);
+            let arrived = self.arriving.pop_front().unwrap_or_default();
+            self.events.extend(arrived);
+            Ok(())
+        }
+    }
+
+    fn desktop(high_contrast: bool) -> Desktop {
+        Desktop {
+            high_contrast,
+            ..Desktop::default()
+        }
+    }
+
+    // Exercises the wait for the first reading of the desktop's settings.
+    // Simulates a start that took longer than the wait: the reading came
+    // in time, but has not been dispatched yet.
+    #[test]
+    fn takes_a_reading_that_came_before_a_past_deadline() {
+        let past = Instant::now() - Duration::from_secs(1);
+        let mut source = Source::new(Vec::new(), vec![vec![Event::Desktop(desktop(true))]]);
+        // One dispatch that does not wait brings the reading.
+        assert_eq!(
+            first_desktop(&mut source, past).unwrap(),
+            Some(desktop(true))
+        );
+        assert_eq!(source.timeouts, [Duration::ZERO]);
+    }
+
+    // Exercises a wait that ends without a reading.
+    // Simulates a desktop thread that sent nothing by the deadline.
+    #[test]
+    fn gives_up_after_the_deadline_without_a_reading() {
+        let past = Instant::now() - Duration::from_secs(1);
+        let mut source = Source::new(vec![Event::Frame], Vec::new());
+        // One dispatch finds nothing, and the events stay for the loop.
+        assert_eq!(first_desktop(&mut source, past).unwrap(), None);
+        assert_eq!(source.timeouts, [Duration::ZERO]);
+        assert_eq!(source.events, [Event::Frame]);
+    }
+
+    // Exercises readings that are already queued.
+    // Simulates two readings among other events, as when the settings
+    // changed while the binary set up the GPU.
+    #[test]
+    fn takes_the_newest_reading_and_keeps_the_other_events() {
+        let later = Instant::now() + Duration::from_secs(60);
+        let events = vec![
+            Event::Frame,
+            Event::Desktop(desktop(false)),
+            Event::Focus(true),
+            Event::Desktop(desktop(true)),
+        ];
+        let mut source = Source::new(events, Vec::new());
+        // The newest reading comes back without a dispatch, and the other
+        // events stay, in their order.
+        assert_eq!(
+            first_desktop(&mut source, later).unwrap(),
+            Some(desktop(true))
+        );
+        assert!(source.timeouts.is_empty());
+        assert_eq!(source.events, [Event::Frame, Event::Focus(true)]);
+    }
 
     // Exercises the bound on the title of the window.
     // Simulates a short title, a long one, and a long one whose bound falls
