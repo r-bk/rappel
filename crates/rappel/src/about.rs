@@ -15,6 +15,7 @@ pub struct About {
     strip: Strip,
     size: (u32, u32),
     scale: f64,
+    configured: bool,
 }
 
 impl About {
@@ -26,7 +27,22 @@ impl About {
             strip: Strip::default(),
             size: (1, 1),
             scale: 1.0,
+            configured: false,
         }
+    }
+
+    pub fn set_theme(
+        &mut self,
+        platform: &mut Platform,
+        fonts: &mut Fonts,
+        theme: &Theme,
+    ) -> Result<(), rappel_text::Error> {
+        self.view.set_theme(theme);
+        self.background = theme.palette.background;
+        if self.configured && platform.is_about_open() {
+            self.draw(platform, fonts)?;
+        }
+        Ok(())
     }
 
     pub fn open(
@@ -38,6 +54,7 @@ impl About {
         if !platform.is_about_open() {
             self.size = self.view.size(fonts, 1.0)?;
             self.strip = Strip::default();
+            self.configured = false;
             self.view.set_focus(false);
             tracing::info!(lines = ?self.lines, "rappel opens its About window");
             platform.open_about(TITLE, self.size.0, self.size.1);
@@ -57,6 +74,7 @@ impl About {
         match event {
             AboutEvent::Configure { scale } => {
                 self.scale = scale;
+                self.configured = true;
                 self.draw(platform, fonts)?;
             }
             AboutEvent::Focus(focused) => {

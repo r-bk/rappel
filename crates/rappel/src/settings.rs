@@ -1,12 +1,17 @@
 use std::path::Path;
 
 use rappel_config::{Config, Group};
-use rappel_linux::Placement;
+use rappel_linux::{ColorScheme, Desktop, Placement};
+use rappel_ui::Theme;
 
 use crate::{Error, errors::kind::*};
 
 const OPACITY: f64 = 1.0;
 const HIDE_ON_FOCUS_LOSS: bool = true;
+const THEMES: &[(&str, ThemeName)] = &[
+    ("gnome-light", ThemeName::GnomeLight),
+    ("gnome-dark", ThemeName::GnomeDark),
+];
 
 pub const DEFAULTS: &str = r#"placement {
     edge "top"
@@ -18,13 +23,75 @@ pub const DEFAULTS: &str = r#"placement {
 }
 opacity 1.0
 hide-on-focus-loss #true
+theme light="gnome-light" dark="gnome-dark"
 "#;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeName {
+    GnomeLight,
+    GnomeDark,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Themes {
+    pub light: ThemeName,
+    pub dark: ThemeName,
+}
+
+impl Default for Themes {
+    fn default() -> Self {
+        Themes {
+            light: ThemeName::GnomeLight,
+            dark: ThemeName::GnomeDark,
+        }
+    }
+}
+
+impl Themes {
+    fn read(root: &Group<'_>) -> Themes {
+        let name = |value: rappel_config::Value<'_>| value.choice(THEMES);
+        let defaults = Themes::default();
+        if root.holds_value("theme") {
+            return root
+                .setting("theme")
+                .and_then(name)
+                .map_or(defaults, |name| Themes {
+                    light: name,
+                    dark: name,
+                });
+        }
+        let group = root.group("theme");
+        Themes {
+            light: group
+                .setting("light")
+                .and_then(name)
+                .unwrap_or(defaults.light),
+            dark: group
+                .setting("dark")
+                .and_then(name)
+                .unwrap_or(defaults.dark),
+        }
+    }
+
+    pub fn pick(&self, desktop: &Desktop) -> Theme {
+        let name = match desktop.color_scheme {
+            ColorScheme::Dark => self.dark,
+            ColorScheme::Light | ColorScheme::NoPreference => self.light,
+        };
+        let scheme = match name {
+            ThemeName::GnomeLight => rappel_vt::ColorScheme::Light,
+            ThemeName::GnomeDark => rappel_vt::ColorScheme::Dark,
+        };
+        Theme::gnome(scheme, desktop.accent, desktop.high_contrast)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub opacity: f64,
     pub placement: Placement,
     pub hide_on_focus_loss: bool,
+    pub themes: Themes,
 }
 
 impl Default for Settings {
@@ -33,6 +100,7 @@ impl Default for Settings {
             opacity: OPACITY,
             placement: Placement::default(),
             hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
+            themes: Themes::default(),
         }
     }
 }
@@ -80,6 +148,7 @@ impl Settings {
                 .setting("hide-on-focus-loss")
                 .and_then(|value| value.boolean())
                 .unwrap_or(HIDE_ON_FOCUS_LOSS),
+            themes: Themes::read(root),
         }
     }
 }
@@ -159,6 +228,68 @@ mod tests {
         let (settings, problems) = read("hide-on-focus-loss \"no\"");
         assert!(settings.hide_on_focus_loss);
         assert_eq!(problems, ["1:20: hide-on-focus-loss takes #true or #false"]);
+    }
+
+    // Exercises the themes that the file names.
+    // Simulates a user who keeps the dark theme whatever the desktop's
+    // style, one who swaps the two, and one who names a theme that rappel
+    // lacks.
+    #[test]
+    fn reads_the_themes() {
+        let both = |name| Themes {
+            light: name,
+            dark: name,
+        };
+        // One name stands for both styles, without a problem.
+        let (settings, problems) = read("theme \"gnome-dark\"");
+        assert_eq!(settings.themes, both(ThemeName::GnomeDark));
+        assert_eq!(problems, Vec::<String>::new());
+        // A name for each style.
+        let (settings, problems) = read("theme light=\"gnome-dark\" dark=\"gnome-light\"");
+        let swapped = Themes {
+            light: ThemeName::GnomeDark,
+            dark: ThemeName::GnomeLight,
+        };
+        assert_eq!(settings.themes, swapped);
+        assert_eq!(problems, Vec::<String>::new());
+        // A name rappel lacks keeps the default, and is reported.
+        let (settings, problems) = read("theme dark=\"tango\"");
+        assert_eq!(settings.themes, Themes::default());
+        assert_eq!(problems, ["1:7: dark takes gnome-light or gnome-dark"]);
+        let (settings, problems) = read("theme \"tango\"");
+        assert_eq!(settings.themes, Themes::default());
+        assert_eq!(problems, ["1:7: theme takes gnome-light or gnome-dark"]);
+    }
+
+    // Exercises the theme that the desktop's settings pick.
+    // Simulates GNOME's Default, dark and light styles, an accent and high
+    // contrast, with the default themes and with one theme for both.
+    #[test]
+    fn picks_the_theme_of_the_desktops_style() {
+        let desktop = |color_scheme| Desktop {
+            color_scheme,
+            accent: Some([0x21, 0x90, 0xa4]),
+            high_contrast: true,
+            ..Desktop::default()
+        };
+        let themes = Themes::default();
+        // GNOME's Default style is light, as in libadwaita.
+        let light = Theme::gnome(
+            rappel_vt::ColorScheme::Light,
+            Some([0x21, 0x90, 0xa4]),
+            true,
+        );
+        let dark = Theme::gnome(rappel_vt::ColorScheme::Dark, Some([0x21, 0x90, 0xa4]), true);
+        assert_eq!(themes.pick(&desktop(ColorScheme::NoPreference)), light);
+        assert_eq!(themes.pick(&desktop(ColorScheme::Light)), light);
+        assert_eq!(themes.pick(&desktop(ColorScheme::Dark)), dark);
+        // One theme for both ignores the style, and keeps the accent and
+        // the contrast.
+        let fixed = Themes {
+            light: ThemeName::GnomeDark,
+            dark: ThemeName::GnomeDark,
+        };
+        assert_eq!(fixed.pick(&desktop(ColorScheme::Light)), dark);
     }
 
     // Exercises wrong and unknown settings.

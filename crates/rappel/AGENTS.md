@@ -49,6 +49,16 @@ The binary (vision 6.1): it wires the library crates together. The root
   HEAD, the branch, the index or a file that `git status` looks at
   changes, and runs git with `--no-optional-locks`, so that it writes no
   index that it watches.
+- The colors follow the desktop. rappel starts the thread of the desktop's
+  settings before it sets up the GPU and the fonts, then waits for its
+  first reading until `DESKTOP_WAIT` after the start of the thread, and
+  takes GNOME's defaults when none comes. The `theme` setting names the
+  theme of each style, or one for both; GNOME's Default style counts as
+  light. A change of the style, the accent or the contrast that changes
+  the theme recolors the terminal, the strip and the About window, and
+  gives the terminal its new colors, so that the replies to OSC 10 and 11
+  and the reports of mode 2031 follow. The harness tests start their
+  session in the dark style.
 - With `hide-on-focus-loss`, on by default, a band whose window loses the
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel
