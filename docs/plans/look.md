@@ -47,33 +47,53 @@ Fourteen steps, one pull request each, stacked where one builds on another:
    - The harness gains a call that changes a GSettings key in its session
      through GNOME Shell, and a test checks that rappel logs the change.
    - Vision 7 and `docs/rendering.md` list the new thread.
-3. **`rappel-ui`: themes.** A theme gives the terminal palette and the
-   colors of the strip, from the color scheme, the accent and the
-   contrast:
+3. **`rappel-ui`: themes.** A theme gives the terminal palette, the
+   cursor, the selection and the colors of the strip, from the color
+   scheme, the accent and the contrast:
    - The light and dark themes take the background and the foreground of
-     libadwaita's views, and the 16 colors from GNOME's palette. The light
-     foreground, `rgb(0 0 6 / 80%)`, is made opaque over the light
+     libadwaita's views, and the 16 colors from GNOME's palette, as
+     [the colors of the themes](#the-colors-of-the-themes) lists them. The
+     light foreground, `rgb(0 0 6 / 80%)`, is made opaque over the light
      background, since text stays opaque (vision 5.6.1). The palette has no
      cyan, so cyan comes from libadwaita's teal accent, `#2190a4`
-     ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L163)).
-     The maintainer judges both themes by eye from screenshots before the
-     step lands.
+     ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L163)),
+     and its standalone color. The maintainer judges both themes by eye
+     from screenshots before the step lands.
    - Without an accent, from a portal that has none, the theme takes
      libadwaita's default, blue `#3584e4`
      ([adw-accent-color.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-accent-color.c#L43-L86)).
    - The cursor takes libadwaita's standalone accent color of the scheme,
+     computed in oklab with the channels that leave sRGB clamped, as
+     libadwaita computes it
+     ([adw-accent-color.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-accent-color.c#L129-L151)),
      and the character under a block cursor takes the background.
    - The selection mixes the accent at 30% into the background of each
      cell, the default one or one that a program set, or the foreground at
      10% while the window lacks the focus, and its text keeps its colors,
      as libadwaita selects text.
+   - Reverse video (DECSCNM), which the visual bell of `xterm-256color`
+     sets, swaps the background and the foreground. The cursor then takes
+     the standalone accent color of the opposite style, and the selection
+     of an unfocused window the background at 10%, so that both stay
+     visible on the swapped background.
    - The strip takes the colors of libadwaita's header bar in the light or
-     dark style.
-   - High contrast raises the opacity of borders and of dimmed parts, such
-     as the strip of an unfocused window, as libadwaita does, and leaves the
-     colors alone.
-   - Snapshot tests of the scene in both styles, with two accents and with
-     high contrast.
+     dark style, and a line along its bottom edge in the header bar's shade
+     at half its opacity, which libadwaita draws under a title bar
+     ([_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L78-L87)).
+     The line keeps a light strip apart from the terminal under it, which
+     has the same white. Without the focus its title and close button fade
+     to half their opacity, as libadwaita fades a title bar
+     ([_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L41-L51)).
+   - High contrast draws that line in the foreground at 50%, the opacity of
+     libadwaita's borders with high contrast
+     ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L263-L269)),
+     and leaves the colors alone. It leaves the fading of an unfocused
+     strip at 50%, which libadwaita fixes. The tab bar of step 9 raises
+     the opacity of its borders and dimmed parts the same way.
+   - The binary takes the dark theme with the default accent, until step 4
+     follows the desktop.
+   - Tests of both themes, with several accents and with high contrast,
+     and snapshot tests of the terminal view in the new colors.
 4. **`rappel`: follow the style and the accent.** The binary starts the
    thread of step 2 before it sets up the GPU, and waits after, up to half
    a second from the start of the thread, for the first reading, so that
@@ -194,6 +214,45 @@ Fourteen steps, one pull request each, stacked where one builds on another:
 14. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
     this plan records the result.
 
+## The colors of the themes
+
+GNOME's palette names five shades of each hue, 1 the lightest
+([_palette.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_palette.scss#L1-L45)).
+In the dark theme the normal colors take a lightness of 0.60 to 0.64 in
+oklab, near that of libadwaita's accents, and the bright ones 0.68 to
+0.91. Yellow is the exception among the normal colors, at 0.76, the
+palette's darkest yellow. The light theme takes darker shades, for
+contrast with white: 0.49 to 0.56 for the normal colors and 0.60 to 0.64
+for the bright ones. The palette has no darker green or yellow, so the
+light theme takes its darkest, at 0.63 and 0.76 for the normal colors.
+They, the bright green and yellow, the two whites of the light theme and
+the black of the dark one stay low in contrast with the background. The
+maintainer kept the light theme as it is after its screenshot.
+
+| Index | Color          | Dark                 | Light                |
+| ----- | -------------- | -------------------- | -------------------- |
+| 0     | black          | dark 3 `#3d3846`     | dark 4 `#241f31`     |
+| 1     | red            | red 2 `#ed333b`      | red 4 `#c01c28`      |
+| 2     | green          | green 5 `#26a269`    | green 5 `#26a269`    |
+| 3     | yellow         | yellow 5 `#e5a50a`   | yellow 5 `#e5a50a`   |
+| 4     | blue           | blue 3 `#3584e4`     | blue 4 `#1c71d8`     |
+| 5     | magenta        | purple 2 `#c061cb`   | purple 4 `#813d9c`   |
+| 6     | cyan           | teal `#2190a4`       | teal light `#007184` |
+| 7     | white          | light 3 `#deddda`    | light 5 `#9a9996`    |
+| 8     | bright black   | dark 1 `#77767b`     | dark 1 `#77767b`     |
+| 9     | bright red     | red 1 `#f66151`      | red 2 `#ed333b`      |
+| 10    | bright green   | green 2 `#57e389`    | green 4 `#2ec27e`    |
+| 11    | bright yellow  | yellow 2 `#f8e45c`   | yellow 4 `#f5c211`   |
+| 12    | bright blue    | blue 1 `#99c1f1`     | blue 3 `#3584e4`     |
+| 13    | bright magenta | purple 1 `#dc8add`   | purple 2 `#c061cb`   |
+| 14    | bright cyan    | teal dark `#7bdff4`  | teal `#2190a4`       |
+| 15    | bright white   | light 1 `#ffffff`    | light 3 `#deddda`    |
+
+Teal light and teal dark are the standalone colors of the teal accent in
+the light and the dark style. The background and the foreground are
+`#1d1d20` and `#ffffff` in the dark theme, `#ffffff` and `#333338` in the
+light one.
+
 ## Crates
 
 None. The Settings portal and systemd are reached with zbus, which rappel
@@ -230,8 +289,8 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
    the band shows: the terminal, the tab bar and the strip follow at once.
 2. Pick another accent color: the cursor, the selection and the tab bar
    follow at once.
-3. Turn high contrast on in Settings, Accessibility: the borders and the
-   dimmed parts grow stronger.
+3. Turn high contrast on in Settings, Accessibility: the line under the
+   strip of window mode and the dividers of the tab bar grow stronger.
 4. The band uses the monospace font of the desktop. Raise Text Size in
    Settings, Accessibility: the text grows, and the grid gets fewer rows
    and columns.
@@ -256,12 +315,16 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 - From step 4 the band follows the system's style. Until now it was always
   dark. GNOME's Default style counts as light (vision 14.1).
-- From step 4 the dark style takes the GNOME palette on libadwaita's dark
-  view background. Until now the palette was Tango Dark on black, which
-  no setting brings back until theme files come.
-- From step 4 the cursor takes the accent color, and selected text keeps
-  its colors on a background tinted by the accent. Until now both inverted
-  the default colors.
+- From step 3 the band, window mode and the About window take the GNOME
+  palette on libadwaita's dark view background, and the replies to OSC 10
+  and 11 give `#ffffff` and `#1d1d20`. Until now the palette was Tango
+  Dark on black, which no setting brings back until theme files come.
+- From step 3 the cursor takes the accent color, and selected text keeps
+  its colors on a background tinted by the accent: blue until step 4
+  follows the desktop's accent. Until now both inverted the default
+  colors.
+- From step 3 the strips of window mode and of the About window have a
+  line along their bottom edge.
 - From step 4 the strip of window mode turns light in the light style.
 - From step 6 the font is the desktop's monospace font: Ubuntu Sans Mono 11
   on Ubuntu, Adwaita Mono 11 on GNOME. Until now it was Ubuntu Mono 13.
@@ -312,7 +375,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 - [x] Plan
 - [x] The desktop's settings
-- [ ] Themes
+- [x] Themes
 - [ ] Follow the style and the accent
 - [ ] Every antialiasing and subpixel order
 - [ ] Follow the font settings
