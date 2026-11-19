@@ -38,7 +38,7 @@ pub fn system_face(family: &str, points: f64) -> Option<Face> {
     };
     let query = FontQuery {
         family: family.to_owned(),
-        weight: Weight::Regular,
+        weight: Weight::REGULAR,
         slant: Slant::Roman,
         points,
         dpi: DPI,

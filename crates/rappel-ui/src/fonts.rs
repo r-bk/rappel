@@ -234,9 +234,9 @@ fn query(family: &str, points: f64, style: FontStyle) -> FontQuery {
     FontQuery {
         family: family.to_owned(),
         weight: if matches!(style, FontStyle::Bold | FontStyle::BoldItalic) {
-            Weight::Bold
+            Weight::BOLD
         } else {
-            Weight::Regular
+            Weight::REGULAR
         },
         slant: if matches!(style, FontStyle::Italic | FontStyle::BoldItalic) {
             Slant::Italic

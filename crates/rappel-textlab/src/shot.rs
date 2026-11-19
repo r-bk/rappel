@@ -115,9 +115,9 @@ fn query(options: &ShotOptions, style: Style) -> FontQuery {
     FontQuery {
         family: options.family.clone(),
         weight: if style == Style::Bold {
-            Weight::Bold
+            Weight::BOLD
         } else {
-            Weight::Regular
+            Weight::REGULAR
         },
         slant: if style == Style::Italic {
             Slant::Italic

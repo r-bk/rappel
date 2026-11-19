@@ -275,7 +275,7 @@ fn regular_face(options: &ShotOptions) -> Result<Face, Error> {
     }
     let query = FontQuery {
         family: options.family.clone(),
-        weight: Weight::Regular,
+        weight: Weight::REGULAR,
         slant: Slant::Roman,
         points: options.points,
         dpi: DPI,

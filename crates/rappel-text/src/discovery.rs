@@ -11,24 +11,41 @@ use rappel_unsafe::FontCharset;
 
 use crate::{Error, errors::kind::*};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Weight {
-    Light,
-    Regular,
-    Medium,
-    SemiBold,
-    Bold,
-}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Weight(pub u16);
+
+const FONTCONFIG_WEIGHTS: [(u16, u16); 13] = [
+    (0, 0),
+    (100, 0),
+    (200, 40),
+    (300, 50),
+    (350, 55),
+    (380, 75),
+    (400, 80),
+    (500, 100),
+    (600, 180),
+    (700, 200),
+    (800, 205),
+    (900, 210),
+    (1000, 215),
+];
 
 impl Weight {
+    pub const REGULAR: Weight = Weight(400);
+    pub const BOLD: Weight = Weight(700);
+    pub const MAX: Weight = Weight(1000);
+
     fn fontconfig(self) -> i32 {
-        match self {
-            Weight::Light => 50,
-            Weight::Regular => 80,
-            Weight::Medium => 100,
-            Weight::SemiBold => 180,
-            Weight::Bold => 200,
-        }
+        let weight = f64::from(self.min(Weight::MAX).0);
+        let point = |(ot, fc): (u16, u16)| (f64::from(ot), f64::from(fc));
+        let fc = FONTCONFIG_WEIGHTS
+            .windows(2)
+            .map(|pair| (point(pair[0]), point(pair[1])))
+            .find(|(_, (ot, _))| weight <= *ot)
+            .map_or(0.0, |((ot0, fc0), (ot1, fc1))| {
+                fc0 + (weight - ot0) * (fc1 - fc0) / (ot1 - ot0)
+            });
+        (fc + 0.5) as i32
     }
 }
 
@@ -312,7 +329,7 @@ mod tests {
     #[test]
     fn converts_points_to_pixels() {
         // 13 pt at 96 dpi is 17 1/3 px.
-        let pixels = ubuntu_mono(Weight::Regular).pixels();
+        let pixels = ubuntu_mono(Weight::REGULAR).pixels();
         assert!((pixels - 52.0 / 3.0).abs() < 1e-9);
     }
 
@@ -320,12 +337,30 @@ mod tests {
     // Simulates the constants in fontconfig.h.
     #[test]
     fn maps_query_values_to_fontconfig() {
-        // Check each weight against FC_WEIGHT_*.
-        assert_eq!(Weight::Light.fontconfig(), 50);
-        assert_eq!(Weight::Regular.fontconfig(), 80);
-        assert_eq!(Weight::Medium.fontconfig(), 100);
-        assert_eq!(Weight::SemiBold.fontconfig(), 180);
-        assert_eq!(Weight::Bold.fontconfig(), 200);
+        // Check the named weights against FC_WEIGHT_*, as
+        // FcWeightFromOpenType converts them.
+        for (weight, fontconfig) in [
+            (100, 0),
+            (200, 40),
+            (300, 50),
+            (350, 55),
+            (380, 75),
+            (400, 80),
+            (500, 100),
+            (600, 180),
+            (700, 200),
+            (800, 205),
+            (900, 210),
+            (1000, 215),
+        ] {
+            assert_eq!(Weight(weight).fontconfig(), fontconfig, "{weight}");
+        }
+        // A weight between two of them takes the line between their values,
+        // rounded, and one past the heaviest takes the heaviest.
+        assert_eq!(Weight(450).fontconfig(), 90);
+        assert_eq!(Weight(650).fontconfig(), 190);
+        assert_eq!(Weight(50).fontconfig(), 0);
+        assert_eq!(Weight(1200).fontconfig(), 215);
         // Check each slant against FC_SLANT_*.
         assert_eq!(Slant::Roman.fontconfig(), 0);
         assert_eq!(Slant::Italic.fontconfig(), 100);
@@ -373,13 +408,13 @@ mod tests {
             return;
         };
         // Match the regular weight, or skip when the family is missing.
-        let regular = discovery.best(&ubuntu_mono(Weight::Regular)).unwrap();
+        let regular = discovery.best(&ubuntu_mono(Weight::REGULAR)).unwrap();
         if regular.candidate.family != "Ubuntu Mono" {
             eprintln!("skipped: Ubuntu Mono is not installed");
             return;
         }
         // The bold weight matches a bold face of the same family.
-        let bold = discovery.best(&ubuntu_mono(Weight::Bold)).unwrap();
+        let bold = discovery.best(&ubuntu_mono(Weight::BOLD)).unwrap();
         assert_eq!(bold.candidate.family, "Ubuntu Mono");
         assert!(bold.candidate.style.contains("Bold"));
         assert_ne!(bold.candidate, regular.candidate);
@@ -395,7 +430,7 @@ mod tests {
             return;
         };
         // Match the font, or skip when the family is missing.
-        let query = ubuntu_mono(Weight::Regular);
+        let query = ubuntu_mono(Weight::REGULAR);
         let best = discovery.best(&query).unwrap();
         if best.candidate.family != "Ubuntu Mono" {
             eprintln!("skipped: Ubuntu Mono is not installed");
@@ -417,7 +452,7 @@ mod tests {
             return;
         };
         // The requested family comes first, and covers a letter.
-        let fallbacks = discovery.fallbacks(&ubuntu_mono(Weight::Regular)).unwrap();
+        let fallbacks = discovery.fallbacks(&ubuntu_mono(Weight::REGULAR)).unwrap();
         let Some(first) = fallbacks
             .first()
             .filter(|first| first.candidate.family == "Ubuntu Mono")
@@ -453,7 +488,7 @@ mod tests {
         let Some(discovery) = discovery() else {
             return;
         };
-        let query = ubuntu_mono(Weight::Regular);
+        let query = ubuntu_mono(Weight::REGULAR);
         // Count the fonts in formats that rappel loads, sorted with each
         // value of UnicodeCoverage.
         let sort = |coverage| {
