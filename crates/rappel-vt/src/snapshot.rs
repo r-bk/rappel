@@ -14,11 +14,20 @@ pub enum CursorShape {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorBlink {
+    #[default]
+    Default,
+    On,
+    Off,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SnapshotCursor {
     pub row: u16,
     pub col: u16,
     pub visible: bool,
     pub shape: CursorShape,
+    pub blink: CursorBlink,
 }
 
 #[derive(Clone, Debug, Default)]

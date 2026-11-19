@@ -22,5 +22,5 @@ pub use keys::{Key, KeyAction, KeyEvent, KeypadKey, MediaKey, ModifierKey};
 pub use mods::Mods;
 pub use mouse::{MouseAction, MouseButton, MouseEvent};
 pub use selection::SelectionKind;
-pub use snapshot::{CursorShape, Snapshot, SnapshotCursor, SnapshotRow};
+pub use snapshot::{CursorBlink, CursorShape, Snapshot, SnapshotCursor, SnapshotRow};
 pub use terminal::Terminal;
