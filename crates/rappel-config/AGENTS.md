@@ -27,6 +27,9 @@ The config file, `config.kdl`, and the reader over its nodes (vision 6.1,
   the later one in the file is kept, and the earlier one gets a problem
   that names the place of the one kept. A kept value that is wrong reads as
   `None`, not as the value before it.
+- `Group::holds_value` tells whether the later of the nodes and properties
+  of a name holds one value, so that a caller can read a name that takes
+  either a value or settings as a setting or as a group.
 - `Config::problems` lists each problem once, in the order of the file, so
   that a setting read twice is reported once.
 - `Config::problems` also reports every node and property that no reader

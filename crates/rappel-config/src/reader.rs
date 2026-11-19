@@ -104,6 +104,21 @@ impl<'a> Group<'a> {
         })
     }
 
+    pub fn holds_value(&self, name: &str) -> bool {
+        self.scopes
+            .iter()
+            .flat_map(|scope| {
+                let properties = scope
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.name().is_some_and(|key| key.value() == name))
+                    .map(|_| true);
+                properties.chain(nodes(scope, name).map(|node| single_argument(node).is_some()))
+            })
+            .last()
+            .unwrap_or(false)
+    }
+
     fn nodes(&self, name: &str) -> impl Iterator<Item = &'a KdlNode> {
         self.scopes.iter().flat_map(move |scope| nodes(scope, name))
     }
