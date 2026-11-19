@@ -59,12 +59,12 @@ fn follows_the_desktops_settings() {
         .set_setting(
             "org.gnome.desktop.interface",
             "monospace-font-name",
-            "Ubuntu Mono 13",
+            "Ubuntu Mono 14",
         )
         .unwrap();
     session
         .wait_for("rappel to follow the font", |session| {
-            Ok(changed(session.dir(), "monospace-font-name", "\"Ubuntu Mono 13\"").then_some(()))
+            Ok(changed(session.dir(), "monospace-font-name", "\"Ubuntu Mono 14\"").then_some(()))
         })
         .unwrap();
 }
@@ -177,5 +177,71 @@ fn follows_the_style_and_the_accent() {
         places,
         [[0x00, 0x71, 0x84], [0xff, 0xff, 0xff]],
     );
+    assert!(!rappel.has_exited(), "rappel exited");
+}
+
+fn sizes(path: &Path) -> Vec<(u32, u32)> {
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (rows, cols) = line.split_once(' ')?;
+            Some((rows.parse().ok()?, cols.parse().ok()?))
+        })
+        .collect()
+}
+
+// Exercises the font that follows the desktop's monospace font and text
+// size.
+// Simulates a user who, while the band shows a shell that records each
+// size of its terminal, picks the monospace font at twice its size, then
+// halves the text size, as Settings scales it for accessibility.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn follows_the_font_and_the_text_size() {
+    logs();
+    let mut session = session(1);
+    let path = session.dir().join("sizes");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sizes.sh");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into()),
+        ("SIZES", path.clone().into()),
+    ];
+    let mut rappel = start_with(&mut session, &[], vars);
+    // The shell starts in the grid of Ubuntu Mono 13.
+    let first = session
+        .wait_for("the shell to record its size", |_| {
+            Ok(sizes(&path).first().copied())
+        })
+        .unwrap();
+    // The font at twice its size gives the grid fewer than 60% of its rows
+    // and columns.
+    session
+        .set_setting(
+            "org.gnome.desktop.interface",
+            "monospace-font-name",
+            "Ubuntu Mono 26",
+        )
+        .unwrap();
+    let larger = session
+        .wait_for("the grid of the larger font", |_| {
+            Ok(sizes(&path).last().copied().filter(|&size| size != first))
+        })
+        .unwrap();
+    assert!(
+        larger.0 * 5 < first.0 * 3 && larger.1 * 5 < first.1 * 3,
+        "{first:?} then {larger:?}"
+    );
+    // Half the text size gives Ubuntu Mono 26 the size of Ubuntu Mono 13
+    // again, and so the first grid.
+    session
+        .set_number("org.gnome.desktop.interface", "text-scaling-factor", 0.5)
+        .unwrap();
+    session
+        .wait_for("the grid at half the text size", |_| {
+            Ok((sizes(&path).last() == Some(&first)).then_some(()))
+        })
+        .unwrap();
     assert!(!rappel.has_exited(), "rappel exited");
 }

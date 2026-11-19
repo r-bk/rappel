@@ -38,9 +38,15 @@ pub fn session(monitors: u32) -> Session {
         ..SessionOptions::default()
     })
     .unwrap();
-    session
-        .set_setting("org.gnome.desktop.interface", "color-scheme", "prefer-dark")
-        .unwrap();
+    for (key, value) in [
+        ("color-scheme", "prefer-dark"),
+        ("monospace-font-name", "Ubuntu Mono 13"),
+        ("font-antialiasing", "rgba"),
+    ] {
+        session
+            .set_setting("org.gnome.desktop.interface", key, value)
+            .unwrap();
+    }
     session
 }
 

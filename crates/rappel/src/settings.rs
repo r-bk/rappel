@@ -2,12 +2,14 @@ use std::path::Path;
 
 use rappel_config::{Config, Group};
 use rappel_linux::{ColorScheme, Desktop, Placement};
+use rappel_text::FontDescription;
 use rappel_ui::Theme;
 
 use crate::{Error, errors::kind::*};
 
 const OPACITY: f64 = 1.0;
 const HIDE_ON_FOCUS_LOSS: bool = true;
+pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
 const THEMES: &[(&str, ThemeName)] = &[
     ("gnome-light", ThemeName::GnomeLight),
     ("gnome-dark", ThemeName::GnomeDark),
@@ -24,6 +26,10 @@ pub const DEFAULTS: &str = r#"placement {
 opacity 1.0
 hide-on-focus-loss #true
 theme light="gnome-light" dark="gnome-dark"
+/-font {
+    family "Adwaita Mono"
+    size 11
+}
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,12 +92,35 @@ impl Themes {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FontSetting {
+    pub name: Option<FontDescription>,
+    pub size: Option<f64>,
+}
+
+impl FontSetting {
+    fn read(root: &Group<'_>) -> FontSetting {
+        let group = root.group("font");
+        FontSetting {
+            name: group
+                .setting("family")
+                .and_then(|value| value.string())
+                .filter(|name| !name.trim().is_empty())
+                .map(FontDescription::parse),
+            size: group
+                .setting("size")
+                .and_then(|value| value.number(FONT_SIZES)),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub opacity: f64,
     pub placement: Placement,
     pub hide_on_focus_loss: bool,
     pub themes: Themes,
+    pub font: FontSetting,
 }
 
 impl Default for Settings {
@@ -101,6 +130,7 @@ impl Default for Settings {
             placement: Placement::default(),
             hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
             themes: Themes::default(),
+            font: FontSetting::default(),
         }
     }
 }
@@ -149,6 +179,7 @@ impl Settings {
                 .and_then(|value| value.boolean())
                 .unwrap_or(HIDE_ON_FOCUS_LOSS),
             themes: Themes::read(root),
+            font: FontSetting::read(root),
         }
     }
 }
@@ -156,6 +187,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use rappel_linux::{Align, Anchor};
+    use rappel_text::{FontSize, Weight};
 
     use super::*;
     use crate::errors::category;
@@ -259,6 +291,55 @@ mod tests {
         let (settings, problems) = read("theme \"tango\"");
         assert_eq!(settings.themes, Themes::default());
         assert_eq!(problems, ["1:7: theme takes gnome-light or gnome-dark"]);
+    }
+
+    // Exercises the font group.
+    // Simulates a user who names a family and a size, one who names a
+    // style and a size in the family, one who names a size alone, one
+    // whose size is out of range, one who names an empty family, and the
+    // group that `rappel config defaults` prints with its slashdash taken
+    // off.
+    #[test]
+    fn reads_the_font() {
+        // A family and a size, without a problem.
+        let (settings, problems) = read("font { family \"Ubuntu Mono\"; size 13 }");
+        let both = FontSetting {
+            name: Some(FontDescription::parse("Ubuntu Mono")),
+            size: Some(13.0),
+        };
+        assert_eq!(settings.font, both);
+        assert_eq!(problems, Vec::<String>::new());
+        // A family read as a font name, with a weight and a size.
+        let (settings, problems) = read("font { family \"Ubuntu Mono Medium 13\"; }");
+        let name = settings.font.name.unwrap();
+        assert_eq!(
+            (name.family.as_deref(), name.weight, name.size),
+            (
+                Some("Ubuntu Mono"),
+                Weight(500),
+                Some(FontSize::Points(13.0))
+            )
+        );
+        assert_eq!(problems, Vec::<String>::new());
+        // A size alone leaves the font name to the desktop.
+        let (settings, _) = read("font { size 10.5 }");
+        assert_eq!((settings.font.name, settings.font.size), (None, Some(10.5)));
+        // A size out of range follows the desktop, and is reported.
+        let (settings, problems) = read("font { size 0 }");
+        assert_eq!(settings.font, FontSetting::default());
+        assert_eq!(problems, ["1:13: size takes a number from 1 to 200"]);
+        // An empty family follows the desktop too.
+        let (settings, _) = read("font { family \"\" }");
+        assert_eq!(settings.font, FontSetting::default());
+        // The printed group, without its slashdash, names GNOME's default.
+        let printed = DEFAULTS.replace("/-font", "font");
+        let (settings, problems) = read(&printed);
+        let gnome = FontSetting {
+            name: Some(FontDescription::parse("Adwaita Mono")),
+            size: Some(11.0),
+        };
+        assert_eq!(settings.font, gnome);
+        assert_eq!(problems, Vec::<String>::new());
     }
 
     // Exercises the theme that the desktop's settings pick.

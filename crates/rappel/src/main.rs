@@ -1,6 +1,7 @@
 mod about;
 mod args;
 mod bindings;
+mod font;
 mod frame;
 mod io;
 mod pointer;
@@ -27,7 +28,7 @@ use rappel_linux::{
 };
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
-use rappel_text::{Antialias, SubpixelOrder};
+use rappel_text::CellMetrics;
 use rappel_ui::{FontSpec, Fonts, Rgba, Scene, StripView, TerminalView, Theme};
 use rappel_vt::{Colors, CopyTarget, Snapshot, Terminal};
 
@@ -39,15 +40,13 @@ use crate::{
     frame::{Frame, Hit, MARGIN},
     io::Io,
     pointer::Pointer,
-    settings::{DEFAULTS, Settings},
+    settings::{DEFAULTS, FontSetting, Settings},
     strip::{Action, Strip},
     toggle::{Effect, Toggle},
 };
 
 const APP_ID: &str = "io.rbk.rappel";
 const TITLE: &str = "rappel";
-const FAMILY: &str = "Ubuntu Mono";
-const POINTS: f64 = 13.0;
 const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(1);
@@ -240,28 +239,9 @@ fn run(
     };
     let mut opaque = alpha == u8::MAX;
     platform.set_opaque(opaque);
-    let antialias = if renderer.draws_subpixel() {
-        Antialias::Subpixel(SubpixelOrder::Rgb)
-    } else {
-        Antialias::Gray
-    };
+    let subpixel = renderer.draws_subpixel();
     let raster = args::raster(std::env::var_os(RASTER).as_deref());
     tracing::info!(?raster, "the text is drawn by this rasterizer");
-    let spec = FontSpec {
-        antialias,
-        ..FontSpec::new(FAMILY, POINTS)
-    };
-    let mut fonts = Fonts::new(&spec, raster)?;
-    if window {
-        let cell = fonts.cell(1.0)?;
-        let height = WINDOW_ROWS * cell.height + StripView::height(1.0);
-        platform.set_window_size(WINDOW_COLS * cell.width, height);
-        let min_width = (MIN_COLS * cell.width).max(StripView::min_width(1.0));
-        platform.set_min_size(min_width, StripView::height(1.0) + cell.height);
-        if renderer.draws_translucent() {
-            platform.set_margin(MARGIN);
-        }
-    }
     let desktop = match platform.first_desktop(asked + DESKTOP_WAIT)? {
         Some(desktop) => desktop,
         None => {
@@ -271,6 +251,37 @@ fn run(
             Desktop::default()
         }
     };
+    let wanted = font::terminal(&desktop, &settings.font, subpixel);
+    let mut refused = None;
+    let mut fonts = match font::set_up(&wanted, raster, 1.0) {
+        Ok(fonts) => fonts,
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                family = wanted.family,
+                points = wanted.points,
+                "the terminal cannot draw the desktop's font, so it takes GNOME's default font"
+            );
+            refused = Some(wanted);
+            let fallback = font::fallback(&desktop);
+            font::set_up(
+                &font::terminal(&fallback, &FontSetting::default(), subpixel),
+                raster,
+                1.0,
+            )?
+        }
+    };
+    log_font(fonts.spec(), "the terminal draws this font");
+    if window {
+        let cell = fonts.cell(1.0)?;
+        let height = WINDOW_ROWS * cell.height + StripView::height(1.0);
+        platform.set_window_size(WINDOW_COLS * cell.width, height);
+        let (min_width, min_height) = min_size(cell);
+        platform.set_min_size(min_width, min_height);
+        if renderer.draws_translucent() {
+            platform.set_margin(MARGIN);
+        }
+    }
     let mut theme = settings.themes.pick(&desktop);
     let mut focused = false;
     let mut strip = window.then(|| StripView::new(TITLE, focused, theme.strip));
@@ -395,30 +406,55 @@ fn run(
                 }
                 Event::Desktop(desktop) => {
                     let picked = settings.themes.pick(&desktop);
-                    if picked == theme {
-                        continue;
+                    if picked != theme {
+                        tracing::info!(
+                            scheme = ?picked.scheme,
+                            "rappel takes the colors of the desktop's new style or accent"
+                        );
+                        theme = picked;
+                        colors = terminal_colors(&theme);
+                        background = theme.palette.background;
+                        view.set_theme(theme.clone());
+                        if let Some(strip) = &mut strip {
+                            strip.set_colors(theme.strip);
+                        }
+                        if let Some(io) = &io {
+                            io.set_colors(colors);
+                        }
+                        let recolored = about
+                            .as_mut()
+                            .map(|about| about.set_theme(&mut platform, &mut fonts, &theme));
+                        if let Some(Err(error)) = recolored {
+                            tracing::warn!(%error, "the About window cannot be drawn");
+                        }
+                        pending = true;
                     }
-                    tracing::info!(
-                        scheme = ?picked.scheme,
-                        "rappel takes the colors of the desktop's new style or accent"
-                    );
-                    theme = picked;
-                    colors = terminal_colors(&theme);
-                    background = theme.palette.background;
-                    view.set_theme(theme.clone());
-                    if let Some(strip) = &mut strip {
-                        strip.set_colors(theme.strip);
+                    let wanted = font::terminal(&desktop, &settings.font, subpixel);
+                    if wanted != *fonts.spec() && refused.as_ref() != Some(&wanted) {
+                        let scale = frame.map_or(1.0, |frame| frame.scale);
+                        match font::set_up(&wanted, raster, scale) {
+                            Ok(new) => {
+                                log_font(&wanted, "the terminal takes the desktop's new font");
+                                fonts = new;
+                                refused = None;
+                                resized = true;
+                                pending = true;
+                                if let (true, Ok(cell)) = (window, fonts.cell(1.0)) {
+                                    let (min_width, min_height) = min_size(cell);
+                                    platform.set_min_size(min_width, min_height);
+                                }
+                            }
+                            Err(error) => {
+                                tracing::warn!(
+                                    %error,
+                                    family = wanted.family,
+                                    points = wanted.points,
+                                    "the terminal cannot draw the desktop's new font, so it keeps its font"
+                                );
+                                refused = Some(wanted);
+                            }
+                        }
                     }
-                    if let Some(io) = &io {
-                        io.set_colors(colors);
-                    }
-                    let recolored = about
-                        .as_mut()
-                        .map(|about| about.set_theme(&mut platform, &mut fonts, &theme));
-                    if let Some(Err(error)) = recolored {
-                        tracing::warn!(%error, "the About window cannot be drawn");
-                    }
-                    pending = true;
                 }
                 Event::About(event) => {
                     let handled = about
@@ -715,6 +751,18 @@ fn start_shell(
     Io::start(shell, terminal, waker)
 }
 
+fn log_font(spec: &FontSpec, message: &str) {
+    tracing::info!(
+        family = spec.family,
+        points = spec.points,
+        dpi = spec.dpi,
+        weight = spec.regular.0,
+        antialias = ?spec.antialias,
+        hint_style = ?spec.hint_style,
+        "{message}"
+    );
+}
+
 fn terminal_colors(theme: &Theme) -> Colors {
     Colors {
         foreground: rgb(theme.palette.foreground),
@@ -741,6 +789,13 @@ fn cleared(frame: Frame, background: Rgba) -> Scene<'static> {
         background: Rgba { a: 0, ..background },
         ..Scene::default()
     }
+}
+
+fn min_size(cell: CellMetrics) -> (u32, u32) {
+    (
+        (MIN_COLS * cell.width).max(StripView::min_width(1.0)),
+        StripView::height(1.0) + cell.height,
+    )
 }
 
 fn grid(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
