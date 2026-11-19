@@ -25,6 +25,14 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   list of families. Widths, which Pango passes to fontconfig, the words
   that only Pango uses, such as small caps, and the variations and
   features at the end are read and dropped.
+- A query adds its hint style only where fontconfig's pattern rules set
+  none, as Pango adds the options of its context after
+  `FcConfigSubstitute`. The fontconfig crate runs the rules again before
+  every match, so `Discovery` runs them on a copy first to see what they
+  set. `Match::render_options` merges as cairo's `_cairo_ft_options_merge`
+  does, for the settings that rappel reads: the antialiasing and the hint
+  style are the caller's, the font's hint style `none` turns hinting off,
+  and the font's LCD filter applies.
 - A face index follows fontconfig and FreeType: the low 16 bits pick the face
   in a collection, the high bits the named instance, counted from 1, with 0
   for the default instance.
