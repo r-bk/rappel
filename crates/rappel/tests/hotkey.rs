@@ -6,7 +6,7 @@ use common::{
     APP_ID, Band, close, configure, default_band, focused, lavapipe, logged, logs, rappel_window,
     rgb, run, sample, session, start, work_area,
 };
-use rappel_harness::{App, Area, Session, SessionOptions, reference};
+use rappel_harness::{App, Area, Frame, Recording, Session, SessionOptions, reference};
 use wayland_client::Connection;
 
 const KEY_F11: u32 = 87;
@@ -195,6 +195,37 @@ fn shows_no_text_of_the_hide_on_the_next_show() {
     assert_eq!(old, 0, "{old} of {} frames show the old text", frames.len());
 }
 
+fn record_the_middle_row(session: &Session) -> (Recording, u32, u32) {
+    let [x, y, width, height] = default_band(session);
+    let recording = session
+        .record(Area {
+            x: x as u32,
+            y: (y + height / 2) as u32,
+            width: width as u32,
+            height: 1,
+        })
+        .unwrap();
+    recording.wait_for("a frame of the band", |_| true).unwrap();
+    (recording, 3, width as u32 / 2)
+}
+
+fn assert_band_and_desktop_differ(frames: &[Frame], at: u32) {
+    let (first, last) = (&frames[0], &frames[frames.len() - 1]);
+    assert!(
+        !close(rgb(first.pixel(at, 0)), rgb(last.pixel(at, 0))),
+        "the band has the color of the desktop at x {at}"
+    );
+}
+
+fn shrunk(frames: &[Frame], edge: u32, middle: u32) -> bool {
+    let last = &frames[frames.len() - 1];
+    let desktop = |at: u32| rgb(last.pixel(at, 0));
+    frames.iter().any(|frame| {
+        close(rgb(frame.pixel(edge, 0)), desktop(edge))
+            && !close(rgb(frame.pixel(middle, 0)), desktop(middle))
+    })
+}
+
 // Exercises how the band goes when it hides.
 // Simulates the hotkey while the band shows, and records a row of pixels
 // across the middle of the band until it has gone. The band shrinks
@@ -208,35 +239,17 @@ fn shrinks_the_band_around_its_middle_while_it_hides() {
     let mut session = session(1);
     let mut band = Band::start(&mut session);
     // Record the row through the middle of the band, from its left edge.
-    let [x, y, width, height] = default_band(&session);
-    let (edge, middle) = (3, width as u32 / 2);
-    let recording = session
-        .record(Area {
-            x: x as u32,
-            y: (y + height / 2) as u32,
-            width: width as u32,
-            height: 1,
-        })
-        .unwrap();
-    recording.wait_for("a frame of the band", |_| true).unwrap();
+    let (recording, edge, middle) = record_the_middle_row(&session);
     // F11 hides the band.
     session.press_key(KEY_F11).unwrap();
     band.wait_hidden(&mut session);
     let frames = recording.stop().unwrap();
-    // The first frame shows the band, the last one the desktop.
-    let (first, last) = (&frames[0], &frames[frames.len() - 1]);
-    let desktop = |at: u32| rgb(last.pixel(at, 0));
+    // The first frame shows the band in its middle, the last one the
+    // desktop, and a frame shows the desktop at the edge and the band in
+    // the middle.
+    assert_band_and_desktop_differ(&frames, middle);
     assert!(
-        !close(rgb(first.pixel(middle, 0)), desktop(middle)),
-        "the band has the color of the desktop in its middle"
-    );
-    // A frame shows the desktop at the edge and the band in the middle.
-    let shrunk = frames.iter().any(|frame| {
-        close(rgb(frame.pixel(edge, 0)), desktop(edge))
-            && !close(rgb(frame.pixel(middle, 0)), desktop(middle))
-    });
-    assert!(
-        shrunk,
+        shrunk(&frames, edge, middle),
         "none of {} frames shows the band shrunk",
         frames.len()
     );
