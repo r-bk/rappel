@@ -98,7 +98,7 @@ mod tests {
     fn chain() -> FontChain {
         let query = FontQuery {
             family: "Adwaita Mono".to_owned(),
-            weight: Weight::Regular,
+            weight: Weight::REGULAR,
             slant: Slant::Roman,
             points: 13.0,
             dpi: 96.0,
