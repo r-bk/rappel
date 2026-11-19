@@ -252,9 +252,14 @@ rappel then works in device pixels only:
 
 - The image of the band is its logical size times the scale, rounded
   (`device` in `crates/rappel/src/main.rs`).
-- The font size in pixels is the size in points x 96 / 72 x the scale
-  (`Size::new` in `crates/rappel-ui/src/fonts.rs`). Ubuntu Mono 13 is 17.33
-  pixels at scale 1 and 21.67 at scale 1.25.
+- The font is the desktop's monospace font, `monospace-font-name`
+  (`terminal` in `crates/rappel/src/font.rs`). Its size in pixels is the
+  size in points x 96 / 72 x the text scaling factor x the scale (`Size::new`
+  in `crates/rappel-ui/src/fonts.rs`), as GNOME turns the text scaling
+  factor into the resolution that GTK 3 draws text at
+  ([gsd-xsettings-manager.c](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/51.0/plugins/xsettings/gsd-xsettings-manager.c#L583-L595)).
+  Ubuntu Sans Mono 11, Ubuntu's monospace font, is 14.67 pixels at scale 1
+  and 18.33 at scale 1.25.
 - A cell is a whole number of device pixels wide and high
   (`cell_metrics` in `crates/rappel-text/src/metrics.rs`), so the edges of
   cells fall on the edges of pixels and never blur (vision 10.4).
@@ -298,16 +303,16 @@ steps:
    cell is shaped alone, so no ligature joins two cells.
 3. **Rasterize.** skrifa reads the outline of the glyph and zeno turns it
    into a bitmap of coverage at the size of part 2 (`Skrifa` in
-   `crates/rappel-text/src/skrifa_zeno.rs`). In a build with the
-   `freetype` feature, `RAPPEL_RASTER=freetype` has FreeType, the library
-   GTK draws text with, do it instead (`FreeType` in
-   `crates/rappel-text/src/ft.rs`), and `Raster` in
-   `crates/rappel-text/src/raster.rs` holds whichever of the two is in use
-   (vision 10.2). Both hint lightly: they move the shapes a little so that
-   horizontal edges fall on whole pixels, as GNOME's default `slight`
-   hinting does (vision 10.1). Both can also shift a glyph by a quarter, a
-   half or three quarters of a pixel, so a glyph that does not start on a
-   whole pixel keeps its place to a quarter of a pixel.
+   `crates/rappel-text/src/skrifa_zeno.rs`). In a build with the `freetype`
+   feature, `RAPPEL_RASTER=freetype` has FreeType, the library GTK draws
+   text with, do it instead (`FreeType` in `crates/rappel-text/src/ft.rs`),
+   and `Raster` in `crates/rappel-text/src/raster.rs` holds whichever of the
+   two is in use (vision 10.2). Both hint as GNOME's `font-hinting` asks.
+   With its default, `slight`, they move the shapes a little so that
+   horizontal edges fall on whole pixels (vision 10.1). Both can also shift
+   a glyph by a quarter, a half or three quarters of a pixel, so a glyph
+   that does not start on a whole pixel keeps its place to a quarter of a
+   pixel.
 4. **Keep it.** Drawing a glyph takes 3 to 6 microseconds with either
    rasterizer (ADR 0004), and a screen holds thousands.
    So `GlyphCache` keeps up to 32 MiB of finished bitmaps, found by a glyph
@@ -475,13 +480,11 @@ zeno draws gray coverage only, so for skrifa rappel keeps every pixel that
 a glyph covers at least half, and empties the others (`render` in
 `crates/rappel-text/src/skrifa_zeno.rs`).
 
-rappel is meant to follow GNOME's `font-antialiasing` setting: `rgba` gives
-subpixel text in the order of `font-rgba-order`, `grayscale` gives
-grayscale and `none` gives none (vision 10.1).
-
-> Not built yet: rappel does not read GNOME's settings. It draws Ubuntu
-> Mono 13, in subpixel text when the GPU can blend it (part 5), else in
-> grayscale.
+rappel follows GNOME's `font-antialiasing` setting: `rgba` gives subpixel
+text in the order of `font-rgba-order`, `grayscale` gives grayscale and
+`none` gives none (vision 10.1). A GPU that cannot blend subpixel text
+(part 5) gets grayscale. A change of the font settings sets up the fonts
+again, lays out every row and resizes the grid.
 
 ## 4. The scene: a list of what to draw
 

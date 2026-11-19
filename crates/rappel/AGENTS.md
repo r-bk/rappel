@@ -49,16 +49,32 @@ The binary (vision 6.1): it wires the library crates together. The root
   HEAD, the branch, the index or a file that `git status` looks at
   changes, and runs git with `--no-optional-locks`, so that it writes no
   index that it watches.
-- The colors follow the desktop. rappel starts the thread of the desktop's
-  settings before it sets up the GPU and the fonts, then waits for its
-  first reading until `DESKTOP_WAIT` after the start of the thread, and
-  takes GNOME's defaults when none comes. The `theme` setting names the
-  theme of each style, or one for both; GNOME's Default style counts as
-  light. A change of the style, the accent or the contrast that changes
-  the theme recolors the terminal, the strip and the About window, and
-  gives the terminal its new colors, so that the replies to OSC 10 and 11
-  and the reports of mode 2031 follow. The harness tests start their
-  session in the dark style.
+- The colors and the fonts follow the desktop. rappel starts the thread of
+  the desktop's settings before it sets up the GPU, then waits for its first
+  reading until `DESKTOP_WAIT` after the start of the thread, and takes
+  GNOME's defaults when none comes, before it sets up the fonts. The `theme`
+  setting names the theme of each style, or one for both; GNOME's Default
+  style counts as light. A change of the style, the accent or the contrast
+  that changes the theme recolors the terminal, the strip and the About
+  window, and gives the terminal its new colors, so that the replies to OSC
+  10 and 11 and the reports of mode 2031 follow. The harness tests start
+  their session in the dark style, with Ubuntu Mono 13 in subpixel text.
+- The terminal draws the desktop's monospace font (`font::terminal`):
+  `monospace-font-name`, read as a Pango font description, with the
+  `family` of the `font` setting, read the same way, merged over it as VTE
+  merges a font name over the font of its widget: the family and the size
+  of `family` where it names them, and its weight always. The `size`
+  setting wins over both. The size is taken at 96 dpi times
+  `text-scaling-factor`, and the weight at most 700, with bold 300 heavier,
+  as VTE draws it. `font-antialiasing`, `font-rgba-order` and
+  `font-hinting` give the antialiasing and the hint style, and a GPU without
+  dual-source blending draws grayscale. A change sets up new `Fonts`, which
+  lay out every row again, and resizes the grid. rappel takes new fonts only
+  once it has measured their cells (`font::set_up`): a font that it cannot
+  draw leaves the terminal with its font, or at start with GNOME's default
+  font, and is not tried again until the desktop names another one. The
+  size of a font name outside the range of the `size` setting takes the
+  nearest end of that range.
 - With `hide-on-focus-loss`, on by default, a band whose window loses the
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel

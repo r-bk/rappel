@@ -1,0 +1,304 @@
+use rappel_linux::{Antialiasing, Desktop, Hinting};
+use rappel_text::{
+    Antialias, FontDescription, FontSize, HintStyle, RasterKind, SubpixelOrder, Weight,
+};
+use rappel_ui::{FontSpec, Fonts};
+
+use crate::settings::{FONT_SIZES, FontSetting};
+
+const DPI: f64 = 96.0;
+const MONOSPACE: &str = "Monospace";
+const POINTS: f64 = 12.0;
+const BOLDENING: u16 = 300;
+
+pub fn terminal(desktop: &Desktop, setting: &FontSetting, subpixel: bool) -> FontSpec {
+    let mut description = FontDescription::parse(&desktop.monospace_font);
+    if let Some(name) = &setting.name {
+        description = FontDescription {
+            family: name.family.clone().or(description.family),
+            weight: name.weight,
+            slant: name.slant,
+            size: name.size.or(description.size),
+        };
+    }
+    let dpi = DPI * desktop.text_scaling;
+    let regular = description.weight.min(Weight(Weight::MAX.0 - BOLDENING));
+    FontSpec {
+        family: description.family.unwrap_or_else(|| MONOSPACE.to_owned()),
+        points: setting
+            .size
+            .unwrap_or_else(|| points(description.size, dpi)),
+        dpi,
+        regular,
+        bold: Weight(regular.0 + BOLDENING),
+        antialias: antialias(desktop, subpixel),
+        hint_style: hint_style(desktop.hinting),
+    }
+}
+
+pub fn fallback(desktop: &Desktop) -> Desktop {
+    let defaults = Desktop::default();
+    Desktop {
+        font: defaults.font,
+        monospace_font: defaults.monospace_font,
+        ..desktop.clone()
+    }
+}
+
+pub fn set_up(
+    spec: &FontSpec,
+    raster: RasterKind,
+    scale: f64,
+) -> Result<Fonts, rappel_text::Error> {
+    let mut fonts = Fonts::new(spec, raster)?;
+    fonts.cell(scale)?;
+    Ok(fonts)
+}
+
+fn points(size: Option<FontSize>, dpi: f64) -> f64 {
+    let points = match size {
+        Some(FontSize::Points(points)) => points,
+        Some(FontSize::Pixels(pixels)) => pixels * 72.0 / dpi,
+        None => POINTS,
+    };
+    if FONT_SIZES.contains(&points) {
+        return points;
+    }
+    let kept = points.clamp(*FONT_SIZES.start(), *FONT_SIZES.end());
+    tracing::info!(
+        points,
+        kept,
+        "the size of a font name is out of range, so rappel takes the nearest size in range"
+    );
+    kept
+}
+
+fn antialias(desktop: &Desktop, subpixel: bool) -> Antialias {
+    match desktop.antialiasing {
+        Antialiasing::None => Antialias::None,
+        Antialiasing::Rgba if subpixel => Antialias::Subpixel(match desktop.subpixel_order {
+            rappel_linux::SubpixelOrder::Rgb => SubpixelOrder::Rgb,
+            rappel_linux::SubpixelOrder::Bgr => SubpixelOrder::Bgr,
+            rappel_linux::SubpixelOrder::Vrgb => SubpixelOrder::Vrgb,
+            rappel_linux::SubpixelOrder::Vbgr => SubpixelOrder::Vbgr,
+        }),
+        Antialiasing::Grayscale | Antialiasing::Rgba => Antialias::Gray,
+    }
+}
+
+fn hint_style(hinting: Hinting) -> HintStyle {
+    match hinting {
+        Hinting::None => HintStyle::None,
+        Hinting::Slight => HintStyle::Slight,
+        Hinting::Medium => HintStyle::Medium,
+        Hinting::Full => HintStyle::Full,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn desktop(monospace: &str) -> Desktop {
+        Desktop {
+            monospace_font: monospace.to_owned(),
+            ..Desktop::default()
+        }
+    }
+
+    // Exercises the font of the terminal at GNOME's and Ubuntu's defaults.
+    // Simulates the two monospace fonts with the other settings at GNOME's
+    // defaults, as GTK 3 turns them into cairo's options.
+    #[test]
+    fn takes_the_desktops_monospace_font() {
+        // GNOME's default: Adwaita Mono 11, grayscale, slight hinting.
+        let spec = terminal(&Desktop::default(), &FontSetting::default(), true);
+        assert_eq!(
+            spec,
+            FontSpec {
+                family: "Adwaita Mono".to_owned(),
+                points: 11.0,
+                dpi: 96.0,
+                regular: Weight::REGULAR,
+                bold: Weight::BOLD,
+                antialias: Antialias::Gray,
+                hint_style: HintStyle::Slight,
+            }
+        );
+        // Ubuntu's: Ubuntu Sans Mono 11, subpixel in the RGB order.
+        let ubuntu = Desktop {
+            antialiasing: Antialiasing::Rgba,
+            ..desktop("Ubuntu Sans Mono 11")
+        };
+        let spec = terminal(&ubuntu, &FontSetting::default(), true);
+        assert_eq!(spec.family, "Ubuntu Sans Mono");
+        assert_eq!(spec.antialias, Antialias::Subpixel(SubpixelOrder::Rgb));
+    }
+
+    // Exercises the size, the weights and the family of the terminal font.
+    // Simulates a larger text size in Settings, a font name with a weight,
+    // one in pixels, one without a family or a size, names with sizes out
+    // of the range of config.kdl, and the font group of config.kdl.
+    #[test]
+    fn sizes_and_weighs_the_font_as_vte_does() {
+        let none = FontSetting::default();
+        // The text scaling factor raises the dpi, as GNOME raises Xft/DPI.
+        let large = Desktop {
+            text_scaling: 1.5,
+            ..Desktop::default()
+        };
+        assert_eq!(terminal(&large, &none, true).dpi, 144.0);
+        // Bold is 300 heavier than the weight of the name, which stays at
+        // 700 at most.
+        let light = terminal(&desktop("JetBrains Mono Light 10"), &none, true);
+        assert_eq!((light.regular, light.bold), (Weight(300), Weight(600)));
+        let heavy = terminal(&desktop("Iosevka Heavy 10"), &none, true);
+        assert_eq!((heavy.regular, heavy.bold), (Weight(700), Weight(1000)));
+        // A size in pixels keeps its pixels whatever the scaling factor.
+        let pixels = Desktop {
+            text_scaling: 2.0,
+            ..desktop("Mono 24px")
+        };
+        let spec = terminal(&pixels, &none, true);
+        assert_eq!(spec.points * spec.dpi / 72.0, 24.0);
+        // Without a family or a size, Monospace at fontconfig's 12 points.
+        let bare = terminal(&desktop("Bold"), &none, true);
+        assert_eq!((bare.family.as_str(), bare.points), ("Monospace", 12.0));
+        // A size out of the range of config.kdl takes the nearest end.
+        assert_eq!(terminal(&desktop("Mono 0.5"), &none, true).points, 1.0);
+        assert_eq!(terminal(&desktop("Mono 1000"), &none, true).points, 200.0);
+        assert_eq!(terminal(&desktop("Mono 4000px"), &none, true).points, 200.0);
+        // The font group overrides the family and the size, which the
+        // scaling factor still multiplies.
+        let setting = FontSetting {
+            name: Some(FontDescription::parse("Ubuntu Mono")),
+            size: Some(13.0),
+        };
+        let spec = terminal(&large, &setting, true);
+        assert_eq!(
+            (spec.family.as_str(), spec.points, spec.dpi),
+            ("Ubuntu Mono", 13.0, 144.0)
+        );
+    }
+
+    // Exercises the font name of the font group over the desktop's.
+    // Simulates Ubuntu Mono Medium on Ubuntu, Ubuntu Mono on a desktop
+    // whose monospace font is bold, a name with a size with and without
+    // the size setting, a name with a size out of range, and a name of a
+    // weight alone.
+    #[test]
+    fn merges_the_font_name_over_the_desktops() {
+        let named = |name, size| FontSetting {
+            name: Some(FontDescription::parse(name)),
+            size,
+        };
+        let ubuntu = desktop("Ubuntu Sans Mono 11");
+        // The family and the weight of the name, at the desktop's size.
+        let spec = terminal(&ubuntu, &named("Ubuntu Mono Medium", None), true);
+        assert_eq!(
+            (spec.family.as_str(), spec.points, spec.regular, spec.bold),
+            ("Ubuntu Mono", 11.0, Weight(500), Weight(800))
+        );
+        // A name without a weight is regular, whatever the desktop's.
+        let bold = desktop("Adwaita Mono Bold 11");
+        let spec = terminal(&bold, &named("Ubuntu Mono", None), true);
+        assert_eq!((spec.regular, spec.bold), (Weight::REGULAR, Weight::BOLD));
+        // The size of the name, unless the size setting gives one.
+        let sized = named("Ubuntu Mono 13", None);
+        assert_eq!(terminal(&ubuntu, &sized, true).points, 13.0);
+        let both = named("Ubuntu Mono 13", Some(14.0));
+        assert_eq!(terminal(&ubuntu, &both, true).points, 14.0);
+        // A size of the name out of range takes the nearest end.
+        let huge = named("Ubuntu Mono 500", None);
+        assert_eq!(terminal(&ubuntu, &huge, true).points, 200.0);
+        // A weight alone keeps the desktop's family.
+        let spec = terminal(&ubuntu, &named("Medium", None), true);
+        assert_eq!(
+            (spec.family.as_str(), spec.regular),
+            ("Ubuntu Sans Mono", Weight(500))
+        );
+    }
+
+    // Exercises the antialiasing and the hinting of the terminal font.
+    // Simulates every value of font-antialiasing and font-hinting, each
+    // subpixel order, and a GPU that cannot blend subpixel text.
+    #[test]
+    fn draws_as_the_desktop_asks() {
+        let none = FontSetting::default();
+        let with = |antialiasing, subpixel_order, hinting| Desktop {
+            antialiasing,
+            subpixel_order,
+            hinting,
+            ..Desktop::default()
+        };
+        let rgb = rappel_linux::SubpixelOrder::Rgb;
+        // Each value of font-antialiasing.
+        for (antialiasing, expected) in [
+            (Antialiasing::None, Antialias::None),
+            (Antialiasing::Grayscale, Antialias::Gray),
+            (Antialiasing::Rgba, Antialias::Subpixel(SubpixelOrder::Rgb)),
+        ] {
+            let spec = terminal(&with(antialiasing, rgb, Hinting::Slight), &none, true);
+            assert_eq!(spec.antialias, expected);
+        }
+        // Each subpixel order.
+        for (order, expected) in [
+            (rappel_linux::SubpixelOrder::Bgr, SubpixelOrder::Bgr),
+            (rappel_linux::SubpixelOrder::Vrgb, SubpixelOrder::Vrgb),
+            (rappel_linux::SubpixelOrder::Vbgr, SubpixelOrder::Vbgr),
+        ] {
+            let spec = terminal(
+                &with(Antialiasing::Rgba, order, Hinting::Slight),
+                &none,
+                true,
+            );
+            assert_eq!(spec.antialias, Antialias::Subpixel(expected));
+        }
+        // A GPU without dual-source blending draws subpixel text in gray.
+        let spec = terminal(
+            &with(Antialiasing::Rgba, rgb, Hinting::Slight),
+            &none,
+            false,
+        );
+        assert_eq!(spec.antialias, Antialias::Gray);
+        // Each value of font-hinting.
+        for (hinting, expected) in [
+            (Hinting::None, HintStyle::None),
+            (Hinting::Slight, HintStyle::Slight),
+            (Hinting::Medium, HintStyle::Medium),
+            (Hinting::Full, HintStyle::Full),
+        ] {
+            let spec = terminal(&with(Antialiasing::Grayscale, rgb, hinting), &none, true);
+            assert_eq!(spec.hint_style, expected);
+        }
+    }
+
+    // Exercises the set-up of fonts before rappel takes them.
+    // Simulates a font that rappel can draw and one too large to draw, and
+    // the desktop that a font that cannot be drawn falls back to.
+    #[test]
+    fn sets_up_only_fonts_that_it_can_draw() {
+        let raster = RasterKind::default();
+        // The cells of a font at a usual size can be measured.
+        assert!(set_up(&FontSpec::new("monospace", 13.0), raster, 1.0).is_ok());
+        // Glyphs far larger than the rasterizer draws cannot.
+        assert!(set_up(&FontSpec::new("monospace", 100_000.0), raster, 1.0).is_err());
+        // The fallback keeps the desktop's settings with GNOME's fonts.
+        let ubuntu = Desktop {
+            font: "Ubuntu Sans 11".to_owned(),
+            text_scaling: 1.5,
+            antialiasing: Antialiasing::Rgba,
+            ..desktop("Ubuntu Sans Mono 11")
+        };
+        let defaults = Desktop::default();
+        let fallback = fallback(&ubuntu);
+        assert_eq!(
+            (fallback.font.as_str(), fallback.monospace_font.as_str()),
+            (defaults.font.as_str(), defaults.monospace_font.as_str())
+        );
+        assert_eq!(
+            (fallback.text_scaling, fallback.antialiasing),
+            (1.5, Antialiasing::Rgba)
+        );
+    }
+}

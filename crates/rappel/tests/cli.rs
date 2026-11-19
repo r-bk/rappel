@@ -26,14 +26,16 @@ fn prints_the_defaults() {
     // Run the command without a Wayland display.
     let output = rappel().args(["config", "defaults"]).output().unwrap();
     // It succeeds, prints nothing on stderr, and prints the placement, the
-    // opacity, hide-on-focus-loss and the themes.
+    // opacity, hide-on-focus-loss, the themes and, commented out, the font
+    // group, since the font follows the desktop.
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.starts_with("placement {\n"), "{text}");
     assert!(
         text.ends_with(
-            "opacity 1.0\nhide-on-focus-loss #true\ntheme light=\"gnome-light\" dark=\"gnome-dark\"\n"
+            "opacity 1.0\nhide-on-focus-loss #true\ntheme light=\"gnome-light\" dark=\"gnome-dark\"\n\
+             /-font {\n    family \"Adwaita Mono\"\n    size 11\n}\n"
         ),
         "{text}"
     );
