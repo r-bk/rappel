@@ -220,6 +220,25 @@ Fourteen steps, one pull request each, stacked where one builds on another:
    with the cursor shown. DECSCUSR 0, the default shape, blinks as
    `cursor-blink` says, 1, 3 and 5 always blink, and 2, 4 and 6 never do.
    `docs/sequences.md` changes its DECSCUSR row.
+   - VTE runs its timer while it has the focus, the cursor blinks and
+     DECTCEM shows it
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5031-L5039)),
+     starts a stopped timer on a move but leaves a running one alone
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5006-L5014)),
+     restarts a running one on a key press
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5300-L5303)),
+     and draws no cursor in the off phase while it has the focus
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L9744-L9745)).
+     rappel does the same, and stops while the band is hidden.
+   - A move is a change of the cursor's line on the screen, counted from
+     the first line of the terminal, or of its column, so a scroll of the
+     view is none, as VTE counts the moves on the screen. VTE also checks
+     its timer on a change of DECTCEM or of the cursor's style, its shape
+     included
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L4079-L4093)).
+   - The sessions of the harness start with a steady cursor, which keeps
+     their screenshots steady. A harness test turns blinking on with
+     GNOME's longest cycle and a timeout of a second.
 9. **`rappel-ui`: the tab bar.** A view of the tab bar of vision 5.3: the
    shape, the widths, the dividers, the close button of the active and the
    hovered tab, the new-tab button, and a bar that scrolls once its tabs
@@ -500,7 +519,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Every antialiasing and subpixel order
 - [x] Follow the font settings
 - [x] Follow the motion and pointer settings
-- [ ] Cursor blinking
+- [x] Cursor blinking
 - [ ] The tab bar
 - [ ] Tabs
 - [ ] A systemd scope per tab
