@@ -75,6 +75,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   font, and is not tried again until the desktop names another one. The
   size of a font name outside the range of the `size` setting takes the
   nearest end of that range.
+- The strip of window mode and the About window draw the desktop's
+  interface font (`font::interface`): `font-name` at the same dpi, in its
+  own weight, with bold at 700 for the title, in grayscale with slight
+  hinting, as GTK 4 draws the text of libadwaita by default. A change lays
+  them out again and gives an open About window its new size.
 - With `hide-on-focus-loss`, on by default, a band whose window loses the
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel

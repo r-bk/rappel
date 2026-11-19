@@ -45,6 +45,25 @@ impl About {
         Ok(())
     }
 
+    pub fn set_fonts(
+        &mut self,
+        platform: &mut Platform,
+        fonts: &mut Fonts,
+    ) -> Result<(), rappel_text::Error> {
+        if !platform.is_about_open() {
+            return Ok(());
+        }
+        let size = self.view.size(fonts, 1.0)?;
+        if size != self.size {
+            self.size = size;
+            platform.resize_about(size.0, size.1);
+        }
+        if self.configured {
+            self.draw(platform, fonts)?;
+        }
+        Ok(())
+    }
+
     pub fn open(
         &mut self,
         platform: &mut Platform,

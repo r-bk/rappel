@@ -41,6 +41,7 @@ pub fn session(monitors: u32) -> Session {
     for (key, value) in [
         ("color-scheme", "prefer-dark"),
         ("monospace-font-name", "Ubuntu Mono 13"),
+        ("font-name", "Ubuntu Sans 11"),
         ("font-antialiasing", "rgba"),
     ] {
         session
