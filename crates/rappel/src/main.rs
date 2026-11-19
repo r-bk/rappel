@@ -28,7 +28,7 @@ use rappel_linux::{
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::{Antialias, SubpixelOrder};
-use rappel_ui::{Fonts, Rgba, Scene, StripView, TerminalView, Theme};
+use rappel_ui::{FontSpec, Fonts, Rgba, Scene, StripView, TerminalView, Theme};
 use rappel_vt::{Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
@@ -247,7 +247,11 @@ fn run(
     };
     let raster = args::raster(std::env::var_os(RASTER).as_deref());
     tracing::info!(?raster, "the text is drawn by this rasterizer");
-    let mut fonts = Fonts::new(FAMILY, POINTS, antialias, raster)?;
+    let spec = FontSpec {
+        antialias,
+        ..FontSpec::new(FAMILY, POINTS)
+    };
+    let mut fonts = Fonts::new(&spec, raster)?;
     if window {
         let cell = fonts.cell(1.0)?;
         let height = WINDOW_ROWS * cell.height + StripView::height(1.0);

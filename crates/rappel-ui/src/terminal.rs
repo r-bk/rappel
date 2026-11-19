@@ -34,6 +34,7 @@ struct Layout {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Context {
+    fonts: u64,
     cell: CellMetrics,
     strokes: Strokes,
     reverse_video: bool,
@@ -116,6 +117,7 @@ impl TerminalView {
             .cell(scale)
             .and_then(|cell| Ok((cell, fonts.strokes(scale)?)));
         let (cell, strokes) = metrics.inspect_err(|_| self.layout.context = None)?;
+        let fonts_id = fonts.id();
         let TerminalView {
             theme,
             focused,
@@ -129,7 +131,7 @@ impl TerminalView {
             layout.context = None;
         }
         let origin = (place.x, place.y);
-        layout.build(snapshot, (cell, strokes), origin, theme, *focused);
+        layout.build(snapshot, (fonts_id, cell, strokes), origin, theme, *focused);
         for (row, cells) in layout.rows.iter_mut().zip(snapshot.rows()) {
             if !row.damaged {
                 continue;
@@ -186,7 +188,7 @@ impl Layout {
     fn build(
         &mut self,
         snapshot: &Snapshot,
-        (cell, strokes): (CellMetrics, Strokes),
+        (fonts, cell, strokes): (u64, CellMetrics, Strokes),
         (left, top): (i32, i32),
         theme: &Theme,
         focused: bool,
@@ -208,6 +210,7 @@ impl Layout {
         self.background = defaults.background;
         self.offset = row_offset(snapshot.fraction(), cell.height);
         let context = Context {
+            fonts,
             cell,
             strokes,
             reverse_video: snapshot.reverse_video(),
@@ -506,10 +509,11 @@ fn font_style(attrs: Attrs) -> FontStyle {
 mod tests {
     use std::{fmt::Write, rc::Rc};
 
-    use rappel_text::{Antialias, Bitmap, Discovery, Format, RasterKind, Stroke};
+    use rappel_text::{Bitmap, Discovery, Format, RasterKind, Stroke};
     use rappel_vt::{ColorScheme, SelectionKind, Terminal};
 
     use super::*;
+    use crate::FontSpec;
 
     const CELL: CellMetrics = CellMetrics {
         width: 10,
@@ -561,8 +565,13 @@ mod tests {
 
         fn build(&mut self, term: &mut Terminal, cell: CellMetrics, focused: bool) -> Vec<bool> {
             term.snapshot(&mut self.snap);
-            self.layout
-                .build(&self.snap, (cell, STROKES), self.origin, &theme(), focused);
+            self.layout.build(
+                &self.snap,
+                (0, cell, STROKES),
+                self.origin,
+                &theme(),
+                focused,
+            );
             self.layout.rows.iter().map(|row| row.damaged).collect()
         }
     }
@@ -574,7 +583,7 @@ mod tests {
     fn lay_out_at(term: &mut Terminal, focused: bool, origin: (i32, i32)) -> (Snapshot, Layout) {
         let snap = snapshot(term);
         let mut layout = Layout::default();
-        layout.build(&snap, (CELL, STROKES), origin, &theme(), focused);
+        layout.build(&snap, (0, CELL, STROKES), origin, &theme(), focused);
         (snap, layout)
     }
 
@@ -1359,7 +1368,7 @@ mod tests {
             return;
         }
         let mut fonts =
-            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
+            Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[31ma b"));
         let mut snap = snapshot(&mut term);
@@ -1410,7 +1419,7 @@ mod tests {
             return;
         }
         let mut fonts =
-            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
+            Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap();
         let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\x1b[31ma"));
         let mut snap = snapshot(&mut term);
         let mut view = TerminalView::new(theme());
@@ -1431,6 +1440,38 @@ mod tests {
         term.snapshot(&mut snap);
         let scene = view
             .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
+            .unwrap();
+        assert!(!scene.rows[0].damaged);
+    }
+
+    // Exercises a change of the fonts.
+    // Simulates the desktop changing a font setting that leaves the size
+    // of the cells as it is, such as the hint style, while a word shows.
+    #[test]
+    fn lays_out_every_row_with_new_fonts() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let spec = FontSpec::new("monospace", 13.0);
+        let mut fonts = Fonts::new(&spec, RasterKind::default()).unwrap();
+        let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}a"));
+        let mut snap = snapshot(&mut term);
+        let mut view = TerminalView::new(theme());
+        view.scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
+            .unwrap();
+        // New fonts with cells of the same size lay out the row again.
+        let mut renewed = Fonts::new(&spec, RasterKind::default()).unwrap();
+        assert_eq!(renewed.cell(1.0).unwrap(), fonts.cell(1.0).unwrap());
+        term.snapshot(&mut snap);
+        let scene = view
+            .scene(&snap, &mut renewed, 1.0, (400, 300), whole(400, 300))
+            .unwrap();
+        assert!(scene.rows[0].damaged);
+        // The same fonts again lay out nothing.
+        term.snapshot(&mut snap);
+        let scene = view
+            .scene(&snap, &mut renewed, 1.0, (400, 300), whole(400, 300))
             .unwrap();
         assert!(!scene.rows[0].damaged);
     }

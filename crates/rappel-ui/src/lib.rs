@@ -7,7 +7,7 @@ mod terminal;
 mod theme;
 
 pub use about::AboutView;
-pub use fonts::{FontStyle, Fonts, Placed};
+pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use palette::Palette;
 pub use scene::{Area, Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};
 pub use strip::StripView;

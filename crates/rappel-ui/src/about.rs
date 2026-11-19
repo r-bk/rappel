@@ -125,17 +125,18 @@ fn device(logical: f64, scale: f64) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use rappel_text::{Antialias, Discovery, RasterKind};
+    use rappel_text::{Discovery, RasterKind};
     use rappel_vt::ColorScheme;
 
     use super::*;
+    use crate::FontSpec;
 
     fn fonts() -> Option<Fonts> {
         if Discovery::new().is_err() {
             eprintln!("skipped: fontconfig is not available");
             return None;
         }
-        Some(Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap())
+        Some(Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap())
     }
 
     // Exercises the layout of the About window.

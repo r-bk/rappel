@@ -1,13 +1,45 @@
-use std::{collections::HashMap, path::PathBuf, rc::Rc};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, GlyphCache,
-    GlyphKey, HintStyle, LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant,
+    GlyphKey, HintStyle, Match, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant,
     Strokes, Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, strokes,
 };
 
 const DPI: f64 = 96.0;
 const GLYPH_CACHE_BYTES: usize = 32 << 20;
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FontSpec {
+    pub family: String,
+    pub points: f64,
+    pub dpi: f64,
+    pub regular: Weight,
+    pub bold: Weight,
+    pub antialias: Antialias,
+    pub hint_style: HintStyle,
+}
+
+impl FontSpec {
+    pub fn new(family: &str, points: f64) -> FontSpec {
+        FontSpec {
+            family: family.to_owned(),
+            points,
+            dpi: DPI,
+            regular: Weight::REGULAR,
+            bold: Weight::BOLD,
+            antialias: Antialias::Gray,
+            hint_style: HintStyle::Slight,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontStyle {
@@ -25,11 +57,11 @@ pub struct Placed {
 }
 
 pub struct Fonts {
+    id: u64,
     discovery: Discovery,
     chains: [FontChain; 4],
-    points: f64,
-    antialias: Antialias,
-    lcd_filter: LcdFilter,
+    spec: FontSpec,
+    found: Match,
     raster: RasterKind,
     size: Option<Size>,
     shaper: Shaper,
@@ -46,40 +78,40 @@ struct Size {
 }
 
 impl Fonts {
-    pub fn new(
-        family: &str,
-        points: f64,
-        antialias: Antialias,
-        raster: RasterKind,
-    ) -> Result<Fonts, Error> {
+    pub fn new(spec: &FontSpec, raster: RasterKind) -> Result<Fonts, Error> {
         let discovery = Discovery::new()?;
-        let mut lcd_filter = LcdFilter::Default;
-        let mut chain = |style| -> Result<FontChain, Error> {
-            let query = query(family, points, style);
+        let chain = |style| -> Result<(FontChain, Match), Error> {
+            let query = query(spec, style);
             let found = discovery.best(&query)?;
-            if style == FontStyle::Regular {
-                lcd_filter = found.lcd_filter.unwrap_or(LcdFilter::Default);
-            }
             let face = Face::load(&found.candidate.path, found.candidate.index)?;
-            Ok(FontChain::new(query, face))
+            Ok((FontChain::new(query, face), found))
         };
+        let (regular, found) = chain(FontStyle::Regular)?;
         let chains = [
-            chain(FontStyle::Regular)?,
-            chain(FontStyle::Bold)?,
-            chain(FontStyle::Italic)?,
-            chain(FontStyle::BoldItalic)?,
+            regular,
+            chain(FontStyle::Bold)?.0,
+            chain(FontStyle::Italic)?.0,
+            chain(FontStyle::BoldItalic)?.0,
         ];
         Ok(Fonts {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             discovery,
             chains,
-            points,
-            antialias,
-            lcd_filter,
+            spec: spec.clone(),
+            found,
             raster,
             size: None,
             shaper: Shaper::default(),
             glyphs: GlyphCache::new(GLYPH_CACHE_BYTES),
         })
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn spec(&self) -> &FontSpec {
+        &self.spec
     }
 
     pub fn cell(&mut self, scale: f64) -> Result<CellMetrics, Error> {
@@ -93,22 +125,14 @@ impl Fonts {
     fn size(&mut self, scale: f64) -> Result<&mut Size, Error> {
         let Fonts {
             chains,
-            points,
-            antialias,
-            lcd_filter,
+            spec,
+            found,
             raster,
             size,
             ..
         } = self;
         sized(size, scale, || {
-            Size::new(
-                chains[0].primary(),
-                *points,
-                *antialias,
-                *lcd_filter,
-                *raster,
-                scale,
-            )
+            Size::new(chains[0].primary(), spec, found, *raster, scale)
         })
     }
 
@@ -126,23 +150,16 @@ impl Fonts {
         let Fonts {
             discovery,
             chains,
-            points,
-            antialias,
-            lcd_filter,
+            spec,
+            found,
             raster,
             size,
             shaper,
             glyphs,
+            ..
         } = self;
         let size = sized(size, scale, || {
-            Size::new(
-                chains[0].primary(),
-                *points,
-                *antialias,
-                *lcd_filter,
-                *raster,
-                scale,
-            )
+            Size::new(chains[0].primary(), spec, found, *raster, scale)
         })?;
         if text.len() == first.len_utf8() && is_drawn(first) {
             let CellMetrics {
@@ -186,19 +203,13 @@ impl Fonts {
 impl Size {
     fn new(
         primary: &Face,
-        points: f64,
-        antialias: Antialias,
-        lcd_filter: LcdFilter,
+        spec: &FontSpec,
+        found: &Match,
         raster: RasterKind,
         scale: f64,
     ) -> Result<Size, Error> {
-        let pixels = points * DPI / 72.0 * scale;
-        let render = RenderOptions {
-            pixels,
-            antialias,
-            hint_style: HintStyle::Slight,
-            lcd_filter,
-        };
+        let pixels = spec.points * spec.dpi / 72.0 * scale;
+        let render = found.render_options(spec.antialias, spec.hint_style, pixels);
         let mut rasterizers = HashMap::new();
         let cell = cell_metrics(rasterizer(&mut rasterizers, raster, primary, &render)?)?;
         Ok(Size {
@@ -230,22 +241,22 @@ fn sized(
     Ok(size.insert(current))
 }
 
-fn query(family: &str, points: f64, style: FontStyle) -> FontQuery {
+fn query(spec: &FontSpec, style: FontStyle) -> FontQuery {
     FontQuery {
-        family: family.to_owned(),
+        family: spec.family.clone(),
         weight: if matches!(style, FontStyle::Bold | FontStyle::BoldItalic) {
-            Weight::BOLD
+            spec.bold
         } else {
-            Weight::REGULAR
+            spec.regular
         },
         slant: if matches!(style, FontStyle::Italic | FontStyle::BoldItalic) {
             Slant::Italic
         } else {
             Slant::Roman
         },
-        points,
-        dpi: DPI,
-        hint_style: HintStyle::Slight,
+        points: spec.points,
+        dpi: spec.dpi,
+        hint_style: spec.hint_style,
     }
 }
 
@@ -320,7 +331,7 @@ mod tests {
             return;
         }
         let mut fonts =
-            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
+            Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap();
         let mut place = |scale| {
             let mut placed = Vec::new();
             fonts
@@ -353,7 +364,7 @@ mod tests {
             return;
         }
         let mut fonts =
-            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
+            Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut placed = Vec::new();
         let mut advance = |text| {
@@ -379,7 +390,7 @@ mod tests {
             return;
         }
         let mut fonts =
-            Fonts::new("monospace", 13.0, Antialias::Gray, RasterKind::default()).unwrap();
+            Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         let mut place = |text| {
             let mut placed = Vec::new();
@@ -420,7 +431,7 @@ mod tests {
             return;
         }
         let place = |raster| {
-            let mut fonts = Fonts::new("monospace", 13.0, Antialias::Gray, raster).unwrap();
+            let mut fonts = Fonts::new(&FontSpec::new("monospace", 13.0), raster).unwrap();
             let mut placed = Vec::new();
             fonts
                 .place(1.0, "a", FontStyle::Regular, (0.0, 20), &mut placed)
