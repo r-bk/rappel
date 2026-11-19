@@ -51,6 +51,7 @@ const KEYFILE: &str = "\
 [org/gnome/desktop/interface]
 enable-animations=false
 enable-hot-corners=false
+cursor-blink=false
 
 [org/gnome/shell]
 welcome-dialog-last-shown-version='999'
