@@ -10,7 +10,8 @@ use std::{
 };
 
 use rappel_harness::{App, Client, Error, Session, SessionOptions, Window, reference};
-use rappel_ui::Palette;
+use rappel_ui::Theme;
+use rappel_vt::ColorScheme;
 use wayland_client::Connection;
 
 pub const APP_ID: &str = "io.rbk.rappel";
@@ -149,8 +150,12 @@ pub fn rgb(pixel: [u8; 4]) -> [u8; 3] {
     [pixel[0], pixel[1], pixel[2]]
 }
 
+pub fn theme() -> Theme {
+    Theme::gnome(ColorScheme::Dark, None, false)
+}
+
 pub fn foreground() -> [u8; 3] {
-    let color = Palette::default().foreground;
+    let color = theme().palette.foreground;
     [color.r, color.g, color.b]
 }
 

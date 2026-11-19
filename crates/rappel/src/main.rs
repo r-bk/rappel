@@ -28,7 +28,7 @@ use rappel_linux::{
 use rappel_pty::{Shell, Size};
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::Antialias;
-use rappel_ui::{Fonts, Palette, Rgba, Scene, StripView, TerminalView};
+use rappel_ui::{Fonts, Rgba, Scene, StripView, TerminalView, Theme};
 use rappel_vt::{ColorScheme, Colors, CopyTarget, Snapshot, Terminal};
 
 use crate::{
@@ -257,24 +257,24 @@ fn run(
         }
     }
     let mut focused = false;
+    let theme = Theme::gnome(ColorScheme::Dark, None, false);
     let mut strip = window.then(|| StripView::new(TITLE, focused));
     let mut strip_input = Strip::default();
     let mut chrome: Option<PointerShape> = None;
-    let palette = Palette::default();
     let colors = Colors {
-        foreground: rgb(palette.foreground),
-        background: rgb(palette.background),
-        scheme: ColorScheme::Dark,
+        foreground: rgb(theme.palette.foreground),
+        background: rgb(theme.palette.background),
+        scheme: theme.scheme,
     };
-    let background = palette.background;
+    let background = theme.palette.background;
     let mut about = (!window).then(|| {
         About::new(
             version::about(TITLE),
-            palette.foreground,
-            palette.background,
+            theme.palette.foreground,
+            theme.palette.background,
         )
     });
-    let mut view = TerminalView::new(palette);
+    let mut view = TerminalView::new(theme);
     let waker = platform.waker()?;
     if !window {
         platform.bind_hotkey(Shortcut {
