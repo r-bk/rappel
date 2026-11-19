@@ -249,17 +249,35 @@ impl Session {
     }
 
     pub fn set_setting(&self, schema: &str, key: &str, value: &str) -> Result<(), Error> {
-        let quote = |text: &str| {
-            serde_json::to_string(text).map_err(|error| {
-                tracing::info!(%error, schema, key, "cannot quote a setting");
-                BAD_REPLY
-            })
-        };
-        let (schema_id, name, text) = (quote(schema)?, quote(key)?, quote(value)?);
+        let text = quote(value, schema, key)?;
+        self.change_setting(schema, key, "set_string", &text)
+    }
+
+    pub fn set_number(&self, schema: &str, key: &str, value: f64) -> Result<(), Error> {
+        if !value.is_finite() {
+            tracing::info!(
+                schema,
+                key,
+                value,
+                "a setting cannot take a number that is not finite"
+            );
+            return EVAL_FAILED.into();
+        }
+        self.change_setting(schema, key, "set_double", &value.to_string())
+    }
+
+    fn change_setting(
+        &self,
+        schema: &str,
+        key: &str,
+        setter: &str,
+        value: &str,
+    ) -> Result<(), Error> {
+        let (schema_id, name) = (quote(schema, schema, key)?, quote(key, schema, key)?);
         let set: bool = self.eval(&format!(
             "(() => {{
                 const settings = new Gio.Settings({{ schema_id: {schema_id} }});
-                const set = settings.set_string({name}, {text});
+                const set = settings.{setter}({name}, {value});
                 Gio.Settings.sync();
                 return set;
             }})()"
@@ -1221,6 +1239,13 @@ fn bus_config(kind: &str, socket: &Path, services: Option<&Path>) -> String {
 "#,
         socket = socket.display(),
     )
+}
+
+fn quote(text: &str, schema: &str, key: &str) -> Result<String, Error> {
+    serde_json::to_string(text).map_err(|error| {
+        tracing::info!(%error, schema, key, "cannot quote a setting");
+        BAD_REPLY.into()
+    })
 }
 
 #[cfg(test)]
