@@ -565,6 +565,10 @@ impl Platform {
         self.state.open_about(title, width, height);
     }
 
+    pub fn resize_about(&mut self, width: u32, height: u32) {
+        self.state.resize_about(width, height);
+    }
+
     pub fn is_about_open(&self) -> bool {
         self.state.about.is_some()
     }
@@ -877,6 +881,16 @@ impl State {
             focused: false,
             pressed: None,
         });
+    }
+
+    fn resize_about(&mut self, width: u32, height: u32) {
+        let Some(about) = &mut self.about else {
+            return;
+        };
+        let size = (width.max(1), height.max(1));
+        about.size = size;
+        about.window.set_min_size(Some(size));
+        about.window.set_max_size(Some(size));
     }
 
     fn present_about(&mut self, width: u32, height: u32, paint: impl FnOnce(&mut [u8])) {
