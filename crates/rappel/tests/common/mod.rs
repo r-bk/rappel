@@ -157,6 +157,24 @@ pub fn logged(dir: &Path, text: &str) -> bool {
     fs::read_to_string(dir.join("log").join("rappel")).is_ok_and(|log| log.contains(text))
 }
 
+pub fn logged_line(dir: &Path, parts: &[&str]) -> bool {
+    fs::read_to_string(dir.join("log/rappel")).is_ok_and(|log| {
+        log.lines()
+            .any(|line| parts.iter().all(|part| line.contains(part)))
+    })
+}
+
+pub fn changed(dir: &Path, key: &str, value: &str) -> bool {
+    logged_line(
+        dir,
+        &[
+            "a desktop setting changed",
+            &format!("key=\"{key}\""),
+            &format!("value={value}"),
+        ],
+    )
+}
+
 pub fn rgb(pixel: [u8; 4]) -> [u8; 3] {
     [pixel[0], pixel[1], pixel[2]]
 }

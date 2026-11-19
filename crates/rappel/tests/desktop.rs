@@ -2,26 +2,10 @@ mod common;
 
 use std::{fs, path::Path};
 
-use common::{Band, close, default_band, lavapipe, logs, rgb, session, start_with};
+use common::{
+    Band, changed, close, default_band, lavapipe, logged_line, logs, rgb, session, start_with,
+};
 use rappel_harness::{Area, Session};
-
-fn logged_line(dir: &Path, parts: &[&str]) -> bool {
-    fs::read_to_string(dir.join("log/rappel")).is_ok_and(|log| {
-        log.lines()
-            .any(|line| parts.iter().all(|part| line.contains(part)))
-    })
-}
-
-fn changed(dir: &Path, key: &str, value: &str) -> bool {
-    logged_line(
-        dir,
-        &[
-            "a desktop setting changed",
-            &format!("key=\"{key}\""),
-            &format!("value={value}"),
-        ],
-    )
-}
 
 // Exercises reading the desktop's settings and following their changes.
 // Simulates a user who, while rappel runs, switches from the dark style to
