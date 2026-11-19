@@ -10,6 +10,7 @@ use crate::{
 const SUBPIXELS: i32 = 3;
 const LIMIT: f32 = 8192.0;
 const MAX_AREA: f32 = 16_777_216.0;
+const HALF: u8 = 127;
 
 pub struct Skrifa {
     face: Face,
@@ -32,6 +33,7 @@ impl Skrifa {
         let ppem = ppem as f32;
         let font = face.font().clone();
         let target = match options.antialias {
+            Antialias::None => RasterTarget::Mono,
             Antialias::Gray => RasterTarget::Normal,
             Antialias::Subpixel => RasterTarget::Lcd,
         };
@@ -39,19 +41,21 @@ impl Skrifa {
             ScalerFont::unhinted(font.clone(), Some(ppem)).outline_source(),
             Some(OutlineSource::Cff | OutlineSource::Cff2 | OutlineSource::Type1)
         );
-        let scaler = match options.hint_style {
-            HintStyle::None => ScalerFont::unhinted(font, Some(ppem)),
-            HintStyle::Slight if postscript => ScalerFont::hinted(
-                font,
-                ppem,
-                HintOptions::interpreter().with_target(RasterTarget::Light),
-            ),
-            HintStyle::Slight => ScalerFont::hinted(
+        let scaler = match (options.hint_style, options.antialias) {
+            (HintStyle::None, _) => ScalerFont::unhinted(font, Some(ppem)),
+            (HintStyle::Slight, Antialias::Gray | Antialias::Subpixel) if postscript => {
+                ScalerFont::hinted(
+                    font,
+                    ppem,
+                    HintOptions::interpreter().with_target(RasterTarget::Light),
+                )
+            }
+            (HintStyle::Slight, Antialias::Gray | Antialias::Subpixel) => ScalerFont::hinted(
                 font,
                 ppem,
                 HintOptions::auto().with_target(RasterTarget::Light),
             ),
-            HintStyle::Medium | HintStyle::Full => {
+            (HintStyle::Slight, Antialias::None) | (HintStyle::Medium | HintStyle::Full, _) => {
                 ScalerFont::hinted(font, ppem, HintOptions::auto_fallback().with_target(target))
             }
         };
@@ -110,12 +114,17 @@ impl Rasterizer for Skrifa {
     fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error> {
         let shift = f32::from(x_phase.min(PHASES - 1)) / f32::from(PHASES);
         match self.antialias {
-            Antialias::Gray => {
+            Antialias::None | Antialias::Gray => {
                 let (outline, _) = self.draw(glyph, 1.0, shift)?;
                 if outline.commands.is_empty() {
                     return Ok(Bitmap::empty(Format::Gray));
                 }
-                let (data, placement) = Mask::new(&outline.commands[..]).render();
+                let (mut data, placement) = Mask::new(&outline.commands[..]).render();
+                if self.antialias == Antialias::None {
+                    for value in &mut data {
+                        *value = if *value >= HALF { u8::MAX } else { 0 };
+                    }
+                }
                 Ok(Bitmap {
                     format: Format::Gray,
                     width: placement.width,
