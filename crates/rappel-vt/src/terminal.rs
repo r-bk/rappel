@@ -11,7 +11,7 @@ use crate::{
     reflow::{Point, reflow},
     scrollback::Scrollback,
     selection::{Lines, Pos, Selection, SelectionKind},
-    snapshot::{CursorShape, Snapshot, SnapshotCursor},
+    snapshot::{CursorBlink, CursorShape, Snapshot, SnapshotCursor},
 };
 use std::{
     fmt::{self, Write},
@@ -258,6 +258,7 @@ struct State {
     tabs: Vec<bool>,
     modes: Modes,
     shape: CursorShape,
+    blink: CursorBlink,
     last_cell: Option<(usize, usize)>,
     last_simple: bool,
     last_char: Option<(char, usize)>,
@@ -293,6 +294,7 @@ impl State {
             tabs: default_tabs(cols),
             modes: Modes::default(),
             shape: CursorShape::default(),
+            blink: CursorBlink::default(),
             last_cell: None,
             last_simple: false,
             last_char: None,
@@ -702,6 +704,7 @@ impl State {
             col: to_u16(self.cursor.col),
             visible: self.modes.cursor_visible && row < rows,
             shape: self.shape,
+            blink: self.blink,
         };
         let reverse_video = self.modes.reverse_video;
         let selection = self.selection.as_ref();
@@ -1240,11 +1243,15 @@ impl State {
         }
     }
 
-    fn set_cursor_shape(&mut self, style: u16) {
-        self.shape = match style {
-            0..=2 => CursorShape::Block,
-            3 | 4 => CursorShape::Underline,
-            5 | 6 => CursorShape::Bar,
+    fn set_cursor_style(&mut self, style: u16) {
+        (self.shape, self.blink) = match style {
+            0 => (CursorShape::Block, CursorBlink::Default),
+            1 => (CursorShape::Block, CursorBlink::On),
+            2 => (CursorShape::Block, CursorBlink::Off),
+            3 => (CursorShape::Underline, CursorBlink::On),
+            4 => (CursorShape::Underline, CursorBlink::Off),
+            5 => (CursorShape::Bar, CursorBlink::On),
+            6 => (CursorShape::Bar, CursorBlink::Off),
             _ => return,
         };
     }
@@ -1298,6 +1305,7 @@ impl State {
         self.bottom = self.rows - 1;
         self.saved[usize::from(self.alternate_active)] = None;
         self.shape = CursorShape::default();
+        self.blink = CursorBlink::default();
     }
 
     fn reset(&mut self) {
@@ -1318,6 +1326,7 @@ impl State {
         self.kitty = [FlagStack::default(); 2];
         self.mouse = Mouse::default();
         self.shape = CursorShape::default();
+        self.blink = CursorBlink::default();
         self.last_char = None;
     }
 
@@ -1534,7 +1543,7 @@ impl Perform for State {
                 };
                 self.kitty_mut().pop(n);
             }
-            ([b' '], 'q') => self.set_cursor_shape(param(params, 0)),
+            ([b' '], 'q') => self.set_cursor_style(param(params, 0)),
             ([b'!'], 'p') => self.soft_reset(),
             ([b'?'], 'W') if param(params, 0) == 5 => self.tabs = default_tabs(self.cols),
             ([], 'x') => self.terminal_parameters(param(params, 0)),

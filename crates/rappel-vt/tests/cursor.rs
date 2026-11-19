@@ -2,6 +2,7 @@ mod common;
 
 use common::screen;
 use insta::assert_snapshot;
+use rappel_vt::{CursorBlink, CursorShape, Snapshot, Terminal};
 
 fn run(cols: u16, rows: u16, input: &str) -> String {
     screen(cols, rows, input.as_bytes())
@@ -129,4 +130,39 @@ fn origin_mode_addresses_the_scroll_region() {
 #[test]
 fn cursor_shape_and_visibility() {
     assert_snapshot!(run(5, 1, "\x1b[5 q\x1b[?25l"));
+}
+
+// Exercises the blinking that DECSCUSR sets, which the snapshot reports
+// next to the shape.
+// Simulates a program that asks for each style in turn, then for the
+// default one, and a full reset after a blinking bar.
+#[test]
+fn reports_the_blinking_that_decscusr_sets() {
+    use CursorBlink::{Off, On};
+    use CursorShape::{Bar, Block, Underline};
+    let mut terminal = Terminal::new(5, 1);
+    let mut snapshot = Snapshot::default();
+    let mut style = |input: &str| {
+        terminal.advance(input.as_bytes());
+        terminal.snapshot(&mut snapshot);
+        let cursor = snapshot.cursor();
+        (cursor.shape, cursor.blink)
+    };
+    // The cursor starts as a block that blinks as the desktop says.
+    assert_eq!(style(""), (Block, CursorBlink::Default));
+    // Odd styles blink, even ones do not.
+    for (number, expected) in [
+        (1, (Block, On)),
+        (2, (Block, Off)),
+        (3, (Underline, On)),
+        (4, (Underline, Off)),
+        (5, (Bar, On)),
+        (6, (Bar, Off)),
+    ] {
+        assert_eq!(style(&format!("\x1b[{number} q")), expected);
+    }
+    // Style 0 brings the default back, and so does a full reset.
+    assert_eq!(style("\x1b[0 q"), (Block, CursorBlink::Default));
+    style("\x1b[5 q");
+    assert_eq!(style("\x1bc"), (Block, CursorBlink::Default));
 }
