@@ -257,6 +257,10 @@ impl Session {
         self.change_setting(schema, key, "set_boolean", &value.to_string())
     }
 
+    pub fn set_integer(&self, schema: &str, key: &str, value: i32) -> Result<(), Error> {
+        self.change_setting(schema, key, "set_int", &value.to_string())
+    }
+
     pub fn set_number(&self, schema: &str, key: &str, value: f64) -> Result<(), Error> {
         if !value.is_finite() {
             tracing::info!(
