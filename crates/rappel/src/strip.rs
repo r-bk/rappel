@@ -4,7 +4,6 @@ use rappel_linux::{PointerEvent, PointerKind};
 use rappel_vt::MouseButton;
 
 const DRAG_THRESHOLD: f64 = 8.0;
-const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
 const DOUBLE_CLICK_DISTANCE: f64 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,13 +43,25 @@ struct Clicks {
     y: f64,
 }
 
-#[derive(Default)]
 pub struct Strip {
     press: Option<Press>,
     clicks: Option<Clicks>,
+    double_click: Duration,
 }
 
 impl Strip {
+    pub fn new(double_click: Duration) -> Strip {
+        Strip {
+            press: None,
+            clicks: None,
+            double_click,
+        }
+    }
+
+    pub fn set_double_click(&mut self, double_click: Duration) {
+        self.double_click = double_click;
+    }
+
     pub fn holds(&self) -> bool {
         self.press.is_some()
     }
@@ -66,7 +77,7 @@ impl Strip {
             PointerKind::Press(MouseButton::Left) => {
                 let clicks = match self.clicks {
                     Some(clicks)
-                        if now.saturating_duration_since(clicks.at) < DOUBLE_CLICK_TIME
+                        if now.saturating_duration_since(clicks.at) < self.double_click
                             && (x - clicks.x).abs() < DOUBLE_CLICK_DISTANCE
                             && (y - clicks.y).abs() < DOUBLE_CLICK_DISTANCE =>
                     {
@@ -156,7 +167,7 @@ mod tests {
     // within GTK's threshold of 8 px and then past it.
     #[test]
     fn moves_the_window_once_a_drag_passes_the_threshold() {
-        let mut strip = Strip::default();
+        let mut strip = Strip::new(ms(400));
         let now = Instant::now();
         let left = MouseButton::Left;
         // A press holds the pointer, a short move does nothing.
@@ -184,10 +195,11 @@ mod tests {
     // Exercises the clicks on the strip of window mode.
     // Simulates clicks close in time and place, as GTK counts them, clicks
     // too far apart in time or in place, a right click between two
-    // clicks, and a leave in the middle of a press.
+    // clicks, a leave in the middle of a press, and clicks as far apart in
+    // time under a longer double-click time of the desktop.
     #[test]
     fn maximizes_on_a_double_click_and_opens_the_menu_on_a_right_click() {
-        let mut strip = Strip::default();
+        let mut strip = Strip::new(ms(400));
         let now = Instant::now();
         let left = MouseButton::Left;
         let click = |strip: &mut Strip, at: Instant, x: f64| {
@@ -223,6 +235,14 @@ mod tests {
         strip.handle(&event(PointerKind::Press(left), 100.0, 20.0), now, CLOSE);
         strip.handle(&event(PointerKind::Leave, 100.0, 20.0), now, CLOSE);
         assert!(!strip.holds());
+        // With a double-click time of a second, clicks 600 ms apart toggle
+        // the maximized state.
+        strip.set_double_click(ms(1000));
+        assert_eq!(click(&mut strip, now + ms(3000), 100.0), None);
+        assert_eq!(
+            click(&mut strip, now + ms(3600), 100.0),
+            Some(Action::ToggleMaximized)
+        );
     }
 
     // Exercises the close button of the strip.
@@ -230,7 +250,7 @@ mod tests {
     // a press elsewhere released on it, and a right click on it.
     #[test]
     fn closes_on_a_click_of_the_close_button() {
-        let mut strip = Strip::default();
+        let mut strip = Strip::new(ms(400));
         let now = Instant::now();
         let left = MouseButton::Left;
         let on = |kind| event(kind, 380.0, 18.0);

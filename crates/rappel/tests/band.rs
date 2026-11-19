@@ -10,8 +10,8 @@ use std::{
 };
 
 use common::{
-    Band, click_below_the_band, configure, default_band, lavapipe, logged, logs, rappel_window,
-    reference_client, run, sample, session, start, start_with, theme,
+    Band, changed, click_below_the_band, configure, default_band, lavapipe, logged, logs,
+    rappel_window, reference_client, run, sample, session, start, start_with, theme,
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::RasterKind;
@@ -174,6 +174,17 @@ fn wait_for_shells(session: &mut Session, rappel: &mut Client, count: usize) {
         .unwrap();
 }
 
+fn cells(points: &Points, cols: Range<u16>, row: u16) -> [u32; 4] {
+    let (width, height) = cell();
+    let top = points.origin.1 + f64::from(row) * height;
+    [
+        (points.origin.0 + f64::from(cols.start) * width) as u32,
+        top as u32,
+        (points.origin.0 + f64::from(cols.end) * width) as u32,
+        (top + height) as u32,
+    ]
+}
+
 fn wait_for_text(
     session: &mut Session,
     rappel: &mut Client,
@@ -181,14 +192,7 @@ fn wait_for_text(
     cols: Range<u16>,
     row: u16,
 ) {
-    let (width, height) = cell();
-    let top = points.origin.1 + f64::from(row) * height;
-    let area = [
-        (points.origin.0 + f64::from(cols.start) * width) as u32,
-        top as u32,
-        (points.origin.0 + f64::from(cols.end) * width) as u32,
-        (top + height) as u32,
-    ];
+    let area = cells(points, cols, row);
     session
         .wait_for("text in the row", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -631,7 +635,9 @@ fn pastes_text_from_another_client() {
 
 // Exercises the primary selection on GNOME Shell.
 // Simulates a user who echoes the name of the sample script, double-clicks
-// it, and pastes it with a middle click as a command.
+// it, and middle-clicks while `gtk-enable-primary-paste` is off, as GNOME
+// has it, which leaves the row after the prompt blank; then turns it on
+// and pastes the name with a middle click as a command.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn pastes_the_selection_with_a_middle_click() {
@@ -643,8 +649,31 @@ fn pastes_the_selection_with_a_middle_click() {
     type_text(&session, "echo sample.sh\n");
     wait_for_text(&mut session, &mut rappel, &points, 0..9, 1);
     double_click(&session, middle_of(&points, 1, 1));
-    // A middle click pastes it after the prompt of the third row, and Enter
-    // runs it once its last letter shows in the eleventh cell. A key
+    // A middle click pastes nothing: half a second later the cells right
+    // of the cursor, after the prompt of the third row, are still blank.
+    session.hold_button(BTN_MIDDLE).unwrap();
+    session.release_button(BTN_MIDDLE).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    let pixels = crop(&session.frame().unwrap(), cells(&points, 3..11, 2));
+    assert!(
+        pixels.iter().all(|&pixel| close(pixel, background())),
+        "the middle click pasted"
+    );
+    // Turn primary paste on, and wait until rappel follows.
+    session
+        .set_flag(
+            "org.gnome.desktop.interface",
+            "gtk-enable-primary-paste",
+            true,
+        )
+        .unwrap();
+    session
+        .wait_for("rappel to follow primary paste", |session| {
+            Ok(changed(session.dir(), "gtk-enable-primary-paste", "true").then_some(()))
+        })
+        .unwrap();
+    // A middle click pastes the name after the prompt of the third row, and
+    // Enter runs it once its last letter shows in the eleventh cell. A key
     // pressed right after a paste can reach the shell before the text.
     session.hold_button(BTN_MIDDLE).unwrap();
     session.release_button(BTN_MIDDLE).unwrap();

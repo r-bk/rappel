@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rappel_linux::{AboutEvent, Platform, PointerKind};
 use rappel_ui::{AboutView, Fonts, Rgba, StripView, Theme};
@@ -13,18 +13,20 @@ pub struct About {
     view: AboutView,
     background: Rgba,
     strip: Strip,
+    double_click: Duration,
     size: (u32, u32),
     scale: f64,
     configured: bool,
 }
 
 impl About {
-    pub fn new(lines: Vec<String>, theme: &Theme) -> Self {
+    pub fn new(lines: Vec<String>, theme: &Theme, double_click: Duration) -> Self {
         About {
             view: AboutView::new(TITLE, lines.clone(), theme),
             lines,
             background: theme.palette.background,
-            strip: Strip::default(),
+            strip: Strip::new(double_click),
+            double_click,
             size: (1, 1),
             scale: 1.0,
             configured: false,
@@ -43,6 +45,11 @@ impl About {
             self.draw(platform, fonts)?;
         }
         Ok(())
+    }
+
+    pub fn set_double_click(&mut self, double_click: Duration) {
+        self.double_click = double_click;
+        self.strip.set_double_click(double_click);
     }
 
     pub fn set_fonts(
@@ -72,7 +79,7 @@ impl About {
     ) -> Result<(), rappel_text::Error> {
         if !platform.is_about_open() {
             self.size = self.view.size(fonts, 1.0)?;
-            self.strip = Strip::default();
+            self.strip = Strip::new(self.double_click);
             self.configured = false;
             self.view.set_focus(false);
             tracing::info!(lines = ?self.lines, "rappel opens its About window");
