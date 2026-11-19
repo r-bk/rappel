@@ -9,7 +9,7 @@ use fontconfig::{
 };
 use rappel_unsafe::FontCharset;
 
-use crate::{Error, errors::kind::*};
+use crate::{Antialias, Error, RenderOptions, errors::kind::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Weight(pub u16);
@@ -144,6 +144,25 @@ pub struct Match {
     pub lcd_filter: Option<LcdFilter>,
 }
 
+impl Match {
+    pub fn render_options(
+        &self,
+        antialias: Antialias,
+        hint_style: HintStyle,
+        pixels: f64,
+    ) -> RenderOptions {
+        RenderOptions {
+            pixels,
+            antialias,
+            hint_style: match self.hint_style {
+                Some(HintStyle::None) => HintStyle::None,
+                _ => hint_style,
+            },
+            lcd_filter: self.lcd_filter.unwrap_or(LcdFilter::Default),
+        }
+    }
+}
+
 pub(crate) struct Fallback {
     pub(crate) candidate: Candidate,
     charset: FontCharset,
@@ -167,7 +186,7 @@ impl Discovery {
     }
 
     pub fn best(&self, query: &FontQuery) -> Result<Match, Error> {
-        let mut pattern = self.pattern(query)?;
+        let mut pattern = self.hinted(self.pattern(query)?, query)?;
         let found = pattern.font_match().map_err(fontconfig_failed)?;
         if !is_supported(&found) {
             tracing::warn!(
@@ -180,7 +199,7 @@ impl Discovery {
     }
 
     pub(crate) fn fallbacks(&self, query: &FontQuery) -> Result<Vec<Fallback>, Error> {
-        let mut pattern = self.styled(query)?;
+        let mut pattern = self.hinted(self.styled(query)?, query)?;
         let sorted = pattern
             .sort_fonts(UnicodeCoverage::Trim)
             .map_err(fontconfig_failed)?;
@@ -207,6 +226,7 @@ impl Discovery {
                 .add_string(FC_STYLE, &c_string(&candidate.style)?)
                 .map_err(fontconfig_failed)?;
         }
+        let mut pattern = self.hinted(pattern, query)?;
         let found = read_match(&pattern.font_match().map_err(fontconfig_failed)?)?;
         if found.candidate.path == candidate.path {
             Ok(Match {
@@ -233,6 +253,21 @@ impl Discovery {
         Ok(pattern)
     }
 
+    fn hinted<'a>(
+        &self,
+        mut pattern: Pattern<'a>,
+        query: &FontQuery,
+    ) -> Result<Pattern<'a>, Error> {
+        let mut substituted = pattern.clone();
+        substituted.config_substitute().map_err(fontconfig_failed)?;
+        if let Err(FontconfigError::NoMatch) = substituted.get_int(FC_HINT_STYLE) {
+            pattern
+                .add_integer(FC_HINT_STYLE, query.hint_style.fontconfig())
+                .map_err(fontconfig_failed)?;
+        }
+        Ok(pattern)
+    }
+
     fn styled(&self, query: &FontQuery) -> Result<Pattern<'_>, Error> {
         let mut pattern = Pattern::new(&self.fc).map_err(fontconfig_failed)?;
         pattern
@@ -249,9 +284,6 @@ impl Discovery {
             .map_err(fontconfig_failed)?;
         pattern
             .add_integer(FC_DPI, query.dpi.round() as i32)
-            .map_err(fontconfig_failed)?;
-        pattern
-            .add_integer(FC_HINT_STYLE, query.hint_style.fontconfig())
             .map_err(fontconfig_failed)?;
         Ok(pattern)
     }
@@ -322,6 +354,45 @@ mod tests {
             eprintln!("skipped: fontconfig is not available");
         }
         found
+    }
+
+    // Exercises how the desktop's options meet those of the matched font.
+    // Simulates cairo's _cairo_ft_options_merge for GTK 3's options, which
+    // always name the antialiasing and the hint style and never the LCD
+    // filter.
+    #[test]
+    fn merges_the_options_as_cairo_does() {
+        let found = |hint_style, lcd_filter| Match {
+            candidate: Candidate {
+                family: "Adwaita Mono".to_owned(),
+                style: "Regular".to_owned(),
+                path: PathBuf::from("/fonts/AdwaitaMono-Regular.ttf"),
+                index: 0,
+            },
+            hint_style,
+            lcd_filter,
+        };
+        let gray = Antialias::Gray;
+        // The desktop's hint style wins over the font's, whatever it is.
+        let options =
+            found(Some(HintStyle::Slight), None).render_options(gray, HintStyle::Full, 17.0);
+        assert_eq!(options.hint_style, HintStyle::Full);
+        assert_eq!(options.pixels, 17.0);
+        let options = found(None, None).render_options(gray, HintStyle::Medium, 17.0);
+        assert_eq!(options.hint_style, HintStyle::Medium);
+        // A font without hinting turns it off.
+        let options =
+            found(Some(HintStyle::None), None).render_options(gray, HintStyle::Full, 17.0);
+        assert_eq!(options.hint_style, HintStyle::None);
+        // The antialiasing is the desktop's.
+        let options = found(None, None).render_options(Antialias::None, HintStyle::Slight, 17.0);
+        assert_eq!(options.antialias, Antialias::None);
+        // The LCD filter is the font's, or FreeType's default without one.
+        let options =
+            found(None, Some(LcdFilter::Light)).render_options(gray, HintStyle::Slight, 17.0);
+        assert_eq!(options.lcd_filter, LcdFilter::Light);
+        let options = found(None, None).render_options(gray, HintStyle::Slight, 17.0);
+        assert_eq!(options.lcd_filter, LcdFilter::Default);
     }
 
     // Exercises the conversion from points to pixels.

@@ -286,6 +286,13 @@ steps:
    lacks a character, such as a CJK one, fontconfig names a font that has it,
    and `FontChain` remembers the answer for that character
    ([Characters the font lacks](#characters-the-font-lacks)).
+   fontconfig's rules can also say how to draw a font. Pango runs the rules
+   first and then adds the desktop's hint style only where they set none
+   ([pangocairo-fcfontmap.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/pangocairo-fcfontmap.c#L106-L114)),
+   and cairo then keeps the desktop's hint style unless the font's is
+   `none`, and takes the font's LCD filter
+   ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L1935-L1945)).
+   rappel does the same (`Match::render_options`).
 2. **Shape.** harfrust, the Rust port of HarfBuzz (vision 10.2), turns the
    text of the cell into glyph numbers and their positions (`Shaper`). Each
    cell is shaped alone, so no ligature joins two cells.
