@@ -3,8 +3,8 @@ mod common;
 use std::{fs, os::unix::net::UnixStream, path::Path, thread, time::Duration};
 
 use common::{
-    APP_ID, Band, close, configure, default_band, focused, lavapipe, logged, logs, rappel_window,
-    rgb, run, sample, session, start, work_area,
+    APP_ID, Band, changed, close, configure, default_band, focused, lavapipe, logged, logs,
+    rappel_window, rgb, run, sample, session, start, work_area,
 };
 use rappel_harness::{App, Area, Frame, Recording, Session, SessionOptions, reference};
 use wayland_client::Connection;
@@ -15,6 +15,8 @@ const KEY_ESC: u32 = 1;
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const SHORTCUTS_DIALOG: &str = "org.gnome.Settings.GlobalShortcutsProvider";
 const BOUND: &str = "the hotkey is bound";
+const INTERFACE: &str = "org.gnome.desktop.interface";
+const A11Y: &str = "org.gnome.desktop.a11y.interface";
 
 // Exercises the hotkey through the GlobalShortcuts portal on GNOME Shell.
 // Simulates a user who approved rappel's F11 shortcut before, turned
@@ -140,7 +142,8 @@ fn remaps_the_band_on_the_hotkey() {
 // nothing for a second after the show. The band's surface outlives the
 // window, so the new window would show the text of the hide meanwhile,
 // or a trace of it from the fade, unless the hide left the surface
-// transparent: every frame shows the desktop or the new color.
+// transparent: every frame shows the desktop or the new color. The
+// desktop's animations are on, so that the hide fades.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_no_text_of_the_hide_on_the_next_show() {
@@ -157,6 +160,8 @@ fn shows_no_text_of_the_hide_on_the_next_show() {
         ("RECOLOR", recolor.clone().into_os_string()),
     ];
     let mut band = Band::start_with(&mut session, vars);
+    // Turn the animations on, so that the hide fades.
+    turn_animations_on(&mut session);
     // F11 hides the band.
     session.press_key(KEY_F11).unwrap();
     band.wait_hidden(&mut session);
@@ -209,12 +214,33 @@ fn record_the_middle_row(session: &Session) -> (Recording, u32, u32) {
     (recording, 3, width as u32 / 2)
 }
 
+fn turn_animations_on(session: &mut Session) {
+    session
+        .set_flag(INTERFACE, "enable-animations", true)
+        .unwrap();
+    session
+        .wait_for("rappel to follow the animations", |session| {
+            Ok(changed(session.dir(), "enable-animations", "true").then_some(()))
+        })
+        .unwrap();
+}
+
 fn assert_band_and_desktop_differ(frames: &[Frame], at: u32) {
     let (first, last) = (&frames[0], &frames[frames.len() - 1]);
     assert!(
         !close(rgb(first.pixel(at, 0)), rgb(last.pixel(at, 0))),
         "the band has the color of the desktop at x {at}"
     );
+}
+
+fn between(frames: &[Frame], at: u32) -> usize {
+    let (first, last) = (&frames[0], &frames[frames.len() - 1]);
+    let (band, desktop) = (rgb(first.pixel(at, 0)), rgb(last.pixel(at, 0)));
+    frames
+        .iter()
+        .map(|frame| rgb(frame.pixel(at, 0)))
+        .filter(|&shown| !close(shown, band) && !close(shown, desktop))
+        .count()
 }
 
 fn shrunk(frames: &[Frame], edge: u32, middle: u32) -> bool {
@@ -227,17 +253,19 @@ fn shrunk(frames: &[Frame], edge: u32, middle: u32) -> bool {
 }
 
 // Exercises how the band goes when it hides.
-// Simulates the hotkey while the band shows, and records a row of pixels
-// across the middle of the band until it has gone. The band shrinks
-// around its middle while it fades, so a frame shows the desktop near its
-// left edge while its middle still shows the band; a band that only faded
-// would change both at once.
+// Simulates the hotkey while the band shows, with the desktop's animations
+// on, and records a row of pixels across the middle of the band until it
+// has gone. The band shrinks around its middle while it fades, so a frame
+// shows the desktop near its left edge while its middle still shows the
+// band; a band that only faded would change both at once.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shrinks_the_band_around_its_middle_while_it_hides() {
     logs();
     let mut session = session(1);
     let mut band = Band::start(&mut session);
+    // Turn the animations on, which the sessions of the harness turn off.
+    turn_animations_on(&mut session);
     // Record the row through the middle of the band, from its left edge.
     let (recording, edge, middle) = record_the_middle_row(&session);
     // F11 hides the band.
@@ -251,6 +279,79 @@ fn shrinks_the_band_around_its_middle_while_it_hides() {
     assert!(
         shrunk(&frames, edge, middle),
         "none of {} frames shows the band shrunk",
+        frames.len()
+    );
+}
+
+// Exercises how the band goes when it hides with the desktop's animations
+// off, as the sessions of these tests have them.
+// Simulates the hotkey while the band shows, and records a row of pixels
+// across the middle of the band until it has gone: every frame shows the
+// band as it was or the desktop, near its edge and in its middle.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn hides_the_band_at_once_without_animations() {
+    logs();
+    let mut session = session(1);
+    let mut band = Band::start(&mut session);
+    // Record the row through the middle of the band, from its left edge.
+    let (recording, edge, middle) = record_the_middle_row(&session);
+    // F11 hides the band.
+    session.press_key(KEY_F11).unwrap();
+    band.wait_hidden(&mut session);
+    let frames = recording.stop().unwrap();
+    // The first frame shows the band and the last one the desktop, near
+    // the edge and in the middle, and no frame shows the band fading.
+    for at in [edge, middle] {
+        assert_band_and_desktop_differ(&frames, at);
+        let fading = between(&frames, at);
+        assert_eq!(
+            fading,
+            0,
+            "{fading} of {} frames show the band fading at x {at}",
+            frames.len()
+        );
+    }
+}
+
+// Exercises how the band goes when it hides with reduced motion.
+// Simulates a user who turns Reduced Motion on in Settings, with the
+// desktop's animations on, then the hotkey while the band shows: a frame
+// shows the band fading, and none shows it shrunk.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn fades_the_band_without_shrinking_it_with_reduced_motion() {
+    logs();
+    let mut session = session(1);
+    let mut band = Band::start(&mut session);
+    // Reduced motion reaches rappel as the portal's `reduced-motion`.
+    session
+        .set_setting(A11Y, "reduced-motion", "reduce")
+        .unwrap();
+    session
+        .wait_for("rappel to follow reduced motion", |session| {
+            Ok(changed(session.dir(), "reduced-motion", "uint32 1").then_some(()))
+        })
+        .unwrap();
+    // Turn the animations on, which the sessions of the harness turn off.
+    turn_animations_on(&mut session);
+    // Record the row through the middle of the band, from its left edge.
+    let (recording, edge, middle) = record_the_middle_row(&session);
+    // F11 hides the band.
+    session.press_key(KEY_F11).unwrap();
+    band.wait_hidden(&mut session);
+    let frames = recording.stop().unwrap();
+    // A frame shows the band fading in its middle, and none shows it
+    // shrunk.
+    assert_band_and_desktop_differ(&frames, middle);
+    assert!(
+        between(&frames, middle) > 0,
+        "none of {} frames shows the band fading",
+        frames.len()
+    );
+    assert!(
+        !shrunk(&frames, edge, middle),
+        "a frame of {} shows the band shrunk",
         frames.len()
     );
 }

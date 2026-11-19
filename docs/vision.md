@@ -94,7 +94,9 @@ Ubuntu 26.04 LTS ships GNOME 50
   edge, 80% wide, 80% high, centered.
 - `edge = bottom` makes it rise from the bottom edge instead.
 - The band shows at once, and when it hides it shrinks and fades out over
-  150 ms, as GNOME Shell animates a window that goes (8.4).
+  150 ms, as GNOME Shell animates a window that goes (8.4). With the
+  desktop's animations off it hides at once, and with reduced motion it
+  only fades.
 - The band hides when its window loses the focus, as Guake's
   `window-losefocus` does
   ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L507-L542)),
@@ -589,6 +591,10 @@ rappel remaps its window on every show (ADR 0002):
   window that goes: over 150 ms it shrinks the band to 80% around its
   middle while it fades it out, both on an ease-out-quad curve
   ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1590-L1610)).
+  With `enable-animations` off rappel hides the band at once, and with
+  `reduced-motion` it fades the band without shrinking it, as GNOME Shell
+  51 does with a window that goes
+  ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1588-L1601)).
   Guake gets that animation from GNOME Shell when it hides its window, and
   the maintainer found it nicer than a fade alone. rappel's window cannot
   get it from GNOME Shell: the window is maximized, so the animation would

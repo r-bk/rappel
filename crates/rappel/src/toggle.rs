@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use rappel_linux::Request;
+use rappel_linux::{Desktop, Request};
 
 pub const FADE: Duration = Duration::from_millis(150);
 pub const SHRINK: f64 = 0.8;
@@ -14,6 +14,14 @@ enum Phase {
     Hidden,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Motion {
+    #[default]
+    Full,
+    Reduced,
+    Off,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
     Map,
@@ -25,19 +33,36 @@ pub enum Effect {
 
 pub struct Toggle {
     phase: Phase,
+    motion: Motion,
+}
+
+impl Motion {
+    pub fn of(desktop: &Desktop) -> Motion {
+        match (desktop.animations, desktop.reduced_motion) {
+            (false, _) => Motion::Off,
+            (true, true) => Motion::Reduced,
+            (true, false) => Motion::Full,
+        }
+    }
 }
 
 impl Toggle {
     pub fn new() -> Toggle {
         Toggle {
             phase: Phase::Shown,
+            motion: Motion::default(),
         }
     }
 
     pub fn hidden() -> Toggle {
         Toggle {
             phase: Phase::Hidden,
+            motion: Motion::default(),
         }
+    }
+
+    pub fn set_motion(&mut self, motion: Motion) {
+        self.motion = motion;
     }
 
     pub fn request(
@@ -130,8 +155,8 @@ impl Toggle {
     pub fn level(&self, now: Instant) -> f64 {
         match self.phase {
             Phase::Shown => 1.0,
-            Phase::FadingOut { since, from } => (from - progress(since, now)).max(0.0),
-            Phase::FadingIn { since, from } => (from + progress(since, now)).min(1.0),
+            Phase::FadingOut { since, from } => (from - self.progress(since, now)).max(0.0),
+            Phase::FadingIn { since, from } => (from + self.progress(since, now)).min(1.0),
             Phase::Cleared | Phase::Hidden => 0.0,
         }
     }
@@ -141,12 +166,20 @@ impl Toggle {
     }
 
     pub fn zoom(&self, now: Instant) -> f64 {
-        SHRINK + (1.0 - SHRINK) * self.opacity(now)
+        match self.motion {
+            Motion::Full => SHRINK + (1.0 - SHRINK) * self.opacity(now),
+            Motion::Reduced | Motion::Off => 1.0,
+        }
     }
-}
 
-fn progress(since: Instant, now: Instant) -> f64 {
-    now.saturating_duration_since(since).as_secs_f64() / FADE.as_secs_f64()
+    fn progress(&self, since: Instant, now: Instant) -> f64 {
+        match self.motion {
+            Motion::Full | Motion::Reduced => {
+                now.saturating_duration_since(since).as_secs_f64() / FADE.as_secs_f64()
+            }
+            Motion::Off => 1.0,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -429,5 +462,69 @@ mod tests {
         assert_level(&toggle, start + FADE, 0.0);
         assert!(toggle.step(start + FADE + ms(75)));
         assert_level(&toggle, start + FADE + ms(75), 0.5);
+    }
+
+    // Exercises a hide while the desktop's animations are off.
+    // Simulates the hotkey with `enable-animations` off, which GNOME Shell
+    // follows by leaving its own animations out: the band is clear at
+    // once, at its full size, and a show during the empty frame brings it
+    // back at once.
+    #[test]
+    fn hides_at_once_without_animations() {
+        let start = Instant::now();
+        let mut toggle = Toggle::new();
+        toggle.set_motion(Motion::Off);
+        // The hotkey hides the band in the same frame.
+        assert_eq!(
+            toggle.request(start, Request::Toggle, true, true),
+            Effect::Fade
+        );
+        assert!(toggle.step(start));
+        assert!(toggle.faded_out(start));
+        assert_level(&toggle, start, 0.0);
+        assert!((toggle.zoom(start) - 1.0).abs() < 1e-9);
+        // A show before the window goes brings the band back opaque.
+        toggle.cleared();
+        toggle.request(start, Request::Show, true, false);
+        assert_level(&toggle, start, 1.0);
+        assert!(toggle.step(start));
+        assert!(!toggle.step(start));
+    }
+
+    // Exercises a hide while the desktop asks for reduced motion.
+    // Simulates the hotkey with `reduced-motion` on, for which GNOME Shell
+    // 51 fades a closing window without shrinking it: the band fades over
+    // the same time and keeps its size.
+    #[test]
+    fn fades_without_shrinking_with_reduced_motion() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        let start = Instant::now();
+        let mut toggle = Toggle::new();
+        toggle.set_motion(Motion::Reduced);
+        toggle.request(start, Request::Hide, true, false);
+        // At the middle the band is a quarter opaque and at its full size.
+        assert!(close(toggle.opacity(start + ms(75)), 0.25));
+        assert!(close(toggle.zoom(start + ms(75)), 1.0));
+        // At the end it is clear, still at its full size.
+        assert!(toggle.faded_out(start + FADE));
+        assert!(close(toggle.zoom(start + FADE), 1.0));
+    }
+
+    // Exercises the motion that the desktop's settings pick.
+    // Simulates every pair of `enable-animations` and `reduced-motion`:
+    // without animations nothing moves, whatever reduced motion says.
+    #[test]
+    fn picks_the_motion_from_the_desktop() {
+        let motion = |animations, reduced_motion| {
+            Motion::of(&Desktop {
+                animations,
+                reduced_motion,
+                ..Desktop::default()
+            })
+        };
+        assert_eq!(motion(true, false), Motion::Full);
+        assert_eq!(motion(true, true), Motion::Reduced);
+        assert_eq!(motion(false, false), Motion::Off);
+        assert_eq!(motion(false, true), Motion::Off);
     }
 }
