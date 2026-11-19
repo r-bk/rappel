@@ -5,6 +5,7 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
+    time::SystemTime,
 };
 
 const UNSAFE_CRATE_MANIFEST: &str = "crates/rappel-unsafe/Cargo.toml";
@@ -20,6 +21,7 @@ const SERVICE_FILE: &str = "crates/rappel/data/dbus-1/io.rbk.rappel.service";
 const UNIT_FILE: &str = "crates/rappel/data/systemd/app-io.rbk.rappel.service";
 const APP_ICON: &str = "crates/rappel/data/icons/io.rbk.rappel.svg";
 const SYMBOLIC_ICON: &str = "crates/rappel/data/icons/io.rbk.rappel-symbolic.svg";
+const ICON_THEME: &str = "icons/hicolor";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -177,6 +179,7 @@ fn install_files(
         fs::write(&dest, text).map_err(|err| format!("{}: {err}", dest.display()))?;
         installed.push(dest);
     }
+    touch_icon_theme(data);
     Ok(installed)
 }
 
@@ -211,7 +214,22 @@ fn remove_files(data: &Path, bin: &Path) -> Result<Vec<PathBuf>, String> {
             Err(err) => return Err(format!("{}: {err}", path.display())),
         }
     }
+    let icons: Vec<PathBuf> = icon_files(data).map(|(_, dest)| dest).collect();
+    if removed.iter().any(|path| icons.contains(path)) {
+        touch_icon_theme(data);
+    }
     Ok(removed)
+}
+
+fn touch_icon_theme(data: &Path) {
+    let theme = data.join(ICON_THEME);
+    let touched = fs::File::open(&theme).and_then(|dir| dir.set_modified(SystemTime::now()));
+    if let Err(err) = touched {
+        eprintln!(
+            "xtask: {}: {err}, so GNOME Shell may miss the change of icons",
+            theme.display()
+        );
+    }
 }
 
 fn installed_paths(data: &Path, bin: &Path) -> Vec<PathBuf> {
@@ -236,13 +254,13 @@ fn data_files(data: &Path) -> impl Iterator<Item = (&'static str, &'static str, 
 
 fn icon_files(data: &Path) -> impl Iterator<Item = (&'static str, PathBuf)> {
     [
-        (APP_ICON, "icons/hicolor/scalable/apps"),
-        (SYMBOLIC_ICON, "icons/hicolor/symbolic/apps"),
+        (APP_ICON, "scalable/apps"),
+        (SYMBOLIC_ICON, "symbolic/apps"),
     ]
     .into_iter()
     .map(|(file, dir)| {
         let name = Path::new(file).file_name().unwrap_or_default();
-        (file, data.join(dir).join(name))
+        (file, data.join(ICON_THEME).join(dir).join(name))
     })
 }
 
@@ -725,7 +743,9 @@ mod tests {
     // Simulates a release build and a home without the target directories,
     // under a temporary directory, installed twice, as a second install-dev
     // does after a new build. The icons go into the hicolor theme of the
-    // data directory unchanged.
+    // data directory unchanged, and an install that replaces them updates
+    // the modification time of the theme's directory, which GNOME Shell
+    // read long ago.
     #[test]
     fn installs_a_copy_of_the_build_and_points_the_files_at_it() {
         let dir = env::temp_dir().join(format!("rappel-xtask-install-{}", std::process::id()));
@@ -772,11 +792,17 @@ mod tests {
             let tracked = fs::read(workspace_root().join(file)).unwrap();
             assert_eq!(fs::read(&dest).unwrap(), tracked, "{}", dest.display());
         }
+        // The theme's directory gets an old modification time.
+        let theme = data.join(ICON_THEME);
+        set_old_time(&theme);
         // A new build replaces the copy, and no temporary file stays.
         fs::write(&build, "second").unwrap();
         install_files(&workspace_root(), &build, &data, &bin).unwrap();
         assert_eq!(fs::read(&binary).unwrap(), b"second");
         assert_eq!(fs::read_dir(&bin).unwrap().count(), 1);
+        // The install updated the time of the theme's directory, although
+        // it only replaced files in its subdirectories.
+        assert!(modified(&theme) > SystemTime::UNIX_EPOCH);
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -832,6 +858,8 @@ mod tests {
     // Simulates an install into a temporary home that holds a file of
     // another app, removed twice, as a second uninstall-dev does, and then
     // a desktop file alone, as an install-dev from before the unit left.
+    // Removing the icons updates the modification time of the theme's
+    // directory, and removing other files leaves it alone.
     #[test]
     fn removes_every_installed_file_and_nothing_else() {
         let dir = env::temp_dir().join(format!("rappel-xtask-uninstall-{}", std::process::id()));
@@ -843,17 +871,34 @@ mod tests {
         let installed = install_files(&workspace_root(), &build, &data, &bin).unwrap();
         let other = data.join("applications/other.desktop");
         fs::write(&other, "").unwrap();
+        // The theme's directory gets an old modification time.
+        let theme = data.join(ICON_THEME);
+        set_old_time(&theme);
         // Every installed file goes, and the other app's file stays.
         assert_eq!(remove_files(&data, &bin).unwrap(), installed);
         assert!(installed.iter().all(|path| !path.exists()));
         assert!(other.is_file());
+        // Removing the icons updated the time of the theme's directory.
+        assert!(modified(&theme) > SystemTime::UNIX_EPOCH);
         // A second run finds nothing to remove.
+        set_old_time(&theme);
         assert!(remove_files(&data, &bin).unwrap().is_empty());
-        // The desktop file of an older install goes alone.
+        // The desktop file of an older install goes alone, and the theme's
+        // directory keeps its time.
         let desktop = data.join("applications/io.rbk.rappel.desktop");
         fs::write(&desktop, "").unwrap();
         assert_eq!(remove_files(&data, &bin).unwrap(), vec![desktop]);
+        assert_eq!(modified(&theme), SystemTime::UNIX_EPOCH);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn set_old_time(dir: &Path) {
+        let file = fs::File::open(dir).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    }
+
+    fn modified(dir: &Path) -> SystemTime {
+        fs::metadata(dir).unwrap().modified().unwrap()
     }
 
     // A manifest with the standard `[lints]` table inherits the workspace lints.
