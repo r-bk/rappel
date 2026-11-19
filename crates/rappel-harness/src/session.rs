@@ -253,6 +253,10 @@ impl Session {
         self.change_setting(schema, key, "set_string", &text)
     }
 
+    pub fn set_flag(&self, schema: &str, key: &str, value: bool) -> Result<(), Error> {
+        self.change_setting(schema, key, "set_boolean", &value.to_string())
+    }
+
     pub fn set_number(&self, schema: &str, key: &str, value: f64) -> Result<(), Error> {
         if !value.is_finite() {
             tracing::info!(
