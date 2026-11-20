@@ -1,6 +1,7 @@
 use std::{
     ffi::OsString,
     os::fd::{AsFd, BorrowedFd},
+    path::Path,
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
@@ -21,6 +22,10 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 // only after it opens it, so a fork in another test in between would keep
 // that master open.
 fn try_spawn(program: &str, vars: &[(&str, &str)]) -> Result<Shell, Error> {
+    try_spawn_in(program, vars, None)
+}
+
+fn try_spawn_in(program: &str, vars: &[(&str, &str)], dir: Option<&Path>) -> Result<Shell, Error> {
     let mut env: Vec<(OsString, OsString)> = vec![("SHELL".into(), program.into())];
     env.extend(std::env::var_os("PATH").map(|path| ("PATH".into(), path)));
     env.extend(
@@ -28,7 +33,7 @@ fn try_spawn(program: &str, vars: &[(&str, &str)]) -> Result<Shell, Error> {
             .map(|&(name, value)| (name.into(), value.into())),
     );
     let _spawning = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
-    Shell::spawn(env, SIZE)
+    Shell::spawn(env, SIZE, dir)
 }
 
 fn spawn_program(program: &str, vars: &[(&str, &str)]) -> Shell {
@@ -266,6 +271,22 @@ fn dropping_the_shell_hangs_it_up() {
         PollFlags::IN,
         Instant::now() + TIMEOUT
     ));
+}
+
+// Exercises the directory of a new shell. Simulates a new tab that opens
+// in the working directory of the current one.
+#[test]
+fn the_shell_starts_in_the_given_directory() {
+    // Start /bin/sh in the directory of the test's sources.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let shell = try_spawn_in("/bin/sh", &[], Some(dir)).unwrap();
+    // Print the working directory of the shell, with its links resolved,
+    // as the directory of the sources may lie under one.
+    type_line(&shell, r#"echo "<$(pwd -P)>""#);
+    expect(
+        &shell,
+        &format!("<{}>", dir.canonicalize().unwrap().display()),
+    );
 }
 
 // Exercises a shell that cannot start. Simulates a SHELL that names a

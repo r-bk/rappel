@@ -404,7 +404,7 @@ mod tests {
             let size = Size { cols: 80, rows: 24 };
             let shell = {
                 let _spawning = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
-                Shell::spawn(env, size).unwrap()
+                Shell::spawn(env, size, None).unwrap()
             };
             let (sender, woken) = mpsc::channel();
             let panic_next = Arc::new(AtomicBool::new(false));

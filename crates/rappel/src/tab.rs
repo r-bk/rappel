@@ -28,7 +28,7 @@ impl Tab {
             cols: terminal.cols(),
             rows: terminal.rows(),
         };
-        let shell = Shell::spawn(std::env::vars_os(), size)?;
+        let shell = Shell::spawn(std::env::vars_os(), size, None)?;
         tracing::info!(
             pid = shell.pid(),
             cols = size.cols,
