@@ -582,6 +582,10 @@ Nineteen steps, one pull request each, stacked where one builds on another:
       line while `gap` is 0, since the screen's edge marks it. The terminal
       and the tab bar lie inside the line.
     - A harness test reads the pixels of the line on each edge of the band.
+    - The line is a strip of the scene, drawn after every other one, as
+      thick as 1 px rounds at the scale, so 1 px at 1.25. At the bottom of
+      a band that drops from the top it lies below the tab bar, on the
+      background, not on the bar.
 16. **`rappel-ui` and `rappel`: tabs that fit their titles.** Each tab is
     as wide as its title, as in Guake, between the narrowest tab of step 9
     and the 256 px of Chrome's tabs, and grows and shrinks with its title.
@@ -1009,7 +1013,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Drag and motion
 - [x] The header bar
 - [x] Copy from the About window
-- [ ] The frame of the band
+- [x] The frame of the band
 - [ ] Tabs that fit their titles
 - [ ] The menu of a tab
 - [ ] Renaming a tab

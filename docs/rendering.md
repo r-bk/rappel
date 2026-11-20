@@ -637,13 +637,15 @@ classDiagram
   in `crates/rappel-ui/src/tab_bar.rs`); in window mode the window
   buttons at the ends of that bar, which make it a header bar, in two
   more (`ControlsView` in `controls.rs`); and while it shows, the tab list
-  over the terminal, in two more (`TabListView` in `tab_list.rs`). While
-  tabs open, close or move, the main loop draws a frame at each frame
-  callback, and gives the tab bar the places of the tabs at that time
-  (`crates/rappel/src/moves.rs`). The offset does not move them
-  and the area does not cut them. The terminal view lays the terminal out
-  beside the tab bar, at the place in the scene that the binary gives it,
-  and the binary draws the terminal of the tab that shows.
+  over the terminal, in two more (`TabListView` in `tab_list.rs`); and
+  last, the line along the edges of the band (`Frame::lines` in
+  `crates/rappel/src/frame.rs`). While tabs open, close or move, the main
+  loop draws a frame at each frame callback, and gives the tab bar the
+  places of the tabs at that time (`crates/rappel/src/moves.rs`). The
+  offset does not move them and the area does not cut them. The terminal
+  view lays the terminal out beside the tab bar, at the place in the scene
+  that the binary gives it, and the binary draws the terminal of the tab
+  that shows.
 
 The scene holds nothing of the GPU, so tests check it without one, and
 `rappel-ui` never depends on the GPU (vision 6.2).
