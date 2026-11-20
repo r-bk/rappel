@@ -82,7 +82,7 @@ fn remaps_the_band_on_the_hotkey() {
     let mut session = session(1);
     configure(
         &session,
-        "placement height=\"50%\"\nhide-on-focus-loss #false\n",
+        "appearance {\n    placement height=\"50%\"\n}\nhide-on-focus-loss #false\n",
     );
     // Start the reference client, which the band will cover in part.
     let socket = session.wayland_socket();

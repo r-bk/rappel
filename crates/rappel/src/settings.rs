@@ -15,21 +15,23 @@ const THEMES: &[(&str, ThemeName)] = &[
     ("gnome-dark", ThemeName::GnomeDark),
 ];
 
-pub const DEFAULTS: &str = r#"placement {
-    edge "top"
-    monitor "auto"
-    width "80%"
-    height "80%"
-    align "center"
-    gap 0
+pub const DEFAULTS: &str = r#"appearance {
+    placement {
+        edge "top"
+        monitor "auto"
+        width "80%"
+        height "80%"
+        align "center"
+        gap 0
+    }
+    opacity 1.0
+    theme light="gnome-light" dark="gnome-dark"
+    /-font {
+        family "Adwaita Mono"
+        size 11
+    }
 }
-opacity 1.0
 hide-on-focus-loss #true
-theme light="gnome-light" dark="gnome-dark"
-/-font {
-    family "Adwaita Mono"
-    size 11
-}
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,11 +56,11 @@ impl Default for Themes {
 }
 
 impl Themes {
-    fn read(root: &Group<'_>) -> Themes {
+    fn read(parent: &Group<'_>) -> Themes {
         let name = |value: rappel_config::Value<'_>| value.choice(THEMES);
         let defaults = Themes::default();
-        if root.holds_value("theme") {
-            return root
+        if parent.holds_value("theme") {
+            return parent
                 .setting("theme")
                 .and_then(name)
                 .map_or(defaults, |name| Themes {
@@ -66,7 +68,7 @@ impl Themes {
                     dark: name,
                 });
         }
-        let group = root.group("theme");
+        let group = parent.group("theme");
         Themes {
             light: group
                 .setting("light")
@@ -99,8 +101,8 @@ pub struct FontSetting {
 }
 
 impl FontSetting {
-    fn read(root: &Group<'_>) -> FontSetting {
-        let group = root.group("font");
+    fn read(parent: &Group<'_>) -> FontSetting {
+        let group = parent.group("font");
         FontSetting {
             name: group
                 .setting("family")
@@ -168,18 +170,19 @@ impl Settings {
     }
 
     pub fn read(root: &Group<'_>) -> Settings {
+        let appearance = root.group("appearance");
         Settings {
-            opacity: root
+            opacity: appearance
                 .setting("opacity")
                 .and_then(|value| value.number(0.0..=1.0))
                 .unwrap_or(OPACITY),
-            placement: Placement::read(root),
+            placement: Placement::read(&appearance),
             hide_on_focus_loss: root
                 .setting("hide-on-focus-loss")
                 .and_then(|value| value.boolean())
                 .unwrap_or(HIDE_ON_FOCUS_LOSS),
-            themes: Themes::read(root),
-            font: FontSetting::read(root),
+            themes: Themes::read(&appearance),
+            font: FontSetting::read(&appearance),
         }
     }
 }
@@ -239,7 +242,8 @@ mod tests {
     #[test]
     fn reads_the_opacity_and_the_placement() {
         // Read an opacity and two settings of the placement.
-        let (settings, problems) = read("opacity 0.8\nplacement edge=\"bottom\" align=\"left\"");
+        let (settings, problems) =
+            read("appearance opacity=0.8 {\n    placement edge=\"bottom\" align=\"left\"\n}");
         // Each one is taken, without a problem.
         assert_eq!(settings.opacity, 0.8);
         assert_eq!(settings.placement.edge, Anchor::Bottom);
@@ -273,11 +277,12 @@ mod tests {
             dark: name,
         };
         // One name stands for both styles, without a problem.
-        let (settings, problems) = read("theme \"gnome-dark\"");
+        let (settings, problems) = read("appearance {\n    theme \"gnome-dark\"\n}");
         assert_eq!(settings.themes, both(ThemeName::GnomeDark));
         assert_eq!(problems, Vec::<String>::new());
         // A name for each style.
-        let (settings, problems) = read("theme light=\"gnome-dark\" dark=\"gnome-light\"");
+        let (settings, problems) =
+            read("appearance {\n    theme light=\"gnome-dark\" dark=\"gnome-light\"\n}");
         let swapped = Themes {
             light: ThemeName::GnomeDark,
             dark: ThemeName::GnomeLight,
@@ -285,12 +290,37 @@ mod tests {
         assert_eq!(settings.themes, swapped);
         assert_eq!(problems, Vec::<String>::new());
         // A name rappel lacks keeps the default, and is reported.
-        let (settings, problems) = read("theme dark=\"tango\"");
+        let (settings, problems) = read("appearance {\n    theme dark=\"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
-        assert_eq!(problems, ["1:7: dark takes gnome-light or gnome-dark"]);
-        let (settings, problems) = read("theme \"tango\"");
+        assert_eq!(problems, ["2:11: dark takes gnome-light or gnome-dark"]);
+        let (settings, problems) = read("appearance {\n    theme \"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
-        assert_eq!(problems, ["1:7: theme takes gnome-light or gnome-dark"]);
+        assert_eq!(problems, ["2:11: theme takes gnome-light or gnome-dark"]);
+    }
+
+    // Exercises the settings of the look outside the appearance group.
+    // Simulates a config.kdl written before the group: rappel reads none of
+    // them and reports each one, and still reads hide-on-focus-loss, which
+    // is no setting of the look.
+    #[test]
+    fn reads_the_look_only_in_the_appearance_group() {
+        // An opacity, a placement and hide-on-focus-loss at the top level.
+        let (settings, problems) =
+            read("opacity 0.8\nplacement height=\"50%\"\nhide-on-focus-loss #false");
+        // The look keeps its defaults, and each name is reported.
+        assert_eq!(
+            (settings.opacity, settings.placement),
+            (OPACITY, Placement::default())
+        );
+        assert_eq!(
+            problems,
+            [
+                "1:1: opacity is not a setting",
+                "2:1: placement is not a setting"
+            ]
+        );
+        // hide-on-focus-loss is read at the top level.
+        assert!(!settings.hide_on_focus_loss);
     }
 
     // Exercises the font group.
@@ -302,7 +332,7 @@ mod tests {
     #[test]
     fn reads_the_font() {
         // A family and a size, without a problem.
-        let (settings, problems) = read("font { family \"Ubuntu Mono\"; size 13 }");
+        let (settings, problems) = read("appearance { font { family \"Ubuntu Mono\"; size 13 }; }");
         let both = FontSetting {
             name: Some(FontDescription::parse("Ubuntu Mono")),
             size: Some(13.0),
@@ -310,7 +340,8 @@ mod tests {
         assert_eq!(settings.font, both);
         assert_eq!(problems, Vec::<String>::new());
         // A family read as a font name, with a weight and a size.
-        let (settings, problems) = read("font { family \"Ubuntu Mono Medium 13\"; }");
+        let (settings, problems) =
+            read("appearance { font { family \"Ubuntu Mono Medium 13\"; }; }");
         let name = settings.font.name.unwrap();
         assert_eq!(
             (name.family.as_deref(), name.weight, name.size),
@@ -322,14 +353,14 @@ mod tests {
         );
         assert_eq!(problems, Vec::<String>::new());
         // A size alone leaves the font name to the desktop.
-        let (settings, _) = read("font { size 10.5 }");
+        let (settings, _) = read("appearance { font { size 10.5 }; }");
         assert_eq!((settings.font.name, settings.font.size), (None, Some(10.5)));
         // A size out of range follows the desktop, and is reported.
-        let (settings, problems) = read("font { size 0 }");
+        let (settings, problems) = read("appearance { font { size 0 }; }");
         assert_eq!(settings.font, FontSetting::default());
-        assert_eq!(problems, ["1:13: size takes a number from 1 to 200"]);
+        assert_eq!(problems, ["1:26: size takes a number from 1 to 200"]);
         // An empty family follows the desktop too.
-        let (settings, _) = read("font { family \"\" }");
+        let (settings, _) = read("appearance { font { family \"\" }; }");
         assert_eq!(settings.font, FontSetting::default());
         // The printed group, without its slashdash, names GNOME's default.
         let printed = DEFAULTS.replace("/-font", "font");
@@ -379,16 +410,17 @@ mod tests {
     #[test]
     fn reports_wrong_and_unknown_settings() {
         // Read an opacity out of range and two misspelled settings.
-        let (settings, problems) = read("opacity 2\nopactiy 0.5\nplacement heigth=\"50%\"");
+        let (settings, problems) =
+            read("appearance {\n    opacity 2\n    opactiy 0.5\n    placement heigth=\"50%\"\n}");
         // Every setting keeps its default, and each mistake is reported at
         // its place.
         assert_eq!(settings, Settings::default());
         assert_eq!(
             problems,
             [
-                "1:9: opacity takes a number from 0 to 1",
-                "2:1: opactiy is not a setting",
-                "3:11: heigth is not a setting of placement",
+                "2:13: opacity takes a number from 0 to 1",
+                "3:5: opactiy is not a setting of appearance",
+                "4:15: heigth is not a setting of placement",
             ]
         );
     }

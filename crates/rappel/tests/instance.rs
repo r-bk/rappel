@@ -154,7 +154,7 @@ fn toggles_the_band_with_and_without_a_token() {
     let mut session = session(1);
     configure(
         &session,
-        "placement height=\"50%\"\nhide-on-focus-loss #false\n",
+        "appearance {\n    placement height=\"50%\"\n}\nhide-on-focus-loss #false\n",
     );
     // Start the reference client, which the band covers in part, then
     // rappel.
@@ -358,7 +358,7 @@ fn quits_the_running_rappel() {
 fn takes_the_focus_after_a_key_in_another_window() {
     logs();
     let mut session = session(1);
-    configure(&session, "placement height=\"50%\"\n");
+    configure(&session, "appearance {\n    placement height=\"50%\"\n}\n");
     let (client, below) = reference_client(&mut session);
     let mut band = Band::start(&mut session);
     for (round, with_token) in [false, true].into_iter().enumerate() {
@@ -392,7 +392,7 @@ fn keeps_the_focus_away_from_a_shown_band_with_a_stale_token() {
     let mut session = session(1);
     configure(
         &session,
-        "placement height=\"50%\"\nhide-on-focus-loss #false\n",
+        "appearance {\n    placement height=\"50%\"\n}\nhide-on-focus-loss #false\n",
     );
     let (client, below) = reference_client(&mut session);
     let band = Band::start(&mut session);

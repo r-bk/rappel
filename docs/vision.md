@@ -1127,10 +1127,12 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
     together, such as the two themes of 14.1, stay properties.
 
     ```kdl
-    placement height="50%"
-    font {
-        family "Ubuntu Sans Mono"
-        size 11
+    appearance {
+        placement height="50%"
+        font {
+            family "Ubuntu Sans Mono"
+            size 11
+        }
     }
     bind "Ctrl+Shift+T" { new-tab }
     ```
@@ -1149,6 +1151,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   comments when it writes a file. `serde_yaml` is deprecated, and
   `serde_yml` is unsound and unmaintained
   ([RUSTSEC-2025-0068](https://rustsec.org/advisories/RUSTSEC-2025-0068.html)).
+- Settings are grouped by what they are about. `appearance` holds those of
+  the look: the placement (8.3), the opacity (5.6.1), the themes (14.1) and
+  the font (10.1). A setting of another kind, such as `hide-on-focus-loss`
+  (5.1), stays at the top level.
 - Every setting defaults to following the system; the file only overrides.
 - Changes apply live.
 - Key bindings live in their own section.

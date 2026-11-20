@@ -27,7 +27,10 @@ fn shows_the_band_on_the_named_monitor() {
     logs();
     let mut session = session(2);
     // Start rappel on the second monitor.
-    configure(&session, "placement monitor=\"Meta-1\"\n");
+    configure(
+        &session,
+        "appearance {\n    placement monitor=\"Meta-1\"\n}\n",
+    );
     let mut rappel = start(&mut session, &[]);
     let window = focused(&session, APP_ID).unwrap().unwrap();
     // The window is maximized on that monitor, and not fullscreen.
@@ -67,7 +70,10 @@ fn places_the_band_as_with_auto_without_the_named_monitor() {
     logs();
     let mut session = session(2);
     // Start rappel with a monitor that the desktop does not have.
-    configure(&session, "placement monitor=\"Meta-9\"\n");
+    configure(
+        &session,
+        "appearance {\n    placement monitor=\"Meta-9\"\n}\n",
+    );
     let mut rappel = start(&mut session, &[]);
     let window = focused(&session, APP_ID).unwrap().unwrap();
     // The window is maximized on the monitor under the pointer. Once rappel
@@ -94,7 +100,10 @@ fn remaps_the_band_on_the_named_monitor() {
     let mut session = session(2);
     // Start rappel on the second monitor, and wait until its hotkey is
     // bound.
-    configure(&session, "placement {\n    monitor \"Meta-1\"\n}\n");
+    configure(
+        &session,
+        "appearance {\n    placement {\n        monitor \"Meta-1\"\n    }\n}\n",
+    );
     let mut rappel = start(&mut session, &[]);
     session
         .wait_for("the hotkey to be bound", |session| {
