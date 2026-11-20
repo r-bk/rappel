@@ -430,8 +430,8 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   that answers late delays the first frame by the rest of that time.
 - From step 6 the font is the desktop's monospace font: Ubuntu Sans Mono 11
   on Ubuntu, Adwaita Mono 11 on GNOME. Until now it was Ubuntu Mono 13.
-  `font { family "Ubuntu Mono"; size 13 }` brings it back, at a text
-  scaling factor of 1.
+  `appearance { font { family "Ubuntu Mono"; size 13 }; }` brings it
+  back, at a text scaling factor of 1.
 - From step 6 the antialiasing follows `font-antialiasing`. GNOME's
   default is `grayscale`
   ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in#L277-L278)),
