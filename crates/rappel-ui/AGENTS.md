@@ -58,9 +58,14 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   below it the lines that the binary gives, left-aligned 32 px from the
   left edge, in the regular style of the same fonts, with the block
   centered from top to bottom in the rest of the window, and over both a
-  line 1 px thick in the border color inside each edge. The window is at
-  least 360 px wide, with 32 px at the sides of the widest line and 24 px
-  above and below the lines.
+  line 1 px thick in the border color inside each edge. A line is a label,
+  and a value when it has one, which sits in a pill as libadwaita draws
+  the version of its About dialog: the value in the accent color, 18 px
+  from the ends of the pill and 3 px from its top and bottom, on the
+  accent at 10%, at 15% under the pointer and at 30% while pressed. Each
+  line takes a cell and 9 px, room for its pill and 3 px above it. The pill
+  is what the pointer hits. The window is at least 360 px wide, with 32 px
+  at the sides of the widest line and 24 px above and below the lines.
 - `TabBarView` lays out the tab bar of vision 5.3 in the sizes of Chrome's
   tabs: a bar 41 px tall, tabs 34 px tall and 256 px wide at most that
   overlap by 18 px, with top corners of 10 px and curves of 12 px where
