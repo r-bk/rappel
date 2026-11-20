@@ -26,16 +26,21 @@ fn prints_the_defaults() {
     // Run the command without a Wayland display.
     let output = rappel().args(["config", "defaults"]).output().unwrap();
     // It succeeds, prints nothing on stderr, and prints the placement, the
-    // opacity, hide-on-focus-loss, the themes and, commented out, the font
-    // group, since the font follows the desktop.
+    // opacity, the themes and, commented out, the font group, since the
+    // font follows the desktop, in the appearance group, then
+    // hide-on-focus-loss.
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.starts_with("placement {\n"), "{text}");
+    assert!(
+        text.starts_with("appearance {\n    placement {\n"),
+        "{text}"
+    );
     assert!(
         text.ends_with(
-            "opacity 1.0\nhide-on-focus-loss #true\ntheme light=\"gnome-light\" dark=\"gnome-dark\"\n\
-             /-font {\n    family \"Adwaita Mono\"\n    size 11\n}\n"
+            "    opacity 1.0\n    theme light=\"gnome-light\" dark=\"gnome-dark\"\n\
+             \x20   /-font {\n        family \"Adwaita Mono\"\n        size 11\n    }\n}\n\
+             hide-on-focus-loss #true\n"
         ),
         "{text}"
     );
@@ -43,13 +48,14 @@ fn prints_the_defaults() {
     // file takes.
     let config = Config::parse(text.as_bytes());
     let root = config.root();
-    let placement = root.group("placement");
+    let appearance = root.group("appearance");
+    let placement = appearance.group("placement");
     for key in ["edge", "monitor", "width", "height", "align", "gap"] {
         assert!(placement.setting(key).is_some(), "{key}");
     }
-    assert!(root.setting("opacity").is_some());
+    assert!(appearance.setting("opacity").is_some());
     assert!(root.setting("hide-on-focus-loss").is_some());
-    let theme = root.group("theme");
+    let theme = appearance.group("theme");
     for key in ["light", "dark"] {
         assert!(theme.setting(key).is_some(), "{key}");
     }

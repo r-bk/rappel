@@ -290,7 +290,7 @@ fn shows_the_sample_on_a_translucent_band() {
         .pixel(points.background.0, points.background.1));
     assert!(desktop.iter().any(|&c| c >= 32), "the desktop is too dark");
     // Start rappel at 80 percent opacity, which is an alpha of 204.
-    configure(&session, "opacity 0.8\n");
+    configure(&session, "appearance opacity=0.8\n");
     let mut rappel = start(&mut session, &[]);
     // The sample's top-left full block has the foreground of the palette,
     // and the background shows its background at an alpha of 204 over the
@@ -506,7 +506,7 @@ fn hides_on_a_close_request() {
 fn hides_when_another_window_takes_the_focus() {
     logs();
     let mut session = session(1);
-    configure(&session, "placement height=\"50%\"\n");
+    configure(&session, "appearance {\n    placement height=\"50%\"\n}\n");
     // Start the reference client, which the band covers in part, then
     // rappel, whose band takes the focus.
     let (client, below) = reference_client(&mut session);

@@ -90,7 +90,10 @@ fn places_the_band_at_the_bottom_edge() {
     logs();
     let mut session = session(1);
     // Write the edge and the height as properties of the placement.
-    configure(&session, "placement edge=\"bottom\" height=\"40%\"\n");
+    configure(
+        &session,
+        "appearance {\n    placement edge=\"bottom\" height=\"40%\"\n}\n",
+    );
     let (width, height, [x, y, area_width, area_height]) = band(&session, 0.8, 0.4);
     // Start rappel: the band touches the bottom of the work area, and the
     // desktop shows above and beside it.
@@ -115,7 +118,7 @@ fn places_a_narrow_band_on_the_right() {
     // Write the width and the alignment as child nodes of the placement.
     configure(
         &session,
-        "placement {\n    width \"50%\"\n    align \"right\"\n}\n",
+        "appearance {\n    placement {\n        width \"50%\"\n        align \"right\"\n    }\n}\n",
     );
     let (width, height, [x, y, area_width, _]) = band(&session, 0.5, 0.8);
     // Start rappel: the band touches the right edge of the work area, and
@@ -135,7 +138,10 @@ fn leaves_a_gap_above_the_band() {
     logs();
     let mut session = session(1);
     // Write the gap as a property, and the height as a child node.
-    configure(&session, "placement gap=40 {\n    height \"50%\"\n}\n");
+    configure(
+        &session,
+        "appearance {\n    placement gap=40 {\n        height \"50%\"\n    }\n}\n",
+    );
     let (width, height, [x, y, area_width, _]) = band(&session, 0.8, 0.5);
     // Start rappel: the desktop shows in the gap above the band.
     let mut rappel = start(&mut session);
@@ -153,7 +159,10 @@ fn logs_wrong_settings_and_keeps_the_defaults() {
     logs();
     let mut session = session(1);
     // Write the two mistakes.
-    configure(&session, "opacity 2\nplacement heigth=\"50%\"\n");
+    configure(
+        &session,
+        "appearance opacity=2 {\n    placement heigth=\"50%\"\n}\n",
+    );
     let band = default_band(&session);
     // Start rappel: the band is opaque, 80% wide and high, in the middle of
     // the top edge.
@@ -164,11 +173,11 @@ fn logs_wrong_settings_and_keeps_the_defaults() {
     let path = path.display();
     assert!(logged(
         session.dir(),
-        &format!("{path}:1:9: opacity takes a number from 0 to 1")
+        &format!("{path}:1:12: opacity takes a number from 0 to 1")
     ));
     assert!(logged(
         session.dir(),
-        &format!("{path}:2:11: heigth is not a setting of placement")
+        &format!("{path}:2:15: heigth is not a setting of placement")
     ));
 }
 
@@ -183,7 +192,10 @@ fn reads_the_file_that_the_command_line_names() {
     let mut session = session(1);
     // Write a file at the XDG path, and name the fixture on the command
     // line.
-    configure(&session, "placement edge=\"bottom\" height=\"40%\"\n");
+    configure(
+        &session,
+        "appearance {\n    placement edge=\"bottom\" height=\"40%\"\n}\n",
+    );
     let named = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/narrow.kdl");
     let (width, height, [x, y, area_width, _]) = band(&session, 0.5, 0.8);
     // Start rappel: the band is half as wide, on the right, at the top and

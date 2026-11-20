@@ -1,1 +1,3 @@
-placement width="50%" align="right"
+appearance {
+    placement width="50%" align="right"
+}

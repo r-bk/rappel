@@ -108,7 +108,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   read, since a name that no setting has is a problem only then. A file at
   the XDG path that cannot be read, and any file that does not parse,
   leaves every default, and a wrong value leaves the default of its
-  setting. The opacity applies in both modes, the placement and
+  setting. The `appearance` group holds the placement, the opacity, the
+  themes and the font, and `hide-on-focus-loss` stays at the top level
+  (vision 15). The opacity applies in both modes, the placement and
   `hide-on-focus-loss` to the band alone.
 - `rappel config defaults` prints `DEFAULTS` and reads no file. A test
   reads that text back as the defaults that rappel takes, so the two
