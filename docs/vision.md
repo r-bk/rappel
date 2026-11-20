@@ -204,9 +204,10 @@ Tabs behave like Guake's and look like Google Chrome's:
 - `opacity` sets how opaque the background is, from `0.0` to `1.0`. The
   default is `1.0`, opaque as in Ptyxis; Guake-style translucency is one
   setting away.
-- It applies to the terminal's default background, the tab bar and the
-  system monitor panel, in drop-down mode and in window mode, where the
-  header bar follows it too.
+- It applies to the terminal's default background, which the active tab
+  shares, and to the system monitor panel, in drop-down mode and in window
+  mode.
+- The tab bar and the header bar stay opaque.
 - Text, the cursor and the selection always stay fully opaque.
 - Backgrounds that programs set (SGR colors) stay opaque by default, so
   status lines and editor themes keep their contrast. A setting makes them
@@ -1100,6 +1101,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   background, or the foreground at 10% while the window lacks the focus,
   and its text keeps its colors, as libadwaita selects text
   ([_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L61-L70)).
+  The selected row of the tab list (5.3) takes the accent at 25%, as
+  libadwaita selects a row in a view
+  ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L282)).
 - High contrast raises the opacity of borders and dimmed parts and keeps
   the colors, as libadwaita does
   ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L322-L335)).
