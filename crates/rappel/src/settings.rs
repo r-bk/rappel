@@ -4,12 +4,15 @@ use rappel_config::{Config, Group};
 use rappel_linux::{ColorScheme, Desktop, Placement};
 use rappel_text::FontDescription;
 use rappel_ui::Theme;
+use tracing_subscriber::filter::{Directive, LevelFilter};
 
 use crate::{Error, errors::kind::*};
 
 const OPACITY: f64 = 1.0;
 const HIDE_ON_FOCUS_LOSS: bool = true;
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
+pub const LOG_LEVEL: &str = "warn";
+const LOG_FILTERS: &str = "a level or a filter, such as \"info\" or \"warn,rappel_render=debug\"";
 const THEMES: &[(&str, ThemeName)] = &[
     ("gnome-light", ThemeName::GnomeLight),
     ("gnome-dark", ThemeName::GnomeDark),
@@ -32,6 +35,7 @@ pub const DEFAULTS: &str = r#"appearance {
     }
 }
 hide-on-focus-loss #true
+log-level "warn"
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +127,7 @@ pub struct Settings {
     pub hide_on_focus_loss: bool,
     pub themes: Themes,
     pub font: FontSetting,
+    pub log_level: String,
 }
 
 impl Default for Settings {
@@ -133,15 +138,18 @@ impl Default for Settings {
             hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
             themes: Themes::default(),
             font: FontSetting::default(),
+            log_level: LOG_LEVEL.to_owned(),
         }
     }
 }
 
 impl Settings {
-    pub fn load(named: Option<&Path>) -> Result<Settings, Error> {
+    pub fn load(
+        named: Option<&Path>,
+        follow_log_level: impl FnOnce(&str),
+    ) -> Result<Settings, Error> {
         let (path, config) = match named {
             Some(path) => {
-                tracing::info!(path = %path.display(), "rappel reads its settings from the file that --config names");
                 let Some(config) = Config::load(path)? else {
                     tracing::warn!(path = %path.display(), "the file that --config names does not exist");
                     return NO_SUCH_FILE.into();
@@ -155,14 +163,20 @@ impl Settings {
                     );
                     return Ok(Settings::default());
                 };
-                tracing::info!(path = %path.display(), "rappel reads its settings from this file, if it exists");
                 let Ok(Some(config)) = Config::load(&path) else {
+                    tracing::info!(path = %path.display(), "rappel reads its settings from this file, if it exists");
                     return Ok(Settings::default());
                 };
                 (path, config)
             }
         };
         let settings = Settings::read(&config.root());
+        follow_log_level(&settings.log_level);
+        if named.is_some() {
+            tracing::info!(path = %path.display(), "rappel reads its settings from the file that --config names");
+        } else {
+            tracing::info!(path = %path.display(), "rappel reads its settings from this file, if it exists");
+        }
         for problem in config.problems() {
             tracing::warn!("{}:{problem}", path.display());
         }
@@ -183,8 +197,22 @@ impl Settings {
                 .unwrap_or(HIDE_ON_FOCUS_LOSS),
             themes: Themes::read(&appearance),
             font: FontSetting::read(&appearance),
+            log_level: root
+                .setting("log-level")
+                .and_then(|value| value.parsed(LOG_FILTERS, log_level))
+                .unwrap_or_else(|| LOG_LEVEL.to_owned()),
         }
     }
+}
+
+fn log_level(text: &str) -> Option<String> {
+    let directives = text.split(',').all(|directive| {
+        let level = directive.rsplit('=').next().unwrap_or_default().trim();
+        !level.is_empty()
+            && level.parse::<LevelFilter>().is_ok()
+            && directive.parse::<Directive>().is_ok()
+    });
+    directives.then(|| text.to_owned())
 }
 
 #[cfg(test)]
@@ -217,14 +245,19 @@ mod tests {
     fn loads_the_named_file() {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         // The named file gives the settings.
-        let settings = Settings::load(Some(&fixtures.join("narrow.kdl"))).unwrap();
+        let settings = Settings::load(Some(&fixtures.join("narrow.kdl")), |_| {}).unwrap();
         assert_eq!(settings.placement.width, 0.5);
         assert_eq!(settings.placement.align, Align::Right);
+        // Its log level is followed once the file is read.
+        let mut followed = None;
+        let follow = |level: &str| followed = Some(level.to_owned());
+        Settings::load(Some(&fixtures.join("info.kdl")), follow).unwrap();
+        assert_eq!(followed.as_deref(), Some("info"));
         // A missing file is an error of the command line.
-        let error = Settings::load(Some(&fixtures.join("missing.kdl"))).unwrap_err();
+        let error = Settings::load(Some(&fixtures.join("missing.kdl")), |_| {}).unwrap_err();
         assert_eq!(error.kind(), NO_SUCH_FILE);
         // A file that cannot be read is an error of rappel-config.
-        let error = Settings::load(Some(&fixtures)).unwrap_err();
+        let error = Settings::load(Some(&fixtures), |_| {}).unwrap_err();
         assert_eq!(error.category(), category::CONFIG);
     }
 
@@ -296,6 +329,39 @@ mod tests {
         let (settings, problems) = read("appearance {\n    theme \"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
         assert_eq!(problems, ["2:11: theme takes gnome-light or gnome-dark"]);
+    }
+
+    // Exercises the log level.
+    // Simulates a user who raises it to info, one who gives a filter with a
+    // level for one crate, one who writes a word that names no level, which
+    // tracing-subscriber would take for a crate and so hide every log, one
+    // whose filter does not parse, and one who leaves the level empty, alone
+    // or after a crate.
+    #[test]
+    fn reads_the_log_level() {
+        // A level, without a problem.
+        let (settings, problems) = read("log-level \"info\"");
+        assert_eq!(settings.log_level, "info");
+        assert_eq!(problems, Vec::<String>::new());
+        // A filter with a level for one crate.
+        let (settings, _) = read("log-level \"warn,rappel_render=debug\"");
+        assert_eq!(settings.log_level, "warn,rappel_render=debug");
+        // A word that names no level keeps the default, and is reported.
+        let wanted =
+            "log-level takes a level or a filter, such as \"info\" or \"warn,rappel_render=debug\"";
+        let (settings, problems) = read("log-level \"verbose\"");
+        assert_eq!(settings.log_level, LOG_LEVEL);
+        assert_eq!(problems, [format!("1:11: {wanted}")]);
+        // A filter that does not parse keeps the default, and is reported.
+        let (settings, problems) = read("log-level \"rappel=loud\"");
+        assert_eq!(settings.log_level, LOG_LEVEL);
+        assert_eq!(problems, [format!("1:11: {wanted}")]);
+        // An empty level keeps the default, and is reported.
+        for empty in ["", "rappel="] {
+            let (settings, problems) = read(&format!("log-level \"{empty}\""));
+            assert_eq!(settings.log_level, LOG_LEVEL, "{empty}");
+            assert_eq!(problems, [format!("1:11: {wanted}")], "{empty}");
+        }
     }
 
     // Exercises the settings of the look outside the appearance group.

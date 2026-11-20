@@ -5,6 +5,7 @@ mod blink;
 mod font;
 mod frame;
 mod io;
+mod logging;
 mod pointer;
 mod settings;
 mod strip;
@@ -41,6 +42,7 @@ use crate::{
     errors::{Error, category, kind::*},
     frame::{Frame, Hit, MARGIN},
     io::Io,
+    logging::Logging,
     pointer::Pointer,
     settings::{DEFAULTS, FontSetting, Settings},
     strip::{Action, Strip},
@@ -99,15 +101,10 @@ enum AfterExit {
 }
 
 fn main() -> ExitCode {
-    let filter = tracing_subscriber::EnvFilter::try_from_env("RAPPEL_LOG")
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
+    let logging = Logging::start();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let result = Command::parse(&args).and_then(|command| match command {
-        Command::Run(options) => start(&options),
+        Command::Run(options) => start(&options, &logging),
         Command::Quit => quit(),
         Command::Defaults => print_defaults(),
     });
@@ -133,11 +130,12 @@ fn print_defaults() -> Result<(), Error> {
     Ok(())
 }
 
-fn start(options: &Options) -> Result<(), Error> {
+fn start(options: &Options, logging: &Logging) -> Result<(), Error> {
     let config = options.config.as_deref();
+    let follow = |level: &str| logging.set_level(level);
     let request = match options.mode {
         Mode::Window => {
-            let settings = Settings::load(config)?;
+            let settings = Settings::load(config, follow)?;
             return run(options, &settings, None, None);
         }
         Mode::Show => Some(Request::Show),
@@ -171,7 +169,7 @@ fn start(options: &Options) -> Result<(), Error> {
             }
         }
     };
-    let settings = Settings::load(config)?;
+    let settings = Settings::load(config, follow)?;
     run(options, &settings, Some(resident), token)
 }
 

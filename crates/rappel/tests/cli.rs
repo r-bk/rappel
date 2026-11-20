@@ -28,7 +28,7 @@ fn prints_the_defaults() {
     // It succeeds, prints nothing on stderr, and prints the placement, the
     // opacity, the themes and, commented out, the font group, since the
     // font follows the desktop, in the appearance group, then
-    // hide-on-focus-loss.
+    // hide-on-focus-loss and the log level.
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
@@ -40,7 +40,7 @@ fn prints_the_defaults() {
         text.ends_with(
             "    opacity 1.0\n    theme light=\"gnome-light\" dark=\"gnome-dark\"\n\
              \x20   /-font {\n        family \"Adwaita Mono\"\n        size 11\n    }\n}\n\
-             hide-on-focus-loss #true\n"
+             hide-on-focus-loss #true\nlog-level \"warn\"\n"
         ),
         "{text}"
     );
@@ -55,11 +55,58 @@ fn prints_the_defaults() {
     }
     assert!(appearance.setting("opacity").is_some());
     assert!(root.setting("hide-on-focus-loss").is_some());
+    assert!(root.setting("log-level").is_some());
     let theme = appearance.group("theme");
     for key in ["light", "dark"] {
         assert!(theme.setting(key).is_some(), "{key}");
     }
     assert_eq!(config.problems(), vec![]);
+}
+
+// Exercises the log level of config.kdl.
+// Simulates window mode without a compositor, started with a file that
+// raises the level to info, with one that lowers it to error, and with the
+// second one again while RAPPEL_LOG is set, and with the first one while
+// RAPPEL_LOG does not parse: the line that names the file shows at info,
+// the warning about the compositor hides at error, and RAPPEL_LOG wins over
+// the file, falling back to warn when it does not parse, as before.
+#[test]
+fn follows_the_log_level_of_the_config_file() {
+    let stderr = |name: &str, variable: Option<&str>| {
+        let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+        let mut command = rappel();
+        command
+            .args(["--window", "--config", &path])
+            .env_remove("RAPPEL_LOG");
+        if let Some(variable) = variable {
+            command.env("RAPPEL_LOG", variable);
+        }
+        let output = command.output().unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let read = "rappel reads its settings from the file that --config names";
+    let warned = |text: &str| {
+        text.lines()
+            .any(|line| line.contains(" WARN ") && line.contains("Wayland compositor"))
+    };
+    // At info, rappel names the file that it read, and warns that it finds
+    // no compositor.
+    let text = stderr("info.kdl", None);
+    assert!(text.contains(read), "{text}");
+    assert!(warned(&text), "{text}");
+    // At error, neither line shows, and the error still ends rappel.
+    let text = stderr("quiet.kdl", None);
+    assert!(!text.contains(read), "{text}");
+    assert!(!warned(&text), "{text}");
+    assert!(text.starts_with("rappel: "), "{text}");
+    // RAPPEL_LOG wins over the file.
+    let text = stderr("quiet.kdl", Some("info"));
+    assert!(text.contains(read), "{text}");
+    // A RAPPEL_LOG that does not parse wins too, with warn.
+    let text = stderr("info.kdl", Some("rappel=loud"));
+    assert!(!text.contains(read), "{text}");
+    assert!(warned(&text), "{text}");
 }
 
 // Exercises `rappel config` without its command.
