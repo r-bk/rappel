@@ -104,6 +104,10 @@ impl TerminalView {
         self.cursor_shown = shown;
     }
 
+    pub fn lay_out_again(&mut self) {
+        self.layout.context = None;
+    }
+
     pub fn set_theme(&mut self, theme: Theme) {
         if self.theme != theme {
             self.theme = theme;
@@ -1489,6 +1493,36 @@ mod tests {
             .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
             .unwrap();
         assert!(!scene.rows[0].damaged);
+    }
+
+    // Exercises laying out every row again on demand.
+    // Simulates a switch back to a tab whose terminal did not change while
+    // another tab showed, whose rows had the same ids in the renderer.
+    #[test]
+    fn lays_out_every_row_again_when_asked() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut fonts =
+            Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap();
+        let mut term = terminal(4, 2, &format!("{HIDE_CURSOR}a\r\nb"));
+        let mut snap = snapshot(&mut term);
+        let mut view = TerminalView::new(theme());
+        let mut damaged = |view: &mut TerminalView, snap: &mut Snapshot| {
+            term.snapshot(snap);
+            let scene = view
+                .scene(snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
+                .unwrap();
+            scene.rows.iter().map(|row| row.damaged).collect::<Vec<_>>()
+        };
+        // The first frame lays out both rows, and the next one neither.
+        assert_eq!(damaged(&mut view, &mut snap), [true, true]);
+        assert_eq!(damaged(&mut view, &mut snap), [false, false]);
+        // Asked to, the view lays out every row again, once.
+        view.lay_out_again();
+        assert_eq!(damaged(&mut view, &mut snap), [true, true]);
+        assert_eq!(damaged(&mut view, &mut snap), [false, false]);
     }
 
     // Exercises a change of the fonts.
