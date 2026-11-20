@@ -71,10 +71,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   inside its edge, in its color over the bar's, and above it the hover
   fills, the dividers, the titles and the icons, so that no corner of the
   bar covers a hover. Under the terminal it lays the bar out mirrored from top to
-  bottom. It lays out again only when its titles, active tab, hover,
-  side, focus, colors, width, scale, fonts or left edge change, and finds
-  what the pointer hits at a place in the pixels of the scene, from its
-  last layout.
+  bottom. The binary gives it the slots of the tabs for each frame, the
+  gaps of closed tabs among them, each with its share of a tab's width and
+  its shift, and the dragged tab with its place, all in tabs; it holds no
+  clock. It lays out again only when its titles, active tab, slots,
+  dragged tab, hover, side, focus, colors, width, scale, fonts or left
+  edge change, and finds what the pointer hits at a place in the pixels
+  of the scene, from its last layout, the dragged tab first.
 - `TabListView` lays out the tab list as two rows drawn over the
   terminal: its frame, and its selected row with the text. It grows from
   the edge of the bar that the binary gives away from the bar, and shows
