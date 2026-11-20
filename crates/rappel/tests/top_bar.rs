@@ -215,9 +215,27 @@ fn shows_about_in_a_window_of_its_own() {
     let watcher = session.start_watcher().unwrap();
     let mut band = Band::start(&mut session);
     let item = registered(&mut session, &watcher);
-    // About opens a window of its own with the focus, under a strip as in
-    // window mode, with rappel's background below it.
-    open_about(&mut session, &item);
+    // About opens a window of its own with the focus, under a strip, with
+    // rappel's background below it, and a line of 1 px in the border color
+    // inside its left edge.
+    let window = open_about(&mut session, &item);
+    let theme = theme();
+    let (line, background) = (theme.strip.line, theme.palette.background);
+    let mix = |top: u8, bottom: u8| {
+        let a = u32::from(line.a);
+        ((u32::from(top) * a + u32::from(bottom) * (255 - a) + 127) / 255) as u8
+    };
+    let edge = [
+        mix(line.r, background.r),
+        mix(line.g, background.g),
+        mix(line.b, background.b),
+    ];
+    let frame = session.frame().unwrap();
+    let left = rgb(frame.pixel(window.x as u32, window.y as u32 + 60));
+    assert!(
+        left.iter().zip(edge).all(|(a, b)| a.abs_diff(b) <= 1),
+        "{left:?} {edge:?}"
+    );
     // rappel shows the version, the first 10 characters of the commit of
     // this tree with its dirty flag, the build time and the copyright line
     // of LICENSE, and logs them as it opens the window.

@@ -1,15 +1,18 @@
 use rappel_text::Error;
 
-use crate::{FontStyle, Fonts, Glyph, Placed, Rgba, Row, StripView, Theme};
+use crate::{FontStyle, Fonts, Glyph, Placed, Rect, Rgba, Row, StripView, Theme};
 
 const PADDING_X: f64 = 32.0;
 const PADDING_Y: f64 = 24.0;
 const MIN_WIDTH: f64 = 360.0;
+const LINE: f64 = 1.0;
 
 pub struct AboutView {
     lines: Vec<String>,
     color: Rgba,
+    border: Rgba,
     strip: StripView,
+    edges: Vec<Rect>,
     glyphs: Vec<Glyph>,
     placed: Vec<Placed>,
 }
@@ -19,7 +22,9 @@ impl AboutView {
         AboutView {
             lines,
             color: theme.palette.foreground,
+            border: theme.strip.line,
             strip: StripView::new(title, false, theme.strip),
+            edges: Vec::new(),
             glyphs: Vec::new(),
             placed: Vec::new(),
         }
@@ -27,6 +32,7 @@ impl AboutView {
 
     pub fn set_theme(&mut self, theme: &Theme) {
         self.color = theme.palette.foreground;
+        self.border = theme.strip.line;
         self.strip.set_colors(theme.strip);
     }
 
@@ -56,7 +62,7 @@ impl AboutView {
         fonts: &mut Fonts,
         scale: f64,
         (width, height): (u32, u32),
-    ) -> Result<[Row<'_>; 2], Error> {
+    ) -> Result<[Row<'_>; 3], Error> {
         let cell = fonts.cell(scale)?;
         let top = StripView::height(scale);
         let lines = u32::try_from(self.lines.len()).unwrap_or(u32::MAX);
@@ -78,6 +84,23 @@ impl AboutView {
                     color,
                 }));
         }
+        let line = device(LINE, scale).max(1).min(width / 2).min(height / 2);
+        let side = height - 2 * line;
+        self.edges.clear();
+        for (x, y, w, h) in [
+            (0, 0, width, line),
+            (0, height - line, width, line),
+            (0, line, line, side),
+            (width - line, line, line, side),
+        ] {
+            self.edges.push(Rect {
+                x: x as i32,
+                y: y as i32,
+                width: w,
+                height: h,
+                color: self.border,
+            });
+        }
         let strip = self.strip.row(fonts, scale, (0, 0), width)?;
         let body = Row {
             id: 1,
@@ -88,7 +111,16 @@ impl AboutView {
             glyphs: &self.glyphs,
             decorations: &[],
         };
-        Ok([strip, body])
+        let edges = Row {
+            id: 2,
+            y: 0,
+            damaged: true,
+            backgrounds: &self.edges,
+            corners: &[],
+            glyphs: &[],
+            decorations: &[],
+        };
+        Ok([strip, body, edges])
     }
 
     fn place(
@@ -159,8 +191,25 @@ mod tests {
         assert_eq!(height, 37 + 48 + 2 * cell.height);
         // The strip comes first, at the top, and the lines below it, inside
         // the window, starting at the padding on the left.
-        let [strip, body] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        let [strip, body, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
         assert_eq!((strip.y, body.y), (0, 37));
+        // A line of 1 px in the border color runs inside each edge, over
+        // the strip, as libadwaita frames a window without a shadow.
+        let lines: Vec<_> = edges
+            .backgrounds
+            .iter()
+            .map(|rect| (rect.x, rect.y, rect.width, rect.height, rect.color))
+            .collect();
+        let border = theme.strip.line;
+        assert_eq!(
+            lines,
+            [
+                (0, 0, width, 1, border),
+                (0, height as i32 - 1, width, 1, border),
+                (0, 1, 1, height - 2, border),
+                (width as i32 - 1, 1, 1, height - 2, border),
+            ]
+        );
         assert!(!body.glyphs.is_empty());
         let left = body.glyphs.iter().map(|glyph| glyph.x).min().unwrap();
         let right = body
@@ -190,8 +239,9 @@ mod tests {
         // A new theme colors the lines and the strip.
         let light = Theme::gnome(ColorScheme::Light, None, false);
         view.set_theme(&light);
-        let [strip, body] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        let [strip, body, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
         assert_eq!(strip.backgrounds[0].color, light.strip.backdrop);
+        assert_eq!(edges.backgrounds[0].color, light.strip.line);
         assert!(
             body.glyphs
                 .iter()
