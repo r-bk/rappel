@@ -17,6 +17,8 @@ use rappel_ui::{FontSpec, Fonts};
 const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
 const STRIP_HEIGHT: i32 = 37;
+const TAB_BAR_HEIGHT: i32 = 41;
+const TOP: i32 = STRIP_HEIGHT + TAB_BAR_HEIGHT;
 const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
 const STRIP_BACKDROP: [u8; 3] = [0x22, 0x22, 0x26];
 const BTN_LEFT: u32 = 0x110;
@@ -92,10 +94,10 @@ fn bright(frame: &Frame, [left, top, right, bottom]: [i32; 4]) -> bool {
 
 // Exercises window mode of the rappel binary on GNOME Shell.
 // Simulates rappel started with --window on a shell that prints the
-// sample: a window of 80 by 24 cells and the strip above them opens,
-// rather than a band over the work area, starts the shell on a grid of
-// that size, shows the sample from the top left corner below the strip,
-// and binds no hotkey.
+// sample: a window of 80 by 24 cells, with the strip and the tab bar above
+// them, opens rather than a band over the work area, starts the shell on
+// a grid of that size, shows the sample from the top left corner below
+// the tab bar, and binds no hotkey.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn opens_a_window_of_80_by_24_cells() {
@@ -104,17 +106,17 @@ fn opens_a_window_of_80_by_24_cells() {
     // Start rappel in window mode; it takes the focus.
     let mut rappel = start(&mut session, &["--window"]);
     let window = focused(&session, APP_ID).unwrap().unwrap();
-    // The window holds 80 by 24 cells and the strip, and is not
-    // maximized.
+    // The window holds 80 by 24 cells, the strip and the tab bar, and is
+    // not maximized.
     let (width, height) = cell();
     assert_eq!(
         (window.width, window.height),
-        (80 * width, 24 * height + STRIP_HEIGHT)
+        (80 * width, 24 * height + TOP)
     );
     assert!(!maximized(&session, &window));
     // The full block in the top left corner of the sample shows in the
-    // top left corner of the terminal, below the strip.
-    let block = ((window.x + 3) as u32, (window.y + STRIP_HEIGHT + 3) as u32);
+    // top left corner of the terminal, below the strip and the tab bar.
+    let block = ((window.x + 3) as u32, (window.y + TOP + 3) as u32);
     session
         .wait_for("the sample in the window", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -144,7 +146,7 @@ fn keeps_the_window_when_it_loses_the_focus() {
     let mut rappel = start(&mut session, &["--window"]);
     let window = shown(&mut session, &mut rappel);
     let strip = ((window.x + 3) as u32, (window.y + 3) as u32);
-    let block = ((window.x + 3) as u32, (window.y + STRIP_HEIGHT + 3) as u32);
+    let block = ((window.x + 3) as u32, (window.y + TOP + 3) as u32);
     session
         .wait_for("the sample in the window", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -177,7 +179,7 @@ fn keeps_the_window_when_it_loses_the_focus() {
 // Simulates a shell that sets its title with OSC 2 and prints a full
 // block: the strip shows the title and the cross of the close button in
 // white on its own background, the title of the window follows, and the
-// terminal starts below the strip.
+// terminal starts below the strip and the tab bar.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_title_in_a_strip_above_the_terminal() {
@@ -188,14 +190,14 @@ fn shows_the_title_in_a_strip_above_the_terminal() {
     let vars = [("VK_DRIVER_FILES", lavapipe()), ("SHELL", script.into())];
     let mut rappel = start_with(&mut session, &["--window"], vars);
     // The window takes the title that the shell set, and the block shows
-    // below the strip.
+    // below the strip and the tab bar.
     let window = session
         .wait_for("the title and the block", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
             let Some(window) = focused(session, APP_ID)? else {
                 return Ok(None);
             };
-            let block = (window.x + 3, window.y + STRIP_HEIGHT + 3);
+            let block = (window.x + 3, window.y + TOP + 3);
             let pixel = rgb(session.frame()?.pixel(block.0 as u32, block.1 as u32));
             Ok((window.title == "Notes in vim" && pixel == foreground()).then_some(window))
         })
@@ -464,11 +466,12 @@ fn resizes_from_a_transparent_margin() {
             Ok(focused(session, APP_ID)?.filter(|window| (window.width, window.height) == grown))
         })
         .unwrap();
-    // The terminal still starts below the strip, at the left edge.
+    // The window keeps its place, so the terminal still starts below the
+    // strip and the tab bar, at the left edge.
     let after = shown(&mut session, &mut rappel);
     assert_eq!((after.x, after.y), (before.x, before.y));
     // A drag far up and to the left stops at the smallest window: the
-    // strip with room for its close button, and one row.
+    // strip with room for its close button, the tab bar, and one row.
     let corner = (
         f64::from(after.x + after.width + 6),
         f64::from(after.y + after.height + 6),
@@ -482,7 +485,7 @@ fn resizes_from_a_transparent_margin() {
             .unwrap();
     }
     session.release_button(BTN_LEFT).unwrap();
-    let smallest = (38, STRIP_HEIGHT + cell().1);
+    let smallest = (38, TOP + cell().1);
     session
         .wait_for("the smallest window", |session| {
             assert!(!rappel.has_exited(), "rappel exited");

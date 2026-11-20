@@ -18,6 +18,7 @@ mod errors {
 }
 
 use std::{
+    collections::VecDeque,
     ffi::OsString,
     io::Write,
     path::Path,
@@ -26,22 +27,25 @@ use std::{
 };
 
 use rappel_linux::{
-    Claim, Desktop, Event, Forwarded, Name, Platform, PlatformOptions, PointerEvent, PointerKind,
-    PointerShape, Request, Requests, Selection, Shortcut,
+    Anchor, Claim, Desktop, Event, Forwarded, Name, Platform, PlatformOptions, PointerEvent,
+    PointerKind, PointerShape, Request, Requests, Selection, Shortcut, Waker,
 };
 use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::CellMetrics;
-use rappel_ui::{FontSpec, Fonts, Rgba, Scene, StripView, Theme};
-use rappel_vt::{Colors, CopyTarget, KeyAction};
+use rappel_ui::{
+    FontSpec, Fonts, ListAnchor, ListHit, Rgba, Scene, StripView, TabBarView, TabHit, TabListView,
+    Theme,
+};
+use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
 
 use crate::{
     about::About,
     args::{Command, Mode, Options},
-    bindings::{Binding, Bindings},
+    bindings::{Binding, Bindings, ListKey, list_key},
     blink::Blink,
     errors::{Error, category, kind::*},
-    frame::{Frame, Hit, MARGIN},
+    frame::{Bar, Frame, Hit, MARGIN},
     logging::Logging,
     pointer::Pointer,
     settings::{DEFAULTS, FontSetting, Settings},
@@ -92,6 +96,19 @@ impl Sync {
             Sync::Off | Sync::Expired => None,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabAction {
+    New,
+    Close(usize),
+    Switch(usize),
+    Previous,
+    Next,
+    Scroll(bool),
+    MoveLeft,
+    MoveRight,
+    List,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,11 +282,11 @@ fn run(
     )?;
     log_font(
         ui_fonts.spec(),
-        "the strip and the About window draw this font",
+        "the strip, the tabs and the About window draw this font",
     );
     if window {
         let cell = fonts.cell(1.0)?;
-        let height = WINDOW_ROWS * cell.height + StripView::height(1.0);
+        let height = WINDOW_ROWS * cell.height + StripView::height(1.0) + TabBarView::height(1.0);
         platform.set_window_size(WINDOW_COLS * cell.width, height);
         let (min_width, min_height) = min_size(cell);
         platform.set_min_size(min_width, min_height);
@@ -287,6 +304,21 @@ fn run(
     let mut about =
         (!window).then(|| About::new(version::about(TITLE), &theme, desktop.double_click));
     let waker = platform.waker()?;
+    let side = match (window, settings.placement.edge) {
+        (true, _) | (false, Anchor::Bottom) => Bar::Above,
+        (false, Anchor::Top) => Bar::Below,
+    };
+    let mut bar = TabBarView::new(theme.tab_bar);
+    bar.set_below(side == Bar::Below);
+    bar.set_focus(focused);
+    let mut list = TabListView::new(theme.tab_list);
+    let mut listing = false;
+    let mut hovered: Option<TabHit> = None;
+    let mut closed_by: Option<Key> = None;
+    let mut taken_button: Option<MouseButton> = None;
+    let mut actions: Vec<TabAction> = Vec::new();
+    let mut events: VecDeque<Event> = VecDeque::new();
+    let hostname = tab::hostname();
     if !window {
         platform.bind_hotkey(Shortcut {
             id: HOTKEY.to_owned(),
@@ -309,7 +341,8 @@ fn run(
     let mut frame: Option<Frame> = None;
     let mut resized = false;
     let mut cells = None;
-    let mut tab: Option<Tab> = None;
+    let mut tabs: Vec<Tab> = Vec::new();
+    let mut active = 0;
     let mut respawn = false;
     if let (true, Some((width, height, scale))) = (hidden, platform.band_size()) {
         let estimate = Frame {
@@ -319,13 +352,11 @@ fn run(
             margin: 0,
             resizable: false,
             strip: false,
+            bar: side,
         };
         let grid = grid(&mut fonts, estimate)?;
         cells = Some(grid);
-        let waker = waker.clone();
-        tab = Some(Tab::start(grid, colors, &theme, focused, move || {
-            waker.wake();
-        })?);
+        tabs.push(start_tab((grid, None), colors, &theme, focused, &waker)?);
     }
     let mut pointer = Pointer::new(desktop.double_click, desktop.primary_paste);
     let mut bindings = Bindings::default();
@@ -349,7 +380,12 @@ fn run(
             awaited,
             deadline.min(),
         );
-        for event in platform.dispatch(timeout)? {
+        if events.is_empty() {
+            events.extend(platform.dispatch(timeout)?);
+        }
+        while actions.is_empty()
+            && let Some(event) = events.pop_front()
+        {
             match event {
                 Event::Configure {
                     width,
@@ -365,6 +401,7 @@ fn run(
                         margin,
                         resizable,
                         strip: strip.is_some(),
+                        bar: side,
                     });
                     resized = true;
                     pending = true;
@@ -377,7 +414,8 @@ fn run(
                         strip.set_focus(has);
                     }
                     blink.set_focus(has, Instant::now());
-                    if let Some(tab) = &mut tab {
+                    bar.set_focus(has);
+                    if let Some(tab) = tabs.get_mut(active) {
                         tab.view.set_focus(has);
                         tab.io.set_focus(has);
                     }
@@ -423,10 +461,12 @@ fn run(
                         if let Some(strip) = &mut strip {
                             strip.set_colors(theme.strip);
                         }
-                        if let Some(tab) = &mut tab {
+                        for tab in &mut tabs {
                             tab.view.set_theme(theme.clone());
                             tab.io.set_colors(colors);
                         }
+                        bar.set_colors(theme.tab_bar);
+                        list.set_colors(theme.tab_list);
                         let recolored = about
                             .as_mut()
                             .map(|about| about.set_theme(&mut platform, &mut ui_fonts, &theme));
@@ -450,7 +490,7 @@ fn run(
                     if font::change(&mut ui_fonts, &mut ui_refused, wanted, raster, scale) {
                         log_font(
                             ui_fonts.spec(),
-                            "the strip and the About window take the desktop's new font",
+                            "the strip, the tabs and the About window take the desktop's new font",
                         );
                         pending = true;
                         let refitted = about
@@ -496,13 +536,43 @@ fn run(
                     }
                 }
                 Event::Key(event) => {
-                    let Some(Tab { io, .. }) = &tab else {
+                    let Some(Tab { io, .. }) = tabs.get(active).filter(|_| !respawn) else {
                         continue;
                     };
                     if matches!(event.action, KeyAction::Press | KeyAction::Repeat) {
                         blink.key(Instant::now());
                     }
-                    match bindings.take(&event) {
+                    if closed_by == Some(event.key) && event.action != KeyAction::Press {
+                        if event.action == KeyAction::Release {
+                            closed_by = None;
+                        }
+                        continue;
+                    }
+                    let taken = bindings.take(&event);
+                    if listing {
+                        pending = true;
+                        match (taken, list_key(&event)) {
+                            (Some(Binding::TabList), _) => listing = false,
+                            (Some(_), _) | (None, None) => {}
+                            (None, Some(ListKey::Close)) => {
+                                listing = false;
+                                closed_by = Some(event.key);
+                            }
+                            (None, Some(ListKey::Choose)) => {
+                                if let Some(chosen) = list.chosen() {
+                                    actions.push(TabAction::Switch(chosen));
+                                }
+                                listing = false;
+                                closed_by = Some(event.key);
+                            }
+                            (None, Some(ListKey::Up)) => list.move_selection(-1),
+                            (None, Some(ListKey::Down)) => list.move_selection(1),
+                            (None, Some(ListKey::Erase)) => list.pop(),
+                            (None, Some(ListKey::Type)) => list.push(&event.text),
+                        }
+                        continue;
+                    }
+                    match taken {
                         Some(Binding::Copy) => {
                             let text = io.update(|terminal, _| terminal.selection_text());
                             if let Some(text) = text.filter(|text| !text.is_empty()) {
@@ -510,6 +580,14 @@ fn run(
                             }
                         }
                         Some(Binding::Paste) => platform.paste(Selection::Clipboard),
+                        Some(Binding::NewTab) => actions.push(TabAction::New),
+                        Some(Binding::CloseTab) => actions.push(TabAction::Close(active)),
+                        Some(Binding::PreviousTab) => actions.push(TabAction::Previous),
+                        Some(Binding::NextTab) => actions.push(TabAction::Next),
+                        Some(Binding::MoveTabLeft) => actions.push(TabAction::MoveLeft),
+                        Some(Binding::MoveTabRight) => actions.push(TabAction::MoveRight),
+                        Some(Binding::Tab(place)) => actions.push(TabAction::Switch(place)),
+                        Some(Binding::TabList) => actions.push(TabAction::List),
                         Some(Binding::Held) => {}
                         None => pending |= io.send_key(&event),
                     }
@@ -533,8 +611,39 @@ fn run(
                         platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
                         continue;
                     }
-                    let on_strip =
-                        !leave && (strip_input.holds() || pointer.above_terminal(&event));
+                    let device = frame.map(|frame| frame.device_point(event.x, event.y));
+                    if let PointerKind::Release(button) = event.kind
+                        && taken_button == Some(button)
+                    {
+                        taken_button = None;
+                        continue;
+                    }
+                    if listing {
+                        if let PointerKind::Press(button) = event.kind {
+                            taken_button = Some(button);
+                        }
+                        match (event.kind, device.and_then(|at| list.hit(at))) {
+                            (PointerKind::Press(MouseButton::Left), Some(ListHit::Row(chosen))) => {
+                                actions.push(TabAction::Switch(chosen));
+                                listing = false;
+                            }
+                            (PointerKind::Press(_), None) => listing = false,
+                            (PointerKind::Motion, Some(ListHit::Row(under))) => {
+                                list.select_tab(under);
+                            }
+                            _ => {}
+                        }
+                        pending = true;
+                        chrome = Some(edge.unwrap_or(PointerShape::Arrow));
+                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        continue;
+                    }
+                    let inside = |test: fn(&Frame, f64, f64) -> bool| {
+                        frame.is_some_and(|frame| test(&frame, event.x, event.y))
+                    };
+                    let free = !leave && !pointer.holds();
+                    let on_strip = !leave && strip_input.holds() || free && inside(Frame::in_strip);
+                    let on_bar = free && !on_strip && inside(Frame::in_tab_bar);
                     if let (Some(frame), true) = (frame, strip.is_some() && (on_strip || leave)) {
                         let (left, top) = frame.strip_origin();
                         let local = PointerEvent {
@@ -552,15 +661,25 @@ fn run(
                             None => {}
                         }
                     }
-                    chrome = edge.or(on_strip.then_some(PointerShape::Arrow));
+                    let hover = device.filter(|_| on_bar).and_then(|at| bar.hit(at));
+                    if hover != hovered {
+                        hovered = hover;
+                        bar.set_hover(hover);
+                        pending = true;
+                    }
+                    chrome = edge.or((on_strip || on_bar).then_some(PointerShape::Arrow));
                     platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
                     if on_strip {
+                        continue;
+                    }
+                    if on_bar {
+                        actions.extend(bar_action(event.kind, hover));
                         continue;
                     }
                     if pointer.without_terminal(&event) {
                         continue;
                     }
-                    if let Some(Tab { io, .. }) = &tab {
+                    if let Some(Tab { io, .. }) = tabs.get(active) {
                         let (outcome, tracking) = io.update(|terminal, input| {
                             let outcome = pointer.handle(&event, Instant::now(), terminal, input);
                             (outcome, terminal.mouse_tracking())
@@ -576,58 +695,83 @@ fn run(
                     }
                 }
                 Event::Paste(text) => {
-                    if let Some(Tab { io, .. }) = &tab {
+                    if let Some(Tab { io, .. }) = tabs.get(active) {
                         pending |= io.paste(&text);
                     }
                 }
                 Event::Wake => {
-                    if let Some(Tab { io, spawned, .. }) = &tab {
-                        let state = io.state()?;
-                        if let (Some(status), false) = (state.exited, respawn) {
-                            match after_exit(window, spawned.elapsed()) {
-                                AfterExit::Quit => {
-                                    tracing::info!(%status, "the shell exited, so rappel exits");
-                                    return Ok(());
-                                }
-                                AfterExit::GiveUp => {
-                                    tracing::warn!(
-                                        %status,
-                                        "the shell exited within a second of its start, so rappel exits rather than start it again"
-                                    );
-                                    return SHELL_EXITS_AT_ONCE.into();
-                                }
-                                AfterExit::Respawn => {
-                                    tracing::info!(
-                                        %status,
-                                        "the shell exited, so the band hides and a new shell starts"
-                                    );
-                                    let effect = toggle.request(
-                                        Instant::now(),
-                                        Request::Hide,
-                                        focused,
-                                        false,
-                                    );
-                                    pending |= effect == Effect::Fade;
-                                    respawn = true;
-                                }
-                            }
+                    let mut ended = Vec::new();
+                    for (index, tab) in tabs.iter_mut().enumerate() {
+                        let state = tab.io.state()?;
+                        let shown = index == active;
+                        if let Some(status) = state.exited {
+                            ended.push((index, status));
                         }
-                        pending |= state.damaged;
-                        pointer.set_tracking(state.tracking);
-                        platform.set_pointer_shape(pointer_shape(chrome, state.tracking));
+                        if shown {
+                            pending |= state.damaged;
+                            pointer.set_tracking(state.tracking);
+                            platform.set_pointer_shape(pointer_shape(chrome, state.tracking));
+                        }
                         for event in state.events {
                             match event {
-                                rappel_vt::Event::Copy { target, text } => {
+                                rappel_vt::Event::Copy { target, text } if shown => {
                                     copy(&mut platform, focused, target, text);
                                 }
+                                rappel_vt::Event::Copy { .. } => tracing::info!(
+                                    "a program in a hidden tab wrote the clipboard, so rappel drops it"
+                                ),
                                 rappel_vt::Event::Title(title) => {
-                                    if let Some(strip) = &mut strip {
+                                    if let (Some(strip), true) = (&mut strip, shown) {
                                         strip.set_title(&title);
                                         platform.set_title(&title);
+                                    }
+                                    if tab.title.as_deref() != Some(&title) {
+                                        tab.title = Some(title);
                                         pending = true;
                                     }
                                 }
-                                rappel_vt::Event::WorkingDirectory { .. } => {}
+                                rappel_vt::Event::WorkingDirectory { host, path } => {
+                                    if tab::is_local(&host, &hostname) {
+                                        tab.directory = Some(path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    for (index, status) in ended.into_iter().rev() {
+                        if tabs.len() > 1 {
+                            tracing::info!(%status, "the shell of a tab exited, so the tab closes");
+                            let shown = (focused, visible);
+                            if close_tab(&mut tabs, &mut active, index, shown) == Some(true) {
+                                shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
+                            }
+                            pending = true;
+                            continue;
+                        }
+                        if respawn {
+                            continue;
+                        }
+                        match after_exit(window, tabs[index].spawned.elapsed()) {
+                            AfterExit::Quit => {
+                                tracing::info!(%status, "the shell exited, so rappel exits");
+                                return Ok(());
+                            }
+                            AfterExit::GiveUp => {
+                                tracing::warn!(
+                                    %status,
+                                    "the shell exited within a second of its start, so rappel exits rather than start it again"
+                                );
+                                return SHELL_EXITS_AT_ONCE.into();
+                            }
+                            AfterExit::Respawn => {
+                                tracing::info!(
+                                    %status,
+                                    "the shell exited, so the band hides and a new shell starts"
+                                );
+                                let effect =
+                                    toggle.request(Instant::now(), Request::Hide, focused, false);
+                                pending |= effect == Effect::Fade;
+                                respawn = true;
                             }
                         }
                     }
@@ -640,15 +784,97 @@ fn run(
             pointer.set_origin(frame.terminal_origin());
             let grid = grid(&mut fonts, frame)?;
             if cells.replace(grid) != Some(grid) {
-                match &tab {
-                    Some(tab) => tab.io.resize(grid.cols, grid.rows),
-                    None => {
-                        let waker = waker.clone();
-                        tab = Some(Tab::start(grid, colors, &theme, focused, move || {
-                            waker.wake();
-                        })?);
+                if tabs.is_empty() {
+                    tabs.push(start_tab((grid, None), colors, &theme, focused, &waker)?);
+                    active = 0;
+                } else {
+                    for tab in &tabs {
+                        tab.io.resize(grid.cols, grid.rows);
                     }
                 }
+            }
+        }
+        for action in std::mem::take(&mut actions) {
+            let count = tabs.len();
+            let shown = (focused, visible);
+            let to = match action {
+                _ if count == 0 || respawn => None,
+                TabAction::New => {
+                    let Some(grid) = cells else {
+                        continue;
+                    };
+                    let dir = tabs.get(active).and_then(Tab::working_directory);
+                    let started = start_tab((grid, dir.as_deref()), colors, &theme, focused, &waker)
+                        .or_else(|error| {
+                            tracing::info!(
+                                %error,
+                                "the new tab cannot start in the directory of the current one, so it starts in rappel's"
+                            );
+                            start_tab((grid, None), colors, &theme, focused, &waker)
+                        });
+                    match started {
+                        Ok(started) => {
+                            tabs.push(started);
+                            Some(tabs.len() - 1)
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "the new tab cannot start");
+                            None
+                        }
+                    }
+                }
+                TabAction::Close(index) if index < count => {
+                    match close_tab(&mut tabs, &mut active, index, shown) {
+                        Some(switched) => {
+                            if switched {
+                                shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
+                            }
+                            pending = true;
+                        }
+                        None if window => {
+                            tracing::info!("the last tab closed, so rappel exits");
+                            return Ok(());
+                        }
+                        None => {
+                            tracing::info!(
+                                "the last tab closed, so the band hides and a new tab starts"
+                            );
+                            let effect =
+                                toggle.request(Instant::now(), Request::Hide, focused, false);
+                            pending |= effect == Effect::Fade;
+                            respawn = true;
+                        }
+                    }
+                    None
+                }
+                TabAction::Close(_) => None,
+                TabAction::Switch(index) => Some(index),
+                TabAction::Previous => Some(tab::neighbor(active, count, false)),
+                TabAction::Next => Some(tab::neighbor(active, count, true)),
+                TabAction::Scroll(forward) => tab::moved(active, count, forward),
+                TabAction::MoveLeft | TabAction::MoveRight => {
+                    let right = action == TabAction::MoveRight;
+                    if let Some(place) = tab::moved(active, count, right) {
+                        tabs.swap(active, place);
+                        active = place;
+                        pending = true;
+                    }
+                    None
+                }
+                TabAction::List => {
+                    listing = !listing;
+                    if listing {
+                        list.open(tabs.iter().map(Tab::label), active);
+                    }
+                    pending = true;
+                    None
+                }
+            };
+            if let Some(to) = to
+                && switch_tab(&mut tabs, &mut active, to, shown)
+            {
+                shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
+                pending = true;
             }
         }
         let now = Instant::now();
@@ -661,7 +887,7 @@ fn run(
         let shown = !toggle.is_hidden();
         if shown != visible {
             visible = shown;
-            if let Some(Tab { io, .. }) = &tab {
+            if let Some(Tab { io, .. }) = tabs.get(active) {
                 io.set_visible(visible);
             }
             if let Some(icon) = &icon {
@@ -669,6 +895,9 @@ fn run(
             }
         }
         blink.set_shown(visible, now);
+        if listing && (toggle.is_hiding() || !visible) {
+            listing = false;
+        }
         if blink.cursor_shown(now) != blinked {
             pending = true;
         }
@@ -685,10 +914,11 @@ fn run(
         }
         if let (true, false, Some(grid)) = (respawn, toggle.is_hiding(), cells) {
             let shown = !toggle.is_hidden();
-            let waker = waker.clone();
-            let started = Tab::start(grid, colors, &theme, focused, move || waker.wake())?;
+            let started = start_tab((grid, None), colors, &theme, focused, &waker)?;
             started.io.set_visible(shown);
-            tab = Some(started);
+            tabs.clear();
+            tabs.push(started);
+            active = 0;
             respawn = false;
             pending |= shown;
         }
@@ -708,7 +938,13 @@ fn run(
             toggle.cleared();
             continue;
         }
-        let (Some(tab), Some(frame), true, None) = (&mut tab, frame, pending, awaited) else {
+        bar.set_titles(tabs.iter().map(Tab::label));
+        bar.set_active(active);
+        if listing {
+            list.set_titles(tabs.iter().map(Tab::label));
+        }
+        let (Some(tab), Some(frame), true, None) = (tabs.get_mut(active), frame, pending, awaited)
+        else {
             continue;
         };
         let Tab {
@@ -734,6 +970,29 @@ fn run(
             let row = strip.row(&mut ui_fonts, scale, (area.x, area.y), area.width)?;
             scene.strips.push(row);
         }
+        let area = frame.tab_bar();
+        let place = (area.x, area.y);
+        let button = bar.list_button(scale, place, area.width);
+        scene
+            .strips
+            .extend(bar.rows(&mut ui_fonts, scale, place, area.width)?);
+        if listing {
+            let (edge, limit) = match side {
+                Bar::Below => (area.y, terminal.y),
+                Bar::Above => (
+                    area.y + area.height as i32,
+                    terminal.y + terminal.height as i32,
+                ),
+            };
+            let anchor = ListAnchor {
+                right: button.x + button.width as i32,
+                edge,
+                limit,
+            };
+            scene
+                .strips
+                .extend(list.rows(&mut ui_fonts, scale, anchor)?);
+        }
         scene.body = (frame.margin > 0).then(|| frame.body());
         scene.background.a = alpha;
         scene.opacity = toggle.opacity(now) as f32;
@@ -743,6 +1002,77 @@ fn run(
         if !pending {
             awaited = Some(now);
         }
+    }
+}
+
+fn start_tab(
+    start: (Size, Option<&Path>),
+    colors: Colors,
+    theme: &Theme,
+    focused: bool,
+    waker: &Waker,
+) -> Result<Tab, Error> {
+    let waker = waker.clone();
+    Tab::start(start, colors, theme, focused, move || waker.wake())
+}
+
+fn switch_tab(tabs: &mut [Tab], active: &mut usize, to: usize, shown: (bool, bool)) -> bool {
+    if to == *active || to >= tabs.len() {
+        return false;
+    }
+    tabs[*active].hide();
+    *active = to;
+    tabs[to].show(shown.0, shown.1);
+    true
+}
+
+fn close_tab(
+    tabs: &mut Vec<Tab>,
+    active: &mut usize,
+    index: usize,
+    shown: (bool, bool),
+) -> Option<bool> {
+    if tabs.len() <= 1 {
+        return None;
+    }
+    let was_active = index == *active;
+    drop(tabs.remove(index));
+    *active = tab::after_removal(*active, index, tabs.len());
+    if was_active {
+        tabs[*active].show(shown.0, shown.1);
+    }
+    Some(was_active)
+}
+
+fn shown_tab(
+    tab: &Tab,
+    strip: &mut Option<StripView>,
+    platform: &mut Platform,
+    pointer: &mut Pointer,
+) {
+    pointer.forget();
+    if let Some(strip) = strip {
+        let title = tab.title.as_deref().unwrap_or(TITLE);
+        strip.set_title(title);
+        platform.set_title(title);
+    }
+    pointer.set_tracking(tab.io.update(|terminal, _| terminal.mouse_tracking()));
+}
+
+fn bar_action(kind: PointerKind, hit: Option<TabHit>) -> Option<TabAction> {
+    let left = PointerKind::Press(MouseButton::Left);
+    let middle = PointerKind::Press(MouseButton::Middle);
+    match (kind, hit) {
+        (PointerKind::Wheel { x, y }, _) if y > 0 || x > 0 => Some(TabAction::Scroll(true)),
+        (PointerKind::Wheel { x, y }, _) if y < 0 || x < 0 => Some(TabAction::Scroll(false)),
+        (_, Some(TabHit::Tab(index))) if kind == left => Some(TabAction::Switch(index)),
+        (_, Some(TabHit::Tab(index) | TabHit::Close(index))) if kind == middle => {
+            Some(TabAction::Close(index))
+        }
+        (_, Some(TabHit::Close(index))) if kind == left => Some(TabAction::Close(index)),
+        (_, Some(TabHit::NewTab)) if kind == left => Some(TabAction::New),
+        (_, Some(TabHit::List)) if kind == left => Some(TabAction::List),
+        _ => None,
     }
 }
 
@@ -789,7 +1119,7 @@ fn cleared(frame: Frame, background: Rgba) -> Scene<'static> {
 fn min_size(cell: CellMetrics) -> (u32, u32) {
     (
         (MIN_COLS * cell.width).max(StripView::min_width(1.0)),
-        StripView::height(1.0) + cell.height,
+        StripView::height(1.0) + TabBarView::height(1.0) + cell.height,
     )
 }
 

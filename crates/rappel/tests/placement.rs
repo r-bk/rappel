@@ -6,6 +6,7 @@ use common::{
 use rappel_harness::{Client, Session};
 
 type Probes = Vec<(u32, u32)>;
+type Colored = Vec<((u32, u32), [u8; 3])>;
 
 const INSIDE: i32 = 2;
 const OUTSIDE: i32 = 3;
@@ -16,6 +17,11 @@ fn rgb(pixel: [u8; 4]) -> [u8; 3] {
 
 fn background() -> [u8; 3] {
     let color = theme().palette.background;
+    [color.r, color.g, color.b]
+}
+
+fn tab_bar() -> [u8; 3] {
+    let color = theme().tab_bar.background;
     [color.r, color.g, color.b]
 }
 
@@ -35,14 +41,24 @@ fn band(session: &Session, width: f64, height: f64) -> (i32, i32, [i32; 4]) {
     (band_width, band_height, area)
 }
 
-fn probes(band: [i32; 4], area: [i32; 4]) -> (Probes, Probes) {
+// The probes inside the band expect the background of the terminal, but
+// the one at its free edge, which lies in the outer margin of the tab bar,
+// expects the background of the bar.
+fn probes(band: [i32; 4], area: [i32; 4]) -> (Colored, Probes) {
     let [x, y, width, height] = band;
     let (middle_x, middle_y) = (x + width / 2, y + height / 2);
-    let inside = vec![
-        (x + INSIDE, middle_y),
-        (x + width - 1 - INSIDE, middle_y),
-        (middle_x, y + INSIDE),
-        (middle_x, y + height - 1 - INSIDE),
+    let [left, top, area_width, area_height] = area;
+    let from_top = y - top <= top + area_height - (y + height);
+    let (upper, lower) = if from_top {
+        (background(), tab_bar())
+    } else {
+        (tab_bar(), background())
+    };
+    let inside = [
+        ((x + INSIDE, middle_y), background()),
+        ((x + width - 1 - INSIDE, middle_y), background()),
+        ((middle_x, y + INSIDE), upper),
+        ((middle_x, y + height - 1 - INSIDE), lower),
     ];
     let outside = [
         (x - OUTSIDE, middle_y),
@@ -50,18 +66,20 @@ fn probes(band: [i32; 4], area: [i32; 4]) -> (Probes, Probes) {
         (middle_x, y - OUTSIDE),
         (middle_x, y + height - 1 + OUTSIDE),
     ];
-    let [left, top, area_width, area_height] = area;
     let in_area = |&(px, py): &(i32, i32)| {
         (left..left + area_width).contains(&px) && (top..top + area_height).contains(&py)
     };
-    let points = |points: &[(i32, i32)]| {
-        points
-            .iter()
-            .filter(|point| in_area(point))
-            .map(|&(px, py)| (px as u32, py as u32))
-            .collect()
-    };
-    (points(&inside), points(&outside))
+    let inside = inside
+        .iter()
+        .filter(|(point, _)| in_area(point))
+        .map(|&((px, py), color)| ((px as u32, py as u32), color))
+        .collect();
+    let outside = outside
+        .iter()
+        .filter(|point| in_area(point))
+        .map(|&(px, py)| (px as u32, py as u32))
+        .collect();
+    (inside, outside)
 }
 
 fn wait_for_band(session: &mut Session, rappel: &mut Client, band: [i32; 4]) {
@@ -72,7 +90,7 @@ fn wait_for_band(session: &mut Session, rappel: &mut Client, band: [i32; 4]) {
             let frame = session.frame()?;
             let filled = inside
                 .iter()
-                .all(|&(x, y)| close(rgb(frame.pixel(x, y)), background()));
+                .all(|&((x, y), color)| close(rgb(frame.pixel(x, y)), color));
             let clear = outside
                 .iter()
                 .all(|&(x, y)| !close(rgb(frame.pixel(x, y)), background()));

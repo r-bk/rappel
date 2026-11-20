@@ -15,7 +15,7 @@ use common::{
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::RasterKind;
-use rappel_ui::{FontSpec, Fonts};
+use rappel_ui::{FontSpec, Fonts, TabBarView};
 
 const KEY_E: u32 = 18;
 const KEY_P: u32 = 25;
@@ -764,7 +764,7 @@ fn draws_a_vertical_line_without_gaps() {
 // Simulates a program that prints a hundred rows, a full block on every
 // other one, and two fingers that scroll up 5 px: the stripes move down
 // 5 px, also in the row below the view that comes in at the bottom, and
-// nothing shows under the last row.
+// nothing shows under the last row, down to the tab bar.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn scrolls_back_by_pixels_with_the_touchpad() {
@@ -782,7 +782,7 @@ fn scrolls_back_by_pixels_with_the_touchpad() {
     let (x, top, bottom) = (
         points.origin.0 as u32 + 1,
         points.origin.1 as u32,
-        points.edge[3],
+        points.edge[3] - TabBarView::height(1.0),
     );
     let rows = (bottom - top) / height;
     let lit = |frame: &Frame, y: u32| close(rgb(frame.pixel(x, y)), foreground());

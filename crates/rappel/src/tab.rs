@@ -1,4 +1,7 @@
-use std::time::Instant;
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 use rappel_pty::{Shell, Size};
 use rappel_ui::{TerminalView, Theme};
@@ -6,16 +9,22 @@ use rappel_vt::{Colors, Snapshot, Terminal};
 
 use crate::{Error, io::Io};
 
+const UNTITLED: &str = "Terminal";
+const LOCALHOST: &str = "localhost";
+
 pub struct Tab {
     pub io: Io,
     pub view: TerminalView,
     pub snapshot: Snapshot,
     pub spawned: Instant,
+    pub pid: u32,
+    pub title: Option<String>,
+    pub directory: Option<PathBuf>,
 }
 
 impl Tab {
     pub fn start(
-        grid: Size,
+        (grid, dir): (Size, Option<&Path>),
         colors: Colors,
         theme: &Theme,
         focused: bool,
@@ -28,13 +37,9 @@ impl Tab {
             cols: terminal.cols(),
             rows: terminal.rows(),
         };
-        let shell = Shell::spawn(std::env::vars_os(), size, None)?;
-        tracing::info!(
-            pid = shell.pid(),
-            cols = size.cols,
-            rows = size.rows,
-            "the shell started"
-        );
+        let shell = Shell::spawn(std::env::vars_os(), size, dir)?;
+        let pid = shell.pid();
+        tracing::info!(pid, cols = size.cols, rows = size.rows, "the shell started");
         let io = Io::start(shell, terminal, waker)?;
         let mut view = TerminalView::new(theme.clone());
         view.set_focus(focused);
@@ -43,6 +48,149 @@ impl Tab {
             view,
             snapshot: Snapshot::default(),
             spawned: Instant::now(),
+            pid,
+            title: None,
+            directory: None,
         })
+    }
+
+    pub fn label(&self) -> &str {
+        label(self.title.as_deref())
+    }
+
+    pub fn working_directory(&self) -> Option<PathBuf> {
+        directory(self.directory.as_deref(), self.pid)
+    }
+
+    pub fn hide(&mut self) {
+        self.io.set_focus(false);
+        self.io.set_visible(false);
+        self.view.set_focus(false);
+    }
+
+    pub fn show(&mut self, focused: bool, visible: bool) {
+        self.io.set_focus(focused);
+        self.io.set_visible(visible);
+        self.view.set_focus(focused);
+        self.view.lay_out_again();
+    }
+}
+
+fn label(title: Option<&str>) -> &str {
+    title.filter(|title| !title.is_empty()).unwrap_or(UNTITLED)
+}
+
+fn directory(reported: Option<&Path>, pid: u32) -> Option<PathBuf> {
+    if let Some(dir) = reported.filter(|dir| dir.is_dir()) {
+        return Some(dir.to_owned());
+    }
+    let dir = std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?;
+    dir.is_dir().then_some(dir)
+}
+
+pub fn is_local(host: &str, hostname: &str) -> bool {
+    host.is_empty() || host == LOCALHOST || host == hostname
+}
+
+pub fn hostname() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|name| name.trim().to_owned())
+        .unwrap_or_default()
+}
+
+pub fn after_removal(active: usize, removed: usize, left: usize) -> usize {
+    if removed < active {
+        active - 1
+    } else {
+        active.min(left.saturating_sub(1))
+    }
+}
+
+pub fn neighbor(active: usize, count: usize, forward: bool) -> usize {
+    match (forward, active) {
+        (true, _) if active + 1 >= count => 0,
+        (true, _) => active + 1,
+        (false, 0) => count.saturating_sub(1),
+        (false, _) => active - 1,
+    }
+}
+
+pub fn moved(active: usize, count: usize, right: bool) -> Option<usize> {
+    if right {
+        (active + 1 < count).then_some(active + 1)
+    } else {
+        active.checked_sub(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Exercises which tab shows after a tab goes.
+    // Simulates closing a tab left of the active one, the active one in
+    // the middle, the active one at the end, and one right of it.
+    #[test]
+    fn shows_the_tab_that_takes_the_place_of_the_closed_one() {
+        // Closing a tab on its left moves the active tab one place left.
+        assert_eq!(after_removal(2, 0, 3), 1);
+        // Closing the active tab shows the one that takes its place, or
+        // the one on its left when it was the last.
+        assert_eq!(after_removal(1, 1, 2), 1);
+        assert_eq!(after_removal(2, 2, 2), 1);
+        // Closing a tab on its right changes nothing.
+        assert_eq!(after_removal(0, 2, 3), 0);
+    }
+
+    // Exercises switching and moving tabs with the keys.
+    // Simulates Ctrl+Page Up and Down at both ends of three tabs, and
+    // Ctrl+Shift+Page Up and Down there.
+    #[test]
+    fn switches_around_the_ends_and_moves_up_to_them() {
+        // Switching goes around the ends, as Guake's keys do.
+        assert_eq!(neighbor(2, 3, true), 0);
+        assert_eq!(neighbor(0, 3, false), 2);
+        assert_eq!(neighbor(1, 3, true), 2);
+        // Moving stops at the ends.
+        assert_eq!(moved(2, 3, true), None);
+        assert_eq!(moved(0, 3, false), None);
+        assert_eq!(moved(1, 3, false), Some(0));
+    }
+
+    // Exercises the label of a tab in the bar and the list.
+    // Simulates a tab whose program set no title, one that set an empty
+    // title, as OSC 2 without text does, and one that set a title.
+    #[test]
+    fn calls_a_tab_without_a_title_terminal() {
+        assert_eq!(label(None), "Terminal");
+        assert_eq!(label(Some("")), "Terminal");
+        assert_eq!(label(Some("vim")), "vim");
+    }
+
+    // Exercises the directory of a new tab.
+    // Simulates a shell that reported its directory with OSC 7, one whose
+    // reported directory was removed since, and one that reported none:
+    // the last two take the directory of the process from /proc, here the
+    // directory of the test.
+    #[test]
+    fn opens_in_the_reported_directory_or_the_one_of_the_process() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let pid = std::process::id();
+        let current = std::env::current_dir().unwrap();
+        assert_eq!(directory(Some(manifest), pid).as_deref(), Some(manifest));
+        let removed = manifest.join("no such directory");
+        assert_eq!(directory(Some(&removed), pid), Some(current.clone()));
+        assert_eq!(directory(None, pid), Some(current));
+    }
+
+    // Exercises which hosts of OSC 7 count as this machine.
+    // Simulates a shell that names no host, localhost, this machine, and
+    // another machine over ssh.
+    #[test]
+    fn takes_working_directories_from_this_machine_only() {
+        assert!(is_local("", "box"));
+        assert!(is_local("localhost", "box"));
+        assert!(is_local("box", "box"));
+        assert!(!is_local("server", "box"));
     }
 }

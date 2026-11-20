@@ -542,11 +542,31 @@ threads). The line discipline of the PTY may echo them, and the shell
 reads them. A key that sends bytes also brings a view scrolled back into
 the scrollback to the bottom.
 
-rappel keeps two keys for itself: Ctrl+Shift+C copies the selection to
-the clipboard, and Ctrl+Shift+V pastes the clipboard. Neither key, nor
-its repeats and its release, reaches the shell. On a layout whose letters
-are not ASCII, the base key decides, as it does for Ctrl (`binding` in
-`crates/rappel/src/bindings.rs`).
+rappel keeps these keys for itself (`binding` in
+`crates/rappel/src/bindings.rs`):
+
+| Keys                               | What they do                         |
+| ---------------------------------- | ------------------------------------ |
+| Ctrl+Shift+C                       | copy the selection to the clipboard  |
+| Ctrl+Shift+V                       | paste the clipboard                  |
+| Ctrl+Shift+T                       | open a tab                           |
+| Ctrl+Shift+W                       | close the tab                        |
+| Ctrl+Page Up, Ctrl+Page Down       | switch to the previous, the next tab |
+| Ctrl+Shift+Page Up, Page Down      | move the tab left, right             |
+| Alt+1 to Alt+9                     | switch to the tab at that place      |
+| Ctrl+Shift+O                       | open or close the tab list           |
+
+None of them, nor their repeats and their release, reaches the shell. The
+repeats of the keys that switch or move tabs switch or move again; the
+others act once. On a layout whose letters are not ASCII, the base key
+decides, as it does for Ctrl, and Alt with a digit always takes the base
+key, so that it works where the digits need Shift, as on a French layout.
+
+While the tab list shows, every key goes to it and none to the shell:
+typing filters the list, Backspace removes the last character, Up and
+Down move the selection, Enter switches to the selected tab, and Escape
+or Ctrl+Shift+O closes the list (`list_key` in the same file). The key
+that closes it keeps its repeats and its release from the shell.
 
 > Not built yet: M6 brings key bindings that the user sets (vision 21).
 

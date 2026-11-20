@@ -1,5 +1,5 @@
 use rappel_linux::{Edge, PointerEvent, PointerKind};
-use rappel_ui::{Area, StripView};
+use rappel_ui::{Area, StripView, TabBarView};
 use rappel_vt::MouseButton;
 
 use crate::strip::Button;
@@ -15,6 +15,12 @@ pub struct Hit {
     pub content: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bar {
+    Above,
+    Below,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
     pub width: u32,
@@ -23,6 +29,7 @@ pub struct Frame {
     pub margin: u32,
     pub resizable: bool,
     pub strip: bool,
+    pub bar: Bar,
 }
 
 impl Frame {
@@ -52,14 +59,50 @@ impl Frame {
         })
     }
 
+    pub fn tab_bar(&self) -> Area {
+        let body = self.body();
+        let strip = self.strip().map_or(0, |strip| strip.height);
+        let height = TabBarView::height(self.scale).min(body.height - strip);
+        let y = match self.bar {
+            Bar::Above => body.y + strip as i32,
+            Bar::Below => body.y + (body.height - height) as i32,
+        };
+        Area { y, height, ..body }
+    }
+
     pub fn terminal(&self) -> Area {
         let body = self.body();
-        let top = self.strip().map_or(0, |strip| strip.height);
+        let strip = self.strip().map_or(0, |strip| strip.height);
+        let bar = self.tab_bar().height;
+        let above = match self.bar {
+            Bar::Above => bar,
+            Bar::Below => 0,
+        };
         Area {
-            y: body.y + top as i32,
-            height: body.height - top,
+            y: body.y + (strip + above) as i32,
+            height: body.height - strip - bar,
             ..body
         }
+    }
+
+    pub fn in_strip(&self, x: f64, y: f64) -> bool {
+        self.strip().is_some_and(|strip| self.inside(strip, x, y))
+    }
+
+    pub fn in_tab_bar(&self, x: f64, y: f64) -> bool {
+        self.inside(self.tab_bar(), x, y)
+    }
+
+    pub fn device_point(&self, x: f64, y: f64) -> (i32, i32) {
+        let device = |at: f64| (at * self.scale).floor() as i32;
+        (device(x), device(y))
+    }
+
+    fn inside(&self, area: Area, x: f64, y: f64) -> bool {
+        let (left, top) = (self.logical(area.x), self.logical(area.y));
+        let right = left + self.logical(area.width as i32);
+        let bottom = top + self.logical(area.height as i32);
+        (left..right).contains(&x) && (top..bottom).contains(&y)
     }
 
     pub fn terminal_origin(&self) -> (f64, f64) {
@@ -177,17 +220,19 @@ mod tests {
             margin,
             resizable,
             strip: true,
+            bar: Bar::Above,
         }
     }
 
     // Exercises the layout of window mode.
     // Simulates a window of 400 by 300 inside a margin of 12 px, at scale
-    // 1 and at scale 2, and the band, which has neither margin nor strip.
+    // 1 and at scale 2, and the band, which has neither margin nor strip,
+    // dropping from the top of the screen and rising from the bottom.
     #[test]
-    fn lays_out_the_strip_and_the_terminal_inside_the_margin() {
+    fn lays_out_the_strip_the_tab_bar_and_the_terminal_inside_the_margin() {
         let frame = window(MARGIN, true);
-        // The body leaves out the margin, the strip lies at its top, and
-        // the terminal below it.
+        // The body leaves out the margin, the strip lies at its top, the
+        // tab bar under it, and the terminal below both.
         let body = Area {
             x: 12,
             y: 12,
@@ -197,14 +242,22 @@ mod tests {
         assert_eq!(frame.body(), body);
         assert_eq!(frame.strip(), Some(Area { height: 37, ..body }));
         assert_eq!(
-            frame.terminal(),
+            frame.tab_bar(),
             Area {
                 y: 49,
-                height: 263,
+                height: 41,
                 ..body
             }
         );
-        assert_eq!(frame.terminal_origin(), (12.0, 49.0));
+        assert_eq!(
+            frame.terminal(),
+            Area {
+                y: 90,
+                height: 222,
+                ..body
+            }
+        );
+        assert_eq!(frame.terminal_origin(), (12.0, 90.0));
         // The close button lies inside the strip.
         let button = frame.close_button();
         assert_eq!((button.x, button.y, button.width), (366.0, 3.0, 30.0));
@@ -214,13 +267,15 @@ mod tests {
             ..frame
         };
         assert_eq!(double.device(), (848, 648));
-        assert_eq!(double.terminal().y, 98);
-        assert_eq!(double.terminal_origin(), (12.0, 49.0));
-        // The band is all terminal.
+        assert_eq!(double.terminal().y, 180);
+        assert_eq!(double.terminal_origin(), (12.0, 90.0));
+        // The band that drops from the top holds the terminal and the tab
+        // bar under it, on its free edge.
         let band = Frame {
             margin: 0,
             resizable: false,
             strip: false,
+            bar: Bar::Below,
             ..frame
         };
         let whole = Area {
@@ -229,10 +284,64 @@ mod tests {
             width: 424,
             height: 324,
         };
+        assert_eq!((band.body(), band.strip()), (whole, None));
         assert_eq!(
-            (band.body(), band.strip(), band.terminal()),
-            (whole, None, whole)
+            band.terminal(),
+            Area {
+                height: 283,
+                ..whole
+            }
         );
+        assert_eq!(
+            band.tab_bar(),
+            Area {
+                y: 283,
+                height: 41,
+                ..whole
+            }
+        );
+        // The band that rises from the bottom has the tab bar on top.
+        let risen = Frame {
+            bar: Bar::Above,
+            ..band
+        };
+        assert_eq!(
+            risen.tab_bar(),
+            Area {
+                height: 41,
+                ..whole
+            }
+        );
+        assert_eq!(
+            risen.terminal(),
+            Area {
+                y: 41,
+                height: 283,
+                ..whole
+            }
+        );
+    }
+
+    // Exercises where the pointer is in the frame.
+    // Simulates the pointer over the strip, the tab bar and the terminal of
+    // a window at scale 2.
+    #[test]
+    fn finds_the_strip_and_the_tab_bar_under_the_pointer() {
+        let frame = Frame {
+            scale: 2.0,
+            ..window(MARGIN, true)
+        };
+        // The strip covers 37 px under the margin, the tab bar the 41 px
+        // below it.
+        assert!(frame.in_strip(100.0, 12.0) && !frame.in_tab_bar(100.0, 12.0));
+        assert!(frame.in_strip(100.0, 48.9));
+        assert!(frame.in_tab_bar(100.0, 49.0) && !frame.in_strip(100.0, 49.0));
+        assert!(frame.in_tab_bar(100.0, 89.9));
+        assert!(!frame.in_tab_bar(100.0, 90.0) && !frame.in_strip(100.0, 90.0));
+        assert!(!frame.in_tab_bar(5.0, 60.0));
+        // The views take the place of the pointer in device pixels.
+        assert_eq!(frame.device_point(12.0, 49.0), (24, 98));
+        assert_eq!(frame.device_point(100.25, 60.0), (200, 120));
     }
 
     // Exercises where a press resizes the window.
