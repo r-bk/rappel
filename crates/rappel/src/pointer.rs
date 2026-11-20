@@ -102,8 +102,11 @@ impl Pointer {
         self.tracking
     }
 
-    pub fn above_terminal(&self, event: &PointerEvent) -> bool {
-        event.kind != PointerKind::Leave && event.y < self.origin.1 && self.held.is_none()
+    pub fn forget(&mut self) {
+        self.held = None;
+        self.swipe = Swipe::default();
+        self.drag = Drag::Off;
+        self.clicks = Clicks::default();
     }
 
     pub fn without_terminal(&mut self, event: &PointerEvent) -> bool {
@@ -454,17 +457,12 @@ mod tests {
             y: at(kind, col, row, none).y + 49.0,
             ..at(kind, col, row, none)
         };
-        // A press, a wheel and an enter in the strip are not the
-        // terminal's; a leave always is.
         let strip = |kind| PointerEvent {
             y: 20.0,
             ..at(kind, 2, 0, none)
         };
-        assert!(pointer.above_terminal(&strip(PointerKind::Press(left))));
-        assert!(pointer.above_terminal(&strip(PointerKind::Wheel { x: 0, y: 1 })));
-        assert!(pointer.above_terminal(&strip(PointerKind::Enter)));
-        assert!(!pointer.above_terminal(&strip(PointerKind::Leave)));
-        assert!(!pointer.above_terminal(&below(PointerKind::Press(left), 2, 0)));
+        // Nothing holds the pointer before a press.
+        assert!(!pointer.holds());
         // A double click below the strip selects the word in the first
         // row of the terminal.
         let mut input = Vec::new();
@@ -484,7 +482,7 @@ mod tests {
         // Held down, the drag keeps the pointer as it goes up into the
         // strip, where it takes the first row, until the release.
         let up = strip(PointerKind::Motion);
-        assert!(!pointer.above_terminal(&up));
+        assert!(pointer.holds());
         pointer.handle(&up, Instant::now(), &mut terminal, &mut input);
         assert_eq!(terminal.selection_text().as_deref(), Some("one two"));
         pointer.handle(
@@ -493,7 +491,7 @@ mod tests {
             &mut terminal,
             &mut input,
         );
-        assert!(pointer.above_terminal(&up));
+        assert!(!pointer.holds());
     }
 
     // Exercises the reports of the pointer to a program that asks for them.

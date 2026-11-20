@@ -56,10 +56,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   GNOME's defaults when none comes, before it sets up the fonts. The `theme`
   setting names the theme of each style, or one for both; GNOME's Default
   style counts as light. A change of the style, the accent or the contrast
-  that changes the theme recolors the terminal, the strip and the About
-  window, and gives the terminal its new colors, so that the replies to OSC
-  10 and 11 and the reports of mode 2031 follow. The harness tests start
-  their session in the dark style, with Ubuntu Mono 13 in subpixel text.
+  that changes the theme recolors the terminal, the strip, the tab bar, the
+  tab list and the About window, and gives the terminal its new colors, so
+  that the replies to OSC 10 and 11 and the reports of mode 2031 follow. The
+  harness tests start their session in the dark style, with Ubuntu Mono 13
+  in subpixel text.
 - The terminal draws the desktop's monospace font (`font::terminal`):
   `monospace-font-name`, read as a Pango font description, with the
   `family` of the `font` setting, read the same way, merged over it as VTE
@@ -76,11 +77,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   font, and is not tried again until the desktop names another one. The
   size of a font name outside the range of the `size` setting takes the
   nearest end of that range.
-- The strip of window mode and the About window draw the desktop's
-  interface font (`font::interface`): `font-name` at the same dpi, in its
-  own weight, with bold at 700 for the title, in grayscale with slight
-  hinting, as GTK 4 draws the text of libadwaita by default. A change lays
-  them out again and gives an open About window its new size.
+- The strip of window mode, the tab bar, the tab list and the About window
+  draw the desktop's interface font (`font::interface`): `font-name` at the
+  same dpi, in its own weight, with bold at 700 for the title, in grayscale
+  with slight hinting, as GTK 4 draws the text of libadwaita by default. A
+  change lays them out again and gives an open About window its new size.
 - With `hide-on-focus-loss`, on by default, a band whose window loses the
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel
@@ -127,8 +128,18 @@ The binary (vision 6.1): it wires the library crates together. The root
   takes the lock only briefly: to encode keys and pastes, handle the
   pointer, take the selected text, set the focus and the visibility,
   resize the grid, read the state of the thread and take snapshots.
-- Ctrl+Shift+C copies and Ctrl+Shift+V pastes. Neither key, nor its
-  repeats and its release, reaches the shell.
+- The keys that rappel keeps for itself, for the clipboard and the tabs,
+  and their repeats and their release, never reach the shell
+  (`docs/keyboard.md`).
+- Each tab has its own shell, IO thread, terminal, view and snapshot
+  (`Tab` in `tab.rs`). Only the active tab has the focus, is visible to
+  its thread and is drawn; a tab that shows again lays out every row,
+  since the rows of two terminals share their ids in the renderer. Actions
+  on the tabs, from the keys, the pointer, the tab list and D-Bus, wait in
+  a queue that the main loop runs before it handles the next event, so
+  that keys typed after a switch reach the tab that shows. When the
+  last tab closes or its shell exits, the band hides and a new tab starts,
+  and window mode exits.
 - A double or triple click in the terminal takes the desktop's
   double-click time, and the middle button pastes the primary selection
   only while the desktop's `gtk-enable-primary-paste` is on.
