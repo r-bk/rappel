@@ -109,9 +109,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   the XDG path that cannot be read, and any file that does not parse,
   leaves every default, and a wrong value leaves the default of its
   setting. The `appearance` group holds the placement, the opacity, the
-  themes and the font, and `hide-on-focus-loss` stays at the top level
-  (vision 15). The opacity applies in both modes, the placement and
-  `hide-on-focus-loss` to the band alone.
+  themes and the font, and `hide-on-focus-loss` and `log-level` stay at
+  the top level (vision 15). The opacity applies in both modes, the
+  placement and `hide-on-focus-loss` to the band alone.
 - `rappel config defaults` prints `DEFAULTS` and reads no file. A test
   reads that text back as the defaults that rappel takes, so the two
   cannot drift apart.
@@ -172,6 +172,18 @@ The binary (vision 6.1): it wires the library crates together. The root
   `cargo xtask install-dev` points them at its copy in `~/.local/bin`.
 - Logs go to stderr. `RAPPEL_LOG` sets the filter, and the default is
   `warn`. Release builds compile `debug` and `trace` out (vision 16.1).
+  When `RAPPEL_LOG` is unset, `Settings::load` hands `log-level` to
+  `Logging::set_level` once it has read the file, before it logs the file
+  and its problems, so that they follow it. A `RAPPEL_LOG` that does not
+  parse still wins, with `warn`. The reload raises the level of the `log`
+  crate too
+  ([reload.rs](https://github.com/tokio-rs/tracing/blob/tracing-subscriber-0.3.23/tracing-subscriber/src/reload.rs#L321-L328)),
+  so crates that log through it, such as wgpu, follow. A part of
+  `log-level` without a level, or with an empty one, is a problem:
+  tracing-subscriber would take a word such as `verbose` for a crate and
+  hide every other log. `log_level` checks each part as a `Directive`,
+  since building an `EnvFilter` prints a warning for each level that a
+  release build compiles out.
 - skrifa draws the text unless `RAPPEL_RASTER` is `freetype` in a build
   with the `freetype` feature. Any other value leaves skrifa with a
   warning (ADR 0004).

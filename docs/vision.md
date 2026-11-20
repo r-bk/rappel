@@ -1154,7 +1154,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - Settings are grouped by what they are about. `appearance` holds those of
   the look: the placement (8.3), the opacity (5.6.1), the themes (14.1) and
   the font (10.1). A setting of another kind, such as `hide-on-focus-loss`
-  (5.1), stays at the top level.
+  (5.1) or `log-level` (16.1), stays at the top level.
 - Every setting defaults to following the system; the file only overrides.
 - Changes apply live.
 - Key bindings live in their own section.
@@ -1208,7 +1208,13 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   M4 checks that rappel's warnings reach the journal when the unit starts
   rappel; if they do not, rappel writes to journald directly.
 - `RAPPEL_LOG` sets the filter, for example `RAPPEL_LOG=rappel_render=debug`,
-  and a config setting does the same. The default level is `warn`.
+  and `log-level` in `config.kdl` does the same, as a level or as a filter
+  in which every part names a level. `RAPPEL_LOG` wins when it is set, so
+  that one run can be debugged without editing the file. The process that
+  reads the file follows `log-level` from the moment it has read it; the
+  lines before, such as those of the command line, and forwarded commands,
+  which read no file, follow `RAPPEL_LOG` or the default. The default level
+  is `warn`.
 - Per-byte, per-glyph and per-frame code logs at `trace` at most. Release
   builds compile `debug` and `trace` out with tracing's
   `release_max_level_info` feature, so those statements cost nothing there.
