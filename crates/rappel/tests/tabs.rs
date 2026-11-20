@@ -1,0 +1,530 @@
+mod common;
+
+use std::{
+    ffi::OsString,
+    fs,
+    path::{Path, PathBuf},
+    process::ExitStatus,
+};
+
+use common::{
+    APP_ID, default_band, focused, lavapipe, logged, logs, rappel_window, session, start_with,
+};
+use rappel_harness::{Client, Session};
+
+const KEY_ESC: u32 = 1;
+const KEY_1: u32 = 2;
+const KEY_2: u32 = 3;
+const KEY_MINUS: u32 = 12;
+const KEY_W: u32 = 17;
+const KEY_T: u32 = 20;
+const KEY_O: u32 = 24;
+const KEY_ENTER: u32 = 28;
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_LEFTSHIFT: u32 = 42;
+const KEY_DOT: u32 = 52;
+const KEY_LEFTALT: u32 = 56;
+const KEY_SPACE: u32 = 57;
+const KEY_PAGEUP: u32 = 104;
+const KEY_PAGEDOWN: u32 = 109;
+const LETTERS: [u32; 26] = [
+    30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45,
+    21, 44,
+];
+const BTN_LEFT: u32 = 0x110;
+const BTN_MIDDLE: u32 = 0x112;
+const BAR: f64 = 41.0;
+const MARGIN: f64 = 6.0;
+const BUTTON: f64 = 28.0;
+const OVERLAP: f64 = 18.0;
+const STRIDE: f64 = 238.0;
+const MIN_STRIDE: f64 = 118.0;
+const INSET: f64 = 20.0;
+const CLOSE: f64 = 16.0;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Shell {
+    pid: u32,
+    dir: PathBuf,
+}
+
+struct Tabs {
+    rappel: Client,
+    log: PathBuf,
+}
+
+impl Tabs {
+    fn vars(session: &Session) -> [(&'static str, OsString); 4] {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let mut path = OsString::from(fixtures);
+        path.push(":/usr/bin:/bin");
+        [
+            ("VK_DRIVER_FILES", lavapipe()),
+            ("SHELL", "/bin/sh".into()),
+            ("PATH", path),
+            ("TABS_LOG", session.dir().join("tabs").into_os_string()),
+        ]
+    }
+
+    fn start(session: &mut Session, extra: &[(&'static str, OsString)]) -> Tabs {
+        Tabs::start_with(session, &[], extra)
+    }
+
+    fn start_with(
+        session: &mut Session,
+        args: &[&str],
+        extra: &[(&'static str, OsString)],
+    ) -> Tabs {
+        let vars = Tabs::vars(session).into_iter().chain(extra.iter().cloned());
+        let rappel = start_with(session, args, vars);
+        let log = session.dir().join("tabs");
+        let mut tabs = Tabs { rappel, log };
+        tabs.wait_for_shells(session, 1);
+        tabs
+    }
+
+    // Starts rappel hidden, as its user unit does, which starts the shell
+    // of its first tab without showing the band.
+    fn start_hidden(session: &mut Session) -> Tabs {
+        let vars = Tabs::vars(session)
+            .into_iter()
+            .chain([("RAPPEL_LOG", "info".into())]);
+        let rappel = session
+            .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["--hidden"], vars)
+            .unwrap();
+        let log = session.dir().join("tabs");
+        let mut tabs = Tabs { rappel, log };
+        tabs.wait_for_shells(session, 1);
+        tabs
+    }
+
+    fn started(session: &Session) -> usize {
+        fs::read_to_string(session.dir().join("log/rappel"))
+            .unwrap_or_default()
+            .matches("the shell started")
+            .count()
+    }
+
+    fn shells(&self) -> Vec<Shell> {
+        fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| {
+                let (pid, dir) = line.split_once(' ').unwrap();
+                Shell {
+                    pid: pid.parse().unwrap(),
+                    dir: PathBuf::from(dir),
+                }
+            })
+            .collect()
+    }
+
+    // Asks the shell of the tab that shows for its pid and directory, by
+    // typing the name of a script that appends both to a file.
+    fn ask(&mut self, session: &mut Session) -> Shell {
+        let before = self.shells().len();
+        type_text(session, "tabs.sh\n");
+        session
+            .wait_for("the shell of the tab to answer", |_| {
+                assert!(!self.rappel.has_exited(), "rappel exited");
+                Ok(self.shells().get(before).cloned())
+            })
+            .unwrap()
+    }
+
+    fn wait_for_shells(&mut self, session: &mut Session, count: usize) {
+        session
+            .wait_for("the shells to start", |session| {
+                assert!(!self.rappel.has_exited(), "rappel exited");
+                Ok((Tabs::started(session) >= count).then_some(()))
+            })
+            .unwrap();
+    }
+}
+
+fn key(ch: char) -> u32 {
+    match ch {
+        'a'..='z' => LETTERS[usize::from(ch as u8 - b'a')],
+        ' ' => KEY_SPACE,
+        '.' => KEY_DOT,
+        '-' => KEY_MINUS,
+        '\n' => KEY_ENTER,
+        _ => panic!("no key for {ch:?}"),
+    }
+}
+
+fn type_text(session: &Session, text: &str) {
+    for ch in text.chars() {
+        session.press_key(key(ch)).unwrap();
+    }
+}
+
+fn chord(session: &Session, mods: &[u32], key: u32) {
+    for &held in mods {
+        session.hold_key(held).unwrap();
+    }
+    session.press_key(key).unwrap();
+    for &held in mods.iter().rev() {
+        session.release_key(held).unwrap();
+    }
+}
+
+fn gone(pid: u32) -> bool {
+    !Path::new(&format!("/proc/{pid}")).exists()
+}
+
+// The places of the tab bar of a band at the top of the screen, which puts
+// the bar along its bottom edge, with the sizes of Chrome's tabs.
+struct Bar {
+    left: f64,
+    top: f64,
+    width: f64,
+}
+
+impl Bar {
+    fn of(session: &Session) -> Bar {
+        let [x, y, width, height] = default_band(session).map(f64::from);
+        Bar {
+            left: x,
+            top: y + height - BAR,
+            width,
+        }
+    }
+
+    fn stride(&self, count: usize) -> f64 {
+        let end = self.width - 2.0 * (MARGIN + BUTTON);
+        ((end - OVERLAP) / count as f64)
+            .floor()
+            .clamp(MIN_STRIDE, STRIDE)
+    }
+
+    fn tab(&self, index: usize, count: usize) -> (f64, f64) {
+        let stride = self.stride(count);
+        let left = self.left + index as f64 * stride;
+        (left + (stride + OVERLAP) / 2.0, self.top + BAR / 2.0)
+    }
+
+    fn close(&self, index: usize, count: usize) -> (f64, f64) {
+        let stride = self.stride(count);
+        let right = self.left + index as f64 * stride + stride + OVERLAP - INSET;
+        (right - CLOSE / 2.0, self.top + BAR / 2.0)
+    }
+
+    fn new_tab(&self, count: usize) -> (f64, f64) {
+        let end = self.width - 2.0 * (MARGIN + BUTTON);
+        let after = (count as f64 * self.stride(count) + OVERLAP).min(end);
+        (self.left + after + BUTTON / 2.0, self.top + BAR / 2.0)
+    }
+}
+
+fn click(session: &Session, (x, y): (f64, f64), button: u32) {
+    session.move_pointer(x, y).unwrap();
+    session.hold_button(button).unwrap();
+    session.release_button(button).unwrap();
+}
+
+fn busctl(session: &mut Session, args: &[&str]) -> ExitStatus {
+    let mut call = session
+        .spawn(
+            "busctl",
+            "busctl",
+            ["--user", "call", "io.rbk.rappel", "/io/rbk/rappel"]
+                .iter()
+                .chain(args),
+        )
+        .unwrap();
+    session
+        .wait_for("busctl", |_| Ok(call.exit_status()))
+        .unwrap()
+}
+
+// Exercises the keys of the tabs on GNOME Shell.
+// Simulates a user who opens a second tab, switches back and forth with
+// Ctrl+Page Up and Down and with Alt and a digit, moves the second tab to
+// the first place, closes a tab with Ctrl+Shift+W, and ends the shell of
+// another with exit.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn opens_switches_moves_and_closes_tabs_with_the_keys() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let ctrl_shift = [KEY_LEFTCTRL, KEY_LEFTSHIFT];
+    // The first tab answers with its shell.
+    let first = tabs.ask(&mut session);
+    // Ctrl+Shift+T opens a second tab with a shell of its own, which then
+    // shows.
+    chord(&session, &ctrl_shift, KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    assert_ne!(second.pid, first.pid);
+    // Ctrl+Page Up shows the first tab, and Alt+2 the second again.
+    chord(&session, &[KEY_LEFTCTRL], KEY_PAGEUP);
+    assert_eq!(tabs.ask(&mut session), first);
+    chord(&session, &[KEY_LEFTALT], KEY_2);
+    assert_eq!(tabs.ask(&mut session), second);
+    // Ctrl+Shift+Page Up moves the second tab to the first place, where
+    // Alt+1 finds it; Ctrl+Page Down then shows the other.
+    chord(&session, &ctrl_shift, KEY_PAGEUP);
+    chord(&session, &[KEY_LEFTALT], KEY_1);
+    assert_eq!(tabs.ask(&mut session), second);
+    chord(&session, &[KEY_LEFTCTRL], KEY_PAGEDOWN);
+    assert_eq!(tabs.ask(&mut session), first);
+    // Ctrl+Shift+W closes that tab: its shell ends, and the other shows.
+    chord(&session, &ctrl_shift, KEY_W);
+    session
+        .wait_for("the shell of the closed tab to end", |_| {
+            Ok(gone(first.pid).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session), second);
+    // A third tab whose shell exits closes, and the second shows again.
+    chord(&session, &ctrl_shift, KEY_T);
+    tabs.wait_for_shells(&mut session, 3);
+    let third = tabs.ask(&mut session);
+    type_text(&session, "exit\n");
+    session
+        .wait_for("the tab to close", |session| {
+            Ok(logged(
+                session.dir(),
+                "the shell of a tab exited, so the tab closes",
+            )
+            .then_some(()))
+        })
+        .unwrap();
+    assert!(gone(third.pid));
+    assert_eq!(tabs.ask(&mut session), second);
+}
+
+// Exercises the directory of a new tab on GNOME Shell.
+// Simulates a user who changes the directory of the shell, which sends no
+// OSC 7, and opens a tab.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn opens_a_tab_in_the_directory_of_the_current_one() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let first = tabs.ask(&mut session);
+    // Go up one directory, and wait until the shell answers from there.
+    type_text(&session, "cd ..\n");
+    let moved = tabs.ask(&mut session);
+    assert_eq!(moved.dir, first.dir.parent().unwrap());
+    // Open a tab: its shell starts there too, as /proc gives it for the
+    // shell of the first tab.
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    assert_ne!(second.pid, first.pid);
+    assert_eq!(second.dir, first.dir.parent().unwrap());
+}
+
+// Exercises the pointer on the tab bar on GNOME Shell.
+// Simulates clicks on the new-tab button and on a tab, steps of the wheel
+// over the bar, a click on the close button of the active tab and one with
+// the middle button on another tab.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn switches_and_closes_tabs_with_the_pointer() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let bar = Bar::of(&session);
+    let first = tabs.ask(&mut session);
+    // The new-tab button after the only tab opens a second and a third.
+    click(&session, bar.new_tab(1), BTN_LEFT);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    click(&session, bar.new_tab(2), BTN_LEFT);
+    tabs.wait_for_shells(&mut session, 3);
+    let third = tabs.ask(&mut session);
+    // A click on the first tab shows it.
+    click(&session, bar.tab(0, 3), BTN_LEFT);
+    assert_eq!(tabs.ask(&mut session), first);
+    // A step of the wheel down over the bar shows the next tab, and one up
+    // the previous; up at the first tab stays there.
+    session.scroll(1).unwrap();
+    assert_eq!(tabs.ask(&mut session), second);
+    session.scroll(-1).unwrap();
+    assert_eq!(tabs.ask(&mut session), first);
+    session.scroll(-1).unwrap();
+    assert_eq!(tabs.ask(&mut session), first);
+    // Its close button closes it, and the second tab takes its place.
+    click(&session, bar.close(0, 3), BTN_LEFT);
+    session
+        .wait_for("the first shell to end", |_| {
+            Ok(gone(first.pid).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session), second);
+    // The middle button closes the third tab, which does not show.
+    click(&session, bar.tab(1, 2), BTN_MIDDLE);
+    session
+        .wait_for("the third shell to end", |_| {
+            Ok(gone(third.pid).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session), second);
+}
+
+// Exercises the tab list on GNOME Shell.
+// Simulates two tabs whose programs set the titles alpha-one and beta-two,
+// the list opened with Ctrl+Shift+O and closed with Escape, then opened
+// again, filtered by typing alp, and chosen with Enter.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn switches_through_the_tab_list_with_a_filter() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let ctrl_shift = [KEY_LEFTCTRL, KEY_LEFTSHIFT];
+    // Title the first tab, open a second one and title it too.
+    type_text(&session, "title.sh alpha-one\n");
+    let first = tabs.ask(&mut session);
+    chord(&session, &ctrl_shift, KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    type_text(&session, "title.sh beta-two\n");
+    let second = tabs.ask(&mut session);
+    // While the list shows, typed keys go to it and not to the shell:
+    // Escape closes it, and the second tab still shows.
+    chord(&session, &ctrl_shift, KEY_O);
+    type_text(&session, "xyz");
+    session.press_key(KEY_ESC).unwrap();
+    assert_eq!(tabs.ask(&mut session), second);
+    // Typing alp leaves the first tab alone in the list, and Enter shows
+    // it.
+    chord(&session, &ctrl_shift, KEY_O);
+    type_text(&session, "alp\n");
+    assert_eq!(tabs.ask(&mut session), first);
+}
+
+// Exercises a panic of the IO thread of a tab on GNOME Shell.
+// Simulates a bug that panics on the output of a program in the second
+// tab, through the debug-only RAPPEL_IO_PANIC: that tab closes with its
+// shell, and the first tab and rappel run on.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn closes_only_the_tab_whose_io_thread_panics() {
+    logs();
+    let mut session = session(1);
+    let extra = [("RAPPEL_IO_PANIC", OsString::from("boom-42"))];
+    let mut tabs = Tabs::start(&mut session, &extra);
+    let first = tabs.ask(&mut session);
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    // The script prints the value of the variable, which its name does
+    // not hold.
+    type_text(&session, "boom.sh\n");
+    session
+        .wait_for("the tab to close", |session| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            let failed = "the IO thread of a tab failed, so the tab closes";
+            Ok(logged(session.dir(), failed).then_some(()))
+        })
+        .unwrap();
+    session
+        .wait_for("the shell of the tab to end", |_| {
+            Ok(gone(second.pid).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session), first);
+}
+
+// Exercises NewTab on rappel's D-Bus object on GNOME Shell.
+// Simulates a script that asks the running rappel for a tab.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn opens_a_tab_on_a_call_of_new_tab() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let first = tabs.ask(&mut session);
+    let call = busctl(&mut session, &["io.rbk.rappel", "NewTab", "a{sv}", "0"]);
+    assert!(call.success());
+    tabs.wait_for_shells(&mut session, 2);
+    assert_ne!(tabs.ask(&mut session).pid, first.pid);
+}
+
+// Exercises closing the last tab on GNOME Shell.
+// Simulates Ctrl+Shift+W in the only tab: the band hides, its shell ends
+// and a new tab starts, as when the shell exits.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn hides_and_starts_a_new_tab_when_the_last_one_closes() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let first = tabs.ask(&mut session);
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_W);
+    session
+        .wait_for("the band to hide", |session| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            Ok(rappel_window(session)?.is_none().then_some(()))
+        })
+        .unwrap();
+    tabs.wait_for_shells(&mut session, 2);
+    session
+        .wait_for("the shell of the closed tab to end", |_| {
+            Ok(gone(first.pid).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises NewTab on a rappel that has not shown its band yet on GNOME
+// Shell.
+// Simulates the user unit starting rappel hidden, with the shell of its
+// first tab, and a script asking for a tab: the band shows that tab, and
+// no second one starts.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn shows_the_first_tab_on_a_call_of_new_tab_before_the_first_show() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start_hidden(&mut session);
+    let call = busctl(&mut session, &["io.rbk.rappel", "NewTab", "a{sv}", "0"]);
+    assert!(call.success());
+    session
+        .wait_for("the band to show", |session| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.map(|_| ()))
+        })
+        .unwrap();
+    // The tab that shows answers, and it is the only one that started.
+    tabs.ask(&mut session);
+    assert_eq!(Tabs::started(&session), 1);
+}
+
+// Exercises the title of window mode with tabs on GNOME Shell.
+// Simulates a program that titles the first tab, a second tab without a
+// title, and a switch back to the first.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn titles_the_window_after_the_tab_that_shows() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start_with(&mut session, &["--window"], &[]);
+    let title = |session: &Session| -> Option<String> {
+        focused(session, APP_ID)
+            .ok()
+            .flatten()
+            .map(|window| window.title)
+    };
+    let wait_for_title = |session: &mut Session, wanted: &str| {
+        session
+            .wait_for(wanted, |session| {
+                Ok((title(session).as_deref() == Some(wanted)).then_some(()))
+            })
+            .unwrap();
+    };
+    // The window takes the title that the first tab set.
+    type_text(&session, "title.sh alpha-one\n");
+    wait_for_title(&mut session, "alpha-one");
+    // A second tab without a title gives the window rappel's name, and
+    // the first one its title again.
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    wait_for_title(&mut session, "rappel");
+    chord(&session, &[KEY_LEFTCTRL], KEY_PAGEUP);
+    wait_for_title(&mut session, "alpha-one");
+}
