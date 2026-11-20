@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
-use rappel_linux::{AboutEvent, Platform, PointerKind};
+use rappel_linux::{AboutEvent, Platform, PointerEvent, PointerKind, Selection};
 use rappel_ui::{AboutLine, AboutView, Control, Fonts, Rgba, StripView, Theme};
-use rappel_vt::{Key, KeyAction};
+use rappel_vt::{Key, KeyAction, MouseButton};
 
 use crate::{
     strip::{Action, Button, Strip},
@@ -10,6 +10,7 @@ use crate::{
 };
 
 const TITLE: &str = "About rappel";
+pub const TOAST_TIME: Duration = Duration::from_secs(5);
 
 pub struct About {
     lines: Vec<String>,
@@ -21,6 +22,46 @@ pub struct About {
     size: (u32, u32),
     scale: f64,
     configured: bool,
+    buttons: Buttons,
+}
+
+#[derive(Debug, Default)]
+struct Buttons {
+    hover: Option<usize>,
+    pressed: Option<usize>,
+    toast: Option<Instant>,
+}
+
+impl Buttons {
+    fn pointer(&mut self, kind: PointerKind, hit: Option<usize>) -> Option<usize> {
+        let mut clicked = None;
+        match kind {
+            PointerKind::Press(MouseButton::Left) => self.pressed = hit,
+            PointerKind::Release(MouseButton::Left) => {
+                clicked = self.pressed.take().filter(|&line| hit == Some(line));
+            }
+            PointerKind::Leave => self.pressed = None,
+            _ => {}
+        }
+        self.hover = hit;
+        clicked
+    }
+
+    fn pressed(&self) -> Option<usize> {
+        self.pressed.filter(|&line| self.hover == Some(line))
+    }
+
+    fn copied(&mut self, now: Instant) {
+        self.toast = Some(now + TOAST_TIME);
+    }
+
+    fn expire(&mut self, now: Instant) -> bool {
+        if self.toast.is_none_or(|until| now < until) {
+            return false;
+        }
+        self.toast = None;
+        true
+    }
 }
 
 impl About {
@@ -35,7 +76,27 @@ impl About {
             size: (1, 1),
             scale: 1.0,
             configured: false,
+            buttons: Buttons::default(),
         }
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.buttons.toast
+    }
+
+    pub fn tick(
+        &mut self,
+        platform: &mut Platform,
+        fonts: &mut Fonts,
+        now: Instant,
+    ) -> Result<(), rappel_text::Error> {
+        if !self.buttons.expire(now) {
+            return Ok(());
+        }
+        if self.configured && platform.is_about_open() {
+            self.draw(platform, fonts)?;
+        }
+        Ok(())
     }
 
     pub fn set_theme(
@@ -92,6 +153,7 @@ impl About {
             self.strip = Strip::new(self.double_click);
             self.strip.set_drag_threshold(self.drag_threshold);
             self.configured = false;
+            self.buttons = Buttons::default();
             self.view.set_focus(false);
             tracing::info!(lines = ?self.lines, "rappel opens its About window");
             platform.open_about(TITLE, self.size.0, self.size.1);
@@ -121,16 +183,28 @@ impl About {
             AboutEvent::Pointer(event) => {
                 let strip = f64::from(StripView::height(1.0));
                 let leave = event.kind == PointerKind::Leave;
-                if !(leave || self.strip.holds() || event.y < strip) {
-                    return Ok(());
+                let on_strip =
+                    self.strip.holds() || self.buttons.pressed.is_none() && event.y < strip;
+                if on_strip || leave {
+                    let close = self.close_button().contains(event.x, event.y);
+                    let button = close.then_some(Control::Close);
+                    match self.strip.handle(&event, Instant::now(), button) {
+                        Some(Action::Move) => platform.start_about_move(),
+                        Some(Action::RightClick { x, y }) => platform.show_about_menu(x, y),
+                        Some(Action::Click(_)) => self.close(platform),
+                        Some(Action::DoubleClick { .. } | Action::MiddleClick { .. }) | None => {}
+                    }
                 }
-                let close = self.close_button().contains(event.x, event.y);
-                let button = close.then_some(Control::Close);
-                match self.strip.handle(&event, Instant::now(), button) {
-                    Some(Action::Move) => platform.start_about_move(),
-                    Some(Action::RightClick { x, y }) => platform.show_about_menu(x, y),
-                    Some(Action::Click(_)) => self.close(platform),
-                    Some(Action::DoubleClick { .. } | Action::MiddleClick { .. }) | None => {}
+                let event = if on_strip {
+                    PointerEvent {
+                        kind: PointerKind::Leave,
+                        ..event
+                    }
+                } else {
+                    event
+                };
+                if self.click(platform, &event) {
+                    self.draw(platform, fonts)?;
                 }
             }
             AboutEvent::Key(key) if key.key == Key::Escape && key.action == KeyAction::Press => {
@@ -142,8 +216,28 @@ impl About {
         Ok(())
     }
 
+    fn click(&mut self, platform: &mut Platform, event: &PointerEvent) -> bool {
+        let leave = event.kind == PointerKind::Leave;
+        let device = |at: f64| (at * self.scale).floor() as i32;
+        let hit = match leave {
+            true => None,
+            false => self.view.hit((device(event.x), device(event.y))),
+        };
+        let moved = hit != self.buttons.hover;
+        let clicked = self.buttons.pointer(event.kind, hit);
+        let mut copied = false;
+        if let Some(value) = clicked.and_then(|line| self.view.value(line)) {
+            tracing::info!("the About window copies a value to the clipboard");
+            platform.copy(Selection::Clipboard, value.to_owned());
+            self.buttons.copied(Instant::now());
+            copied = true;
+        }
+        moved || copied || matches!(event.kind, PointerKind::Press(_) | PointerKind::Release(_))
+    }
+
     fn close(&mut self, platform: &mut Platform) {
         tracing::info!("rappel closes its About window");
+        self.buttons.toast = None;
         platform.close_about();
     }
 
@@ -164,11 +258,91 @@ impl About {
     ) -> Result<(), rappel_text::Error> {
         let device = |logical: u32| (f64::from(logical) * self.scale).round().max(1.0) as u32;
         let (width, height) = (device(self.size.0), device(self.size.1));
+        self.view.set_hover(self.buttons.hover);
+        self.view.set_pressed(self.buttons.pressed());
+        self.view.set_toast(self.buttons.toast.is_some());
         let rows = self.view.rows(fonts, self.scale, (width, height))?;
         let background = self.background;
         platform.present_about(width, height, |canvas| {
             rappel_render::paint(canvas, width, height, background, &rows);
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEFT: MouseButton = MouseButton::Left;
+
+    // Exercises the clicks on the values of the About window.
+    // Simulates a press and a release on one value, presses moved off it,
+    // onto another value or out of the window, a press off every value and
+    // one with the right button.
+    #[test]
+    fn clicks_on_a_press_and_a_release_over_one_value() {
+        let mut buttons = Buttons::default();
+        // A press and a release over the same value click it, and the
+        // value shows pressed in between.
+        assert_eq!(buttons.pointer(PointerKind::Press(LEFT), Some(1)), None);
+        assert_eq!(buttons.pressed(), Some(1));
+        assert_eq!(
+            buttons.pointer(PointerKind::Release(LEFT), Some(1)),
+            Some(1)
+        );
+        assert_eq!(buttons.pressed(), None);
+        // A press moved onto another value shows neither pressed, and its
+        // release there clicks nothing.
+        buttons.pointer(PointerKind::Press(LEFT), Some(1));
+        buttons.pointer(PointerKind::Motion, Some(2));
+        assert_eq!((buttons.hover, buttons.pressed()), (Some(2), None));
+        assert_eq!(buttons.pointer(PointerKind::Release(LEFT), Some(2)), None);
+        // A press released off every value clicks nothing.
+        buttons.pointer(PointerKind::Press(LEFT), Some(1));
+        assert_eq!(buttons.pointer(PointerKind::Release(LEFT), None), None);
+        // A press moved off the value and back over it still clicks it.
+        buttons.pointer(PointerKind::Press(LEFT), Some(1));
+        buttons.pointer(PointerKind::Motion, None);
+        buttons.pointer(PointerKind::Motion, Some(1));
+        assert_eq!(
+            buttons.pointer(PointerKind::Release(LEFT), Some(1)),
+            Some(1)
+        );
+        // A press that leaves the window is dropped, so its release back
+        // over the value clicks nothing.
+        buttons.pointer(PointerKind::Press(LEFT), Some(1));
+        buttons.pointer(PointerKind::Leave, None);
+        assert_eq!(buttons.pointer(PointerKind::Release(LEFT), Some(1)), None);
+        // A press off every value, or with the right button, clicks
+        // nothing.
+        buttons.pointer(PointerKind::Press(LEFT), None);
+        assert_eq!(buttons.pointer(PointerKind::Release(LEFT), Some(1)), None);
+        let right = MouseButton::Right;
+        buttons.pointer(PointerKind::Press(right), Some(1));
+        assert_eq!(buttons.pointer(PointerKind::Release(right), Some(1)), None);
+    }
+
+    // Exercises the time of the toast.
+    // Simulates a copy, a second copy 3 s later, and the ticks of the main
+    // loop.
+    #[test]
+    fn shows_the_toast_for_5_s_after_the_last_copy() {
+        let start = Instant::now();
+        let secs = |secs: u64| start + Duration::from_secs(secs);
+        let mut buttons = Buttons::default();
+        // Without a copy there is no toast to end.
+        assert!(!buttons.expire(start));
+        // A copy shows the toast for 5 s.
+        buttons.copied(start);
+        assert_eq!(buttons.toast, Some(secs(5)));
+        // A second copy 3 s later starts the 5 s again, so the toast still
+        // shows when the first 5 s are over.
+        buttons.copied(secs(3));
+        assert!(!buttons.expire(secs(5)));
+        // It ends 5 s after the second copy, and only once.
+        assert!(buttons.expire(secs(8)));
+        assert_eq!(buttons.toast, None);
+        assert!(!buttons.expire(secs(9)));
     }
 }

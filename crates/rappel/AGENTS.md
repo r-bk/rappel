@@ -45,8 +45,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   the copyright line of `LICENSE`, which `build.rs` embeds, from its "(c)"
   on, without the word Copyright. Its close
   button, Escape and a close request close it, a drag on its strip moves
-  it, and a right click on the strip opens the window menu. A click on
-  About while the window is open activates it with the token. The build script runs again when
+  it, and a right click on the strip opens the window menu. A press and a
+  release of the left button on the pill of a value copy the value alone,
+  with the serial of the click, and show the toast for `TOAST_TIME`, 5 s,
+  whose end is a deadline of the main loop beside those of the sync and
+  the cursor blink; a click while it shows starts the 5 s again. A click on
+  About while the window is open activates it with the token. The build
+  script runs again when
   HEAD, the branch, the index or a file that `git status` looks at
   changes, and runs git with `--no-optional-locks`, so that it writes no
   index that it watches.
