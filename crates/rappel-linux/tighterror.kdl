@@ -12,6 +12,7 @@ module errors {
         error NAME_FAILED display="rappel cannot ask for its name on the session bus"
         error CALL_FAILED display="the command cannot reach the running rappel"
         error ICON_FAILED display="the top-bar icon cannot be served on the session bus"
+        error SCOPE_REFUSED display="systemd made no scope for the shell of a tab"
     }
     category Portal {
         error PORTAL_FAILED display="a call to the desktop portal failed"

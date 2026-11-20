@@ -100,6 +100,7 @@ use crate::{
     placement::Placement,
     pointer::{self, Edge, PointerEvent, PointerKind, PointerShape, Wheel},
     portal::{self, Shortcut},
+    scope::Scopes,
 };
 
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
@@ -397,7 +398,7 @@ impl Platform {
         Ok(())
     }
 
-    pub fn follow_desktop(&mut self) -> Result<(), Error> {
+    pub fn follow_desktop(&mut self) -> Result<Scopes, Error> {
         let (sender, channel) = channel::channel();
         self.event_loop
             .handle()
@@ -410,8 +411,9 @@ impl Platform {
                 tracing::warn!(%error, "cannot add the desktop's settings to the event loop");
                 NO_EVENT_LOOP
             })?;
-        desktop::spawn(sender);
-        Ok(())
+        let (scopes, shells) = Scopes::new();
+        desktop::spawn(sender, shells);
+        Ok(scopes)
     }
 
     pub fn first_desktop(&mut self, until: Instant) -> Result<Option<Desktop>, Error> {

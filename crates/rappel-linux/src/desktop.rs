@@ -1,12 +1,16 @@
-use std::{collections::HashMap, thread, time::Duration};
+use std::{
+    collections::HashMap, future::poll_fn, path::PathBuf, sync::Arc, task::Poll, thread,
+    time::Duration,
+};
 
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
-use zbus::{Connection, Message, OwnedVariant, Variant};
+use zbus::{Connection, Message, MessageStream, OwnedVariant, Variant};
 
 use crate::{
     Error,
     errors::kind::*,
-    portal::{BUS, BUS_PATH, PORTAL, PORTAL_PATH, bad_reply, call, next, signals},
+    portal::{BUS, BUS_PATH, PORTAL, PORTAL_PATH, bad_reply, call, poll_next, signals},
+    scope::{Queue, Scope},
 };
 
 const SETTINGS: &str = "org.freedesktop.portal.Settings";
@@ -49,6 +53,11 @@ const KEYS: [(&str, &[&str]); 4] = [
 ];
 
 type All = HashMap<String, HashMap<String, OwnedVariant>>;
+
+enum Next {
+    Signal(usize, Message),
+    Shell((u32, PathBuf)),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColorScheme {
@@ -323,14 +332,23 @@ impl Desktop {
     }
 }
 
-pub(crate) fn spawn(changes: Sender<Desktop>) {
-    let fallback = changes.clone();
+pub(crate) fn spawn(changes: Sender<Desktop>, shells: Option<Arc<Queue>>) {
+    let fallback = (changes.clone(), shells.clone());
     let spawned = thread::Builder::new()
         .name("dbus".to_owned())
         .spawn(move || {
             let mut sent = false;
-            if let Err(error) = zbus::block_on(run(&changes, &mut sent)) {
+            let ran = zbus::block_on(run(&changes, shells.as_deref(), &mut sent));
+            if let Some(shells) = &shells {
+                shells.end();
+            }
+            if let Err(error) = ran {
                 tracing::warn!(%error, "rappel no longer follows the desktop's settings");
+                if shells.is_some() {
+                    tracing::warn!(
+                        "the shells of the tabs that start from now on stay in rappel's cgroup"
+                    );
+                }
                 if !sent {
                     let _ = changes.send(Desktop::default());
                 }
@@ -339,13 +357,22 @@ pub(crate) fn spawn(changes: Sender<Desktop>) {
     if let Err(error) = spawned {
         tracing::warn!(
             %error,
-            "cannot start the D-Bus thread, so the desktop's settings keep GNOME's defaults"
+            "cannot start the D-Bus thread, so the desktop's settings keep GNOME's defaults, \
+             and the shells of the tabs stay in rappel's cgroup"
         );
-        let _ = fallback.send(Desktop::default());
+        let (changes, shells) = fallback;
+        if let Some(shells) = shells {
+            shells.end();
+        }
+        let _ = changes.send(Desktop::default());
     }
 }
 
-async fn run(changes: &Sender<Desktop>, sent: &mut bool) -> Result<(), Error> {
+async fn run(
+    changes: &Sender<Desktop>,
+    shells: Option<&Queue>,
+    sent: &mut bool,
+) -> Result<(), Error> {
     let bus = Connection::session().await.map_err(|error| {
         tracing::warn!(%error, "cannot connect to the session bus");
         NO_SESSION_BUS
@@ -384,13 +411,18 @@ async fn run(changes: &Sender<Desktop>, sent: &mut bool) -> Result<(), Error> {
         return Ok(());
     }
     loop {
-        let (index, message) = next(&mut [&mut changed, &mut owners]).await?;
-        let fresh = match index {
-            0 => match changed_setting(&mut desktop, &message) {
+        let fresh = match next(&mut [&mut changed, &mut owners], shells).await? {
+            Next::Shell(shell) => {
+                if let Some(scope) = Scope::of(shell) {
+                    scope.start(&bus).await;
+                }
+                continue;
+            }
+            Next::Signal(0, message) => match changed_setting(&mut desktop, &message) {
                 Some(()) => desktop.clone(),
                 None => continue,
             },
-            _ => {
+            Next::Signal(_, message) => {
                 let owner: Result<(String, String, String), _> = message.body().deserialize();
                 if !owner.is_ok_and(|(_, _, new)| !new.is_empty()) {
                     continue;
@@ -411,6 +443,16 @@ async fn run(changes: &Sender<Desktop>, sent: &mut bool) -> Result<(), Error> {
             return Ok(());
         }
     }
+}
+
+async fn next(streams: &mut [&mut MessageStream], shells: Option<&Queue>) -> Result<Next, Error> {
+    poll_fn(|cx| {
+        if let Some(shell) = shells.and_then(|shells| shells.poll(cx.waker())) {
+            return Poll::Ready(Ok(Next::Shell(shell)));
+        }
+        poll_next(streams, cx).map(|next| next.map(|(index, message)| Next::Signal(index, message)))
+    })
+    .await
 }
 
 async fn read_all(bus: &Connection) -> Result<All, Error> {
