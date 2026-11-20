@@ -424,7 +424,7 @@ fn circle(canvas: &mut Canvas, at: Align, filled: bool) {
     canvas.clip_to_cell();
 }
 
-fn circle_path(x: f32, y: f32, r: f32) -> [Command; 6] {
+pub(super) fn circle_path(x: f32, y: f32, r: f32) -> [Command; 6] {
     let k = r * ARC;
     [
         Command::MoveTo([x + r, y].into()),

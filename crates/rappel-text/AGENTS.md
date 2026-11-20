@@ -50,7 +50,8 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   behind `#[cfg(feature = "freetype")]` (ADR 0004).
 - A `GlyphKey` names a face by its id, which each load gets anew: to the
   caches, two loads of one file are two faces. The key of a drawn glyph
-  names its character and the size of its cell.
+  names its character and the size of its cell, and that of an icon the
+  icon and its size.
 - `GlyphCache` holds no more bytes than its limit when it returns: past the
   limit it drops the least recently used glyphs, down to three quarters of
   it. It keeps a glyph that failed to render too, so that the failure is
@@ -65,6 +66,9 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   how far above its top edge the bitmap starts. `draw` never panics, and gives
   an empty bitmap for a cell without pixels or one larger than 4096 px on a
   side.
+- `draw_icon` draws the icons of rappel's own controls, such as the search
+  icon of the tab list, in gray in a square of the size it is given, placed
+  as a drawn glyph and with the same limits.
 - Golden images under `tests/snapshots/` come from the skrifa rasterizer,
   which is pure Rust and draws the same on every machine. Regenerate them
   with `RAPPEL_BLESS=1 cargo test -p rappel-text`, look at the images, and
