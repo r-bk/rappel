@@ -203,6 +203,7 @@ struct State {
     fullscreen: bool,
     tiled: bool,
     margin: u32,
+    reach: u32,
     size: Option<(u32, u32)>,
     window_size: Option<(u32, u32)>,
     fallback_size: bool,
@@ -364,8 +365,9 @@ impl Platform {
         }
     }
 
-    pub fn set_margin(&mut self, margin: u32) {
+    pub fn set_margin(&mut self, margin: u32, reach: u32) {
         self.state.margin = margin;
+        self.state.reach = reach;
         if let Some((width, height)) = self.state.size {
             self.state.resize(width, height);
         }
@@ -755,6 +757,7 @@ impl Platform {
             fullscreen: false,
             tiled: false,
             margin: 0,
+            reach: 0,
             size: None,
             window_size: None,
             fallback_size: false,
@@ -989,6 +992,19 @@ impl State {
             toplevel
                 .window
                 .set_window_geometry(margin, margin, width, height);
+            let reach = self.reach.min(margin);
+            let region = match reach < margin {
+                true => Region::new(&self.compositor).ok(),
+                false => None,
+            };
+            if let Some(region) = &region {
+                let at = (margin - reach) as i32;
+                let (width, height) = (width + 2 * reach, height + 2 * reach);
+                region.add(at, at, width as i32, height as i32);
+            }
+            toplevel
+                .window
+                .set_input_region(region.as_ref().map(Region::wl_region));
         }
         if let Some(band) = &self.band {
             if !toplevel.attached {

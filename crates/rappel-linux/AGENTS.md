@@ -67,6 +67,10 @@ The root `AGENTS.md` applies; these invariants add to it.
   fullscreen or tiled on an edge, as the latest configure says, for the
   header bar and the frame of window mode.
 - `minimize` asks the compositor to minimize the window of window mode.
+- `set_margin` takes the reach of the resize handles with the margin: the
+  input region of window mode covers the window and that reach around it,
+  or the whole surface when the margin is no wider, so that a click on the
+  rest of the margin reaches the window below.
 - A configure that leaves the size of window mode to rappel before the
   binary has set one gives the window `FALLBACK_SIZE`, and a later
   `set_window_size` resizes it, since the binary sets the size only once
