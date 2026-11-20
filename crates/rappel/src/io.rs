@@ -4,6 +4,7 @@ use std::{
     process::ExitStatus,
     sync::Arc,
     thread,
+    time::Duration,
 };
 
 use parking_lot::FairMutex;
@@ -27,6 +28,7 @@ const QUEUE_LIMIT: usize = 64 << 10;
 const WAKE: u64 = 0;
 const EXIT: u64 = 1;
 const MASTER: u64 = 2;
+const HANG_UP_WAIT: Duration = Duration::from_secs(1);
 
 pub struct Io {
     shared: Arc<FairMutex<Shared>>,
@@ -50,6 +52,12 @@ struct Shared {
     exited: Option<ExitStatus>,
     failed: Option<Error>,
     dropping: bool,
+    closing: bool,
+}
+
+enum Ended {
+    Exited(ExitStatus),
+    Closed,
 }
 
 impl Shared {
@@ -64,6 +72,7 @@ impl Shared {
             exited: None,
             failed: None,
             dropping: false,
+            closing: false,
         }
     }
 
@@ -201,6 +210,13 @@ impl Io {
     }
 }
 
+impl Drop for Io {
+    fn drop(&mut self) {
+        self.shared.lock().closing = true;
+        self.notify();
+    }
+}
+
 fn encode_key(terminal: &mut Terminal, event: &KeyEvent, input: &mut Vec<u8>) -> bool {
     let before = input.len();
     terminal.encode_key(event, input);
@@ -218,36 +234,48 @@ fn encode_paste(terminal: &mut Terminal, text: &str, input: &mut Vec<u8>) -> boo
     scrolled
 }
 
-fn run(shell: Shell, shared: &FairMutex<Shared>, wake: &OwnedFd, waker: &impl Fn()) {
-    let serving = AssertUnwindSafe(|| serve(shell, shared, wake, waker));
+fn run(mut shell: Shell, shared: &FairMutex<Shared>, wake: &OwnedFd, waker: &impl Fn()) {
+    let serving = AssertUnwindSafe(|| serve(&mut shell, shared, wake, waker));
     let end = panic::catch_unwind(serving).unwrap_or_else(|_| {
         tracing::warn!("the IO thread panicked");
         PANICKED.into()
     });
-    let mut state = shared.lock();
     match end {
-        Ok(status) => state.exited = Some(status),
-        Err(error) => state.failed = Some(error),
+        Ok(Ended::Exited(status)) => {
+            shared.lock().exited = Some(status);
+            waker();
+            return;
+        }
+        Ok(Ended::Closed) => {}
+        Err(error) => {
+            shared.lock().failed = Some(error);
+            waker();
+        }
     }
-    drop(state);
-    waker();
+    match shell.hang_up(HANG_UP_WAIT) {
+        Ok(status) => tracing::info!(%status, "the shell of a closed tab ended"),
+        Err(error) => tracing::warn!(%error, "the shell of a closed tab cannot be reaped"),
+    }
 }
 
 fn serve(
-    mut shell: Shell,
+    shell: &mut Shell,
     shared: &FairMutex<Shared>,
     wake: &OwnedFd,
     waker: &impl Fn(),
-) -> Result<ExitStatus, Error> {
+) -> Result<Ended, Error> {
     let mut buf = vec![0; READ_SIZE];
     let mut output = Vec::new();
     let mut open = true;
     let mut writing = false;
     let mut events = Vec::with_capacity(3);
-    let epoll = watch(wake, &shell)?;
+    let epoll = watch(wake, shell)?;
     loop {
         let size = {
             let mut shared = shared.lock();
+            if shared.closing {
+                return Ok(Ended::Closed);
+            }
             if output.is_empty() {
                 output.append(&mut shared.input);
             }
@@ -301,12 +329,12 @@ fn serve(
         }
         if exited && let Some(status) = shell.try_wait()? {
             if open {
-                let _ = read(&shell, &mut buf, shared, waker);
+                let _ = read(shell, &mut buf, shared, waker);
             }
-            return Ok(status);
+            return Ok(Ended::Exited(status));
         }
         if open && readable {
-            open = read(&shell, &mut buf, shared, waker)?;
+            open = read(shell, &mut buf, shared, waker)?;
             if !open {
                 epoll::delete(&epoll, shell.master()).map_err(|error| {
                     tracing::warn!(%error, "cannot stop waiting for the PTY");
@@ -748,6 +776,34 @@ mod tests {
         running.woken.recv_timeout(WAIT).unwrap();
         let error = running.io.state().err().unwrap();
         assert_eq!(error.kind(), PANICKED);
+    }
+
+    // Exercises the end of an IO thread whose tab closes.
+    // Simulates closing a tab while its shell waits at its prompt.
+    #[test]
+    fn ends_and_reaps_the_shell_when_dropped() {
+        let mut running = Running::start();
+        // Learn the pid of the shell from what it prints.
+        running.wait_for_prompt();
+        running.type_text("echo \"<$$>\"\r");
+        let mut pid = String::new();
+        running.wait_for("the pid of the shell", |_, snapshot| {
+            let found = lines(snapshot).into_iter().find_map(|line| {
+                let inner = line.strip_prefix('<')?.strip_suffix('>')?;
+                inner.parse::<u32>().ok().map(|pid| pid.to_string())
+            });
+            found.map(|found| pid = found).is_some()
+        });
+        // Drop the IO: the thread hangs the shell up and reaps it, so its
+        // entry under /proc goes.
+        let Running { io, .. } = running;
+        drop(io);
+        let entry = std::path::PathBuf::from(format!("/proc/{pid}"));
+        let deadline = Instant::now() + WAIT;
+        while entry.exists() {
+            assert!(Instant::now() < deadline, "the shell was not reaped");
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     // Exercises the limit of the queue of bytes for the shell.
