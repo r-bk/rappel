@@ -3,6 +3,7 @@ use std::{
     time::Instant,
 };
 
+use rappel_linux::Scopes;
 use rappel_pty::{Shell, Size};
 use rappel_ui::{TerminalView, Theme};
 use rappel_vt::{Colors, Snapshot, Terminal};
@@ -28,6 +29,7 @@ impl Tab {
         colors: Colors,
         theme: &Theme,
         focused: bool,
+        scopes: &Scopes,
         waker: impl Fn() + Send + 'static,
     ) -> Result<Tab, Error> {
         let mut terminal = Terminal::new(grid.cols, grid.rows);
@@ -40,6 +42,7 @@ impl Tab {
         let shell = Shell::spawn(std::env::vars_os(), size, dir)?;
         let pid = shell.pid();
         tracing::info!(pid, cols = size.cols, rows = size.rows, "the shell started");
+        scopes.add(pid, shell.program());
         let io = Io::start(shell, terminal, waker)?;
         let mut view = TerminalView::new(theme.clone());
         view.set_focus(focused);
