@@ -22,15 +22,10 @@ const DIVIDER_WIDTH: f64 = 2.0;
 const DIVIDER_HEIGHT: f64 = 16.0;
 const DIVIDER_LEFT: f64 = 8.0;
 const DIVIDER_MARGIN: f64 = 2.0;
-const CLOSE: f64 = 16.0;
-const CLOSE_HIT: f64 = 28.0;
-const CLOSE_ICON: f64 = 8.0;
-const AFTER_TITLE: f64 = 4.0;
 const BUTTON: f64 = 28.0;
 const BUTTON_ICON: f64 = 12.0;
 const MARGIN: f64 = 6.0;
 const FADE: f64 = 18.0;
-const CROSS: char = '\u{2573}';
 const PLUS: char = '\u{253c}';
 const POINTS_DOWN: char = '\u{1fb6d}';
 const POINTS_UP: char = '\u{1fb6f}';
@@ -38,7 +33,6 @@ const POINTS_UP: char = '\u{1fb6f}';
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabHit {
     Tab(usize),
-    Close(usize),
     NewTab,
     List,
 }
@@ -113,14 +107,6 @@ impl Geometry {
         self.stride + self.overlap
     }
 
-    fn close(&self, index: usize) -> (i32, i32, i32) {
-        let size = device(CLOSE, self.scale);
-        let right = self.left(index) + self.tab_width() - device(INSET, self.scale);
-        let top = device(PADDING, self.scale);
-        let body = self.height - device(LINE, self.scale).max(1) - top;
-        (right - size, top + (body - size) / 2, size)
-    }
-
     fn hit(&self, (x, y): (i32, i32)) -> Option<TabHit> {
         if y < 0 || y >= self.height || x < 0 || x >= self.width {
             return None;
@@ -143,18 +129,7 @@ impl Geometry {
             return None;
         }
         let index = usize::try_from(from / self.stride).ok()?;
-        if index >= self.count {
-            return None;
-        }
-        let (left, top, size) = self.close(index);
-        let pad = (device(CLOSE_HIT, self.scale) - size) / 2;
-        let close =
-            x >= left - pad && x < left + size + pad && y >= top - pad && y < top + size + pad;
-        Some(if close {
-            TabHit::Close(index)
-        } else {
-            TabHit::Tab(index)
-        })
+        (index < self.count).then_some(TabHit::Tab(index))
     }
 }
 
@@ -208,8 +183,7 @@ impl Layout {
         let base = height - line;
         let tab_width = geometry.tab_width();
         let active = view.active.min(view.titles.len().saturating_sub(1));
-        let hovered =
-            |index| matches!(view.hover, Some(TabHit::Tab(at) | TabHit::Close(at)) if at == index);
+        let hovered = |index| view.hover == Some(TabHit::Tab(index));
         let shown = !view.titles.is_empty();
         let (hole_left, hole_right) = if shown {
             let left = geometry.left(active);
@@ -331,28 +305,11 @@ impl Layout {
                     over.fill((x, (height - size.1) / 2), size, divider);
                 }
             }
-            let close = index == active || hover;
-            let mut end = right - inset;
-            let (x, y, size) = geometry.close(index);
-            if close && x >= 0 && x + size <= geometry.end {
-                end = x - device(AFTER_TITLE, scale);
-                if view.hover == Some(TabHit::Close(index)) {
-                    over.rounded((x, y), (size, size), size / 2, colors.hover);
-                }
-                let icon = device(CLOSE_ICON, scale).max(1);
-                self.icons.push(Icon {
-                    ch: CROSS,
-                    x: x + (size - icon) / 2,
-                    y: y + (size - icon) / 2,
-                    size: icon as u32,
-                    color: ink,
-                });
-            }
             self.titles.push(Title {
                 index,
                 x: left + inset,
                 baseline,
-                end: end.min(geometry.end),
+                end: (right - inset).min(geometry.end),
                 color: ink,
             });
         }
@@ -715,9 +672,10 @@ mod tests {
         // that the background of the terminal shows there. The line along
         // the terminal runs on around the active tab, inside its edge, in
         // its color over the bar's, and leaves the base of the tab open.
-        // Tabs are 256 px wide and overlap by 18 px; the title of the
-        // active tab stops before its close button, and the new-tab button
-        // follows the last tab, before the tab-list button at the end.
+        // Tabs are 256 px wide and overlap by 18 px, with no close button,
+        // so every title runs to 20 px before the end of its tab; the
+        // new-tab button follows the last tab, before the tab-list button
+        // at the end.
         insta::assert_snapshot!(dump(&mut view, 1.0, 800), @r#"
         bar fill 0,0 800x6 #2e2e32
         bar fill 0,6 238x35 #2e2e32
@@ -738,9 +696,8 @@ mod tests {
         bar corner 472,7 r9 BottomLeft outside #4d4d51
         bar corner 472,6 r10 BottomLeft outside #2e2e32
         title 0 at 20,28 until 236 #ffffff
-        title 1 at 258,28 until 454 #ffffff
+        title 1 at 258,28 until 474 #ffffff
         title 2 at 496,28 until 712 #ffffff
-        icon \u{2573} at 462,19 size 8 #ffffff
         icon \u{253c} at 740,14 size 12 #ffffff
         icon \u{1fb6d} at 774,14 size 12 #ffffff
         "#);
@@ -793,15 +750,14 @@ mod tests {
     }
 
     // Exercises the look of a tab under the pointer.
-    // Simulates the pointer over the close button of the last tab while the
-    // first one is active.
+    // Simulates the pointer over the last tab while the first one is
+    // active.
     #[test]
-    fn shows_the_close_button_and_the_hover_of_the_hovered_tab() {
+    fn shows_the_hover_of_the_hovered_tab() {
         let mut view = view(&["one", "two", "three"], 0, false);
-        view.set_hover(Some(TabHit::Close(2)));
+        view.set_hover(Some(TabHit::Tab(2)));
         // The hovered tab gets a rounded fill between its curves, 28 px
-        // tall, and its close button a circle under the cross; the active
-        // tab keeps its close button.
+        // tall, and neither it nor the active tab shows a close button.
         insta::assert_snapshot!(dump_over(&mut view, 1.0, 800), @r#"
         over fill 498,6 212x28 #ffffff/12
         over fill 488,16 10x8 #ffffff/12
@@ -810,15 +766,9 @@ mod tests {
         over corner 710,6 r10 BottomLeft inside #ffffff/12
         over corner 488,24 r10 TopRight inside #ffffff/12
         over corner 710,24 r10 TopLeft inside #ffffff/12
-        over corner 696,15 r8 BottomRight inside #ffffff/12
-        over corner 704,15 r8 BottomLeft inside #ffffff/12
-        over corner 696,23 r8 TopRight inside #ffffff/12
-        over corner 704,23 r8 TopLeft inside #ffffff/12
-        title 0 at 20,28 until 216 #ffffff
+        title 0 at 20,28 until 236 #ffffff
         title 1 at 258,28 until 474 #ffffff
-        title 2 at 496,28 until 692 #ffffff
-        icon \u{2573} at 224,19 size 8 #ffffff
-        icon \u{2573} at 700,19 size 8 #ffffff
+        title 2 at 496,28 until 712 #ffffff
         icon \u{253c} at 740,14 size 12 #ffffff
         icon \u{1fb6d} at 774,14 size 12 #ffffff
         "#);
@@ -885,15 +835,16 @@ mod tests {
         let mut view = view(&["one", "two", "three"], 1, false);
         lay_out(&mut view, 1.0, 800);
         // A tab takes the pointer from 9 px into its left curve to 9 px
-        // into its right one, so neighbors meet without a gap; its close
-        // button takes 6 px around the cross; the buttons take their 28 px.
+        // into its right one, so neighbors meet without a gap, and the end
+        // of a tab, where Chrome has a close button, hits the tab; the
+        // buttons take their 28 px.
         assert_eq!(view.hit((5, 20)), None);
         assert_eq!(view.hit((100, 20)), Some(TabHit::Tab(0)));
         assert_eq!(view.hit((246, 20)), Some(TabHit::Tab(0)));
         assert_eq!(view.hit((247, 20)), Some(TabHit::Tab(1)));
-        assert_eq!(view.hit((466, 23)), Some(TabHit::Close(1)));
-        assert_eq!(view.hit((452, 9)), Some(TabHit::Close(1)));
-        assert_eq!(view.hit((451, 9)), Some(TabHit::Tab(1)));
+        assert_eq!(view.hit((466, 23)), Some(TabHit::Tab(1)));
+        assert_eq!(view.hit((484, 20)), Some(TabHit::Tab(1)));
+        assert_eq!(view.hit((485, 20)), Some(TabHit::Tab(2)));
         assert_eq!(view.hit((745, 20)), Some(TabHit::NewTab));
         assert_eq!(view.hit((780, 20)), Some(TabHit::List));
         assert_eq!(view.hit((780, 2)), None);
@@ -901,13 +852,13 @@ mod tests {
         // Under the terminal the bar is mirrored, and so are its hits.
         view.set_below(true);
         lay_out(&mut view, 1.0, 800);
-        assert_eq!(view.hit((466, 17)), Some(TabHit::Close(1)));
+        assert_eq!(view.hit((300, 17)), Some(TabHit::Tab(1)));
         assert_eq!(view.hit((780, 38)), None);
         // The places are in the pixels of the scene, from where the bar
         // was last drawn.
         view.at = (10, 300);
-        assert_eq!(view.hit((476, 317)), Some(TabHit::Close(1)));
-        assert_eq!(view.hit((466, 17)), None);
+        assert_eq!(view.hit((310, 317)), Some(TabHit::Tab(1)));
+        assert_eq!(view.hit((300, 17)), None);
     }
 
     // Exercises the place of the tab-list button, where the list opens.
@@ -982,7 +933,6 @@ mod tests {
             assert!(bar.glyphs.is_empty());
             over.glyphs
                 .iter()
-                .filter(|glyph| glyph.key != Some(GlyphKey::drawn(CROSS, 8, 8)))
                 .map(|glyph| (glyph.x, glyph.x + glyph.bitmap.width as i32, glyph.color))
                 .collect()
         };
