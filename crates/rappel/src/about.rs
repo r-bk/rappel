@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use rappel_linux::{AboutEvent, Platform, PointerKind};
-use rappel_ui::{AboutView, Fonts, Rgba, StripView, Theme};
+use rappel_ui::{AboutView, Control, Fonts, Rgba, StripView, Theme};
 use rappel_vt::{Key, KeyAction};
 
 use crate::strip::{Action, Button, Strip};
@@ -14,6 +14,7 @@ pub struct About {
     background: Rgba,
     strip: Strip,
     double_click: Duration,
+    drag_threshold: u32,
     size: (u32, u32),
     scale: f64,
     configured: bool,
@@ -27,6 +28,7 @@ impl About {
             background: theme.palette.background,
             strip: Strip::new(double_click),
             double_click,
+            drag_threshold: 8,
             size: (1, 1),
             scale: 1.0,
             configured: false,
@@ -50,6 +52,11 @@ impl About {
     pub fn set_double_click(&mut self, double_click: Duration) {
         self.double_click = double_click;
         self.strip.set_double_click(double_click);
+    }
+
+    pub fn set_drag_threshold(&mut self, threshold: u32) {
+        self.drag_threshold = threshold;
+        self.strip.set_drag_threshold(threshold);
     }
 
     pub fn set_fonts(
@@ -80,6 +87,7 @@ impl About {
         if !platform.is_about_open() {
             self.size = self.view.size(fonts, 1.0)?;
             self.strip = Strip::new(self.double_click);
+            self.strip.set_drag_threshold(self.drag_threshold);
             self.configured = false;
             self.view.set_focus(false);
             tracing::info!(lines = ?self.lines, "rappel opens its About window");
@@ -113,14 +121,13 @@ impl About {
                 if !(leave || self.strip.holds() || event.y < strip) {
                     return Ok(());
                 }
-                match self
-                    .strip
-                    .handle(&event, Instant::now(), self.close_button())
-                {
+                let close = self.close_button().contains(event.x, event.y);
+                let button = close.then_some(Control::Close);
+                match self.strip.handle(&event, Instant::now(), button) {
                     Some(Action::Move) => platform.start_about_move(),
-                    Some(Action::Menu { x, y }) => platform.show_about_menu(x, y),
-                    Some(Action::Close) => self.close(platform),
-                    Some(Action::ToggleMaximized) | None => {}
+                    Some(Action::RightClick { x, y }) => platform.show_about_menu(x, y),
+                    Some(Action::Click(_)) => self.close(platform),
+                    Some(Action::DoubleClick { .. } | Action::MiddleClick { .. }) | None => {}
                 }
             }
             AboutEvent::Key(key) if key.key == Key::Escape && key.action == KeyAction::Press => {
