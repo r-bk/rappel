@@ -125,6 +125,9 @@ pub enum Event {
         scale: f64,
         margin: u32,
         resizable: bool,
+        maximized: bool,
+        fullscreen: bool,
+        tiled: bool,
     },
     Frame,
     Close,
@@ -267,6 +270,9 @@ struct Drawn {
     scale: f64,
     margin: u32,
     resizable: bool,
+    maximized: bool,
+    fullscreen: bool,
+    tiled: bool,
 }
 
 struct Band {
@@ -1039,6 +1045,9 @@ impl State {
             scale: self.scale,
             margin,
             resizable: self.band.is_none() && !self.maximized && !self.fullscreen && !self.tiled,
+            maximized: self.maximized,
+            fullscreen: self.fullscreen,
+            tiled: self.tiled,
         };
         if self.drawn == Some(drawn) {
             return;
@@ -1054,6 +1063,9 @@ impl State {
             scale: self.scale,
             margin,
             resizable: drawn.resizable,
+            maximized: drawn.maximized,
+            fullscreen: drawn.fullscreen,
+            tiled: drawn.tiled,
         });
     }
 

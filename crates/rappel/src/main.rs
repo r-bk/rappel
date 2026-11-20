@@ -409,6 +409,7 @@ fn run(
                     scale,
                     margin,
                     resizable,
+                    ..
                 } => {
                     frame = Some(Frame {
                         width,
