@@ -239,19 +239,59 @@ Sixteen steps, one pull request each, stacked where one builds on another:
    - The sessions of the harness start with a steady cursor, which keeps
      their screenshots steady. A harness test turns blinking on with
      GNOME's longest cycle and a timeout of a second.
-9. **`rappel-ui`: the tab bar.** A view of the tab bar of vision 5.3: the
-   shape, the widths, the dividers, the close button of the active and the
-   hovered tab, the new-tab button, and a bar that scrolls once its tabs
-   reach their minimum width. Its colors come from the theme and the
-   accent, and its text from `font-name`. The bar is mirrored when it sits
-   under the terminal, so that the active tab flows upward into it (vision
-   5.3).
+9. **`rappel-render` and `rappel-ui`: the tab bar.** A view of the tab bar
+   of vision 5.3: the shape, the widths, the dividers, the close button of
+   the active and the hovered tab, the new-tab button, and a bar that
+   scrolls once its tabs reach their minimum width. Its colors come from
+   the theme, the accent colors the selected row of the tab list, and its
+   text comes from `font-name`. The bar is mirrored when it sits under the
+   terminal, so that the active tab flows upward into it (vision 5.3).
+   - The sizes are those of Chrome's tabs: a bar 41 px tall, tabs 34 px
+     tall, 256 px wide at most and overlapping by 18 px, top corners of
+     10 px, curves of 12 px where the active tab meets the terminal,
+     dividers 2 by 16 px, a close button of 16 px with 6 px around it for
+     the pointer, round buttons of 28 px, the title 20 px from the edges of
+     its tab and 4 px before the close button, and a rounded fill 28 px
+     tall under a hovered tab
+     ([tab_style.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/tabs/tab_style.cc#20),
+     [layout_constants.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/layout_constants.cc#87),
+     [tab_style_views.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/views/tabs/tab_style_views.cc#224),
+     [tab_close_button.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/views/tabs/tab/tab_close_button.cc#42),
+     [tab_strip_control_button.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/views/tabs/tab_strip_control_button.cc#63)).
+   - Tabs shrink to 118 px apart, as libadwaita's do
+     ([adw-tab.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab.c#L21)), and past that the bar scrolls the
+     least it can to keep the active tab in view. The new-tab button then
+     stays before the tab-list button. A title cut short fades out over
+     its last 18 px, as in libadwaita (L18).
+   - The bar takes the colors of libadwaita's sidebar, the line along the
+     terminal and the dividers its border color, and a hovered tab or
+     button the foreground at 7%. Without the focus the bar takes the
+     sidebar's backdrop color and its contents half their opacity, as
+     libadwaita's tab bar does. The strip's line takes the border color
+     too, so that window mode shows one color of line.
+   - The tab list looks like a libadwaita popover menu: a border of 1 px,
+     corners of 15 px, 6 px inside, rows 32 px tall with corners of 9 px
+     and the text 12 px in, in the colors of a popover. The list is 320 px
+     wide, or less in a narrow band, and a beam follows the typed text.
+   - A search icon of 16 px starts the filter line, 6 px before the text,
+     in the foreground at 70%, or at 85% with high contrast, as GTK's
+     search entry starts with one in libadwaita
+     ([gtksearchentry.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtksearchentry.c#L846-L848),
+     [_entries.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_entries.scss#L42-L60)).
+     `rappel-text` draws it, a ring with a handle, as it draws box drawing
+     characters.
+   - `rappel-render` gains corners, which round the shapes of the bar: a
+     quarter of a disc, or the rest of its square box, which the shape
+     pipeline covers by the distance of each pixel from its center.
+     `paint`, which draws the About window on the CPU, leaves them out.
+     `docs/rendering.md` follows.
    - The tab-list button sits at the end of the bar and stays in place
      while the tabs scroll. The list it opens is drawn inside the band, over
      the terminal, growing from the button away from the bar: a line with
      the filter text, then a row per tab with its title, the current tab
-     selected. It is never taller than the terminal and scrolls when its
-     rows do not fit, keeping the selected row in view.
+     selected. Under its filter line, which always shows, it holds the rows
+     that fit the terminal, and scrolls when they do not all fit, keeping
+     the selected row in view.
    - A line 1 px thick runs along the edge that the bar shares with the
      terminal, in libadwaita's border color, the foreground at 15%, or at
      50% with high contrast
@@ -260,7 +300,10 @@ Sixteen steps, one pull request each, stacked where one builds on another:
      and over its top, just inside its edge, so that it sets the tab apart
      from the bar, and leaves the base of the tab open where the tab flows
      into the terminal.
-   - Snapshot tests, of a long list and a filtered one too.
+   - Snapshot tests of the layout of the bar and of a long list and a
+     filtered one, tests of the hits of the pointer, the scroll and the
+     mirrored bar, and a test of the corners against the reference of
+     `rappel-render`.
 10. **`rappel`: tabs.** The band holds several tabs, each with its shell
     and its IO thread, and shows the tab bar on its free edge. A first
     commit moves the shell and terminal of the band into a tab, with no
@@ -457,6 +500,13 @@ already uses.
 | With animations off the band hides at once, and with reduced motion it only fades, on GNOME 50 too                                                                                               | GNOME Shell leaves its animations out when animations are off ([animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/animationUtils.js#L23-L33)), and from GNOME 51 only fades a window that goes when reduced motion is on ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1588-L1601)). GNOME 50's portal already serves `reduced-motion` ([settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/50.0/src/settings.c#L130-L148))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | A line separates the tab bar from the terminal and runs around the active tab                                                                                                                    | libadwaita draws a line in the header bar's shade under its tab bar ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L1-L11)), dark in the dark style. The maintainer finds a light line, as in Chrome, better looking, so the line takes the border color, which libadwaita raises with high contrast. The maintainer wants the active tab set apart from the bar by the line all around, and its base stays open so that the tab flows into the terminal (vision 5.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Window mode takes the frame of a libadwaita window, and the band a line 1 px thick in the border color along its edges                                                                           | The maintainer asked for a frame that marks the edges of the window and of the band. libadwaita frames a window with a shadow and two lines, and a tiled window, which has no shadow, with a line in the border color alone ([_window.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_window.scss#L1-L72)). The band has no shadow either. The terminal plan left the shadow and the corners of window mode to the header bar of M5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| The tab bar takes the sizes of Chrome's tabs, and tabs shrink no further than libadwaita's before the bar scrolls                                                                                | Vision 5.3 gives the tabs Chrome's look, and Chrome 149 gives the sizes ([tab_style.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/tabs/tab_style.cc#20)). Chrome lets its tabs shrink to 32 px, too narrow for a title; libadwaita's tab bar, which scrolls as vision 5.3 asks, keeps tabs 118 px wide ([adw-tab.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab.c#L21)) and scrolls the selected one into view ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L928-L962))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| The tab bar takes the colors of libadwaita's sidebar                                                                                                                                             | libadwaita gives its header bar and tab bar the white of its views in the light style ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L36-L41)), where the active tab, in the background of the terminal, would not stand out from the bar. A sidebar sits beside a view in a darker color in both styles (L48-L50, L116-L118). The dividers, the hover and the backdrop are those of libadwaita's tab bar ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L1-L44))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| The tab bar stays opaque, and its active tab takes the opacity of the terminal                                                                                                                   | Chosen by the maintainer, who also tried an opaque active tab. Vision 5.6.1 follows, for the header bar too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| The accent colors the selected row of the tab list, at 25%                                                                                                                                       | libadwaita selects a row in a view with the accent at 25% ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L282), [_lists.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_lists.scss#L92-L94)). Neither Chrome's tabs nor libadwaita's tab bar take the accent outside drag and drop and attention indicators ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L46-L54))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| The tab list looks like a libadwaita popover menu and is 320 px wide                                                                                                                             | Guake opens its list in a GTK popover. libadwaita draws a popover with a border and corners of 15 px, and the rows of a menu 32 px tall with corners of 9 px ([_popovers.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_popovers.scss#L13-L33), [_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L10-L13), [_menus.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_menus.scss#L134-L138)). The width is rappel's own, room for a title, and the list leaves out the popover's shadow, which needs a primitive that step 13 brings                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| A search icon starts the filter line of the tab list                                                                                                                                             | The maintainer asked for a sign that the line is a search field, which GTK's search entry gives with its icon. rappel draws its own, since the magnifier of Unicode, U+1F50D, is an emoji, and the Adwaita icon may be read but not copied (AGENTS.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| The scene gains corners, which the shape pipeline of `rappel-render` draws                                                                                                                       | The tabs need round edges, antialiased, that curve both outward and inward. The shape pipeline already covers each box by a style, from the distance of each pixel for curly lines, and vision 9 plans the interface from distance fields. A quarter of a disc and the rest of its box make the rounded and the inward corners alike                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | The maintainer checks M5 on Ubuntu 26.04 by hand                                                                                                                                                 | As for M4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## Check on Ubuntu 26.04
@@ -466,8 +516,8 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 1. In Settings, Appearance, switch between the light and dark styles while
    the band shows: the terminal, the tab bar and the strip follow at once.
-2. Pick another accent color: the cursor, the selection and the tab bar
-   follow at once.
+2. Pick another accent color: the cursor, the selection and the selected
+   row of the tab list follow at once.
 3. Turn high contrast on in Settings, Accessibility: the line under the
    strip of window mode, the dividers of the tab bar, the line between the
    tab bar and the terminal, and the frame of the band grow stronger.
@@ -553,6 +603,9 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   org.gnome.desktop.interface gtk-enable-primary-paste true` brings it
   back, for the GTK apps too.
 - From step 8 the cursor blinks. Until now it never did.
+- From step 9 the line under the strip takes the border color: light in
+  the dark style, where it was dark, and 12% of the shade in the light
+  style, where it was 6%.
 - From step 10 the keys of tabs no longer reach the shell. Alt+1 to Alt+9
   reached it as `ESC 1` to `ESC 9`, which readline reads as a numeric
   argument
@@ -616,7 +669,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Follow the font settings
 - [x] Follow the motion and pointer settings
 - [x] Cursor blinking
-- [ ] The tab bar
+- [x] The tab bar
 - [ ] Tabs
 - [ ] A systemd scope per tab
 - [ ] Drag and motion
