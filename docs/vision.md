@@ -151,8 +151,11 @@ Tabs behave like Guake's and look like Google Chrome's:
     active tab, which it leaves open to the terminal at its base.
 - **Width.** Tabs share the bar's width and shrink as more open, down to a
   minimum width. Past that the bar scrolls.
-- **Controls.** The close button shows on the active tab and on hover. The
-  new-tab button follows the last tab.
+- **Controls.** The new-tab button follows the last tab. Tabs have no close
+  button, as Guake shows none by default
+  ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/data/org.guake.gschema.xml#L329-L333)):
+  a tab closes when its shell exits, on a click with the middle button and
+  with the shortcut.
 - **Tab list.** A button at the end of the bar, which stays in place while
   the bar scrolls, opens a list of every tab by its title, as in Guake.
   Typing filters the list, and choosing a tab switches to it. A shortcut
@@ -165,7 +168,7 @@ Tabs behave like Guake's and look like Google Chrome's:
 - The tab bar is always visible. It sits on the band's free edge: at the
   bottom when rappel drops from the top, at the top when it rises from the
   bottom.
-- A new-tab button, close buttons, middle-click to close.
+- A new-tab button, middle-click to close.
 - Double-click a tab to rename it. Otherwise the title comes from the shell
   (OSC 0/2).
 - Drag to reorder. Scroll over the bar to switch tabs.
