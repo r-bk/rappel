@@ -1,0 +1,165 @@
+use crate::{Corner, FontStyle, Fonts, Glyph, Placed, Quadrant, Rect, Rgba};
+
+#[derive(Default)]
+pub(crate) struct Layer {
+    pub(crate) fills: Vec<Rect>,
+    pub(crate) corners: Vec<Corner>,
+}
+
+impl Layer {
+    pub(crate) fn clear(&mut self) {
+        self.fills.clear();
+        self.corners.clear();
+    }
+
+    pub(crate) fn fill(&mut self, (x, y): (i32, i32), (width, height): (i32, i32), color: Rgba) {
+        if width > 0 && height > 0 {
+            self.fills.push(Rect {
+                x,
+                y,
+                width: width as u32,
+                height: height as u32,
+                color,
+            });
+        }
+    }
+
+    pub(crate) fn corner(
+        &mut self,
+        (x, y): (i32, i32),
+        radius: i32,
+        center: Quadrant,
+        outside: bool,
+        color: Rgba,
+    ) {
+        if radius > 0 {
+            self.corners.push(Corner {
+                x,
+                y,
+                radius: radius as u32,
+                center,
+                outside,
+                color,
+            });
+        }
+    }
+
+    pub(crate) fn rounded(
+        &mut self,
+        (x, y): (i32, i32),
+        (width, height): (i32, i32),
+        radius: i32,
+        color: Rgba,
+    ) {
+        let r = radius.min(width / 2).min(height / 2).max(0);
+        self.fill((x + r, y), (width - 2 * r, height), color);
+        self.fill((x, y + r), (r, height - 2 * r), color);
+        self.fill((x + width - r, y + r), (r, height - 2 * r), color);
+        self.corner((x, y), r, Quadrant::BottomRight, false, color);
+        self.corner((x + width - r, y), r, Quadrant::BottomLeft, false, color);
+        self.corner((x, y + height - r), r, Quadrant::TopRight, false, color);
+        self.corner(
+            (x + width - r, y + height - r),
+            r,
+            Quadrant::TopLeft,
+            false,
+            color,
+        );
+    }
+
+    pub(crate) fn flip(&mut self, height: i32) {
+        for rect in &mut self.fills {
+            rect.y = height - rect.y - rect.height as i32;
+        }
+        for corner in &mut self.corners {
+            corner.y = height - corner.y - corner.radius as i32;
+            corner.center = match corner.center {
+                Quadrant::TopLeft => Quadrant::BottomLeft,
+                Quadrant::TopRight => Quadrant::BottomRight,
+                Quadrant::BottomLeft => Quadrant::TopLeft,
+                Quadrant::BottomRight => Quadrant::TopRight,
+            };
+        }
+    }
+
+    pub(crate) fn shift(&mut self, left: i32) {
+        for rect in &mut self.fills {
+            rect.x += left;
+        }
+        for corner in &mut self.corners {
+            corner.x += left;
+        }
+    }
+}
+
+pub(crate) struct Line {
+    pub(crate) x: i32,
+    pub(crate) baseline: i32,
+    pub(crate) end: i32,
+    pub(crate) color: Rgba,
+    pub(crate) fade: i32,
+}
+
+impl Line {
+    pub(crate) fn place(
+        &self,
+        fonts: &mut Fonts,
+        scale: f64,
+        text: &str,
+        placed: &mut Vec<Placed>,
+        glyphs: &mut Vec<Glyph>,
+    ) -> f64 {
+        let room = f64::from(self.end - self.x);
+        if room <= 0.0 {
+            return 0.0;
+        }
+        placed.clear();
+        let mut pen = 0.0;
+        let mut bytes = [0; 4];
+        for ch in text.chars().take(room as usize + 1) {
+            if pen > room {
+                break;
+            }
+            let ch = ch.encode_utf8(&mut bytes);
+            let before = placed.len();
+            let at = (pen, self.baseline);
+            match fonts.place(scale, ch, FontStyle::Regular, at, placed) {
+                Ok(advance) => pen += advance,
+                Err(_) => placed.truncate(before),
+            }
+        }
+        let cut = pen > room;
+        let fade = f64::from(self.fade.max(1));
+        for glyph in placed.drain(..) {
+            let x = self.x + glyph.x;
+            if x + glyph.bitmap.width as i32 > self.end || x < 0 {
+                continue;
+            }
+            let mut color = self.color;
+            if cut {
+                let middle = f64::from(x) + f64::from(glyph.bitmap.width) / 2.0;
+                let left = (f64::from(self.end) - middle) / fade;
+                color.a = (f64::from(color.a) * left.clamp(0.0, 1.0)).round() as u8;
+            }
+            glyphs.push(Glyph {
+                x,
+                y: glyph.y,
+                key: glyph.key,
+                bitmap: glyph.bitmap,
+                color,
+            });
+        }
+        pen
+    }
+}
+
+pub(crate) fn half(color: Rgba) -> Rgba {
+    Rgba {
+        a: color.a.div_ceil(2),
+        ..color
+    }
+}
+
+pub(crate) fn device(logical: f64, scale: f64) -> i32 {
+    (logical * scale).round() as i32
+}
