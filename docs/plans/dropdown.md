@@ -383,9 +383,9 @@ Thirteen steps, one pull request each, stacked where one builds on another:
 
 On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
 
-1. Build rappel, run `cargo xtask install-dev`, write `opacity 2` into
-   `~/.config/rappel/config.kdl`, then log out and in again. rappel runs,
-   hidden: alt-tab does not list it, and
+1. Build rappel, run `cargo xtask install-dev`, write
+   `appearance opacity=2` into `~/.config/rappel/config.kdl`, then log out
+   and in again. rappel runs, hidden: alt-tab does not list it, and
    `systemctl --user status app-io.rbk.rappel.service` shows it active.
 2. GNOME's dialog asks to bind F11 for rappel. Accept it.
 3. F11 shows the band with the focus, typed text reaches the shell, and F11
@@ -395,7 +395,7 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
    around its middle while it fades out, as Guake's window does. Look at
    both.
 5. `journalctl --user -u app-io.rbk.rappel.service -b` shows rappel's
-   warning about `opacity 2`.
+   warning about `opacity=2`.
 6. `pkill -KILL -x rappel`: systemd starts rappel again, hidden, and F11
    shows the band.
 7. `rappel quit`, then a click on rappel in the app grid starts the unit
@@ -501,10 +501,10 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
   ([kdl-org/kdl-rs#203](https://github.com/kdl-org/kdl-rs/issues/203)). On
   the 8 MB stack of the main thread, nested `a {` blocks overflow between
   200 and 300 levels deep in a debug build, and between 1000 and 1500 in a
-  release build. rappel's own settings sit one block deep, as in
-  `placement { ... }`. From step 7 systemd starts rappel again after the
-  abort, and the same file aborts it again, until 5 starts within 10 s,
-  the default start limit, leave the unit failed
+  release build. rappel's own settings sit two blocks deep at most, as in
+  `appearance { placement { ... } }`. From step 7 systemd starts rappel
+  again after the abort, and the same file aborts it again, until 5 starts
+  within 10 s, the default start limit, leave the unit failed
   ([systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html#DefaultStartLimitIntervalSec=)).
 - From step 4, a `config.kdl` with blocks that `/-` comments out, nested in
   one another, delays the start of rappel: kdl 6.7.1 takes a time that
