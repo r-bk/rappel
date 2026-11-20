@@ -10,8 +10,8 @@ use std::{
 };
 
 use common::{
-    Band, changed, click_below_the_band, configure, default_band, lavapipe, logged, logs,
-    rappel_window, reference_client, run, sample, session, start, start_with, theme,
+    BAND_LINE, Band, changed, click_below_the_band, configure, default_band, lavapipe, logged,
+    logs, rappel_window, reference_client, run, sample, session, start, start_with, theme,
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::RasterKind;
@@ -55,7 +55,7 @@ struct Points {
 fn points(session: &Session) -> Points {
     let [x, y, width, height] = default_band(session);
     Points {
-        origin: (f64::from(x), f64::from(y)),
+        origin: (f64::from(x + BAND_LINE), f64::from(y)),
         block: ((x + 3) as u32, (y + 3) as u32),
         background: ((x + width - 20) as u32, (y + height / 2) as u32),
         edge: [
@@ -782,7 +782,7 @@ fn scrolls_back_by_pixels_with_the_touchpad() {
     let (x, top, bottom) = (
         points.origin.0 as u32 + 1,
         points.origin.1 as u32,
-        points.edge[3] - TabBarView::height(1.0),
+        points.edge[3] - BAND_LINE as u32 - TabBarView::height(1.0),
     );
     let rows = (bottom - top) / height;
     let lit = |frame: &Frame, y: u32| close(rgb(frame.pixel(x, y)), foreground());
@@ -908,4 +908,68 @@ fn blinks_the_cursor_until_the_timeout() {
     session.press_key(KEY_SPACE).unwrap();
     wait_for_cursor(&mut session, &mut band, third, true);
     wait_for_cursor(&mut session, &mut band, third, false);
+}
+
+fn over(top: rappel_ui::Rgba, bottom: [u8; 3]) -> [u8; 3] {
+    let a = u32::from(top.a);
+    let mix = |t: u8, b: u8| ((u32::from(t) * a + u32::from(b) * (255 - a) + 127) / 255) as u8;
+    [
+        mix(top.r, bottom[0]),
+        mix(top.g, bottom[1]),
+        mix(top.b, bottom[2]),
+    ]
+}
+
+// Exercises the line along the edges of the band on GNOME Shell.
+// Simulates the band dropping from the top of the screen: a line in the
+// border color marks its left, right and bottom edges, around the terminal
+// and the tab bar, and none its top edge, which the edge of the screen
+// marks; then the same band 20 px below the top of the screen, whose top
+// edge has its line too.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn draws_a_line_along_the_edges_of_the_band() {
+    logs();
+    let border = theme().tab_bar.line;
+    for gap in [0, 20] {
+        let mut session = session(1);
+        configure(
+            &session,
+            &format!("appearance {{\n    placement {{\n        gap {gap}\n    }}\n}}\n"),
+        );
+        let mut rappel = start(&mut session, &[]);
+        let [x, y, width, height] = default_band(&session);
+        let y = y + gap;
+        let block = ((x + 3) as u32, (y + 3) as u32);
+        session
+            .wait_for("the sample in the band", |session| {
+                assert!(!rappel.has_exited(), "rappel exited");
+                let pixel = rgb(session.frame()?.pixel(block.0, block.1));
+                Ok((pixel == foreground()).then_some(()))
+            })
+            .unwrap();
+        let frame = session.frame().unwrap();
+        let at = |x: i32, y: i32| rgb(frame.pixel(x as u32, y as u32));
+        let middle = x + width / 2;
+        let row = y + height / 2;
+        // The left, right and bottom edges take the line, 1 px thick, in
+        // the border color over the background, and the terminal and the
+        // tab bar lie inside it.
+        for got in [
+            at(x, row),
+            at(x + width - 1, row),
+            at(middle, y + height - 1),
+        ] {
+            assert!(close(got, over(border, background())), "{gap}: {got:?}");
+        }
+        assert_eq!(at(x + 1, row), background(), "{gap}");
+        assert_ne!(at(middle, y + height - 2), at(middle, y + height - 1));
+        // The top edge has the line only away from the edge of the screen.
+        let top = at(middle, y);
+        match gap {
+            0 => assert_eq!(top, background()),
+            _ => assert!(close(top, over(border, background())), "{top:?}"),
+        }
+        assert!(!rappel.has_exited(), "rappel exited");
+    }
 }

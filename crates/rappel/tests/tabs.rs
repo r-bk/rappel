@@ -8,7 +8,8 @@ use std::{
 };
 
 use common::{
-    APP_ID, default_band, focused, lavapipe, logged, logs, rappel_window, session, start_with,
+    APP_ID, BAND_LINE, default_band, focused, lavapipe, logged, logs, rappel_window, session,
+    start_with,
 };
 use rappel_harness::{Client, Session, TransientUnit};
 
@@ -173,7 +174,8 @@ fn gone(pid: u32) -> bool {
 }
 
 // The places of the tab bar of a band at the top of the screen, which puts
-// the bar along its bottom edge, with the sizes of Chrome's tabs.
+// the bar inside the line along its bottom edge, with the sizes of
+// Chrome's tabs.
 struct Bar {
     left: f64,
     top: f64,
@@ -183,10 +185,11 @@ struct Bar {
 impl Bar {
     fn of(session: &Session) -> Bar {
         let [x, y, width, height] = default_band(session).map(f64::from);
+        let line = f64::from(BAND_LINE);
         Bar {
-            left: x,
-            top: y + height - BAR,
-            width,
+            left: x + line,
+            top: y + height - line - BAR,
+            width: width - 2.0 * line,
         }
     }
 

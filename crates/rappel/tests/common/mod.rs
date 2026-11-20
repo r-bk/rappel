@@ -15,6 +15,7 @@ use rappel_vt::ColorScheme;
 use wayland_client::Connection;
 
 pub const APP_ID: &str = "io.rbk.rappel";
+pub const BAND_LINE: i32 = 1;
 const VULKAN_DRIVERS: &str = "/usr/share/vulkan/icd.d";
 const DEFAULT_SIZE: f64 = 0.8;
 

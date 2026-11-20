@@ -105,6 +105,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   settings say, where lower and toggle-shade do nothing, as in GTK on
   Wayland, and a click on a button minimizes the window, maximizes or
   restores it, or ends rappel. A click on a tab stays the tab's.
+- The band draws a line 1 px thick, `Frame::line` px at its scale, in the
+  border color inside its edges, over everything else, except along the
+  edge at the side of the screen that it comes from while `gap` is 0. The
+  terminal and the tab bar lie inside the line.
 - Window mode takes the frame of a libadwaita window (`FrameStyle`) in a
   transparent margin of 25 px, except while the window is maximized or
   fullscreen, when it has neither. The 12 px of the margin nearest the

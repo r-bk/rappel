@@ -1,16 +1,40 @@
-use rappel_linux::{Edge, PointerEvent, PointerKind};
+use rappel_linux::{Anchor, Edge, PointerEvent, PointerKind};
 use rappel_ui::{Area, TabBarView};
 use rappel_vt::MouseButton;
 
 pub const REACH: u32 = 12;
 const CORNER: f64 = 24.0;
 const INSIDE: f64 = 5.0;
+const LINE: f64 = 1.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Hit {
     pub edge: Option<Edge>,
     pub resize: bool,
     pub content: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lined {
+    pub top: bool,
+    pub bottom: bool,
+    pub left: bool,
+    pub right: bool,
+}
+
+impl Lined {
+    pub fn of(window: bool, edge: Anchor, gap: u32) -> Lined {
+        if window {
+            return Lined::default();
+        }
+        let flush = gap == 0;
+        Lined {
+            top: !(flush && edge == Anchor::Top),
+            bottom: !(flush && edge == Anchor::Bottom),
+            left: true,
+            right: true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +53,7 @@ pub struct Frame {
     pub tiled: bool,
     pub controls: (u32, u32),
     pub bar: Bar,
+    pub lined: Lined,
 }
 
 impl Frame {
@@ -50,8 +75,54 @@ impl Frame {
         }
     }
 
-    pub fn bar(&self) -> Area {
+    pub fn line(&self) -> u32 {
+        (LINE * self.scale).round().max(1.0) as u32
+    }
+
+    pub fn inner(&self) -> Area {
         let body = self.body();
+        let line = self.line();
+        let lined = self.lined;
+        let left = if lined.left { line } else { 0 };
+        let right = if lined.right { line } else { 0 };
+        let top = if lined.top { line } else { 0 };
+        let bottom = if lined.bottom { line } else { 0 };
+        Area {
+            x: body.x + left as i32,
+            y: body.y + top as i32,
+            width: body.width.saturating_sub(left + right),
+            height: body.height.saturating_sub(top + bottom),
+        }
+    }
+
+    pub fn lines(&self) -> [Option<Area>; 4] {
+        let body = self.body();
+        let inner = self.inner();
+        let line = self.line();
+        let lined = self.lined;
+        let side = |x: i32| Area {
+            x,
+            y: inner.y,
+            width: line.min(body.width),
+            height: inner.height,
+        };
+        let across = |y: i32| Area {
+            y,
+            height: line.min(body.height),
+            ..body
+        };
+        let bottom = body.y + body.height as i32 - line.min(body.height) as i32;
+        let right = body.x + body.width as i32 - line.min(body.width) as i32;
+        [
+            lined.top.then(|| across(body.y)),
+            lined.bottom.then(|| across(bottom)),
+            lined.left.then(|| side(body.x)),
+            lined.right.then(|| side(right)),
+        ]
+    }
+
+    pub fn bar(&self) -> Area {
+        let body = self.inner();
         let height = TabBarView::height(self.scale).min(body.height);
         let y = match self.bar {
             Bar::Above => body.y,
@@ -72,7 +143,7 @@ impl Frame {
     }
 
     pub fn terminal(&self) -> Area {
-        let body = self.body();
+        let body = self.inner();
         let bar = self.bar().height;
         let above = match self.bar {
             Bar::Above => bar,
@@ -194,6 +265,7 @@ mod tests {
             tiled: false,
             controls: (0, 121),
             bar: Bar::Above,
+            lined: Lined::default(),
         }
     }
 
@@ -298,6 +370,141 @@ mod tests {
                 ..whole
             }
         );
+    }
+
+    // Exercises the line along the edges of the band.
+    // Simulates the band dropping from the top of the screen, with a line on
+    // every edge but the top one, at scales 1, 1.25, 1.5 and 2, with a line
+    // on every edge, and a band rising from the bottom of the screen.
+    #[test]
+    fn lays_out_the_band_inside_its_line() {
+        let band = Frame {
+            width: 400,
+            height: 300,
+            margin: 0,
+            resizable: false,
+            controls: (0, 0),
+            bar: Bar::Below,
+            lined: Lined {
+                top: false,
+                bottom: true,
+                left: true,
+                right: true,
+            },
+            ..window(0, false)
+        };
+        // The terminal and the tab bar lie inside the line, which takes
+        // 1 px of the bottom, the left and the right edge.
+        assert_eq!(
+            band.inner(),
+            Area {
+                x: 1,
+                y: 0,
+                width: 398,
+                height: 299,
+            }
+        );
+        assert_eq!(
+            band.terminal(),
+            Area {
+                x: 1,
+                y: 0,
+                width: 398,
+                height: 258,
+            }
+        );
+        assert_eq!(band.bar().y, 258);
+        let area = |x, y, width, height| Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        let lines: Vec<Area> = band.lines().into_iter().flatten().collect();
+        assert_eq!(
+            lines,
+            [
+                area(0, 299, 400, 1),
+                area(0, 0, 1, 299),
+                area(399, 0, 1, 299)
+            ]
+        );
+        // At scale 2 the line is 2 px thick.
+        let double = Frame { scale: 2.0, ..band };
+        assert_eq!(double.line(), 2);
+        assert_eq!(double.inner().x, 2);
+        assert_eq!(double.lines()[1], Some(area(0, 598, 800, 2)));
+        // At scale 1.25 it rounds to 1 px, and at 1.5 to 2 px.
+        assert_eq!(
+            Frame {
+                scale: 1.25,
+                ..band
+            }
+            .line(),
+            1
+        );
+        assert_eq!(Frame { scale: 1.5, ..band }.line(), 2);
+        // A band away from the edge of the screen has a line at the top too,
+        // and the side lines run between the top and the bottom one.
+        let away = Frame {
+            lined: Lined {
+                top: true,
+                ..band.lined
+            },
+            ..band
+        };
+        assert_eq!(away.inner().y, 1);
+        let lines: Vec<Area> = away.lines().into_iter().flatten().collect();
+        assert_eq!(lines[0], area(0, 0, 400, 1));
+        assert_eq!(lines[2], area(0, 1, 1, 298));
+        // A band rising from the bottom has a line at the top and none at
+        // the bottom, and its tab bar lies inside the top line, above the
+        // terminal.
+        let rising = Frame {
+            bar: Bar::Above,
+            lined: Lined::of(false, Anchor::Bottom, 0),
+            ..band
+        };
+        assert_eq!(rising.bar().y, 1);
+        assert_eq!(rising.terminal(), area(1, 42, 398, 258));
+        let lines: Vec<Area> = rising.lines().into_iter().flatten().collect();
+        assert_eq!(
+            lines,
+            [area(0, 0, 400, 1), area(0, 1, 1, 299), area(399, 1, 1, 299)]
+        );
+    }
+
+    // Exercises the edges of the band that take a line.
+    // Simulates a band dropping from the top and one rising from the bottom,
+    // flush with the edge of the screen and 20 px away from it, and a
+    // window.
+    #[test]
+    fn lines_every_edge_off_the_edge_of_the_screen() {
+        let all = Lined {
+            top: true,
+            bottom: true,
+            left: true,
+            right: true,
+        };
+        // A band flush with the top or the bottom of the screen has no line
+        // along that edge.
+        assert_eq!(
+            Lined::of(false, Anchor::Top, 0),
+            Lined { top: false, ..all }
+        );
+        assert_eq!(
+            Lined::of(false, Anchor::Bottom, 0),
+            Lined {
+                bottom: false,
+                ..all
+            }
+        );
+        // Away from the edge of the screen every edge has a line.
+        assert_eq!(Lined::of(false, Anchor::Top, 20), all);
+        assert_eq!(Lined::of(false, Anchor::Bottom, 20), all);
+        // A window has its frame and no line.
+        assert_eq!(Lined::of(true, Anchor::Top, 0), Lined::default());
+        assert_eq!(Lined::of(true, Anchor::Bottom, 20), Lined::default());
     }
 
     // Exercises where the pointer is in the frame.
