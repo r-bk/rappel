@@ -1,4 +1,5 @@
 use std::{
+    ops::{Deref, DerefMut},
     os::fd::{AsFd, OwnedFd},
     panic::{self, AssertUnwindSafe},
     process::ExitStatus,
@@ -7,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use parking_lot::FairMutex;
+use parking_lot::{FairMutex, FairMutexGuard};
 use rappel_pty::{Output, Shell, Size};
 use rappel_vt::{Colors, Event, KeyEvent, Snapshot, Terminal};
 use rustix::{
@@ -29,6 +30,7 @@ const WAKE: u64 = 0;
 const EXIT: u64 = 1;
 const MASTER: u64 = 2;
 const HANG_UP_WAIT: Duration = Duration::from_secs(1);
+const PANIC_VARIABLE: &str = "RAPPEL_IO_PANIC";
 
 pub struct Io {
     shared: Arc<FairMutex<Shared>>,
@@ -58,6 +60,30 @@ struct Shared {
 enum Ended {
     Exited(ExitStatus),
     Closed,
+}
+
+struct Locked<'a>(FairMutexGuard<'a, Shared>);
+
+impl Deref for Locked<'_> {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.0
+    }
+}
+
+impl DerefMut for Locked<'_> {
+    fn deref_mut(&mut self) -> &mut Shared {
+        &mut self.0
+    }
+}
+
+impl Drop for Locked<'_> {
+    fn drop(&mut self) {
+        if thread::panicking() && self.0.failed.is_none() {
+            self.0.failed = Some(PANICKED.into());
+        }
+    }
 }
 
 impl Shared {
@@ -98,6 +124,15 @@ impl Io {
         terminal: Terminal,
         waker: impl Fn() + Send + 'static,
     ) -> Result<Io, Error> {
+        Io::spawn(shell, terminal, waker, panic_trigger())
+    }
+
+    fn spawn(
+        shell: Shell,
+        terminal: Terminal,
+        waker: impl Fn() + Send + 'static,
+        trigger: Option<Vec<u8>>,
+    ) -> Result<Io, Error> {
         let wake = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).map_err(|error| {
             tracing::warn!(%error, "cannot make an eventfd for the IO thread");
             NO_EVENTFD
@@ -110,7 +145,7 @@ impl Io {
         };
         thread::Builder::new()
             .name("io".to_owned())
-            .spawn(move || run(shell, &shared, &wake, &waker))
+            .spawn(move || run(shell, &shared, &wake, (&waker, trigger.as_deref())))
             .map_err(|error| {
                 tracing::warn!(%error, "cannot start the IO thread");
                 NO_THREAD
@@ -120,8 +155,8 @@ impl Io {
 
     pub fn state(&self) -> Result<State, Error> {
         let mut shared = self.shared.lock();
-        if let Some(error) = shared.failed.take() {
-            return Err(error);
+        if let Some(error) = &shared.failed {
+            return Err(error.kind().into());
         }
         let mut events = Vec::new();
         shared.terminal.take_events(&mut events);
@@ -135,14 +170,16 @@ impl Io {
 
     pub fn send_key(&self, event: &KeyEvent) -> bool {
         self.update(|terminal, input| encode_key(terminal, event, input))
+            .unwrap_or(false)
     }
 
     pub fn paste(&self, text: &str) -> bool {
         self.update(|terminal, input| encode_paste(terminal, text, input))
+            .unwrap_or(false)
     }
 
-    pub fn update<T>(&self, change: impl FnOnce(&mut Terminal, &mut Vec<u8>) -> T) -> T {
-        let mut shared = self.shared.lock();
+    pub fn update<T>(&self, change: impl FnOnce(&mut Terminal, &mut Vec<u8>) -> T) -> Option<T> {
+        let mut shared = self.usable()?;
         let Shared {
             terminal, input, ..
         } = &mut *shared;
@@ -153,11 +190,13 @@ impl Io {
         if sent {
             self.notify();
         }
-        result
+        Some(result)
     }
 
     pub fn set_focus(&self, focused: bool) {
-        let mut shared = self.shared.lock();
+        let Some(mut shared) = self.usable() else {
+            return;
+        };
         shared.terminal.set_focus(focused);
         let sent = shared.queue_replies();
         drop(shared);
@@ -167,7 +206,9 @@ impl Io {
     }
 
     pub fn set_colors(&self, colors: Colors) {
-        let mut shared = self.shared.lock();
+        let Some(mut shared) = self.usable() else {
+            return;
+        };
         shared.terminal.set_colors(colors);
         let sent = shared.queue_replies();
         drop(shared);
@@ -181,7 +222,9 @@ impl Io {
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {
-        let mut shared = self.shared.lock();
+        let Some(mut shared) = self.usable() else {
+            return;
+        };
         shared.terminal.resize(cols, rows);
         shared.size = Some(Size {
             cols: shared.terminal.cols(),
@@ -192,7 +235,9 @@ impl Io {
     }
 
     pub fn snapshot(&self, snapshot: &mut Snapshot, take: impl FnOnce(bool) -> bool) -> bool {
-        let mut shared = self.shared.lock();
+        let Some(mut shared) = self.usable() else {
+            return false;
+        };
         shared.woken = false;
         if !take(shared.terminal.synchronized_output()) {
             return false;
@@ -200,6 +245,11 @@ impl Io {
         shared.terminal.snapshot(snapshot);
         shared.damaged = false;
         true
+    }
+
+    fn usable(&self) -> Option<FairMutexGuard<'_, Shared>> {
+        let shared = self.shared.lock();
+        shared.failed.is_none().then_some(shared)
     }
 
     fn notify(&self) {
@@ -234,8 +284,31 @@ fn encode_paste(terminal: &mut Terminal, text: &str, input: &mut Vec<u8>) -> boo
     scrolled
 }
 
-fn run(mut shell: Shell, shared: &FairMutex<Shared>, wake: &OwnedFd, waker: &impl Fn()) {
-    let serving = AssertUnwindSafe(|| serve(&mut shell, shared, wake, waker));
+fn panic_trigger() -> Option<Vec<u8>> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let trigger = std::env::var_os(PANIC_VARIABLE)?.into_encoded_bytes();
+    if trigger.is_empty() {
+        return None;
+    }
+    tracing::warn!(
+        "{PANIC_VARIABLE} is set, so the IO thread panics on output that holds its value"
+    );
+    Some(trigger)
+}
+
+fn lock(shared: &FairMutex<Shared>) -> Locked<'_> {
+    Locked(shared.lock())
+}
+
+fn run(
+    mut shell: Shell,
+    shared: &FairMutex<Shared>,
+    wake: &OwnedFd,
+    (waker, trigger): (&impl Fn(), Option<&[u8]>),
+) {
+    let serving = AssertUnwindSafe(|| serve(&mut shell, shared, wake, (waker, trigger)));
     let end = panic::catch_unwind(serving).unwrap_or_else(|_| {
         tracing::warn!("the IO thread panicked");
         PANICKED.into()
@@ -248,7 +321,7 @@ fn run(mut shell: Shell, shared: &FairMutex<Shared>, wake: &OwnedFd, waker: &imp
         }
         Ok(Ended::Closed) => {}
         Err(error) => {
-            shared.lock().failed = Some(error);
+            shared.lock().failed.get_or_insert(error);
             waker();
         }
     }
@@ -262,7 +335,7 @@ fn serve(
     shell: &mut Shell,
     shared: &FairMutex<Shared>,
     wake: &OwnedFd,
-    waker: &impl Fn(),
+    (waker, trigger): (&impl Fn(), Option<&[u8]>),
 ) -> Result<Ended, Error> {
     let mut buf = vec![0; READ_SIZE];
     let mut output = Vec::new();
@@ -272,7 +345,7 @@ fn serve(
     let epoll = watch(wake, shell)?;
     loop {
         let size = {
-            let mut shared = shared.lock();
+            let mut shared = lock(shared);
             if shared.closing {
                 return Ok(Ended::Closed);
             }
@@ -329,12 +402,12 @@ fn serve(
         }
         if exited && let Some(status) = shell.try_wait()? {
             if open {
-                let _ = read(shell, &mut buf, shared, waker);
+                let _ = read(shell, &mut buf, shared, (waker, trigger));
             }
             return Ok(Ended::Exited(status));
         }
         if open && readable {
-            open = read(shell, &mut buf, shared, waker)?;
+            open = read(shell, &mut buf, shared, (waker, trigger))?;
             if !open {
                 epoll::delete(&epoll, shell.master()).map_err(|error| {
                     tracing::warn!(%error, "cannot stop waiting for the PTY");
@@ -368,7 +441,7 @@ fn read(
     shell: &Shell,
     buf: &mut [u8],
     shared: &FairMutex<Shared>,
-    waker: &impl Fn(),
+    (waker, trigger): (&impl Fn(), Option<&[u8]>),
 ) -> Result<bool, Error> {
     for _ in 0..READS_PER_WAKE {
         let count = match shell.read(buf)? {
@@ -376,9 +449,16 @@ fn read(
             Output::Empty => return Ok(true),
             Output::Closed => return Ok(false),
         };
-        let mut state = shared.lock();
+        let mut state = lock(shared);
         let tracking = state.terminal.mouse_tracking();
         state.terminal.advance(&buf[..count]);
+        if let Some(trigger) = trigger
+            && buf[..count]
+                .windows(trigger.len())
+                .any(|bytes| bytes == trigger)
+        {
+            panic!("the output of the shell holds the value of {PANIC_VARIABLE}");
+        }
         state.queue_replies();
         state.damaged = true;
         let wake = (state.visible && !state.woken)
@@ -424,6 +504,10 @@ mod tests {
 
     impl Running {
         fn start() -> Running {
+            Running::start_panicking_on(None)
+        }
+
+        fn start_panicking_on(trigger: Option<Vec<u8>>) -> Running {
             let env: [(OsString, OsString); 3] = [
                 ("SHELL".into(), "/bin/sh".into()),
                 ("PATH".into(), "/usr/bin:/bin".into()),
@@ -438,11 +522,11 @@ mod tests {
             let panic_next = Arc::new(AtomicBool::new(false));
             let panics = panic_next.clone();
             let terminal = Terminal::new(size.cols, size.rows);
-            let io = Io::start(shell, terminal, move || {
+            let waker = move || {
                 assert!(!panics.swap(false, Ordering::Relaxed), "a wake that panics");
                 let _ = sender.send(());
-            })
-            .unwrap();
+            };
+            let io = Io::spawn(shell, terminal, waker, trigger).unwrap();
             Running {
                 io,
                 woken,
@@ -776,6 +860,38 @@ mod tests {
         running.woken.recv_timeout(WAIT).unwrap();
         let error = running.io.state().err().unwrap();
         assert_eq!(error.kind(), PANICKED);
+    }
+
+    // Exercises a panic while the IO thread holds the terminal.
+    // Simulates a bug that panics in the middle of the output of the shell,
+    // with the lock on the terminal held, through the value of
+    // RAPPEL_IO_PANIC: the main loop must not see that terminal again.
+    #[test]
+    fn keeps_a_terminal_that_a_panic_left_from_the_main_loop() {
+        let mut running = Running::start_panicking_on(Some(b"boom-42".to_vec()));
+        // Print the trigger, which the echo of the command does not hold.
+        running.wait_for_prompt();
+        running.type_text("echo boom-$((6 * 7))\r");
+        // The thread marks the terminal failed before it lets go of it,
+        // and wakes the main loop, which then gets the panic from every
+        // call and neither a snapshot nor a change of the terminal.
+        let deadline = Instant::now() + WAIT;
+        while running.io.state().is_ok() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(running.woken.recv_timeout(left).is_ok(), "no panic");
+        }
+        assert_eq!(running.io.state().err().unwrap().kind(), PANICKED);
+        assert_eq!(running.io.state().err().unwrap().kind(), PANICKED);
+        assert!(!running.io.snapshot(&mut running.snapshot, |_| true));
+        assert_eq!(running.io.update(|_, _| ()), None);
+        assert!(!running.io.send_key(&KeyEvent {
+            key: Key::Char('x'),
+            action: KeyAction::Press,
+            mods: Mods::default(),
+            consumed: Mods::default(),
+            text: "x".to_owned(),
+            base: None,
+        }));
     }
 
     // Exercises the end of an IO thread whose tab closes.
