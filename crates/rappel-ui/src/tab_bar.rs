@@ -38,27 +38,43 @@ pub enum TabHit {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slot {
+    pub tab: Option<usize>,
+    pub weight: f64,
+    pub shift: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Place {
+    tab: usize,
+    left: i32,
+    width: i32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 struct Geometry {
     scale: f64,
     below: bool,
     width: i32,
     height: i32,
-    count: usize,
     stride: i32,
     overlap: i32,
     scroll: i32,
     end: i32,
+    total: i32,
     new_tab: i32,
     list: i32,
     button: i32,
     button_top: i32,
+    places: Vec<Place>,
+    dragged: Option<usize>,
 }
 
 impl Geometry {
     fn new(
         scale: f64,
         width: u32,
-        (count, active): (usize, usize),
+        (slots, active, dragged): (&[Slot], usize, Option<(usize, f64)>),
         below: bool,
         scroll: i32,
     ) -> Geometry {
@@ -68,43 +84,71 @@ impl Geometry {
         let overlap = device(OVERLAP, scale);
         let list = width - margin - button;
         let end = list - margin - button;
-        let tabs = i32::try_from(count.max(1)).unwrap_or(i32::MAX);
-        let stride = ((end - overlap) / tabs)
+        let weights: f64 = slots.iter().map(|slot| slot.weight.clamp(0.0, 1.0)).sum();
+        let stride = (f64::from(end - overlap) / weights.max(1.0)).floor() as i32;
+        let stride = stride
             .min(device(STRIDE, scale))
             .max(device(MIN_STRIDE, scale));
-        let total = stride.saturating_mul(tabs) + overlap;
+        let mut at = 0.0;
+        let mut active_left = 0;
+        let mut places = Vec::with_capacity(slots.len());
+        for slot in slots {
+            let weight = slot.weight.clamp(0.0, 1.0);
+            if let Some(tab) = slot.tab {
+                if tab == active {
+                    active_left = (at * f64::from(stride)).round() as i32;
+                }
+                places.push(Place {
+                    tab,
+                    left: ((at + slot.shift) * f64::from(stride)).round() as i32,
+                    width: (weight * f64::from(stride + overlap)).round() as i32,
+                });
+            }
+            at += weight;
+        }
+        let total = (at * f64::from(stride)).round() as i32 + overlap;
         let room = end.max(0);
-        let active = i32::try_from(active.min(count.saturating_sub(1))).unwrap_or(0);
-        let left = active * stride;
-        let right = left + stride + overlap;
-        let mut scroll = scroll.min(left);
-        if right - scroll > room {
-            scroll = right - room;
+        let mut scroll = scroll;
+        if dragged.is_none() {
+            let right = active_left + stride + overlap;
+            scroll = scroll.min(active_left);
+            if right - scroll > room {
+                scroll = right - room;
+            }
         }
         let scroll = scroll.min(total - room).max(0);
+        let mut dragging = None;
+        for (index, place) in places.iter_mut().enumerate() {
+            place.left -= scroll;
+            if let Some((tab, left)) = dragged
+                && tab == place.tab
+            {
+                place.left = (left * f64::from(stride)).round() as i32 - scroll;
+                place.width = stride + overlap;
+                dragging = Some(index);
+            }
+        }
         Geometry {
             scale,
             below,
             width,
             height: TabBarView::height(scale) as i32,
-            count,
             stride,
             overlap,
             scroll,
             end: room,
+            total,
             new_tab: (total - scroll).min(room),
             list,
             button,
             button_top: device(PADDING, scale),
+            places,
+            dragged: dragging,
         }
     }
 
-    fn left(&self, index: usize) -> i32 {
-        i32::try_from(index).unwrap_or(i32::MAX) * self.stride - self.scroll
-    }
-
-    fn tab_width(&self) -> i32 {
-        self.stride + self.overlap
+    fn place(&self, tab: usize) -> Option<Place> {
+        self.places.iter().copied().find(|place| place.tab == tab)
     }
 
     fn hit(&self, (x, y): (i32, i32)) -> Option<TabHit> {
@@ -124,12 +168,17 @@ impl Geometry {
             return None;
         }
         let margins = device(DIVIDER_WIDTH + 2.0 * DIVIDER_MARGIN, self.scale);
-        let from = x + self.scroll - device(BASE_RADIUS, self.scale) + margins / 2;
-        if from < 0 {
-            return None;
-        }
-        let index = usize::try_from(from / self.stride).ok()?;
-        (index < self.count).then_some(TabHit::Tab(index))
+        let edge = device(BASE_RADIUS, self.scale) - margins / 2;
+        let covers = |place: &Place| {
+            let edge = edge.min(place.width / 2);
+            x >= place.left + edge && x < place.left + place.width - edge
+        };
+        let dragged = self.dragged.map(|index| self.places[index]);
+        dragged
+            .iter()
+            .chain(&self.places)
+            .find(|place| covers(place))
+            .map(|place| TabHit::Tab(place.tab))
     }
 }
 
@@ -181,16 +230,12 @@ impl Layout {
         let pad = device(PADDING, scale);
         let line = device(LINE, scale).max(1);
         let base = height - line;
-        let tab_width = geometry.tab_width();
         let active = view.active.min(view.titles.len().saturating_sub(1));
         let hovered = |index| view.hover == Some(TabHit::Tab(index));
-        let shown = !view.titles.is_empty();
-        let (hole_left, hole_right) = if shown {
-            let left = geometry.left(active);
-            (left, left + tab_width)
-        } else {
-            (geometry.width, geometry.width)
-        };
+        let hole = geometry.place(active);
+        let (hole_left, hole_right) = hole.map_or((geometry.width, geometry.width), |place| {
+            (place.left, place.left + place.width)
+        });
         let bar = &mut self.bar;
         bar.fill((0, 0), (geometry.width, pad), background);
         bar.fill((0, pad), (hole_left, height - pad), background);
@@ -205,16 +250,15 @@ impl Layout {
             (geometry.width - hole_right, line),
             colors.line,
         );
-        if shown {
-            let rb = device(BASE_RADIUS, scale);
-            let rt = device(TOP_RADIUS, scale);
+        if let Some(place) = hole {
+            let (rb, rt) = radii(place.width, scale);
             let side = (base - rb - pad).max(0);
             let outline = theme::over(colors.line, background);
             bar.fill((hole_left, pad), (rb, side), background);
             bar.fill((hole_right - rb, pad), (rb, side), background);
             bar.fill((hole_left + rb, pad), (line, side), outline);
             bar.fill((hole_right - rb - line, pad), (line, side), outline);
-            bar.fill((hole_left + rb, pad), (tab_width - 2 * rb, line), outline);
+            bar.fill((hole_left + rb, pad), (place.width - 2 * rb, line), outline);
             bar.corner(
                 (hole_left, base - rb),
                 rb + line,
@@ -276,19 +320,26 @@ impl Layout {
         let body = base - pad;
         let inset = device(INSET, scale);
         let baseline = pad + (body - cell.height as i32) / 2 + cell.ascent as i32;
-        for index in 0..view.titles.len() {
-            let left = geometry.left(index);
-            let right = left + tab_width;
-            if right <= 0 || left >= geometry.end {
+        let under = |x: i32, width: i32| {
+            geometry.dragged.is_some() && x < hole_right && x + width > hole_left
+        };
+        let mut previous: Option<usize> = None;
+        for (order, place) in geometry.places.iter().enumerate() {
+            let index = place.tab;
+            let left = place.left;
+            let right = left + place.width;
+            let dragged = geometry.dragged == Some(order);
+            let before = previous;
+            previous = Some(index);
+            if right <= 0 || left >= geometry.end || index >= view.titles.len() {
                 continue;
             }
             let hover = hovered(index);
+            let (rb, rt) = radii(place.width, scale);
             if hover && index != active {
-                let rb = device(BASE_RADIUS, scale);
-                let rt = device(TOP_RADIUS, scale);
                 let x = left + rb;
-                let width = tab_width - 2 * rb;
-                if x >= 0 && x + width <= geometry.end {
+                let width = place.width - 2 * rb;
+                if width > 0 && x >= 0 && x + width <= geometry.end && !under(x, width) {
                     over.rounded(
                         (x, pad),
                         (width, device(HOVER_HEIGHT, scale)),
@@ -297,21 +348,32 @@ impl Layout {
                     );
                 }
             }
-            if index > 0 && !hover && index != active && index - 1 != active && !hovered(index - 1)
-            {
+            let next_to = |other: Option<usize>| other.is_some_and(|o| o == active || hovered(o));
+            if !dragged && before.is_some() && !hover && index != active && !next_to(before) {
                 let x = left + device(DIVIDER_LEFT, scale);
                 let size = (device(DIVIDER_WIDTH, scale), device(DIVIDER_HEIGHT, scale));
-                if x >= 0 && x + size.0 <= geometry.end {
+                if x >= 0 && x + size.0 <= geometry.end && !under(x, size.0) {
                     over.fill((x, (height - size.1) / 2), size, divider);
                 }
             }
-            self.titles.push(Title {
-                index,
-                x: left + inset,
-                baseline,
-                end: (right - inset).min(geometry.end),
-                color: ink,
-            });
+            let x = left + inset;
+            let mut end = (right - inset).min(geometry.end);
+            if index != active {
+                if x < hole_left {
+                    end = end.min(hole_left);
+                } else if x < hole_right {
+                    continue;
+                }
+            }
+            if end > x {
+                self.titles.push(Title {
+                    index,
+                    x,
+                    baseline,
+                    end,
+                    color: ink,
+                });
+            }
         }
         let button = geometry.button;
         let top = geometry.button_top;
@@ -346,9 +408,21 @@ impl Layout {
     }
 }
 
+fn radii(width: i32, scale: f64) -> (i32, i32) {
+    let base = device(BASE_RADIUS, scale);
+    let top = device(TOP_RADIUS, scale);
+    let fit = (f64::from(width) / f64::from(2 * (base + top))).min(1.0);
+    (
+        (f64::from(base) * fit).floor() as i32,
+        (f64::from(top) * fit).floor() as i32,
+    )
+}
+
 pub struct TabBarView {
     titles: Vec<String>,
     active: usize,
+    slots: Option<Vec<Slot>>,
+    dragged: Option<(usize, f64)>,
     hover: Option<TabHit>,
     below: bool,
     focused: bool,
@@ -368,6 +442,8 @@ impl TabBarView {
         TabBarView {
             titles: Vec::new(),
             active: 0,
+            slots: None,
+            dragged: None,
             hover: None,
             below: true,
             focused: true,
@@ -414,6 +490,18 @@ impl TabBarView {
         self.active = active;
     }
 
+    pub fn set_slots(&mut self, slots: &[Slot]) {
+        if self.slots.as_deref() != Some(slots) {
+            self.slots = Some(slots.to_vec());
+            self.damaged = true;
+        }
+    }
+
+    pub fn set_dragged(&mut self, dragged: Option<(usize, f64)>) {
+        self.damaged |= self.dragged != dragged;
+        self.dragged = dragged;
+    }
+
     pub fn set_hover(&mut self, hover: Option<TabHit>) {
         self.damaged |= self.hover != hover;
         self.hover = hover;
@@ -436,7 +524,46 @@ impl TabBarView {
 
     pub fn hit(&self, (x, y): (i32, i32)) -> Option<TabHit> {
         let (left, top) = self.at;
-        self.geometry?.hit((x - left, y - top))
+        self.geometry.as_ref()?.hit((x - left, y - top))
+    }
+
+    pub fn slot_at(&self, x: i32) -> Option<f64> {
+        let geometry = self.geometry.as_ref()?;
+        Some(f64::from(x - self.at.0 + geometry.scroll) / f64::from(geometry.stride))
+    }
+
+    pub fn tab_slot(&self, tab: usize) -> Option<f64> {
+        let geometry = self.geometry.as_ref()?;
+        let place = geometry.place(tab)?;
+        Some(f64::from(place.left + geometry.scroll) / f64::from(geometry.stride))
+    }
+
+    pub fn drag_range(&self) -> Option<(f64, f64)> {
+        let geometry = self.geometry.as_ref()?;
+        let stride = f64::from(geometry.stride);
+        let end = geometry.end.min(geometry.total - geometry.scroll);
+        let low = f64::from(geometry.scroll) / stride;
+        let high = f64::from(end - geometry.stride - geometry.overlap + geometry.scroll) / stride;
+        Some((low, high.max(low)))
+    }
+
+    fn geometry(&self, scale: f64, width: u32) -> Geometry {
+        let all: Vec<Slot>;
+        let slots = match &self.slots {
+            Some(slots) => slots.as_slice(),
+            None => {
+                all = (0..self.titles.len())
+                    .map(|tab| Slot {
+                        tab: Some(tab),
+                        weight: 1.0,
+                        shift: 0.0,
+                    })
+                    .collect();
+                &all
+            }
+        };
+        let tabs = (slots, self.active, self.dragged);
+        Geometry::new(scale, width, tabs, self.below, self.scroll)
     }
 
     pub fn list_button(&self, scale: f64, (left, top): (i32, i32), width: u32) -> Area {
@@ -465,18 +592,18 @@ impl TabBarView {
     ) -> Result<[Row<'_>; 2], Error> {
         let cell = fonts.cell(scale)?;
         self.at = (left, top);
-        let tabs = (self.titles.len(), self.active);
-        let geometry = Geometry::new(scale, width, tabs, self.below, self.scroll);
+        let geometry = self.geometry(scale, width);
         let shown = (fonts.id(), left);
-        let damaged = self.damaged || self.geometry != Some(geometry) || self.shown != Some(shown);
+        let damaged =
+            self.damaged || self.geometry.as_ref() != Some(&geometry) || self.shown != Some(shown);
         if damaged {
             self.scroll = geometry.scroll;
-            self.geometry = Some(geometry);
             self.shown = Some(shown);
             self.damaged = false;
             let mut layout = std::mem::take(&mut self.layout);
             layout.build(self, &geometry, cell);
             self.layout = layout;
+            self.geometry = Some(geometry);
             self.place(fonts, scale)?;
             self.layout.bar.shift(left);
             self.layout.over.shift(left);
@@ -576,12 +703,11 @@ mod tests {
     }
 
     fn lay_out(view: &mut TabBarView, scale: f64, width: u32) -> Layout {
-        let tabs = (view.titles.len(), view.active);
-        let geometry = Geometry::new(scale, width, tabs, view.below, view.scroll);
+        let geometry = view.geometry(scale, width);
         view.scroll = geometry.scroll;
-        view.geometry = Some(geometry);
         let mut layout = Layout::default();
         layout.build(view, &geometry, CELL);
+        view.geometry = Some(geometry);
         layout
     }
 
@@ -774,6 +900,31 @@ mod tests {
         "#);
     }
 
+    // Exercises the hover next to the active tab.
+    // Simulates three tabs with the first one active and the pointer over
+    // the second.
+    #[test]
+    fn shows_the_hover_of_a_neighbor_of_the_active_tab() {
+        let mut view = view(&["one", "two", "three"], 0, false);
+        view.set_hover(Some(TabHit::Tab(1)));
+        // The fill of the second tab shows, although it overlaps the curve
+        // at the foot of the active tab.
+        insta::assert_snapshot!(dump_over(&mut view, 1.0, 800), @r#"
+        over fill 260,6 212x28 #ffffff/12
+        over fill 250,16 10x8 #ffffff/12
+        over fill 472,16 10x8 #ffffff/12
+        over corner 250,6 r10 BottomRight inside #ffffff/12
+        over corner 472,6 r10 BottomLeft inside #ffffff/12
+        over corner 250,24 r10 TopRight inside #ffffff/12
+        over corner 472,24 r10 TopLeft inside #ffffff/12
+        title 0 at 20,28 until 236 #ffffff
+        title 1 at 258,28 until 474 #ffffff
+        title 2 at 496,28 until 712 #ffffff
+        icon \u{253c} at 740,14 size 12 #ffffff
+        icon \u{1fb6d} at 774,14 size 12 #ffffff
+        "#);
+    }
+
     // Exercises the dividers between tabs.
     // Simulates six tabs with the first one active and the pointer over the
     // fourth.
@@ -880,6 +1031,101 @@ mod tests {
         assert_eq!((button.x, button.y), (776, 307));
         let double = view.list_button(2.0, (0, 0), 1600);
         assert_eq!((double.x, double.y, double.width), (1532, 14, 56));
+    }
+
+    fn slot(tab: Option<usize>, weight: f64, shift: f64) -> Slot {
+        Slot { tab, weight, shift }
+    }
+
+    // Exercises a bar whose tabs open and close.
+    // Simulates a second tab halfway through opening, then the gap that a
+    // closed tab leaves halfway through closing, in a band 800 px wide.
+    #[test]
+    fn makes_room_for_a_new_tab_and_closes_the_gap_of_a_closed_one() {
+        let mut view = view(&["one", "two"], 1, false);
+        // The opening tab is half as wide as a tab, and the new-tab button
+        // follows it, a tab and a half after the start.
+        view.set_slots(&[slot(Some(0), 1.0, 0.0), slot(Some(1), 0.5, 0.0)]);
+        let layout = lay_out(&mut view, 1.0, 800);
+        let opening = view.geometry.as_ref().unwrap().place(1).unwrap();
+        assert_eq!((opening.left, opening.width), (238, 128));
+        let new_tab = &layout.icons[layout.icons.len() - 2];
+        assert_eq!(new_tab.x, 357 + 18 + 8);
+        // A gap half a tab wide lies between the first and the second tab,
+        // with no title and nothing that the pointer hits.
+        view.set_slots(&[
+            slot(Some(0), 1.0, 0.0),
+            slot(None, 0.5, 0.0),
+            slot(Some(1), 1.0, 0.0),
+        ]);
+        let layout = lay_out(&mut view, 1.0, 800);
+        assert_eq!(view.geometry.as_ref().unwrap().place(1).unwrap().left, 357);
+        assert_eq!(layout.titles.len(), 2);
+        assert_eq!(view.hit((300, 20)), None);
+        assert_eq!(view.hit((400, 20)), Some(TabHit::Tab(1)));
+    }
+
+    // Exercises the shape of a tab narrower than its curves.
+    // Simulates the active tab at a tenth of its width, early in its
+    // opening.
+    #[test]
+    fn narrows_the_curves_of_a_narrow_tab() {
+        let mut view = view(&["one", "two"], 1, false);
+        view.set_slots(&[slot(Some(0), 1.0, 0.0), slot(Some(1), 0.1, 0.0)]);
+        let layout = lay_out(&mut view, 1.0, 800);
+        // The tab is 26 px wide, too narrow for curves of 12 px and corners
+        // of 10 px, which shrink to fit it, and it has no title yet.
+        let radii: Vec<_> = layout.bar.corners.iter().map(|c| c.radius).collect();
+        assert_eq!(radii, [8, 7, 8, 7, 4, 5, 4, 5]);
+        assert_eq!(layout.titles.len(), 1);
+    }
+
+    // Exercises a tab that the pointer drags.
+    // Simulates the first of three tabs dragged 1.3 tabs to the right,
+    // over the second, which has not moved aside yet, and the third moving
+    // aside, a third of the way.
+    #[test]
+    fn draws_the_dragged_tab_above_the_others() {
+        let mut view = view(&["one", "two", "three"], 0, false);
+        view.set_slots(&[
+            slot(Some(0), 1.0, 0.0),
+            slot(Some(1), 1.0, 0.0),
+            slot(Some(2), 1.0, -0.33),
+        ]);
+        view.set_dragged(Some((0, 1.3)));
+        let layout = lay_out(&mut view, 1.0, 800);
+        // The dragged tab, which is active, leaves its hole in the bar where
+        // the pointer has it, and takes the pointer there, above the second.
+        assert_eq!(layout.bar.fills[1].width, 309);
+        assert_eq!(view.hit((400, 20)), Some(TabHit::Tab(0)));
+        assert_eq!(view.hit((300, 20)), Some(TabHit::Tab(1)));
+        assert_eq!(view.geometry.as_ref().unwrap().place(2).unwrap().left, 397);
+        // The title of the second tab stops at the hole, and the third,
+        // which starts inside the hole, shows no title.
+        let titles: Vec<_> = layout.titles.iter().map(|t| (t.index, t.end)).collect();
+        assert_eq!(titles, [(0, 545), (1, 309)]);
+        // The divider of the third tab, inside the hole, does not show.
+        assert!(layout.over.fills.is_empty());
+        // Nor does the fill of the second tab when the pointer is over it.
+        view.set_hover(Some(TabHit::Tab(1)));
+        let layout = lay_out(&mut view, 1.0, 800);
+        assert!(layout.over.fills.is_empty());
+    }
+
+    // Exercises the places that a drag reads from the bar.
+    // Simulates the bar of three tabs drawn at 10,300 in the scene.
+    #[test]
+    fn gives_the_places_of_a_drag_in_tabs() {
+        let mut view = view(&["one", "two", "three"], 0, false);
+        lay_out(&mut view, 1.0, 800);
+        view.at = (10, 300);
+        // A place in the scene, in tabs from the start of the bar, and the
+        // place of each tab.
+        assert_eq!(view.slot_at(10 + 119), Some(0.5));
+        assert_eq!(view.tab_slot(2), Some(2.0));
+        // A dragged tab stays between the start of the bar and the end of
+        // the last tab.
+        assert_eq!(view.drag_range(), Some((0.0, 2.0)));
     }
 
     // Exercises the bar at scale 2.

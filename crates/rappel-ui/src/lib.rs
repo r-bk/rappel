@@ -14,7 +14,7 @@ pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use palette::Palette;
 pub use scene::{Area, Corner, Decoration, Glyph, LineStyle, Quadrant, Rect, Rgba, Row, Scene};
 pub use strip::StripView;
-pub use tab_bar::{TabBarView, TabHit};
+pub use tab_bar::{Slot, TabBarView, TabHit};
 pub use tab_list::{ListAnchor, ListHit, TabListView};
 pub use terminal::{TerminalView, row_offset};
 pub use theme::{StripColors, TabBarColors, TabListColors, Theme};
