@@ -5,7 +5,7 @@ use rappel_text::{
     Antialias, Bitmap, Face, Format, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions,
     Shaper, Skrifa, SubpixelOrder,
 };
-use rappel_ui::{Area, Corner, Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};
+use rappel_ui::{Area, Corner, Decoration, Glyph, LineStyle, Quadrant, Rect, Rgba, Row, Scene};
 
 const ADWAITA_MONO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -324,6 +324,38 @@ fn blend_line(pixels: &mut [u8], scene: &Scene, line: &Decoration) {
     }
 }
 
+fn blend_corner(pixels: &mut [u8], scene: &Scene, corner: &Corner, top: i32) {
+    let color = faded(corner.color, scene);
+    let radius = f64::from(corner.radius);
+    let (right, bottom) = match corner.center {
+        Quadrant::TopLeft => (false, false),
+        Quadrant::TopRight => (true, false),
+        Quadrant::BottomLeft => (false, true),
+        Quadrant::BottomRight => (true, true),
+    };
+    let center = (
+        if right { radius } else { 0.0 },
+        if bottom { radius } else { 0.0 },
+    );
+    for y in 0..corner.radius as i32 {
+        for x in 0..corner.radius as i32 {
+            let (tx, ty) = (corner.x + x, top + corner.y + y);
+            if tx < 0 || ty < 0 || tx >= scene.width as i32 || ty >= scene.height as i32 {
+                continue;
+            }
+            let (dx, dy) = (f64::from(x) + 0.5 - center.0, f64::from(y) + 0.5 - center.1);
+            let inside = (radius - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+            let coverage = if corner.outside { 1.0 - inside } else { inside };
+            let dst = ((ty as u32 * scene.width + tx as u32) * 4) as usize;
+            for c in 0..4 {
+                let old = f64::from(pixels[dst + c]) / 255.0;
+                let new = color[c] * coverage + old * (1.0 - color[3] * coverage);
+                pixels[dst + c] = (new * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
 fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
     let background = faded(scene.background, scene).map(|v| (v * 255.0).round() as u8);
     let clear = if scene.body.is_some() {
@@ -372,6 +404,9 @@ fn paint(pixels: &mut [u8], scene: &Scene, rows: &[Row], shift: i32, blend: &Ble
     for row in rows {
         for rect in row.backgrounds {
             blend_line(pixels, scene, &fill(rect, row.y + shift));
+        }
+        for corner in row.corners {
+            blend_corner(pixels, scene, corner, row.y + shift);
         }
     }
     for (row, glyph) in rows
@@ -698,6 +733,58 @@ fn draws_cell_backgrounds_under_the_glyphs() {
             assert_eq!(pixel(&frame, WIDTH - 1, 0), [255; 4]);
             assert_eq!(pixel(&frame, 30, 10), pixel(&frame, 40, 10));
         }
+    }
+}
+
+// Exercises the corners of a row, which round the edges of the tab bar.
+// Simulates a quarter disc of 12 px with its center at each corner of its
+// box, and the rest of each box, over a fill and over a translucent
+// background, under a letter.
+#[test]
+fn draws_the_corners_of_a_row_under_the_glyphs() {
+    let red = Rgba::opaque(0xcc, 0x66, 0x66);
+    let glass = Rgba {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 186,
+    };
+    let centers = [
+        Quadrant::TopLeft,
+        Quadrant::TopRight,
+        Quadrant::BottomLeft,
+        Quadrant::BottomRight,
+    ];
+    for background in [DARK, glass] {
+        // Draw a disc and the rest of its box for every center, the second
+        // row of them over a fill, and a letter over the first disc.
+        let bitmaps = bitmaps("A", Antialias::Gray);
+        let mut drawing = drawing(line(&bitmaps, 2, WHITE), background);
+        drawing.backgrounds = vec![rect(0, 16, (WIDTH, 12), red)];
+        drawing.corners = centers
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &center)| {
+                [false, true].map(|outside| Corner {
+                    x: 14 * i as i32,
+                    y: if outside { 16 } else { 2 },
+                    radius: 12,
+                    center,
+                    outside,
+                    color: WHITE,
+                })
+            })
+            .collect();
+        let scene = drawing.scene();
+        let frame = renderer().draw(&scene).unwrap();
+        // The frame matches the reference. A disc covers the pixel at its
+        // center and leaves the opposite corner of its box, and the rest of
+        // the box does the other way round.
+        assert_close(&frame, &scene);
+        assert_eq!(pixel(&frame, 42, 2), pixel(&frame, 60, 30));
+        assert_eq!(pixel(&frame, 53, 13), [255; 4]);
+        assert_eq!(pixel(&frame, 42, 16), [255; 4]);
+        assert_eq!(pixel(&frame, 53, 27), [0xcc, 0x66, 0x66, 255]);
     }
 }
 

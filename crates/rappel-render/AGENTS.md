@@ -7,8 +7,8 @@ add to it.
   the frame back; `WindowRenderer` presents it to a window.
 - `paint` draws rows on the CPU, their backgrounds and their glyphs, into
   premultiplied ARGB8888 as `wl_shm` lays it out: blue, green, red and
-  alpha bytes. It leaves out decorations and the cursor. It is for small
-  windows that change rarely, such as About.
+  alpha bytes. It leaves out corners, decorations and the cursor. It is
+  for small windows that change rarely, such as About.
 - Vulkan only for now. No wgpu call marked `unsafe`: no unchecked shader
   modules, no pipeline caches, no HAL access.
 - The target is `Rgba8Unorm` offscreen and `Bgra8Unorm` in a window, never an
@@ -30,10 +30,14 @@ add to it.
   bitmap is the `NO_DUAL_SOURCE` error.
 - Subpixel coverage blends into the target as component alpha, the alpha
   channel included, so it stays subpixel over a translucent background.
-- A frame draws the cell backgrounds, then the glyphs, the decorations
-  and the cursor shapes. Backgrounds, decorations and cursor shapes go
-  through one pipeline, which covers the box of each by its style:
+- A frame draws the cell backgrounds and the corners of each row, then
+  the glyphs, the decorations and the cursor shapes. Backgrounds, corners,
+  decorations and cursor shapes go through one pipeline, which covers the
+  box of each by its style:
   - a fill or a single line: the whole box;
+  - a corner: the pixels within its radius of the corner of its box that
+    it names, or with `outside` the rest of the box, those on the arc in
+    part, by their distance from that corner;
   - a double line: `thickness` px at the top and at the bottom;
   - a curly line: a band `thickness` px wide around one period of a
     cosine, low at both ends and high in the middle;

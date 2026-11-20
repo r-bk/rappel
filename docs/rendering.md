@@ -514,8 +514,17 @@ classDiagram
         +i32 y
         +bool damaged
         +Rect[] backgrounds
+        +Corner[] corners
         +Glyph[] glyphs
         +Decoration[] decorations
+    }
+    class Corner {
+        +i32 x
+        +i32 y
+        +u32 radius
+        +Quadrant center
+        +bool outside
+        +Rgba color
     }
     class Rect {
         +i32 x
@@ -552,6 +561,7 @@ classDiagram
     Scene *-- Rect
     Scene *-- Area
     Row *-- Rect
+    Row *-- Corner
     Row *-- Glyph
     Row *-- Decoration
     Glyph --> Bitmap : points to
@@ -583,6 +593,13 @@ classDiagram
   lays out again only the rows that changed.
 - `backgrounds` are the cells whose background differs from the band's,
   with the selection and a block cursor already applied as colors.
+- `corners` round the shapes that rappel draws around the terminal, such
+  as tabs. A corner is a square box with its `radius` as its side; it
+  covers the quarter of a disc around the corner of the box that `center`
+  names, or with `outside` the rest of the box. Four of them and three
+  rectangles make a rounded rectangle, and the rest of a box makes the
+  inward curve where a tab meets the terminal. They are drawn after the
+  backgrounds of their row.
 - `glyphs` say where each bitmap goes and in which color, with its glyph
   key. The bitmap itself stays in the glyph cache; the glyph only points
   to it, and the scene points to the glyphs that the terminal view keeps.
@@ -628,14 +645,15 @@ rappel uses it). It is the only crate that talks to the GPU.
    and returns the color times the coverage (`shaders/common.wgsl`,
    `gray.wgsl`). An optional contrast and gamma correction can change the
    coverage first; it is off by default (vision 10.3).
-3. **Draw the rest as rectangles too.** Cell backgrounds, decorations and
-   cursor shapes are instances of another shader, which needs no atlas and
-   scales its colors the same way: it decides from a style which pixels of
-   the rectangle to cover
-   (`shaders/shapes.wgsl`). A fill covers them all. A double line covers a
-   stroke at the top and one at the bottom, a dotted or dashed line
-   covers whole pixels in an even pattern, and a curly line covers the
-   pixels near a wave, with the edge pixels covered in part.
+3. **Draw the rest as rectangles too.** Cell backgrounds, corners,
+   decorations and cursor shapes are instances of another shader, which
+   needs no atlas and scales its colors the same way: it decides from a
+   style which pixels of the rectangle to cover (`shaders/shapes.wgsl`).
+   A fill covers them all. A double line covers a stroke at the top and
+   one at the bottom, a dotted or dashed line covers whole pixels in an
+   even pattern, and a curly line covers the pixels near a wave, with the
+   edge pixels covered in part. A corner covers the pixels by their
+   distance from its center, those on the arc in part.
 4. **Keep the rows.** The instances of each row stay in GPU memory from
    one frame to the next, and a table in GPU memory holds the top of each
    row, which the vertex shaders read (`crates/rappel-render/src/rows.rs`).
