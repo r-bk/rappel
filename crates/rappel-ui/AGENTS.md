@@ -92,6 +92,16 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   color with high contrast, around an icon of 16 px that it draws itself.
   Under each group it draws the color and the line of the tab bar, which
   the binary gives the width between the groups.
+- `FrameStyle::libadwaita` gives the frame of a libadwaita window in
+  device pixels: for a free window corners of 15 px, the shadows of the
+  window with the focus or without it, a line of black at 5% outside the
+  edge and one of white at 7% inside it, at 80% and 30% with high
+  contrast; for a tiled window square corners and a line in the border
+  color outside the edge; for a maximized or fullscreen one none.
+  `WINDOW_MARGIN` holds the widest shadow, 25 px, as GTK takes the
+  largest extents of the shadows.
+  `FrameStyle::line` is a line in the border color inside the edge, for a
+  window without a margin.
 - `TabListView` lays out the tab list as two rows drawn over the
   terminal: its frame, and its selected row with the text. It grows from
   the edge of the bar that the binary gives away from the bar, and shows
