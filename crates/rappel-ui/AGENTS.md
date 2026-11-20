@@ -64,8 +64,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   from the ends of the pill and 3 px from its top and bottom, on the
   accent at 10%, at 15% under the pointer and at 30% while pressed. Each
   line takes a cell and 9 px, room for its pill and 3 px above it. The pill
-  is what the pointer hits. The window is at least 360 px wide, with 32 px
-  at the sides of the widest line and 24 px above and below the lines.
+  is what the pointer hits. While the binary asks for it, a toast saying
+  "Copied to clipboard" floats over the bottom of the window, centered,
+  24 px above the bottom, in libadwaita's colors and sizes of a toast. The
+  window is at least 360 px wide, with 32 px at the sides of the widest
+  line and 24 px above and below the lines.
 - `TabBarView` lays out the tab bar of vision 5.3 in the sizes of Chrome's
   tabs: a bar 41 px tall, tabs 34 px tall and 256 px wide at most that
   overlap by 18 px, with top corners of 10 px and curves of 12 px where

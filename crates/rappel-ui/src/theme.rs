@@ -65,6 +65,8 @@ pub struct AboutColors {
     pub button: Rgba,
     pub button_hover: Rgba,
     pub button_active: Rgba,
+    pub toast: Rgba,
+    pub toast_text: Rgba,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -203,6 +205,8 @@ impl Theme {
                 button: faded(standalone(accent, scheme), 0.1),
                 button_hover: faded(standalone(accent, scheme), 0.15),
                 button_active: faded(standalone(accent, scheme), 0.3),
+                toast: Rgba::opaque(0x50, 0x50, 0x53),
+                toast_text: Rgba::opaque(0xff, 0xff, 0xff),
             },
         }
     }
@@ -405,6 +409,11 @@ mod tests {
             .map(hex),
             ["#81d0ff", "#81d0ff/1a", "#81d0ff/26", "#81d0ff/4d"]
         );
+        // The toast takes libadwaita's colors of a toast.
+        assert_eq!(
+            [about.toast, about.toast_text].map(hex),
+            ["#505053", "#ffffff"]
+        );
     }
 
     // Exercises the light theme of GNOME.
@@ -487,6 +496,11 @@ mod tests {
             ]
             .map(hex),
             ["#0461be", "#0461be/1a", "#0461be/26", "#0461be/4d"]
+        );
+        // The toast keeps its colors in the light style.
+        assert_eq!(
+            [about.toast, about.toast_text].map(hex),
+            ["#505053", "#ffffff"]
         );
     }
 

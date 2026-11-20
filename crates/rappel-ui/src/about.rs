@@ -12,6 +12,11 @@ const LINE: f64 = 1.0;
 const PILL_X: f64 = 18.0;
 const PILL_Y: f64 = 3.0;
 const PILL_GAP: f64 = 3.0;
+const TOAST_LEFT: f64 = 18.0;
+const TOAST_RIGHT: f64 = 12.0;
+const TOAST_Y: f64 = 6.0;
+const TOAST_BOTTOM: f64 = 24.0;
+const TOAST: &str = "Copied to clipboard";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AboutLine {
@@ -27,9 +32,12 @@ pub struct AboutView {
     strip: StripView,
     hover: Option<usize>,
     pressed: Option<usize>,
+    toast: bool,
     buttons: Vec<(usize, Area)>,
     body: Layer,
     glyphs: Vec<Glyph>,
+    notice: Layer,
+    notice_glyphs: Vec<Glyph>,
     edges: Vec<Rect>,
     placed: Vec<Placed>,
 }
@@ -44,9 +52,12 @@ impl AboutView {
             strip: StripView::new(title, false, theme.strip),
             hover: None,
             pressed: None,
+            toast: false,
             buttons: Vec::new(),
             body: Layer::default(),
             glyphs: Vec::new(),
+            notice: Layer::default(),
+            notice_glyphs: Vec::new(),
             edges: Vec::new(),
             placed: Vec::new(),
         }
@@ -69,6 +80,10 @@ impl AboutView {
 
     pub fn set_pressed(&mut self, pressed: Option<usize>) {
         self.pressed = pressed;
+    }
+
+    pub fn set_toast(&mut self, toast: bool) {
+        self.toast = toast;
     }
 
     pub fn value(&self, line: usize) -> Option<&str> {
@@ -109,7 +124,7 @@ impl AboutView {
         fonts: &mut Fonts,
         scale: f64,
         (width, height): (u32, u32),
-    ) -> Result<[Row<'_>; 3], Error> {
+    ) -> Result<[Row<'_>; 4], Error> {
         let cell = fonts.cell(scale)?;
         let top = StripView::height(scale);
         let lines = u32::try_from(self.lines.len()).unwrap_or(u32::MAX);
@@ -159,6 +174,34 @@ impl AboutView {
                 },
             ));
         }
+        self.notice.clear();
+        self.notice_glyphs.clear();
+        if self.toast {
+            let text_width = self.place(fonts, scale, TOAST, 0)?;
+            let toast_height = (cell.height + 2 * device(TOAST_Y, scale)) as i32;
+            let toast_width = (text_width
+                + f64::from(device(TOAST_LEFT, scale) + device(TOAST_RIGHT, scale)))
+            .round() as i32;
+            let x = (width as i32 - toast_width) / 2;
+            let y = height as i32 - device(TOAST_BOTTOM, scale) as i32 - toast_height;
+            self.notice.rounded(
+                (x, y),
+                (toast_width, toast_height),
+                toast_height / 2,
+                self.colors.toast,
+            );
+            let baseline = y + device(TOAST_Y, scale) as i32 + cell.ascent as i32;
+            let color = self.colors.toast_text;
+            let at = x + device(TOAST_LEFT, scale) as i32;
+            self.notice_glyphs
+                .extend(self.placed.drain(..).map(|placed| Glyph {
+                    x: at + placed.x,
+                    y: baseline + placed.y,
+                    key: placed.key,
+                    bitmap: placed.bitmap,
+                    color,
+                }));
+        }
         let line = device(LINE, scale).max(1).min(width / 2).min(height / 2);
         let side = height - 2 * line;
         self.edges.clear();
@@ -186,6 +229,15 @@ impl AboutView {
             glyphs: &self.glyphs,
             decorations: &[],
         };
+        let notice = Row {
+            id: 3,
+            y: 0,
+            damaged: true,
+            backgrounds: &self.notice.fills,
+            corners: &self.notice.corners,
+            glyphs: &self.notice_glyphs,
+            decorations: &[],
+        };
         let edges = Row {
             id: 2,
             y: 0,
@@ -195,7 +247,7 @@ impl AboutView {
             glyphs: &[],
             decorations: &[],
         };
-        Ok([strip, body, edges])
+        Ok([strip, body, notice, edges])
     }
 
     fn line_width(&mut self, fonts: &mut Fonts, scale: f64, index: usize) -> Result<f64, Error> {
@@ -308,7 +360,7 @@ mod tests {
         assert_eq!(height, 37 + 48 + 4 * (cell.height + 9));
         // The strip comes first, at the top, and the lines below it, inside
         // the window, starting at the padding on the left.
-        let [strip, body, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        let [strip, body, notice, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
         assert_eq!((strip.y, body.y), (0, 37));
         assert!(!body.glyphs.is_empty());
         let left = body.glyphs.iter().map(|glyph| glyph.x).min().unwrap();
@@ -328,10 +380,11 @@ mod tests {
             .unwrap();
         assert!(bottom < height as i32);
         // The labels take the theme's foreground and the values the
-        // accent.
+        // accent, and no toast shows.
         let colors: Vec<Rgba> = body.glyphs.iter().map(|glyph| glyph.color).collect();
         assert!(colors.contains(&theme.palette.foreground));
         assert!(colors.contains(&theme.about.value));
+        assert!(notice.backgrounds.is_empty() && notice.glyphs.is_empty());
         // A line of 1 px in the border color runs inside each edge, over
         // the strip, as libadwaita frames a window without a shadow.
         let lines: Vec<_> = edges
@@ -355,7 +408,7 @@ mod tests {
         // A new theme colors the lines, the strip and the edges.
         let light = Theme::gnome(ColorScheme::Light, None, false);
         view.set_theme(&light);
-        let [strip, body, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        let [strip, body, _, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
         assert_eq!(strip.backgrounds[0].color, light.strip.backdrop);
         assert!(body.glyphs.iter().all(
             |glyph| glyph.color == light.palette.foreground || glyph.color == light.about.value
@@ -375,7 +428,7 @@ mod tests {
         let theme = Theme::gnome(ColorScheme::Dark, None, false);
         let mut view = AboutView::new("About rappel", build(true), &theme);
         let size = view.size(&mut fonts, 1.0).unwrap();
-        let [_, body, _] = view.rows(&mut fonts, 1.0, size).unwrap();
+        let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
         // Each value sits in a pill in the accent at 10%, as tall as a
         // cell and 3 px above and below it, with 18 px at its ends.
         let pills: Vec<Rgba> = body.corners.iter().map(|corner| corner.color).collect();
@@ -402,7 +455,7 @@ mod tests {
         // at 30%.
         view.set_hover(Some(1));
         view.set_pressed(Some(2));
-        let [_, body, _] = view.rows(&mut fonts, 1.0, size).unwrap();
+        let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
         let colors: Vec<Rgba> = body
             .corners
             .iter()
@@ -420,5 +473,56 @@ mod tests {
         bare.rows(&mut fonts, 1.0, size).unwrap();
         assert_eq!(bare.buttons.len(), 2);
         assert_eq!(bare.value(1), Some("1763400000"));
+    }
+
+    // Exercises the toast of the About window.
+    // Simulates the toast after a copy; skipped when fontconfig is missing.
+    #[test]
+    fn shows_the_toast_at_the_bottom() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let theme = Theme::gnome(ColorScheme::Dark, None, false);
+        let mut view = AboutView::new("About rappel", build(true), &theme);
+        let (width, height) = view.size(&mut fonts, 1.0).unwrap();
+        view.set_toast(true);
+        let [_, _, notice, _] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        let cell = fonts.cell(1.0).unwrap();
+        // The toast is a pill of libadwaita's toast color, centered, 24 px
+        // above the bottom, 6 px above and below its text, with the text
+        // in white 18 px from its left end.
+        let top = height as i32 - 24 - (cell.height as i32 + 12);
+        let fills: Vec<_> = notice.backgrounds.iter().map(|rect| rect.y).collect();
+        assert!(fills.contains(&top), "{fills:?}");
+        assert!(
+            notice
+                .backgrounds
+                .iter()
+                .all(|rect| rect.color == theme.about.toast)
+        );
+        let left = notice.corners.iter().map(|corner| corner.x).min().unwrap();
+        let right = notice
+            .corners
+            .iter()
+            .map(|corner| corner.x + corner.radius as i32)
+            .max()
+            .unwrap();
+        assert!((left + right - width as i32).abs() <= 1, "{left} {right}");
+        assert!(!notice.glyphs.is_empty());
+        assert!(
+            notice
+                .glyphs
+                .iter()
+                .all(|glyph| glyph.color == theme.about.toast_text)
+        );
+        let first = notice.glyphs.iter().map(|glyph| glyph.x).min().unwrap();
+        assert!(
+            (left + 18..left + 18 + cell.width as i32).contains(&first),
+            "{first}"
+        );
+        // Once it is over, the toast goes.
+        view.set_toast(false);
+        let [_, _, notice, _] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        assert!(notice.backgrounds.is_empty());
     }
 }
