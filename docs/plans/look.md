@@ -15,7 +15,7 @@ M5 is done when rappel follows a theme or accent change live.
 
 ## What
 
-Fifteen steps, one pull request each, stacked where one builds on another:
+Sixteen steps, one pull request each, stacked where one builds on another:
 
 1. **Plan.** This file, and the vision changes:
    - The system monitor panel moves out of M5, to later (21).
@@ -252,6 +252,14 @@ Fifteen steps, one pull request each, stacked where one builds on another:
      the filter text, then a row per tab with its title, the current tab
      selected. It is never taller than the terminal and scrolls when its
      rows do not fit, keeping the selected row in view.
+   - A line 1 px thick runs along the edge that the bar shares with the
+     terminal, in libadwaita's border color, the foreground at 15%, or at
+     50% with high contrast
+     ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L263-L269)).
+     At the active tab the line runs on around it, up its curves and sides
+     and over its top, just inside its edge, so that it sets the tab apart
+     from the bar, and leaves the base of the tab open where the tab flows
+     into the terminal.
    - Snapshot tests, of a long list and a filtered one too.
 10. **`rappel`: tabs.** The band holds several tabs, each with its shell
     and its IO thread, and shows the tab bar on its free edge. A first
@@ -305,10 +313,31 @@ Fifteen steps, one pull request each, stacked where one builds on another:
 12. **`rappel`: drag and motion.** A drag of a tab reorders the tabs.
     Opening, closing and moving a tab animate, unless animations are off or
     reduced motion is on.
-13. **`rappel`: the header bar.** In window mode the strip becomes a header
-    bar that holds the tabs, as in Chrome (vision 8.7). Its buttons follow
+13. **`rappel-render`, `rappel-ui` and `rappel`: the header bar.** In
+    window mode the strip becomes a header bar that holds the tabs, as in
+    Chrome (vision 8.7), and takes the line of the tab bar along the
+    terminal and around the active tab. Its buttons follow
     `button-layout`, and a double, middle or right click on it follows the
     `action-*-click-titlebar` settings.
+    - The window gets the frame of a libadwaita window: corners rounded by
+      15 px, its shadow, a line 1 px thick outside its edge in black at 5%,
+      and one inside it in white at 7%, at 80% and 30% with high contrast
+      ([_window.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_window.scss#L1-L17),
+      [_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L309-L310),
+      [_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L17)).
+      A tiled window keeps only a line in the border color, and a maximized
+      or fullscreen window none
+      ([_window.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_window.scss#L49-L72)).
+      The transparent margin around the window grows to hold the shadow.
+    - A window drawn opaque, without premultiplied alpha, has no margin, so
+      it takes the line of a tiled window, and so does the About window,
+      which `rappel-render` paints on the CPU without a margin.
+    - `rappel-render` draws the shadow from a signed distance field, as
+      vision 9 plans for its interface. The corners clip the rows of the
+      terminal at the bottom of the window.
+    - `docs/rendering.md`, which describes the margin of window mode,
+      follows. A harness test reads the pixels of the corners, the shadow
+      and the outlines, then of the window maximized.
 14. **`rappel-ui` and `rappel`: copy from the About window.** The version,
     the commit and the build time of the About window become buttons, as
     libadwaita's About dialog shows its version as one. A click copies the
@@ -345,7 +374,21 @@ Fifteen steps, one pull request each, stacked where one builds on another:
     - `docs/rendering.md`, which says that the About window changes only
       when it opens, rescales, gains or loses the focus or takes a new
       font, follows.
-15. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
+15. **`rappel`: the frame of the band.** The band draws a line 1 px thick,
+    2 at scale 2, inside its edges, so that the edges of a translucent band,
+    or of one in the colors of the window behind it, are plain to see. The
+    line takes libadwaita's border color, the foreground at 15%, or at 50%
+    with high contrast, as libadwaita frames a tiled window, which has no
+    shadow either
+    ([_window.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_window.scss#L49-L64),
+    [_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L263-L269)).
+    The line is drawn over the background, so it shows at every
+    `opacity`, and no setting turns it off.
+    - The edge at the side of the screen that the band comes from has no
+      line while `gap` is 0, since the screen's edge marks it. The terminal
+      and the tab bar lie inside the line.
+    - A harness test reads the pixels of the line on each edge of the band.
+16. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
     this plan records the result.
 
 ## The colors of the themes
@@ -412,11 +455,13 @@ already uses.
 | A panic of a tab's IO thread closes that tab only                                                                                                                                                | Chosen by the maintainer: the IO thread parses what programs print, and a bug there should cost one tab, not every shell. The desktop notification that says why comes with the notifications of M6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Blinking follows VTE: the whole cycle is `cursor-blink-time`, it stops after `cursor-blink-timeout` seconds with the cursor shown, and a program's DECSCUSR shape overrides `cursor-blink`       | VTE's blinking ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L775-L793), [vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L8645-L8657), [vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L10450-L10472)); the schema calls the time the length of the cycle ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.interface.gschema.xml.in#L70-L85))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | With animations off the band hides at once, and with reduced motion it only fades, on GNOME 50 too                                                                                               | GNOME Shell leaves its animations out when animations are off ([animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/animationUtils.js#L23-L33)), and from GNOME 51 only fades a window that goes when reduced motion is on ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1588-L1601)). GNOME 50's portal already serves `reduced-motion` ([settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/50.0/src/settings.c#L130-L148))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| A line separates the tab bar from the terminal and runs around the active tab                                                                                                                    | libadwaita draws a line in the header bar's shade under its tab bar ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L1-L11)), dark in the dark style. The maintainer finds a light line, as in Chrome, better looking, so the line takes the border color, which libadwaita raises with high contrast. The maintainer wants the active tab set apart from the bar by the line all around, and its base stays open so that the tab flows into the terminal (vision 5.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Window mode takes the frame of a libadwaita window, and the band a line 1 px thick in the border color along its edges                                                                           | The maintainer asked for a frame that marks the edges of the window and of the band. libadwaita frames a window with a shadow and two lines, and a tiled window, which has no shadow, with a line in the border color alone ([_window.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_window.scss#L1-L72)). The band has no shadow either. The terminal plan left the shadow and the corners of window mode to the header bar of M5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | The maintainer checks M5 on Ubuntu 26.04 by hand                                                                                                                                                 | As for M4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## Check on Ubuntu 26.04
 
-On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 14, with
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 15, with
 rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 1. In Settings, Appearance, switch between the light and dark styles while
@@ -424,7 +469,8 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 2. Pick another accent color: the cursor, the selection and the tab bar
    follow at once.
 3. Turn high contrast on in Settings, Accessibility: the line under the
-   strip of window mode and the dividers of the tab bar grow stronger.
+   strip of window mode, the dividers of the tab bar, the line between the
+   tab bar and the terminal, and the frame of the band grow stronger.
 4. The band uses the monospace font of the desktop. Raise Text Size in
    Settings, Accessibility: the text grows, and the grid gets fewer rows
    and columns. The title of `rappel --window` and the About window take
@@ -444,9 +490,14 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
    the next show has a new tab.
 10. `systemctl --user status` lists an `app-rappel-...scope` for every tab.
 11. `rappel --window` shows a header bar with the tabs and the window
-    buttons; a double click on it maximizes the window.
+    buttons, rounded corners and a shadow; a double click on it maximizes
+    the window, which drops the corners and the shadow.
 12. In the About window, a click on the commit shows "Copied to
     clipboard", and Ctrl+Shift+V in the band pastes the commit.
+13. A line 1 px thick marks the edges of the band, except the edge at the
+    side of the screen that it comes from, and a line runs between the tab
+    bar and the terminal and around the active tab, open at its base. With
+    `gap 20` in `config.kdl` the line marks that edge too.
 
 ## Hidden behaviour changes
 
@@ -517,6 +568,13 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   Ubuntu adds minimize and maximize
   ([ubuntu-settings](https://git.launchpad.net/ubuntu/+source/ubuntu-settings/tree/debian/ubuntu-settings.gsettings-override?h=applied/26.04.6#n135)).
   Until now it showed a close button only.
+- From step 13 window mode draws the shadow, the rounded corners and the
+  outlines of a libadwaita window, and the corners cut into the corner
+  cells at the bottom of the terminal. Until now it drew none.
+- From step 15 the band draws a line along its edges, which takes 1 px,
+  2 at scale 2, from the terminal at each of them and can cost the grid a
+  row or a column. Until now nothing marked the edges of the band, and no
+  setting brings that back.
 
 ## Known issues
 
@@ -564,4 +622,5 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [ ] Drag and motion
 - [ ] The header bar
 - [ ] Copy from the About window
+- [ ] The frame of the band
 - [ ] Check

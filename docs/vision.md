@@ -147,6 +147,8 @@ Tabs behave like Guake's and look like Google Chrome's:
     divider disappears next to the active or the hovered tab.
   - The shape is mirrored with the bar: when the bar sits under the
     terminal, the active tab flows upward into it.
+  - A thin line separates the bar from the terminal and runs around the
+    active tab, which it leaves open to the terminal at its base.
 - **Width.** Tabs share the bar's width and shrink as more open, down to a
   minimum width. Past that the bar scrolls.
 - **Controls.** The close button shows on the active tab and on hover. The
@@ -1066,6 +1068,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   settings is worked out together with the layer-shell backend (8.6).
 - The window frame follows the desktop too: on KDE the compositor draws it
   (8.7), on GNOME rappel draws it in Adwaita's style.
+- A thin line marks the edges of the band, except the one at the side of
+  the screen that it touches, so that a translucent band stands out from
+  the windows behind it.
 - The palette comes from the desktop's colors, Adwaita's on GNOME and the
   Plasma color scheme on KDE, plus the accent color.
 - Every change applies live.
