@@ -62,6 +62,9 @@ enable-animations=false
 enable-hot-corners=false
 cursor-blink=false
 
+[org/gnome/desktop/notifications]
+show-banners=false
+
 [org/gnome/shell]
 welcome-dialog-last-shown-version='999'
 ";
