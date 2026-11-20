@@ -517,12 +517,12 @@ Nineteen steps, one pull request each, stacked where one builds on another:
       Shell shows "Screen Lock disabled" in the top middle of the screen
       soon after the start, over the header bar of a window there, and the
       banner takes the clicks of the tests.
-14. **`rappel-ui` and `rappel`: copy from the About window.** The version,
-    the commit and the build time of the About window become buttons, as
-    libadwaita's About dialog shows its version as one. A click copies the
-    value alone, without its label: for the commit, the hash with its
-    `-dirty` flag. The window then shows "Copied to clipboard" for 5
-    seconds, as libadwaita does with a toast
+14. **`rappel-render`, `rappel-ui` and `rappel`: copy from the About
+    window.** The version, the commit and the build time of the About
+    window become buttons, as libadwaita's About dialog shows its version
+    as one. A click copies the value alone, without its label: for the
+    commit, the hash with its `-dirty` flag. The window then shows
+    "Copied to clipboard" for 5 seconds, as libadwaita does with a toast
     ([adw-about-dialog.ui](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-about-dialog.ui#L67-L77),
     [adw-about-dialog.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-about-dialog.c#L1425-L1445),
     [adw-toast.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-toast.c#L394-L395)).
@@ -553,6 +553,21 @@ Nineteen steps, one pull request each, stacked where one builds on another:
     - `docs/rendering.md`, which says that the About window changes only
       when it opens, rescales, gains or loses the focus or takes a new
       font, follows.
+    - Each line of the About window grows by 9 px, the 3 px above and
+      below the text of a pill and the 3 px that libadwaita leaves above
+      its version
+      ([_misc.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_misc.scss#L101-L106)), so that the
+      pills of the commit and the build time do not touch. The pill keeps
+      18 px at its ends, and the label before it ends with a space.
+    - The toast takes libadwaita's colors and sizes: `#505053` with white
+      text, round ends, 6 px above and below the text, 18 px before it and
+      12 px after it, 24 px above the bottom of the window
+      ([_misc.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_misc.scss#L37-L68),
+      [_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L302-L303)).
+      It has no shadow and no close button, since `rappel_render::paint`
+      draws no shadow and the toast takes no clicks.
+    - `rappel_render::paint`, which drew no corners, draws them as the
+      shape pipeline does, for the pills and the toast.
 15. **`rappel`: the frame of the band.** The band draws a line 1 px thick,
     2 at scale 2, inside its edges, so that the edges of a translucent band,
     or of one in the colors of the window behind it, are plain to see. The
@@ -924,6 +939,9 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   took 8 px whatever the desktop said.
 - From step 13 the About window has a line in the border color inside its
   edges.
+- From step 14 the About window is 9 px taller for each line, its values
+  take the accent color in pills, and a click on one writes the
+  clipboard.
 - From step 15 the band draws a line along its edges, which takes 1 px,
   2 at scale 2, from the terminal at each of them and can cost the grid a
   row or a column. Until now nothing marked the edges of the band, and no
@@ -990,7 +1008,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] A systemd scope per tab
 - [x] Drag and motion
 - [x] The header bar
-- [ ] Copy from the About window
+- [x] Copy from the About window
 - [ ] The frame of the band
 - [ ] Tabs that fit their titles
 - [ ] The menu of a tab

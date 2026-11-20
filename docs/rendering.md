@@ -931,10 +931,13 @@ closes. wgpu does not draw it. `rappel_render::paint` draws its rows, its
 strip, the lines of About and a line in the border color along its
 edges, on the CPU, into memory that
 rappel shares with GNOME Shell through `wl_shm`
-([wl_shm](https://wayland.app/protocols/wayland#wl_shm)). The window is
-small and changes only when it opens, when its scale changes, when it
-gains or loses the focus and when the desktop's interface font changes,
-which also gives it a new size, so it needs no GPU device of its own. Its
+([wl_shm](https://wayland.app/protocols/wayland#wl_shm)), corners
+included, which round the pills of its values and its toast. The window
+is small and changes only when it opens, when its scale changes, when it
+gains or loses the focus, when the desktop's interface font changes, which
+also gives it a new size, when the pointer moves onto or off a value or
+presses one, and when its toast comes or goes, so it needs no GPU device
+of its own. Its
 text and its title are in the interface font, `font-name`,
 as GTK draws them, with the title in bold as libadwaita draws a window
 title
