@@ -3,7 +3,7 @@ use std::rc::Rc;
 use rappel_text::{CellMetrics, Error, GlyphKey, draw};
 
 use crate::{
-    Fonts, Glyph, Placed, Quadrant, Rgba, Row, TabBarColors,
+    Area, Fonts, Glyph, Placed, Quadrant, Rgba, Row, TabBarColors,
     shapes::{Layer, Line, device, half},
     theme,
 };
@@ -482,6 +482,23 @@ impl TabBarView {
         self.geometry?.hit((x - left, y - top))
     }
 
+    pub fn list_button(&self, scale: f64, (left, top): (i32, i32), width: u32) -> Area {
+        let size = device(BUTTON, scale);
+        let margin = device(MARGIN, scale);
+        let width = i32::try_from(width).unwrap_or(i32::MAX);
+        let y = if self.below {
+            Self::height(scale) as i32 - margin - size
+        } else {
+            margin
+        };
+        Area {
+            x: left + width - margin - size,
+            y: top + y,
+            width: size as u32,
+            height: size as u32,
+        }
+    }
+
     pub fn rows(
         &mut self,
         fonts: &mut Fonts,
@@ -891,6 +908,27 @@ mod tests {
         view.at = (10, 300);
         assert_eq!(view.hit((476, 317)), Some(TabHit::Close(1)));
         assert_eq!(view.hit((466, 17)), None);
+    }
+
+    // Exercises the place of the tab-list button, where the list opens.
+    // Simulates the bar above the terminal and under it, at the corner of
+    // the scene and lower in it.
+    #[test]
+    fn gives_the_place_of_the_tab_list_button() {
+        let mut view = view(&["one"], 0, false);
+        // The button is 28 px square, 6 px from the end of the bar and its
+        // far edge, so 7 px from the terminal, where the layout puts it.
+        let button = view.list_button(1.0, (0, 0), 800);
+        assert_eq!((button.x, button.y, button.width), (766, 6, 28));
+        lay_out(&mut view, 1.0, 800);
+        assert_eq!(view.hit((780, 20)), Some(TabHit::List));
+        view.set_below(true);
+        assert_eq!(view.list_button(1.0, (0, 0), 800).y, 7);
+        // The place is in the pixels of the scene, and doubles at scale 2.
+        let button = view.list_button(1.0, (10, 300), 800);
+        assert_eq!((button.x, button.y), (776, 307));
+        let double = view.list_button(2.0, (0, 0), 1600);
+        assert_eq!((double.x, double.y, double.width), (1532, 14, 56));
     }
 
     // Exercises the bar at scale 2.
