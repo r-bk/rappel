@@ -14,5 +14,7 @@ pub use measure::{
     Report, Runs, Subject, Summary, Typed, Workload, first_change, measure, monotonic, run_to_end,
     summary,
 };
-pub use session::{App, Client, Recording, Session, SessionOptions, Setting, Window};
+pub use session::{
+    App, Client, Recording, Session, SessionOptions, Setting, TransientUnit, Window,
+};
 pub use status::{StatusItem, Watcher};

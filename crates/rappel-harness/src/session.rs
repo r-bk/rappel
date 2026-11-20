@@ -47,6 +47,15 @@ const SOURCE_FINGER: u32 = 4;
 const TEXT_UTF8: &str = "text/plain;charset=utf-8";
 const KEY_LEFTSHIFT: u32 = 42;
 const SESSION_ID: &str = "1";
+const SYSTEMD: &str = "org.freedesktop.systemd1";
+const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
+const SYSTEMD_MANAGER: &str = "org.freedesktop.systemd1.Manager";
+const MOCK: &str = "org.freedesktop.DBus.Mock";
+const START_UNIT: &str = "StartTransientUnit";
+const START_UNIT_ARGS: &str = "ssa(sv)a(sa(sv))";
+const UNIT_STARTED: &str = "ret = dbus.ObjectPath('/org/freedesktop/systemd1/job/1')";
+const UNIT_REFUSED: &str =
+    "raise dbus.exceptions.DBusException('refused', name='org.freedesktop.systemd1.UnitExists')";
 const KEYFILE: &str = "\
 [org/gnome/desktop/interface]
 enable-animations=false
@@ -419,6 +428,51 @@ impl Session {
         self.wait_for(&format!("{name} to stop"), |session| {
             Ok((!session.has_owner(name)?).then_some(()))
         })
+    }
+
+    pub fn serve_systemd(&mut self) -> Result<(), Error> {
+        let mut command = Command::new("python3");
+        command.args([
+            "-m",
+            "dbusmock",
+            "--session",
+            SYSTEMD,
+            SYSTEMD_PATH,
+            SYSTEMD_MANAGER,
+        ]);
+        self.start_process("systemd", command)?;
+        self.wait_for("the systemd mock", |session| {
+            Ok(session.has_owner(SYSTEMD)?.then_some(()))
+        })?;
+        self.answer_units(true)
+    }
+
+    pub fn answer_units(&self, start: bool) -> Result<(), Error> {
+        let code = if start { UNIT_STARTED } else { UNIT_REFUSED };
+        self.call(
+            SYSTEMD,
+            SYSTEMD_PATH,
+            MOCK,
+            "AddMethod",
+            &(SYSTEMD_MANAGER, START_UNIT, START_UNIT_ARGS, "o", code),
+        )?;
+        Ok(())
+    }
+
+    pub fn transient_units(&self) -> Result<Vec<TransientUnit>, Error> {
+        let reply = self.call(
+            SYSTEMD,
+            SYSTEMD_PATH,
+            MOCK,
+            "GetMethodCalls",
+            &(START_UNIT,),
+        )?;
+        let calls: Vec<(u64, Vec<zbus::OwnedVariant>)> =
+            reply.body().deserialize().map_err(bad_reply)?;
+        calls
+            .iter()
+            .map(|(_, args)| TransientUnit::read(args))
+            .collect()
     }
 
     fn button(&self, code: u32, pressed: bool) -> Result<(), Error> {
@@ -872,6 +926,67 @@ impl Session {
             })
             .collect()
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TransientUnit {
+    pub name: String,
+    pub mode: String,
+    pub description: Option<String>,
+    pub pids: Vec<u32>,
+    pub slice: Option<String>,
+}
+
+impl TransientUnit {
+    fn read(args: &[zbus::OwnedVariant]) -> Result<TransientUnit, Error> {
+        let bad = |what: &str| -> Error {
+            tracing::info!(what, "a call of StartTransientUnit cannot be read");
+            BAD_REPLY.into()
+        };
+        let [name, mode, properties, ..] = args else {
+            return Err(bad("the arguments"));
+        };
+        let text = |value: &zbus::Variant<'_>| String::try_from(innermost(value)).ok();
+        let mut unit = TransientUnit {
+            name: text(name).ok_or_else(|| bad("the name"))?,
+            mode: text(mode).ok_or_else(|| bad("the mode"))?,
+            ..TransientUnit::default()
+        };
+        let zbus::Variant::Array(properties) = innermost(properties) else {
+            return Err(bad("the properties"));
+        };
+        for property in properties.iter() {
+            let zbus::Variant::Structure(property) = property else {
+                return Err(bad("a property"));
+            };
+            let [key, value] = property.fields() else {
+                return Err(bad("a property"));
+            };
+            let value = innermost(value);
+            match text(key).as_deref() {
+                Some("Description") => unit.description = text(value),
+                Some("Slice") => unit.slice = text(value),
+                Some("PIDs") => {
+                    let zbus::Variant::Array(pids) = value else {
+                        return Err(bad("the PIDs"));
+                    };
+                    unit.pids = pids
+                        .iter()
+                        .map(|pid| u32::try_from(innermost(pid)).map_err(|_| bad("a PID")))
+                        .collect::<Result<_, _>>()?;
+                }
+                _ => {}
+            }
+        }
+        Ok(unit)
+    }
+}
+
+fn innermost<'a, 'b>(mut value: &'a zbus::Variant<'b>) -> &'a zbus::Variant<'b> {
+    while let zbus::Variant::Variant(inner) = value {
+        value = inner;
+    }
+    value
 }
 
 pub struct Recording {
