@@ -1,11 +1,13 @@
 mod blocks;
 mod braille;
 mod canvas;
+mod icons;
 mod legacy;
 mod lines;
 mod powerline;
 
 use canvas::Canvas;
+pub use icons::Icon;
 
 use crate::{Bitmap, Format};
 
@@ -38,6 +40,15 @@ pub fn draw(ch: char, width: u32, height: u32) -> Bitmap {
         '\u{1fb00}'..='\u{1fbef}' => legacy::draw(ch, &mut canvas),
         _ => lines::draw(ch, &mut canvas),
     }
+    canvas.into_bitmap()
+}
+
+pub fn draw_icon(icon: Icon, size: u32) -> Bitmap {
+    if size == 0 || size > MAX_CELL {
+        return Bitmap::empty(Format::Gray);
+    }
+    let mut canvas = Canvas::new(size, size);
+    icons::draw(icon, &mut canvas);
     canvas.into_bitmap()
 }
 

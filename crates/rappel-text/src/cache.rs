@@ -1,7 +1,7 @@
 use std::{collections::HashMap, rc::Rc};
 
 use crate::{
-    Antialias, Bitmap, Error, Face, FaceId, HintStyle, LcdFilter, PHASES, RenderOptions,
+    Antialias, Bitmap, Error, Face, FaceId, HintStyle, Icon, LcdFilter, PHASES, RenderOptions,
     errors::ErrorKind,
 };
 
@@ -26,6 +26,10 @@ enum Key {
         width: u32,
         height: u32,
     },
+    Icon {
+        icon: Icon,
+        size: u32,
+    },
 }
 
 impl GlyphKey {
@@ -43,6 +47,10 @@ impl GlyphKey {
 
     pub fn drawn(ch: char, width: u32, height: u32) -> Self {
         GlyphKey(Key::Drawn { ch, width, height })
+    }
+
+    pub fn icon(icon: Icon, size: u32) -> Self {
+        GlyphKey(Key::Icon { icon, size })
     }
 }
 

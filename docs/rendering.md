@@ -439,6 +439,10 @@ alone, so a box drawing character with an accent combined with it comes
 from the font, with the accent. Bold and italic cells get the same
 drawing.
 
+`draw_icon` draws the icons of rappel's own controls the same way, on a
+canvas the size of the icon: the search icon of the tab list is a ring
+with a handle. Its glyph key is the icon and its size.
+
 ### Grayscale and subpixel text
 
 A grayscale bitmap holds one coverage per pixel; a subpixel bitmap holds
