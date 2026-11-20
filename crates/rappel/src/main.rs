@@ -35,8 +35,8 @@ use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::CellMetrics;
 use rappel_ui::{
-    Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, Rgba, Scene,
-    TabBarView, TabHit, TabListView, Theme, WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
+    Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, Rect, Rgba, Row,
+    Scene, TabBarView, TabHit, TabListView, Theme, WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
 };
 use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
 
@@ -46,7 +46,7 @@ use crate::{
     bindings::{Binding, Bindings, ListKey, list_key},
     blink::Blink,
     errors::{Error, category, kind::*},
-    frame::{Bar, Frame, Hit, REACH},
+    frame::{Bar, Frame, Hit, Lined, REACH},
     logging::Logging,
     moves::Moves,
     pointer::Pointer,
@@ -329,6 +329,9 @@ fn run(
     }
     let waker = platform.waker()?;
     let links = (&waker, &scopes);
+    let lined = Lined::of(window, settings.placement.edge, settings.placement.gap);
+    let mut lines: Vec<Rect> = Vec::new();
+    let mut lined_at: [Option<Rect>; 4] = [None; 4];
     let side = match (window, settings.placement.edge) {
         (true, _) | (false, Anchor::Bottom) => Bar::Above,
         (false, Anchor::Top) => Bar::Below,
@@ -384,6 +387,7 @@ fn run(
             tiled: false,
             controls: (0, 0),
             bar: side,
+            lined,
         };
         let grid = grid(&mut fonts, estimate)?;
         cells = Some(grid);
@@ -445,6 +449,7 @@ fn run(
                             .as_ref()
                             .map_or((0, 0), |controls| controls.widths(scale)),
                         bar: side,
+                        lined,
                     });
                     if let Some(controls) = &mut controls {
                         controls.set_maximized(maximized);
@@ -1167,6 +1172,22 @@ fn run(
             let rows = controls.rows(scale, (header.x, header.y), header.width);
             scene.strips.extend(rows);
         }
+        let border = theme.tab_bar.line;
+        let edges = frame.lines().map(|line| {
+            line.map(|area| Rect {
+                x: area.x,
+                y: area.y,
+                width: area.width,
+                height: area.height,
+                color: border,
+            })
+        });
+        let moved = edges != lined_at;
+        if moved {
+            lined_at = edges;
+            lines.clear();
+            lines.extend(edges.into_iter().flatten());
+        }
         if listing {
             let (edge, limit) = match side {
                 Bar::Below => (area.y, terminal.y),
@@ -1203,6 +1224,15 @@ fn run(
         }
         let style = styled.as_ref().and_then(|(_, style)| style.as_ref());
         scene.frame = style.map(|style| style.frame(frame.body()));
+        scene.strips.push(Row {
+            id: 7,
+            y: 0,
+            damaged: moved,
+            backgrounds: &lines,
+            corners: &[],
+            glyphs: &[],
+            decorations: &[],
+        });
         scene.body = (frame.margin > 0).then(|| frame.body());
         scene.background.a = alpha;
         scene.opacity = toggle.opacity(now) as f32;
