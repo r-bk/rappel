@@ -43,6 +43,24 @@ pub struct Area {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quadrant {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Corner {
+    pub x: i32,
+    pub y: i32,
+    pub radius: u32,
+    pub center: Quadrant,
+    pub outside: bool,
+    pub color: Rgba,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineStyle {
     Single,
     Double,
@@ -68,6 +86,7 @@ pub struct Row<'a> {
     pub y: i32,
     pub damaged: bool,
     pub backgrounds: &'a [Rect],
+    pub corners: &'a [Corner],
     pub glyphs: &'a [Glyph],
     pub decorations: &'a [Decoration],
 }

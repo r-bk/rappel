@@ -124,6 +124,7 @@ impl StripView {
             y: top,
             damaged: self.damaged,
             backgrounds: &self.backgrounds,
+            corners: &[],
             glyphs: &self.glyphs,
             decorations: &[],
         })

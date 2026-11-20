@@ -276,6 +276,7 @@ pub fn scene((width, height): (u32, u32), background: Rgba, glyphs: &[Glyph]) ->
             y: 0,
             damaged: true,
             backgrounds: &[],
+            corners: &[],
             glyphs,
             decorations: &[],
         }],

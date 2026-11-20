@@ -402,6 +402,7 @@ impl Gpu {
             y: area.y,
             damaged: self.body != body,
             backgrounds: fill.as_slice(),
+            corners: &[],
             glyphs: &[],
             decorations: &[],
         });
@@ -1271,6 +1272,7 @@ mod tests {
             y: 0,
             damaged: true,
             backgrounds: &[],
+            corners: &[],
             glyphs,
             decorations: &[],
         }
@@ -1389,6 +1391,7 @@ mod tests {
                     y: 4 * row as i32,
                     damaged: damaged[row],
                     backgrounds: &fills,
+                    corners: &[],
                     glyphs: &glyphs,
                     decorations: &[],
                 })

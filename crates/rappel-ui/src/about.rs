@@ -84,6 +84,7 @@ impl AboutView {
             y: top as i32,
             damaged: true,
             backgrounds: &[],
+            corners: &[],
             glyphs: &self.glyphs,
             decorations: &[],
         };

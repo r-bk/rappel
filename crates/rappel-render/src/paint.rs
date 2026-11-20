@@ -145,6 +145,7 @@ mod tests {
             y: 1,
             damaged: true,
             backgrounds: &backgrounds,
+            corners: &[],
             glyphs: &glyphs,
             decorations: &[],
         }];
