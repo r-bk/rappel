@@ -40,7 +40,7 @@ const KEYS: [(&str, &[&str]); 4] = [
             "gtk-enable-primary-paste",
         ],
     ),
-    (MOUSE, &["double-click"]),
+    (MOUSE, &["double-click", "drag-threshold"]),
     (
         WM,
         &[
@@ -119,6 +119,7 @@ pub struct Desktop {
     pub animations: bool,
     pub primary_paste: bool,
     pub double_click: Duration,
+    pub drag_threshold: u32,
     pub button_layout: String,
     pub double_click_titlebar: TitlebarAction,
     pub middle_click_titlebar: TitlebarAction,
@@ -144,6 +145,7 @@ impl Default for Desktop {
             animations: true,
             primary_paste: false,
             double_click: Duration::from_millis(400),
+            drag_threshold: 8,
             button_layout: "appmenu:close".to_owned(),
             double_click_titlebar: TitlebarAction::ToggleMaximize,
             middle_click_titlebar: TitlebarAction::None,
@@ -300,6 +302,12 @@ impl Desktop {
                 &mut self.double_click,
                 positive(value).map(Duration::from_millis),
                 |defaults| defaults.double_click,
+                key,
+            ),
+            (MOUSE, "drag-threshold") => assign(
+                &mut self.drag_threshold,
+                positive(value).and_then(|value| u32::try_from(value).ok()),
+                |defaults| defaults.drag_threshold,
                 key,
             ),
             (WM, "button-layout") => assign(
@@ -571,7 +579,10 @@ mod tests {
             ("gtk-enable-primary-paste".to_owned(), variant(true)),
             ("gtk-theme".to_owned(), variant("Yaru")),
         ]);
-        let mouse = HashMap::from([("double-click".to_owned(), variant(300i32))]);
+        let mouse = HashMap::from([
+            ("double-click".to_owned(), variant(300i32)),
+            ("drag-threshold".to_owned(), variant(12i32)),
+        ]);
         let wm = HashMap::from([
             (
                 "button-layout".to_owned(),
@@ -619,6 +630,7 @@ mod tests {
                 animations: false,
                 primary_paste: true,
                 double_click: Duration::from_millis(300),
+                drag_threshold: 12,
                 button_layout: ":minimize,maximize,close".to_owned(),
                 double_click_titlebar: TitlebarAction::Minimize,
                 middle_click_titlebar: TitlebarAction::Lower,
