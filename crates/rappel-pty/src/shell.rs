@@ -1,7 +1,7 @@
 use std::{
     ffi::OsString,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, ExitStatus},
     time::{Duration, Instant},
 };
@@ -33,6 +33,7 @@ pub struct Shell {
     pty: Pty,
     child: Child,
     pidfd: OwnedFd,
+    program: PathBuf,
 }
 
 impl Shell {
@@ -67,11 +68,20 @@ impl Shell {
                 return PIDFD_FAILED.into();
             }
         };
-        Ok(Self { pty, child, pidfd })
+        Ok(Self {
+            pty,
+            child,
+            pidfd,
+            program,
+        })
     }
 
     pub fn pid(&self) -> u32 {
         self.child.id()
+    }
+
+    pub fn program(&self) -> &Path {
+        &self.program
     }
 
     pub fn master(&self) -> BorrowedFd<'_> {
@@ -124,6 +134,7 @@ impl Shell {
             pty,
             mut child,
             pidfd,
+            ..
         } = self;
         drop(pty);
         if !exits_within(&pidfd, wait)
