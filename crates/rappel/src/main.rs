@@ -405,7 +405,11 @@ fn run(
     };
     loop {
         let started = Instant::now();
-        let deadline = sync.deadline().into_iter().chain(blink.deadline(started));
+        let deadline = sync
+            .deadline()
+            .into_iter()
+            .chain(blink.deadline(started))
+            .chain(about.as_ref().and_then(About::deadline));
         let timeout = timeout(
             started,
             pending && awaited.is_none(),
@@ -1081,6 +1085,11 @@ fn run(
         }
         if sync.deadline().is_some_and(|until| now >= until) {
             pending = true;
+        }
+        if let Some(about) = &mut about
+            && let Err(error) = about.tick(&mut platform, &mut ui_fonts, now)
+        {
+            tracing::warn!(%error, "the About window cannot be drawn");
         }
         if !visible {
             pending = false;

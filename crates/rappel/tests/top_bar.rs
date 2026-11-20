@@ -315,3 +315,86 @@ fn shows_about_in_a_window_of_its_own() {
     assert!(run(&mut session, "toggle", &["toggle"], None).success());
     band.wait_shown(&mut session);
 }
+
+// Exercises copying from the About window on GNOME Shell.
+// Simulates a click on the pill of the commit, which copies the commit to
+// the clipboard of the session and shows a toast at the bottom of the
+// window until 5 s are over.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn copies_the_commit_from_the_about_window() {
+    logs();
+    let mut session = session(1);
+    session
+        .set_setting("org.gnome.desktop.interface", "accent-color", "blue")
+        .unwrap();
+    let watcher = session.start_watcher().unwrap();
+    let mut band = Band::start(&mut session);
+    let item = registered(&mut session, &watcher);
+    let window = open_about(&mut session, &item);
+    let logged = logged_about(&session);
+    let commit = logged
+        .split('"')
+        .find_map(|line| line.strip_prefix("commit "))
+        .unwrap()
+        .to_owned();
+    // Find the pills of the values by their color, the accent at 10% over
+    // the background: the version, the commit and the build time.
+    let theme = theme();
+    let (button, background) = (theme.about.button, theme.palette.background);
+    let mix = |top: u8, bottom: u8| {
+        let a = u32::from(button.a);
+        ((u32::from(top) * a + u32::from(bottom) * (255 - a) + 127) / 255) as u8
+    };
+    let pill = [
+        mix(button.r, background.r),
+        mix(button.g, background.g),
+        mix(button.b, background.b),
+    ];
+    let frame = session.frame().unwrap();
+    let near = |pixel: [u8; 3]| pixel.iter().zip(pill).all(|(a, b)| a.abs_diff(b) <= 1);
+    let mut bands: Vec<(i32, i32, i32)> = Vec::new();
+    for y in window.y + 37..window.y + window.height {
+        let first = (window.x..window.x + window.width)
+            .find(|&x| near(rgb(frame.pixel(x as u32, y as u32))));
+        match (first, bands.last_mut()) {
+            (Some(x), Some((_, bottom, left))) if *bottom == y - 1 => {
+                *bottom = y;
+                *left = (*left).min(x);
+            }
+            (Some(x), _) => bands.push((y, y, x)),
+            (None, _) => {}
+        }
+    }
+    assert_eq!(bands.len(), 3, "{bands:?}");
+    // A click on the commit copies it, without its label, and shows the
+    // toast of libadwaita's color in the bottom middle of the window.
+    let (top, bottom, left) = bands[1];
+    session
+        .click(f64::from(left + 10), f64::from((top + bottom) / 2))
+        .unwrap();
+    session
+        .wait_for("the commit in the clipboard", |session| {
+            assert!(!band.rappel.has_exited(), "rappel exited");
+            let copied = session.clipboard().is_ok_and(|text| text == commit);
+            Ok(copied.then_some(()))
+        })
+        .unwrap();
+    let toast = (
+        (window.x + window.width / 2) as u32,
+        (window.y + window.height - 24 - 4) as u32,
+    );
+    session
+        .wait_for("the toast", |session| {
+            let pixel = rgb(session.frame()?.pixel(toast.0, toast.1));
+            Ok((pixel == [0x50, 0x50, 0x53]).then_some(()))
+        })
+        .unwrap();
+    // The toast goes once its 5 s are over.
+    session
+        .wait_for("the toast to go", |session| {
+            let pixel = rgb(session.frame()?.pixel(toast.0, toast.1));
+            Ok((pixel != [0x50, 0x50, 0x53]).then_some(()))
+        })
+        .unwrap();
+}
