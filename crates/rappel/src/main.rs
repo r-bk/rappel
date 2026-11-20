@@ -6,6 +6,7 @@ mod font;
 mod frame;
 mod io;
 mod logging;
+mod moves;
 mod pointer;
 mod settings;
 mod strip;
@@ -47,6 +48,7 @@ use crate::{
     errors::{Error, category, kind::*},
     frame::{Bar, Frame, Hit, MARGIN},
     logging::Logging,
+    moves::Moves,
     pointer::Pointer,
     settings::{DEFAULTS, FontSetting, Settings},
     strip::{Action, Strip},
@@ -338,6 +340,8 @@ fn run(
         Toggle::new()
     };
     toggle.set_motion(Motion::of(&desktop));
+    let mut moves = Moves::default();
+    moves.set_motion(Motion::of(&desktop));
     let mut blink = Blink::new(&desktop);
     let mut blinked = true;
     let mut frame: Option<Frame> = None;
@@ -359,6 +363,7 @@ fn run(
         let grid = grid(&mut fonts, estimate)?;
         cells = Some(grid);
         tabs.push(start_tab((grid, None), colors, &theme, focused, links)?);
+        moves.reset(tabs.len(), Instant::now());
     }
     let mut pointer = Pointer::new(desktop.double_click, desktop.primary_paste);
     let mut bindings = Bindings::default();
@@ -446,6 +451,7 @@ fn run(
                 }
                 Event::Desktop(desktop) => {
                     toggle.set_motion(Motion::of(&desktop));
+                    moves.set_motion(Motion::of(&desktop));
                     blink.set_desktop(&desktop, Instant::now());
                     pointer.set_clicks(desktop.double_click, desktop.primary_paste);
                     strip_input.set_double_click(desktop.double_click);
@@ -766,7 +772,11 @@ fn run(
                                 ),
                             }
                             let shown = (focused, visible);
-                            if close_tab(&mut tabs, &mut active, index, shown) == Some(true) {
+                            let closed = close_tab(&mut tabs, &mut active, index, shown);
+                            if closed.is_some() {
+                                moves.closed(index, Instant::now());
+                            }
+                            if closed == Some(true) {
                                 shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
                             }
                             pending = true;
@@ -825,6 +835,7 @@ fn run(
             if cells.replace(grid) != Some(grid) {
                 if tabs.is_empty() {
                     tabs.push(start_tab((grid, None), colors, &theme, focused, links)?);
+                    moves.reset(tabs.len(), Instant::now());
                     active = 0;
                 } else {
                     for tab in &tabs {
@@ -854,6 +865,7 @@ fn run(
                     match started {
                         Ok(started) => {
                             tabs.push(started);
+                            moves.opened(tabs.len() - 1, Instant::now());
                             Some(tabs.len() - 1)
                         }
                         Err(error) => {
@@ -865,6 +877,7 @@ fn run(
                 TabAction::Close(index) if index < count => {
                     match close_tab(&mut tabs, &mut active, index, shown) {
                         Some(switched) => {
+                            moves.closed(index, Instant::now());
                             if switched {
                                 shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
                             }
@@ -894,6 +907,7 @@ fn run(
                 TabAction::MoveLeft | TabAction::MoveRight => {
                     let right = action == TabAction::MoveRight;
                     if let Some(place) = tab::moved(active, count, right) {
+                        moves.moved(active, place, Instant::now());
                         tabs.swap(active, place);
                         active = place;
                         pending = true;
@@ -921,6 +935,12 @@ fn run(
             awaited = None;
         }
         if toggle.step(now) {
+            pending = true;
+        }
+        if moves.count() != tabs.len() {
+            moves.reset(tabs.len(), now);
+        }
+        if moves.step(now) {
             pending = true;
         }
         let shown = !toggle.is_hidden();
@@ -957,6 +977,7 @@ fn run(
             started.io.set_visible(shown);
             tabs.clear();
             tabs.push(started);
+            moves.reset(tabs.len(), now);
             active = 0;
             respawn = false;
             pending |= shown;
@@ -979,6 +1000,7 @@ fn run(
         }
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
+        bar.set_slots(&moves.slots(now));
         if listing {
             list.set_titles(tabs.iter().map(Tab::label));
         }

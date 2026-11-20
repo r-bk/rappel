@@ -1,0 +1,367 @@
+use std::time::{Duration, Instant};
+
+use rappel_ui::Slot;
+
+use crate::toggle::Motion;
+
+pub const OPEN: Duration = Duration::from_millis(200);
+pub const CLOSE: Duration = Duration::from_millis(200);
+pub const REORDER: Duration = Duration::from_millis(250);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Tween {
+    from: f64,
+    to: f64,
+    since: Instant,
+    length: Duration,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Place {
+    live: bool,
+    weight: Tween,
+    shift: Tween,
+}
+
+#[derive(Debug, Default)]
+pub struct Moves {
+    motion: Motion,
+    places: Vec<Place>,
+}
+
+impl Tween {
+    fn fixed(value: f64, now: Instant) -> Tween {
+        Tween {
+            from: value,
+            to: value,
+            since: now,
+            length: Duration::ZERO,
+        }
+    }
+
+    fn value(&self, now: Instant) -> f64 {
+        let elapsed = now.saturating_duration_since(self.since);
+        if self.length.is_zero() || elapsed >= self.length {
+            return self.to;
+        }
+        let progress = elapsed.as_secs_f64() / self.length.as_secs_f64();
+        self.from + (self.to - self.from) * ease(progress)
+    }
+
+    fn running(&self, now: Instant) -> bool {
+        self.from != self.to && now.saturating_duration_since(self.since) < self.length
+    }
+
+    fn settle(&mut self, now: Instant) -> bool {
+        let moving = self.from != self.to;
+        if moving && !self.running(now) {
+            self.from = self.to;
+        }
+        moving
+    }
+
+    fn start(&mut self, from: f64, to: f64, now: Instant, length: Duration) {
+        *self = Tween {
+            from,
+            to,
+            since: now,
+            length,
+        };
+    }
+
+    fn aim(&mut self, to: f64, now: Instant, length: Duration) {
+        if self.to != to {
+            self.start(self.value(now), to, now, length);
+        }
+    }
+}
+
+impl Moves {
+    pub fn reset(&mut self, count: usize, now: Instant) {
+        self.places = (0..count)
+            .map(|_| Place {
+                live: true,
+                weight: Tween::fixed(1.0, now),
+                shift: Tween::fixed(0.0, now),
+            })
+            .collect();
+    }
+
+    pub fn set_motion(&mut self, motion: Motion) {
+        self.motion = motion;
+    }
+
+    pub fn opened(&mut self, tab: usize, now: Instant) {
+        let at = self.live_place(tab).unwrap_or(self.places.len());
+        let mut weight = Tween::fixed(0.0, now);
+        weight.aim(1.0, now, self.length(OPEN));
+        self.places.insert(
+            at,
+            Place {
+                live: true,
+                weight,
+                shift: Tween::fixed(0.0, now),
+            },
+        );
+    }
+
+    pub fn closed(&mut self, tab: usize, now: Instant) {
+        let Some(at) = self.live_place(tab) else {
+            return;
+        };
+        let length = self.length(CLOSE);
+        let place = &mut self.places[at];
+        place.live = false;
+        place.weight.aim(0.0, now, length);
+    }
+
+    pub fn moved(&mut self, from: usize, to: usize, now: Instant) {
+        self.relocate(from, to, now);
+    }
+
+    pub fn count(&self) -> usize {
+        self.places.iter().filter(|place| place.live).count()
+    }
+
+    pub fn slots(&self, now: Instant) -> Vec<Slot> {
+        let mut tab = 0;
+        self.places
+            .iter()
+            .map(|place| {
+                let slot = Slot {
+                    tab: place.live.then_some(tab),
+                    weight: place.weight.value(now),
+                    shift: place.shift.value(now),
+                };
+                tab += usize::from(place.live);
+                slot
+            })
+            .collect()
+    }
+
+    pub fn step(&mut self, now: Instant) -> bool {
+        let mut moving = false;
+        for place in &mut self.places {
+            moving |= place.weight.settle(now);
+            moving |= place.shift.settle(now);
+        }
+        self.places
+            .retain(|place| place.live || place.weight.from != place.weight.to);
+        moving
+    }
+
+    fn relocate(&mut self, from: usize, to: usize, now: Instant) {
+        let Some(place) = self.live_place(from) else {
+            return;
+        };
+        let mut drawn = self.drawn(now);
+        let moved = self.places.remove(place);
+        let left = drawn.remove(place);
+        let index = match self.live_places().nth(to) {
+            Some((_, index)) => index,
+            None => self
+                .live_places()
+                .last()
+                .map_or(self.places.len(), |(_, index)| index + 1),
+        };
+        self.places.insert(index, moved);
+        drawn.insert(index, left);
+        self.rebase(&drawn, now);
+    }
+
+    fn length(&self, length: Duration) -> Duration {
+        match self.motion {
+            Motion::Full => length,
+            Motion::Reduced | Motion::Off => Duration::ZERO,
+        }
+    }
+
+    fn live_places(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.places
+            .iter()
+            .enumerate()
+            .filter(|(_, place)| place.live)
+            .enumerate()
+            .map(|(live, (place, _))| (live, place))
+    }
+
+    fn live_place(&self, tab: usize) -> Option<usize> {
+        self.live_places()
+            .find(|&(live, _)| live == tab)
+            .map(|(_, place)| place)
+    }
+
+    fn lefts(&self, now: Instant) -> Vec<f64> {
+        let mut at = 0.0;
+        self.places
+            .iter()
+            .map(|place| {
+                let left = at;
+                at += place.weight.value(now);
+                left
+            })
+            .collect()
+    }
+
+    fn drawn(&self, now: Instant) -> Vec<f64> {
+        self.lefts(now)
+            .into_iter()
+            .zip(&self.places)
+            .map(|(left, place)| left + place.shift.value(now))
+            .collect()
+    }
+
+    fn rebase(&mut self, drawn: &[f64], now: Instant) {
+        let lefts = self.lefts(now);
+        let length = self.length(REORDER);
+        for ((place, left), drawn) in self.places.iter_mut().zip(lefts).zip(drawn) {
+            place.shift.start(drawn - left, 0.0, now, length);
+        }
+    }
+}
+
+fn ease(progress: f64) -> f64 {
+    let (x1, y1, x2, y2) = (0.25, 0.1, 0.25, 1.0);
+    let curve = |t: f64, a: f64, b: f64| {
+        3.0 * (1.0 - t).powi(2) * t * a + 3.0 * (1.0 - t) * t * t * b + t.powi(3)
+    };
+    let mut low = 0.0;
+    let mut high = 1.0;
+    for _ in 0..32 {
+        let mid = (low + high) / 2.0;
+        if curve(mid, x1, x2) < progress {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    curve((low + high) / 2.0, y1, y2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ms(millis: u64) -> Duration {
+        Duration::from_millis(millis)
+    }
+
+    fn near(value: f64, expected: f64) -> bool {
+        (value - expected).abs() < 1e-6
+    }
+
+    fn weights(moves: &Moves, now: Instant) -> Vec<(Option<usize>, f64)> {
+        moves
+            .slots(now)
+            .iter()
+            .map(|slot| (slot.tab, (slot.weight * 100.0).round() / 100.0))
+            .collect()
+    }
+
+    fn shifts(moves: &Moves, now: Instant) -> Vec<f64> {
+        moves
+            .slots(now)
+            .iter()
+            .map(|slot| (slot.shift * 100.0).round() / 100.0)
+            .collect()
+    }
+
+    // Exercises the curve of every motion.
+    // Simulates the start, the middle and the end of a motion.
+    #[test]
+    fn eases_as_css_ease() {
+        // The curve starts at 0 and ends at 1, and is past 80% halfway, as
+        // cubic-bezier(0.25, 0.1, 0.25, 1.0) is.
+        assert!(near(ease(0.0), 0.0));
+        assert!(near(ease(1.0), 1.0));
+        assert!((ease(0.5) - 0.8024).abs() < 1e-3);
+    }
+
+    // Exercises a tab that opens.
+    // Simulates a second tab opened next to the first, and the frames of
+    // its 200 ms.
+    #[test]
+    fn grows_a_new_tab_in_200_ms() {
+        let start = Instant::now();
+        let mut moves = Moves::default();
+        moves.reset(1, start);
+        moves.opened(1, start);
+        // The new tab starts with no width and has all of it at the end.
+        assert_eq!(weights(&moves, start), [(Some(0), 1.0), (Some(1), 0.0)]);
+        assert!(moves.step(start + ms(100)));
+        let half = weights(&moves, start + ms(100))[1].1;
+        assert!(half > 0.5 && half < 1.0);
+        // The step at the end still reports the motion, so that the loop
+        // draws its last frame, and the next one does not.
+        assert!(moves.step(start + OPEN));
+        assert!(!moves.step(start + OPEN));
+        assert_eq!(
+            weights(&moves, start + OPEN),
+            [(Some(0), 1.0), (Some(1), 1.0)]
+        );
+    }
+
+    // Exercises a tab that closes.
+    // Simulates the second of three tabs closed, and the frames of its
+    // 200 ms.
+    #[test]
+    fn closes_the_gap_of_a_closed_tab_in_200_ms() {
+        let start = Instant::now();
+        let mut moves = Moves::default();
+        moves.reset(3, start);
+        moves.closed(1, start);
+        // The closed tab leaves a gap of its width, and the third tab is
+        // the second one now.
+        assert_eq!(
+            weights(&moves, start),
+            [(Some(0), 1.0), (None, 1.0), (Some(1), 1.0)]
+        );
+        // The gap closes, and goes once it has.
+        assert!(moves.step(start + ms(100)));
+        assert!(moves.step(start + CLOSE));
+        assert!(!moves.step(start + CLOSE));
+        assert_eq!(
+            weights(&moves, start + CLOSE),
+            [(Some(0), 1.0), (Some(1), 1.0)]
+        );
+    }
+
+    // Exercises the tabs without motion.
+    // Simulates reduced motion and animations turned off while tabs open,
+    // close and move.
+    #[test]
+    fn moves_at_once_without_motion() {
+        let start = Instant::now();
+        for motion in [Motion::Reduced, Motion::Off] {
+            let mut moves = Moves::default();
+            moves.set_motion(motion);
+            moves.reset(2, start);
+            // Every change takes its end at once.
+            moves.opened(2, start);
+            moves.closed(0, start);
+            moves.moved(0, 1, start);
+            // The first step reports the ends, so that the loop draws them.
+            assert!(moves.step(start));
+            assert!(!moves.step(start));
+            assert_eq!(weights(&moves, start), [(Some(0), 1.0), (Some(1), 1.0)]);
+            assert_eq!(shifts(&moves, start), [0.0, 0.0]);
+        }
+    }
+
+    // Exercises a tab that the keys move.
+    // Simulates the second of three tabs moved to the right.
+    #[test]
+    fn slides_a_moved_tab_into_its_place() {
+        let start = Instant::now();
+        let mut moves = Moves::default();
+        moves.reset(3, start);
+        moves.moved(1, 2, start);
+        // The moved tab starts where it was, a tab left of its new place,
+        // and the tab it passed a tab right of its own; both slide in.
+        assert_eq!(shifts(&moves, start), [0.0, 1.0, -1.0]);
+        assert!(moves.step(start + ms(125)));
+        assert!(moves.step(start + REORDER));
+        assert!(!moves.step(start + REORDER));
+        assert_eq!(shifts(&moves, start + REORDER), [0.0, 0.0, 0.0]);
+    }
+}

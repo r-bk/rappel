@@ -140,6 +140,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   that keys typed after a switch reach the tab that shows. When the
   last tab closes or its shell exits, the band hides and a new tab starts,
   and window mode exits. A failed IO thread closes its tab only.
+- The tab bar lays the tabs out from the places of `Moves` (`moves.rs`),
+  which follow `tabs`: every change of `tabs` tells `Moves` with `opened`,
+  `closed`, `moved` or `reset`, and the main loop resets it whenever it
+  counts other tabs than `tabs` holds. The main loop steps it before each
+  frame, and draws as long as it reports a motion, the end of one too.
 - A double or triple click in the terminal takes the desktop's
   double-click time, and the middle button pastes the primary selection
   only while the desktop's `gtk-enable-primary-paste` is on.
