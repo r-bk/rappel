@@ -452,16 +452,56 @@ Nineteen steps, one pull request each, stacked where one builds on another:
     `button-layout`, and a double, middle or right click on the part of it
     without tabs and buttons follows the `action-*-click-titlebar`
     settings. A click on a tab or a button belongs to it.
+    - The buttons read `button-layout` as GTK 4 does: the part before the
+      colon goes to the start of the bar and the part after it to the end,
+      or the whole layout to both ends without a colon, and only minimize,
+      maximize and close show
+      ([gtkwindowcontrols.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwindowcontrols.c#L147-L175),
+      [gtkwindowcontrols.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwindowcontrols.c#L320-L410)).
+      They take the sizes of libadwaita's window buttons in a header bar:
+      34 px each, 3 px apart, 7 px from the edge of the window and 6 px
+      from the tabs, with a disc of 24 px in the foreground at 10%, 15%
+      under the pointer and 30% while pressed, around an icon of 16 px
+      that rappel draws itself
+      ([_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L20-L38),
+      [_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L175-L207),
+      [_buttons.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_buttons.scss#L1-L3)).
+      The tab bar takes the width between the two groups.
+    - The clicks do what GTK does when GNOME Shell leaves them to it:
+      every kind of toggle-maximize maximizes or restores, minimize
+      minimizes, menu opens the window menu, and lower and toggle-shade do
+      nothing, since Wayland has neither
+      ([gtkwindowhandle.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwindowhandle.c#L283-L334)).
+      A GTK window asks GNOME Shell to do them through a private protocol
+      instead
+      ([gtkwindowhandle.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwindowhandle.c#L336-L366)),
+      and rappel reads the settings through the portal of step 2.
     - The window gets the frame of a libadwaita window: corners rounded by
       15 px, its shadow, a line 1 px thick outside its edge in black at 5%,
       and one inside it in white at 7%, at 80% and 30% with high contrast
       ([_window.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_window.scss#L1-L17),
       [_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L309-L310),
       [_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L17)).
+      Without the focus the shadow grows lighter, at once, where libadwaita
+      takes 200 ms
+      ([_window.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_window.scss#L19-L33),
+      [_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L2)).
       A tiled window keeps only a line in the border color, and a maximized
       or fullscreen window none
       ([_window.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_window.scss#L49-L72)).
-      The transparent margin around the window grows to hold the shadow.
+    - The transparent margin around the window grows from 12 px to 25 px,
+      the extents of the widest shadow, which GTK takes as those of all
+      ([gtkcssshadowvalue.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkcssshadowvalue.c#L563-L588),
+      [gskcairoblur.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gsk/gskcairoblur.c#L283-L286)), also
+      for a tiled window, where GTK keeps 20 px. The input region covers
+      the window and 12 px around it, so that the 12 px take the resize and
+      a click on the rest of the shadow reaches the window below, as GTK
+      sets it
+      ([gtkwindow.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwindow.c#L4210-L4240)).
+    - The opaque region of the window leaves out a square of 15 px at each
+      rounded corner, since Mutter paints that region without blending
+      and the corners would show black where the shadow should darken the
+      desktop.
     - A window drawn opaque, without premultiplied alpha, has no margin, so
       it takes the line of a tiled window, and so does the About window,
       which `rappel-render` paints on the CPU without a margin.
@@ -470,7 +510,13 @@ Nineteen steps, one pull request each, stacked where one builds on another:
       terminal at the bottom of the window.
     - `docs/rendering.md`, which describes the margin of window mode,
       follows. A harness test reads the pixels of the corners, the shadow
-      and the outlines, then of the window maximized.
+      and the outlines, then of the window maximized. Harness tests click
+      the window buttons, double-click, middle-click and right-click the
+      bar right of the tabs, and right-click a tab.
+    - The sessions of the harness show no notification banners: GNOME
+      Shell shows "Screen Lock disabled" in the top middle of the screen
+      soon after the start, over the header bar of a window there, and the
+      banner takes the clicks of the tests.
 14. **`rappel-ui` and `rappel`: copy from the About window.** The version,
     the commit and the build time of the About window become buttons, as
     libadwaita's About dialog shows its version as one. A click copies the
@@ -860,6 +906,24 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - From step 13 window mode draws the shadow, the rounded corners and the
   outlines of a libadwaita window, and the corners cut into the corner
   cells at the bottom of the terminal. Until now it drew none.
+- From step 13 window mode shows the title of the shell only in its tab
+  and to GNOME Shell. Until now its strip showed it too.
+- From step 13 a double, middle or right click on the header bar follows
+  the `action-*-click-titlebar` settings, and only on the part without
+  tabs and buttons. Until now a double click on the strip always
+  maximized, a right click always opened the window menu, and a middle
+  click did nothing. Ubuntu sets the middle click to lower, which does
+  nothing on Wayland.
+- From step 13 the smallest window is 115 px wide with GNOME's
+  `button-layout`, and 189 px with Ubuntu's, room for the window buttons
+  and the new-tab and tab-list buttons, where it was 38 px.
+- From step 13 a click on the margin of window mode farther than 12 px
+  from the window reaches the window below.
+- From step 13 a drag on the header bar, and on the strip of the About
+  window, starts once the pointer has moved `drag-threshold`, where it
+  took 8 px whatever the desktop said.
+- From step 13 the About window has a line in the border color inside its
+  edges.
 - From step 15 the band draws a line along its edges, which takes 1 px,
   2 at scale 2, from the terminal at each of them and can cost the grid a
   row or a column. Until now nothing marked the edges of the band, and no
@@ -925,7 +989,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Tabs
 - [x] A systemd scope per tab
 - [x] Drag and motion
-- [ ] The header bar
+- [x] The header bar
 - [ ] Copy from the About window
 - [ ] The frame of the band
 - [ ] Tabs that fit their titles

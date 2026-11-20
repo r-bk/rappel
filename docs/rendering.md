@@ -127,9 +127,10 @@ What GNOME Shell does for rappel:
 - **It asks rappel to close** when the user closes the window. rappel
   hides the band, and `rappel --window` quits
   ([xdg_toplevel.close](https://wayland.app/protocols/xdg-shell#xdg_toplevel:event:close)).
-- **It moves, resizes and maximizes the window of `rappel --window`**,
-  and opens its window menu, when rappel asks on a drag, a double click
-  or a right click on its strip, or a drag from its margin
+- **It moves, resizes, maximizes and minimizes the window of `rappel
+  --window`**, and opens its window menu, when rappel asks on a drag or a
+  click on its header bar, outside its tabs, as the desktop's settings
+  say, on a click of a window button, or on a drag from its margin
   ([xdg_toplevel.move](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:move),
   [resize](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:resize),
   [show_window_menu](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:show_window_menu)).
@@ -505,6 +506,7 @@ classDiagram
         +u32 height
         +Rgba background
         +Option~Area~ body
+        +Option~WindowFrame~ frame
         +f32 opacity
         +f32 zoom
         +u32 offset
@@ -521,6 +523,17 @@ classDiagram
         +Corner[] corners
         +Glyph[] glyphs
         +Decoration[] decorations
+    }
+    class WindowFrame {
+        +Area area
+        +u32 radius
+        +Shadow[] shadows
+        +Option~u32, Rgba~ outline
+    }
+    class Shadow {
+        +f32 blur
+        +f32 spread
+        +Rgba color
     }
     class Corner {
         +i32 x
@@ -562,6 +575,8 @@ classDiagram
         +Vec~u8~ data
     }
     Scene *-- Row
+    Scene *-- WindowFrame
+    WindowFrame *-- Shadow
     Scene *-- Rect
     Scene *-- Area
     Row *-- Rect
@@ -575,6 +590,9 @@ classDiagram
 - `body`, when the scene has one, is the only part that the background
   covers, and the image stays clear outside it: in window mode, the window
   inside its transparent margin.
+- `frame`, in window mode, is the frame of a libadwaita window around the
+  body: corners that cut it round, shadows outside it and an outline
+  inside its edge (`FrameStyle` in `crates/rappel-ui/src/window.rs`).
 - `opacity` fades the whole scene, its background included. The binary
   lowers it while the band fades out, and `rappel-render` applies it in
   its shaders, so a fade copies no row to the GPU again.
@@ -614,19 +632,18 @@ classDiagram
   loop draws a frame at each change of its phase, and in the off phase a
   focused cursor is neither in `backgrounds` nor in `cursor`
   (`crates/rappel/src/blink.rs`).
-- `strips` are rows outside the terminal: in window mode, the strip at
-  the top with the title of the shell and a close button (`StripView` in
-  `crates/rappel-ui/src/strip.rs`); the tab bar, in two rows, on the free
-  edge of the band, or under the strip of window mode (`TabBarView` in
-  `tab_bar.rs`); and while it shows, the tab list over the terminal, in
-  two more (`TabListView` in `tab_list.rs`). While tabs open, close or
-  move, the main loop draws a frame at each frame callback, and gives the
-  tab bar the places of the tabs at that time
+- `strips` are rows outside the terminal: the tab bar, in two rows, on
+  the free edge of the band, or at the top of window mode (`TabBarView`
+  in `crates/rappel-ui/src/tab_bar.rs`); in window mode the window
+  buttons at the ends of that bar, which make it a header bar, in two
+  more (`ControlsView` in `controls.rs`); and while it shows, the tab list
+  over the terminal, in two more (`TabListView` in `tab_list.rs`). While
+  tabs open, close or move, the main loop draws a frame at each frame
+  callback, and gives the tab bar the places of the tabs at that time
   (`crates/rappel/src/moves.rs`). The offset does not move them
   and the area does not cut them. The terminal view lays the terminal out
-  between the strip and the tab bar, at the place in the scene that the
-  binary gives it, and the binary draws the terminal of the tab that
-  shows.
+  beside the tab bar, at the place in the scene that the binary gives it,
+  and the binary draws the terminal of the tab that shows.
 
 The scene holds nothing of the GPU, so tests check it without one, and
 `rappel-ui` never depends on the GPU (vision 6.2).
@@ -684,8 +701,15 @@ rappel uses it). It is the only crate that talks to the GPU.
    the area of the scene, which a scissor rectangle cuts out, while the
    background covers the whole image. A scene with a body clears the
    image to transparent instead, and draws the background over the body
-   as a fill, first. The strips come last, over the whole image, in the
-   same order of fills, glyphs and decorations.
+   as a fill, first. The strips come next, over the whole image, in the
+   same order of fills, glyphs and decorations. The frame of a window
+   comes last (`crates/rappel-render/src/window_frame.rs`): its corners
+   clear what lies outside their arcs, then its shadows and its outline
+   cover each pixel by its distance from the rounded box of the window,
+   a signed distance field. A shadow takes the error function of that
+   distance, which is what blurring a straight edge by a Gaussian gives,
+   so it needs no blurred image, and it is drawn only outside the box, as
+   CSS draws a shadow.
 6. **Blend.** The GPU mixes that color into the image that is already
    there: new = color x coverage + old x (1 - alpha x coverage). Glyphs are
    drawn in the order of the scene, so a glyph drawn over another covers
@@ -777,8 +801,12 @@ size, which `rappel-linux` reports for every new toplevel as
 straight into the toplevel, which takes the clicks too, and GNOME Shell
 places it as it places any window (vision 8.7). It opens 80 by 24 cells
 in size and binds no hotkey. Every frame there covers the whole window.
-A transparent margin of 12 px around it takes the pointer for a resize,
-as GTK draws it, except while the window is maximized or fullscreen. The
+A transparent margin of 25 px around it holds the shadow of a libadwaita
+window, as GTK sizes it, except while the window is maximized or
+fullscreen. Its 12 px nearest the window take the pointer for a resize,
+and the rest lets the pointer through to the window below, as GTK sets
+the input region
+([set_input_region](https://wayland.app/protocols/wayland#wl_surface:request:set_input_region)). The
 window geometry leaves the margin out, so GNOME Shell places and tiles
 the window by what shows
 ([set_window_geometry](https://wayland.app/protocols/xdg-shell#xdg_surface:request:set_window_geometry)).
@@ -899,14 +927,15 @@ The links point to Mesa 26.2.4 and Mutter 51.0.
 
 About in the menu of the top-bar icon opens a window of its own: a third
 surface, with a toplevel of its own, which rappel destroys when the window
-closes. wgpu does not draw it. `rappel_render::paint` draws its rows, the
-strip of window mode and the lines of About, on the CPU, into memory that
+closes. wgpu does not draw it. `rappel_render::paint` draws its rows, its
+strip, the lines of About and a line in the border color along its
+edges, on the CPU, into memory that
 rappel shares with GNOME Shell through `wl_shm`
 ([wl_shm](https://wayland.app/protocols/wayland#wl_shm)). The window is
 small and changes only when it opens, when its scale changes, when it
 gains or loses the focus and when the desktop's interface font changes,
 which also gives it a new size, so it needs no GPU device of its own. Its
-text and the title of window mode are in the interface font, `font-name`,
+text and its title are in the interface font, `font-name`,
 as GTK draws them, with the title in bold as libadwaita draws a window
 title
 ([_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L214-L219)),
