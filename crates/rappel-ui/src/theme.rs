@@ -44,6 +44,10 @@ pub struct TabBarColors {
     pub line: Rgba,
     pub divider: Rgba,
     pub hover: Rgba,
+    pub button: Rgba,
+    pub button_hover: Rgba,
+    pub button_active: Rgba,
+    pub button_ring: Rgba,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +169,14 @@ impl Theme {
                 line: border,
                 divider: border,
                 hover: faded(ink, 0.07),
+                button: faded(ink, 0.1),
+                button_hover: faded(ink, 0.15),
+                button_active: faded(ink, 0.3),
+                button_ring: if high_contrast {
+                    border
+                } else {
+                    Rgba::default()
+                },
             },
             tab_list: TabListColors {
                 background: popover,
@@ -338,6 +350,19 @@ mod tests {
             [bar.line, bar.divider, bar.hover].map(hex),
             ["#ffffff/26", "#ffffff/26", "#ffffff/12"]
         );
+        // The window buttons take the colors of libadwaita's buttons, the
+        // foreground at 10%, 15% under the pointer and 30% while pressed,
+        // and no ring.
+        assert_eq!(
+            [
+                bar.button,
+                bar.button_hover,
+                bar.button_active,
+                bar.button_ring
+            ]
+            .map(hex),
+            ["#ffffff/1a", "#ffffff/26", "#ffffff/4d", "#000000/00"]
+        );
         // The tab list takes the colors of a popover, its search icon the
         // foreground at 70%, as libadwaita dims the icons of an entry, and
         // its selected row the accent at 25%, as libadwaita selects a row
@@ -461,6 +486,9 @@ mod tests {
             assert_eq!(high.tab_bar.line, faded(ink, 0.5));
             assert_eq!(high.tab_bar.divider, faded(ink, 0.5));
             assert_eq!(high.tab_list.border, faded(ink, 0.5));
+            // The window buttons gain a ring in the border color, as
+            // libadwaita's window buttons with high contrast.
+            assert_eq!(high.tab_bar.button_ring, faded(ink, 0.5));
             // The search icon of the tab list takes the foreground at 85%,
             // as libadwaita raises the icons of an entry.
             assert_eq!(high.tab_list.icon, faded(ink, 0.85));
@@ -473,6 +501,7 @@ mod tests {
                 tab_bar: TabBarColors {
                     line: Rgba::default(),
                     divider: Rgba::default(),
+                    button_ring: Rgba::default(),
                     ..theme.tab_bar
                 },
                 tab_list: TabListColors {
