@@ -139,7 +139,7 @@ The binary (vision 6.1): it wires the library crates together. The root
   a queue that the main loop runs before it handles the next event, so
   that keys typed after a switch reach the tab that shows. When the
   last tab closes or its shell exits, the band hides and a new tab starts,
-  and window mode exits.
+  and window mode exits. A failed IO thread closes its tab only.
 - A double or triple click in the terminal takes the desktop's
   double-click time, and the middle button pastes the primary selection
   only while the desktop's `gtk-enable-primary-paste` is on.
@@ -169,7 +169,14 @@ The binary (vision 6.1): it wires the library crates together. The root
   when the shell exits or the thread fails. So the main loop takes a
   snapshot after a wake while the band shows, or output wakes it no more.
   A panic of the thread reaches the main loop as an error, as a failure
-  does.
+  does. A panic while the thread holds the lock marks the terminal failed
+  before the lock goes (`Locked` in `io.rs`), and from then on the main
+  loop gets neither a snapshot nor a change of that terminal. The thread
+  then hangs up its shell, waits a second for it to exit, kills it if it
+  has not, and reaps it, as it does when the main loop drops its `Io`.
+- In debug builds, `RAPPEL_IO_PANIC` makes the IO thread panic, with the
+  lock held, on a read that holds its value, so that the harness can test
+  a panic. Release builds ignore it.
 - A clipboard write of a program reaches the clipboard only while rappel
   has the focus.
 - The main loop asks for a frame callback before every present, and

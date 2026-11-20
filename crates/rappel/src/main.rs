@@ -579,7 +579,7 @@ fn run(
                     }
                     match taken {
                         Some(Binding::Copy) => {
-                            let text = io.update(|terminal, _| terminal.selection_text());
+                            let text = io.update(|terminal, _| terminal.selection_text()).flatten();
                             if let Some(text) = text.filter(|text| !text.is_empty()) {
                                 platform.copy(Selection::Clipboard, text);
                             }
@@ -685,10 +685,13 @@ fn run(
                         continue;
                     }
                     if let Some(Tab { io, .. }) = tabs.get(active) {
-                        let (outcome, tracking) = io.update(|terminal, input| {
+                        let handled = io.update(|terminal, input| {
                             let outcome = pointer.handle(&event, Instant::now(), terminal, input);
                             (outcome, terminal.mouse_tracking())
                         });
+                        let Some((outcome, tracking)) = handled else {
+                            continue;
+                        };
                         pending |= outcome.redraw;
                         platform.set_pointer_shape(pointer_shape(chrome, tracking));
                         if let Some(text) = outcome.copy {
@@ -707,10 +710,16 @@ fn run(
                 Event::Wake => {
                     let mut ended = Vec::new();
                     for (index, tab) in tabs.iter_mut().enumerate() {
-                        let state = tab.io.state()?;
+                        let state = match tab.io.state() {
+                            Ok(state) => state,
+                            Err(error) => {
+                                ended.push((index, Err(error)));
+                                continue;
+                            }
+                        };
                         let shown = index == active;
                         if let Some(status) = state.exited {
-                            ended.push((index, status));
+                            ended.push((index, Ok(status)));
                         }
                         if shown {
                             pending |= state.damaged;
@@ -743,9 +752,18 @@ fn run(
                             }
                         }
                     }
-                    for (index, status) in ended.into_iter().rev() {
+                    for (index, end) in ended.into_iter().rev() {
                         if tabs.len() > 1 {
-                            tracing::info!(%status, "the shell of a tab exited, so the tab closes");
+                            match end {
+                                Ok(status) => tracing::info!(
+                                    %status,
+                                    "the shell of a tab exited, so the tab closes"
+                                ),
+                                Err(error) => tracing::error!(
+                                    %error,
+                                    "the IO thread of a tab failed, so the tab closes"
+                                ),
+                            }
                             let shown = (focused, visible);
                             if close_tab(&mut tabs, &mut active, index, shown) == Some(true) {
                                 shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
@@ -756,6 +774,21 @@ fn run(
                         if respawn {
                             continue;
                         }
+                        let status = match end {
+                            Ok(status) => status,
+                            Err(error) if window => return Err(error),
+                            Err(error) => {
+                                tracing::error!(
+                                    %error,
+                                    "the IO thread of the last tab failed, so the band hides and a new tab starts"
+                                );
+                                let effect =
+                                    toggle.request(Instant::now(), Request::Hide, focused, false);
+                                pending |= effect == Effect::Fade;
+                                respawn = true;
+                                continue;
+                            }
+                        };
                         match after_exit(window, tabs[index].spawned.elapsed()) {
                             AfterExit::Quit => {
                                 tracing::info!(%status, "the shell exited, so rappel exits");
@@ -1061,7 +1094,8 @@ fn shown_tab(
         strip.set_title(title);
         platform.set_title(title);
     }
-    pointer.set_tracking(tab.io.update(|terminal, _| terminal.mouse_tracking()));
+    let tracking = tab.io.update(|terminal, _| terminal.mouse_tracking());
+    pointer.set_tracking(tracking.unwrap_or(false));
 }
 
 fn bar_action(kind: PointerKind, hit: Option<TabHit>) -> Option<TabAction> {
