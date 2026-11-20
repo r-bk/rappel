@@ -73,13 +73,12 @@ impl Theme {
     pub fn gnome(scheme: ColorScheme, accent: Option<[u8; 3]>, high_contrast: bool) -> Theme {
         let accent = accent.unwrap_or(BLUE);
         let teal = Rgba::opaque(TEAL[0], TEAL[1], TEAL[2]);
-        let (background, ink, headerbar, backdrop, shade, colors) = match scheme {
+        let (background, ink, headerbar, backdrop, colors) = match scheme {
             ColorScheme::Dark => (
                 Rgba::opaque(0x1d, 0x1d, 0x20),
                 Rgba::opaque(0xff, 0xff, 0xff),
                 Rgba::opaque(0x2e, 0x2e, 0x32),
                 Rgba::opaque(0x22, 0x22, 0x26),
-                0.36,
                 [
                     DARK_3,
                     RED_2,
@@ -104,7 +103,6 @@ impl Theme {
                 translucent(SHADE, 0.8),
                 Rgba::opaque(0xff, 0xff, 0xff),
                 Rgba::opaque(0xfa, 0xfa, 0xfb),
-                0.12,
                 [
                     DARK_4,
                     RED_4,
@@ -128,11 +126,6 @@ impl Theme {
         let opposite = match scheme {
             ColorScheme::Dark => ColorScheme::Light,
             ColorScheme::Light => ColorScheme::Dark,
-        };
-        let line = if high_contrast {
-            faded(ink, 0.5)
-        } else {
-            translucent(SHADE, shade * 0.5)
         };
         let (sidebar, sidebar_backdrop, popover) = match scheme {
             ColorScheme::Dark => (
@@ -163,7 +156,7 @@ impl Theme {
                 background: headerbar,
                 backdrop,
                 foreground: ink,
-                line,
+                line: border,
             },
             tab_bar: TabBarColors {
                 background: sidebar,
@@ -318,7 +311,7 @@ mod tests {
         assert_eq!(hex(theme.reverse_cursor), "#0461be");
         assert_eq!(hex(theme.reverse_unfocused_selection), "#1d1d20/1a");
         // The strip takes the colors of libadwaita's header bar, and its
-        // line the header bar's shade at half its opacity.
+        // line the border color, as the line under the tab bar.
         assert_eq!(
             theme.strip,
             StripColors {
@@ -326,10 +319,10 @@ mod tests {
                 backdrop: Rgba::opaque(0x22, 0x22, 0x26),
                 foreground: Rgba::opaque(0xff, 0xff, 0xff),
                 line: Rgba {
-                    r: 0,
-                    g: 0,
-                    b: 6,
-                    a: 46,
+                    r: 255,
+                    g: 255,
+                    b: 255,
+                    a: 38,
                 },
             }
         );
@@ -405,7 +398,7 @@ mod tests {
                     r: 0,
                     g: 0,
                     b: 6,
-                    a: 15,
+                    a: 31,
                 },
             }
         );
