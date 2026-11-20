@@ -300,7 +300,7 @@ fn run(
         let (min_width, min_height) = min_size(cell);
         platform.set_min_size(min_width, min_height);
         if renderer.draws_translucent() {
-            platform.set_margin(MARGIN);
+            platform.set_margin(MARGIN, MARGIN);
         }
     }
     let mut theme = settings.themes.pick(&desktop);
