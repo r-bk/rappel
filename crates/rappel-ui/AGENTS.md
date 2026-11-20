@@ -34,11 +34,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   rows that a block cursor enters or leaves, as it does when it blinks, the
   rows with a selection when the focus changes, and every row when the
   scale, the cell metrics, reverse video, the left of its place, the theme
-  or the fonts change. A move of its place up or down changes only the tops.
-  It reads the damage of each snapshot only once, so it must see every
-  snapshot taken into the same `Snapshot`. The binary gives it the phase of
-  the blinking with `set_cursor_shown`: in the off phase a focused cursor is
-  not drawn, and the hollow box of an unfocused one still is.
+  or the fonts change, and when the binary asks with `lay_out_again`, as
+  it does when it shows another tab, whose rows have the same ids. A move
+  of its place up or down changes only the tops. It reads the damage of
+  each snapshot only once, so it must see every snapshot taken into the
+  same `Snapshot`. The binary gives it the phase of the blinking with
+  `set_cursor_shown`: in the off phase a focused cursor is not drawn, and
+  the hollow box of an unfocused one still is.
 - The strip of window mode, `StripView`, takes the sizes of the default
   title bar of libadwaita and the colors that the theme gives it: 37 px
   tall, its title in the middle in bold, set in the fonts that the binary
