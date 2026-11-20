@@ -15,7 +15,7 @@ M5 is done when rappel follows a theme or accent change live.
 
 ## What
 
-Fourteen steps, one pull request each, stacked where one builds on another:
+Fifteen steps, one pull request each, stacked where one builds on another:
 
 1. **Plan.** This file, and the vision changes:
    - The system monitor panel moves out of M5, to later (21).
@@ -309,7 +309,43 @@ Fourteen steps, one pull request each, stacked where one builds on another:
     bar that holds the tabs, as in Chrome (vision 8.7). Its buttons follow
     `button-layout`, and a double, middle or right click on it follows the
     `action-*-click-titlebar` settings.
-14. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
+14. **`rappel-ui` and `rappel`: copy from the About window.** The version,
+    the commit and the build time of the About window become buttons, as
+    libadwaita's About dialog shows its version as one. A click copies the
+    value alone, without its label: for the commit, the hash with its
+    `-dirty` flag. The window then shows "Copied to clipboard" for 5
+    seconds, as libadwaita does with a toast
+    ([adw-about-dialog.ui](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-about-dialog.ui#L67-L77),
+    [adw-about-dialog.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-about-dialog.c#L1425-L1445),
+    [adw-toast.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-toast.c#L394-L395)).
+    - `AboutView` draws each button as libadwaita draws its version: a pill
+      around the value, in the accent color, on the accent color at 10%,
+      at 15% under the pointer and at 30% while pressed
+      ([_misc.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_misc.scss#L101-L106),
+      [_buttons.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_buttons.scss#L1-L3)).
+      The pill is the hit area, and the label before it, such as `commit`,
+      stays text. The pointer keeps its arrow, as over a GTK button.
+    - The toast floats over the bottom of the window, centered, as
+      libadwaita's toast floats over the bottom of its content
+      ([adw-toast-overlay.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-toast-overlay.c#L417-L418)),
+      and covers the copyright line while it shows. A deadline in the main
+      loop, beside those of the sync and the cursor blink, ends it, and a
+      click while it shows starts its 5 seconds again.
+    - Only the pointer copies: the window reads Escape alone, and keyboard
+      focus in rappel's own windows comes with accessibility (vision 21,
+      later).
+    - The copy goes through `Platform::copy`, with the serial of the click,
+      which a press in the About window already records.
+    - The copyright notice stays text: libadwaita's buttons copy only the
+      version, and the debugging information as a whole.
+    - A layout test of `AboutView` checks the hit areas: a pill copies, the
+      label and the padding do not, and a build without git has no commit
+      button. A harness test clicks the commit and reads the clipboard of
+      the session.
+    - `docs/rendering.md`, which says that the About window changes only
+      when it opens, rescales, gains or loses the focus or takes a new
+      font, follows.
+15. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
     this plan records the result.
 
 ## The colors of the themes
@@ -380,7 +416,7 @@ already uses.
 
 ## Check on Ubuntu 26.04
 
-On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 13, with
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 14, with
 rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 1. In Settings, Appearance, switch between the light and dark styles while
@@ -409,6 +445,8 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 10. `systemctl --user status` lists an `app-rappel-...scope` for every tab.
 11. `rappel --window` shows a header bar with the tabs and the window
     buttons; a double click on it maximizes the window.
+12. In the About window, a click on the commit shows "Copied to
+    clipboard", and Ctrl+Shift+V in the band pastes the commit.
 
 ## Hidden behaviour changes
 
@@ -525,4 +563,5 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [ ] A systemd scope per tab
 - [ ] Drag and motion
 - [ ] The header bar
+- [ ] Copy from the About window
 - [ ] Check
