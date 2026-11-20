@@ -2,6 +2,7 @@ const DOUBLE: u32 = 1u;
 const CURLY: u32 = 2u;
 const DOTTED: u32 = 3u;
 const DASHED: u32 = 4u;
+const CORNER: u32 = 5u;
 const PI: f32 = 3.14159265358979;
 
 struct Shape {
@@ -39,7 +40,17 @@ fn in_parts(x: f32, width: u32, parts: u32, length: u32) -> f32 {
     return select(0.0, 1.0, i >= start && i < start + l);
 }
 
-fn coverage(local: vec2<f32>, size: vec2<f32>, style: u32, strokes: u32) -> f32 {
+fn corner(local: vec2<f32>, radius: f32, bits: u32) -> f32 {
+    let center = vec2<f32>(f32(bits & 1u), f32((bits >> 1u) & 1u)) * radius;
+    let inside = saturate(radius - distance(local, center) + 0.5);
+    return select(inside, 1.0 - inside, (bits & 4u) != 0u);
+}
+
+fn coverage(local: vec2<f32>, size: vec2<f32>, style: u32, extra: u32) -> f32 {
+    if style == CORNER {
+        return corner(local, size.x, extra);
+    }
+    let strokes = max(extra, 1u);
     let thickness = f32(strokes);
     let width = u32(size.x);
     if style == DOUBLE {
@@ -65,6 +76,5 @@ fn coverage(local: vec2<f32>, size: vec2<f32>, style: u32, strokes: u32) -> f32 
 @fragment
 fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     let local = in.position.xy - in.rect.xy;
-    let strokes = max(in.style.y, 1u);
-    return in.color * coverage(local, in.rect.zw, in.style.x, strokes);
+    return in.color * coverage(local, in.rect.zw, in.style.x, in.style.y);
 }

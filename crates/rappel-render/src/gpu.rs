@@ -8,7 +8,7 @@ use std::{
 };
 
 use rappel_text::{Bitmap, Format, GlyphKey};
-use rappel_ui::{Area, Decoration, LineStyle, Rect, Rgba, Row, Scene};
+use rappel_ui::{Area, Corner, Decoration, LineStyle, Quadrant, Rect, Rgba, Row, Scene};
 
 use crate::{
     Correction, Error,
@@ -30,6 +30,7 @@ const DOUBLE: u32 = 1;
 const CURLY: u32 = 2;
 const DOTTED: u32 = 3;
 const DASHED: u32 = 4;
+const CORNER: u32 = 5;
 const GLOBALS_FLOATS: usize = 8;
 const GRAY_SHADER: &str = concat!(
     include_str!("shaders/globals.wgsl"),
@@ -482,6 +483,16 @@ impl Gpu {
         for rect in row.backgrounds {
             push_shape(under, rect_bounds(rect), rect.color, (FILL, 0), slot);
         }
+        for corner in row.corners {
+            let bounds = (corner.x, corner.y, corner.radius, corner.radius);
+            push_shape(
+                under,
+                bounds,
+                corner.color,
+                (CORNER, corner_bits(corner)),
+                slot,
+            );
+        }
         let under = start..under.len();
         let mut glyphs: Vec<(Kind, Range<u32>)> = Vec::new();
         for glyph in row.glyphs {
@@ -783,7 +794,7 @@ impl Counts {
             over: 0,
         };
         for row in rows {
-            counts.under += row.backgrounds.len();
+            counts.under += row.backgrounds.len() + row.corners.len();
             counts.over += row.decorations.len();
             for glyph in row.glyphs {
                 match glyph.bitmap.format {
@@ -1050,6 +1061,16 @@ fn clip(scene: &Scene) -> [u32; 4] {
 
 fn rect_bounds(rect: &Rect) -> (i32, i32, u32, u32) {
     (rect.x, rect.y, rect.width, rect.height)
+}
+
+fn corner_bits(corner: &Corner) -> u32 {
+    let center = match corner.center {
+        Quadrant::TopLeft => 0,
+        Quadrant::TopRight => 1,
+        Quadrant::BottomLeft => 2,
+        Quadrant::BottomRight => 3,
+    };
+    center | u32::from(corner.outside) << 2
 }
 
 fn line_bounds(line: &Decoration) -> (i32, i32, u32, u32) {
