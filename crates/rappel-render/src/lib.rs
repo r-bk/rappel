@@ -4,6 +4,7 @@ mod gpu;
 mod paint;
 mod rows;
 mod window;
+mod window_frame;
 mod zoom;
 
 pub mod errors {

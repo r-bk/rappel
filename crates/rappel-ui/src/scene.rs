@@ -80,6 +80,21 @@ pub struct Decoration {
     pub color: Rgba,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub blur: f32,
+    pub spread: f32,
+    pub color: Rgba,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowFrame<'a> {
+    pub area: Area,
+    pub radius: u32,
+    pub shadows: &'a [Shadow],
+    pub outline: Option<(u32, Rgba)>,
+}
+
 #[derive(Clone, Copy)]
 pub struct Row<'a> {
     pub id: u64,
@@ -96,6 +111,7 @@ pub struct Scene<'a> {
     pub height: u32,
     pub background: Rgba,
     pub body: Option<Area>,
+    pub frame: Option<WindowFrame<'a>>,
     pub opacity: f32,
     pub zoom: f32,
     pub offset: u32,
@@ -112,6 +128,7 @@ impl Default for Scene<'_> {
             height: 0,
             background: Rgba::default(),
             body: None,
+            frame: None,
             opacity: 1.0,
             zoom: 1.0,
             offset: 0,

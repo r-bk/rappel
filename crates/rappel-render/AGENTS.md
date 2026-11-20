@@ -7,8 +7,9 @@ add to it.
   the frame back; `WindowRenderer` presents it to a window.
 - `paint` draws rows on the CPU, their backgrounds and their glyphs, into
   premultiplied ARGB8888 as `wl_shm` lays it out: blue, green, red and
-  alpha bytes. It leaves out corners, decorations and the cursor. It is
-  for small windows that change rarely, such as About.
+  alpha bytes. It leaves out corners, decorations, the cursor and the
+  frame of a window. It is for small windows that change rarely, such as
+  About.
 - Vulkan only for now. No wgpu call marked `unsafe`: no unchecked shader
   modules, no pipeline caches, no HAL access.
 - The target is `Rgba8Unorm` offscreen and `Bgra8Unorm` in a window, never an
@@ -65,6 +66,16 @@ add to it.
   whole frame: the offset does not move them and the area does not clip
   them. The renderer keeps them as it keeps the rows, under ids of their
   own, which may repeat those of the rows.
+- The frame of a window, when the scene has one, is drawn after the
+  strips, over the whole frame. Its corners first clear what lies outside
+  their arcs, then its shadows go outside its box only, the last one first,
+  as CSS stacks them, then its outline inside its edge. A shadow covers a
+  pixel by its distance from the box grown by the spread, with corners
+  grown as much, through the error function of a Gaussian of half the
+  blur, as CSS blurs a shadow: exact along a straight edge, close at a
+  corner. The renderer draws them around the box only, as far out as
+  three times the deviation and the spread, and uploads them again only
+  when they change.
 - A frame that keeps rows never evicts a glyph, because it has not
   touched the glyphs of the rows it keeps. When a glyph would need an
   eviction or a larger atlas, or a row does not fit in its buffer, the

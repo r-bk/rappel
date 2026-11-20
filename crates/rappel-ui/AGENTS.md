@@ -18,10 +18,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   `rappel-render` applies both without the rows changing. The strips of
   the scene are rows that neither touches, drawn over the terminal. A
   body, when the scene has one, is the only part that its background
-  covers, as the window of window mode inside its margin. The corners of
-  a row, quarters of a disc or the rest of their box, are drawn after its
-  fills, so a view that needs a fill over a corner puts it in a row of its
-  own.
+  covers, as the window of window mode inside its margin. The frame of a
+  window, when the scene has one, gives the box of the window, the radius
+  of its corners, its shadows and the outline inside its edge, all in
+  device pixels, which `rappel-render` draws over everything else. The
+  corners of a row, quarters of a disc or the rest of their box, are drawn
+  after its fills, so a view that needs a fill over a corner puts it in a
+  row of its own.
 - The terminal view lays the terminal out at the place in the scene that
   the binary gives it. It gives the scene the fraction of a row by which
   the view moves its rows up, rounded to whole device pixels by

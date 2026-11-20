@@ -14,7 +14,10 @@ pub use about::AboutView;
 pub use controls::{Control, ControlsView};
 pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use palette::Palette;
-pub use scene::{Area, Corner, Decoration, Glyph, LineStyle, Quadrant, Rect, Rgba, Row, Scene};
+pub use scene::{
+    Area, Corner, Decoration, Glyph, LineStyle, Quadrant, Rect, Rgba, Row, Scene, Shadow,
+    WindowFrame,
+};
 pub use strip::StripView;
 pub use tab_bar::{Slot, TabBarView, TabHit};
 pub use tab_list::{ListAnchor, ListHit, TabListView};

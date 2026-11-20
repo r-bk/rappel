@@ -267,6 +267,7 @@ pub fn scene((width, height): (u32, u32), background: Rgba, glyphs: &[Glyph]) ->
         height,
         background,
         body: None,
+        frame: None,
         opacity: 1.0,
         zoom: 1.0,
         offset: 0,
