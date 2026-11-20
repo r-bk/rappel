@@ -24,6 +24,10 @@ applies; these invariants add to it.
   pidfd, whose pid may by then name another process (pidfd_open(2)), and
   `Shell::try_wait` would find no exit status.
 - Dropping a `Shell` closes the master, and the kernel hangs up the shell.
+- `Shell::hang_up` closes the master too, then waits as long as it is
+  told for the shell to exit, kills it if it has not, and reaps it. It
+  blocks its caller for that long, and then for the reaping, which follows
+  a kill at once.
 - Tests spawn shells one at a time under a lock, so that no fork in
   another test keeps a new master open. They run `/bin/sh` with a small
   environment, never the user's shell, which reads their startup files and

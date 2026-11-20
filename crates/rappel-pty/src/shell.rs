@@ -3,10 +3,12 @@ use std::{
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     path::Path,
     process::{Child, ExitStatus},
+    time::{Duration, Instant},
 };
 
 use pty_process::blocking::{Command, Pty};
 use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
     io::{Errno, ioctl_fionbio},
     process::{Pid, PidfdFlags, pidfd_open},
     termios::{InputModes, OptionalActions, tcgetattr, tcsetattr},
@@ -117,12 +119,50 @@ impl Shell {
         }
     }
 
+    pub fn hang_up(self, wait: Duration) -> Result<ExitStatus, Error> {
+        let Shell {
+            pty,
+            mut child,
+            pidfd,
+        } = self;
+        drop(pty);
+        if !exits_within(&pidfd, wait)
+            && let Err(error) = child.kill()
+        {
+            tracing::warn!(%error, "cannot kill the shell");
+        }
+        let status = child.wait().map_err(|error| {
+            tracing::warn!(%error, "cannot read the exit status of the shell");
+            WAIT_FAILED
+        })?;
+        Ok(status)
+    }
+
     pub fn resize(&self, size: Size) -> Result<(), Error> {
         self.pty.resize(winsize(size)).map_err(|error| {
             tracing::warn!(%error, "cannot resize the PTY");
             RESIZE_FAILED
         })?;
         Ok(())
+    }
+}
+
+fn exits_within(pidfd: &OwnedFd, wait: Duration) -> bool {
+    let deadline = Instant::now() + wait;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(timeout) = Timespec::try_from(left) else {
+            return false;
+        };
+        let mut fds = [PollFd::new(pidfd, PollFlags::IN)];
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(ready) => return ready > 0,
+            Err(Errno::INTR) => {}
+            Err(error) => {
+                tracing::warn!(%error, "cannot wait for the shell to exit");
+                return false;
+            }
+        }
     }
 }
 
