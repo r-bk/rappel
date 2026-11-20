@@ -1,6 +1,7 @@
 use std::{
     ffi::OsString,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
+    path::Path,
     process::{Child, ExitStatus},
 };
 
@@ -33,7 +34,7 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn spawn<I>(env: I, size: Size) -> Result<Self, Error>
+    pub fn spawn<I>(env: I, size: Size, dir: Option<&Path>) -> Result<Self, Error>
     where
         I: IntoIterator<Item = (OsString, OsString)>,
     {
@@ -44,14 +45,16 @@ impl Shell {
             OPEN_FAILED
         })?;
         set_up(&pty, size)?;
-        let mut child = Command::new(&program)
+        let mut command = Command::new(&program)
             .env_clear()
-            .envs(env::child_env(env, &program))
-            .spawn(pts)
-            .map_err(|error| {
-                tracing::warn!(program = %program.display(), %error, "cannot start the shell");
-                SPAWN_FAILED
-            })?;
+            .envs(env::child_env(env, &program));
+        if let Some(dir) = dir {
+            command = command.current_dir(dir);
+        }
+        let mut child = command.spawn(pts).map_err(|error| {
+            tracing::warn!(program = %program.display(), %error, "cannot start the shell");
+            SPAWN_FAILED
+        })?;
         let pidfd = match pidfd_open(Pid::from_child(&child), PidfdFlags::empty()) {
             Ok(pidfd) => pidfd,
             Err(error) => {
