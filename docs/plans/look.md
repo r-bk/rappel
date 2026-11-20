@@ -393,9 +393,58 @@ Sixteen steps, one pull request each, stacked where one builds on another:
       of the shell; then it has the mock refuse a scope and checks that the
       tab runs on. When the test runs in no unit of the user manager, as
       over ssh, it checks that rappel asks for none.
-12. **`rappel`: drag and motion.** A drag of a tab reorders the tabs.
-    Opening, closing and moving a tab animate, unless animations are off or
-    reduced motion is on.
+12. **`rappel-ui` and `rappel`: drag and motion.** A drag of a tab
+    reorders the tabs. Opening, closing and moving a tab animate, unless
+    animations are off or reduced motion is on.
+    - A drag works as in libadwaita's tab bar
+      ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L1334-L1400)).
+      The press on a tab shows it, as a click does. Once the pointer has
+      moved further than `drag-threshold` from the press, 8 px by default,
+      the tab follows the pointer along the bar, above the other tabs and
+      within them. A tab whose middle the dragged tab covers slides one
+      place aside, and the release drops the tab into the place it covers,
+      where it slides in
+      ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L1531-L1562)).
+      While it covers no middle, as over the gap of a closing tab, the
+      drop stays where it was.
+    - `drag-threshold` comes from `org.gnome.desktop.peripherals.mouse`
+      ([schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.peripherals.gschema.xml.in#L248-L252)),
+      which GTK reads as its own drag threshold
+      ([gdksettings-wayland.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gdk/wayland/gdksettings-wayland.c#L283)),
+      through the thread of step 2.
+    - The pointer may leave the bar while it drags, and the tab stays in the
+      bar: rappel has one band to drop it into. The bar does not scroll
+      while a tab is dragged.
+    - The motions take libadwaita's times, 200 ms to open or close a tab
+      and 250 ms to move one, on libadwaita's curve, a cubic Bezier
+      through (0.25, 0.1) and (0.25, 1.0), the `ease` of CSS
+      ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L30-L35),
+      [adw-easing.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-easing.c#L620-L621)).
+    - A new tab grows from no width to its own while the others make room,
+      as each tab takes its share of the bar in proportion to how far it
+      has opened
+      ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L289-L330)).
+      The curves of a tab too narrow for them shrink to fit it. A closed
+      tab leaves a gap of its width, which closes, since the tab and its
+      terminal go at once.
+    - A tab that the keys move slides into its new place, and the tab that
+      it passes slides the other way
+      ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L1261-L1331)).
+      Any other action on the tabs during a drag, such as a tab that opens
+      or closes, a switch or a move with the keys, ends it, and the tabs
+      slide back.
+    - With animations off or reduced motion on, the tabs take their places
+      at once.
+    - The binary keeps the time of every motion and gives `TabBarView` the
+      places of the tabs for each frame: the gaps of closed tabs, how far
+      each tab has opened, how far it is shifted, and where the dragged tab
+      is. The bar draws the dragged tab, which is the active one, where the
+      pointer has it, and finds what the pointer hits where the tabs are
+      drawn. The title of a tab under the dragged one stops at its edge,
+      and its hover and divider do not show.
+    - Unit tests of the motions over time and of the layout of a bar in
+      motion, and a harness test that drags a tab past another and reads
+      the order of the tabs.
 13. **`rappel-render`, `rappel-ui` and `rappel`: the header bar.** In
     window mode the strip becomes a header bar that holds the tabs, as in
     Chrome (vision 8.7), and takes the line of the tab bar along the
@@ -543,6 +592,9 @@ already uses.
 | Window mode takes the frame of a libadwaita window, and the band a line 1 px thick in the border color along its edges                                                                           | The maintainer asked for a frame that marks the edges of the window and of the band. libadwaita frames a window with a shadow and two lines, and a tiled window, which has no shadow, with a line in the border color alone ([_window.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_window.scss#L1-L72)). The band has no shadow either. The terminal plan left the shadow and the corners of window mode to the header bar of M5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | The tab bar takes the sizes of Chrome's tabs, and tabs shrink no further than libadwaita's before the bar scrolls                                                                                | Vision 5.3 gives the tabs Chrome's look, and Chrome 149 gives the sizes ([tab_style.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/tabs/tab_style.cc#20)). Chrome lets its tabs shrink to 32 px, too narrow for a title; libadwaita's tab bar, which scrolls as vision 5.3 asks, keeps tabs 118 px wide ([adw-tab.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab.c#L21)) and scrolls the selected one into view ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L928-L962))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Tabs have no close button                                                                                                                                                                        | Chosen by the maintainer: a tab closes when its shell exits, as after `exit`, with the middle button and with Ctrl+Shift+W, and Guake shows no close buttons by default ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/data/org.guake.gschema.xml#L329-L333))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| A drag of a tab works as in libadwaita's tab bar, and its threshold follows `drag-threshold`                                                                                                     | libadwaita is GNOME's toolkit, whose tab bar reorders as soon as the dragged tab covers the middle of another ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L1334-L1400)), and GTK drags after `drag-threshold` ([gdksettings-wayland.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gdk/wayland/gdksettings-wayland.c#L283)), as vision 15 has every setting follow the desktop                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Tabs open, close and move with libadwaita's times and curve, and not at all with reduced motion                                                                                                  | libadwaita animates its tab bar so ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L30-L35), [adw-easing.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-easing.c#L620-L621)). A sliding tab is motion, which reduced motion asks to avoid, unlike the fade of the band                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| A closed tab leaves a gap that closes, where libadwaita shrinks the tab                                                                                                                          | The tab and its terminal go at once, so there is nothing left to draw shrinking                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | The tab bar takes the colors of libadwaita's sidebar                                                                                                                                             | libadwaita gives its header bar and tab bar the white of its views in the light style ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L36-L41)), where the active tab, in the background of the terminal, would not stand out from the bar. A sidebar sits beside a view in a darker color in both styles (L48-L50, L116-L118). The dividers, the hover and the backdrop are those of libadwaita's tab bar ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L1-L44))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | The tab bar stays opaque, and its active tab takes the opacity of the terminal                                                                                                                   | Chosen by the maintainer, who also tried an opaque active tab. Vision 5.6.1 follows, for the header bar too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | The accent colors the selected row of the tab list, at 25%                                                                                                                                       | libadwaita selects a row in a view with the accent at 25% ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L282), [_lists.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_lists.scss#L92-L94)). Neither Chrome's tabs nor libadwaita's tab bar take the accent outside drag and drop and attention indicators ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L46-L54))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -726,6 +778,11 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   "Processes"), and the scope gets the shell's PID alone. VTE has the same
   gap.
 
+- From step 12 a drag does not scroll the bar, so with more tabs than it
+  shows a tab moves only among the tabs in view, and the keys move it
+  further. libadwaita scrolls its bar while the pointer stays near an end
+  ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L1403-L1497)).
+
 ## Progress
 
 - [x] Plan
@@ -739,7 +796,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] The tab bar
 - [x] Tabs
 - [x] A systemd scope per tab
-- [ ] Drag and motion
+- [x] Drag and motion
 - [ ] The header bar
 - [ ] Copy from the About window
 - [ ] The frame of the band

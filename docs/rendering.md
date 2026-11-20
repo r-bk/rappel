@@ -619,7 +619,10 @@ classDiagram
   `crates/rappel-ui/src/strip.rs`); the tab bar, in two rows, on the free
   edge of the band, or under the strip of window mode (`TabBarView` in
   `tab_bar.rs`); and while it shows, the tab list over the terminal, in
-  two more (`TabListView` in `tab_list.rs`). The offset does not move them
+  two more (`TabListView` in `tab_list.rs`). While tabs open, close or
+  move, the main loop draws a frame at each frame callback, and gives the
+  tab bar the places of the tabs at that time
+  (`crates/rappel/src/moves.rs`). The offset does not move them
   and the area does not cut them. The terminal view lays the terminal out
   between the strip and the tab bar, at the place in the scene that the
   binary gives it, and the binary draws the terminal of the tab that
