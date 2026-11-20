@@ -1,10 +1,13 @@
 use std::time::{Duration, Instant};
 
 use rappel_linux::{AboutEvent, Platform, PointerKind};
-use rappel_ui::{AboutView, Control, Fonts, Rgba, StripView, Theme};
+use rappel_ui::{AboutLine, AboutView, Control, Fonts, Rgba, StripView, Theme};
 use rappel_vt::{Key, KeyAction};
 
-use crate::strip::{Action, Button, Strip};
+use crate::{
+    strip::{Action, Button, Strip},
+    version,
+};
 
 const TITLE: &str = "About rappel";
 
@@ -21,10 +24,10 @@ pub struct About {
 }
 
 impl About {
-    pub fn new(lines: Vec<String>, theme: &Theme, double_click: Duration) -> Self {
+    pub fn new(lines: Vec<AboutLine>, theme: &Theme, double_click: Duration) -> Self {
         About {
-            view: AboutView::new(TITLE, lines.clone(), theme),
-            lines,
+            lines: lines.iter().map(version::text).collect(),
+            view: AboutView::new(TITLE, lines, theme),
             background: theme.palette.background,
             strip: Strip::new(double_click),
             double_click,

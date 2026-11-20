@@ -11,7 +11,7 @@ mod terminal;
 mod theme;
 mod window;
 
-pub use about::AboutView;
+pub use about::{AboutLine, AboutView};
 pub use controls::{Control, ControlsView};
 pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use palette::Palette;
@@ -23,5 +23,5 @@ pub use strip::StripView;
 pub use tab_bar::{Slot, TabBarView, TabHit};
 pub use tab_list::{ListAnchor, ListHit, TabListView};
 pub use terminal::{TerminalView, row_offset};
-pub use theme::{StripColors, TabBarColors, TabListColors, Theme};
+pub use theme::{AboutColors, StripColors, TabBarColors, TabListColors, Theme};
 pub use window::{FrameStyle, WINDOW_MARGIN, WINDOW_RADIUS, WindowState};

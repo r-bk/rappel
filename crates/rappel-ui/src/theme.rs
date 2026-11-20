@@ -59,6 +59,14 @@ pub struct TabListColors {
     pub selected: Rgba,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AboutColors {
+    pub value: Rgba,
+    pub button: Rgba,
+    pub button_hover: Rgba,
+    pub button_active: Rgba,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theme {
     pub scheme: ColorScheme,
@@ -71,6 +79,7 @@ pub struct Theme {
     pub strip: StripColors,
     pub tab_bar: TabBarColors,
     pub tab_list: TabListColors,
+    pub about: AboutColors,
 }
 
 impl Theme {
@@ -188,6 +197,12 @@ impl Theme {
                     translucent([0, 0, 0], 0.14)
                 },
                 selected: translucent(accent, 0.25),
+            },
+            about: AboutColors {
+                value: standalone(accent, scheme),
+                button: faded(standalone(accent, scheme), 0.1),
+                button_hover: faded(standalone(accent, scheme), 0.15),
+                button_active: faded(standalone(accent, scheme), 0.3),
             },
         }
     }
@@ -376,6 +391,20 @@ mod tests {
             [list.border, list.selected].map(hex),
             ["#000000/24", "#3584e4/40"]
         );
+        // The values of the About window take the standalone color of the
+        // accent, and their pills that color at 10%, 15% under the pointer
+        // and 30% while pressed, as libadwaita's buttons.
+        let about = theme.about;
+        assert_eq!(
+            [
+                about.value,
+                about.button,
+                about.button_hover,
+                about.button_active
+            ]
+            .map(hex),
+            ["#81d0ff", "#81d0ff/1a", "#81d0ff/26", "#81d0ff/4d"]
+        );
     }
 
     // Exercises the light theme of GNOME.
@@ -446,6 +475,18 @@ mod tests {
         assert_eq!(
             [list.border, list.selected].map(hex),
             ["#000000/24", "#3584e4/40"]
+        );
+        // The values of the About window take the darker standalone blue.
+        let about = theme.about;
+        assert_eq!(
+            [
+                about.value,
+                about.button,
+                about.button_hover,
+                about.button_active
+            ]
+            .map(hex),
+            ["#0461be", "#0461be/1a", "#0461be/26", "#0461be/4d"]
         );
     }
 
