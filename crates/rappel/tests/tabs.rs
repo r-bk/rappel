@@ -15,6 +15,7 @@ use rappel_harness::{Client, Session, TransientUnit};
 const KEY_ESC: u32 = 1;
 const KEY_1: u32 = 2;
 const KEY_2: u32 = 3;
+const KEY_3: u32 = 4;
 const KEY_MINUS: u32 = 12;
 const KEY_W: u32 = 17;
 const KEY_T: u32 = 20;
@@ -357,6 +358,45 @@ fn switches_and_closes_tabs_with_the_pointer() {
         })
         .unwrap();
     assert_eq!(tabs.ask(&mut session), second);
+}
+
+// Exercises dragging a tab on GNOME Shell.
+// Simulates three tabs, the first pressed with the left button, dragged
+// right past the middle of the second in steps, and released: the two
+// swap, and the dragged tab still shows.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn reorders_the_tabs_with_a_drag() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let bar = Bar::of(&session);
+    let first = tabs.ask(&mut session);
+    // Open a second and a third tab.
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 3);
+    let third = tabs.ask(&mut session);
+    // Press the first tab, which shows it, drag it 1.2 tabs to the right
+    // and release it.
+    let (x, y) = bar.tab(0, 3);
+    session.move_pointer(x, y).unwrap();
+    session.hold_button(BTN_LEFT).unwrap();
+    for step in 1..=12 {
+        let moved = bar.stride(3) * f64::from(step) / 10.0;
+        session.move_pointer(x + moved, y).unwrap();
+    }
+    session.release_button(BTN_LEFT).unwrap();
+    // The dragged tab shows, and is the second now.
+    assert_eq!(tabs.ask(&mut session), first);
+    chord(&session, &[KEY_LEFTALT], KEY_1);
+    assert_eq!(tabs.ask(&mut session), second);
+    chord(&session, &[KEY_LEFTALT], KEY_2);
+    assert_eq!(tabs.ask(&mut session), first);
+    chord(&session, &[KEY_LEFTALT], KEY_3);
+    assert_eq!(tabs.ask(&mut session), third);
 }
 
 // Exercises the tab list on GNOME Shell.

@@ -145,6 +145,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   `closed`, `moved` or `reset`, and the main loop resets it whenever it
   counts other tabs than `tabs` holds. The main loop steps it before each
   frame, and draws as long as it reports a motion, the end of one too.
+- A press on a tab counts as a held pointer, so that a release over the
+  margin of window mode still ends its drag. A drag ends with the release
+  or a leave, and without a drop on any action on the tabs but the switch
+  to the pressed tab, since the bar draws the dragged tab as the active
+  one.
 - A double or triple click in the terminal takes the desktop's
   double-click time, and the middle button pastes the primary selection
   only while the desktop's `gtk-enable-primary-paste` is on.
