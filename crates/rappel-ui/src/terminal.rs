@@ -187,6 +187,7 @@ impl TerminalView {
                     y: row.top,
                     damaged: row.damaged,
                     backgrounds: &row.backgrounds,
+                    corners: &[],
                     glyphs: &row.glyphs,
                     decorations: &row.decorations,
                 })

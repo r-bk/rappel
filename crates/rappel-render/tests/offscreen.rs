@@ -5,7 +5,7 @@ use rappel_text::{
     Antialias, Bitmap, Face, Format, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions,
     Shaper, Skrifa, SubpixelOrder,
 };
-use rappel_ui::{Area, Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};
+use rappel_ui::{Area, Corner, Decoration, Glyph, LineStyle, Rect, Rgba, Row, Scene};
 
 const ADWAITA_MONO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -49,6 +49,7 @@ struct Drawing {
     background: Rgba,
     opacity: f32,
     backgrounds: Vec<Rect>,
+    corners: Vec<Corner>,
     glyphs: Vec<Glyph>,
     decorations: Vec<Decoration>,
     cursor: Vec<Rect>,
@@ -70,6 +71,7 @@ impl Drawing {
                 y: 0,
                 damaged: true,
                 backgrounds: &self.backgrounds,
+                corners: &self.corners,
                 glyphs: &self.glyphs,
                 decorations: &self.decorations,
             }],
@@ -104,6 +106,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
                 y: row.y,
                 damaged: row.damaged,
                 backgrounds: &row.backgrounds,
+                corners: &[],
                 glyphs: &row.glyphs,
                 decorations: &[],
             })
@@ -216,6 +219,7 @@ fn drawing(glyphs: Vec<Glyph>, background: Rgba) -> Drawing {
         background,
         opacity: 1.0,
         backgrounds: Vec::new(),
+        corners: Vec::new(),
         glyphs,
         decorations: Vec::new(),
         cursor: Vec::new(),
@@ -1130,6 +1134,7 @@ fn draws_strips_where_they_are_over_the_whole_frame() {
             y: row.y,
             damaged: row.damaged,
             backgrounds: &row.backgrounds,
+            corners: &[],
             glyphs: &row.glyphs,
             decorations: &[],
         };
@@ -1187,6 +1192,7 @@ fn draws_the_background_only_inside_the_body() {
             y: 12,
             damaged,
             backgrounds: fills,
+            corners: &[],
             glyphs: &[],
             decorations: &[],
         };
@@ -1301,6 +1307,7 @@ fn places_strips_again_with_the_rows_in_larger_buffers() {
                 y: strip.y,
                 damaged: strip.damaged,
                 backgrounds: &strip.backgrounds,
+                corners: &[],
                 glyphs: &strip.glyphs,
                 decorations: &[],
             }],
@@ -1587,6 +1594,7 @@ fn draws_the_frame_smaller_around_its_middle_at_a_zoom() {
             y: 0,
             damaged: true,
             backgrounds: &backgrounds,
+            corners: &[],
             glyphs: &[],
             decorations: &[],
         }],

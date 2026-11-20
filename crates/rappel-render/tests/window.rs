@@ -399,6 +399,7 @@ fn scene(width: u32, height: u32, glyphs: &[Glyph]) -> Scene<'_> {
             y: 0,
             damaged: true,
             backgrounds: &[],
+            corners: &[],
             glyphs,
             decorations: &[],
         }],
