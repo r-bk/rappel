@@ -63,6 +63,9 @@ The root `AGENTS.md` applies; these invariants add to it.
   of the whole surface, the margin, and whether the window takes a
   resize, which it does not while an edge of it is tiled: sctk binds
   `xdg_wm_base` at version 6, which tells no edge that can still move.
+- `Event::Configure` also tells whether the window is maximized,
+  fullscreen or tiled on an edge, as the latest configure says, for the
+  header bar and the frame of window mode.
 - A configure that leaves the size of window mode to rappel before the
   binary has set one gives the window `FALLBACK_SIZE`, and a later
   `set_window_size` resizes it, since the binary sets the size only once
