@@ -54,10 +54,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   the strip places no more of it than fits, since a program may set a title
   of 64 KiB. The strip is laid out again only when its title, the focus, its
   colors, the width, the scale or the fonts change.
-- `AboutView` lays out the About window: the strip of window mode with its
-  title, and below it the lines that the binary gives, left-aligned 32 px
-  from the left edge, in the regular style of the same fonts, with the block
-  centered from top to bottom in the rest of the window. The window is at
+- `AboutView` lays out the About window: the strip with its title, and
+  below it the lines that the binary gives, left-aligned 32 px from the
+  left edge, in the regular style of the same fonts, with the block
+  centered from top to bottom in the rest of the window, and over both a
+  line 1 px thick in the border color inside each edge. The window is at
   least 360 px wide, with 32 px at the sides of the widest line and 24 px
   above and below the lines.
 - `TabBarView` lays out the tab bar of vision 5.3 in the sizes of Chrome's
