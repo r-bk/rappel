@@ -215,6 +215,15 @@ impl<'a> Value<'a> {
         })
     }
 
+    pub fn parsed<T>(
+        &self,
+        wanted: impl Display,
+        parse: impl FnOnce(&str) -> Option<T>,
+    ) -> Option<T> {
+        let parsed = self.entry.value().as_string().and_then(parse);
+        parsed.or_else(|| self.reject(wanted))
+    }
+
     fn reject<T>(&self, wanted: impl Display) -> Option<T> {
         let message = format!("{} takes {wanted}", self.name);
         self.config.report(self.entry.span().offset(), message);

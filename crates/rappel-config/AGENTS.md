@@ -27,6 +27,9 @@ The config file, `config.kdl`, and the reader over its nodes (vision 6.1,
   the later one in the file is kept, and the earlier one gets a problem
   that names the place of the one kept. A kept value that is wrong reads as
   `None`, not as the value before it.
+- `Value::parsed` reads a string that the caller's parser accepts, and
+  reports any other value at its place as the typed readers do, so that a
+  crate can check a string that only it understands.
 - `Group::holds_value` tells whether the later of the nodes and properties
   of a name holds one value, so that a caller can read a name that takes
   either a value or settings as a setting or as a group.

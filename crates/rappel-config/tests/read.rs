@@ -203,6 +203,30 @@ fn names_the_choices_of_a_wrong_name() {
     assert!(messages.contains(&"1:17: edge takes nothing".to_string()));
 }
 
+// Exercises a value that the caller parses.
+// Simulates a setting whose strings only its crate can check, given a
+// string that the crate accepts, one that it refuses, and a number.
+#[test]
+fn reports_values_that_the_caller_refuses() {
+    // Parse three settings and read each as a string of digits.
+    let config = Config::parse(b"good \"12\"\nbad \"1x\"\nnumber 12\n");
+    let root = config.root();
+    let digits = |key| {
+        root.setting(key)
+            .and_then(|value| value.parsed("digits", |text| text.parse::<u8>().ok()))
+    };
+    // Check that only the string that the caller accepts is read.
+    assert_eq!(digits("good"), Some(12));
+    assert_eq!(digits("bad"), None);
+    assert_eq!(digits("number"), None);
+    // Check that each refused value is reported at its place, with what the
+    // caller wanted.
+    assert_eq!(
+        messages(&config),
+        ["2:5: bad takes digits", "3:8: number takes digits"]
+    );
+}
+
 // Exercises names that no reader asks for.
 // Simulates misspelled settings at the top level, as a property and as a
 // child node of a group, and a group that rappel does not have, beside
