@@ -36,6 +36,25 @@ pub struct StripColors {
     pub line: Rgba,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TabBarColors {
+    pub background: Rgba,
+    pub backdrop: Rgba,
+    pub foreground: Rgba,
+    pub line: Rgba,
+    pub divider: Rgba,
+    pub hover: Rgba,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TabListColors {
+    pub background: Rgba,
+    pub foreground: Rgba,
+    pub icon: Rgba,
+    pub border: Rgba,
+    pub selected: Rgba,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theme {
     pub scheme: ColorScheme,
@@ -46,6 +65,8 @@ pub struct Theme {
     pub unfocused_selection: Rgba,
     pub reverse_unfocused_selection: Rgba,
     pub strip: StripColors,
+    pub tab_bar: TabBarColors,
+    pub tab_list: TabListColors,
 }
 
 impl Theme {
@@ -113,6 +134,19 @@ impl Theme {
         } else {
             translucent(SHADE, shade * 0.5)
         };
+        let (sidebar, sidebar_backdrop, popover) = match scheme {
+            ColorScheme::Dark => (
+                Rgba::opaque(0x2e, 0x2e, 0x32),
+                Rgba::opaque(0x28, 0x28, 0x2c),
+                Rgba::opaque(0x36, 0x36, 0x3a),
+            ),
+            ColorScheme::Light => (
+                Rgba::opaque(0xeb, 0xeb, 0xed),
+                Rgba::opaque(0xf2, 0xf2, 0xf4),
+                Rgba::opaque(0xff, 0xff, 0xff),
+            ),
+        };
+        let border = faded(ink, if high_contrast { 0.5 } else { 0.15 });
         Theme {
             scheme,
             palette: Palette {
@@ -130,6 +164,25 @@ impl Theme {
                 backdrop,
                 foreground: ink,
                 line,
+            },
+            tab_bar: TabBarColors {
+                background: sidebar,
+                backdrop: sidebar_backdrop,
+                foreground: ink,
+                line: border,
+                divider: border,
+                hover: faded(ink, 0.07),
+            },
+            tab_list: TabListColors {
+                background: popover,
+                foreground: ink,
+                icon: faded(ink, if high_contrast { 0.85 } else { 0.7 }),
+                border: if high_contrast {
+                    border
+                } else {
+                    translucent([0, 0, 0], 0.14)
+                },
+                selected: translucent(accent, 0.25),
             },
         }
     }
@@ -280,6 +333,31 @@ mod tests {
                 },
             }
         );
+        // The tab bar takes the colors of libadwaita's sidebar, its line
+        // and its dividers the border color and its hover the foreground at
+        // 7%.
+        let bar = theme.tab_bar;
+        assert_eq!(
+            [bar.background, bar.backdrop, bar.foreground].map(hex),
+            ["#2e2e32", "#28282c", "#ffffff"]
+        );
+        assert_eq!(
+            [bar.line, bar.divider, bar.hover].map(hex),
+            ["#ffffff/26", "#ffffff/26", "#ffffff/12"]
+        );
+        // The tab list takes the colors of a popover, its search icon the
+        // foreground at 70%, as libadwaita dims the icons of an entry, and
+        // its selected row the accent at 25%, as libadwaita selects a row
+        // in a view.
+        let list = theme.tab_list;
+        assert_eq!(
+            [list.background, list.foreground, list.icon].map(hex),
+            ["#36363a", "#ffffff", "#ffffff/b3"]
+        );
+        assert_eq!(
+            [list.border, list.selected].map(hex),
+            ["#000000/24", "#3584e4/40"]
+        );
     }
 
     // Exercises the light theme of GNOME.
@@ -331,6 +409,26 @@ mod tests {
                 },
             }
         );
+        // The light sidebar is darker than the white view, so the active
+        // tab stands out from the bar.
+        let bar = theme.tab_bar;
+        assert_eq!(
+            [bar.background, bar.backdrop, bar.foreground].map(hex),
+            ["#ebebed", "#f2f2f4", "#000006/cc"]
+        );
+        assert_eq!(
+            [bar.line, bar.divider, bar.hover].map(hex),
+            ["#000006/1f", "#000006/1f", "#000006/0e"]
+        );
+        let list = theme.tab_list;
+        assert_eq!(
+            [list.background, list.foreground, list.icon].map(hex),
+            ["#ffffff", "#000006/cc", "#000006/8f"]
+        );
+        assert_eq!(
+            [list.border, list.selected].map(hex),
+            ["#000000/24", "#3584e4/40"]
+        );
     }
 
     // Exercises the cursor's standalone color for accents of the desktop.
@@ -357,7 +455,7 @@ mod tests {
     // Exercises high contrast.
     // Simulates the desktop's high contrast setting in both styles.
     #[test]
-    fn raises_the_line_of_the_strip_in_high_contrast() {
+    fn raises_the_lines_and_borders_in_high_contrast() {
         for scheme in [ColorScheme::Dark, ColorScheme::Light] {
             let normal = Theme::gnome(scheme, None, false);
             let high = Theme::gnome(scheme, None, true);
@@ -365,11 +463,29 @@ mod tests {
             // libadwaita's borders with high contrast.
             let ink = normal.strip.foreground;
             assert_eq!(high.strip.line, faded(ink, 0.5));
+            // So do the line under the tab bar, its dividers and the border
+            // of the tab list.
+            assert_eq!(high.tab_bar.line, faded(ink, 0.5));
+            assert_eq!(high.tab_bar.divider, faded(ink, 0.5));
+            assert_eq!(high.tab_list.border, faded(ink, 0.5));
+            // The search icon of the tab list takes the foreground at 85%,
+            // as libadwaita raises the icons of an entry.
+            assert_eq!(high.tab_list.icon, faded(ink, 0.85));
             // Everything else keeps its colors.
             let lined = |theme: Theme| Theme {
                 strip: StripColors {
                     line: Rgba::default(),
                     ..theme.strip
+                },
+                tab_bar: TabBarColors {
+                    line: Rgba::default(),
+                    divider: Rgba::default(),
+                    ..theme.tab_bar
+                },
+                tab_list: TabListColors {
+                    icon: Rgba::default(),
+                    border: Rgba::default(),
+                    ..theme.tab_list
                 },
                 ..theme
             };
