@@ -1,6 +1,9 @@
 use std::{
     ffi::OsString,
-    os::fd::{AsFd, BorrowedFd},
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::process::ExitStatusExt,
+    },
     path::Path,
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
@@ -16,6 +19,7 @@ static SPAWN: Mutex<()> = Mutex::new(());
 
 const SIZE: Size = Size { cols: 80, rows: 24 };
 const TIMEOUT: Duration = Duration::from_secs(10);
+const KILL: i32 = 9;
 
 // Starts a program as the shell, with PATH and the given variables only. The
 // lock keeps spawns apart: pty-process sets close-on-exec on a new master
@@ -271,6 +275,37 @@ fn dropping_the_shell_hangs_it_up() {
         PollFlags::IN,
         Instant::now() + TIMEOUT
     ));
+}
+
+// Exercises hanging up a shell. Simulates closing a tab whose shell waits
+// at its prompt.
+#[test]
+fn hanging_up_the_shell_reaps_it() {
+    // Start /bin/sh and hang it up with a second to exit.
+    let shell = spawn();
+    let pid = Pid::from_raw(i32::try_from(shell.pid()).unwrap()).unwrap();
+    let status = shell.hang_up(Duration::from_secs(1)).unwrap();
+    // The shell ended without a kill, and is reaped: the kernel no longer
+    // knows its pid.
+    assert_ne!(status.signal(), Some(KILL));
+    assert!(pidfd_open(pid, PidfdFlags::empty()).is_err());
+}
+
+// Exercises hanging up a shell that ignores the hangup. Simulates closing a
+// tab whose program ignores SIGHUP and reads nothing.
+#[test]
+fn hanging_up_kills_a_shell_that_ignores_it() {
+    // Start /bin/sh, make it ignore SIGHUP and replace it with a sleep,
+    // which inherits that, then wait until the sleep runs.
+    let shell = spawn();
+    type_line(&shell, "trap '' HUP; echo \"<$((1 + 1))>\"; exec sleep 100");
+    expect(&shell, "<2>");
+    // Hang it up with 200 ms to exit: the sleep stays, so it is killed and
+    // reaped.
+    let started = Instant::now();
+    let status = shell.hang_up(Duration::from_millis(200)).unwrap();
+    assert_eq!(status.signal(), Some(KILL));
+    assert!(started.elapsed() >= Duration::from_millis(200));
 }
 
 // Exercises the directory of a new shell. Simulates a new tab that opens
