@@ -74,7 +74,7 @@ impl Toggle {
     ) -> Effect {
         let shown = matches!(self.phase, Phase::Shown | Phase::FadingIn { .. });
         let hide = match request {
-            Request::Show => false,
+            Request::Show | Request::NewTab => false,
             Request::Hide => true,
             Request::Toggle => shown && focused,
             Request::Quit => return Effect::Nothing,

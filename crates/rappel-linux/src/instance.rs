@@ -35,6 +35,7 @@ pub enum Request {
     Show,
     Hide,
     Toggle,
+    NewTab,
     Quit,
 }
 
@@ -97,6 +98,7 @@ impl Request {
             Request::Show => "Show",
             Request::Hide => "Hide",
             Request::Toggle => "Toggle",
+            Request::NewTab => "NewTab",
             Request::Quit => "Quit",
         }
     }
@@ -326,6 +328,7 @@ fn route(
         "Show" if ours => Ok(Method::Request(Request::Show)),
         "Hide" if ours => Ok(Method::Request(Request::Hide)),
         "Toggle" if ours => Ok(Method::Request(Request::Toggle)),
+        "NewTab" if ours => Ok(Method::Request(Request::NewTab)),
         "Quit" if ours => Ok(Method::Request(Request::Quit)),
         "Activate" if application => Ok(Method::Request(Request::Show)),
         "ActivateAction" if application => Ok(Method::Action),
@@ -383,7 +386,7 @@ async fn call(names: &Names, request: Request, token: Option<String>) -> Result<
     let mut replies = MessageStream::from(&bus);
     let flags = match request {
         Request::Quit => Flags::NO_AUTO_START,
-        Request::Show | Request::Hide | Request::Toggle => Flags::empty(),
+        Request::Show | Request::Hide | Request::Toggle | Request::NewTab => Flags::empty(),
     };
     let data: HashMap<&str, Variant> = token
         .iter()
@@ -480,6 +483,7 @@ mod tests {
             ("Show", Request::Show),
             ("Hide", Request::Hide),
             ("Toggle", Request::Toggle),
+            ("NewTab", Request::NewTab),
             ("Quit", Request::Quit),
         ] {
             let method = Ok(Method::Request(request));
