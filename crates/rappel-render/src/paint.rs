@@ -1,5 +1,5 @@
 use rappel_text::Format;
-use rappel_ui::{Rgba, Row};
+use rappel_ui::{Corner, Quadrant, Rgba, Row};
 
 use crate::premultiplied;
 
@@ -30,6 +30,9 @@ pub fn paint(canvas: &mut [u8], width: u32, height: u32, background: Rgba, rows:
                 }
             }
         }
+        for corner in row.corners {
+            paint_corner(&mut target, row.y, corner);
+        }
         for glyph in row.glyphs {
             let color = premultiplied(glyph.color);
             let bitmap = &glyph.bitmap;
@@ -52,6 +55,34 @@ pub fn paint(canvas: &mut [u8], width: u32, height: u32, background: Rgba, rows:
                     target.blend(at, color, coverage);
                 }
             }
+        }
+    }
+}
+
+fn paint_corner(target: &mut Target<'_>, top: i32, corner: &Corner) {
+    let color = premultiplied(corner.color);
+    let radius = corner.radius as f32;
+    let (right, bottom) = match corner.center {
+        Quadrant::TopLeft => (false, false),
+        Quadrant::TopRight => (true, false),
+        Quadrant::BottomLeft => (false, true),
+        Quadrant::BottomRight => (true, true),
+    };
+    let center = (
+        if right { radius } else { 0.0 },
+        if bottom { radius } else { 0.0 },
+    );
+    let top = top.saturating_add(corner.y);
+    for y in 0..corner.radius {
+        for x in 0..corner.radius {
+            let (dx, dy) = (x as f32 + 0.5 - center.0, y as f32 + 0.5 - center.1);
+            let inside = (radius - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+            let coverage = if corner.outside { 1.0 - inside } else { inside };
+            let at = (
+                corner.x.saturating_add_unsigned(x),
+                top.saturating_add_unsigned(y),
+            );
+            target.blend(at, color, [coverage; 3]);
         }
     }
 }
@@ -164,5 +195,55 @@ mod tests {
         let mut clear = vec![0; 4];
         paint(&mut clear, 1, 1, Rgba { a: 128, ..WHITE }, &[]);
         assert_eq!(clear, [128, 128, 128, 128]);
+    }
+
+    // Exercises the corners of a row on the CPU.
+    // Simulates a white quarter of a disc of radius 4 whose center is the
+    // top left corner of its box, and the rest of a box of radius 4 whose
+    // center is its bottom right corner, on a row 2 px down, over black.
+    #[test]
+    fn paints_corners_by_their_distance_from_the_center() {
+        let (width, height) = (8, 6);
+        let mut canvas = vec![0; 8 * 6 * 4];
+        let corners = [
+            Corner {
+                x: 0,
+                y: 0,
+                radius: 4,
+                center: Quadrant::TopLeft,
+                outside: false,
+                color: WHITE,
+            },
+            Corner {
+                x: 4,
+                y: 0,
+                radius: 4,
+                center: Quadrant::BottomRight,
+                outside: true,
+                color: WHITE,
+            },
+        ];
+        let rows = [Row {
+            id: 0,
+            y: 2,
+            damaged: true,
+            backgrounds: &[],
+            corners: &corners,
+            glyphs: &[],
+            decorations: &[],
+        }];
+        paint(&mut canvas, width, height, BLACK, &rows);
+        // Near its center the quarter covers the pixel, at the arc a part
+        // of it, and beyond the arc none.
+        assert_eq!(pixel(&canvas, width, 0, 2), [255, 255, 255, 255]);
+        let arc = pixel(&canvas, width, 2, 5)[0];
+        assert!(arc > 0 && arc < 255, "{arc}");
+        assert_eq!(pixel(&canvas, width, 3, 5), [0, 0, 0, 255]);
+        // The rest of the box covers the corner far from its center and
+        // leaves the pixel at the center bare.
+        assert_eq!(pixel(&canvas, width, 4, 2), [255, 255, 255, 255]);
+        assert_eq!(pixel(&canvas, width, 7, 5), [0, 0, 0, 255]);
+        // The row above the corners stays black.
+        assert_eq!(pixel(&canvas, width, 0, 1), [0, 0, 0, 255]);
     }
 }
