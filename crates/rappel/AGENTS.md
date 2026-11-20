@@ -56,11 +56,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   GNOME's defaults when none comes, before it sets up the fonts. The `theme`
   setting names the theme of each style, or one for both; GNOME's Default
   style counts as light. A change of the style, the accent or the contrast
-  that changes the theme recolors the terminal, the strip, the tab bar, the
-  tab list and the About window, and gives the terminal its new colors, so
-  that the replies to OSC 10 and 11 and the reports of mode 2031 follow. The
-  harness tests start their session in the dark style, with Ubuntu Mono 13
-  in subpixel text.
+  that changes the theme recolors the terminal, the tab bar, the window
+  buttons, the tab list and the About window, and gives the terminal its
+  new colors, so that the replies to OSC 10 and 11 and the reports of mode
+  2031 follow. The harness tests start their session in the dark style,
+  with Ubuntu Mono 13 in subpixel text.
 - The terminal draws the desktop's monospace font (`font::terminal`):
   `monospace-font-name`, read as a Pango font description, with the
   `family` of the `font` setting, read the same way, merged over it as VTE
@@ -77,26 +77,30 @@ The binary (vision 6.1): it wires the library crates together. The root
   font, and is not tried again until the desktop names another one. The
   size of a font name outside the range of the `size` setting takes the
   nearest end of that range.
-- The strip of window mode, the tab bar, the tab list and the About window
-  draw the desktop's interface font (`font::interface`): `font-name` at the
-  same dpi, in its own weight, with bold at 700 for the title, in grayscale
+- The tab bar, the tab list and the About window draw the desktop's
+  interface font (`font::interface`): `font-name` at the same dpi, in its
+  own weight, with bold at 700 for the title of About, in grayscale
   with slight hinting, as GTK 4 draws the text of libadwaita by default. A
   change lays them out again and gives an open About window its new size.
 - With `hide-on-focus-loss`, on by default, a band whose window loses the
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel
   destroys.
-- `--window` opens a window of 80 by 24 cells of scale 1, under a strip, and
-  draws the terminal into it, rather than into the band. It binds no hotkey,
-  never calls or claims the name on the session bus, and leaves the
-  placement of the band unused. A strip above the terminal shows the title
-  that the shell sets, which the window takes as its title too. The pointer
-  above the terminal is the strip's, unless it holds a button pressed in the
-  terminal, and a press on the strip keeps the pointer until its release,
-  also below the strip. The strip acts as a title bar, with GTK's thresholds
-  and the desktop's double-click time: a drag moves the window, a double
-  click toggles its maximized state, a right click opens the window menu,
-  and the close button ends rappel. Around the window a transparent margin
+- `--window` opens a window of 80 by 24 cells of scale 1, under a header
+  bar, and draws the terminal into it, rather than into the band. It binds
+  no hotkey, never calls or claims the name on the session bus, and leaves
+  the placement of the band unused. The header bar is the tab bar with the
+  window buttons of `button-layout` at its ends, and the window takes the
+  title that the shell of the tab that shows sets. A press on a window
+  button, or on the bar outside its tabs and buttons, keeps the pointer
+  until its release, also below the bar, unless the pointer holds a button
+  pressed in the terminal. The bar acts there as a title bar, with the
+  desktop's drag threshold and double-click time: a drag moves the window,
+  a double, middle or right click does what the `action-*-click-titlebar`
+  settings say, where lower and toggle-shade do nothing, as in GTK on
+  Wayland, and a click on a button minimizes the window, maximizes or
+  restores it, or ends rappel. A click on a tab stays the tab's. Around the
+  window a transparent margin
   of 12 px takes the resize, with corners 24 px long, as GTK draws it,
   except while the window is maximized or fullscreen. On a GPU without
   premultiplied alpha the window has no margin, and a resize starts 5 px

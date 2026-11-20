@@ -28,15 +28,15 @@ use std::{
 };
 
 use rappel_linux::{
-    Anchor, Claim, Desktop, Event, Forwarded, Name, Platform, PlatformOptions, PointerEvent,
-    PointerKind, PointerShape, Request, Requests, Scopes, Selection, Shortcut, Waker,
+    Anchor, Claim, Desktop, Event, Forwarded, Name, Platform, PlatformOptions, PointerKind,
+    PointerShape, Request, Requests, Scopes, Selection, Shortcut, TitlebarAction, Waker,
 };
 use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::CellMetrics;
 use rappel_ui::{
-    FontSpec, Fonts, ListAnchor, ListHit, Rgba, Scene, StripView, TabBarView, TabHit, TabListView,
-    Theme,
+    Control, ControlsView, FontSpec, Fonts, ListAnchor, ListHit, Rgba, Scene, TabBarView, TabHit,
+    TabListView, Theme,
 };
 use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
 
@@ -291,27 +291,38 @@ fn run(
     )?;
     log_font(
         ui_fonts.spec(),
-        "the strip, the tabs and the About window draw this font",
+        "the tabs and the About window draw this font",
     );
-    if window {
+    let mut theme = settings.themes.pick(&desktop);
+    let mut focused = false;
+    let mut controls = window.then(|| ControlsView::new(theme.tab_bar));
+    if let Some(controls) = &mut controls {
+        controls.set_layout(&desktop.button_layout);
+        controls.set_focus(focused);
+    }
+    let mut titlebar = Strip::new(desktop.double_click);
+    titlebar.set_drag_threshold(desktop.drag_threshold);
+    let mut gestures = Gestures::of(&desktop);
+    let mut under: Option<Control> = None;
+    let mut controls_pressed: Option<Control> = None;
+    if let Some(controls) = &controls {
         let cell = fonts.cell(1.0)?;
-        let height = WINDOW_ROWS * cell.height + StripView::height(1.0) + TabBarView::height(1.0);
+        let height = WINDOW_ROWS * cell.height + TabBarView::height(1.0);
         platform.set_window_size(WINDOW_COLS * cell.width, height);
-        let (min_width, min_height) = min_size(cell);
+        let (min_width, min_height) = min_size(cell, controls.widths(1.0));
         platform.set_min_size(min_width, min_height);
         if renderer.draws_translucent() {
             platform.set_margin(MARGIN, MARGIN);
         }
     }
-    let mut theme = settings.themes.pick(&desktop);
-    let mut focused = false;
-    let mut strip = window.then(|| StripView::new(TITLE, focused, theme.strip));
-    let mut strip_input = Strip::new(desktop.double_click);
     let mut chrome: Option<PointerShape> = None;
     let mut colors = terminal_colors(&theme);
     let mut background = theme.palette.background;
     let mut about =
         (!window).then(|| About::new(version::about(TITLE), &theme, desktop.double_click));
+    if let Some(about) = &mut about {
+        about.set_drag_threshold(desktop.drag_threshold);
+    }
     let waker = platform.waker()?;
     let links = (&waker, &scopes);
     let side = match (window, settings.placement.edge) {
@@ -366,7 +377,7 @@ fn run(
             scale,
             margin: 0,
             resizable: false,
-            strip: false,
+            controls: (0, 0),
             bar: side,
         };
         let grid = grid(&mut fonts, estimate)?;
@@ -409,6 +420,7 @@ fn run(
                     scale,
                     margin,
                     resizable,
+                    maximized,
                     ..
                 } => {
                     frame = Some(Frame {
@@ -417,9 +429,14 @@ fn run(
                         scale,
                         margin,
                         resizable,
-                        strip: strip.is_some(),
+                        controls: controls
+                            .as_ref()
+                            .map_or((0, 0), |controls| controls.widths(scale)),
                         bar: side,
                     });
+                    if let Some(controls) = &mut controls {
+                        controls.set_maximized(maximized);
+                    }
                     resized = true;
                     pending = true;
                     configured = true;
@@ -428,8 +445,8 @@ fn run(
                 Event::Focus(has) => {
                     let lost = focused && !has && frame.is_some();
                     focused = has;
-                    if let Some(strip) = &mut strip {
-                        strip.set_focus(has);
+                    if let Some(controls) = &mut controls {
+                        controls.set_focus(has);
                     }
                     blink.set_focus(has, Instant::now());
                     bar.set_focus(has);
@@ -465,9 +482,23 @@ fn run(
                     drag_threshold = desktop.drag_threshold;
                     blink.set_desktop(&desktop, Instant::now());
                     pointer.set_clicks(desktop.double_click, desktop.primary_paste);
-                    strip_input.set_double_click(desktop.double_click);
+                    titlebar.set_double_click(desktop.double_click);
+                    titlebar.set_drag_threshold(desktop.drag_threshold);
+                    gestures = Gestures::of(&desktop);
+                    if let Some(controls) = &mut controls {
+                        controls.set_layout(&desktop.button_layout);
+                        if let Some(frame) = &mut frame {
+                            frame.controls = controls.widths(frame.scale);
+                        }
+                        if let Ok(cell) = fonts.cell(1.0) {
+                            let (min_width, min_height) = min_size(cell, controls.widths(1.0));
+                            platform.set_min_size(min_width, min_height);
+                        }
+                        pending = true;
+                    }
                     if let Some(about) = &mut about {
                         about.set_double_click(desktop.double_click);
+                        about.set_drag_threshold(desktop.drag_threshold);
                     }
                     let picked = settings.themes.pick(&desktop);
                     if picked != theme {
@@ -478,8 +509,8 @@ fn run(
                         theme = picked;
                         colors = terminal_colors(&theme);
                         background = theme.palette.background;
-                        if let Some(strip) = &mut strip {
-                            strip.set_colors(theme.strip);
+                        if let Some(controls) = &mut controls {
+                            controls.set_colors(theme.tab_bar);
                         }
                         for tab in &mut tabs {
                             tab.view.set_theme(theme.clone());
@@ -501,8 +532,8 @@ fn run(
                         log_font(fonts.spec(), "the terminal takes the desktop's new font");
                         resized = true;
                         pending = true;
-                        if let (true, Ok(cell)) = (window, fonts.cell(1.0)) {
-                            let (min_width, min_height) = min_size(cell);
+                        if let (Some(controls), Ok(cell)) = (&controls, fonts.cell(1.0)) {
+                            let (min_width, min_height) = min_size(cell, controls.widths(1.0));
                             platform.set_min_size(min_width, min_height);
                         }
                     }
@@ -510,7 +541,7 @@ fn run(
                     if font::change(&mut ui_fonts, &mut ui_refused, wanted, raster, scale) {
                         log_font(
                             ui_fonts.spec(),
-                            "the strip, the tabs and the About window take the desktop's new font",
+                            "the tabs and the About window take the desktop's new font",
                         );
                         pending = true;
                         let refitted = about
@@ -617,13 +648,19 @@ fn run(
                 }
                 Event::Pointer(event) => {
                     let leave = event.kind == PointerKind::Leave;
-                    let held = strip_input.holds() || pointer.holds() || press.is_some();
+                    let held = titlebar.holds() || pointer.holds() || press.is_some();
+                    let device = frame.map(|frame| frame.device_point(event.x, event.y));
+                    let free = !leave && !pointer.holds();
+                    let control = match (&controls, device) {
+                        (Some(controls), Some(at)) if free => controls.hit(at),
+                        _ => None,
+                    };
                     let hit = frame.map_or(
                         Hit {
                             content: true,
                             ..Hit::default()
                         },
-                        |frame| frame.hit(&event, held),
+                        |frame| frame.hit(&event, held, control.is_some()),
                     );
                     if let (Some(edge), true) = (hit.edge, hit.resize) {
                         platform.start_resize(edge);
@@ -634,7 +671,6 @@ fn run(
                         platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
                         continue;
                     }
-                    let device = frame.map(|frame| frame.device_point(event.x, event.y));
                     if let PointerKind::Release(button) = event.kind
                         && taken_button == Some(button)
                     {
@@ -694,35 +730,52 @@ fn run(
                     let inside = |test: fn(&Frame, f64, f64) -> bool| {
                         frame.is_some_and(|frame| test(&frame, event.x, event.y))
                     };
-                    let free = !leave && !pointer.holds();
-                    let on_strip = !leave && strip_input.holds() || free && inside(Frame::in_strip);
-                    let on_bar = free && !on_strip && inside(Frame::in_tab_bar);
-                    if let (Some(frame), true) = (frame, strip.is_some() && (on_strip || leave)) {
-                        let (left, top) = frame.strip_origin();
-                        let local = PointerEvent {
-                            x: event.x - left,
-                            y: event.y - top,
-                            ..event
-                        };
-                        match strip_input.handle(&local, Instant::now(), frame.close_button()) {
+                    let on_bar = free && inside(Frame::in_bar);
+                    let hover = device.filter(|_| on_bar).and_then(|at| bar.hit(at));
+                    let down = matches!(event.kind, PointerKind::Press(_));
+                    let on_title = controls.is_some()
+                        && (titlebar.holds()
+                            || control.is_some()
+                            || on_bar && down && hover.is_none() && press.is_none());
+                    if on_title || leave && titlebar.holds() {
+                        match titlebar.handle(&event, Instant::now(), control) {
                             Some(Action::Move) => platform.start_move(),
-                            Some(Action::ToggleMaximized) => platform.toggle_maximized(),
-                            Some(Action::Menu { x, y }) => {
-                                platform.show_window_menu(x + left, y + top);
+                            Some(Action::DoubleClick { x, y }) => {
+                                titlebar_action(&platform, gestures.double, (x, y));
                             }
-                            Some(Action::Close) => return Ok(()),
+                            Some(Action::MiddleClick { x, y }) => {
+                                titlebar_action(&platform, gestures.middle, (x, y));
+                            }
+                            Some(Action::RightClick { x, y }) => {
+                                titlebar_action(&platform, gestures.right, (x, y));
+                            }
+                            Some(Action::Click(Control::Minimize)) => platform.minimize(),
+                            Some(Action::Click(Control::Maximize)) => platform.toggle_maximized(),
+                            Some(Action::Click(Control::Close)) => return Ok(()),
                             None => {}
                         }
                     }
-                    let hover = device.filter(|_| on_bar).and_then(|at| bar.hit(at));
+                    if let Some(controls) = &mut controls {
+                        let shown = titlebar
+                            .pressed()
+                            .filter(|&pressed| Some(pressed) == control);
+                        if (control, shown) != (under, controls_pressed) {
+                            under = control;
+                            controls_pressed = shown;
+                            controls.set_hover(control);
+                            controls.set_pressed(shown);
+                            pending = true;
+                        }
+                    }
+                    let hover = hover.filter(|_| !on_title);
                     if hover != hovered {
                         hovered = hover;
                         bar.set_hover(hover);
                         pending = true;
                     }
-                    chrome = edge.or((on_strip || on_bar).then_some(PointerShape::Arrow));
+                    chrome = edge.or((on_title || on_bar).then_some(PointerShape::Arrow));
                     platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
-                    if on_strip {
+                    if on_title {
                         continue;
                     }
                     if on_bar {
@@ -795,8 +848,7 @@ fn run(
                                     "a program in a hidden tab wrote the clipboard, so rappel drops it"
                                 ),
                                 rappel_vt::Event::Title(title) => {
-                                    if let (Some(strip), true) = (&mut strip, shown) {
-                                        strip.set_title(&title);
+                                    if window && shown {
                                         platform.set_title(&title);
                                     }
                                     if tab.title.as_deref() != Some(&title) {
@@ -831,7 +883,7 @@ fn run(
                                 press = None;
                             }
                             if closed == Some(true) {
-                                shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
+                                shown_tab(&tabs[active], window, &mut platform, &mut pointer);
                             }
                             pending = true;
                             continue;
@@ -937,7 +989,7 @@ fn run(
                         Some(switched) => {
                             moves.closed(index, Instant::now());
                             if switched {
-                                shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
+                                shown_tab(&tabs[active], window, &mut platform, &mut pointer);
                             }
                             pending = true;
                         }
@@ -984,7 +1036,7 @@ fn run(
             if let Some(to) = to
                 && switch_tab(&mut tabs, &mut active, to, shown)
             {
-                shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
+                shown_tab(&tabs[active], window, &mut platform, &mut pointer);
                 pending = true;
             }
         }
@@ -1086,16 +1138,17 @@ fn run(
         let scale = frame.scale;
         let terminal = frame.terminal();
         let mut scene = view.scene(snapshot, &mut fonts, scale, frame.device(), terminal)?;
-        if let (Some(strip), Some(area)) = (&mut strip, frame.strip()) {
-            let row = strip.row(&mut ui_fonts, scale, (area.x, area.y), area.width)?;
-            scene.strips.push(row);
-        }
         let area = frame.tab_bar();
         let place = (area.x, area.y);
         let button = bar.list_button(scale, place, area.width);
         scene
             .strips
             .extend(bar.rows(&mut ui_fonts, scale, place, area.width)?);
+        if let Some(controls) = &mut controls {
+            let header = frame.bar();
+            let rows = controls.rows(scale, (header.x, header.y), header.width);
+            scene.strips.extend(rows);
+        }
         if listing {
             let (edge, limit) = match side {
                 Bar::Below => (area.y, terminal.y),
@@ -1164,17 +1217,10 @@ fn close_tab(
     Some(was_active)
 }
 
-fn shown_tab(
-    tab: &Tab,
-    strip: &mut Option<StripView>,
-    platform: &mut Platform,
-    pointer: &mut Pointer,
-) {
+fn shown_tab(tab: &Tab, window: bool, platform: &mut Platform, pointer: &mut Pointer) {
     pointer.forget();
-    if let Some(strip) = strip {
-        let title = tab.title.as_deref().unwrap_or(TITLE);
-        strip.set_title(title);
-        platform.set_title(title);
+    if window {
+        platform.set_title(tab.title.as_deref().unwrap_or(TITLE));
     }
     let tracking = tab.io.update(|terminal, _| terminal.mouse_tracking());
     pointer.set_tracking(tracking.unwrap_or(false));
@@ -1222,6 +1268,34 @@ fn bar_action(kind: PointerKind, hit: Option<TabHit>) -> Option<TabAction> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Gestures {
+    double: TitlebarAction,
+    middle: TitlebarAction,
+    right: TitlebarAction,
+}
+
+impl Gestures {
+    fn of(desktop: &Desktop) -> Gestures {
+        Gestures {
+            double: desktop.double_click_titlebar,
+            middle: desktop.middle_click_titlebar,
+            right: desktop.right_click_titlebar,
+        }
+    }
+}
+
+fn titlebar_action(platform: &Platform, action: TitlebarAction, (x, y): (f64, f64)) {
+    match action {
+        TitlebarAction::ToggleMaximize
+        | TitlebarAction::ToggleMaximizeHorizontally
+        | TitlebarAction::ToggleMaximizeVertically => platform.toggle_maximized(),
+        TitlebarAction::Minimize => platform.minimize(),
+        TitlebarAction::Menu => platform.show_window_menu(x, y),
+        TitlebarAction::Lower | TitlebarAction::ToggleShade | TitlebarAction::None => {}
+    }
+}
+
 fn log_font(spec: &FontSpec, message: &str) {
     tracing::info!(
         family = spec.family,
@@ -1262,10 +1336,10 @@ fn cleared(frame: Frame, background: Rgba) -> Scene<'static> {
     }
 }
 
-fn min_size(cell: CellMetrics) -> (u32, u32) {
+fn min_size(cell: CellMetrics, (start, end): (u32, u32)) -> (u32, u32) {
     (
-        (MIN_COLS * cell.width).max(StripView::min_width(1.0)),
-        StripView::height(1.0) + TabBarView::height(1.0) + cell.height,
+        (MIN_COLS * cell.width).max(start + TabBarView::min_width(1.0) + end),
+        TabBarView::height(1.0) + cell.height,
     )
 }
 

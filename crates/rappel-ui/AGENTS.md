@@ -44,8 +44,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   same `Snapshot`. The binary gives it the phase of the blinking with
   `set_cursor_shown`: in the off phase a focused cursor is not drawn, and
   the hollow box of an unfocused one still is.
-- The strip of window mode, `StripView`, takes the sizes of the default
-  title bar of libadwaita and the colors that the theme gives it: 37 px
+- The strip of the About window, `StripView`, takes the sizes of the
+  default title bar of libadwaita and the colors that the theme gives it: 37 px
   tall, its title in the middle in bold, set in the fonts that the binary
   gives it (the desktop's interface font), and a close button at the right,
   which fade to half their opacity while the window lacks the focus, and a

@@ -16,13 +16,13 @@ use rappel_ui::{FontSpec, Fonts};
 
 const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
-const STRIP_HEIGHT: i32 = 37;
-const TAB_BAR_HEIGHT: i32 = 41;
-const TOP: i32 = STRIP_HEIGHT + TAB_BAR_HEIGHT;
-const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
-const STRIP_BACKDROP: [u8; 3] = [0x22, 0x22, 0x26];
+const TOP: i32 = 41;
+const BAR: [u8; 3] = [0x2e, 0x2e, 0x32];
+const BAR_BACKDROP: [u8; 3] = [0x28, 0x28, 0x2c];
+const UBUNTU_BUTTONS: &str = ":minimize,maximize,close";
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
+const BTN_MIDDLE: u32 = 0x112;
 const KEY_ESC: u32 = 1;
 const KEY_E: u32 = 18;
 const KEY_T: u32 = 20;
@@ -60,18 +60,36 @@ fn maximized(session: &Session, window: &Window) -> bool {
         .unwrap()
 }
 
+fn minimized(session: &Session, window: &Window) -> bool {
+    session
+        .eval(&format!(
+            "global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() == {}).minimized",
+            window.id
+        ))
+        .unwrap()
+}
+
 fn shown(session: &mut Session, rappel: &mut Client) -> Window {
     session
-        .wait_for("the strip in the window", |session| {
+        .wait_for("the header bar in the window", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
             let Some(window) = focused(session, APP_ID)? else {
                 return Ok(None);
             };
             let corner = ((window.x + 3) as u32, (window.y + 3) as u32);
             let pixel = rgb(session.frame()?.pixel(corner.0, corner.1));
-            Ok((pixel == STRIP).then_some(window))
+            Ok((pixel == BAR).then_some(window))
         })
         .unwrap()
+}
+
+fn empty_bar(window: &Window) -> (f64, f64) {
+    (f64::from(window.x + 400), f64::from(window.y + 20))
+}
+
+fn button(window: &Window, from_end: i32) -> (f64, f64) {
+    let right = window.x + window.width - 7 - 17;
+    (f64::from(right - from_end * 37), f64::from(window.y + 20))
 }
 
 fn double_click(session: &Session, (x, y): (f64, f64)) {
@@ -94,8 +112,8 @@ fn bright(frame: &Frame, [left, top, right, bottom]: [i32; 4]) -> bool {
 
 // Exercises window mode of the rappel binary on GNOME Shell.
 // Simulates rappel started with --window on a shell that prints the
-// sample: a window of 80 by 24 cells, with the strip and the tab bar above
-// them, opens rather than a band over the work area, starts the shell on
+// sample: a window of 80 by 24 cells, with the header bar above them,
+// opens rather than a band over the work area, starts the shell on
 // a grid of that size, shows the sample from the top left corner below
 // the tab bar, and binds no hotkey.
 #[test]
@@ -106,8 +124,8 @@ fn opens_a_window_of_80_by_24_cells() {
     // Start rappel in window mode; it takes the focus.
     let mut rappel = start(&mut session, &["--window"]);
     let window = focused(&session, APP_ID).unwrap().unwrap();
-    // The window holds 80 by 24 cells, the strip and the tab bar, and is
-    // not maximized.
+    // The window holds 80 by 24 cells and the header bar, and is not
+    // maximized.
     let (width, height) = cell();
     assert_eq!(
         (window.width, window.height),
@@ -115,7 +133,7 @@ fn opens_a_window_of_80_by_24_cells() {
     );
     assert!(!maximized(&session, &window));
     // The full block in the top left corner of the sample shows in the
-    // top left corner of the terminal, below the strip and the tab bar.
+    // top left corner of the terminal, below the header bar.
     let block = ((window.x + 3) as u32, (window.y + TOP + 3) as u32);
     session
         .wait_for("the sample in the window", |session| {
@@ -133,19 +151,19 @@ fn opens_a_window_of_80_by_24_cells() {
 // Exercises hide-on-focus-loss in window mode on GNOME Shell.
 // Simulates a user who runs rappel --window with the setting on, then
 // opens another window, which takes the focus: rappel's window draws its
-// strip as a window without the focus, and keeps the sample, since the
-// setting applies to the band alone.
+// header bar as a window without the focus, and keeps the sample, since
+// the setting applies to the band alone.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn keeps_the_window_when_it_loses_the_focus() {
     logs();
     let mut session = session(1);
     configure(&session, "hide-on-focus-loss #true\n");
-    // Start rappel in window mode, and wait for the strip and the full
-    // block in the top left corner of the sample.
+    // Start rappel in window mode, and wait for the header bar and the
+    // full block in the top left corner of the sample.
     let mut rappel = start(&mut session, &["--window"]);
     let window = shown(&mut session, &mut rappel);
-    let strip = ((window.x + 3) as u32, (window.y + 3) as u32);
+    let bar = ((window.x + 3) as u32, (window.y + 3) as u32);
     let block = ((window.x + 3) as u32, (window.y + TOP + 3) as u32);
     session
         .wait_for("the sample in the window", |session| {
@@ -157,40 +175,47 @@ fn keeps_the_window_when_it_loses_the_focus() {
     // Start the reference client, which takes the focus, and check that it
     // leaves both points uncovered.
     let (client, other) = reference_client(&mut session);
-    for (x, y) in [strip, block] {
+    for (x, y) in [bar, block] {
         let (x, y) = (x as i32, y as i32);
         let covered = (other.x..other.x + other.width).contains(&x)
             && (other.y..other.y + other.height).contains(&y);
         assert!(!covered, "the reference client covers ({x}, {y})");
     }
-    // Wait longer than a hide takes. The window shows the strip in the
-    // color of a window without the focus, and the block, and rappel
+    // Wait longer than a hide takes. The window shows the header bar in
+    // the color of a window without the focus, and the block, and rappel
     // logged no hide.
     thread::sleep(LEAVE_TIME);
     let frame = session.frame().unwrap();
-    assert_eq!(rgb(frame.pixel(strip.0, strip.1)), STRIP_BACKDROP);
+    assert_eq!(rgb(frame.pixel(bar.0, bar.1)), BAR_BACKDROP);
     assert_eq!(rgb(frame.pixel(block.0, block.1)), foreground());
     assert!(!logged(session.dir(), "the band lost the focus"));
     assert!(!rappel.has_exited(), "rappel exited");
     assert!(!client.is_finished(), "the reference client stopped");
 }
 
-// Exercises the strip of window mode on GNOME Shell.
-// Simulates a shell that sets its title with OSC 2 and prints a full
-// block: the strip shows the title and the cross of the close button in
-// white on its own background, the title of the window follows, and the
-// terminal starts below the strip and the tab bar.
+// Exercises the header bar of window mode on GNOME Shell.
+// Simulates Ubuntu's window buttons and a shell that sets its title with
+// OSC 2 and prints a full block: the tab shows the title, the window
+// buttons show at the end of the bar, minimize, maximize and close, the
+// title of the window follows, and the terminal starts below the bar.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
-fn shows_the_title_in_a_strip_above_the_terminal() {
+fn shows_the_title_in_its_tab_and_the_window_buttons() {
     logs();
     let mut session = session(1);
+    session
+        .set_setting(
+            "org.gnome.desktop.wm.preferences",
+            "button-layout",
+            UBUNTU_BUTTONS,
+        )
+        .unwrap();
     // Start rappel in window mode on the script that sets the title.
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/titled.sh");
     let vars = [("VK_DRIVER_FILES", lavapipe()), ("SHELL", script.into())];
     let mut rappel = start_with(&mut session, &["--window"], vars);
     // The window takes the title that the shell set, and the block shows
-    // below the strip and the tab bar.
+    // below the header bar.
     let window = session
         .wait_for("the title and the block", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -202,31 +227,41 @@ fn shows_the_title_in_a_strip_above_the_terminal() {
             Ok((window.title == "Notes in vim" && pixel == foreground()).then_some(window))
         })
         .unwrap();
-    // The strip has its own background, with the title in white in its
-    // middle and the cross of the close button at its right end.
+    // The bar has its own background, the tab its title in white 20 px
+    // from its left edge, and each window button its icon in white in the
+    // middle of a disc of 24 px.
     let frame = session.frame().unwrap();
-    let (x, y, width) = (window.x, window.y, window.width);
-    assert_eq!(rgb(frame.pixel((x + 3) as u32, (y + 3) as u32)), STRIP);
-    let middle = x + width / 2;
-    assert!(bright(&frame, [middle - 60, y + 8, middle + 60, y + 29]));
-    let button = x + width - 34;
-    assert!(bright(&frame, [button + 8, y + 11, button + 22, y + 25]));
-    assert!(!bright(&frame, [x + 3, y + 3, x + 40, y + 34]));
+    let (x, y) = (window.x, window.y);
+    assert_eq!(rgb(frame.pixel((x + 3) as u32, (y + 3) as u32)), BAR);
+    assert!(bright(&frame, [x + 20, y + 12, x + 140, y + 34]));
+    assert!(!bright(&frame, [x + 3, y + 3, x + 18, y + 34]));
+    for from_end in 0..3 {
+        let (cx, cy) = button(&window, from_end);
+        let (cx, cy) = (cx as i32, cy as i32);
+        assert!(
+            bright(&frame, [cx - 5, cy - 5, cx + 5, cy + 5]),
+            "button {from_end}"
+        );
+        assert!(
+            !bright(&frame, [cx - 12, cy - 14, cx + 12, cy - 9]),
+            "button {from_end}"
+        );
+    }
 }
 
-// Exercises moving the window by its strip on GNOME Shell.
-// Simulates a drag on the strip 100 px to the right and 80 px down, in
-// steps of 10 px to the side and 8 px down, which passes GTK's threshold
-// of 8 px with the first step.
+// Exercises moving the window by its header bar on GNOME Shell.
+// Simulates a drag on the bar right of the tabs 100 px to the right and
+// 80 px down, in steps of 10 px to the side and 8 px down, which passes
+// GTK's threshold of 8 px with the first step.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
-fn moves_the_window_by_its_strip() {
+fn moves_the_window_by_its_header_bar() {
     logs();
     let mut session = session(1);
     let mut rappel = start(&mut session, &["--window"]);
     let before = shown(&mut session, &mut rappel);
-    // Drag the strip from a point left of the title.
-    let (x, y) = (f64::from(before.x + 60), f64::from(before.y + 18));
+    // Drag the bar from a point right of the tabs and their buttons.
+    let (x, y) = empty_bar(&before);
     session.move_pointer(x, y).unwrap();
     session.hold_button(BTN_LEFT).unwrap();
     for step in 1..=10 {
@@ -248,20 +283,20 @@ fn moves_the_window_by_its_strip() {
     assert_eq!((after.width, after.height), (before.width, before.height));
 }
 
-// Exercises the clicks on the strip of window mode on GNOME Shell.
-// Simulates a double click on the strip, which maximizes the window, a
-// second one, which brings it back, and a right click, which opens the
-// window menu of GNOME Shell until Escape closes it.
+// Exercises the clicks on the header bar of window mode on GNOME Shell.
+// Simulates a double click on the bar right of the tabs, which maximizes
+// the window, a second one, which brings it back, a right click on the
+// tab, which is the tab's, and a right click right of the tabs, which
+// opens the window menu of GNOME Shell until Escape closes it.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
-fn maximizes_and_opens_the_menu_from_its_strip() {
+fn maximizes_and_opens_the_menu_from_its_header_bar() {
     logs();
     let mut session = session(1);
     let mut rappel = start(&mut session, &["--window"]);
     let before = shown(&mut session, &mut rappel);
-    let on_strip = (f64::from(before.x + 60), f64::from(before.y + 18));
     // A double click maximizes the window over the work area.
-    double_click(&session, on_strip);
+    double_click(&session, empty_bar(&before));
     let area: [i32; 4] = session
         .eval(
             "const a = Main.layoutManager.getWorkAreaForMonitor(0);
@@ -277,16 +312,12 @@ fn maximizes_and_opens_the_menu_from_its_strip() {
             }))
         })
         .unwrap();
-    // A double click on the strip of the maximized window brings it back
-    // to its size. It comes once the 400 ms of the first one are over, as
-    // GTK counts the presses of a run, and the strip may be where it was.
+    // A double click on the bar of the maximized window brings it back to
+    // its size. It comes once the 400 ms of the first one are over, as GTK
+    // counts the presses of a run, and the bar may be where it was.
     thread::sleep(Duration::from_millis(500));
     let maximized_window = shown(&mut session, &mut rappel);
-    let on_strip = (
-        f64::from(maximized_window.x + 60),
-        f64::from(maximized_window.y + 18),
-    );
-    double_click(&session, on_strip);
+    double_click(&session, empty_bar(&maximized_window));
     session
         .wait_for("the window to come back", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -296,15 +327,22 @@ fn maximizes_and_opens_the_menu_from_its_strip() {
             }))
         })
         .unwrap();
-    // A right click on the strip opens the window menu where the pointer
-    // is, and Escape closes it.
+    // A right click on the tab opens no window menu.
     let window = shown(&mut session, &mut rappel);
+    let menu = "Main.wm._windowMenuManager._manager.activeMenu != null";
     session
-        .move_pointer(f64::from(window.x + 60), f64::from(window.y + 18))
+        .move_pointer(f64::from(window.x + 100), f64::from(window.y + 20))
         .unwrap();
     session.hold_button(BTN_RIGHT).unwrap();
     session.release_button(BTN_RIGHT).unwrap();
-    let menu = "Main.wm._windowMenuManager._manager.activeMenu !== null";
+    thread::sleep(Duration::from_millis(300));
+    assert!(!session.eval::<bool>(menu).unwrap());
+    // A right click right of the tabs opens the window menu where the
+    // pointer is, and Escape closes it.
+    let (x, y) = empty_bar(&window);
+    session.move_pointer(x, y).unwrap();
+    session.hold_button(BTN_RIGHT).unwrap();
+    session.release_button(BTN_RIGHT).unwrap();
     session
         .wait_for("the window menu", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -314,7 +352,7 @@ fn maximizes_and_opens_the_menu_from_its_strip() {
     let at: [f64; 2] = session
         .eval("Main.wm._windowMenuManager._sourceActor.get_position()")
         .unwrap();
-    assert_eq!(at, [f64::from(window.x + 60), f64::from(window.y + 18)]);
+    assert_eq!(at, [x, y]);
     session.press_key(KEY_ESC).unwrap();
     session
         .wait_for("the window menu to close", |session| {
@@ -323,9 +361,9 @@ fn maximizes_and_opens_the_menu_from_its_strip() {
         .unwrap();
 }
 
-// Exercises the close button of the strip on GNOME Shell.
-// Simulates a click on the cross at the right end of the strip, which
-// ends rappel and its shell.
+// Exercises the close button of the header bar on GNOME Shell.
+// Simulates GNOME's own window buttons and a click on the close button,
+// alone at the end of the bar, which ends rappel and its shell.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn closes_from_the_close_button() {
@@ -333,12 +371,9 @@ fn closes_from_the_close_button() {
     let mut session = session(1);
     let mut rappel = start(&mut session, &["--window"]);
     let window = shown(&mut session, &mut rappel);
-    // The button is 30 px wide, 3 px from the top and 4 px from the right.
-    let button = (
-        f64::from(window.x + window.width - 4 - 15),
-        f64::from(window.y + 3 + 15),
-    );
-    session.click(button.0, button.1).unwrap();
+    // The button is 34 px wide, 7 px from the right edge.
+    let (x, y) = button(&window, 0);
+    session.click(x, y).unwrap();
     session
         .wait_for("rappel to exit", |session| {
             let gone = !session
@@ -393,7 +428,7 @@ fn leaves_the_screen_at_once_when_the_shell_exits() {
     logs();
     let mut session = session(1);
     // Start rappel on /bin/sh with every Vulkan driver, and wait until the
-    // window shows its strip.
+    // window shows its header bar.
     let mut rappel = start_with(&mut session, &["--window"], [("SHELL", "/bin/sh".into())]);
     shown(&mut session, &mut rappel);
     // Leave the window idle past the 5 s after which nouveau powers an
@@ -426,7 +461,7 @@ fn leaves_the_screen_at_once_when_the_shell_exits() {
 // 12 px around it shows the desktop, a drag from the margin at the
 // bottom right corner resizes the window by the drag but not below the
 // smallest window, and a maximized window has no margin, so that its
-// strip reaches the corner of the work area.
+// header bar reaches the corner of the work area.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn resizes_from_a_transparent_margin() {
@@ -467,11 +502,12 @@ fn resizes_from_a_transparent_margin() {
         })
         .unwrap();
     // The window keeps its place, so the terminal still starts below the
-    // strip and the tab bar, at the left edge.
+    // header bar, at the left edge.
     let after = shown(&mut session, &mut rappel);
     assert_eq!((after.x, after.y), (before.x, before.y));
     // A drag far up and to the left stops at the smallest window: the
-    // strip with room for its close button, the tab bar, and one row.
+    // header bar with room for its close button and for the new-tab and
+    // tab-list buttons, and one row.
     let corner = (
         f64::from(after.x + after.width + 6),
         f64::from(after.y + after.height + 6),
@@ -485,7 +521,7 @@ fn resizes_from_a_transparent_margin() {
             .unwrap();
     }
     session.release_button(BTN_LEFT).unwrap();
-    let smallest = (38, TOP + cell().1);
+    let smallest = ((47 + 68).max(2 * cell().0), TOP + cell().1);
     session
         .wait_for("the smallest window", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -496,23 +532,25 @@ fn resizes_from_a_transparent_margin() {
         })
         .unwrap();
     let after = shown(&mut session, &mut rappel);
-    // Maximized by a double click left of the close button, the window
-    // has no margin: the strip starts at the corner of the work area.
+    // Maximized by a double click in the 6 px left of the close button,
+    // the window has no margin: the header bar starts at the corner of the
+    // work area.
     let area: [i32; 4] = session
         .eval(
             "const a = Main.layoutManager.getWorkAreaForMonitor(0);
             [a.x, a.y, a.width, a.height]",
         )
         .unwrap();
-    double_click(&session, (f64::from(after.x + 2), f64::from(after.y + 18)));
+    let gap = after.x + after.width - 47 + 2;
+    double_click(&session, (f64::from(gap), f64::from(after.y + 18)));
     session
-        .wait_for("the strip at the corner of the work area", |session| {
+        .wait_for("the header bar at the corner of the work area", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
             let Some(window) = focused(session, APP_ID)? else {
                 return Ok(None);
             };
             let corner = rgb(session.frame()?.pixel(area[0] as u32, area[1] as u32));
-            Ok((maximized(session, &window) && corner == STRIP).then_some(()))
+            Ok((maximized(session, &window) && corner == BAR).then_some(()))
         })
         .unwrap();
 }
@@ -566,4 +604,95 @@ fn takes_no_resize_while_tiled() {
     thread::sleep(Duration::from_millis(500));
     let after = focused(&session, APP_ID).unwrap().unwrap();
     assert_eq!((after.width, after.height), (tiled.width, tiled.height));
+}
+
+// Exercises the window buttons and a titlebar setting on GNOME Shell.
+// Simulates Ubuntu's window buttons: a click on maximize maximizes the
+// window, a click on the same button, now restore, brings it back, and a
+// click on minimize minimizes it; then a middle click right of the tabs
+// under action-middle-click-titlebar set to minimize.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn minimizes_and_maximizes_from_the_window_buttons() {
+    logs();
+    let mut session = session(1);
+    session
+        .set_setting(
+            "org.gnome.desktop.wm.preferences",
+            "button-layout",
+            UBUNTU_BUTTONS,
+        )
+        .unwrap();
+    let mut rappel = start(&mut session, &["--window"]);
+    let before = shown(&mut session, &mut rappel);
+    // Maximize, the second button from the end, maximizes the window over
+    // the work area.
+    let area: [i32; 4] = session
+        .eval(
+            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
+            [a.x, a.y, a.width, a.height]",
+        )
+        .unwrap();
+    let (x, y) = button(&before, 1);
+    session.click(x, y).unwrap();
+    let wide = session
+        .wait_for("the window to maximize", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.filter(|window| {
+                maximized(session, window)
+                    && [window.x, window.y, window.width, window.height] == area
+            }))
+        })
+        .unwrap();
+    // The same button of the maximized window brings it back, once rappel
+    // has drawn the buttons where the maximized window has them.
+    thread::sleep(Duration::from_millis(500));
+    let (x, y) = button(&wide, 1);
+    session.click(x, y).unwrap();
+    let back = session
+        .wait_for("the window to come back", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.filter(|window| {
+                !maximized(session, window)
+                    && (window.width, window.height) == (before.width, before.height)
+            }))
+        })
+        .unwrap();
+    // Minimize, the third button from the end, minimizes the window.
+    thread::sleep(Duration::from_millis(500));
+    let (x, y) = button(&back, 2);
+    session.click(x, y).unwrap();
+    session
+        .wait_for("the window to minimize", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(minimized(session, &back).then_some(()))
+        })
+        .unwrap();
+    // Shown again, with the middle click set to minimize, a middle click
+    // right of the tabs minimizes it.
+    session
+        .eval::<bool>(&format!(
+            "(Main.activateWindow(global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() == {})), true)",
+            back.id
+        ))
+        .unwrap();
+    let again = shown(&mut session, &mut rappel);
+    session
+        .set_setting(
+            "org.gnome.desktop.wm.preferences",
+            "action-middle-click-titlebar",
+            "minimize",
+        )
+        .unwrap();
+    thread::sleep(Duration::from_millis(500));
+    let (x, y) = empty_bar(&again);
+    session.move_pointer(x, y).unwrap();
+    session.hold_button(BTN_MIDDLE).unwrap();
+    session.release_button(BTN_MIDDLE).unwrap();
+    session
+        .wait_for("the window to minimize on a middle click", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(minimized(session, &again).then_some(()))
+        })
+        .unwrap();
 }
