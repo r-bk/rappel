@@ -8,6 +8,9 @@ invariants add to it.
 - A session never touches the desktop it runs on. It has its own session
   and system buses, `HOME`, XDG directories and runtime directory, and
   GSettings in a keyfile of its own.
+- A session shows no notification banners, since GNOME Shell shows one in
+  the top middle of the screen, such as "Screen Lock disabled" in a session
+  without a lock screen, and it takes the clicks that a test sends there.
 - Its session bus starts by activation only the services whose files the
   harness puts in the session's own data directory.
 - Stopping a session ends every process whose `XDG_RUNTIME_DIR` is the
