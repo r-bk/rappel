@@ -164,6 +164,15 @@ fn the_shell_gets_the_environment_of_rappel() {
     expect(&shell, "<xterm-256color|truecolor|unset|unset|vi>");
 }
 
+// Exercises the program that the shell runs. Simulates a user whose SHELL
+// names a program in PATH rather than its path.
+#[test]
+fn tells_the_program_it_runs() {
+    // The program is SHELL as it is set.
+    let shell = spawn_program("sh", &[]);
+    assert_eq!(shell.program(), Path::new("sh"));
+}
+
 // Exercises a read with nothing waiting. Simulates a program that prints
 // nothing until it gets input.
 #[test]
