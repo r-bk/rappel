@@ -316,6 +316,7 @@ fn run(
     let mut hovered: Option<TabHit> = None;
     let mut closed_by: Option<Key> = None;
     let mut taken_button: Option<MouseButton> = None;
+    let mut configured = false;
     let mut actions: Vec<TabAction> = Vec::new();
     let mut events: VecDeque<Event> = VecDeque::new();
     let hostname = tab::hostname();
@@ -405,6 +406,7 @@ fn run(
                     });
                     resized = true;
                     pending = true;
+                    configured = true;
                 }
                 Event::Frame => awaited = None,
                 Event::Focus(has) => {
@@ -517,6 +519,9 @@ fn run(
                     return Ok(());
                 }
                 Event::Request { request, token } => {
+                    if request == Request::NewTab && configured {
+                        actions.push(TabAction::New);
+                    }
                     let effect = toggle.request(Instant::now(), request, focused, token.is_some());
                     match effect {
                         Effect::Map | Effect::Activate => {
