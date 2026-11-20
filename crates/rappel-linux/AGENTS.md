@@ -59,7 +59,10 @@ The root `AGENTS.md` applies; these invariants add to it.
 - In window mode a transparent margin, as wide as the binary sets,
   surrounds the window while it is neither maximized nor fullscreen. The
   window geometry leaves it out, so configure sizes are those of the
-  geometry, and so is the opaque region. `Event::Configure` gives the size
+  geometry, and so is the opaque region, which also leaves out a square of
+  the radius that the binary sets at each corner while the window is not
+  tiled, since the binary clears the pixels outside the arc of a rounded
+  corner. `Event::Configure` gives the size
   of the whole surface, the margin, and whether the window takes a
   resize, which it does not while an edge of it is tiled: sctk binds
   `xdg_wm_base` at version 6, which tells no edge that can still move.

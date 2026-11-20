@@ -204,6 +204,7 @@ struct State {
     tiled: bool,
     margin: u32,
     reach: u32,
+    radius: u32,
     size: Option<(u32, u32)>,
     window_size: Option<(u32, u32)>,
     fallback_size: bool,
@@ -371,6 +372,11 @@ impl Platform {
         if let Some((width, height)) = self.state.size {
             self.state.resize(width, height);
         }
+    }
+
+    pub fn set_corner_radius(&mut self, radius: u32) {
+        self.state.radius = radius;
+        self.state.update_opaque_region();
     }
 
     pub fn set_title(&mut self, title: &str) {
@@ -758,6 +764,7 @@ impl Platform {
             tiled: false,
             margin: 0,
             reach: 0,
+            radius: 0,
             size: None,
             window_size: None,
             fallback_size: false,
@@ -1096,7 +1103,17 @@ impl State {
             Some(drawn) if self.opaque => Region::new(&self.compositor).ok().inspect(|region| {
                 let inside = |size: u32| size.saturating_sub(2 * drawn.margin) as i32;
                 let at = drawn.margin as i32;
-                region.add(at, at, inside(drawn.width), inside(drawn.height));
+                let (width, height) = (inside(drawn.width), inside(drawn.height));
+                let rounded = drawn.margin > 0 && !drawn.tiled;
+                let r = match rounded {
+                    true => (self.radius as i32).min(width / 2).min(height / 2),
+                    false => 0,
+                };
+                region.add(at + r, at, width - 2 * r, height);
+                if r > 0 {
+                    region.add(at, at + r, r, height - 2 * r);
+                    region.add(at + width - r, at + r, r, height - 2 * r);
+                }
             }),
             _ => None,
         };
