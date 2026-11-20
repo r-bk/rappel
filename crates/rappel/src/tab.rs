@@ -126,6 +126,18 @@ pub fn moved(active: usize, count: usize, right: bool) -> Option<usize> {
     }
 }
 
+pub fn reordered(active: usize, from: usize, to: usize) -> usize {
+    if active == from {
+        to
+    } else if from < active && active <= to {
+        active - 1
+    } else if to <= active && active < from {
+        active + 1
+    } else {
+        active
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +170,20 @@ mod tests {
         assert_eq!(moved(2, 3, true), None);
         assert_eq!(moved(0, 3, false), None);
         assert_eq!(moved(1, 3, false), Some(0));
+    }
+
+    // Exercises which tab shows after a drag reorders the tabs.
+    // Simulates the shown tab dropped elsewhere, and another tab dropped
+    // past the shown one from either side, and on the same side.
+    #[test]
+    fn keeps_the_shown_tab_through_a_reorder() {
+        // The dropped tab, when it shows, goes where it was dropped.
+        assert_eq!(reordered(1, 1, 3), 3);
+        // A tab moved past the shown one moves it a place the other way.
+        assert_eq!(reordered(2, 0, 3), 1);
+        assert_eq!(reordered(1, 3, 0), 2);
+        // A tab moved on one side of it leaves it alone.
+        assert_eq!(reordered(0, 1, 3), 0);
     }
 
     // Exercises the label of a tab in the bar and the list.

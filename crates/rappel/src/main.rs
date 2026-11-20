@@ -113,6 +113,13 @@ enum TabAction {
     List,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Press {
+    tab: usize,
+    at: (i32, i32),
+    grab: Option<f64>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AfterExit {
     Quit,
@@ -317,6 +324,7 @@ fn run(
     let mut list = TabListView::new(theme.tab_list);
     let mut listing = false;
     let mut hovered: Option<TabHit> = None;
+    let mut press: Option<Press> = None;
     let mut closed_by: Option<Key> = None;
     let mut taken_button: Option<MouseButton> = None;
     let mut configured = false;
@@ -342,6 +350,7 @@ fn run(
     toggle.set_motion(Motion::of(&desktop));
     let mut moves = Moves::default();
     moves.set_motion(Motion::of(&desktop));
+    let mut drag_threshold = desktop.drag_threshold;
     let mut blink = Blink::new(&desktop);
     let mut blinked = true;
     let mut frame: Option<Frame> = None;
@@ -452,6 +461,7 @@ fn run(
                 Event::Desktop(desktop) => {
                     toggle.set_motion(Motion::of(&desktop));
                     moves.set_motion(Motion::of(&desktop));
+                    drag_threshold = desktop.drag_threshold;
                     blink.set_desktop(&desktop, Instant::now());
                     pointer.set_clicks(desktop.double_click, desktop.primary_paste);
                     strip_input.set_double_click(desktop.double_click);
@@ -606,7 +616,7 @@ fn run(
                 }
                 Event::Pointer(event) => {
                     let leave = event.kind == PointerKind::Leave;
-                    let held = strip_input.holds() || pointer.holds();
+                    let held = strip_input.holds() || pointer.holds() || press.is_some();
                     let hit = frame.map_or(
                         Hit {
                             content: true,
@@ -650,6 +660,36 @@ fn run(
                         platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
                         continue;
                     }
+                    if let (Some(held), Some(at)) = (&mut press, device) {
+                        match event.kind {
+                            PointerKind::Motion => {
+                                let scale = frame.map_or(1.0, |frame| frame.scale);
+                                let threshold = f64::from(drag_threshold) * scale;
+                                if drag(&bar, &mut moves, held, at, threshold) {
+                                    pending = true;
+                                }
+                                if held.grab.is_some() {
+                                    continue;
+                                }
+                            }
+                            PointerKind::Release(MouseButton::Left) | PointerKind::Leave => {
+                                let dragged = held.grab.is_some();
+                                press = None;
+                                if let Some((from, to)) = moves.end_drag(Instant::now()) {
+                                    let tab = tabs.remove(from);
+                                    tabs.insert(to, tab);
+                                    active = tab::reordered(active, from, to);
+                                }
+                                if dragged {
+                                    hovered = None;
+                                    bar.set_hover(None);
+                                    pending = true;
+                                    continue;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     let inside = |test: fn(&Frame, f64, f64) -> bool| {
                         frame.is_some_and(|frame| test(&frame, event.x, event.y))
                     };
@@ -685,6 +725,18 @@ fn run(
                         continue;
                     }
                     if on_bar {
+                        if let (
+                            PointerKind::Press(MouseButton::Left),
+                            Some(TabHit::Tab(tab)),
+                            Some(at),
+                        ) = (event.kind, hover, device)
+                        {
+                            press = Some(Press {
+                                tab,
+                                at,
+                                grab: None,
+                            });
+                        }
                         actions.extend(bar_action(event.kind, hover));
                         continue;
                     }
@@ -775,6 +827,7 @@ fn run(
                             let closed = close_tab(&mut tabs, &mut active, index, shown);
                             if closed.is_some() {
                                 moves.closed(index, Instant::now());
+                                press = None;
                             }
                             if closed == Some(true) {
                                 shown_tab(&tabs[active], &mut strip, &mut platform, &mut pointer);
@@ -845,6 +898,10 @@ fn run(
             }
         }
         for action in std::mem::take(&mut actions) {
+            if press.is_some_and(|held| action != TabAction::Switch(held.tab)) {
+                press = None;
+                moves.cancel_drag(Instant::now());
+            }
             let count = tabs.len();
             let shown = (focused, visible);
             let to = match action {
@@ -1001,6 +1058,7 @@ fn run(
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
         bar.set_slots(&moves.slots(now));
+        bar.set_dragged(moves.dragged());
         if listing {
             list.set_titles(tabs.iter().map(Tab::label));
         }
@@ -1119,6 +1177,34 @@ fn shown_tab(
     }
     let tracking = tab.io.update(|terminal, _| terminal.mouse_tracking());
     pointer.set_tracking(tracking.unwrap_or(false));
+}
+
+fn drag(
+    bar: &TabBarView,
+    moves: &mut Moves,
+    press: &mut Press,
+    (x, y): (i32, i32),
+    threshold: f64,
+) -> bool {
+    let now = Instant::now();
+    if press.grab.is_none() {
+        let (from_x, from_y) = press.at;
+        let far = |a: i32, b: i32| f64::from(a - b).abs() > threshold;
+        if !far(x, from_x) && !far(y, from_y) {
+            return false;
+        }
+        let (Some(start), Some(left)) = (bar.slot_at(from_x), bar.tab_slot(press.tab)) else {
+            return false;
+        };
+        press.grab = Some(start - left);
+        moves.start_drag(press.tab, left);
+    }
+    let (Some(grab), Some(at), Some((low, high))) = (press.grab, bar.slot_at(x), bar.drag_range())
+    else {
+        return false;
+    };
+    moves.drag_to((at - grab).clamp(low, high), now);
+    true
 }
 
 fn bar_action(kind: PointerKind, hit: Option<TabHit>) -> Option<TabAction> {
