@@ -60,14 +60,14 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - `TabBarView` lays out the tab bar of vision 5.3 in the sizes of Chrome's
   tabs: a bar 41 px tall, tabs 34 px tall and 256 px wide at most that
   overlap by 18 px, with top corners of 10 px and curves of 12 px where
-  the active tab meets the terminal, dividers 2 by 16 px, a close button
-  of 16 px on the active and the hovered tab, and round buttons of 28 px
-  for a new tab and for the tab list. Tabs shrink to 118 px apart, as
-  libadwaita's, and past that the bar scrolls the least it can to keep the
-  active tab in view, while the new-tab button stays before the tab-list
-  button. It gives the scene two rows: the bar, which leaves out the shape
-  of the active tab so that the background of the scene shows there,
-  with the line along the terminal, which runs on around the active tab
+  the active tab meets the terminal, dividers 2 by 16 px, and round
+  buttons of 28 px for a new tab and for the tab list, but no close
+  button. Tabs shrink to 118 px apart, as libadwaita's, and past that the
+  bar scrolls the least it can to keep the active tab in view, while the
+  new-tab button stays before the tab-list button. It gives the scene two
+  rows: the bar, which leaves out the shape of the active tab so that the
+  background of the scene shows there, with the line along the terminal,
+  which runs on around the active tab
   inside its edge, in its color over the bar's, and above it the hover
   fills, the dividers, the titles and the icons, so that no corner of the
   bar covers a hover. Under the terminal it lays the bar out mirrored from top to

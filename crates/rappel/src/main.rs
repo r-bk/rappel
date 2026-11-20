@@ -1105,10 +1105,7 @@ fn bar_action(kind: PointerKind, hit: Option<TabHit>) -> Option<TabAction> {
         (PointerKind::Wheel { x, y }, _) if y > 0 || x > 0 => Some(TabAction::Scroll(true)),
         (PointerKind::Wheel { x, y }, _) if y < 0 || x < 0 => Some(TabAction::Scroll(false)),
         (_, Some(TabHit::Tab(index))) if kind == left => Some(TabAction::Switch(index)),
-        (_, Some(TabHit::Tab(index) | TabHit::Close(index))) if kind == middle => {
-            Some(TabAction::Close(index))
-        }
-        (_, Some(TabHit::Close(index))) if kind == left => Some(TabAction::Close(index)),
+        (_, Some(TabHit::Tab(index))) if kind == middle => Some(TabAction::Close(index)),
         (_, Some(TabHit::NewTab)) if kind == left => Some(TabAction::New),
         (_, Some(TabHit::List)) if kind == left => Some(TabAction::List),
         _ => None,

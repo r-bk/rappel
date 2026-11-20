@@ -39,8 +39,6 @@ const BUTTON: f64 = 28.0;
 const OVERLAP: f64 = 18.0;
 const STRIDE: f64 = 238.0;
 const MIN_STRIDE: f64 = 118.0;
-const INSET: f64 = 20.0;
-const CLOSE: f64 = 16.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Shell {
@@ -204,12 +202,6 @@ impl Bar {
         (left + (stride + OVERLAP) / 2.0, self.top + BAR / 2.0)
     }
 
-    fn close(&self, index: usize, count: usize) -> (f64, f64) {
-        let stride = self.stride(count);
-        let right = self.left + index as f64 * stride + stride + OVERLAP - INSET;
-        (right - CLOSE / 2.0, self.top + BAR / 2.0)
-    }
-
     fn new_tab(&self, count: usize) -> (f64, f64) {
         let end = self.width - 2.0 * (MARGIN + BUTTON);
         let after = (count as f64 * self.stride(count) + OVERLAP).min(end);
@@ -321,8 +313,8 @@ fn opens_a_tab_in_the_directory_of_the_current_one() {
 
 // Exercises the pointer on the tab bar on GNOME Shell.
 // Simulates clicks on the new-tab button and on a tab, steps of the wheel
-// over the bar, a click on the close button of the active tab and one with
-// the middle button on another tab.
+// over the bar, and clicks with the middle button on the active tab and on
+// another one.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn switches_and_closes_tabs_with_the_pointer() {
@@ -349,8 +341,8 @@ fn switches_and_closes_tabs_with_the_pointer() {
     assert_eq!(tabs.ask(&mut session), first);
     session.scroll(-1).unwrap();
     assert_eq!(tabs.ask(&mut session), first);
-    // Its close button closes it, and the second tab takes its place.
-    click(&session, bar.close(0, 3), BTN_LEFT);
+    // The middle button closes it, and the second tab takes its place.
+    click(&session, bar.tab(0, 3), BTN_MIDDLE);
     session
         .wait_for("the first shell to end", |_| {
             Ok(gone(first.pid).then_some(()))
