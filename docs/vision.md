@@ -149,8 +149,11 @@ Tabs behave like Guake's and look like Google Chrome's:
     terminal, the active tab flows upward into it.
   - A thin line separates the bar from the terminal and runs around the
     active tab, which it leaves open to the terminal at its base.
-- **Width.** Tabs share the bar's width and shrink as more open, down to a
-  minimum width. Past that the bar scrolls.
+- **Width.** Each tab is as wide as its title, as Guake's tabs are
+  ([gtknotebook.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/3.24.52/gtk/gtknotebook.c#L847-L851)),
+  between a minimum width and the maximum of Chrome's tabs. When the tabs
+  do not fit, the widest shrink first, down to the minimum. Past that the
+  bar scrolls.
 - **Controls.** The new-tab button follows the last tab. Tabs have no close
   button, as Guake shows none by default
   ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/data/org.guake.gschema.xml#L329-L333)):
@@ -160,8 +163,11 @@ Tabs behave like Guake's and look like Google Chrome's:
   the bar scrolls, opens a list of every tab by its title, as in Guake.
   Typing filters the list, and choosing a tab switches to it. A shortcut
   opens it too, so a tab can be found by name without the pointer.
-- **Motion.** Opening, closing and reordering a tab animate, unless
-  animations are off or reduced motion is on.
+- **Motion.** Opening, closing, reordering and resizing a tab animate,
+  unless animations are off or reduced motion is on.
+- **Menu.** A right click on a tab opens a menu with New Tab, Rename and
+  Close, as in Guake
+  ([menus.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/menus.py#L13-L32)).
 - **Colors and fonts** come from the system theme, the accent color and
   `font-name` (14), so the shape is Chrome's and the colors are the
   desktop's.
@@ -170,10 +176,10 @@ Tabs behave like Guake's and look like Google Chrome's:
   bottom.
 - A new-tab button, middle-click to close.
 - Double-click a tab to rename it. Otherwise the title comes from the shell
-  (OSC 0/2).
+  (OSC 0/2). An empty name gives the title back to the shell.
 - Drag to reorder. Scroll over the bar to switch tabs.
 - Shortcuts: new, close, next, previous, Alt+1..9, move left, move right,
-  the tab list.
+  the tab list, rename.
 - Closing a tab, or quitting, while a foreground process runs asks first.
 - Tabs come back after a restart, with their names and working directories.
 
@@ -700,12 +706,14 @@ GlobalShortcuts.
 - wgpu renders directly into the toplevel.
 - The header bar holds the tabs, as in Chrome, with the same tab look as in
   the band (5.3).
-- The window buttons follow `button-layout`, and double-clicking the header
-  follows `action-double-click-titlebar`
+- The window buttons follow `button-layout`, and double-clicking the part
+  of the header without tabs and buttons follows
+  `action-double-click-titlebar`
   ([wm.preferences schema](https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/raw/master/schemas/org.gnome.desktop.wm.preferences.gschema.xml.in)).
-- Middle and right clicks on the header follow
-  `action-middle-click-titlebar` and `action-right-click-titlebar`, for
-  example by opening the compositor's window menu (`show_window_menu`).
+- Middle and right clicks there follow `action-middle-click-titlebar` and
+  `action-right-click-titlebar`, for example by opening the compositor's
+  window menu (`show_window_menu`). A click on a tab or a button belongs to
+  it.
 - rappel draws resize edges, shadows and rounded corners.
 - Where xdg-decoration is offered (KDE, wlroots), the compositor draws the
   frame instead.
@@ -1299,8 +1307,8 @@ Fuzzing needs a nightly toolchain.
 | M2 Window       | the surface structure (8.2), wgpu, fractional scale, transparency, a static grid, a minimal GlobalShortcuts binding as the source of activation tokens, the `.desktop` file through `install-dev`, show and hide strategies A and B, the headless GNOME harness, start-up and latency measured against foot and Alacritty                                                                                                                                                                                                                     | ADRs record the show and hide strategy, and whether wgpu stays (9)                                                    |
 | M3 Terminal     | parser, state, PTY, keyboard with compose and dead keys, xterm and kitty key encoding, mouse, selection, clipboard, scrollback with smooth scrolling, a lasting glyph atlas (9), box drawing and the other symbols of 10.4 drawn in code, the shell in the band and in window mode, minimal client-side decorations (move, resize, close), key latency through the PTY, frame pacing and throughput measured against Ptyxis, foot and Alacritty, and the costs that the profiles show removed, to bring rappel on par with foot and Alacritty | daily use as a shell in window mode; vttest basics pass                                                               |
 | M4 Drop-down    | single instance, CLI, `config.kdl` read at start (15) with the placement of 8.3, the full hotkey setup with its fallback, hide on focus loss, a systemd user unit that starts rappel with the session, a top-bar icon and dock actions with icons of rappel's own, the rest of `install-dev`, strategy A as the only show and hide (ADR 0002)                                                                                                                                                                                                 | toggles from the hotkey on Ubuntu 26.04                                                                               |
-| M5 Look         | the desktop's settings followed live (14), themes (14.1), the font settings (10.1), cursor blinking, tabs with drag and motion (5.3), the tab bar and the header bar (8.7), a systemd scope per tab (12)                                                                                                                                                                                                                                                                                                                                      | follows a theme or accent change live                                                                                 |
-| M6 Daily driver | search, renaming tabs, asking before closing a busy tab, tabs restored after a restart (16), OSC 8, IME, color emoji, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measured again                                                                                                                                                                                                                                                                                                     | replaces Ptyxis for daily work                                                                                        |
+| M5 Look         | the desktop's settings followed live (14), themes (14.1), the font settings (10.1), cursor blinking, tabs with drag and motion, widths that fit their titles, a menu and renaming (5.3), the tab bar and the header bar (8.7), a systemd scope per tab (12)                                                                                                                                                                                                                                                                                   | follows a theme or accent change live                                                                                 |
+| M6 Daily driver | search, asking before closing a busy tab, tabs restored after a restart (16), OSC 8, IME, color emoji, notifications, config reload, key bindings, blur, `.deb` and `.rpm` packages, latency and throughput measured again                                                                                                                                                                                                                                                                                                                    | replaces Ptyxis for daily work                                                                                        |
 | M7 Unicode      | ucs-detect (23) run in the harness and compared with its published results for foot, Ghostty, Alacritty and GNOME Terminal, the Unicode cases of Ghostty's terminal tests adapted, golden images of CJK and emoji drawn from fallback fonts, a harness test that prints wide characters, emoji and combining marks through the PTY, right-to-left text shown as in 10.4, checked by golden images and a harness test                                                                                                                          | each failure that ucs-detect reports is fixed or recorded as deliberate, and right-to-left text shows as in Guake     |
 | Later           | accessibility, the system monitor panel (13), layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                                                                                                                                                                                                     |                                                                                                                       |
 
