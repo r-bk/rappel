@@ -305,42 +305,72 @@ Sixteen steps, one pull request each, stacked where one builds on another:
      mirrored bar, and a test of the corners against the reference of
      `rappel-render`.
 10. **`rappel`: tabs.** The band holds several tabs, each with its shell
-    and its IO thread, and shows the tab bar on its free edge. A first
-    commit moves the shell and terminal of the band into a tab, with no
-    change of behaviour.
+    and its IO thread, and shows the tab bar on its free edge. Window mode
+    shows the bar under its strip until step 13. A first commit moves the
+    shell and terminal of the band into a tab, with no change of
+    behaviour.
     - Keys: Ctrl+Shift+T opens a tab, Ctrl+Shift+W closes one,
       Ctrl+Page Up and Ctrl+Page Down switch to the previous and next one,
       Ctrl+Shift+Page Up and Ctrl+Shift+Page Down move the tab,
       Alt+1 to Alt+9 switch to a tab by its place, and Ctrl+Shift+O opens
-      the tab list.
+      the tab list. Switching goes around the ends, as Guake's keys do
+      ([guake_app.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/guake_app.py#L1014-L1028)),
+      and moving stops at them. The repeats of the keys that switch or move
+      switch or move again. A new tab opens after the last one.
     - The pointer: a click switches, the close button and the middle button
       close, the new-tab button opens a tab, the tab-list button opens the
-      list, and scrolling over the bar switches.
+      list, and a step of the mouse wheel over the bar switches: down or
+      right to the next tab, up or left to the previous one, stopping at
+      the ends, as Guake does ([callbacks.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/callbacks.py#L104-L112)).
+      The touchpad does not switch, as libadwaita's tab bar takes the mouse
+      wheel alone ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L986-L989)).
+      A press that the tab list takes keeps its release from the terminal.
     - The tab list: typing filters it to the tabs whose title holds the
       typed text, ignoring case, and Backspace removes the last character.
       Up and Down move the selection, and Enter or a click on a row switches
-      to that tab. Esc, a click outside the list, or hiding the band closes
-      it. While it is open the keys go to it and not to the shell.
-    - A tab's title comes from OSC 0 and 2. A new tab opens in the working
-      directory of the current one (vision 12).
+      to that tab. Esc, Ctrl+Shift+O, a click outside the list, or hiding
+      the band closes it, and that click goes nowhere else. The pointer over
+      a row selects it. While it is open the keys go to it and not to the
+      shell.
+    - A tab's title comes from OSC 0 and 2, and a tab without one, or with
+      an empty one, is called
+      Terminal, as in Guake ([guake_app.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/guake_app.py#L1158)).
+      The strip of window mode shows the title of the tab that shows. A new
+      tab opens in the working directory of the current one (vision 12),
+      from OSC 7 while that directory still exists, or else from `/proc`,
+      and in rappel's own directory when its shell cannot start there.
+    - Only the tab that shows has the focus and is drawn, and a program in
+      another tab cannot write the clipboard.
+    - The actions on the tabs wait in a queue that the main loop runs
+      before it handles the next event, so that keys typed right after a
+      switch reach the tab that shows.
     - When a tab's shell exits, or the tab is closed, the tab goes. When
       the last one goes, the band hides and a new tab starts, as when its
       shell exits now, and `rappel --window` exits, as Chrome closes the
       window of its last tab. When the shell of the last tab exits within
       a second of its start, rappel exits with an error instead of starting
       a new one, as now.
-    - A panic of a tab's IO thread closes that tab, logged as an error. The
-      thread marks the terminal failed under the lock before the lock is
-      released, so that the main loop never takes a snapshot of a terminal
-      that the panic left half changed. Then the thread frees what it
-      held: it hangs up the shell, waits for it with a timeout, then kills
-      and reaps it, so the main loop never waits.
-    - rappel's D-Bus object gains `NewTab` (vision 16).
+    - A panic of a tab's IO thread closes that tab, logged as an error, as
+      does any other failure of the thread. The thread marks the terminal
+      failed under the lock before the lock is released, so that the main
+      loop never takes a snapshot of a terminal that the panic left half
+      changed. Then the thread frees what it held: it hangs up the shell,
+      waits a second for it, then kills and reaps it, so the main loop
+      never waits. It ends the shell of a closed tab the same way.
+    - In debug builds, `RAPPEL_IO_PANIC` makes the IO thread panic on
+      output that holds its value, which the harness test of a panic
+      needs.
+    - rappel's D-Bus object gains `NewTab` (vision 16). Before the band
+      first shows, `NewTab` shows the tab that rappel started with rather
+      than a second one, as when D-Bus activation starts rappel for it.
+    - While the band hides after its last tab closed, the closed tab takes
+      no keys and no actions.
     - `docs/keyboard.md` lists the keys rappel keeps for itself, and
       `docs/rendering.md` the IO thread of each tab.
     - Harness tests open, switch, move and close tabs with the keys and the
-      pointer, switch through the tab list with a filter, and make an IO
-      thread panic.
+      pointer, open a tab in the directory of the current one and through
+      `NewTab`, switch through the tab list with a filter, close the last
+      tab, and make an IO thread panic.
 11. **`rappel`: a systemd scope per tab.** Once a tab's shell starts, the
     D-Bus thread of step 2 asks systemd for a transient scope that holds it:
     `StartTransientUnit` on the user manager, with the shell's PID, named
@@ -507,6 +537,13 @@ already uses.
 | The tab list looks like a libadwaita popover menu and is 320 px wide                                                                                                                             | Guake opens its list in a GTK popover. libadwaita draws a popover with a border and corners of 15 px, and the rows of a menu 32 px tall with corners of 9 px ([_popovers.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_popovers.scss#L13-L33), [_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L10-L13), [_menus.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_menus.scss#L134-L138)). The width is rappel's own, room for a title, and the list leaves out the popover's shadow, which needs a primitive that step 13 brings                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | A search icon starts the filter line of the tab list                                                                                                                                             | The maintainer asked for a sign that the line is a search field, which GTK's search entry gives with its icon. rappel draws its own, since the magnifier of Unicode, U+1F50D, is an emoji, and the Adwaita icon may be read but not copied (AGENTS.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | The scene gains corners, which the shape pipeline of `rappel-render` draws                                                                                                                       | The tabs need round edges, antialiased, that curve both outward and inward. The shape pipeline already covers each box by a style, from the distance of each pixel for curly lines, and vision 9 plans the interface from distance fields. A quarter of a disc and the rest of its box make the rounded and the inward corners alike                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| The keys switch tabs around the ends, the wheel over the bar stops at them, and moving a tab stops at them                                                                                       | Guake's keys go around the ends ([guake_app.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/guake_app.py#L1014-L1028)), and its wheel takes GTK's next and previous page ([callbacks.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/callbacks.py#L104-L112)), which stop at them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| A tab without a title is called Terminal                                                                                                                                                         | Guake calls it so ([guake_app.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/guake_app.py#L1158))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Any failure of a tab's IO thread closes its tab, not a panic alone                                                                                                                               | The tab can no longer read its shell, whatever the cause, and vision 7 keeps a failure of the thread to its tab                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| The IO thread gives the shell of a closed tab a second after the hangup, then kills it                                                                                                           | rappel's own choice: a shell ends at once on the hangup, and a program that ignores it would run on without a terminal. The wait runs on the IO thread, so the main loop never waits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| A program in a hidden tab cannot write the clipboard                                                                                                                                             | rappel already drops a clipboard write while it lacks the focus (terminal plan); the program of a hidden tab is one the user does not see                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Tab actions wait in a queue that runs before the next event                                                                                                                                      | The actions need the whole state of the main loop. Running them after every event of a dispatch let keys typed right after a switch reach the old tab                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Debug builds make the IO thread panic on output that holds the value of `RAPPEL_IO_PANIC`                                                                                                        | The harness test of a panic needs to make the thread of the real binary panic. Release builds ignore the variable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | The maintainer checks M5 on Ubuntu 26.04 by hand                                                                                                                                                 | As for M4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## Check on Ubuntu 26.04
@@ -617,6 +654,16 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - From step 11 the shells run outside rappel's unit, so stopping or
   restarting `app-io.rbk.rappel.service` no longer kills the processes
   that ignore the hangup when rappel exits.
+- From step 10 the tab bar takes 41 px of the band, so a band of the same
+  height has fewer rows. Window mode opens taller by as much and keeps its
+  24 rows, and its smallest size grows by as much.
+- From step 10 Ctrl+Shift+T, W and O, Ctrl+Page Up and Down, with Shift
+  too, and Alt+1 to Alt+9 no longer reach the shell, so programs that use
+  them do not get them inside rappel.
+- From step 10 a failure of the IO thread closes its tab. Until now it
+  ended rappel with an error, which window mode still does for its last
+  tab.
+- From step 10 the title of window mode follows the tab that shows.
 - From step 13 window mode shows the buttons of `button-layout`, which on
   Ubuntu adds minimize and maximize
   ([ubuntu-settings](https://git.launchpad.net/ubuntu/+source/ubuntu-settings/tree/debian/ubuntu-settings.gsettings-override?h=applied/26.04.6#n135)).
@@ -670,7 +717,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Follow the motion and pointer settings
 - [x] Cursor blinking
 - [x] The tab bar
-- [ ] Tabs
+- [x] Tabs
 - [ ] A systemd scope per tab
 - [ ] Drag and motion
 - [ ] The header bar
