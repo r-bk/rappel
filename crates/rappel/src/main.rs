@@ -35,8 +35,8 @@ use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::CellMetrics;
 use rappel_ui::{
-    Control, ControlsView, FontSpec, Fonts, ListAnchor, ListHit, Rgba, Scene, TabBarView, TabHit,
-    TabListView, Theme,
+    Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, Rgba, Scene,
+    TabBarView, TabHit, TabListView, Theme, WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
 };
 use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
 
@@ -46,7 +46,7 @@ use crate::{
     bindings::{Binding, Bindings, ListKey, list_key},
     blink::Blink,
     errors::{Error, category, kind::*},
-    frame::{Bar, Frame, Hit, MARGIN},
+    frame::{Bar, Frame, Hit, REACH},
     logging::Logging,
     moves::Moves,
     pointer::Pointer,
@@ -303,6 +303,9 @@ fn run(
     let mut titlebar = Strip::new(desktop.double_click);
     titlebar.set_drag_threshold(desktop.drag_threshold);
     let mut gestures = Gestures::of(&desktop);
+    let mut high_contrast = desktop.high_contrast;
+    let mut filled = false;
+    let mut styled: Option<(Styled, Option<FrameStyle>)> = None;
     let mut under: Option<Control> = None;
     let mut controls_pressed: Option<Control> = None;
     if let Some(controls) = &controls {
@@ -312,7 +315,8 @@ fn run(
         let (min_width, min_height) = min_size(cell, controls.widths(1.0));
         platform.set_min_size(min_width, min_height);
         if renderer.draws_translucent() {
-            platform.set_margin(MARGIN, MARGIN);
+            platform.set_margin(WINDOW_MARGIN, REACH);
+            platform.set_corner_radius(WINDOW_RADIUS);
         }
     }
     let mut chrome: Option<PointerShape> = None;
@@ -377,6 +381,7 @@ fn run(
             scale,
             margin: 0,
             resizable: false,
+            tiled: false,
             controls: (0, 0),
             bar: side,
         };
@@ -421,14 +426,17 @@ fn run(
                     margin,
                     resizable,
                     maximized,
-                    ..
+                    fullscreen,
+                    tiled,
                 } => {
+                    filled = maximized || fullscreen;
                     frame = Some(Frame {
                         width,
                         height,
                         scale,
                         margin,
                         resizable,
+                        tiled,
                         controls: controls
                             .as_ref()
                             .map_or((0, 0), |controls| controls.widths(scale)),
@@ -485,6 +493,7 @@ fn run(
                     titlebar.set_double_click(desktop.double_click);
                     titlebar.set_drag_threshold(desktop.drag_threshold);
                     gestures = Gestures::of(&desktop);
+                    high_contrast = desktop.high_contrast;
                     if let Some(controls) = &mut controls {
                         controls.set_layout(&desktop.button_layout);
                         if let Some(frame) = &mut frame {
@@ -1166,6 +1175,25 @@ fn run(
                 .strips
                 .extend(list.rows(&mut ui_fonts, scale, anchor)?);
         }
+        let state = match (filled, frame.tiled) {
+            (true, _) => WindowState::Filled,
+            (false, true) => WindowState::Tiled,
+            (false, false) => WindowState::Free,
+        };
+        let wanted = Styled {
+            state,
+            framed: window,
+            margin: frame.margin,
+            focused,
+            high_contrast,
+            border: theme.tab_bar.line,
+            scale,
+        };
+        if styled.as_ref().is_none_or(|(kept, _)| *kept != wanted) {
+            styled = Some((wanted, wanted.style()));
+        }
+        let style = styled.as_ref().and_then(|(_, style)| style.as_ref());
+        scene.frame = style.map(|style| style.frame(frame.body()));
         scene.body = (frame.margin > 0).then(|| frame.body());
         scene.background.a = alpha;
         scene.opacity = toggle.opacity(now) as f32;
@@ -1265,6 +1293,30 @@ fn bar_action(kind: PointerKind, hit: Option<TabHit>) -> Option<TabAction> {
         (_, Some(TabHit::NewTab)) if kind == left => Some(TabAction::New),
         (_, Some(TabHit::List)) if kind == left => Some(TabAction::List),
         _ => None,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Styled {
+    state: WindowState,
+    framed: bool,
+    margin: u32,
+    focused: bool,
+    high_contrast: bool,
+    border: Rgba,
+    scale: f64,
+}
+
+impl Styled {
+    fn style(&self) -> Option<FrameStyle> {
+        let (state, border, scale) = (self.state, self.border, self.scale);
+        match (self.framed, state, self.margin) {
+            (false, _, _) | (_, WindowState::Filled, _) => None,
+            (true, _, 0) => Some(FrameStyle::line(border, scale)),
+            (true, _, _) => {
+                FrameStyle::libadwaita(state, self.focused, self.high_contrast, border, scale)
+            }
+        }
     }
 }
 

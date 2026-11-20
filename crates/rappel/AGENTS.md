@@ -99,12 +99,14 @@ The binary (vision 6.1): it wires the library crates together. The root
   a double, middle or right click does what the `action-*-click-titlebar`
   settings say, where lower and toggle-shade do nothing, as in GTK on
   Wayland, and a click on a button minimizes the window, maximizes or
-  restores it, or ends rappel. A click on a tab stays the tab's. Around the
-  window a transparent margin
-  of 12 px takes the resize, with corners 24 px long, as GTK draws it,
-  except while the window is maximized or fullscreen. On a GPU without
-  premultiplied alpha the window has no margin, and a resize starts 5 px
-  inside its edges.
+  restores it, or ends rappel. A click on a tab stays the tab's.
+- Window mode takes the frame of a libadwaita window (`FrameStyle`) in a
+  transparent margin of 25 px, except while the window is maximized or
+  fullscreen, when it has neither. The 12 px of the margin nearest the
+  window take the resize, with corners 24 px long, as GTK takes it, and
+  the rest lets the pointer through to the window below. On a GPU without
+  premultiplied alpha the window has no margin, a line in the border color
+  inside its edges, and a resize starts 5 px inside them.
 - rappel reads `config.kdl`, or the file that `--config` names, once, at
   start, before it connects to Wayland. A named file that does not exist
   stops rappel with `NO_SUCH_FILE` and the usage, and one that cannot be

@@ -2,7 +2,7 @@ use rappel_linux::{Edge, PointerEvent, PointerKind};
 use rappel_ui::{Area, TabBarView};
 use rappel_vt::MouseButton;
 
-pub const MARGIN: u32 = 12;
+pub const REACH: u32 = 12;
 const CORNER: f64 = 24.0;
 const INSIDE: f64 = 5.0;
 
@@ -26,6 +26,7 @@ pub struct Frame {
     pub scale: f64,
     pub margin: u32,
     pub resizable: bool,
+    pub tiled: bool,
     pub controls: (u32, u32),
     pub bar: Bar,
 }
@@ -129,7 +130,7 @@ impl Frame {
             return None;
         }
         let margin = f64::from(self.margin);
-        let outside = margin;
+        let outside = f64::from(REACH.min(self.margin));
         let inside = if self.margin == 0 { INSIDE } else { 0.0 };
         let (left, top) = (margin, margin);
         let right = f64::from(self.width) - margin;
@@ -181,20 +182,23 @@ fn device(logical: u32, scale: f64) -> u32 {
 mod tests {
     use super::*;
 
+    const MARGIN: u32 = 25;
+
     fn window(margin: u32, resizable: bool) -> Frame {
         Frame {
-            width: 424,
-            height: 324,
+            width: 400 + 2 * margin,
+            height: 300 + 2 * margin,
             scale: 1.0,
             margin,
             resizable,
+            tiled: false,
             controls: (0, 121),
             bar: Bar::Above,
         }
     }
 
     // Exercises the layout of window mode.
-    // Simulates a window of 400 by 300 inside a margin of 12 px, with
+    // Simulates a window of 400 by 300 inside a margin of 25 px, with
     // Ubuntu's three window buttons at the end of its header bar, at scale
     // 1 and at scale 2, and the band, which has neither margin nor window
     // buttons, dropping from the top of the screen and rising from the
@@ -205,8 +209,8 @@ mod tests {
         // The body leaves out the margin, the bar lies at its top, the tab
         // bar in it before the window buttons, and the terminal below.
         let body = Area {
-            x: 12,
-            y: 12,
+            x: 25,
+            y: 25,
             width: 400,
             height: 300,
         };
@@ -223,26 +227,26 @@ mod tests {
         assert_eq!(
             frame.terminal(),
             Area {
-                y: 53,
+                y: 66,
                 height: 259,
                 ..body
             }
         );
-        assert_eq!(frame.terminal_origin(), (12.0, 53.0));
+        assert_eq!(frame.terminal_origin(), (25.0, 66.0));
         // Buttons at the start push the tab bar right.
         let start = Frame {
             controls: (47, 0),
             ..frame
         };
-        assert_eq!((start.tab_bar().x, start.tab_bar().width), (59, 353));
+        assert_eq!((start.tab_bar().x, start.tab_bar().width), (72, 353));
         // At scale 2 the device pixels double, and the logical places stay.
         let double = Frame {
             scale: 2.0,
             ..frame
         };
-        assert_eq!(double.device(), (848, 648));
-        assert_eq!(double.terminal().y, 106);
-        assert_eq!(double.terminal_origin(), (12.0, 53.0));
+        assert_eq!(double.device(), (900, 700));
+        assert_eq!(double.terminal().y, 132);
+        assert_eq!(double.terminal_origin(), (25.0, 66.0));
         // The band that drops from the top holds the terminal and the tab
         // bar under it, on its free edge.
         let band = Frame {
@@ -255,21 +259,21 @@ mod tests {
         let whole = Area {
             x: 0,
             y: 0,
-            width: 424,
-            height: 324,
+            width: 450,
+            height: 350,
         };
         assert_eq!(band.body(), whole);
         assert_eq!(
             band.terminal(),
             Area {
-                height: 283,
+                height: 309,
                 ..whole
             }
         );
         assert_eq!(
             band.tab_bar(),
             Area {
-                y: 283,
+                y: 309,
                 height: 41,
                 ..whole
             }
@@ -290,7 +294,7 @@ mod tests {
             risen.terminal(),
             Area {
                 y: 41,
-                height: 283,
+                height: 309,
                 ..whole
             }
         );
@@ -306,10 +310,10 @@ mod tests {
             ..window(MARGIN, true)
         };
         // The bar covers 41 px under the margin, 82 device pixels.
-        assert!(frame.in_bar(100.0, 12.0));
-        assert!(frame.in_bar(100.0, 52.9));
-        assert!(!frame.in_bar(100.0, 53.0));
-        assert!(!frame.in_bar(5.0, 20.0));
+        assert!(frame.in_bar(100.0, 25.0));
+        assert!(frame.in_bar(100.0, 65.9));
+        assert!(!frame.in_bar(100.0, 66.0));
+        assert!(!frame.in_bar(20.0, 30.0));
         // The views take the place of the pointer in device pixels.
         assert_eq!(frame.device_point(12.0, 49.0), (24, 98));
         assert_eq!(frame.device_point(100.25, 60.0), (200, 120));
@@ -317,28 +321,34 @@ mod tests {
 
     // Exercises where a press resizes the window.
     // Simulates the pointer in the margin along each edge and near each
-    // corner, in the header bar and in the terminal, and the same window
-    // maximized, which takes no resize.
+    // corner, farther out than the reach of the resize, in the header bar
+    // and in the terminal, and the same window maximized, which takes no
+    // resize.
     #[test]
-    fn resizes_from_the_margin_with_corners_24_px_long() {
+    fn resizes_from_12_px_of_the_margin_with_corners_24_px_long() {
         let frame = window(MARGIN, true);
-        // The edges, in the middle of each side.
-        assert_eq!(frame.edge(5.0, 160.0), Some(Edge::Left));
-        assert_eq!(frame.edge(418.0, 160.0), Some(Edge::Right));
-        assert_eq!(frame.edge(200.0, 2.0), Some(Edge::Top));
-        assert_eq!(frame.edge(200.0, 320.0), Some(Edge::Bottom));
+        // The edges, in the middle of each side, within 12 px of the
+        // window.
+        assert_eq!(frame.edge(20.0, 175.0), Some(Edge::Left));
+        assert_eq!(frame.edge(430.0, 175.0), Some(Edge::Right));
+        assert_eq!(frame.edge(225.0, 20.0), Some(Edge::Top));
+        assert_eq!(frame.edge(225.0, 330.0), Some(Edge::Bottom));
         // The corners reach 24 px along each side of the window.
-        assert_eq!(frame.edge(2.0, 2.0), Some(Edge::TopLeft));
-        assert_eq!(frame.edge(30.0, 5.0), Some(Edge::TopLeft));
-        assert_eq!(frame.edge(5.0, 35.0), Some(Edge::TopLeft));
-        assert_eq!(frame.edge(5.0, 36.0), Some(Edge::Left));
-        assert_eq!(frame.edge(390.0, 5.0), Some(Edge::TopRight));
-        assert_eq!(frame.edge(420.0, 300.0), Some(Edge::BottomRight));
-        assert_eq!(frame.edge(20.0, 318.0), Some(Edge::BottomLeft));
+        assert_eq!(frame.edge(15.0, 15.0), Some(Edge::TopLeft));
+        assert_eq!(frame.edge(45.0, 20.0), Some(Edge::TopLeft));
+        assert_eq!(frame.edge(20.0, 48.0), Some(Edge::TopLeft));
+        assert_eq!(frame.edge(20.0, 49.0), Some(Edge::Left));
+        assert_eq!(frame.edge(410.0, 20.0), Some(Edge::TopRight));
+        assert_eq!(frame.edge(430.0, 320.0), Some(Edge::BottomRight));
+        assert_eq!(frame.edge(40.0, 330.0), Some(Edge::BottomLeft));
+        // Farther out the margin only holds the shadow.
+        assert_eq!(frame.edge(12.9, 175.0), None);
+        assert_eq!(frame.edge(5.0, 175.0), None);
+        assert_eq!(frame.edge(225.0, 340.0), None);
         // Inside the window the pointer is the bar's or the terminal's.
-        assert_eq!(frame.edge(12.0, 12.0), None);
-        assert_eq!(frame.edge(200.0, 100.0), None);
-        assert_eq!(frame.edge(411.9, 311.9), None);
+        assert_eq!(frame.edge(25.0, 25.0), None);
+        assert_eq!(frame.edge(225.0, 100.0), None);
+        assert_eq!(frame.edge(424.9, 324.9), None);
         // A maximized window takes no resize.
         assert_eq!(window(0, false).edge(2.0, 2.0), None);
     }
@@ -380,22 +390,22 @@ mod tests {
         let left = PointerKind::Press(MouseButton::Left);
         let wheel = PointerKind::Wheel { x: 0, y: 1 };
         // A left press in the margin resizes, and reaches nothing else.
-        let hit = frame.hit(&event(left, 5.0, 160.0), false, false);
+        let hit = frame.hit(&event(left, 20.0, 175.0), false, false);
         assert_eq!(
             (hit.edge, hit.resize, hit.content),
             (Some(Edge::Left), true, false)
         );
         // A wheel or a motion there shows the edge and goes nowhere.
-        let hit = frame.hit(&event(wheel, 5.0, 160.0), false, false);
+        let hit = frame.hit(&event(wheel, 20.0, 175.0), false, false);
         assert_eq!(
             (hit.edge, hit.resize, hit.content),
             (Some(Edge::Left), false, false)
         );
-        let hit = frame.hit(&event(PointerKind::Motion, 5.0, 160.0), false, false);
+        let hit = frame.hit(&event(PointerKind::Motion, 20.0, 175.0), false, false);
         assert_eq!((hit.resize, hit.content), (false, false));
         // While a press is held, the margin is the content's, as a drag
         // that selects goes past the window.
-        let hit = frame.hit(&event(PointerKind::Motion, 5.0, 160.0), true, false);
+        let hit = frame.hit(&event(PointerKind::Motion, 20.0, 175.0), true, false);
         assert_eq!(
             hit,
             Hit {
@@ -406,7 +416,7 @@ mod tests {
         );
         // A leave always reaches the content, and inside the window
         // everything does.
-        let hit = frame.hit(&event(PointerKind::Leave, 5.0, 160.0), false, false);
+        let hit = frame.hit(&event(PointerKind::Leave, 20.0, 175.0), false, false);
         assert!(hit.content && hit.edge.is_none());
         let hit = frame.hit(&event(left, 200.0, 100.0), false, false);
         assert_eq!(

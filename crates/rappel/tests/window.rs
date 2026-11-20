@@ -76,8 +76,8 @@ fn shown(session: &mut Session, rappel: &mut Client) -> Window {
             let Some(window) = focused(session, APP_ID)? else {
                 return Ok(None);
             };
-            let corner = ((window.x + 3) as u32, (window.y + 3) as u32);
-            let pixel = rgb(session.frame()?.pixel(corner.0, corner.1));
+            let top = ((window.x + 20) as u32, (window.y + 3) as u32);
+            let pixel = rgb(session.frame()?.pixel(top.0, top.1));
             Ok((pixel == BAR).then_some(window))
         })
         .unwrap()
@@ -163,7 +163,7 @@ fn keeps_the_window_when_it_loses_the_focus() {
     // full block in the top left corner of the sample.
     let mut rappel = start(&mut session, &["--window"]);
     let window = shown(&mut session, &mut rappel);
-    let bar = ((window.x + 3) as u32, (window.y + 3) as u32);
+    let bar = ((window.x + 20) as u32, (window.y + 3) as u32);
     let block = ((window.x + 3) as u32, (window.y + TOP + 3) as u32);
     session
         .wait_for("the sample in the window", |session| {
@@ -232,7 +232,7 @@ fn shows_the_title_in_its_tab_and_the_window_buttons() {
     // middle of a disc of 24 px.
     let frame = session.frame().unwrap();
     let (x, y) = (window.x, window.y);
-    assert_eq!(rgb(frame.pixel((x + 3) as u32, (y + 3) as u32)), BAR);
+    assert_eq!(rgb(frame.pixel((x + 20) as u32, (y + 3) as u32)), BAR);
     assert!(bright(&frame, [x + 20, y + 12, x + 140, y + 34]));
     assert!(!bright(&frame, [x + 3, y + 3, x + 18, y + 34]));
     for from_end in 0..3 {
@@ -458,10 +458,10 @@ fn leaves_the_screen_at_once_when_the_shell_exits() {
 
 // Exercises the margin of window mode on GNOME Shell.
 // Simulates rappel opening its window over the desktop: the margin of
-// 12 px around it shows the desktop, a drag from the margin at the
-// bottom right corner resizes the window by the drag but not below the
-// smallest window, and a maximized window has no margin, so that its
-// header bar reaches the corner of the work area.
+// 25 px around it shows the desktop past the shadow, a drag from the 12 px
+// of the margin nearest the bottom right corner resizes the window by the
+// drag but not below the smallest window, and a maximized window has no
+// margin, so that its header bar reaches the corner of the work area.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn resizes_from_a_transparent_margin() {
@@ -470,14 +470,19 @@ fn resizes_from_a_transparent_margin() {
     let desktop = session.frame().unwrap();
     let mut rappel = start(&mut session, &["--window"]);
     let before = shown(&mut session, &mut rappel);
-    // The margin left of the window and below it shows the desktop.
+    // The margin left of the window and below it shows the desktop, which
+    // the shadow no longer darkens 24 px out.
     let frame = session.frame().unwrap();
     for (x, y) in [
-        (before.x - 6, before.y + 100),
-        (before.x + 100, before.y + before.height + 6),
+        (before.x - 24, before.y + 100),
+        (before.x + 100, before.y + before.height + 24),
     ] {
         let (x, y) = (x as u32, y as u32);
-        assert_eq!(frame.pixel(x, y), desktop.pixel(x, y));
+        let near = rgb(frame.pixel(x, y))
+            .iter()
+            .zip(rgb(desktop.pixel(x, y)))
+            .all(|(a, b)| a.abs_diff(b) <= 1);
+        assert!(near, "({x}, {y})");
     }
     // A drag from the margin at the bottom right corner resizes the window
     // by the drag.
@@ -693,6 +698,120 @@ fn minimizes_and_maximizes_from_the_window_buttons() {
         .wait_for("the window to minimize on a middle click", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
             Ok(minimized(session, &again).then_some(()))
+        })
+        .unwrap();
+}
+
+fn erf(x: f64) -> f64 {
+    let a = x.abs();
+    let t = 1.0 / (1.0 + 0.327_591_1 * a);
+    let poly = ((((1.061_405_429 * t - 1.453_152_027) * t + 1.421_413_741) * t - 0.284_496_736)
+        * t
+        + 0.254_829_592)
+        * t;
+    x.signum() * (1.0 - poly * (-a * a).exp())
+}
+
+// The share of the desktop that libadwaita's shadows of a window with the
+// focus cover a pixel out from the straight edge of the window.
+fn shadow(out: f64) -> f64 {
+    let cast = |blur: f64, spread: f64, alpha: f64| {
+        let sigma = blur / 2.0;
+        alpha * (0.5 - 0.5 * erf((out - spread) / (sigma * 2f64.sqrt())))
+    };
+    let line = if out < 1.0 { 0.05 } else { 0.0 };
+    1.0 - (1.0 - cast(14.0, 5.0, 0.15)) * (1.0 - cast(5.0, 2.0, 0.1)) * (1.0 - line)
+}
+
+fn close_to(pixel: [u8; 3], wanted: [f64; 3], tolerance: f64) -> bool {
+    pixel
+        .iter()
+        .zip(wanted)
+        .all(|(&got, want)| (f64::from(got) - want).abs() <= tolerance)
+}
+
+// Exercises the frame of a libadwaita window on GNOME Shell.
+// Simulates rappel opening its window over the desktop: the corners are
+// rounded, the shadow darkens the desktop around the window, also beyond
+// the arc of a corner, a line of white at 7% runs inside its edge, the
+// pointer goes through the shadow farther than 12 px out, and the
+// maximized window has none of them.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn draws_the_frame_of_a_libadwaita_window() {
+    logs();
+    let mut session = session(1);
+    let desktop = session.frame().unwrap();
+    let mut rappel = start(&mut session, &["--window"]);
+    let window = shown(&mut session, &mut rappel);
+    let frame = session.frame().unwrap();
+    let (x, y) = (window.x, window.y);
+    let at = |x: i32, y: i32| rgb(frame.pixel(x as u32, y as u32));
+    let under = |x: i32, y: i32| rgb(desktop.pixel(x as u32, y as u32)).map(f64::from);
+    // The corner of the window lies outside its rounded corner, 4 px out
+    // from its arc, where the shadow covers the desktop.
+    let out = 15.0 - 13.5_f64.hypot(13.5);
+    let wanted = under(x + 1, y + 1).map(|c| c * (1.0 - shadow(-out)));
+    let got = at(x + 1, y + 1);
+    assert!(close_to(got, wanted, 3.0), "corner: {got:?} {wanted:?}");
+    // Inside the top and the left edge runs a line of white at 7% over the
+    // bar and over the terminal.
+    let over = |color: [u8; 3]| color.map(|c| f64::from(c) + (255.0 - f64::from(c)) * 0.07);
+    assert!(
+        close_to(at(x + 100, y), over(BAR), 1.5),
+        "{:?}",
+        at(x + 100, y)
+    );
+    let background = theme().palette.background;
+    let terminal = [background.r, background.g, background.b];
+    assert!(
+        close_to(at(x, y + 200), over(terminal), 1.5),
+        "{:?}",
+        at(x, y + 200)
+    );
+    // Out from the left edge the shadows darken the desktop, by less the
+    // farther out.
+    for out in [0, 4, 10, 20] {
+        let wanted = under(x - 1 - out, y + 200).map(|c| c * (1.0 - shadow(f64::from(out) + 0.5)));
+        let got = at(x - 1 - out, y + 200);
+        assert!(
+            close_to(got, wanted, 2.0),
+            "{out} px out: {got:?} {wanted:?}"
+        );
+    }
+    // The 12 px of the margin nearest the window take the pointer, and
+    // farther out GNOME Shell picks what lies below, as the input region of
+    // the window ends there. The pick mode 1 is Clutter's reactive mode.
+    let picked = |x: i32, y: i32| -> String {
+        session
+            .eval(&format!(
+                "let a = global.stage.get_actor_at_pos(1, {x}, {y});
+                while (a && !a.meta_window) a = a.get_parent();
+                a ? a.meta_window.get_wm_class() ?? '' : ''"
+            ))
+            .unwrap()
+    };
+    assert_eq!(picked(x - 6, y + 200), APP_ID);
+    assert_ne!(picked(x - 20, y + 200), APP_ID);
+    // Maximized by a double click right of the tabs, the window has square
+    // corners and no outline.
+    double_click(&session, empty_bar(&window));
+    let area: [i32; 4] = session
+        .eval(
+            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
+            [a.x, a.y, a.width, a.height]",
+        )
+        .unwrap();
+    session
+        .wait_for("the square corner of the maximized window", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let Some(window) = focused(session, APP_ID)? else {
+                return Ok(None);
+            };
+            let frame = session.frame()?;
+            let corner = rgb(frame.pixel(area[0] as u32, area[1] as u32));
+            let edge = rgb(frame.pixel(area[0] as u32, (area[1] + 200) as u32));
+            Ok((maximized(session, &window) && corner == BAR && edge == terminal).then_some(()))
         })
         .unwrap();
 }
