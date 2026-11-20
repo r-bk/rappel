@@ -119,7 +119,10 @@ Ubuntu 26.04 LTS ships GNOME 50
   and KDE Plasma show; a GNOME without that extension shows none. Its
   About item opens a window, with a close button only, that shows rappel's
   version, the git commit it was built from, the build time and the
-  copyright notice.
+  copyright notice. A click on the version, the commit or the build time
+  copies it to the clipboard, as libadwaita's About dialog copies its
+  version
+  ([adw-about-dialog.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-about-dialog.c#L1425-L1445)).
 - The dock and the dash list the same commands as actions of rappel's
   desktop file, on every GNOME.
 - rappel has icons of its own: an app icon in GNOME's style and a symbolic
