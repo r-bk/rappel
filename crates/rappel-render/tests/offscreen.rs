@@ -5,7 +5,10 @@ use rappel_text::{
     Antialias, Bitmap, Face, Format, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions,
     Shaper, Skrifa, SubpixelOrder,
 };
-use rappel_ui::{Area, Corner, Decoration, Glyph, LineStyle, Quadrant, Rect, Rgba, Row, Scene};
+use rappel_ui::{
+    Area, Corner, Decoration, Glyph, LineStyle, Quadrant, Rect, Rgba, Row, Scene, Shadow,
+    WindowFrame,
+};
 
 const ADWAITA_MONO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -62,6 +65,7 @@ impl Drawing {
             height: self.height,
             background: self.background,
             body: None,
+            frame: None,
             opacity: self.opacity,
             zoom: 1.0,
             offset: 0,
@@ -95,6 +99,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
         height: HEIGHT,
         background: DARK,
         body: None,
+        frame: None,
         opacity: 1.0,
         zoom: 1.0,
         offset: 0,
@@ -397,7 +402,79 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
         }
     }
     paint(&mut pixels, scene, &scene.strips, 0, blend);
+    if let Some(frame) = &scene.frame {
+        frame_reference(&mut pixels, scene, frame);
+    }
     pixels
+}
+
+fn distance_to((x, y): (f64, f64), [left, top, width, height]: [f64; 4], radius: f64) -> f64 {
+    let (half_x, half_y) = (width / 2.0, height / 2.0);
+    let r = radius.min(half_x).min(half_y);
+    let qx = (x - left - half_x).abs() - half_x + r;
+    let qy = (y - top - half_y).abs() - half_y + r;
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+}
+
+fn erf(x: f64) -> f64 {
+    let a = x.abs();
+    let t = 1.0 / (1.0 + 0.327_591_1 * a);
+    let poly = ((((1.061_405_429 * t - 1.453_152_027) * t + 1.421_413_741) * t - 0.284_496_736)
+        * t
+        + 0.254_829_592)
+        * t;
+    x.signum() * (1.0 - poly * (-a * a).exp())
+}
+
+fn frame_reference(pixels: &mut [u8], scene: &Scene, frame: &WindowFrame) {
+    let area = frame.area;
+    let bounds = [area.x, area.y, area.width as i32, area.height as i32].map(f64::from);
+    let radius = f64::from(frame.radius.min(area.width / 2).min(area.height / 2));
+    let grown = |by: f64| {
+        [
+            bounds[0] - by,
+            bounds[1] - by,
+            bounds[2] + 2.0 * by,
+            bounds[3] + 2.0 * by,
+        ]
+    };
+    let blend = |pixel: &mut [u8], color: [f64; 4], coverage: f64| {
+        for c in 0..4 {
+            let old = f64::from(pixel[c]) / 255.0;
+            let new = color[c] * coverage + old * (1.0 - color[3] * coverage);
+            pixel[c] = (new * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    };
+    for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (i as u32 % scene.width, i as u32 / scene.width);
+        let p = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+        let inside = (0.5 - distance_to(p, bounds, radius)).clamp(0.0, 1.0);
+        let near =
+            |at: f64, start: f64, length: f64| at < start + radius || at >= start + length - radius;
+        if near(p.0, bounds[0], bounds[2]) && near(p.1, bounds[1], bounds[3]) {
+            for channel in pixel.iter_mut() {
+                *channel = (f64::from(*channel) * inside).round() as u8;
+            }
+        }
+        for shadow in frame.shadows.iter().rev() {
+            let sigma = f64::from(shadow.blur) / 2.0;
+            let spread = f64::from(shadow.spread);
+            let corner = if radius > 0.0 { radius + spread } else { 0.0 };
+            let d = distance_to(p, grown(spread), corner);
+            let cast = if sigma > 0.0 {
+                0.5 - 0.5 * erf(d / (sigma * 2f64.sqrt()))
+            } else {
+                (0.5 - d).clamp(0.0, 1.0)
+            };
+            blend(pixel, faded(shadow.color, scene), cast * (1.0 - inside));
+        }
+        if let Some((width, color)) = frame.outline {
+            let width = f64::from(width);
+            let inner = distance_to(p, grown(-width), (radius - width).max(0.0));
+            let ring = inside - (0.5 - inner).clamp(0.0, 1.0);
+            blend(pixel, faded(color, scene), ring);
+        }
+    }
 }
 
 fn paint(pixels: &mut [u8], scene: &Scene, rows: &[Row], shift: i32, blend: &Blend) {
@@ -1722,4 +1799,96 @@ fn draws_the_frame_smaller_around_its_middle_at_a_zoom() {
     assert_eq!(pixel(&frame, 16, 8), [0, 255, 0, 255]);
     assert_eq!(pixel(&frame, 2, 2), [0, 0, 0, 0]);
     assert_eq!(pixel(&frame, 29, 13), [0, 0, 0, 0]);
+}
+
+// Exercises the frame of a window.
+// Simulates a window of 40 by 20 px inside a margin, with corners of 6 px,
+// two shadows, one blurred and spread and one a line of 1 px, an outline
+// of 1 px inside its edge, and strips over its top and bottom edges that
+// the corners cut; then the frame of a tiled window, a line outside its
+// square corners.
+#[test]
+fn draws_the_frame_of_a_window() {
+    let body = Area {
+        x: 12,
+        y: 6,
+        width: 40,
+        height: 20,
+    };
+    let shadows = [
+        Shadow {
+            blur: 8.0,
+            spread: 2.0,
+            color: Rgba { a: 38, ..BLACK },
+        },
+        Shadow {
+            blur: 0.0,
+            spread: 1.0,
+            color: Rgba { a: 13, ..BLACK },
+        },
+    ];
+    let fills = [rect(12, 0, (40, 4), LIGHT), rect(12, 16, (40, 4), LIGHT)];
+    let strip = Row {
+        id: 1,
+        y: 6,
+        damaged: true,
+        backgrounds: &fills,
+        corners: &[],
+        glyphs: &[],
+        decorations: &[],
+    };
+    let outline = Rgba { a: 77, ..WHITE };
+    let scene = Scene {
+        body: Some(body),
+        frame: Some(WindowFrame {
+            area: body,
+            radius: 6,
+            shadows: &shadows,
+            outline: Some((1, outline)),
+        }),
+        strips: vec![strip],
+        ..band(&[])
+    };
+    let mut renderer = renderer();
+    for _ in 0..2 {
+        let frame = renderer.draw(&scene).unwrap();
+        assert_close(&frame, &scene);
+        // The corners cut the strips, so the pixel at the corner of the
+        // body holds only the shadows, and the middle of the body keeps
+        // its background under the outline of white at 30%.
+        let corner = pixel(&frame, 12, 6);
+        assert!(corner[3] < 40, "{corner:?}");
+        assert_eq!(pixel(&frame, 32, 16), [DARK.r, DARK.g, DARK.b, 255]);
+        let edge = pixel(&frame, 32, 6);
+        assert!(edge[0] > LIGHT.r && edge[3] == 255, "{edge:?}");
+        // Above the body only black shadows lie, darkest at the edge, and
+        // the far corner of the margin stays clear.
+        let above = pixel(&frame, 32, 5);
+        assert_eq!(above[..3], [0, 0, 0]);
+        assert!(above[3] > pixel(&frame, 32, 1)[3], "{above:?}");
+        assert_eq!(pixel(&frame, 0, 0), [0; 4]);
+    }
+    // A tiled window has square corners and a line of 1 px in the border
+    // color outside its edge.
+    let border = Rgba { a: 38, ..WHITE };
+    let line = [Shadow {
+        blur: 0.0,
+        spread: 1.0,
+        color: border,
+    }];
+    let tiled = Scene {
+        frame: Some(WindowFrame {
+            area: body,
+            radius: 0,
+            shadows: &line,
+            outline: None,
+        }),
+        ..scene
+    };
+    let frame = renderer.draw(&tiled).unwrap();
+    assert_close(&frame, &tiled);
+    assert_eq!(pixel(&frame, 11, 16), [38, 38, 38, 38]);
+    assert_eq!(pixel(&frame, 11, 5), [38, 38, 38, 38]);
+    assert_eq!(pixel(&frame, 10, 16), [0; 4]);
+    assert_eq!(pixel(&frame, 12, 6), [LIGHT.r, LIGHT.g, LIGHT.b, 255]);
 }

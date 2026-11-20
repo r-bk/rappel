@@ -179,6 +179,7 @@ impl TerminalView {
             height,
             background: layout.background,
             body: None,
+            frame: None,
             opacity: 1.0,
             zoom: 1.0,
             offset: layout.offset,

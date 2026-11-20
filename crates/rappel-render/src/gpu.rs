@@ -16,6 +16,7 @@ use crate::{
     errors::kind::*,
     faded, opacity, premultiplied,
     rows::{Draws, Held, INSTANCE_WORDS, Kind, Layer, Runs, Slots},
+    window_frame::FramePass,
     zoom,
     zoom::Zoom,
 };
@@ -123,6 +124,7 @@ pub(crate) struct Gpu {
     gray: Pass,
     lcd: Option<Pass>,
     shapes: Shapes,
+    frames: FramePass,
     slots: Slots,
     held: HashMap<(Part, u64), Held>,
     once: Vec<Held>,
@@ -267,6 +269,7 @@ impl Gpu {
             )
         });
         let shapes = Shapes::new(&device, &globals, slots.buffer(), target);
+        let frames = FramePass::new(&device, &shapes.layout, target);
         Ok(Gpu {
             device,
             queue,
@@ -281,6 +284,7 @@ impl Gpu {
             gray,
             lcd,
             shapes,
+            frames,
             slots,
             held: HashMap::new(),
             once: Vec::new(),
@@ -336,6 +340,8 @@ impl Gpu {
         draws.cursor = 0..cursor.len();
         draws.clip = clip(scene);
         draws.frame = [scene.width, scene.height];
+        self.frames
+            .prepare(&self.device, &self.queue, scene.frame.as_ref());
         self.slots.set(CURSOR_SLOT, shift(scene));
         for layer in [
             &self.gray.layer,
@@ -687,6 +693,7 @@ impl Gpu {
             let [width, height] = draws.frame;
             render.set_scissor_rect(0, 0, width, height);
             self.draw_runs(&mut render, &draws.strips);
+            self.frames.draw(&mut render, &self.shapes.bind_group);
         }
         encoder
     }
