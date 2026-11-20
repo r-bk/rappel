@@ -1,4 +1,5 @@
 mod about;
+mod controls;
 mod fonts;
 mod palette;
 mod scene;
@@ -10,6 +11,7 @@ mod terminal;
 mod theme;
 
 pub use about::AboutView;
+pub use controls::{Control, ControlsView};
 pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use palette::Palette;
 pub use scene::{Area, Corner, Decoration, Glyph, LineStyle, Quadrant, Rect, Rgba, Row, Scene};

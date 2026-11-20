@@ -78,6 +78,17 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   dragged tab, hover, side, focus, colors, width, scale, fonts or left
   edge change, and finds what the pointer hits at a place in the pixels
   of the scene, from its last layout, the dragged tab first.
+- `ControlsView` lays out the window buttons of the header bar of window
+  mode from `button-layout`, as GTK 4 reads it: the part before the colon
+  at the start of the bar and the part after it at the end, or the whole
+  layout at both ends when it has no colon, with minimize, maximize and
+  close and no other button. It takes the sizes of libadwaita's window
+  buttons in a header bar: 34 px each, 3 px apart, 7 px from the edge of
+  the window and 6 px from the tabs, with a disc of 24 px in the foreground
+  at 10%, 15% under the pointer and 30% while pressed, ringed in the border
+  color with high contrast, around an icon of 16 px that it draws itself.
+  Under each group it draws the color and the line of the tab bar, which
+  the binary gives the width between the groups.
 - `TabListView` lays out the tab list as two rows drawn over the
   terminal: its frame, and its selected row with the text. It grows from
   the edge of the bar that the binary gives away from the bar, and shows

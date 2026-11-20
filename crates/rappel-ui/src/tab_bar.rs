@@ -463,6 +463,10 @@ impl TabBarView {
         device(HEIGHT, scale).max(1) as u32
     }
 
+    pub fn min_width(scale: f64) -> u32 {
+        (2 * (device(BUTTON, scale) + device(MARGIN, scale))) as u32
+    }
+
     pub fn set_titles<'a>(&mut self, titles: impl IntoIterator<Item = &'a str>) {
         let mut count = 0;
         for (index, title) in titles.into_iter().enumerate() {
@@ -1031,6 +1035,13 @@ mod tests {
         assert_eq!((button.x, button.y), (776, 307));
         let double = view.list_button(2.0, (0, 0), 1600);
         assert_eq!((double.x, double.y, double.width), (1532, 14, 56));
+        // The bar keeps room for its two buttons and the margin before
+        // each, which the header bar of window mode leaves it.
+        assert_eq!(TabBarView::min_width(1.0), 68);
+        let mut narrow = super::tests::view(&["one"], 0, false);
+        lay_out(&mut narrow, 1.0, 68);
+        assert_eq!(narrow.hit((20, 20)), Some(TabHit::NewTab));
+        assert_eq!(narrow.hit((50, 20)), Some(TabHit::List));
     }
 
     fn slot(tab: Option<usize>, weight: f64, shift: f64) -> Slot {
