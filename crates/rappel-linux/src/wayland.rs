@@ -540,6 +540,12 @@ impl Platform {
         }
     }
 
+    pub fn minimize(&self) {
+        if let Some(toplevel) = &self.state.toplevel {
+            toplevel.window.set_minimized();
+        }
+    }
+
     pub fn toggle_maximized(&self) {
         if let Some(toplevel) = &self.state.toplevel {
             if self.state.maximized {

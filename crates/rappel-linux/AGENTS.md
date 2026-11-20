@@ -66,6 +66,7 @@ The root `AGENTS.md` applies; these invariants add to it.
 - `Event::Configure` also tells whether the window is maximized,
   fullscreen or tiled on an edge, as the latest configure says, for the
   header bar and the frame of window mode.
+- `minimize` asks the compositor to minimize the window of window mode.
 - A configure that leaves the size of window mode to rappel before the
   binary has set one gives the window `FALLBACK_SIZE`, and a later
   `set_window_size` resizes it, since the binary sets the size only once
