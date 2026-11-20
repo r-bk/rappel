@@ -109,6 +109,13 @@ The root `AGENTS.md` applies; these invariants add to it.
   `follow_desktop` does not wait for it. `first_desktop` runs the event
   loop until the first one comes or a deadline passes, and keeps the other
   events for the next `dispatch`.
+- The thread of the desktop's settings also asks the systemd user manager
+  for a scope that holds the shell of each tab, with `StartTransientUnit`
+  and `NO_AUTO_START`, when `follow_desktop` finds in `/proc/self/cgroup`
+  that rappel runs in a unit of the user manager. `Scopes::add` hands it
+  the shell without waiting, and shells that come before the first
+  `ReadAll` wait for it. A call that fails is logged, and the tab runs on.
+  Once the thread has ended, the shells of new tabs get no scope.
 - The top-bar icon is a StatusNotifierItem at `/StatusNotifierItem`, with
   its dbusmenu menu at `/MenuBar`. It registers that path with
   `org.kde.StatusNotifierWatcher`, which takes the bus name from the

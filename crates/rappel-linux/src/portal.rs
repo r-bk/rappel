@@ -1,4 +1,10 @@
-use std::{collections::HashMap, future::poll_fn, pin::Pin, task::Poll, thread};
+use std::{
+    collections::HashMap,
+    future::poll_fn,
+    pin::Pin,
+    task::{Context, Poll},
+    thread,
+};
 
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 use zbus::{
@@ -320,26 +326,29 @@ pub(crate) async fn signals(
 }
 
 pub(crate) async fn next(streams: &mut [&mut MessageStream]) -> Result<(usize, Message), Error> {
-    let (index, item) = poll_fn(|cx| {
-        for (index, stream) in streams.iter_mut().enumerate() {
-            if let Poll::Ready(item) = Pin::new(&mut **stream).poll_next(cx) {
-                return Poll::Ready((index, item));
-            }
-        }
-        Poll::Pending
-    })
-    .await;
-    match item {
-        Some(Ok(message)) => Ok((index, message)),
-        Some(Err(error)) => {
-            tracing::warn!(%error, "the portal connection failed");
-            PORTAL_FAILED.into()
-        }
-        None => {
-            tracing::warn!("the session bus closed the connection");
-            PORTAL_FAILED.into()
+    poll_fn(|cx| poll_next(streams, cx)).await
+}
+
+pub(crate) fn poll_next(
+    streams: &mut [&mut MessageStream],
+    cx: &mut Context<'_>,
+) -> Poll<Result<(usize, Message), Error>> {
+    for (index, stream) in streams.iter_mut().enumerate() {
+        if let Poll::Ready(item) = Pin::new(&mut **stream).poll_next(cx) {
+            return Poll::Ready(match item {
+                Some(Ok(message)) => Ok((index, message)),
+                Some(Err(error)) => {
+                    tracing::warn!(%error, "the portal connection failed");
+                    PORTAL_FAILED.into()
+                }
+                None => {
+                    tracing::warn!("the session bus closed the connection");
+                    PORTAL_FAILED.into()
+                }
+            });
         }
     }
+    Poll::Pending
 }
 
 pub(crate) fn bad_reply(error: zbus::Error) -> Error {
