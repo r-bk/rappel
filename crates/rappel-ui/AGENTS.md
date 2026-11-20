@@ -72,12 +72,22 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   bottom. It lays out again only when its titles, active tab, hover,
   side, focus, colors, width, scale, fonts or left edge change, and finds
   what the pointer hits at a place in the pixels of the scene, from its
-  last layout. It looks at no more characters of a title than the title
-  has pixels of room, so that a title of characters that do not advance
-  stops too.
-- The tab bar places no more of a title than fits, as the strip does,
-  and a title cut short fades out over its last 18 px, as libadwaita's
-  tabs do.
+  last layout.
+- `TabListView` lays out the tab list as two rows drawn over the
+  terminal: its frame, and its selected row with the text. It grows from
+  the edge of the bar that the binary gives away from the bar, and shows
+  under its filter line, which always shows, the rows that fit before the
+  limit it is given. It filters the titles by the typed text, ignoring
+  case, keeps the chosen tab selected while it matches, and scrolls the
+  least it can to keep the selected row in view. It ignores typed control
+  characters, and finds the row under the pointer at a place in the
+  pixels of the scene. Its beam follows the advance of the typed text,
+  spaces included.
+- The tab bar and the tab list place no more of a title than fits, as the
+  strip does, and a title cut short fades out over its last 18 px, as
+  libadwaita's tabs do. They look at no more characters of a title than
+  the title has pixels of room, so that a title of characters that do not
+  advance stops too.
 - Building a scene never panics, whatever a snapshot holds.
 - `Theme::gnome` builds rappel's own themes from GNOME's palette and the
   colors of libadwaita, for a color scheme, an accent and high contrast.

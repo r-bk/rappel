@@ -1,0 +1,724 @@
+use std::rc::Rc;
+
+use rappel_text::{CellMetrics, Error, GlyphKey, Icon, draw_icon};
+
+use crate::{
+    Fonts, Glyph, Placed, Rect, Row, TabListColors,
+    shapes::{Layer, Line, device},
+};
+
+const WIDTH: f64 = 320.0;
+const MARGIN: f64 = 6.0;
+const BORDER: f64 = 1.0;
+const PADDING: f64 = 6.0;
+const ROW: f64 = 32.0;
+const RADIUS: f64 = 15.0;
+const ROW_RADIUS: f64 = 9.0;
+const TEXT: f64 = 12.0;
+const ICON: f64 = 16.0;
+const AFTER_ICON: f64 = 6.0;
+const BEAM: f64 = 1.0;
+const FADE: f64 = 18.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListAnchor {
+    pub right: i32,
+    pub edge: i32,
+    pub limit: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListHit {
+    Row(usize),
+    Inside,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Geometry {
+    scale: f64,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    content: i32,
+    row: i32,
+    visible: usize,
+}
+
+impl Geometry {
+    fn new(scale: f64, anchor: ListAnchor, matches: usize) -> Geometry {
+        let margin = device(MARGIN, scale);
+        let chrome = 2 * (device(BORDER, scale).max(1) + device(PADDING, scale));
+        let row = device(ROW, scale).max(1);
+        let width = device(WIDTH, scale).min(anchor.right - margin).max(0);
+        let room = (anchor.edge - anchor.limit).abs() - margin;
+        let fit = usize::try_from((room - chrome - row) / row).unwrap_or(0);
+        let visible = matches.min(fit);
+        let rows = i32::try_from(visible).unwrap_or(i32::MAX);
+        let height = chrome + row * (1 + rows);
+        let y = if anchor.limit < anchor.edge {
+            anchor.edge - margin - height
+        } else {
+            anchor.edge + margin
+        };
+        Geometry {
+            scale,
+            x: anchor.right - width,
+            y,
+            width,
+            height,
+            content: chrome / 2,
+            row,
+            visible,
+        }
+    }
+
+    fn contains(&self, (x, y): (i32, i32)) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+
+    fn row_at(&self, y: i32) -> Option<usize> {
+        let from = y - self.y - self.content - self.row;
+        if from < 0 {
+            return None;
+        }
+        let index = usize::try_from(from / self.row).ok()?;
+        (index < self.visible).then_some(index)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Text {
+    tab: Option<usize>,
+    x: i32,
+    baseline: i32,
+    end: i32,
+}
+
+#[derive(Default)]
+struct Layout {
+    frame: Layer,
+    content: Layer,
+    search: (i32, i32, i32),
+    texts: Vec<Text>,
+}
+
+impl Layout {
+    fn build(&mut self, view: &TabListView, geometry: &Geometry, cell: CellMetrics) {
+        self.frame.clear();
+        self.content.clear();
+        self.texts.clear();
+        let colors = view.colors;
+        let scale = geometry.scale;
+        let border = device(BORDER, scale).max(1);
+        let radius = device(RADIUS, scale);
+        let (x, y, width, height) = (geometry.x, geometry.y, geometry.width, geometry.height);
+        self.frame
+            .rounded((x, y), (width, height), radius, colors.border);
+        self.frame.rounded(
+            (x + border, y + border),
+            (width - 2 * border, height - 2 * border),
+            radius - border,
+            colors.background,
+        );
+        let left = x + geometry.content;
+        let inner = width - 2 * geometry.content;
+        let text = device(TEXT, scale);
+        let icon = device(ICON, scale).max(1);
+        let middle = (geometry.row - cell.height as i32) / 2 + cell.ascent as i32;
+        let top = y + geometry.content;
+        self.search = (left + text, top + (geometry.row - icon) / 2, icon);
+        self.texts.push(Text {
+            tab: None,
+            x: left + text + icon + device(AFTER_ICON, scale),
+            baseline: top + middle,
+            end: left + inner - text,
+        });
+        let shown = view.matches.iter().skip(view.first).take(geometry.visible);
+        for (place, &tab) in shown.enumerate() {
+            let row_top = top + geometry.row * (1 + i32::try_from(place).unwrap_or(i32::MAX));
+            if view.first + place == view.selected {
+                self.content.rounded(
+                    (left, row_top),
+                    (inner, geometry.row),
+                    device(ROW_RADIUS, scale),
+                    colors.selected,
+                );
+            }
+            self.texts.push(Text {
+                tab: Some(tab),
+                x: left + text,
+                baseline: row_top + middle,
+                end: left + inner - text,
+            });
+        }
+    }
+}
+
+pub struct TabListView {
+    titles: Vec<String>,
+    filter: String,
+    matches: Vec<usize>,
+    selected: usize,
+    first: usize,
+    colors: TabListColors,
+    geometry: Option<Geometry>,
+    shown: Option<u64>,
+    damaged: bool,
+    layout: Layout,
+    glyphs: Vec<Glyph>,
+    placed: Vec<Placed>,
+}
+
+impl TabListView {
+    pub fn new(colors: TabListColors) -> Self {
+        TabListView {
+            titles: Vec::new(),
+            filter: String::new(),
+            matches: Vec::new(),
+            selected: 0,
+            first: 0,
+            colors,
+            geometry: None,
+            shown: None,
+            damaged: true,
+            layout: Layout::default(),
+            glyphs: Vec::new(),
+            placed: Vec::new(),
+        }
+    }
+
+    pub fn open<'a>(&mut self, titles: impl IntoIterator<Item = &'a str>, current: usize) {
+        self.filter.clear();
+        self.first = 0;
+        self.titles.clear();
+        self.titles.extend(titles.into_iter().map(str::to_owned));
+        self.filter_tabs(Some(current));
+    }
+
+    pub fn set_titles<'a>(&mut self, titles: impl IntoIterator<Item = &'a str>) {
+        let mut count = 0;
+        let mut changed = false;
+        for (index, title) in titles.into_iter().enumerate() {
+            match self.titles.get_mut(index) {
+                Some(kept) if kept == title => {}
+                Some(kept) => {
+                    title.clone_into(kept);
+                    changed = true;
+                }
+                None => {
+                    self.titles.push(title.to_owned());
+                    changed = true;
+                }
+            }
+            count = index + 1;
+        }
+        if count < self.titles.len() {
+            self.titles.truncate(count);
+            changed = true;
+        }
+        if changed {
+            self.filter_tabs(self.chosen());
+        }
+    }
+
+    pub fn push(&mut self, text: &str) {
+        if text.chars().any(char::is_control) {
+            return;
+        }
+        self.filter.push_str(text);
+        self.filter_tabs(self.chosen());
+    }
+
+    pub fn pop(&mut self) {
+        if self.filter.pop().is_some() {
+            self.filter_tabs(self.chosen());
+        }
+    }
+
+    pub fn move_selection(&mut self, by: isize) {
+        let last = self.matches.len().saturating_sub(1);
+        let selected = self.selected.saturating_add_signed(by).min(last);
+        self.damaged |= selected != self.selected;
+        self.selected = selected;
+    }
+
+    pub fn select_tab(&mut self, tab: usize) {
+        if let Some(at) = self.matches.iter().position(|&index| index == tab) {
+            self.damaged |= at != self.selected;
+            self.selected = at;
+        }
+    }
+
+    pub fn chosen(&self) -> Option<usize> {
+        self.matches.get(self.selected).copied()
+    }
+
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    pub fn set_colors(&mut self, colors: TabListColors) {
+        self.damaged |= self.colors != colors;
+        self.colors = colors;
+    }
+
+    pub fn hit(&self, at: (i32, i32)) -> Option<ListHit> {
+        let geometry = self.geometry?;
+        if !geometry.contains(at) {
+            return None;
+        }
+        let tab = geometry
+            .row_at(at.1)
+            .and_then(|place| self.matches.get(self.first + place));
+        Some(tab.map_or(ListHit::Inside, |&tab| ListHit::Row(tab)))
+    }
+
+    pub fn rows(
+        &mut self,
+        fonts: &mut Fonts,
+        scale: f64,
+        anchor: ListAnchor,
+    ) -> Result<[Row<'_>; 2], Error> {
+        let cell = fonts.cell(scale)?;
+        let geometry = Geometry::new(scale, anchor, self.matches.len());
+        self.scroll(geometry.visible);
+        let damaged =
+            self.damaged || self.geometry != Some(geometry) || self.shown != Some(fonts.id());
+        if damaged {
+            self.geometry = Some(geometry);
+            self.shown = Some(fonts.id());
+            self.damaged = false;
+            let mut layout = std::mem::take(&mut self.layout);
+            layout.build(self, &geometry, cell);
+            self.layout = layout;
+            self.place(fonts, scale, cell);
+        }
+        Ok([
+            Row {
+                id: 3,
+                y: 0,
+                damaged,
+                backgrounds: &self.layout.frame.fills,
+                corners: &self.layout.frame.corners,
+                glyphs: &[],
+                decorations: &[],
+            },
+            Row {
+                id: 4,
+                y: 0,
+                damaged,
+                backgrounds: &self.layout.content.fills,
+                corners: &self.layout.content.corners,
+                glyphs: &self.glyphs,
+                decorations: &[],
+            },
+        ])
+    }
+
+    fn filter_tabs(&mut self, keep: Option<usize>) {
+        let filter = self.filter.to_lowercase();
+        self.matches.clear();
+        self.matches.extend(
+            self.titles
+                .iter()
+                .enumerate()
+                .filter(|(_, title)| title.to_lowercase().contains(&filter))
+                .map(|(index, _)| index),
+        );
+        self.selected = keep
+            .and_then(|tab| self.matches.iter().position(|&index| index == tab))
+            .unwrap_or(0);
+        self.damaged = true;
+    }
+
+    fn scroll(&mut self, visible: usize) {
+        let first = if visible == 0 || self.selected < self.first {
+            self.selected
+        } else if self.selected >= self.first + visible {
+            self.selected + 1 - visible
+        } else {
+            self.first
+        };
+        let first = first.min(self.matches.len().saturating_sub(visible));
+        self.damaged |= first != self.first;
+        self.first = first;
+    }
+
+    fn place(&mut self, fonts: &mut Fonts, scale: f64, cell: CellMetrics) {
+        self.glyphs.clear();
+        let (x, y, size) = self.layout.search;
+        let size = size as u32;
+        let bitmap = Rc::new(draw_icon(Icon::Search, size));
+        self.glyphs.push(Glyph {
+            x: x + bitmap.left,
+            y: y - bitmap.top,
+            key: Some(GlyphKey::icon(Icon::Search, size)),
+            bitmap,
+            color: self.colors.icon,
+        });
+        let fade = device(FADE, scale).max(1);
+        let color = self.colors.foreground;
+        for text in &self.layout.texts {
+            let line = Line {
+                x: text.x,
+                baseline: text.baseline,
+                end: text.end,
+                color,
+                fade,
+            };
+            let content = match text.tab {
+                Some(tab) => &self.titles[tab],
+                None => &self.filter,
+            };
+            let pen = line.place(fonts, scale, content, &mut self.placed, &mut self.glyphs);
+            if text.tab.is_none() {
+                self.layout.content.fills.push(Rect {
+                    x: (text.x + pen.round() as i32).min(text.end),
+                    y: text.baseline - cell.ascent as i32,
+                    width: device(BEAM, scale).max(1) as u32,
+                    height: cell.height,
+                    color,
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write;
+
+    use rappel_text::{Discovery, RasterKind};
+    use rappel_vt::ColorScheme;
+
+    use super::*;
+    use crate::{FontSpec, Rgba, Theme};
+
+    const CELL: CellMetrics = CellMetrics {
+        width: 8,
+        height: 18,
+        ascent: 14,
+    };
+    const UP: ListAnchor = ListAnchor {
+        right: 794,
+        edge: 400,
+        limit: 0,
+    };
+    const DOWN: ListAnchor = ListAnchor {
+        right: 794,
+        edge: 41,
+        limit: 600,
+    };
+
+    fn colors() -> TabListColors {
+        Theme::gnome(ColorScheme::Dark, None, false).tab_list
+    }
+
+    fn numbered(count: usize) -> Vec<String> {
+        (0..count).map(|index| format!("tab {index}")).collect()
+    }
+
+    fn list(titles: &[String], current: usize) -> TabListView {
+        let mut view = TabListView::new(colors());
+        view.open(titles.iter().map(String::as_str), current);
+        view
+    }
+
+    fn hex(color: Rgba) -> String {
+        let mut out = format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b);
+        if color.a != u8::MAX {
+            write!(out, "/{:02x}", color.a).unwrap();
+        }
+        out
+    }
+
+    fn lay_out(view: &mut TabListView, anchor: ListAnchor) -> Layout {
+        let geometry = Geometry::new(1.0, anchor, view.matches.len());
+        view.scroll(geometry.visible);
+        view.geometry = Some(geometry);
+        let mut layout = Layout::default();
+        layout.build(view, &geometry, CELL);
+        layout
+    }
+
+    fn dump(view: &mut TabListView, anchor: ListAnchor) -> String {
+        let layout = lay_out(view, anchor);
+        let mut out = String::new();
+        for (name, layer) in [("frame", &layout.frame), ("content", &layout.content)] {
+            for rect in &layer.fills {
+                writeln!(
+                    out,
+                    "{name} fill {},{} {}x{} {}",
+                    rect.x,
+                    rect.y,
+                    rect.width,
+                    rect.height,
+                    hex(rect.color)
+                )
+                .unwrap();
+            }
+            for corner in &layer.corners {
+                writeln!(
+                    out,
+                    "{name} corner {},{} r{} {:?} {}",
+                    corner.x,
+                    corner.y,
+                    corner.radius,
+                    corner.center,
+                    hex(corner.color)
+                )
+                .unwrap();
+            }
+        }
+        let (x, y, size) = layout.search;
+        writeln!(out, "search icon at {x},{y} size {size}").unwrap();
+        for text in &layout.texts {
+            let what = match text.tab {
+                Some(tab) => format!("tab {tab}"),
+                None => format!("filter \"{}\"", view.filter),
+            };
+            writeln!(
+                out,
+                "text {what} at {},{} until {}",
+                text.x, text.baseline, text.end
+            )
+            .unwrap();
+        }
+        out
+    }
+
+    fn fonts() -> Option<Fonts> {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return None;
+        }
+        Some(Fonts::new(&FontSpec::new("sans", 11.0), RasterKind::default()).unwrap())
+    }
+
+    fn shells() -> [String; 5] {
+        ["vim", "Cargo build", "htop", "cargo test", "ssh"].map(String::from)
+    }
+
+    // Exercises the layout of a list longer than the room it has.
+    // Simulates 30 tabs, the 26th current, in a band 800 px wide whose bar
+    // sits under a terminal 400 px tall, so that the list grows upward
+    // from the tab-list button.
+    #[test]
+    fn lays_out_a_long_list_upward_from_the_button() {
+        let mut view = list(&numbered(30), 25);
+        // The list is 320 px wide, ends at the right edge of the button and
+        // 6 px above the bar, in a border of 1 px with corners of 15 px. Its
+        // first line holds a search icon of 16 px and, 6 px after it, the
+        // empty filter, and below it the rows that fit the terminal, 32 px
+        // each, scrolled so that the current tab, which is selected, is the
+        // last one in view.
+        insta::assert_snapshot!(dump(&mut view, UP), @r#"
+        frame fill 489,28 290x366 #000000/24
+        frame fill 474,43 15x336 #000000/24
+        frame fill 779,43 15x336 #000000/24
+        frame fill 489,29 290x364 #36363a
+        frame fill 475,43 14x336 #36363a
+        frame fill 779,43 14x336 #36363a
+        frame corner 474,28 r15 BottomRight #000000/24
+        frame corner 779,28 r15 BottomLeft #000000/24
+        frame corner 474,379 r15 TopRight #000000/24
+        frame corner 779,379 r15 TopLeft #000000/24
+        frame corner 475,29 r14 BottomRight #36363a
+        frame corner 779,29 r14 BottomLeft #36363a
+        frame corner 475,379 r14 TopRight #36363a
+        frame corner 779,379 r14 TopLeft #36363a
+        content fill 490,355 288x32 #3584e4/40
+        content fill 481,364 9x14 #3584e4/40
+        content fill 778,364 9x14 #3584e4/40
+        content corner 481,355 r9 BottomRight #3584e4/40
+        content corner 778,355 r9 BottomLeft #3584e4/40
+        content corner 481,378 r9 TopRight #3584e4/40
+        content corner 778,378 r9 TopLeft #3584e4/40
+        search icon at 493,43 size 16
+        text filter "" at 515,56 until 775
+        text tab 16 at 493,88 until 775
+        text tab 17 at 493,120 until 775
+        text tab 18 at 493,152 until 775
+        text tab 19 at 493,184 until 775
+        text tab 20 at 493,216 until 775
+        text tab 21 at 493,248 until 775
+        text tab 22 at 493,280 until 775
+        text tab 23 at 493,312 until 775
+        text tab 24 at 493,344 until 775
+        text tab 25 at 493,376 until 775
+        "#);
+    }
+
+    // Exercises typing in the list.
+    // Simulates five tabs with shells and commands as titles, the list
+    // opened under a bar at the top of the band, and CAR typed.
+    #[test]
+    fn filters_the_list_by_title_ignoring_case() {
+        let mut view = list(&shells(), 0);
+        view.push("CAR");
+        // Only the two titles that hold "car", in any case, stay, and the
+        // list grows down from the bar and shrinks to them. The current
+        // tab no longer shows, so the first row is selected.
+        insta::assert_snapshot!(dump(&mut view, DOWN), @r#"
+        frame fill 489,47 290x110 #000000/24
+        frame fill 474,62 15x80 #000000/24
+        frame fill 779,62 15x80 #000000/24
+        frame fill 489,48 290x108 #36363a
+        frame fill 475,62 14x80 #36363a
+        frame fill 779,62 14x80 #36363a
+        frame corner 474,47 r15 BottomRight #000000/24
+        frame corner 779,47 r15 BottomLeft #000000/24
+        frame corner 474,142 r15 TopRight #000000/24
+        frame corner 779,142 r15 TopLeft #000000/24
+        frame corner 475,48 r14 BottomRight #36363a
+        frame corner 779,48 r14 BottomLeft #36363a
+        frame corner 475,142 r14 TopRight #36363a
+        frame corner 779,142 r14 TopLeft #36363a
+        content fill 490,86 288x32 #3584e4/40
+        content fill 481,95 9x14 #3584e4/40
+        content fill 778,95 9x14 #3584e4/40
+        content corner 481,86 r9 BottomRight #3584e4/40
+        content corner 778,86 r9 BottomLeft #3584e4/40
+        content corner 481,109 r9 TopRight #3584e4/40
+        content corner 778,109 r9 TopLeft #3584e4/40
+        search icon at 493,62 size 16
+        text filter "CAR" at 515,75 until 775
+        text tab 1 at 493,107 until 775
+        text tab 3 at 493,139 until 775
+        "#);
+        assert_eq!(view.chosen(), Some(1));
+        // Backspace removes the letters one by one, and every tab comes
+        // back with the same tab still selected.
+        view.pop();
+        view.pop();
+        assert_eq!(view.filter(), "C");
+        assert_eq!(view.matches, [1, 3]);
+        view.pop();
+        view.pop();
+        assert_eq!(view.matches, [0, 1, 2, 3, 4]);
+        assert_eq!(view.chosen(), Some(1));
+        // Text that matches no title leaves the list empty, with nothing
+        // chosen, and control characters are not typed.
+        view.push("zz");
+        assert_eq!(view.chosen(), None);
+        view.push("\u{7f}");
+        assert_eq!(view.filter(), "zz");
+    }
+
+    // Exercises the selection with the keys.
+    // Simulates Down pressed 12 times in the long list of 30 tabs, Up
+    // pressed far past the first row, then Down past the last one.
+    #[test]
+    fn moves_the_selection_and_keeps_it_in_view() {
+        let mut view = list(&numbered(30), 0);
+        lay_out(&mut view, UP);
+        for _ in 0..12 {
+            view.move_selection(1);
+        }
+        // The list scrolls so that the selected row is the last of the 10
+        // in view.
+        lay_out(&mut view, UP);
+        assert_eq!((view.chosen(), view.first), (Some(12), 3));
+        // Up stops at the first row, and Down at the last one.
+        view.move_selection(-100);
+        lay_out(&mut view, UP);
+        assert_eq!((view.chosen(), view.first), (Some(0), 0));
+        view.move_selection(100);
+        lay_out(&mut view, UP);
+        assert_eq!((view.chosen(), view.first), (Some(29), 20));
+    }
+
+    // Exercises what the pointer hits in the list.
+    // Simulates the filtered list of the shells under a bar at the top.
+    #[test]
+    fn finds_the_row_under_the_pointer() {
+        let mut view = list(&shells(), 0);
+        view.push("car");
+        lay_out(&mut view, DOWN);
+        // A row gives its tab, the filter line and the border give the
+        // list itself, and outside the list there is no hit.
+        assert_eq!(view.hit((600, 100)), Some(ListHit::Row(1)));
+        assert_eq!(view.hit((600, 130)), Some(ListHit::Row(3)));
+        assert_eq!(view.hit((600, 70)), Some(ListHit::Inside));
+        assert_eq!(view.hit((474, 150)), Some(ListHit::Inside));
+        assert_eq!(view.hit((473, 100)), None);
+        assert_eq!(view.hit((600, 157)), None);
+        // A click selects through the tab that the row gives.
+        view.select_tab(3);
+        assert_eq!(view.chosen(), Some(3));
+    }
+
+    // Exercises a list in a narrow band and in little room.
+    // Simulates a band 200 px wide, and a terminal so short that no row
+    // fits under the filter line.
+    #[test]
+    fn fits_the_list_into_the_band() {
+        let narrow = ListAnchor { right: 194, ..DOWN };
+        let geometry = Geometry::new(1.0, narrow, 5);
+        assert_eq!((geometry.x, geometry.width), (6, 188));
+        let short = ListAnchor {
+            limit: 41 + 6 + 40,
+            ..DOWN
+        };
+        let geometry = Geometry::new(1.0, short, 5);
+        assert_eq!((geometry.visible, geometry.height), (0, 46));
+    }
+
+    // Exercises titles that change while the list is open.
+    // Simulates the filter "car" when the shell of the second tab starts
+    // vim, so that its title no longer matches.
+    #[test]
+    fn follows_titles_that_change_while_it_is_open() {
+        let mut view = list(&shells(), 1);
+        view.push("car");
+        assert_eq!(view.chosen(), Some(1));
+        let mut titles = shells();
+        titles[1] = "vim".to_owned();
+        view.set_titles(titles.iter().map(String::as_str));
+        assert_eq!(view.matches, [3]);
+        assert_eq!(view.chosen(), Some(3));
+    }
+
+    // Exercises the glyphs of the list.
+    // Simulates "my " typed, with its space at the end, into a list of a
+    // tab titled "my tab"; skipped when fontconfig is missing.
+    #[test]
+    fn places_the_filter_with_a_beam_after_it() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let mut view = list(&["my tab".to_owned()], 0);
+        view.push("my ");
+        let (glyphs, beam) = {
+            let [frame, content] = view.rows(&mut fonts, 1.0, DOWN).unwrap();
+            assert!(frame.glyphs.is_empty());
+            let beam = *content.backgrounds.last().unwrap();
+            let glyphs: Vec<_> = content
+                .glyphs
+                .iter()
+                .map(|glyph| (glyph.x, glyph.x + glyph.bitmap.width as i32, glyph.color))
+                .collect();
+            (glyphs, beam)
+        };
+        // The filter line holds the search icon, dimmed, and the three
+        // characters typed after it, and the row the six of the title. The
+        // beam, 1 px wide and a line tall, follows the space after y, which
+        // draws nothing.
+        assert_eq!(glyphs.len(), 1 + 3 + 6);
+        let (icon, m) = (glyphs[0], glyphs[1]);
+        assert_eq!(icon.2, colors().icon);
+        assert!(icon.1 + 6 <= m.0, "the icon at {icon:?} meets m at {m:?}");
+        assert_eq!(
+            (beam.width, beam.height),
+            (1, fonts.cell(1.0).unwrap().height)
+        );
+        let y = glyphs[2];
+        assert!(
+            beam.x >= y.1 + 2,
+            "the beam at {} sits on y at {y:?}",
+            beam.x
+        );
+        assert_eq!(beam.color, colors().foreground);
+    }
+}
