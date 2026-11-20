@@ -28,7 +28,7 @@ use std::{
 
 use rappel_linux::{
     Anchor, Claim, Desktop, Event, Forwarded, Name, Platform, PlatformOptions, PointerEvent,
-    PointerKind, PointerShape, Request, Requests, Selection, Shortcut, Waker,
+    PointerKind, PointerShape, Request, Requests, Scopes, Selection, Shortcut, Waker,
 };
 use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
@@ -233,7 +233,7 @@ fn run(
         platform.activate(token);
     }
     let asked = Instant::now();
-    platform.follow_desktop()?;
+    let scopes = platform.follow_desktop()?;
     let mut renderer = WindowRenderer::new(
         &instance,
         RendererOptions::default(),
@@ -304,6 +304,7 @@ fn run(
     let mut about =
         (!window).then(|| About::new(version::about(TITLE), &theme, desktop.double_click));
     let waker = platform.waker()?;
+    let links = (&waker, &scopes);
     let side = match (window, settings.placement.edge) {
         (true, _) | (false, Anchor::Bottom) => Bar::Above,
         (false, Anchor::Top) => Bar::Below,
@@ -357,7 +358,7 @@ fn run(
         };
         let grid = grid(&mut fonts, estimate)?;
         cells = Some(grid);
-        tabs.push(start_tab((grid, None), colors, &theme, focused, &waker)?);
+        tabs.push(start_tab((grid, None), colors, &theme, focused, links)?);
     }
     let mut pointer = Pointer::new(desktop.double_click, desktop.primary_paste);
     let mut bindings = Bindings::default();
@@ -823,7 +824,7 @@ fn run(
             let grid = grid(&mut fonts, frame)?;
             if cells.replace(grid) != Some(grid) {
                 if tabs.is_empty() {
-                    tabs.push(start_tab((grid, None), colors, &theme, focused, &waker)?);
+                    tabs.push(start_tab((grid, None), colors, &theme, focused, links)?);
                     active = 0;
                 } else {
                     for tab in &tabs {
@@ -842,13 +843,13 @@ fn run(
                         continue;
                     };
                     let dir = tabs.get(active).and_then(Tab::working_directory);
-                    let started = start_tab((grid, dir.as_deref()), colors, &theme, focused, &waker)
+                    let started = start_tab((grid, dir.as_deref()), colors, &theme, focused, links)
                         .or_else(|error| {
                             tracing::info!(
                                 %error,
                                 "the new tab cannot start in the directory of the current one, so it starts in rappel's"
                             );
-                            start_tab((grid, None), colors, &theme, focused, &waker)
+                            start_tab((grid, None), colors, &theme, focused, links)
                         });
                     match started {
                         Ok(started) => {
@@ -952,7 +953,7 @@ fn run(
         }
         if let (true, false, Some(grid)) = (respawn, toggle.is_hiding(), cells) {
             let shown = !toggle.is_hidden();
-            let started = start_tab((grid, None), colors, &theme, focused, &waker)?;
+            let started = start_tab((grid, None), colors, &theme, focused, links)?;
             started.io.set_visible(shown);
             tabs.clear();
             tabs.push(started);
@@ -1048,10 +1049,10 @@ fn start_tab(
     colors: Colors,
     theme: &Theme,
     focused: bool,
-    waker: &Waker,
+    (waker, scopes): (&Waker, &Scopes),
 ) -> Result<Tab, Error> {
     let waker = waker.clone();
-    Tab::start(start, colors, theme, focused, move || waker.wake())
+    Tab::start(start, colors, theme, focused, scopes, move || waker.wake())
 }
 
 fn switch_tab(tabs: &mut [Tab], active: &mut usize, to: usize, shown: (bool, bool)) -> bool {

@@ -10,7 +10,7 @@ use std::{
 use common::{
     APP_ID, default_band, focused, lavapipe, logged, logs, rappel_window, session, start_with,
 };
-use rappel_harness::{Client, Session};
+use rappel_harness::{Client, Session, TransientUnit};
 
 const KEY_ESC: u32 = 1;
 const KEY_1: u32 = 2;
@@ -519,4 +519,84 @@ fn titles_the_window_after_the_tab_that_shows() {
     wait_for_title(&mut session, "rappel");
     chord(&session, &[KEY_LEFTCTRL], KEY_PAGEUP);
     wait_for_title(&mut session, "alpha-one");
+}
+
+// Tells whether this test runs in a unit of the systemd user manager, as
+// its cgroup shows, which rappel inherits.
+fn in_user_unit() -> bool {
+    let cgroup = fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let Some(path) = cgroup.lines().find_map(|line| line.strip_prefix("0::")) else {
+        return false;
+    };
+    let mut parts = path
+        .split('/')
+        .filter(|part| !part.is_empty() && !part.ends_with(".slice"));
+    let manager = parts.next().unwrap_or_default();
+    manager.starts_with("user@") && manager.ends_with(".service") && parts.next().is_some()
+}
+
+fn wait_for_units(session: &mut Session, count: usize) -> Vec<TransientUnit> {
+    session
+        .wait_for("rappel to ask systemd for scopes", |session| {
+            let units = session.transient_units()?;
+            Ok((units.len() >= count).then_some(units))
+        })
+        .unwrap()
+}
+
+// Exercises the systemd scope of the shell of each tab on GNOME Shell.
+// Simulates the systemd user manager with a mock on the session bus, which
+// starts the scope of the first tab and refuses that of the second, as it
+// refuses a unit that exists. rappel asks only when it runs in a unit of
+// the user manager, as this test does when started from a terminal of
+// GNOME, and not when started from a login over ssh.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn asks_systemd_for_a_scope_for_the_shell_of_each_tab() {
+    logs();
+    let mut session = session(1);
+    // Serve the manager before rappel starts the shell of its first tab.
+    session.serve_systemd().unwrap();
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let first = tabs.ask(&mut session);
+    if !in_user_unit() {
+        // Outside a unit of the user manager, rappel asks for no scope.
+        eprintln!("skipped the scopes: the test runs in no unit of the systemd user manager");
+        chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+        tabs.wait_for_shells(&mut session, 2);
+        tabs.ask(&mut session);
+        assert!(session.transient_units().unwrap().is_empty());
+        return;
+    }
+    // The first shell gets a scope named after it with a random part, in
+    // app.slice, with its PID alone, that fails if the unit exists.
+    let units = wait_for_units(&mut session, 1);
+    let unit = &units[0];
+    let random = unit
+        .name
+        .strip_prefix("app-rappel-sh-")
+        .and_then(|rest| rest.strip_suffix(".scope"))
+        .unwrap();
+    assert_eq!(random.len(), 32);
+    assert!(random.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_eq!(unit.mode, "fail");
+    assert_eq!(unit.pids, [first.pid]);
+    assert_eq!(unit.slice.as_deref(), Some("app.slice"));
+    assert_eq!(unit.description.as_deref(), Some("sh in a tab of rappel"));
+    // Have systemd refuse the next scope, and open a second tab: rappel
+    // asks for a scope of another name for its shell, logs the refusal,
+    // and the tab runs on.
+    session.answer_units(false).unwrap();
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    let units = wait_for_units(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    assert_eq!(units[1].pids, [second.pid]);
+    assert_ne!(units[1].name, units[0].name);
+    session
+        .wait_for("the refusal to be logged", |session| {
+            let refused = "systemd made no scope for the shell of a tab";
+            Ok(logged(session.dir(), refused).then_some(()))
+        })
+        .unwrap();
 }
