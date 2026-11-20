@@ -9,6 +9,7 @@ mod logging;
 mod pointer;
 mod settings;
 mod strip;
+mod tab;
 mod toggle;
 mod version;
 
@@ -28,11 +29,11 @@ use rappel_linux::{
     Claim, Desktop, Event, Forwarded, Name, Platform, PlatformOptions, PointerEvent, PointerKind,
     PointerShape, Request, Requests, Selection, Shortcut,
 };
-use rappel_pty::{Shell, Size};
+use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::CellMetrics;
-use rappel_ui::{FontSpec, Fonts, Rgba, Scene, StripView, TerminalView, Theme};
-use rappel_vt::{Colors, CopyTarget, KeyAction, Snapshot, Terminal};
+use rappel_ui::{FontSpec, Fonts, Rgba, Scene, StripView, Theme};
+use rappel_vt::{Colors, CopyTarget, KeyAction};
 
 use crate::{
     about::About,
@@ -41,11 +42,11 @@ use crate::{
     blink::Blink,
     errors::{Error, category, kind::*},
     frame::{Frame, Hit, MARGIN},
-    io::Io,
     logging::Logging,
     pointer::Pointer,
     settings::{DEFAULTS, FontSetting, Settings},
     strip::{Action, Strip},
+    tab::Tab,
     toggle::{Effect, Motion, Toggle},
 };
 
@@ -285,7 +286,6 @@ fn run(
     let mut background = theme.palette.background;
     let mut about =
         (!window).then(|| About::new(version::about(TITLE), &theme, desktop.double_click));
-    let mut view = TerminalView::new(theme.clone());
     let waker = platform.waker()?;
     if !window {
         platform.bind_hotkey(Shortcut {
@@ -306,12 +306,10 @@ fn run(
     toggle.set_motion(Motion::of(&desktop));
     let mut blink = Blink::new(&desktop);
     let mut blinked = true;
-    view.set_focus(focused);
     let mut frame: Option<Frame> = None;
     let mut resized = false;
     let mut cells = None;
-    let mut io: Option<Io> = None;
-    let mut spawned = Instant::now();
+    let mut tab: Option<Tab> = None;
     let mut respawn = false;
     if let (true, Some((width, height, scale))) = (hidden, platform.band_size()) {
         let estimate = Frame {
@@ -325,12 +323,12 @@ fn run(
         let grid = grid(&mut fonts, estimate)?;
         cells = Some(grid);
         let waker = waker.clone();
-        io = Some(start_shell(grid, colors, focused, move || waker.wake())?);
-        spawned = Instant::now();
+        tab = Some(Tab::start(grid, colors, &theme, focused, move || {
+            waker.wake();
+        })?);
     }
     let mut pointer = Pointer::new(desktop.double_click, desktop.primary_paste);
     let mut bindings = Bindings::default();
-    let mut snapshot = Snapshot::default();
     let mut sync = Sync::Off;
     let mut visible = true;
     let mut pending = false;
@@ -378,10 +376,10 @@ fn run(
                     if let Some(strip) = &mut strip {
                         strip.set_focus(has);
                     }
-                    view.set_focus(has);
                     blink.set_focus(has, Instant::now());
-                    if let Some(io) = &io {
-                        io.set_focus(has);
+                    if let Some(tab) = &mut tab {
+                        tab.view.set_focus(has);
+                        tab.io.set_focus(has);
                     }
                     pending = true;
                     if lost && settings.hide_on_focus_loss && !window {
@@ -422,12 +420,12 @@ fn run(
                         theme = picked;
                         colors = terminal_colors(&theme);
                         background = theme.palette.background;
-                        view.set_theme(theme.clone());
                         if let Some(strip) = &mut strip {
                             strip.set_colors(theme.strip);
                         }
-                        if let Some(io) = &io {
-                            io.set_colors(colors);
+                        if let Some(tab) = &mut tab {
+                            tab.view.set_theme(theme.clone());
+                            tab.io.set_colors(colors);
                         }
                         let recolored = about
                             .as_mut()
@@ -498,7 +496,7 @@ fn run(
                     }
                 }
                 Event::Key(event) => {
-                    let Some(io) = &io else {
+                    let Some(Tab { io, .. }) = &tab else {
                         continue;
                     };
                     if matches!(event.action, KeyAction::Press | KeyAction::Repeat) {
@@ -562,7 +560,7 @@ fn run(
                     if pointer.without_terminal(&event) {
                         continue;
                     }
-                    if let Some(io) = &io {
+                    if let Some(Tab { io, .. }) = &tab {
                         let (outcome, tracking) = io.update(|terminal, input| {
                             let outcome = pointer.handle(&event, Instant::now(), terminal, input);
                             (outcome, terminal.mouse_tracking())
@@ -578,12 +576,12 @@ fn run(
                     }
                 }
                 Event::Paste(text) => {
-                    if let Some(io) = &io {
+                    if let Some(Tab { io, .. }) = &tab {
                         pending |= io.paste(&text);
                     }
                 }
                 Event::Wake => {
-                    if let Some(io) = &io {
+                    if let Some(Tab { io, spawned, .. }) = &tab {
                         let state = io.state()?;
                         if let (Some(status), false) = (state.exited, respawn) {
                             match after_exit(window, spawned.elapsed()) {
@@ -642,12 +640,13 @@ fn run(
             pointer.set_origin(frame.terminal_origin());
             let grid = grid(&mut fonts, frame)?;
             if cells.replace(grid) != Some(grid) {
-                match &io {
-                    Some(io) => io.resize(grid.cols, grid.rows),
+                match &tab {
+                    Some(tab) => tab.io.resize(grid.cols, grid.rows),
                     None => {
                         let waker = waker.clone();
-                        io = Some(start_shell(grid, colors, focused, move || waker.wake())?);
-                        spawned = Instant::now();
+                        tab = Some(Tab::start(grid, colors, &theme, focused, move || {
+                            waker.wake();
+                        })?);
                     }
                 }
             }
@@ -662,7 +661,7 @@ fn run(
         let shown = !toggle.is_hidden();
         if shown != visible {
             visible = shown;
-            if let Some(io) = &io {
+            if let Some(Tab { io, .. }) = &tab {
                 io.set_visible(visible);
             }
             if let Some(icon) = &icon {
@@ -687,10 +686,9 @@ fn run(
         if let (true, false, Some(grid)) = (respawn, toggle.is_hiding(), cells) {
             let shown = !toggle.is_hidden();
             let waker = waker.clone();
-            let shell = start_shell(grid, colors, focused, move || waker.wake())?;
-            shell.set_visible(shown);
-            io = Some(shell);
-            spawned = Instant::now();
+            let started = Tab::start(grid, colors, &theme, focused, move || waker.wake())?;
+            started.io.set_visible(shown);
+            tab = Some(started);
             respawn = false;
             pending |= shown;
         }
@@ -710,14 +708,17 @@ fn run(
             toggle.cleared();
             continue;
         }
-        let (Some(io), Some(frame), true, None) = (&io, frame, pending, awaited) else {
+        let (Some(tab), Some(frame), true, None) = (&mut tab, frame, pending, awaited) else {
             continue;
         };
-        if !io.snapshot(&mut snapshot, |synchronized| sync.allows(synchronized, now)) {
+        let Tab {
+            io, view, snapshot, ..
+        } = tab;
+        if !io.snapshot(snapshot, |synchronized| sync.allows(synchronized, now)) {
             pending = false;
             continue;
         }
-        blink.set_cursor(blink::Cursor::of(&snapshot), now);
+        blink.set_cursor(blink::Cursor::of(snapshot), now);
         blinked = blink.cursor_shown(now);
         view.set_cursor_shown(blinked);
         let level = toggle.level(now);
@@ -728,7 +729,7 @@ fn run(
         }
         let scale = frame.scale;
         let terminal = frame.terminal();
-        let mut scene = view.scene(&snapshot, &mut fonts, scale, frame.device(), terminal)?;
+        let mut scene = view.scene(snapshot, &mut fonts, scale, frame.device(), terminal)?;
         if let (Some(strip), Some(area)) = (&mut strip, frame.strip()) {
             let row = strip.row(&mut ui_fonts, scale, (area.x, area.y), area.width)?;
             scene.strips.push(row);
@@ -743,29 +744,6 @@ fn run(
             awaited = Some(now);
         }
     }
-}
-
-fn start_shell(
-    grid: Size,
-    colors: Colors,
-    focused: bool,
-    waker: impl Fn() + Send + 'static,
-) -> Result<Io, Error> {
-    let mut terminal = Terminal::new(grid.cols, grid.rows);
-    terminal.set_colors(colors);
-    terminal.set_focus(focused);
-    let size = Size {
-        cols: terminal.cols(),
-        rows: terminal.rows(),
-    };
-    let shell = Shell::spawn(std::env::vars_os(), size)?;
-    tracing::info!(
-        pid = shell.pid(),
-        cols = size.cols,
-        rows = size.rows,
-        "the shell started"
-    );
-    Io::start(shell, terminal, waker)
 }
 
 fn log_font(spec: &FontSpec, message: &str) {
