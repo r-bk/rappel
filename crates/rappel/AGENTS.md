@@ -84,9 +84,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   nearest end of that range.
 - The tab bar, the tab list and the About window draw the desktop's
   interface font (`font::interface`): `font-name` at the same dpi, in its
-  own weight, with bold at 700 for the title of About, in grayscale
-  with slight hinting, as GTK 4 draws the text of libadwaita by default. A
-  change lays them out again and gives an open About window its new size.
+  own weight, with bold at 700 for the title of About, in the desktop's
+  antialiasing and hinting, as the terminal font. A change lays them out
+  again and gives an open About window its new size.
 - With `hide-on-focus-loss`, on by default, a band whose window loses the
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel
