@@ -46,7 +46,7 @@ use crate::{
     bindings::{Binding, Bindings, ListKey, list_key},
     blink::Blink,
     errors::{Error, category, kind::*},
-    frame::{Bar, Frame, Hit, Lined, REACH},
+    frame::{Bar, Frame, Hit, Lined, REACH, padded},
     logging::Logging,
     moves::Moves,
     pointer::Pointer,
@@ -310,8 +310,8 @@ fn run(
     let mut controls_pressed: Option<Control> = None;
     if let Some(controls) = &controls {
         let cell = fonts.cell(1.0)?;
-        let height = WINDOW_ROWS * cell.height + TabBarView::height(1.0);
-        platform.set_window_size(WINDOW_COLS * cell.width, height);
+        let (width, height) = padded((WINDOW_COLS * cell.width, WINDOW_ROWS * cell.height));
+        platform.set_window_size(width, TabBarView::height(1.0) + height);
         let (min_width, min_height) = min_size(cell, controls.widths(1.0));
         platform.set_min_size(min_width, min_height);
         if renderer.draws_translucent() {
@@ -389,7 +389,7 @@ fn run(
             bar: side,
             lined,
         };
-        let grid = grid(&mut fonts, estimate)?;
+        let grid = grid_size(&mut fonts, estimate)?;
         cells = Some(grid);
         tabs.push(start_tab((grid, None), colors, &theme, focused, links)?);
         moves.reset(tabs.len(), Instant::now());
@@ -954,8 +954,8 @@ fn run(
         if let (true, Some(frame)) = (std::mem::take(&mut resized), frame) {
             let cell = fonts.cell(frame.scale)?;
             pointer.set_cell((cell.width, cell.height), frame.scale);
-            pointer.set_origin(frame.terminal_origin());
-            let grid = grid(&mut fonts, frame)?;
+            pointer.set_origin(frame.grid_origin());
+            let grid = grid_size(&mut fonts, frame)?;
             if cells.replace(grid) != Some(grid) {
                 if tabs.is_empty() {
                     tabs.push(start_tab((grid, None), colors, &theme, focused, links)?);
@@ -1165,7 +1165,7 @@ fn run(
         }
         let scale = frame.scale;
         let terminal = frame.terminal();
-        let mut scene = view.scene(snapshot, &mut fonts, scale, frame.device(), terminal)?;
+        let mut scene = view.scene(snapshot, &mut fonts, scale, frame.device(), frame.grid())?;
         let area = frame.tab_bar();
         let place = (area.x, area.y);
         let button = bar.list_button(scale, place, area.width);
@@ -1434,19 +1434,20 @@ fn cleared(frame: Frame, background: Rgba) -> Scene<'static> {
 }
 
 fn min_size(cell: CellMetrics, (start, end): (u32, u32)) -> (u32, u32) {
+    let (width, height) = padded((MIN_COLS * cell.width, cell.height));
     (
-        (MIN_COLS * cell.width).max(start + TabBarView::min_width(1.0) + end),
-        TabBarView::height(1.0) + cell.height,
+        width.max(start + TabBarView::min_width(1.0) + end),
+        TabBarView::height(1.0) + height,
     )
 }
 
-fn grid(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
+fn grid_size(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
     let cell = fonts.cell(frame.scale)?;
-    let terminal = frame.terminal();
+    let area = frame.grid();
     let count = |pixels: u32, cell: u32| u16::try_from(pixels / cell.max(1)).unwrap_or(u16::MAX);
     Ok(Size {
-        cols: count(terminal.width, cell.width),
-        rows: count(terminal.height, cell.height),
+        cols: count(area.width, cell.width),
+        rows: count(area.height, cell.height),
     })
 }
 

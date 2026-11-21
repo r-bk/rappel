@@ -91,8 +91,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel
   destroys.
-- `--window` opens a window of 80 by 24 cells of scale 1, under a header
-  bar, and draws the terminal into it, rather than into the band. It binds
+- `--window` opens a window of 80 by 24 cells of scale 1 and their
+  padding, under a header bar, and draws the terminal into it, rather than into the band. It binds
   no hotkey, never calls or claims the name on the session bus, and leaves
   the placement of the band unused. The header bar is the tab bar with the
   window buttons of `button-layout` at its ends, and the window takes the
@@ -109,6 +109,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   border color inside its edges, over everything else, except along the
   edge at the side of the screen that it comes from while `gap` is 0. The
   terminal and the tab bar lie inside the line.
+- The grid of the terminal keeps 1 px free inside the top and the sides of
+  the part of the window that the terminal takes and 2 px above its
+  bottom, at scale 1, in the band and in window mode (`Frame::grid`). A
+  window made for a grid grows by as much (`padded`).
 - Window mode takes the frame of a libadwaita window (`FrameStyle`) in a
   transparent margin of 25 px, except while the window is maximized or
   fullscreen, when it has neither. The 12 px of the margin nearest the

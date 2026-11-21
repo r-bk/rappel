@@ -16,6 +16,8 @@ use wayland_client::Connection;
 
 pub const APP_ID: &str = "io.rbk.rappel";
 pub const BAND_LINE: i32 = 1;
+pub const PADDING: i32 = 1;
+pub const PADDING_BOTTOM: i32 = 2;
 const VULKAN_DRIVERS: &str = "/usr/share/vulkan/icd.d";
 const DEFAULT_SIZE: f64 = 0.8;
 

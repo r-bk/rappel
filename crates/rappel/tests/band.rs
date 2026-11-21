@@ -10,8 +10,9 @@ use std::{
 };
 
 use common::{
-    BAND_LINE, Band, changed, click_below_the_band, configure, default_band, lavapipe, logged,
-    logs, rappel_window, reference_client, run, sample, session, start, start_with, theme,
+    BAND_LINE, Band, PADDING, PADDING_BOTTOM, changed, click_below_the_band, configure,
+    default_band, lavapipe, logged, logs, rappel_window, reference_client, run, sample, session,
+    start, start_with, theme,
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::RasterKind;
@@ -55,7 +56,7 @@ struct Points {
 fn points(session: &Session) -> Points {
     let [x, y, width, height] = default_band(session);
     Points {
-        origin: (f64::from(x + BAND_LINE), f64::from(y)),
+        origin: (f64::from(x + BAND_LINE + PADDING), f64::from(y + PADDING)),
         block: ((x + 3) as u32, (y + 3) as u32),
         background: ((x + width - 20) as u32, (y + height / 2) as u32),
         edge: [
@@ -784,7 +785,7 @@ fn scrolls_back_by_pixels_with_the_touchpad() {
         points.origin.1 as u32,
         points.edge[3] - BAND_LINE as u32 - TabBarView::height(1.0),
     );
-    let rows = (bottom - top) / height;
+    let rows = (bottom - PADDING_BOTTOM as u32 - top) / height;
     let lit = |frame: &Frame, y: u32| close(rgb(frame.pixel(x, y)), foreground());
     let edges = |frame: &Frame| -> Vec<u32> {
         (top + 1..top + rows * height)

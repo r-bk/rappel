@@ -7,8 +7,8 @@ use std::{
 };
 
 use common::{
-    APP_ID, configure, focused, lavapipe, logged, logs, reference_client, session, start,
-    start_with, theme,
+    APP_ID, PADDING, PADDING_BOTTOM, configure, focused, lavapipe, logged, logs, reference_client,
+    session, start, start_with, theme,
 };
 use rappel_harness::{Client, Frame, Session, Window};
 use rappel_text::RasterKind;
@@ -124,12 +124,15 @@ fn opens_a_window_of_80_by_24_cells() {
     // Start rappel in window mode; it takes the focus.
     let mut rappel = start(&mut session, &["--window"]);
     let window = focused(&session, APP_ID).unwrap().unwrap();
-    // The window holds 80 by 24 cells and the header bar, and is not
-    // maximized.
+    // The window holds 80 by 24 cells inside their padding and the header
+    // bar, and is not maximized.
     let (width, height) = cell();
     assert_eq!(
         (window.width, window.height),
-        (80 * width, 24 * height + TOP)
+        (
+            80 * width + 2 * PADDING,
+            TOP + PADDING + 24 * height + PADDING_BOTTOM
+        )
     );
     assert!(!maximized(&session, &window));
     // The full block in the top left corner of the sample shows in the
@@ -512,7 +515,7 @@ fn resizes_from_a_transparent_margin() {
     assert_eq!((after.x, after.y), (before.x, before.y));
     // A drag far up and to the left stops at the smallest window: the
     // header bar with room for its close button and for the new-tab and
-    // tab-list buttons, and one row.
+    // tab-list buttons, and one row inside its padding.
     let corner = (
         f64::from(after.x + after.width + 6),
         f64::from(after.y + after.height + 6),
@@ -526,7 +529,10 @@ fn resizes_from_a_transparent_margin() {
             .unwrap();
     }
     session.release_button(BTN_LEFT).unwrap();
-    let smallest = ((47 + 68).max(2 * cell().0), TOP + cell().1);
+    let smallest = (
+        (47 + 68).max(2 * cell().0 + 2 * PADDING),
+        TOP + PADDING + cell().1 + PADDING_BOTTOM,
+    );
     session
         .wait_for("the smallest window", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
