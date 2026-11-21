@@ -8,7 +8,7 @@ use crate::{
     shapes::{Layer, Line, device},
 };
 
-const WIDTH: f64 = 320.0;
+pub(crate) const WIDTH: f64 = 320.0;
 const ICON: f64 = 16.0;
 const AFTER_ICON: f64 = 6.0;
 const BEAM: f64 = 1.0;
