@@ -74,7 +74,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   bottom of the window, centered, 24 px above the bottom, in libadwaita's
   colors and sizes of a toast. The window is at least 360 px wide, with
   32 px at the sides of the widest line and 24 px above and below the
-  lines.
+  lines. It lays out the window in the area of its surface that the
+  binary gives.
 - `TabBarView` lays out the tab bar of vision 5.3 in the sizes of Chrome's
   tabs: a bar 41 px tall, tabs 34 px tall that overlap by 18 px, with top
   corners of 10 px and curves of 12 px where the active tab meets the
