@@ -409,6 +409,12 @@ impl Platform {
         }
     }
 
+    pub fn set_placement(&mut self, placement: Placement) {
+        self.state.placement = placement;
+        self.state.update_drawn();
+        self.state.commit_toplevel();
+    }
+
     pub fn set_opaque(&mut self, opaque: bool) {
         self.state.opaque = opaque;
         self.state.update_opaque_region();

@@ -1014,3 +1014,51 @@ fn reports_a_changed_file_once_it_settles() {
     }
     assert_eq!(reported, 1);
 }
+
+// Exercises a new placement of the band while it shows.
+// Simulates config.kdl changed to a band half as wide: the band is laid out
+// again at once, at half its width, without waiting for the compositor.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn lays_the_band_out_again_for_a_new_placement() {
+    logs();
+    let session = Session::start(SessionOptions::default()).unwrap();
+    // Connect to the compositor and wait for the size of the band.
+    let placement = Placement {
+        width: 1.0,
+        height: BAND_HEIGHT,
+        ..Placement::default()
+    };
+    let options = PlatformOptions {
+        app_id: APP_ID.to_owned(),
+        title: "rappel".to_owned(),
+        placement: placement.clone(),
+        window: false,
+        hidden: false,
+    };
+    let mut platform = Platform::connect_to(&session.wayland_socket(), &options).unwrap();
+    let width = |events: Vec<Event>| {
+        events.into_iter().find_map(|event| match event {
+            Event::Configure { width, .. } => Some(width),
+            _ => None,
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let full = loop {
+        assert!(Instant::now() < deadline, "the band got no size");
+        if let Some(width) = width(platform.dispatch(Some(Duration::from_millis(100))).unwrap()) {
+            break width;
+        }
+    };
+    // Half the width: the next dispatch, which does not wait, reports the
+    // band at half its width.
+    platform.set_placement(Placement {
+        width: 0.5,
+        ..placement
+    });
+    let half = width(platform.dispatch(Some(Duration::ZERO)).unwrap());
+    assert!(
+        half.is_some_and(|half| half.abs_diff(full / 2) <= 1),
+        "{half:?} of {full}"
+    );
+}
