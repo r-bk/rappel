@@ -603,8 +603,10 @@ classDiagram
   the fraction of a row by which a view between two rows moves its rows,
   rounded to whole device pixels (`row_offset`). `rappel-render` applies
   it, so a scroll by pixels copies no row to the GPU again either.
-- `area` is where the rows and the cursor shapes show: the width of the
-  band and the rows that fit it. The row that the offset brings in at the
+- `area` is where the rows and the cursor shapes show: the part of the
+  window that the terminal takes, less 1 px on top and at the sides and
+  2 px at the bottom, and in it the rows that fit (`Frame::grid` in
+  `crates/rappel/src/frame.rs`). The row that the offset brings in at the
   bottom stops at its edge, so nothing reaches the strip under the last
   row.
 - `rows` hold what each row of the terminal draws. A row has the id of its

@@ -15,7 +15,7 @@ M5 is done when rappel follows a theme or accent change live.
 
 ## What
 
-Twenty-two steps, one pull request each, stacked where one builds on another:
+Twenty-three steps, one pull request each, stacked where one builds on another:
 
 1. **Plan.** This file, and the vision changes:
    - The system monitor panel moves out of M5, to later (21).
@@ -782,7 +782,31 @@ Twenty-two steps, one pull request each, stacked where one builds on another:
       round, follows.
     - Unit tests of the layout of the values at rest, under the pointer
       and pressed. The harness test of the copy still clicks the commit.
-22. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
+22. **`rappel`: padding around the grid.** The grid of the terminal keeps
+    1 px free inside the top and the sides of the part of the window that
+    the terminal takes, and 2 px above its bottom, since the maintainer
+    found that the last row came close to the edge of the band and of a
+    maximized window. Until now the grid started at the corner of that
+    part, and only the height that the rows left over stood under the last
+    row.
+    - VTE pads its grid 1 px on every side and leaves the height left over
+      under the last row
+      ([widget.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/widget.cc#L89),
+      [vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L8494-L8522)),
+      and Ptyxis pads it 7 px on top, 6 px at the sides and 3 px at the
+      bottom, with a margin of 1 px under it
+      ([style.css](https://gitlab.gnome.org/chergert/ptyxis/-/blob/fed9e84e639dee0f9697394ca101dd2248cc8712/src/style.css#L15-L17)).
+      The maintainer chose 2 px at the bottom and 1 px elsewhere.
+    - The padding is in logical pixels, rounded to device pixels at each
+      scale, and shows the background of the terminal. The height left
+      over by the rows stays under the last row.
+    - The window of `rappel --window` and its smallest size grow by the
+      padding, so that the window still opens with 80 by 24 cells.
+    - A click in the padding goes to the nearest cell.
+    - `docs/rendering.md`, which says where the rows show, follows.
+    - Unit tests of the place of the grid at scales 1, 2 and 1.25 and in
+      the band. The harness tests that find cells take the padding.
+23. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
     this plan records the result.
 
 ## The colors of the themes
@@ -882,10 +906,11 @@ already uses.
 | The tab-list button shows a figure-eight descender that turns half a turn while the list shows                                                                                                   | Asked by the maintainer, for an icon that fits the round window buttons and speaks of rappelling, which turns as Chrome's app menu button turns its logo in behind `kToolbarGlowUp`. The turn takes the 300 ms and the curve of Chrome's whole animation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | The About window shows only a close button, drawn as the one of window mode                                                                                                                      | Asked by the maintainer, so that the windows look alike. GTK 4 would show minimize too on a window without a parent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | The values of the About window are plain until the pointer is over them                                                                                                                          | Chosen by the maintainer, who found that the pills of step 14 made the values stand out over their labels. libadwaita's flat buttons have no background at rest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| The grid keeps 1 px free on top and at the sides and 2 px at the bottom                                                                                                                          | Asked by the maintainer, as the last row came close to the edge of the band and of a maximized window. VTE pads 1 px on every side ([widget.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/widget.cc#L89)), and the maintainer chose 2 px at the bottom                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## Check on Ubuntu 26.04
 
-On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 21, with
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 22, with
 rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 1. In Settings, Appearance, switch between the light and dark styles while
@@ -936,6 +961,9 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
     --window` and lights up under the pointer.
 19. The values of the About window show as plain text, and a fill shows
     around the value under the pointer.
+20. The last row of the band and of a maximized `rappel --window` stays
+    at least 2 px above the edge, and the first row and column 1 px inside
+    it.
 
 ## Hidden behaviour changes
 
@@ -1077,6 +1105,12 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - From step 21 the values of the About window lose their pill and their
   accent color at rest, and a closer fill shows under the pointer. The
   window is 4 px shorter for each value.
+- From step 22 the grid starts 1 px inside the part of the window that
+  the terminal takes and ends at least 2 px above its bottom. A band or a
+  window whose size stays has a column less where the width left over was
+  under 2 px, and a row less where the height left over was under 3 px.
+  `rappel --window` opens 2 px wider and 3 px taller, and its smallest
+  size grows by as much.
 
 ## Known issues
 
@@ -1136,4 +1170,5 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [ ] The tab-list button
 - [ ] The close button of the About window
 - [ ] Plain values in the About window
+- [x] Padding around the grid
 - [ ] Check
