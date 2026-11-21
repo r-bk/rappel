@@ -258,17 +258,7 @@ fn run(
         software = renderer.is_software(),
         "the band is drawn by this GPU"
     );
-    let alpha = if renderer.draws_translucent() {
-        alpha(settings.opacity)
-    } else {
-        if settings.opacity < 1.0 {
-            tracing::warn!(
-                adapter = renderer.adapter_name(),
-                "the GPU cannot draw a translucent background, so it stays opaque"
-            );
-        }
-        u8::MAX
-    };
+    let alpha = background_alpha(&renderer, settings.opacity);
     let mut opaque = alpha == u8::MAX;
     platform.set_opaque(opaque);
     let subpixel = renderer.draws_subpixel();
@@ -343,10 +333,7 @@ fn run(
     let lined = Lined::of(window, settings.placement.edge, settings.placement.gap);
     let mut lines: Vec<Rect> = Vec::new();
     let mut lined_at: [Option<Rect>; 4] = [None; 4];
-    let side = match (window, settings.placement.edge) {
-        (true, _) | (false, Anchor::Bottom) => Bar::Above,
-        (false, Anchor::Top) => Bar::Below,
-    };
+    let side = bar_side(window, settings.placement.edge);
     let mut bar = TabBarView::new(theme.tab_bar);
     bar.set_below(side == Bar::Below);
     bar.set_focus(focused);
@@ -1658,6 +1645,26 @@ fn pointer_shape(chrome: Option<PointerShape>, tracking: bool) -> PointerShape {
         Some(shape) => shape,
         None if tracking => PointerShape::Arrow,
         None => PointerShape::Text,
+    }
+}
+
+fn background_alpha(renderer: &WindowRenderer, opacity: f64) -> u8 {
+    if renderer.draws_translucent() {
+        return alpha(opacity);
+    }
+    if opacity < 1.0 {
+        tracing::warn!(
+            adapter = renderer.adapter_name(),
+            "the GPU cannot draw a translucent background, so it stays opaque"
+        );
+    }
+    u8::MAX
+}
+
+fn bar_side(window: bool, edge: Anchor) -> Bar {
+    match (window, edge) {
+        (true, _) | (false, Anchor::Bottom) => Bar::Above,
+        (false, Anchor::Top) => Bar::Below,
     }
 }
 
