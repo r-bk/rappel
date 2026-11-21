@@ -11,14 +11,16 @@ use common::{
     APP_ID, BAND_LINE, default_band, focused, lavapipe, logged, logs, rappel_window, rgb, session,
     start_with,
 };
-use rappel_harness::{Client, Session, TransientUnit};
+use rappel_harness::{Client, Frame, Session, TransientUnit};
 
 const KEY_ESC: u32 = 1;
 const KEY_1: u32 = 2;
 const KEY_2: u32 = 3;
 const KEY_3: u32 = 4;
 const KEY_MINUS: u32 = 12;
+const KEY_BACKSPACE: u32 = 14;
 const KEY_W: u32 = 17;
+const KEY_R: u32 = 19;
 const KEY_T: u32 = 20;
 const KEY_O: u32 = 24;
 const KEY_ENTER: u32 = 28;
@@ -494,9 +496,9 @@ fn switches_through_the_tab_list_with_a_filter() {
 // Simulates a right click on the only tab of a band at the top, letters
 // typed while the menu shows and a click on New Tab; then right clicks on
 // the first tab while the second shows, followed by Escape, by a click
-// beside the menu, and by Down twice and Enter, which choose Close; then
-// a right click and Escape; then a right click on a tab whose shell ends
-// while its menu shows.
+// beside the menu, and by Down three times and Enter, which choose Close;
+// then a right click and Escape; then a right click on a tab whose shell
+// ends while its menu shows.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn opens_and_closes_tabs_from_the_menu_of_a_tab() {
@@ -506,11 +508,11 @@ fn opens_and_closes_tabs_from_the_menu_of_a_tab() {
     let bar = Bar::of(&session);
     let first = tabs.ask(&mut session);
     // The bar is under the terminal, so the menu grows up from the
-    // pointer: 1 px of border, 6 px of padding and two rows of 32 px, New
-    // Tab and Close, 78 px in all.
+    // pointer: 1 px of border, 6 px of padding and three rows of 32 px,
+    // New Tab, Rename and Close, 110 px in all.
     let (x, y) = bar.at(32.0);
-    let new_tab = (x + 47.0, y - 78.0 + 7.0 + 16.0);
-    let close = (new_tab.0, new_tab.1 + 32.0);
+    let new_tab = (x + 47.0, y - 110.0 + 7.0 + 16.0);
+    let close = (new_tab.0, new_tab.1 + 64.0);
     // A right click on the tab opens its menu, which takes the letters
     // typed, and a click on New Tab opens a second tab, which shows.
     click(&session, (x, y), BTN_RIGHT);
@@ -536,11 +538,12 @@ fn opens_and_closes_tabs_from_the_menu_of_a_tab() {
     click(&session, (x, y), BTN_RIGHT);
     click(&session, (x - 10.0, y), BTN_LEFT);
     assert_eq!(tabs.ask(&mut session), second);
-    // Down twice and Enter in the menu of the first tab close it; the
-    // second tab still shows.
+    // Down three times and Enter in the menu of the first tab close it;
+    // the second tab still shows.
     click(&session, (x, y), BTN_RIGHT);
-    session.press_key(KEY_DOWN).unwrap();
-    session.press_key(KEY_DOWN).unwrap();
+    for _ in 0..3 {
+        session.press_key(KEY_DOWN).unwrap();
+    }
     session.press_key(KEY_ENTER).unwrap();
     session
         .wait_for("the first shell to end", |_| {
@@ -584,6 +587,138 @@ fn opens_and_closes_tabs_from_the_menu_of_a_tab() {
         })
         .unwrap();
     assert_eq!(tabs.ask(&mut session), third);
+}
+
+// Exercises renaming a tab on GNOME Shell.
+// Simulates window mode, whose title follows the tab that shows, a tab
+// whose program sets titles, Ctrl+Shift+R and Enter on the name as it
+// is, a name typed over the selected one, a later title, an empty name,
+// Escape, and a double click on the tab; then, with a second tab, Rename
+// in the menu of the first tab, a click outside the field, and a tab
+// whose shell ends while its field shows.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn renames_a_tab_over_the_titles_of_its_programs() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start_with(&mut session, &["--window"], &[]);
+    let ctrl_shift = [KEY_LEFTCTRL, KEY_LEFTSHIFT];
+    let title = |session: &Session| -> Option<String> {
+        focused(session, APP_ID)
+            .ok()
+            .flatten()
+            .map(|window| window.title)
+    };
+    let wait_for_title = |session: &mut Session, wanted: &str| {
+        session
+            .wait_for(wanted, |session| {
+                Ok((title(session).as_deref() == Some(wanted)).then_some(()))
+            })
+            .unwrap();
+    };
+    type_text(&session, "title.sh alpha-one\n");
+    wait_for_title(&mut session, "alpha-one");
+    // Enter on the name as it opened leaves the tab to its programs.
+    chord(&session, &ctrl_shift, KEY_R);
+    session.press_key(KEY_ENTER).unwrap();
+    type_text(&session, "title.sh beta-two\n");
+    wait_for_title(&mut session, "beta-two");
+    // Typing replaces the selected name, Enter keeps it, and the window
+    // takes it.
+    chord(&session, &ctrl_shift, KEY_R);
+    type_text(&session, "my logs\n");
+    wait_for_title(&mut session, "my logs");
+    // A later title from the program does not replace the name.
+    type_text(&session, "title.sh gamma-three\n");
+    tabs.ask(&mut session);
+    assert_eq!(title(&session).as_deref(), Some("my logs"));
+    // Escape leaves the name as it was.
+    chord(&session, &ctrl_shift, KEY_R);
+    type_text(&session, "other");
+    session.press_key(KEY_ESC).unwrap();
+    tabs.ask(&mut session);
+    assert_eq!(title(&session).as_deref(), Some("my logs"));
+    // Backspace erases the selected name, and Enter on the empty name
+    // gives the tab back the title of its program.
+    chord(&session, &ctrl_shift, KEY_R);
+    session.press_key(KEY_BACKSPACE).unwrap();
+    session.press_key(KEY_ENTER).unwrap();
+    wait_for_title(&mut session, "gamma-three");
+    // A double click on the tab opens the field too.
+    let window = focused(&session, APP_ID).unwrap().unwrap();
+    let on_tab = (f64::from(window.x + 32), f64::from(window.y + 20));
+    click(&session, on_tab, BTN_LEFT);
+    click(&session, on_tab, BTN_LEFT);
+    type_text(&session, "named\n");
+    wait_for_title(&mut session, "named");
+    // A second tab opens, shows and takes a title of its own.
+    chord(&session, &ctrl_shift, KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    type_text(&session, "title.sh delta-four\n");
+    wait_for_title(&mut session, "delta-four");
+    let second = tabs.ask(&mut session);
+    // The bar is above the terminal, so the menu of the first tab grows
+    // down from the pointer, and a click on Rename, its second row, opens
+    // the field of the first tab without showing it. The name typed goes
+    // to the first tab, so the window keeps the title of the second until
+    // the first shows.
+    let rename = (on_tab.0 + 47.0, on_tab.1 + 7.0 + 32.0 + 16.0);
+    click(&session, on_tab, BTN_RIGHT);
+    click(&session, rename, BTN_LEFT);
+    type_text(&session, "from menu\n");
+    assert_eq!(tabs.ask(&mut session), second);
+    assert_eq!(title(&session).as_deref(), Some("delta-four"));
+    chord(&session, &[KEY_LEFTALT], KEY_1);
+    wait_for_title(&mut session, "from menu");
+    let first = tabs.ask(&mut session);
+    // With the second tab shown, Ctrl+Shift+R opens its field, and a
+    // click on the first tab, outside the field, closes the field and goes
+    // nowhere else: the second tab still shows.
+    chord(&session, &[KEY_LEFTALT], KEY_2);
+    assert_eq!(tabs.ask(&mut session), second);
+    chord(&session, &ctrl_shift, KEY_R);
+    click(&session, on_tab, BTN_LEFT);
+    assert_eq!(tabs.ask(&mut session), second);
+    // The shell of the first tab becomes a script that ends when a file
+    // appears.
+    chord(&session, &[KEY_LEFTALT], KEY_1);
+    assert_eq!(tabs.ask(&mut session), first);
+    type_text(&session, "exec hold.sh\n");
+    // With the second tab shown, Rename in the menu of the first tab opens
+    // its field before the script ends. The selected name lies on the
+    // accent at 30% under the bar, a row of 20 colored pixels or more,
+    // where the colored fringes of the text in the terminal make rows of
+    // a few pixels.
+    chord(&session, &[KEY_LEFTALT], KEY_2);
+    assert_eq!(tabs.ask(&mut session), second);
+    let selected = |frame: &Frame| {
+        (window.y + 40..window.y + 130).any(|y| {
+            let mut run = 0;
+            (window.x + 8..window.x + 200).any(|x| {
+                let [r, g, b] = rgb(frame.pixel(x as u32, y as u32));
+                let colored = r.max(g).max(b) - r.min(g).min(b) > 40;
+                run = if colored { run + 1 } else { 0 };
+                run >= 20
+            })
+        })
+    };
+    assert!(!selected(&session.frame().unwrap()));
+    click(&session, on_tab, BTN_RIGHT);
+    click(&session, rename, BTN_LEFT);
+    session
+        .wait_for("the field to show", |session| {
+            Ok(selected(&session.frame()?).then_some(()))
+        })
+        .unwrap();
+    // The field closes when the script ends, so the keys reach the shell
+    // of the second tab again.
+    fs::write(session.dir().join("tabs.go"), "").unwrap();
+    session
+        .wait_for("the first shell to end", |_| {
+            Ok(gone(first.pid).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session), second);
 }
 
 // Exercises a panic of the IO thread of a tab on GNOME Shell.
