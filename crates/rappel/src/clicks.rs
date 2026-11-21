@@ -55,3 +55,57 @@ impl Clicks {
         self.last = None;
     }
 }
+
+pub struct TabClicks {
+    clicks: Clicks,
+    tab: Option<u64>,
+}
+
+impl TabClicks {
+    pub fn new(double_click: Duration) -> TabClicks {
+        TabClicks {
+            clicks: Clicks::new(double_click),
+            tab: None,
+        }
+    }
+
+    pub fn set_double_click(&mut self, double_click: Duration) {
+        self.clicks.set_double_click(double_click);
+    }
+
+    pub fn press(&mut self, tab: Option<u64>, at: (f64, f64), now: Instant) -> u8 {
+        if tab != self.tab {
+            self.clicks.forget();
+            self.tab = tab;
+        }
+        if tab.is_none() {
+            return 0;
+        }
+        self.clicks.press(at, now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Exercises the count of the clicks on the tabs of the bar.
+    // Simulates presses 1 px apart within the double-click time: twice on
+    // one tab, then on the tab next to it, then beside the tabs and on
+    // that tab again.
+    #[test]
+    fn counts_the_clicks_of_one_tab() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut clicks = TabClicks::new(Duration::from_millis(400));
+        // Two presses on one tab make a double click.
+        assert_eq!(clicks.press(Some(1), (10.0, 10.0), at(0)), 1);
+        assert_eq!(clicks.press(Some(1), (11.0, 10.0), at(100)), 2);
+        // A press on the next tab, 1 px away, starts a count of its own.
+        assert_eq!(clicks.press(Some(2), (12.0, 10.0), at(200)), 1);
+        // A press beside the tabs counts nothing and ends the count, so
+        // the next press on the tab is a first click again.
+        assert_eq!(clicks.press(None, (13.0, 10.0), at(250)), 0);
+        assert_eq!(clicks.press(Some(2), (12.0, 10.0), at(300)), 1);
+    }
+}

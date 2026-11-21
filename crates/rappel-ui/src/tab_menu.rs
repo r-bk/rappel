@@ -12,15 +12,17 @@ const ROOM: f64 = 1024.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuItem {
     NewTab,
+    Rename,
     Close,
 }
 
 impl MenuItem {
-    const ALL: [MenuItem; 2] = [MenuItem::NewTab, MenuItem::Close];
+    const ALL: [MenuItem; 3] = [MenuItem::NewTab, MenuItem::Rename, MenuItem::Close];
 
     fn label(self) -> &'static str {
         match self {
             MenuItem::NewTab => "New Tab",
+            MenuItem::Rename => "Rename",
             MenuItem::Close => "Close",
         }
     }
@@ -442,25 +444,25 @@ mod tests {
         let mut view = menu((100, 20));
         view.move_selection(1);
         // The menu takes the 120 px of a libadwaita popover menu inside its
-        // border of 1 px, since its labels need less, and holds two rows of
-        // 32 px, 6 px inside. Its top left corner is at the pointer. The
+        // border of 1 px, since its labels need less, and holds three rows
+        // of 32 px, 6 px inside. Its top left corner is at the pointer. The
         // first row is selected, in the foreground at 10%, and the labels
         // start 12 px into their rows.
         insta::assert_snapshot!(dump(&mut view, DOWN), @r"
-        frame fill 115,20 92x78 #000000/24
-        frame fill 100,35 15x48 #000000/24
-        frame fill 207,35 15x48 #000000/24
-        frame fill 115,21 92x76 #36363a
-        frame fill 101,35 14x48 #36363a
-        frame fill 207,35 14x48 #36363a
+        frame fill 115,20 92x110 #000000/24
+        frame fill 100,35 15x80 #000000/24
+        frame fill 207,35 15x80 #000000/24
+        frame fill 115,21 92x108 #36363a
+        frame fill 101,35 14x80 #36363a
+        frame fill 207,35 14x80 #36363a
         frame corner 100,20 r15 BottomRight #000000/24
         frame corner 207,20 r15 BottomLeft #000000/24
-        frame corner 100,83 r15 TopRight #000000/24
-        frame corner 207,83 r15 TopLeft #000000/24
+        frame corner 100,115 r15 TopRight #000000/24
+        frame corner 207,115 r15 TopLeft #000000/24
         frame corner 101,21 r14 BottomRight #36363a
         frame corner 207,21 r14 BottomLeft #36363a
-        frame corner 101,83 r14 TopRight #36363a
-        frame corner 207,83 r14 TopLeft #36363a
+        frame corner 101,115 r14 TopRight #36363a
+        frame corner 207,115 r14 TopLeft #36363a
         content fill 116,27 90x32 #ffffff/1a
         content fill 107,36 9x14 #ffffff/1a
         content fill 206,36 9x14 #ffffff/1a
@@ -469,7 +471,8 @@ mod tests {
         content corner 107,50 r9 TopRight #ffffff/1a
         content corner 206,50 r9 TopLeft #ffffff/1a
         text NewTab at 119,48 until 203
-        text Close at 119,80 until 203
+        text Rename at 119,80 until 203
+        text Close at 119,112 until 203
         ");
     }
 
@@ -483,7 +486,7 @@ mod tests {
         let geometry = Geometry::new(1.0, (100, 420), UP, TEXT_WIDTH);
         assert_eq!(
             (geometry.x, geometry.y, geometry.width, geometry.height),
-            (100, 342, 122, 78)
+            (100, 310, 122, 110)
         );
         // Near the right edge the menu moves left, 6 px from the edge.
         let geometry = Geometry::new(1.0, (790, 20), DOWN, TEXT_WIDTH);
@@ -501,7 +504,7 @@ mod tests {
         assert_eq!(geometry.width, 200 + 2 * 12 + 2 * 7);
         // At scale 2 every size doubles.
         let geometry = Geometry::new(2.0, (100, 20), DOWN, 2 * TEXT_WIDTH);
-        assert_eq!((geometry.width, geometry.height), (244, 156));
+        assert_eq!((geometry.width, geometry.height), (244, 220));
     }
 
     // Exercises what the pointer hits in the menu.
@@ -513,11 +516,12 @@ mod tests {
         // Each row gives its item, the padding and the border give the
         // menu itself, and outside the menu there is no hit.
         assert_eq!(view.hit((150, 40)), Some(MenuHit::Item(MenuItem::NewTab)));
-        assert_eq!(view.hit((150, 70)), Some(MenuHit::Item(MenuItem::Close)));
+        assert_eq!(view.hit((150, 70)), Some(MenuHit::Item(MenuItem::Rename)));
+        assert_eq!(view.hit((150, 100)), Some(MenuHit::Item(MenuItem::Close)));
         assert_eq!(view.hit((150, 22)), Some(MenuHit::Inside));
-        assert_eq!(view.hit((150, 95)), Some(MenuHit::Inside));
+        assert_eq!(view.hit((150, 125)), Some(MenuHit::Inside));
         assert_eq!(view.hit((99, 40)), None);
-        assert_eq!(view.hit((150, 98)), None);
+        assert_eq!(view.hit((150, 130)), None);
     }
 
     // Exercises the selection with the keys and the pointer.
@@ -548,7 +552,7 @@ mod tests {
     }
 
     // Exercises the selected row with high contrast.
-    // Simulates the second item selected in the high contrast theme.
+    // Simulates the last item selected in the high contrast theme.
     #[test]
     fn rings_the_selected_row_with_high_contrast() {
         let mut view = TabMenuView::new(colors(true));
@@ -564,10 +568,10 @@ mod tests {
             .iter()
             .map(|fill| (fill.x, fill.y, fill.width, fill.height, fill.color))
             .collect();
-        assert_eq!(fills[0], (116, 59, 90, 32, colors.row_hover));
-        assert_eq!(fills[3], (116, 59, 90, 32, colors.row_ring));
-        assert_eq!(fills[6], (116, 60, 90, 30, colors.background));
-        assert_eq!(fills[9], (116, 60, 90, 30, colors.row_hover));
+        assert_eq!(fills[0], (116, 91, 90, 32, colors.row_hover));
+        assert_eq!(fills[3], (116, 91, 90, 32, colors.row_ring));
+        assert_eq!(fills[6], (116, 92, 90, 30, colors.background));
+        assert_eq!(fills[9], (116, 92, 90, 30, colors.row_hover));
     }
 
     // Exercises the glyphs and the frame of the menu.
@@ -595,13 +599,13 @@ mod tests {
         assert_eq!(popup.frame.area.y, 20);
         assert_eq!(popup.frame.radius, 15);
         assert_eq!(popup.frame.shadows.len(), 2);
-        // The second row holds the seven glyphs of New Tab and the five of
-        // Close, in the foreground.
+        // The second row holds the seven glyphs of New Tab, the six of
+        // Rename and the five of Close, in the foreground.
         let [frame, content] = popup.rows.as_slice() else {
             panic!("the menu has {} rows", popup.rows.len());
         };
         assert!(frame.glyphs.is_empty());
-        assert_eq!(content.glyphs.len(), 7 + 5);
+        assert_eq!(content.glyphs.len(), 7 + 6 + 5);
         assert!(
             content
                 .glyphs

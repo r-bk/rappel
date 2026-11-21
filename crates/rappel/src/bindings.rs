@@ -12,6 +12,7 @@ pub enum Binding {
     MoveTabRight,
     Tab(usize),
     TabList,
+    RenameTab,
     Held,
 }
 
@@ -123,6 +124,7 @@ fn with_ctrl_shift(event: &KeyEvent) -> Option<Binding> {
         't' => Some(Binding::NewTab),
         'w' => Some(Binding::CloseTab),
         'o' => Some(Binding::TabList),
+        'r' => Some(Binding::RenameTab),
         _ => None,
     }
 }
@@ -176,11 +178,13 @@ mod tests {
     fn takes_the_keys_of_the_tabs() {
         let both = Mods::CTRL | Mods::SHIFT;
         let letter = |ch: char, mods| binding(&key(Key::Char(ch), mods, Some(ch)));
-        // Ctrl+Shift+T opens a tab, Ctrl+Shift+W closes one and
-        // Ctrl+Shift+O opens the tab list.
+        // Ctrl+Shift+T opens a tab, Ctrl+Shift+W closes one,
+        // Ctrl+Shift+O opens the tab list and Ctrl+Shift+R renames the
+        // tab, as in Guake.
         assert_eq!(letter('t', both), Some(Binding::NewTab));
         assert_eq!(letter('w', both), Some(Binding::CloseTab));
         assert_eq!(letter('o', both), Some(Binding::TabList));
+        assert_eq!(letter('r', both), Some(Binding::RenameTab));
         // Ctrl+Page Up and Down switch tabs, and with Shift move the tab.
         let page = |key, mods| binding(&self::key(key, mods, None));
         assert_eq!(page(Key::PageUp, Mods::CTRL), Some(Binding::PreviousTab));

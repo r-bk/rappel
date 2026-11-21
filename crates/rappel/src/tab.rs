@@ -24,6 +24,7 @@ pub struct Tab {
     pub spawned: Instant,
     pub pid: u32,
     pub title: Option<String>,
+    pub name: Option<String>,
     pub directory: Option<PathBuf>,
 }
 
@@ -58,12 +59,17 @@ impl Tab {
             spawned: Instant::now(),
             pid,
             title: None,
+            name: None,
             directory: None,
         })
     }
 
     pub fn label(&self) -> &str {
-        label(self.title.as_deref())
+        label(self.name.as_deref().or(self.title.as_deref()))
+    }
+
+    pub fn rename(&mut self, name: &str) {
+        self.name = given(name);
     }
 
     pub fn working_directory(&self) -> Option<PathBuf> {
@@ -86,6 +92,10 @@ impl Tab {
 
 fn label(title: Option<&str>) -> &str {
     title.filter(|title| !title.is_empty()).unwrap_or(UNTITLED)
+}
+
+fn given(name: &str) -> Option<String> {
+    (!name.trim().is_empty()).then(|| name.to_owned())
 }
 
 fn directory(reported: Option<&Path>, pid: u32) -> Option<PathBuf> {
@@ -199,6 +209,16 @@ mod tests {
         assert_eq!(label(None), "Terminal");
         assert_eq!(label(Some("")), "Terminal");
         assert_eq!(label(Some("vim")), "vim");
+    }
+
+    // Exercises the name that the user gives a tab.
+    // Simulates a name, an empty one and one of spaces.
+    #[test]
+    fn keeps_a_name_unless_it_is_blank() {
+        assert_eq!(given("logs"), Some("logs".to_owned()));
+        assert_eq!(given(" logs "), Some(" logs ".to_owned()));
+        assert_eq!(given(""), None);
+        assert_eq!(given("   "), None);
     }
 
     // Exercises the directory of a new tab.
