@@ -2,6 +2,7 @@ mod about;
 mod args;
 mod bindings;
 mod blink;
+mod clicks;
 mod font;
 mod frame;
 mod io;
