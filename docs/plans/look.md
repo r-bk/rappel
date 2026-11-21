@@ -15,7 +15,7 @@ M5 is done when rappel follows a theme or accent change live.
 
 ## What
 
-Twenty-three steps, one pull request each, stacked where one builds on another:
+Twenty-four steps, one pull request each, stacked where one builds on another:
 
 1. **Plan.** This file, and the vision changes:
    - The system monitor panel moves out of M5, to later (21).
@@ -865,7 +865,53 @@ Twenty-three steps, one pull request each, stacked where one builds on another:
     - `docs/rendering.md`, which says where the rows show, follows.
     - Unit tests of the place of the grid at scales 1, 2 and 1.25 and in
       the band. The harness tests that find cells take the padding.
-23. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
+23. **`rappel-render`, `rappel-ui`, `rappel-linux` and `rappel`: the frame
+    of the About window.** The About window takes the frame of `rappel
+    --window` from step 13: corners rounded by 15 px, the shadow of a
+    libadwaita window and its lines outside and inside the edge, with the
+    lighter shadow of a window without the focus and the stronger lines of
+    high contrast. The maintainer asked for it, so that the About window
+    looks like the other windows. Until now it had square corners and a
+    line in the border color inside its edges, as a tiled window, since
+    `rappel-render` painted it on the CPU without a margin.
+    - `rappel_render::Painter` takes the frame of a window. It leaves the
+      margin clear, fills the window with the background, draws the rows
+      in the coordinates of the surface, then cuts the corners and draws
+      the shadows and the inner line with the distance field of the frame
+      pipeline, as the GPU does.
+    - The painter keeps the margin and what the frame does to the pixels
+      of the window until the size, the background or the frame change,
+      and the About window drops them when it closes. Working out the
+      shadows takes milliseconds, 9 ms at scale 2 on the development
+      machine, and the About window paints again whenever the pointer
+      moves onto or off a value.
+    - The surface of the About window grows by the 25 px margin of window
+      mode on every side, which its window geometry leaves out, so GNOME
+      Shell keeps its size. Its input region covers the window alone. GTK
+      keeps 12 px around every window for the resize
+      ([gtkwindow.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwindow.c#L4223-L4240)),
+      but the About window cannot be resized, so a click there reaches
+      the window below.
+    - The About window always takes the frame of a free window: Mutter
+      does not resize a window whose smallest and largest sizes are
+      equal, and then neither maximizes, tiles nor fullscreens it
+      ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L6078-L6081),
+      [L6141-L6158](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L6141-L6158),
+      [L3436-L3449](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L3436-L3449)).
+    - The window menu opens at the pointer in the coordinates of the
+      surface, margin included, as xdg-shell asks
+      ([xdg-shell.xml](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.50/stable/xdg-shell/xdg-shell.xml#L737-L739)).
+    - `docs/rendering.md`, which says what the CPU paints for the About
+      window, follows.
+    - A test paints a frame on the CPU and compares it with the reference
+      that the frames of the GPU match, and another checks that a painter
+      that kept a frame paints what a new one does. Unit tests of the
+      layout of the About window inside its margin and of where its close
+      button takes the pointer. The harness test of the About window
+      reads its corner, its shadow, its inner line and what the pointer
+      reaches in its margin, as the test of step 13 reads those of window
+      mode, once the band hides.
+24. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
     this plan records the result.
 
 ## The colors of the themes
@@ -968,10 +1014,12 @@ already uses.
 | The About window shows only a close button, drawn as the one of window mode                                                                                                                      | Asked by the maintainer, so that the windows look alike. GTK 4 would show minimize too on a window without a parent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | The values of the About window are plain until the pointer is over them                                                                                                                          | Chosen by the maintainer, who found that the pills of step 14 made the values stand out over their labels. libadwaita's flat buttons have no background at rest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | The grid keeps 1 px free on top and at the sides and 2 px at the bottom                                                                                                                          | Asked by the maintainer, as the last row came close to the edge of the band and of a maximized window. VTE pads 1 px on every side ([widget.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/widget.cc#L89)), and the maintainer chose 2 px at the bottom                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| The About window takes the frame of `rappel --window`                                                                                                                                            | Asked by the maintainer, so that the windows look alike                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| The margin of the About window lets clicks through to the window below                                                                                                                           | rappel's own: the About window cannot be resized, and GTK keeps 12 px of the margin for the resize                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Check on Ubuntu 26.04
 
-On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 22, with
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 23, with
 rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 1. In Settings, Appearance, switch between the light and dark styles while
@@ -1025,6 +1073,8 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 20. The last row of the band and of a maximized `rappel --window` stays
     at least 2 px above the edge, and the first row and column 1 px inside
     it.
+21. The About window has rounded corners and a shadow, as `rappel
+    --window` has, and a click just outside it reaches the window below.
 
 ## Hidden behaviour changes
 
@@ -1185,6 +1235,11 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   under 2 px, and a row less where the height left over was under 3 px.
   `rappel --window` opens 2 px wider and 3 px taller, and its smallest
   size grows by as much.
+- From step 23 the About window has rounded corners, the shadow of a
+  libadwaita window, a line of black at 5% outside its edges and one of
+  white at 7% inside them, where it had square corners and a line in the
+  border color inside its edges. Its surface grows by 25 px on every
+  side, which GNOME Shell leaves out of the size of the window.
 
 ## Known issues
 
@@ -1238,4 +1293,5 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] The close button of the About window
 - [x] Plain values in the About window
 - [x] Padding around the grid
+- [x] The frame of the About window
 - [ ] Check

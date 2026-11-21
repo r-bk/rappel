@@ -962,18 +962,22 @@ The links point to Mesa 26.2.4 and Mutter 51.0.
 
 About in the menu of the top-bar icon opens a window of its own: a third
 surface, with a toplevel of its own, which rappel destroys when the window
-closes. wgpu does not draw it. `rappel_render::paint` draws its rows, its
-strip, the lines of About and a line in the border color along its
-edges, on the CPU, into memory that
+closes. wgpu does not draw it. `rappel_render::Painter` draws its rows,
+its strip and the lines of About on the CPU, into memory that
 rappel shares with GNOME Shell through `wl_shm`
 ([wl_shm](https://wayland.app/protocols/wayland#wl_shm)), corners
 included, which round the fills of its values, the disc of its close
-button and its toast. The window is small and changes only when it
-opens, when its scale changes, when it gains or loses the focus, when the
-desktop's interface font changes, which also gives it a new size, when
-the pointer moves onto or off a value or the close button or presses
-one, and when its toast comes or goes, so it needs no GPU device of its
-own. Its text and its title are in GTK's interface font,
+button and its toast. Around them it draws the frame of window mode, in
+a margin of 25 px that the window geometry leaves out: the corners, the
+shadow and the lines, with the distance field of the frame pipeline. It
+keeps the margin and what the frame does to the pixels of the window
+until the size, the background or the frame change, so that a repaint
+for the pointer works out no shadow. The window is small and changes
+only when it opens, when its scale changes, when it gains or loses the
+focus, when the desktop's interface font changes, which also gives it a
+new size, when the pointer moves onto or off a value or the close button
+or presses one, and when its toast comes or goes, so it needs no GPU
+device of its own. Its text and its title are in GTK's interface font,
 `font-name`, with the title in bold as libadwaita draws a window title
 ([_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L214-L219)).
 They take the desktop's antialiasing and hinting, as the terminal's text,
