@@ -1,4 +1,60 @@
+use std::ops::RangeInclusive;
+
+use rappel_config::{Group, Node};
+use rappel_linux::key_named;
 use rappel_vt::{Key, KeyAction, KeyEvent, KeypadKey, Mods};
+
+const MODS: [(&str, Mods); 4] = [
+    ("Ctrl", Mods::CTRL),
+    ("Shift", Mods::SHIFT),
+    ("Alt", Mods::ALT),
+    ("Super", Mods::SUPER),
+];
+const HELD: [Mods; 6] = [
+    Mods::CTRL,
+    Mods::SHIFT,
+    Mods::ALT,
+    Mods::SUPER,
+    Mods::HYPER,
+    Mods::META,
+];
+const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
+const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
+const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
+const PLACES: RangeInclusive<i64> = 1..=99;
+const ACTIONS: [(&str, Binding); 10] = [
+    ("copy", Binding::Copy),
+    ("paste", Binding::Paste),
+    ("new-tab", Binding::NewTab),
+    ("close-tab", Binding::CloseTab),
+    ("previous-tab", Binding::PreviousTab),
+    ("next-tab", Binding::NextTab),
+    ("move-tab-left", Binding::MoveTabLeft),
+    ("move-tab-right", Binding::MoveTabRight),
+    ("tab-list", Binding::TabList),
+    ("rename-tab", Binding::RenameTab),
+];
+const DEFAULTS: [(&str, Binding); 19] = [
+    ("Ctrl+Shift+C", Binding::Copy),
+    ("Ctrl+Shift+V", Binding::Paste),
+    ("Ctrl+Shift+T", Binding::NewTab),
+    ("Ctrl+Shift+W", Binding::CloseTab),
+    ("Ctrl+Page_Up", Binding::PreviousTab),
+    ("Ctrl+Page_Down", Binding::NextTab),
+    ("Ctrl+Shift+Page_Up", Binding::MoveTabLeft),
+    ("Ctrl+Shift+Page_Down", Binding::MoveTabRight),
+    ("Alt+1", Binding::Tab(0)),
+    ("Alt+2", Binding::Tab(1)),
+    ("Alt+3", Binding::Tab(2)),
+    ("Alt+4", Binding::Tab(3)),
+    ("Alt+5", Binding::Tab(4)),
+    ("Alt+6", Binding::Tab(5)),
+    ("Alt+7", Binding::Tab(6)),
+    ("Alt+8", Binding::Tab(7)),
+    ("Alt+9", Binding::Tab(8)),
+    ("Ctrl+Shift+O", Binding::TabList),
+    ("Ctrl+Shift+R", Binding::RenameTab),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Binding {
@@ -13,7 +69,6 @@ pub enum Binding {
     Tab(usize),
     TabList,
     RenameTab,
-    Held,
 }
 
 impl Binding {
@@ -26,6 +81,12 @@ impl Binding {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Taken {
+    Bound(Binding),
+    Held,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListKey {
     Close,
     Choose,
@@ -35,32 +96,153 @@ pub enum ListKey {
     Type,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Chord {
+    mods: Mods,
+    key: Key,
+}
+
+impl Chord {
+    fn parse(text: &str) -> Option<Chord> {
+        let mut parts = text.split('+');
+        let name = parts.next_back()?;
+        let mut mods = Mods::default();
+        for part in parts {
+            let &(_, held) = MODS.iter().find(|(name, _)| *name == part)?;
+            if mods.contains(held) {
+                return None;
+            }
+            mods = mods | held;
+        }
+        let key = match key_named(name)? {
+            Key::Modifier(_) => return None,
+            Key::Char(letter) => Key::Char(lowercase(letter)),
+            key => key,
+        };
+        Some(Chord { mods, key })
+    }
+
+    fn matches(self, event: &KeyEvent) -> bool {
+        let held = HELD
+            .into_iter()
+            .filter(|&held| event.mods.contains(held))
+            .fold(Mods::default(), |all, held| all | held);
+        if held != self.mods {
+            return false;
+        }
+        match self.key {
+            Key::Char(digit) if digit.is_ascii_digit() => event.base == Some(digit),
+            Key::Char(letter) if letter.is_ascii() => {
+                let typed = match event.key {
+                    Key::Char(typed) if typed.is_ascii() => Some(typed.to_ascii_lowercase()),
+                    _ => event.base,
+                };
+                typed == Some(letter)
+            }
+            key => event.key == key,
+        }
+    }
+}
+
+enum Unbound {
+    All,
+    Key(Chord),
+}
+
+#[derive(Clone, Debug)]
+pub struct KeyMap(Vec<(Chord, Binding)>);
+
+impl Default for KeyMap {
+    fn default() -> Self {
+        KeyMap(defaults())
+    }
+}
+
+impl PartialEq for KeyMap {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len() && self.0.iter().all(|entry| other.0.contains(entry))
+    }
+}
+
+impl KeyMap {
+    pub fn read(root: &Group<'_>) -> KeyMap {
+        let keys = root.group("keys");
+        let defaults = defaults();
+        let mut map = defaults.clone();
+        for node in keys.nodes("unbind") {
+            refuse_children(&node);
+            match key_of(&node, UNBOUND, unbound) {
+                Some((Unbound::All, _)) => map.clear(),
+                Some((Unbound::Key(chord), text)) => {
+                    if defaults.iter().any(|&(bound, _)| bound == chord) {
+                        map.retain(|&(bound, _)| bound != chord);
+                    } else {
+                        node.report(format!("{text} has no default binding"));
+                    }
+                }
+                None => {}
+            }
+        }
+        let mut bound: Vec<(Chord, Binding, Node<'_>, &str)> = Vec::new();
+        for node in keys.nodes("bind") {
+            let (Some((chord, text)), Some(action)) =
+                (key_of(&node, KEYS, Chord::parse), action(&node))
+            else {
+                continue;
+            };
+            if let Some(at) = bound.iter().position(|&(earlier, ..)| earlier == chord) {
+                let (_, _, earlier, text) = bound.remove(at);
+                let kept = node.place();
+                earlier.report(format!(
+                    "{text} is bound again at {kept}, so this binding is ignored"
+                ));
+            }
+            bound.push((chord, action, node, text));
+        }
+        map.retain(|&(chord, _)| bound.iter().all(|&(other, ..)| other != chord));
+        map.extend(bound.into_iter().map(|(chord, action, ..)| (chord, action)));
+        KeyMap(map)
+    }
+
+    fn find(&self, event: &KeyEvent) -> Option<Binding> {
+        let found = self.0.iter().rev().find(|(chord, _)| chord.matches(event));
+        found.map(|&(_, action)| action)
+    }
+}
+
 #[derive(Default)]
 pub struct Bindings {
+    map: KeyMap,
     held: Option<(Key, Binding)>,
 }
 
 impl Bindings {
-    pub fn take(&mut self, event: &KeyEvent) -> Option<Binding> {
+    pub fn new(map: KeyMap) -> Bindings {
+        Bindings { map, held: None }
+    }
+
+    pub fn set_map(&mut self, map: KeyMap) {
+        self.map = map;
+    }
+
+    pub fn take(&mut self, event: &KeyEvent) -> Option<Taken> {
         let held = self.held.filter(|&(key, _)| key == event.key);
         match event.action {
             KeyAction::Press => {
-                let taken = binding(event);
-                if let Some(binding) = taken {
-                    self.held = Some((event.key, binding));
-                }
-                taken
+                let action = self.map.find(event)?;
+                self.held = Some((event.key, action));
+                Some(Taken::Bound(action))
             }
-            KeyAction::Repeat => held.map(|(_, binding)| {
-                if binding.repeats() {
-                    binding
+            KeyAction::Repeat => held.map(|(_, action)| {
+                if action.repeats() {
+                    Taken::Bound(action)
                 } else {
-                    Binding::Held
+                    Taken::Held
                 }
             }),
             KeyAction::Release => held.map(|_| {
                 self.held = None;
-                Binding::Held
+                Taken::Held
             }),
         }
     }
@@ -84,54 +266,92 @@ pub fn list_key(event: &KeyEvent) -> Option<ListKey> {
     }
 }
 
-fn binding(event: &KeyEvent) -> Option<Binding> {
-    let others = [Mods::SUPER, Mods::HYPER, Mods::META];
-    if others.into_iter().any(|other| event.mods.contains(other)) {
-        return None;
-    }
-    let ctrl = event.mods.contains(Mods::CTRL);
-    let shift = event.mods.contains(Mods::SHIFT);
-    let alt = event.mods.contains(Mods::ALT);
-    match (ctrl, shift, alt) {
-        (true, true, false) => with_ctrl_shift(event),
-        (true, false, false) => match event.key {
-            Key::PageUp => Some(Binding::PreviousTab),
-            Key::PageDown => Some(Binding::NextTab),
-            _ => None,
-        },
-        (false, false, true) => {
-            let digit = event.base?.to_digit(10)?;
-            let place = usize::try_from(digit).ok()?.checked_sub(1)?;
-            Some(Binding::Tab(place))
-        }
-        _ => None,
+fn defaults() -> Vec<(Chord, Binding)> {
+    DEFAULTS
+        .iter()
+        .filter_map(|&(text, action)| Some((Chord::parse(text)?, action)))
+        .collect()
+}
+
+fn lowercase(letter: char) -> char {
+    let mut lower = letter.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(lower), None) => lower,
+        _ => letter,
     }
 }
 
-fn with_ctrl_shift(event: &KeyEvent) -> Option<Binding> {
-    match event.key {
-        Key::PageUp => return Some(Binding::MoveTabLeft),
-        Key::PageDown => return Some(Binding::MoveTabRight),
-        _ => {}
+fn unbound(text: &str) -> Option<Unbound> {
+    match text {
+        "all" => Some(Unbound::All),
+        _ => Chord::parse(text).map(Unbound::Key),
     }
-    let letter = match event.key {
-        Key::Char(letter) if letter.is_ascii() => letter,
-        _ => event.base?,
+}
+
+fn key_of<'a, T>(
+    node: &Node<'a>,
+    wanted: &str,
+    parse: impl FnOnce(&str) -> Option<T>,
+) -> Option<(T, &'a str)> {
+    let values = node.values();
+    let [value] = values[..] else {
+        node.report(format!("{} takes {wanted}", node.name()));
+        return None;
     };
-    match letter.to_ascii_lowercase() {
-        'c' => Some(Binding::Copy),
-        'v' => Some(Binding::Paste),
-        't' => Some(Binding::NewTab),
-        'w' => Some(Binding::CloseTab),
-        'o' => Some(Binding::TabList),
-        'r' => Some(Binding::RenameTab),
-        _ => None,
+    let parsed = value.parsed(wanted, parse)?;
+    Some((parsed, value.string()?))
+}
+
+fn refuse_children(node: &Node<'_>) {
+    for child in node.children() {
+        child.report(format!(
+            "{} is not a setting of {}",
+            child.name(),
+            node.name()
+        ));
     }
+}
+
+fn action(bind: &Node<'_>) -> Option<Binding> {
+    let children = bind.children();
+    let [node] = children[..] else {
+        bind.report(ACTION);
+        return None;
+    };
+    refuse_children(&node);
+    let name = node.name();
+    let values = node.values();
+    if name == "switch-tab" {
+        let (start, end) = PLACES.into_inner();
+        let [value] = values[..] else {
+            node.report(format!(
+                "switch-tab takes a whole number from {start} to {end}"
+            ));
+            return None;
+        };
+        let place = value.integer(PLACES)?;
+        return Some(Binding::Tab(usize::try_from(place - 1).ok()?));
+    }
+    let Some(&(_, action)) = ACTIONS.iter().find(|(known, _)| *known == name) else {
+        node.report(format!("{name} is not an action"));
+        return None;
+    };
+    if !values.is_empty() {
+        node.report(format!("{name} takes no value"));
+        return None;
+    }
+    Some(action)
 }
 
 #[cfg(test)]
 mod tests {
+    use rappel_config::Config;
+
     use super::*;
+
+    fn binding(event: &KeyEvent) -> Option<Binding> {
+        KeyMap::default().find(event)
+    }
 
     fn key(key: Key, mods: Mods, base: Option<char>) -> KeyEvent {
         KeyEvent {
@@ -257,23 +477,23 @@ mod tests {
         };
         // The repeats of Ctrl+Page Down switch again.
         let press = event(Key::PageDown, KeyAction::Press, Mods::CTRL);
-        assert_eq!(bindings.take(&press), Some(Binding::NextTab));
+        assert_eq!(bindings.take(&press), Some(Taken::Bound(Binding::NextTab)));
         let repeat = event(Key::PageDown, KeyAction::Repeat, Mods::CTRL);
-        assert_eq!(bindings.take(&repeat), Some(Binding::NextTab));
+        assert_eq!(bindings.take(&repeat), Some(Taken::Bound(Binding::NextTab)));
         let release = event(Key::PageDown, KeyAction::Release, Mods::CTRL);
-        assert_eq!(bindings.take(&release), Some(Binding::Held));
+        assert_eq!(bindings.take(&release), Some(Taken::Held));
         // The repeats of Ctrl+Shift+T open nothing more.
         let both = Mods::CTRL | Mods::SHIFT;
         let t = KeyEvent {
             action: KeyAction::Press,
             ..key(Key::Char('t'), both, Some('t'))
         };
-        assert_eq!(bindings.take(&t), Some(Binding::NewTab));
+        assert_eq!(bindings.take(&t), Some(Taken::Bound(Binding::NewTab)));
         let again = KeyEvent {
             action: KeyAction::Repeat,
             ..t.clone()
         };
-        assert_eq!(bindings.take(&again), Some(Binding::Held));
+        assert_eq!(bindings.take(&again), Some(Taken::Held));
     }
 
     // Exercises the repeats and the release of a key that copies or pastes,
@@ -292,12 +512,12 @@ mod tests {
         };
         // The press pastes, and its repeat is kept.
         let press = event('v', KeyAction::Press, both);
-        assert_eq!(bindings.take(&press), Some(Binding::Paste));
+        assert_eq!(bindings.take(&press), Some(Taken::Bound(Binding::Paste)));
         let repeat = event('v', KeyAction::Repeat, both);
-        assert_eq!(bindings.take(&repeat), Some(Binding::Held));
+        assert_eq!(bindings.take(&repeat), Some(Taken::Held));
         // Its release is kept too, with Ctrl and Shift let go before it.
         let release = event('v', KeyAction::Release, none);
-        assert_eq!(bindings.take(&release), Some(Binding::Held));
+        assert_eq!(bindings.take(&release), Some(Taken::Held));
         // V alone goes to the shell again, its release too.
         let alone = event('v', KeyAction::Press, none);
         assert_eq!(bindings.take(&alone), None);
@@ -305,10 +525,146 @@ mod tests {
         // Another key typed while C is held goes to the shell, and the
         // release of C is still kept.
         let copy = event('c', KeyAction::Press, both);
-        assert_eq!(bindings.take(&copy), Some(Binding::Copy));
+        assert_eq!(bindings.take(&copy), Some(Taken::Bound(Binding::Copy)));
         let other = event('x', KeyAction::Press, both);
         assert_eq!(bindings.take(&other), None);
         let done = event('c', KeyAction::Release, none);
-        assert_eq!(bindings.take(&done), Some(Binding::Held));
+        assert_eq!(bindings.take(&done), Some(Taken::Held));
+    }
+
+    fn read(text: &str) -> (KeyMap, Vec<String>) {
+        let config = Config::parse(text.as_bytes());
+        let map = KeyMap::read(&config.root());
+        let problems = config.problems().iter().map(ToString::to_string).collect();
+        (map, problems)
+    }
+
+    // Exercises the text of a key.
+    // Simulates keys as users write them: modifiers in either order, a
+    // letter in either case, a key without text, Super, a letter that is
+    // not ASCII, and keys that do not parse: a modifier that rappel does
+    // not name, one given twice, one in lowercase, a modifier key as the
+    // key, a modifier after the key, and no key.
+    #[test]
+    fn reads_the_text_of_a_key() {
+        let chord = |mods, key| Some(Chord { mods, key });
+        // Modifiers in either order and a letter in either case give the
+        // same key.
+        let both = Mods::CTRL | Mods::SHIFT;
+        assert_eq!(Chord::parse("Ctrl+Shift+T"), chord(both, Key::Char('t')));
+        assert_eq!(Chord::parse("Shift+Ctrl+t"), chord(both, Key::Char('t')));
+        // A key without text, with Super or alone.
+        assert_eq!(Chord::parse("Super+F5"), chord(Mods::SUPER, Key::F(5)));
+        assert_eq!(Chord::parse("Page_Up"), chord(Mods::default(), Key::PageUp));
+        // A Cyrillic letter in uppercase gives the letter that its key
+        // types.
+        let es = Key::Char('\u{441}');
+        assert_eq!(Chord::parse("Ctrl+Cyrillic_ES"), chord(Mods::CTRL, es));
+        // The others do not parse.
+        for text in [
+            "Control+T",
+            "Ctrl+Ctrl+T",
+            "ctrl+t",
+            "Ctrl+Shift_L",
+            "T+Ctrl",
+            "Ctrl+",
+            "",
+        ] {
+            assert_eq!(Chord::parse(text), None, "{text}");
+        }
+    }
+
+    // Exercises bindings that the file adds, changes and removes.
+    // Simulates a user who binds a new key to an action that keeps its
+    // default key, gives a default key another action, unbinds a default
+    // key, and binds Alt+0 to the tenth tab: the other defaults stay.
+    #[test]
+    fn binds_and_unbinds_keys() {
+        // Read the bindings, without a problem.
+        let (map, problems) = read(concat!(
+            "keys {\n",
+            "    bind \"Ctrl+Shift+N\" { new-tab }\n",
+            "    bind \"Ctrl+Shift+W\" { rename-tab }\n",
+            "    unbind \"Ctrl+Shift+C\"\n",
+            "    bind \"Alt+0\" { switch-tab 10 }\n",
+            "}\n",
+        ));
+        assert_eq!(problems, Vec::<String>::new());
+        let both = Mods::CTRL | Mods::SHIFT;
+        let letter = |ch: char, mods| map.find(&key(Key::Char(ch), mods, Some(ch)));
+        // The new key opens a tab, and the default key still does.
+        assert_eq!(letter('n', both), Some(Binding::NewTab));
+        assert_eq!(letter('t', both), Some(Binding::NewTab));
+        // Ctrl+Shift+W renames the tab instead of closing it.
+        assert_eq!(letter('w', both), Some(Binding::RenameTab));
+        // Ctrl+Shift+C reaches the program, and Ctrl+Shift+V still pastes.
+        assert_eq!(letter('c', both), None);
+        assert_eq!(letter('v', both), Some(Binding::Paste));
+        // Alt+0 switches to the tenth tab.
+        assert_eq!(letter('0', Mods::ALT), Some(Binding::Tab(9)));
+    }
+
+    // Exercises unbind "all", wherever it stands among the binds.
+    // Simulates a user who removes every default after binding one key:
+    // only that key is bound.
+    #[test]
+    fn unbinds_every_default() {
+        // Bind a key, then unbind all, without a problem.
+        let (map, problems) =
+            read("keys {\n    bind \"Ctrl+Shift+T\" { new-tab }\n    unbind \"all\"\n}\n");
+        assert_eq!(problems, Vec::<String>::new());
+        // The key that the file binds is the only one.
+        let bound = Chord::parse("Ctrl+Shift+T").unwrap();
+        assert_eq!(map, KeyMap(vec![(bound, Binding::NewTab)]));
+    }
+
+    // Exercises bindings that are wrong.
+    // Simulates an action that rappel lacks, a key that does not parse, a
+    // bind without an action and one with two, a value that an action does
+    // not take, a tab out of range, an unbind of a key without a default,
+    // a key bound twice, and nodes inside an action and inside an unbind:
+    // each is reported at its place, and the keys keep their defaults.
+    #[test]
+    fn reports_wrong_bindings() {
+        // Read the bindings.
+        let (map, problems) = read(concat!(
+            "keys {\n",
+            "    bind \"Ctrl+Shift+Q\" { quit }\n",
+            "    bind \"Control+Q\" { copy }\n",
+            "    bind \"Ctrl+Shift+T\"\n",
+            "    bind \"Ctrl+Shift+T\" { copy; paste; }\n",
+            "    bind \"Ctrl+Shift+T\" { copy 1 }\n",
+            "    bind \"Alt+0\" { switch-tab 0 }\n",
+            "    unbind \"Ctrl+Shift+X\"\n",
+            "    bind \"Ctrl+Shift+P\" { copy }\n",
+            "    bind \"Ctrl+Shift+p\" { paste }\n",
+            "    bind \"Ctrl+Shift+L\" { tab-list { tpye 1 } }\n",
+            "    unbind \"Ctrl+Shift+V\" { paste }\n",
+            "}\n",
+        ));
+        // Each mistake is reported at its place.
+        assert_eq!(
+            problems,
+            [
+                "2:27: quit is not an action",
+                "3:10: bind takes a key, such as \"Ctrl+Shift+T\"",
+                "4:5: bind takes one action in its block, such as { new-tab }",
+                "5:5: bind takes one action in its block, such as { new-tab }",
+                "6:27: copy takes no value",
+                "7:31: switch-tab takes a whole number from 1 to 99",
+                "8:5: Ctrl+Shift+X has no default binding",
+                "9:5: Ctrl+Shift+P is bound again at 10:5, so this binding is ignored",
+                "11:38: tpye is not a setting of tab-list",
+                "12:29: paste is not a setting of unbind",
+            ]
+        );
+        // The wrong bindings bind nothing, Ctrl+Shift+T keeps its default,
+        // and the later binding of Ctrl+Shift+P is kept.
+        let both = Mods::CTRL | Mods::SHIFT;
+        let letter = |ch: char, mods| map.find(&key(Key::Char(ch), mods, Some(ch)));
+        assert_eq!(letter('q', both), None);
+        assert_eq!(letter('t', both), Some(Binding::NewTab));
+        assert_eq!(letter('0', Mods::ALT), None);
+        assert_eq!(letter('p', both), Some(Binding::Paste));
     }
 }

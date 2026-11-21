@@ -147,7 +147,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   default. The band alone takes a new placement: it is laid out again,
   the tab bar moves to its free edge, and the main loop takes the new
   size before it draws, so that no frame shows at the old size. A new
-  monitor takes effect at the next show. The themes and the font apply as
+  monitor takes effect at the next show. New key bindings apply from the
+  next press, and a key held across the reload keeps its repeats and its
+  release from the shell. The themes and the font apply as
   a change of the desktop's settings does: the main loop handles the
   current `Desktop` once more, under the new settings. So a font that
   cannot be drawn keeps the font in use, where at start rappel falls back
@@ -167,9 +169,15 @@ The binary (vision 6.1): it wires the library crates together. The root
   takes the lock only briefly: to encode keys and pastes, handle the
   pointer, take the selected text, set the focus and the visibility,
   resize the grid, read the state of the thread and take snapshots.
-- The keys that rappel keeps for itself, for the clipboard and the tabs,
-  and their repeats and their release, never reach the shell
-  (`docs/keyboard.md`).
+- The keys of `KeyMap`, the defaults of `bindings.rs` changed by the
+  `keys` group of `config.kdl`, and their repeats and their release,
+  never reach the shell (`docs/keyboard.md`). A bound key matches only
+  with exactly its modifiers, a digit by its base key, and another letter
+  or sign by the key that types it, or by its base key where that key
+  types no ASCII. While the tab list, the menu of a tab or the field of a
+  name shows, its own keys come before the bindings, but the repeats and
+  the release of a bound key, such as the one that opened it, stay with
+  the binding.
 - Each tab has its own shell, IO thread, terminal, view and snapshot
   (`Tab` in `tab.rs`). Only the active tab has the focus, is visible to
   its thread and is drawn; a tab that shows again lays out every row,

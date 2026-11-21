@@ -542,32 +542,71 @@ threads). The line discipline of the PTY may echo them, and the shell
 reads them. A key that sends bytes also brings a view scrolled back into
 the scrollback to the bottom.
 
-rappel keeps these keys for itself (`binding` in
-`crates/rappel/src/bindings.rs`):
+rappel keeps the keys of its bindings for itself (`KeyMap` in
+`crates/rappel/src/bindings.rs`). By default these are:
 
-| Keys                               | What they do                         |
-| ---------------------------------- | ------------------------------------ |
-| Ctrl+Shift+C                       | copy the selection to the clipboard  |
-| Ctrl+Shift+V                       | paste the clipboard                  |
-| Ctrl+Shift+T                       | open a tab                           |
-| Ctrl+Shift+W                       | close the tab                        |
-| Ctrl+Page Up, Ctrl+Page Down       | switch to the previous, the next tab |
-| Ctrl+Shift+Page Up, Page Down      | move the tab left, right             |
-| Alt+1 to Alt+9                     | switch to the tab at that place      |
-| Ctrl+Shift+O                       | open or close the tab list           |
-| Ctrl+Shift+R                       | rename the tab                       |
+| Keys                 | Action                           | What they do                        |
+| -------------------- | -------------------------------- | ----------------------------------- |
+| Ctrl+Shift+C         | `copy`                           | copy the selection to the clipboard |
+| Ctrl+Shift+V         | `paste`                          | paste the clipboard                 |
+| Ctrl+Shift+T         | `new-tab`                        | open a tab                          |
+| Ctrl+Shift+W         | `close-tab`                      | close the tab                       |
+| Ctrl+Page Up         | `previous-tab`                   | switch to the previous tab          |
+| Ctrl+Page Down       | `next-tab`                       | switch to the next tab              |
+| Ctrl+Shift+Page Up   | `move-tab-left`                  | move the tab left                   |
+| Ctrl+Shift+Page Down | `move-tab-right`                 | move the tab right                  |
+| Alt+1 to Alt+9       | `switch-tab 1` to `switch-tab 9` | switch to the tab at that place     |
+| Ctrl+Shift+O         | `tab-list`                       | open or close the tab list          |
+| Ctrl+Shift+R         | `rename-tab`                     | rename the tab                      |
 
 None of them, nor their repeats and their release, reaches the shell. The
 repeats of the keys that switch or move tabs switch or move again; the
-others act once. On a layout whose letters are not ASCII, the base key
-decides, as it does for Ctrl, and Alt with a digit always takes the base
-key, so that it works where the digits need Shift, as on a French layout.
+others act once.
+
+The `keys` group of `config.kdl` changes the bindings:
+
+```kdl
+keys {
+    bind "Ctrl+Shift+N" { new-tab }
+    bind "Alt+0" { switch-tab 10 }
+    unbind "Ctrl+Shift+C"
+}
+```
+
+- A key is a list of modifiers, `Ctrl`, `Shift`, `Alt` and `Super`, joined
+  by `+` to the name of a key as xkbcommon names keysyms, such as `T`,
+  `Page_Up`, `F5` or `minus`
+  ([xkbcommon-keysyms.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon-keysyms.h)),
+  without the `XKB_KEY_` in front. A letter names its key in either case,
+  and Shift is a modifier of its own. A sign names what its key types
+  without Shift, as rappel reads the key, so on a US layout the key of `=`
+  and `+` is `equal`, not `plus`. A key of the keypad has a name of its
+  own, such as `KP_Page_Up`, which `Page_Up` does not match.
+- A key matches only while exactly its modifiers are held. Caps Lock and
+  Num Lock do not count.
+- A digit always matches the base key, so that Alt with a digit works
+  where the digits need Shift, as on a French layout. Another letter or
+  sign matches the key that types it, and on a layout whose letters are
+  not ASCII, the base key, as for Ctrl.
+- `bind` gives a key an action, which keeps its other keys. `switch-tab`
+  takes the place of the tab, from 1. A key bound twice keeps the later
+  binding, and the earlier one is a problem.
+- `unbind` removes the default binding of a key, so that the key reaches
+  the program, and `unbind "all"` removes every default. It touches only
+  the defaults, so its place among the binds does not matter.
+- A key that does not parse, an action that rappel lacks, and an `unbind`
+  of a key without a default binding are problems, logged with their
+  place, as for every setting (`docs/vision.md`, section 15). The key
+  then keeps its default.
+- The bindings follow a change of the file from the next key press, and
+  `rappel config defaults` prints the defaults.
 
 While the tab list shows, every key goes to it and none to the shell:
 typing filters the list, Backspace removes the last character, Up and
 Down move the selection, Enter switches to the selected tab, and Escape
-or Ctrl+Shift+O closes the list (`list_key` in the same file). The key
-that closes it keeps its repeats and its release from the shell.
+or a key bound to `tab-list` closes the list (`list_key` in the same
+file). The key that closes it keeps its repeats and its release from the
+shell.
 
 While the menu of a tab shows, every key goes to it too: Up and Down move
 the selection, Enter chooses the selected item, if there is one, and
@@ -582,7 +621,10 @@ the last character. Enter keeps the name if it was edited, Escape leaves
 it as it was, and the key that closes the field keeps its repeats and its
 release from the shell.
 
-> Not built yet: M6 brings key bindings that the user sets (vision 21).
+The keys of the tab list, the menu and the field come before the
+bindings, so that a binding never takes them. The repeats and the release
+of a bound key, such as the one that opened them, stay with its binding,
+so that holding Ctrl+Shift+R types nothing into the field.
 
 ## The focus
 

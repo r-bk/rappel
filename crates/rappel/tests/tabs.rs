@@ -8,8 +8,8 @@ use std::{
 };
 
 use common::{
-    APP_ID, BAND_LINE, default_band, focused, lavapipe, logged, logs, rappel_window, rgb, session,
-    start_with,
+    APP_ID, BAND_LINE, configure, default_band, focused, lavapipe, logged, logs, rappel_window,
+    rgb, session, start_with,
 };
 use rappel_harness::{Client, Frame, Session, TransientUnit};
 
@@ -22,10 +22,12 @@ const KEY_BACKSPACE: u32 = 14;
 const KEY_W: u32 = 17;
 const KEY_R: u32 = 19;
 const KEY_T: u32 = 20;
+const KEY_U: u32 = 22;
 const KEY_O: u32 = 24;
 const KEY_ENTER: u32 = 28;
 const KEY_LEFTCTRL: u32 = 29;
 const KEY_LEFTSHIFT: u32 = 42;
+const KEY_N: u32 = 49;
 const KEY_DOT: u32 = 52;
 const KEY_LEFTALT: u32 = 56;
 const KEY_SPACE: u32 = 57;
@@ -306,6 +308,63 @@ fn opens_switches_moves_and_closes_tabs_with_the_keys() {
         .unwrap();
     assert!(gone(third.pid));
     assert_eq!(tabs.ask(&mut session), second);
+}
+
+// Exercises the key bindings of config.kdl, and their reload, on GNOME
+// Shell.
+// Simulates a user who binds Ctrl+Shift+N and Escape to a new tab and
+// unbinds Ctrl+Shift+W, then takes the unbind out of the file while rappel
+// runs: Escape still closes the tab list, Ctrl+Shift+N opens a tab, and
+// Ctrl+Shift+W reaches the shell until the file is read again, when it
+// closes the tab.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn follows_the_key_bindings_of_the_config_file() {
+    logs();
+    let mut session = session(1);
+    let bind = "keys {\n    bind \"Ctrl+Shift+N\" { new-tab }\n    bind \"Escape\" { new-tab }\n";
+    let ctrl_shift = [KEY_LEFTCTRL, KEY_LEFTSHIFT];
+    // Start rappel with Ctrl+Shift+N bound and Ctrl+Shift+W unbound.
+    configure(
+        &session,
+        &format!("{bind}    unbind \"Ctrl+Shift+W\"\n}}\n"),
+    );
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let first = tabs.ask(&mut session);
+    // Escape closes the tab list, which keeps its keys, and opens no tab.
+    chord(&session, &ctrl_shift, KEY_O);
+    session.press_key(KEY_ESC).unwrap();
+    // Ctrl+Shift+N opens a second tab, which shows and answers, so the
+    // list is closed; it is the only tab opened.
+    chord(&session, &ctrl_shift, KEY_N);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    assert_ne!(second.pid, first.pid);
+    assert_eq!(Tabs::started(&session), 2);
+    // Ctrl+Shift+W goes to the shell, whose line Ctrl+U then empties, and
+    // the tab stays.
+    chord(&session, &ctrl_shift, KEY_W);
+    chord(&session, &[KEY_LEFTCTRL], KEY_U);
+    assert_eq!(tabs.ask(&mut session), second);
+    // Take the unbind out, and wait for rappel to read the file again.
+    configure(&session, &format!("{bind}}}\n"));
+    session
+        .wait_for("rappel to read the file again", |session| {
+            Ok(logged(
+                session.dir(),
+                "rappel reads its settings again from this file",
+            )
+            .then_some(()))
+        })
+        .unwrap();
+    // Ctrl+Shift+W now closes the second tab, and the first one shows.
+    chord(&session, &ctrl_shift, KEY_W);
+    session
+        .wait_for("the shell of the closed tab to end", |_| {
+            Ok(gone(second.pid).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session), first);
 }
 
 // Exercises the directory of a new tab on GNOME Shell.
