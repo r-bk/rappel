@@ -162,7 +162,7 @@ impl About {
             self.close = (false, false);
             self.view.set_focus(false);
             tracing::info!(lines = ?self.lines, "rappel opens its About window");
-            platform.open_about(TITLE, self.size.0, self.size.1);
+            platform.open_about(TITLE, self.size.0, self.size.1, 0);
         }
         if let Some(token) = token {
             platform.activate_about(token);
