@@ -5,15 +5,17 @@ const RING: u32 = 2u;
 struct Piece {
     @location(0) quad: vec4<f32>,
     @location(1) bounds: vec4<f32>,
-    @location(2) shape: vec4<f32>,
-    @location(3) color: vec4<f32>,
+    @location(2) mask: vec4<f32>,
+    @location(3) shape: vec4<f32>,
+    @location(4) color: vec4<f32>,
 };
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
     @location(0) @interpolate(flat) bounds: vec4<f32>,
-    @location(1) @interpolate(flat) shape: vec4<f32>,
-    @location(2) @interpolate(flat) color: vec4<f32>,
+    @location(1) @interpolate(flat) mask: vec4<f32>,
+    @location(2) @interpolate(flat) shape: vec4<f32>,
+    @location(3) @interpolate(flat) color: vec4<f32>,
 };
 
 @vertex
@@ -21,6 +23,7 @@ fn vs_main(@builtin(vertex_index) index: u32, piece: Piece) -> Varyings {
     var out: Varyings;
     out.position = clip_position(piece.quad.xy + corner_of(index) * piece.quad.zw);
     out.bounds = piece.bounds;
+    out.mask = piece.mask;
     out.shape = piece.shape;
     out.color = piece.color * globals.opacity;
     return out;
@@ -50,7 +53,7 @@ fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     let p = in.position.xy;
     let radius = in.shape.x;
     let kind = u32(in.shape.w);
-    let inside = saturate(0.5 - distance_to(p, in.bounds, radius));
+    let inside = saturate(0.5 - distance_to(p, in.mask, radius));
     if kind == CUT {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0 - inside);
     }

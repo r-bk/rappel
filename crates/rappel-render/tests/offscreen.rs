@@ -6,7 +6,7 @@ use rappel_text::{
     Shaper, Skrifa, SubpixelOrder,
 };
 use rappel_ui::{
-    Area, Corner, Decoration, Glyph, LineStyle, Quadrant, Rect, Rgba, Row, Scene, Shadow,
+    Area, Corner, Decoration, Glyph, LineStyle, Popup, Quadrant, Rect, Rgba, Row, Scene, Shadow,
     WindowFrame,
 };
 
@@ -81,6 +81,7 @@ impl Drawing {
             }],
             cursor: &self.cursor,
             strips: Vec::new(),
+            popup: None,
         }
     }
 }
@@ -118,6 +119,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
             .collect(),
         cursor: &[],
         strips: Vec::new(),
+        popup: None,
     }
 }
 
@@ -406,8 +408,12 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
         }
     }
     paint(&mut pixels, scene, &scene.strips, 0, blend);
+    if let Some(popup) = &scene.popup {
+        frame_reference(&mut pixels, scene, &popup.frame, false);
+        paint(&mut pixels, scene, &popup.rows, 0, blend);
+    }
     if let Some(frame) = &scene.frame {
-        frame_reference(&mut pixels, scene, frame);
+        frame_reference(&mut pixels, scene, frame, true);
     }
     pixels
 }
@@ -430,14 +436,14 @@ fn erf(x: f64) -> f64 {
     x.signum() * (1.0 - poly * (-a * a).exp())
 }
 
-fn frame_reference(pixels: &mut [u8], scene: &Scene, frame: &WindowFrame) {
+fn frame_reference(pixels: &mut [u8], scene: &Scene, frame: &WindowFrame, cut: bool) {
     let area = frame.area;
     let bounds = [area.x, area.y, area.width as i32, area.height as i32].map(f64::from);
     let radius = f64::from(frame.radius.min(area.width / 2).min(area.height / 2));
-    let grown = |by: f64| {
+    let grown = |by: f64, down: f64| {
         [
             bounds[0] - by,
-            bounds[1] - by,
+            bounds[1] + down - by,
             bounds[2] + 2.0 * by,
             bounds[3] + 2.0 * by,
         ]
@@ -455,7 +461,7 @@ fn frame_reference(pixels: &mut [u8], scene: &Scene, frame: &WindowFrame) {
         let inside = (0.5 - distance_to(p, bounds, radius)).clamp(0.0, 1.0);
         let near =
             |at: f64, start: f64, length: f64| at < start + radius || at >= start + length - radius;
-        if near(p.0, bounds[0], bounds[2]) && near(p.1, bounds[1], bounds[3]) {
+        if cut && near(p.0, bounds[0], bounds[2]) && near(p.1, bounds[1], bounds[3]) {
             for channel in pixel.iter_mut() {
                 *channel = (f64::from(*channel) * inside).round() as u8;
             }
@@ -464,7 +470,7 @@ fn frame_reference(pixels: &mut [u8], scene: &Scene, frame: &WindowFrame) {
             let sigma = f64::from(shadow.blur) / 2.0;
             let spread = f64::from(shadow.spread);
             let corner = if radius > 0.0 { radius + spread } else { 0.0 };
-            let d = distance_to(p, grown(spread), corner);
+            let d = distance_to(p, grown(spread, f64::from(shadow.down)), corner);
             let cast = if sigma > 0.0 {
                 0.5 - 0.5 * erf(d / (sigma * 2f64.sqrt()))
             } else {
@@ -474,7 +480,7 @@ fn frame_reference(pixels: &mut [u8], scene: &Scene, frame: &WindowFrame) {
         }
         if let Some((width, color)) = frame.outline {
             let width = f64::from(width);
-            let inner = distance_to(p, grown(-width), (radius - width).max(0.0));
+            let inner = distance_to(p, grown(-width, 0.0), (radius - width).max(0.0));
             let ring = inside - (0.5 - inner).clamp(0.0, 1.0);
             blend(pixel, faded(color, scene), ring);
         }
@@ -1821,11 +1827,13 @@ fn draws_the_frame_of_a_window() {
     };
     let shadows = [
         Shadow {
+            down: 0.0,
             blur: 8.0,
             spread: 2.0,
             color: Rgba { a: 38, ..BLACK },
         },
         Shadow {
+            down: 0.0,
             blur: 0.0,
             spread: 1.0,
             color: Rgba { a: 13, ..BLACK },
@@ -1876,6 +1884,7 @@ fn draws_the_frame_of_a_window() {
     // color outside its edge.
     let border = Rgba { a: 38, ..WHITE };
     let line = [Shadow {
+        down: 0.0,
         blur: 0.0,
         spread: 1.0,
         color: border,
@@ -1895,4 +1904,74 @@ fn draws_the_frame_of_a_window() {
     assert_eq!(pixel(&frame, 11, 5), [38, 38, 38, 38]);
     assert_eq!(pixel(&frame, 10, 16), [0; 4]);
     assert_eq!(pixel(&frame, 12, 6), [LIGHT.r, LIGHT.g, LIGHT.b, 255]);
+}
+
+// Exercises a popup over the strips.
+// Simulates a strip of 8 px across the top of the band, as a tab bar, and
+// a popup of 32 by 16 px below it with corners of 4 px, whose shadow falls
+// 2 px down as a libadwaita popover's does, over the strip and the band,
+// and whose row fills its box and holds a glyph.
+#[test]
+fn draws_a_popup_over_the_strips_with_its_shadow() {
+    let area = Area {
+        x: 16,
+        y: 10,
+        width: 32,
+        height: 16,
+    };
+    let shadows = [Shadow {
+        down: 2.0,
+        blur: 6.0,
+        spread: 1.0,
+        color: Rgba { a: 128, ..BLACK },
+    }];
+    let bar = [rect(0, 0, (WIDTH, 8), LIGHT)];
+    let strip = Row {
+        id: 1,
+        y: 0,
+        damaged: true,
+        backgrounds: &bar,
+        corners: &[],
+        glyphs: &[],
+        decorations: &[],
+    };
+    let gray = Rgba::opaque(0x80, 0x80, 0x80);
+    let fills = [rect(area.x, area.y, (area.width, area.height), gray)];
+    let glyph = [at(30, 14, None, &square(4, |_, _| 255))];
+    let scene = Scene {
+        strips: vec![strip],
+        popup: Some(Popup {
+            frame: WindowFrame {
+                area,
+                radius: 4,
+                shadows: &shadows,
+                outline: None,
+            },
+            rows: vec![Row {
+                id: 1,
+                y: 0,
+                damaged: true,
+                backgrounds: &fills,
+                corners: &[],
+                glyphs: &glyph,
+                decorations: &[],
+            }],
+        }),
+        ..band(&[])
+    };
+    let mut renderer = renderer();
+    for _ in 0..2 {
+        let frame = renderer.draw(&scene).unwrap();
+        assert_close(&frame, &scene);
+        // The row of the popup covers its shadow, and its glyph the row.
+        assert_eq!(pixel(&frame, 20, 20), [gray.r, gray.g, gray.b, 255]);
+        assert_eq!(pixel(&frame, 31, 15), [255, 255, 255, 255]);
+        // The shadow darkens the strip above the popup, and falls further
+        // below it than above it.
+        assert!(pixel(&frame, 32, 7)[0] < LIGHT.r);
+        assert_eq!(pixel(&frame, 32, 1), [LIGHT.r, LIGHT.g, LIGHT.b, 255]);
+        assert!(pixel(&frame, 32, 27)[0] < pixel(&frame, 32, 8)[0]);
+        // The band away from the popup keeps its background.
+        assert_eq!(pixel(&frame, 2, 30), [DARK.r, DARK.g, DARK.b, 255]);
+    }
 }

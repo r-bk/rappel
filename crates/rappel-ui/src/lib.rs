@@ -17,7 +17,7 @@ pub use controls::{Control, ControlsView};
 pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use palette::Palette;
 pub use scene::{
-    Area, Corner, Decoration, Glyph, LineStyle, Quadrant, Rect, Rgba, Row, Scene, Shadow,
+    Area, Corner, Decoration, Glyph, LineStyle, Popup, Quadrant, Rect, Rgba, Row, Scene, Shadow,
     WindowFrame,
 };
 pub use strip::StripView;

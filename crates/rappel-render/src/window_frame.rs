@@ -4,7 +4,7 @@ use rappel_ui::{Rgba, WindowFrame};
 
 use crate::{gpu::floats_to_bytes, premultiplied};
 
-const PIECE_FLOATS: usize = 16;
+const PIECE_FLOATS: usize = 20;
 const PIECE_BYTES: u64 = (PIECE_FLOATS * 4) as u64;
 const FIRST_PIECES: usize = 64;
 const CUT: f32 = 0.0;
@@ -37,6 +37,7 @@ pub(crate) struct FramePass {
     paints: Vec<f32>,
     cuts: Range<u32>,
     painted: Range<u32>,
+    popped: Range<u32>,
 }
 
 impl FramePass {
@@ -59,6 +60,7 @@ impl FramePass {
             1 => Float32x4,
             2 => Float32x4,
             3 => Float32x4,
+            4 => Float32x4,
         ];
         let pipeline = |label, blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -107,6 +109,7 @@ impl FramePass {
             paints: Vec::new(),
             cuts: 0..0,
             painted: 0..0,
+            popped: 0..0,
         }
     }
 
@@ -115,15 +118,22 @@ impl FramePass {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame: Option<&WindowFrame>,
+        popup: Option<&WindowFrame>,
     ) {
         self.staged.clear();
         self.paints.clear();
         if let Some(frame) = frame {
-            pieces(frame, &mut self.staged, &mut self.paints);
+            cut(frame, &mut self.staged);
+            paint(frame, &mut self.paints);
         }
         let count = |pieces: &[f32]| (pieces.len() / PIECE_FLOATS) as u32;
         self.cuts = 0..count(&self.staged);
         self.painted = self.cuts.end..self.cuts.end + count(&self.paints);
+        self.staged.append(&mut self.paints);
+        if let Some(popup) = popup {
+            paint(popup, &mut self.paints);
+        }
+        self.popped = self.painted.end..self.painted.end + count(&self.paints);
         self.staged.append(&mut self.paints);
         if self.staged == self.pieces {
             return;
@@ -140,7 +150,28 @@ impl FramePass {
     }
 
     pub(crate) fn draw(&self, render: &mut wgpu::RenderPass<'_>, bind_group: &wgpu::BindGroup) {
-        for (pipeline, range) in [(&self.cut, &self.cuts), (&self.paint, &self.painted)] {
+        self.draw_ranges(
+            render,
+            bind_group,
+            [(&self.cut, &self.cuts), (&self.paint, &self.painted)],
+        );
+    }
+
+    pub(crate) fn draw_popup(
+        &self,
+        render: &mut wgpu::RenderPass<'_>,
+        bind_group: &wgpu::BindGroup,
+    ) {
+        self.draw_ranges(render, bind_group, [(&self.paint, &self.popped)]);
+    }
+
+    fn draw_ranges<const N: usize>(
+        &self,
+        render: &mut wgpu::RenderPass<'_>,
+        bind_group: &wgpu::BindGroup,
+        ranges: [(&wgpu::RenderPipeline, &Range<u32>); N],
+    ) {
+        for (pipeline, range) in ranges {
             if range.is_empty() {
                 continue;
             }
@@ -152,10 +183,10 @@ impl FramePass {
     }
 }
 
-fn pieces(frame: &WindowFrame, cuts: &mut Vec<f32>, paints: &mut Vec<f32>) {
+fn shape(frame: &WindowFrame) -> Option<([f32; 4], f32)> {
     let area = frame.area;
     if area.width == 0 || area.height == 0 {
-        return;
+        return None;
     }
     let radius = frame.radius.min(area.width / 2).min(area.height / 2) as f32;
     let bounds = [
@@ -164,32 +195,46 @@ fn pieces(frame: &WindowFrame, cuts: &mut Vec<f32>, paints: &mut Vec<f32>) {
         area.width as f32,
         area.height as f32,
     ];
-    if radius > 0.0 {
-        let [x, y, width, height] = bounds;
-        for (cx, cy) in [
-            (x, y),
-            (x + width - radius, y),
-            (x, y + height - radius),
-            (x + width - radius, y + height - radius),
-        ] {
-            push(
-                cuts,
-                [cx, cy, radius, radius],
-                bounds,
-                [radius, 0.0, 0.0, CUT],
-                Rgba::default(),
-            );
-        }
+    Some((bounds, radius))
+}
+
+fn cut(frame: &WindowFrame, cuts: &mut Vec<f32>) {
+    let Some((bounds, radius)) = shape(frame).filter(|&(_, radius)| radius > 0.0) else {
+        return;
+    };
+    let [x, y, width, height] = bounds;
+    for (cx, cy) in [
+        (x, y),
+        (x + width - radius, y),
+        (x, y + height - radius),
+        (x + width - radius, y + height - radius),
+    ] {
+        push(
+            cuts,
+            [cx, cy, radius, radius],
+            (bounds, bounds),
+            [radius, 0.0, 0.0, CUT],
+            Rgba::default(),
+        );
     }
+}
+
+fn paint(frame: &WindowFrame, paints: &mut Vec<f32>) {
+    let Some((bounds, radius)) = shape(frame) else {
+        return;
+    };
     for shadow in frame.shadows.iter().rev() {
         if shadow.color.a == 0 {
             continue;
         }
         let sigma = shadow.blur.max(0.0) / 2.0;
         let reach = (3.0 * sigma + shadow.spread.max(0.0)).ceil() + 1.0;
+        let [x, y, width, height] = bounds;
+        let cast = [x, y + shadow.down, width, height];
         let shape = [radius, shadow.spread, sigma, SHADOW];
-        for quad in around(bounds, reach, radius).into_iter().flatten() {
-            push(paints, quad, bounds, shape, shadow.color);
+        let inside = radius.max(shadow.down.abs());
+        for quad in around(cast, reach, inside).into_iter().flatten() {
+            push(paints, quad, (cast, bounds), shape, shadow.color);
         }
     }
     if let Some((width, color)) = frame.outline
@@ -201,7 +246,7 @@ fn pieces(frame: &WindowFrame, cuts: &mut Vec<f32>, paints: &mut Vec<f32>) {
             .into_iter()
             .flatten()
         {
-            push(paints, quad, bounds, shape, color);
+            push(paints, quad, (bounds, bounds), shape, color);
         }
     }
 }
@@ -220,12 +265,19 @@ fn around([x, y, width, height]: [f32; 4], outside: f32, inside: f32) -> [Option
     ]
 }
 
-fn push(pieces: &mut Vec<f32>, quad: [f32; 4], bounds: [f32; 4], shape: [f32; 4], color: Rgba) {
+fn push(
+    pieces: &mut Vec<f32>,
+    quad: [f32; 4],
+    (bounds, mask): ([f32; 4], [f32; 4]),
+    shape: [f32; 4],
+    color: Rgba,
+) {
     if quad[2] <= 0.0 || quad[3] <= 0.0 {
         return;
     }
     pieces.extend(quad);
     pieces.extend(bounds);
+    pieces.extend(mask);
     pieces.extend(shape);
     pieces.extend(premultiplied(color));
 }

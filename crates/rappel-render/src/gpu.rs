@@ -108,6 +108,7 @@ enum Part {
     Body,
     Terminal,
     Strip,
+    Popup,
 }
 
 pub(crate) struct Gpu {
@@ -340,8 +341,12 @@ impl Gpu {
         draws.cursor = 0..cursor.len();
         draws.clip = clip(scene);
         draws.frame = [scene.width, scene.height];
-        self.frames
-            .prepare(&self.device, &self.queue, scene.frame.as_ref());
+        self.frames.prepare(
+            &self.device,
+            &self.queue,
+            scene.frame.as_ref(),
+            scene.popup.as_ref().map(|popup| &popup.frame),
+        );
         self.slots.set(CURSOR_SLOT, shift(scene));
         for layer in [
             &self.gray.layer,
@@ -417,6 +422,7 @@ impl Gpu {
             (Part::Body, body_row.as_slice(), 0, &mut draws.body),
             (Part::Terminal, &scene.rows, shift(scene), &mut draws.rows),
             (Part::Strip, &scene.strips, 0, &mut draws.strips),
+            (Part::Popup, popup_rows(scene), 0, &mut draws.popup),
         ];
         for (part, rows, shift, runs) in parts {
             if !self.place_rows(part, rows, shift, full, runs)? {
@@ -579,7 +585,9 @@ impl Gpu {
     }
 
     fn clear_layers(&mut self, scene: &Scene) -> Result<(), Error> {
-        let mut counts = Counts::of(&scene.rows).and(Counts::of(&scene.strips));
+        let mut counts = Counts::of(&scene.rows)
+            .and(Counts::of(&scene.strips))
+            .and(Counts::of(popup_rows(scene)));
         counts.under += usize::from(scene.body.is_some());
         let largest = [counts.under, counts.gray, counts.lcd, counts.over]
             .into_iter()
@@ -598,7 +606,11 @@ impl Gpu {
     }
 
     fn touch(&mut self, scene: &Scene) {
-        let rows = scene.rows.iter().chain(&scene.strips);
+        let rows = scene
+            .rows
+            .iter()
+            .chain(&scene.strips)
+            .chain(popup_rows(scene));
         for glyph in rows.flat_map(|row| row.glyphs) {
             let Some(key) = glyph.key else {
                 continue;
@@ -693,6 +705,8 @@ impl Gpu {
             let [width, height] = draws.frame;
             render.set_scissor_rect(0, 0, width, height);
             self.draw_runs(&mut render, &draws.strips);
+            self.frames.draw_popup(&mut render, &self.shapes.bind_group);
+            self.draw_runs(&mut render, &draws.popup);
             self.frames.draw(&mut render, &self.shapes.bind_group);
         }
         encoder
@@ -1045,6 +1059,10 @@ impl Shapes {
             render.draw(0..4, range.clone());
         }
     }
+}
+
+fn popup_rows<'a>(scene: &'a Scene) -> &'a [Row<'a>] {
+    scene.popup.as_ref().map_or(&[], |popup| &popup.rows)
 }
 
 fn shift(scene: &Scene) -> i32 {
