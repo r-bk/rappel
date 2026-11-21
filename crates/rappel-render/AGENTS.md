@@ -5,11 +5,16 @@ add to it.
 
 - The only crate that talks to the GPU. `Renderer` draws offscreen and reads
   the frame back; `WindowRenderer` presents it to a window.
-- `paint` draws rows on the CPU, their backgrounds, their corners and
+- `Painter` draws rows on the CPU, their backgrounds, their corners and
   their glyphs, into premultiplied ARGB8888 as `wl_shm` lays it out: blue,
   green, red and alpha bytes. It covers a corner as the shape pipeline
-  does. It leaves out decorations, the cursor and the frame of a window.
-  It is for small windows that change rarely, such as About.
+  does. Given the frame of a window, it leaves the margin clear and fills
+  the window alone, then cuts the corners and draws the shadows and the
+  outline with the distance field of the frame pipeline. It keeps the
+  margin and what the frame does to the pixels of the window until the
+  size, the background or the frame change, so that a repaint works out
+  no shadow. It leaves out decorations and the cursor. It is for small
+  windows that change rarely, such as About.
 - Vulkan only for now. No wgpu call marked `unsafe`: no unchecked shader
   modules, no pipeline caches, no HAL access.
 - The target is `Rgba8Unorm` offscreen and `Bgra8Unorm` in a window, never an

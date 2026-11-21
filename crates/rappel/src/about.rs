@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use rappel_linux::{AboutEvent, Platform, PointerEvent, PointerKind, Selection};
+use rappel_render::Painter;
 use rappel_ui::{AboutLine, AboutView, Control, Fonts, Rgba, StripView, Theme};
 use rappel_vt::{Key, KeyAction, MouseButton};
 
@@ -15,6 +16,7 @@ pub const TOAST_TIME: Duration = Duration::from_secs(5);
 pub struct About {
     lines: Vec<String>,
     view: AboutView,
+    painter: Painter,
     background: Rgba,
     strip: Strip,
     double_click: Duration,
@@ -70,6 +72,7 @@ impl About {
         About {
             lines: lines.iter().map(version::text).collect(),
             view: AboutView::new(TITLE, lines, theme),
+            painter: Painter::default(),
             background: theme.palette.background,
             strip: Strip::new(double_click),
             double_click,
@@ -270,9 +273,9 @@ impl About {
         self.view.set_close_hover(self.close.0);
         self.view.set_close_pressed(self.close.1);
         let rows = self.view.rows(fonts, self.scale, (width, height))?;
-        let background = self.background;
+        let (painter, background) = (&mut self.painter, self.background);
         platform.present_about(width, height, |canvas| {
-            rappel_render::paint(canvas, width, height, background, &rows);
+            painter.paint(canvas, (width, height), background, None, &rows);
         });
         Ok(())
     }
