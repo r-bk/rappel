@@ -2,6 +2,7 @@ mod about;
 mod controls;
 mod fonts;
 mod palette;
+mod popover;
 mod scene;
 mod shapes;
 mod strip;

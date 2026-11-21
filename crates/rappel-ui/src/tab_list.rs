@@ -4,21 +4,14 @@ use rappel_text::{CellMetrics, Error, GlyphKey, Icon, draw_icon};
 
 use crate::{
     Fonts, Glyph, Placed, Rect, Row, TabListColors,
+    popover::{FADE, MARGIN, ROW, ROW_RADIUS, TEXT, draw_frame, inset},
     shapes::{Layer, Line, device},
 };
 
 const WIDTH: f64 = 320.0;
-const MARGIN: f64 = 6.0;
-const BORDER: f64 = 1.0;
-const PADDING: f64 = 6.0;
-const ROW: f64 = 32.0;
-const RADIUS: f64 = 15.0;
-const ROW_RADIUS: f64 = 9.0;
-const TEXT: f64 = 12.0;
 const ICON: f64 = 16.0;
 const AFTER_ICON: f64 = 6.0;
 const BEAM: f64 = 1.0;
-const FADE: f64 = 18.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ListAnchor {
@@ -48,7 +41,7 @@ struct Geometry {
 impl Geometry {
     fn new(scale: f64, anchor: ListAnchor, matches: usize) -> Geometry {
         let margin = device(MARGIN, scale);
-        let chrome = 2 * (device(BORDER, scale).max(1) + device(PADDING, scale));
+        let chrome = 2 * inset(scale);
         let row = device(ROW, scale).max(1);
         let width = device(WIDTH, scale).min(anchor.right - margin).max(0);
         let room = (anchor.edge - anchor.limit).abs() - margin;
@@ -110,16 +103,13 @@ impl Layout {
         self.texts.clear();
         let colors = view.colors;
         let scale = geometry.scale;
-        let border = device(BORDER, scale).max(1);
-        let radius = device(RADIUS, scale);
-        let (x, y, width, height) = (geometry.x, geometry.y, geometry.width, geometry.height);
-        self.frame
-            .rounded((x, y), (width, height), radius, colors.border);
-        self.frame.rounded(
-            (x + border, y + border),
-            (width - 2 * border, height - 2 * border),
-            radius - border,
-            colors.background,
+        let (x, y, width) = (geometry.x, geometry.y, geometry.width);
+        draw_frame(
+            &mut self.frame,
+            (x, y),
+            (width, geometry.height),
+            scale,
+            &colors,
         );
         let left = x + geometry.content;
         let inner = width - 2 * geometry.content;
