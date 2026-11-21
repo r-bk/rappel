@@ -41,6 +41,8 @@ const KEY_LEFTCTRL: u32 = 29;
 const KEY_LEFTSHIFT: u32 = 42;
 const KEY_LEFTALT: u32 = 56;
 const KEY_F4: u32 = 62;
+const KEY_HOME: u32 = 102;
+const KEY_END: u32 = 107;
 const LEAVE_TIME: Duration = Duration::from_secs(1);
 const QUICK_EXIT: Duration = Duration::from_secs(1);
 const BTN_LEFT: u32 = 0x110;
@@ -220,6 +222,12 @@ fn press_with_ctrl_shift(session: &Session, code: u32) {
     session.press_key(code).unwrap();
     session.release_key(KEY_LEFTSHIFT).unwrap();
     session.release_key(KEY_LEFTCTRL).unwrap();
+}
+
+fn press_with_shift(session: &Session, code: u32) {
+    session.hold_key(KEY_LEFTSHIFT).unwrap();
+    session.press_key(code).unwrap();
+    session.release_key(KEY_LEFTSHIFT).unwrap();
 }
 
 fn wait_for_band(session: &mut Session, rappel: &mut Client, points: &Points, background: [u8; 3]) {
@@ -609,6 +617,40 @@ fn scrolls_back_with_the_wheel() {
     session.move_pointer(f64::from(x), f64::from(y)).unwrap();
     session.scroll(-50).unwrap();
     wait_for_band(&mut session, &mut rappel, &points, background());
+}
+
+// Exercises the keys that scroll the view on GNOME Shell.
+// Simulates a user who runs the sample script, then a command whose output
+// pushes the sample into the scrollback, and presses Shift+Home, which
+// brings the sample back, then Shift+End, which takes it away again.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn scrolls_back_with_the_keys() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    let mut rappel = start_shell(&mut session, &points);
+    let wait_for_bottom = |session: &mut Session, rappel: &mut Client| {
+        session
+            .wait_for("the sample to leave the band", |session| {
+                assert!(!rappel.has_exited(), "rappel exited");
+                let frame = session.frame()?;
+                let block = rgb(frame.pixel(points.block.0, points.block.1));
+                Ok((block != foreground()).then_some(()))
+            })
+            .unwrap();
+    };
+    // Run the sample script, let it end, and print a hundred lines.
+    type_text(&session, "sample.sh\n");
+    wait_for_band(&mut session, &mut rappel, &points, background());
+    type_text(&session, "\nseq 100\n");
+    wait_for_bottom(&mut session, &mut rappel);
+    // Shift+Home goes to the oldest row, which brings the sample back.
+    press_with_shift(&session, KEY_HOME);
+    wait_for_band(&mut session, &mut rappel, &points, background());
+    // Shift+End goes back to the bottom, without the sample.
+    press_with_shift(&session, KEY_END);
+    wait_for_bottom(&mut session, &mut rappel);
 }
 
 // Exercises copying and pasting through the clipboard on GNOME Shell.

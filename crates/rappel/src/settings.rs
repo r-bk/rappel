@@ -56,6 +56,14 @@ keys {
     bind "Alt+9" { switch-tab 9 }
     bind "Ctrl+Shift+O" { tab-list }
     bind "Ctrl+Shift+R" { rename-tab }
+    bind "Shift+Page_Up" { scroll-page-up }
+    bind "Shift+Page_Down" { scroll-page-down }
+    bind "Ctrl+Shift+Up" { scroll-line-up }
+    bind "Ctrl+Shift+Down" { scroll-line-down }
+    bind "Shift+Home" { scroll-to-top }
+    bind "Shift+End" { scroll-to-bottom }
+    bind "Ctrl+Shift+Left" { scroll-to-previous-prompt }
+    bind "Ctrl+Shift+Right" { scroll-to-next-prompt }
 }
 "#;
 

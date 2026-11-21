@@ -45,7 +45,7 @@ use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
 use crate::{
     about::About,
     args::{Command, Mode, Options},
-    bindings::{Binding, Bindings, ListKey, Taken, list_key},
+    bindings::{Binding, Bindings, ListKey, Taken, list_key, scroll},
     blink::Blink,
     clicks::TabClicks,
     errors::{Error, category, kind::*},
@@ -663,7 +663,11 @@ fn run(
                         }
                         continue;
                     }
-                    let taken = bindings.take(&event);
+                    let normal = || {
+                        io.update(|terminal, _| !terminal.alternate_screen())
+                            .unwrap_or(false)
+                    };
+                    let taken = bindings.take(&event, normal);
                     if let Some(id) = naming {
                         pending = true;
                         match (taken, list_key(&event)) {
@@ -753,6 +757,18 @@ fn run(
                             Binding::Tab(place) => actions.push(TabAction::Switch(place)),
                             Binding::TabList => actions.push(TabAction::List),
                             Binding::RenameTab => actions.push(TabAction::Rename(active)),
+                            Binding::ScrollPageUp
+                            | Binding::ScrollPageDown
+                            | Binding::ScrollLineUp
+                            | Binding::ScrollLineDown
+                            | Binding::ScrollToTop
+                            | Binding::ScrollToBottom
+                            | Binding::ScrollToPreviousPrompt
+                            | Binding::ScrollToNextPrompt => {
+                                pending |= io
+                                    .update(|terminal, _| scroll(binding, terminal))
+                                    .unwrap_or(false);
+                            }
                         },
                         Some(Taken::Held) => {}
                         None => pending |= io.send_key(&event),

@@ -545,23 +545,38 @@ the scrollback to the bottom.
 rappel keeps the keys of its bindings for itself (`KeyMap` in
 `crates/rappel/src/bindings.rs`). By default these are:
 
-| Keys                 | Action                           | What they do                        |
-| -------------------- | -------------------------------- | ----------------------------------- |
-| Ctrl+Shift+C         | `copy`                           | copy the selection to the clipboard |
-| Ctrl+Shift+V         | `paste`                          | paste the clipboard                 |
-| Ctrl+Shift+T         | `new-tab`                        | open a tab                          |
-| Ctrl+Shift+W         | `close-tab`                      | close the tab                       |
-| Ctrl+Page Up         | `previous-tab`                   | switch to the previous tab          |
-| Ctrl+Page Down       | `next-tab`                       | switch to the next tab              |
-| Ctrl+Shift+Page Up   | `move-tab-left`                  | move the tab left                   |
-| Ctrl+Shift+Page Down | `move-tab-right`                 | move the tab right                  |
-| Alt+1 to Alt+9       | `switch-tab 1` to `switch-tab 9` | switch to the tab at that place     |
-| Ctrl+Shift+O         | `tab-list`                       | open or close the tab list          |
-| Ctrl+Shift+R         | `rename-tab`                     | rename the tab                      |
+| Keys                 | Action                           | What they do                                    |
+| -------------------- | -------------------------------- | ----------------------------------------------- |
+| Ctrl+Shift+C         | `copy`                           | copy the selection to the clipboard             |
+| Ctrl+Shift+V         | `paste`                          | paste the clipboard                             |
+| Ctrl+Shift+T         | `new-tab`                        | open a tab                                      |
+| Ctrl+Shift+W         | `close-tab`                      | close the tab                                   |
+| Ctrl+Page Up         | `previous-tab`                   | switch to the previous tab                      |
+| Ctrl+Page Down       | `next-tab`                       | switch to the next tab                          |
+| Ctrl+Shift+Page Up   | `move-tab-left`                  | move the tab left                               |
+| Ctrl+Shift+Page Down | `move-tab-right`                 | move the tab right                              |
+| Alt+1 to Alt+9       | `switch-tab 1` to `switch-tab 9` | switch to the tab at that place                 |
+| Ctrl+Shift+O         | `tab-list`                       | open or close the tab list                      |
+| Ctrl+Shift+R         | `rename-tab`                     | rename the tab                                  |
+| Shift+Page Up        | `scroll-page-up`                 | scroll the view a page back                     |
+| Shift+Page Down      | `scroll-page-down`               | scroll the view a page forward                  |
+| Ctrl+Shift+Up        | `scroll-line-up`                 | scroll the view a row back                      |
+| Ctrl+Shift+Down      | `scroll-line-down`               | scroll the view a row forward                   |
+| Shift+Home           | `scroll-to-top`                  | scroll the view to the oldest row               |
+| Shift+End            | `scroll-to-bottom`               | scroll the view to the bottom                   |
+| Ctrl+Shift+Left      | `scroll-to-previous-prompt`      | scroll the view to the prompt above its top row |
+| Ctrl+Shift+Right     | `scroll-to-next-prompt`          | scroll the view to the prompt below its top row |
 
 None of them, nor their repeats and their release, reaches the shell. The
-repeats of the keys that switch or move tabs switch or move again; the
-others act once.
+repeats of the keys that switch or move tabs or scroll the view act
+again; the others act once.
+
+The keys that scroll the view are VTE's
+([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5164-L5253)).
+As in VTE, they scroll only on the normal screen: on the alternate screen
+of a full-screen program, such as less or vim, they reach the program,
+with their repeats and their release. A prompt is a row that the shell
+marks with OSC 133 A (`docs/sequences.md`).
 
 The `keys` group of `config.kdl` changes the bindings:
 
