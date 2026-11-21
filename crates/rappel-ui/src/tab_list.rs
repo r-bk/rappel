@@ -3,8 +3,8 @@ use std::rc::Rc;
 use rappel_text::{CellMetrics, Error, GlyphKey, Icon, draw_icon};
 
 use crate::{
-    Fonts, Glyph, Placed, Rect, Row, TabListColors,
-    popover::{FADE, MARGIN, ROW, ROW_RADIUS, TEXT, draw_frame, inset},
+    Fonts, Glyph, Placed, Popup, Rect, Row, Shadow, TabListColors,
+    popover::{FADE, MARGIN, ROW, ROW_RADIUS, TEXT, draw_frame, frame, inset, shadows},
     shapes::{Layer, Line, device},
 };
 
@@ -158,6 +158,7 @@ pub struct TabListView {
     layout: Layout,
     glyphs: Vec<Glyph>,
     placed: Vec<Placed>,
+    shadows: [Shadow; 2],
 }
 
 impl TabListView {
@@ -175,6 +176,7 @@ impl TabListView {
             layout: Layout::default(),
             glyphs: Vec::new(),
             placed: Vec::new(),
+            shadows: shadows(1.0),
         }
     }
 
@@ -264,12 +266,12 @@ impl TabListView {
         Some(tab.map_or(ListHit::Inside, |&tab| ListHit::Row(tab)))
     }
 
-    pub fn rows(
+    pub fn popup(
         &mut self,
         fonts: &mut Fonts,
         scale: f64,
         anchor: ListAnchor,
-    ) -> Result<[Row<'_>; 2], Error> {
+    ) -> Result<Popup<'_>, Error> {
         let cell = fonts.cell(scale)?;
         let geometry = Geometry::new(scale, anchor, self.matches.len());
         self.scroll(geometry.visible);
@@ -284,26 +286,35 @@ impl TabListView {
             self.layout = layout;
             self.place(fonts, scale, cell);
         }
-        Ok([
-            Row {
-                id: 3,
-                y: 0,
-                damaged,
-                backgrounds: &self.layout.frame.fills,
-                corners: &self.layout.frame.corners,
-                glyphs: &[],
-                decorations: &[],
-            },
-            Row {
-                id: 4,
-                y: 0,
-                damaged,
-                backgrounds: &self.layout.content.fills,
-                corners: &self.layout.content.corners,
-                glyphs: &self.glyphs,
-                decorations: &[],
-            },
-        ])
+        self.shadows = shadows(scale);
+        Ok(Popup {
+            frame: frame(
+                (geometry.x, geometry.y),
+                (geometry.width, geometry.height),
+                scale,
+                &self.shadows,
+            ),
+            rows: vec![
+                Row {
+                    id: 3,
+                    y: 0,
+                    damaged,
+                    backgrounds: &self.layout.frame.fills,
+                    corners: &self.layout.frame.corners,
+                    glyphs: &[],
+                    decorations: &[],
+                },
+                Row {
+                    id: 4,
+                    y: 0,
+                    damaged,
+                    backgrounds: &self.layout.content.fills,
+                    corners: &self.layout.content.corners,
+                    glyphs: &self.glyphs,
+                    decorations: &[],
+                },
+            ],
+        })
     }
 
     fn filter_tabs(&mut self, keep: Option<usize>) {
@@ -383,7 +394,7 @@ mod tests {
     use rappel_vt::ColorScheme;
 
     use super::*;
-    use crate::{FontSpec, Rgba, Theme};
+    use crate::{Area, FontSpec, Rgba, Theme};
 
     const CELL: CellMetrics = CellMetrics {
         width: 8,
@@ -681,7 +692,10 @@ mod tests {
         let mut view = list(&["my tab".to_owned()], 0);
         view.push("my ");
         let (glyphs, beam) = {
-            let [frame, content] = view.rows(&mut fonts, 1.0, DOWN).unwrap();
+            let popup = view.popup(&mut fonts, 1.0, DOWN).unwrap();
+            let [frame, content] = popup.rows.as_slice() else {
+                panic!("the list has {} rows", popup.rows.len());
+            };
             assert!(frame.glyphs.is_empty());
             let beam = *content.backgrounds.last().unwrap();
             let glyphs: Vec<_> = content
@@ -710,5 +724,55 @@ mod tests {
             beam.x
         );
         assert_eq!(beam.color, colors().foreground);
+    }
+
+    // Exercises the frame of the list.
+    // Simulates the list of the shells under a bar at the top, at scale 1
+    // and at scale 2; skipped when fontconfig is missing.
+    #[test]
+    fn casts_the_shadow_of_a_popover() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let mut view = list(&shells(), 0);
+        let summary = |popup: &Popup| {
+            let shadows: Vec<_> = popup
+                .frame
+                .shadows
+                .iter()
+                .map(|shadow| (shadow.down, shadow.blur, shadow.spread, shadow.color))
+                .collect();
+            (popup.frame.area, popup.frame.radius, shadows)
+        };
+        let black = |a| Rgba {
+            a,
+            ..Rgba::opaque(0, 0, 0)
+        };
+        // At scale 1 the popup is the box of the list, with its corners of
+        // 15 px, and casts libadwaita's two shadows of a popover, 1 and 2
+        // px down, black at 9% and 5%.
+        let popup = view.popup(&mut fonts, 1.0, DOWN).unwrap();
+        let area = Area {
+            x: 474,
+            y: 47,
+            width: 320,
+            height: 14 + 6 * 32,
+        };
+        assert_eq!(
+            summary(&popup),
+            (
+                area,
+                15,
+                vec![(1.0, 5.0, 1.0, black(23)), (2.0, 14.0, 3.0, black(13))]
+            )
+        );
+        // At scale 2 the corners and the shadows double.
+        let popup = view.popup(&mut fonts, 2.0, DOWN).unwrap();
+        let (_, radius, shadows) = summary(&popup);
+        assert_eq!(radius, 30);
+        assert_eq!(
+            shadows,
+            [(2.0, 10.0, 2.0, black(23)), (4.0, 28.0, 6.0, black(13))]
+        );
     }
 }

@@ -1206,9 +1206,7 @@ fn run(
                 edge,
                 limit,
             };
-            scene
-                .strips
-                .extend(list.rows(&mut ui_fonts, scale, anchor)?);
+            scene.popup = Some(list.popup(&mut ui_fonts, scale, anchor)?);
         }
         let state = match (filled, frame.tiled) {
             (true, _) => WindowState::Filled,
