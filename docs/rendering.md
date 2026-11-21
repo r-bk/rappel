@@ -523,6 +523,11 @@ classDiagram
         +Vec~Row~ rows
         +Rect[] cursor
         +Vec~Row~ strips
+        +Option~Popup~ popup
+    }
+    class Popup {
+        +WindowFrame frame
+        +Vec~Row~ rows
     }
     class Row {
         +u64 id
@@ -540,6 +545,7 @@ classDiagram
         +Option~u32, Rgba~ outline
     }
     class Shadow {
+        +f32 down
         +f32 blur
         +f32 spread
         +Rgba color
@@ -585,6 +591,9 @@ classDiagram
     }
     Scene *-- Row
     Scene *-- WindowFrame
+    Scene *-- Popup
+    Popup *-- WindowFrame
+    Popup *-- Row
     WindowFrame *-- Shadow
     Scene *-- Rect
     Scene *-- Area
@@ -647,9 +656,8 @@ classDiagram
   the free edge of the band, or at the top of window mode (`TabBarView`
   in `crates/rappel-ui/src/tab_bar.rs`); in window mode the window
   buttons at the ends of that bar, which make it a header bar, in two
-  more (`ControlsView` in `controls.rs`); and while it shows, the tab list
-  over the terminal, in two more (`TabListView` in `tab_list.rs`); and
-  last, the line along the edges of the band (`Frame::lines` in
+  more (`ControlsView` in `controls.rs`); and last, the line along the
+  edges of the band (`Frame::lines` in
   `crates/rappel/src/frame.rs`). While tabs open, close, move or change
   width, the main loop draws a frame at each frame callback, and gives the
   tab bar the places and widths of the tabs at that time
@@ -658,6 +666,12 @@ classDiagram
   view lays the terminal out beside the tab bar, at the place in the scene
   that the binary gives it, and the binary draws the terminal of the tab
   that shows.
+- `popup`, while one shows, is the tab list (`TabListView` in
+  `crates/rappel-ui/src/tab_list.rs`) or the menu of a tab (`TabMenuView`
+  in `tab_menu.rs`), each in two rows, and the frame of a libadwaita
+  popover around it: its corners and two shadows that fall 1 and 2 px
+  down. It lies over the terminal and the tab bar, and its shadows over
+  both.
 
 The scene holds nothing of the GPU, so tests check it without one, and
 `rappel-ui` never depends on the GPU (vision 6.2).
@@ -716,14 +730,17 @@ rappel uses it). It is the only crate that talks to the GPU.
    background covers the whole image. A scene with a body clears the
    image to transparent instead, and draws the background over the body
    as a fill, first. The strips come next, over the whole image, in the
-   same order of fills, glyphs and decorations. The frame of a window
-   comes last (`crates/rappel-render/src/window_frame.rs`): its corners
-   clear what lies outside their arcs, then its shadows and its outline
-   cover each pixel by its distance from the rounded box of the window,
-   a signed distance field. A shadow takes the error function of that
-   distance, which is what blurring a straight edge by a Gaussian gives,
-   so it needs no blurred image, and it is drawn only outside the box, as
-   CSS draws a shadow.
+   same order of fills, glyphs and decorations, then the shadows of the
+   popup, drawn as those of the frame below, and its rows. The frame of a
+   window comes last (`crates/rappel-render/src/window_frame.rs`): its
+   corners clear what lies outside their arcs, then its shadows and its
+   outline cover each pixel by its distance from the rounded box of the
+   window, a signed distance field. A shadow takes the error function of
+   that distance, which is what blurring a straight edge by a Gaussian
+   gives, so it needs no blurred image, and it is drawn only outside the
+   box, as CSS draws a shadow. A shadow that falls down, as those of the
+   popup do, is cast by the box moved down, and still drawn only outside
+   the box itself.
 6. **Blend.** The GPU mixes that color into the image that is already
    there: new = color x coverage + old x (1 - alpha x coverage). Glyphs are
    drawn in the order of the scene, so a glyph drawn over another covers
