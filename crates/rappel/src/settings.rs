@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rappel_config::{Config, Group};
 use rappel_linux::{ColorScheme, Desktop, Placement};
@@ -148,27 +148,23 @@ impl Settings {
         named: Option<&Path>,
         follow_log_level: impl FnOnce(&str),
     ) -> Result<Settings, Error> {
-        let (path, config) = match named {
-            Some(path) => {
-                let Some(config) = Config::load(path)? else {
-                    tracing::warn!(path = %path.display(), "the file that --config names does not exist");
-                    return NO_SUCH_FILE.into();
-                };
-                (path.to_owned(), config)
+        let Some(path) = path(named) else {
+            tracing::warn!(
+                "neither XDG_CONFIG_HOME nor HOME is an absolute path, so rappel reads no config file"
+            );
+            return Ok(Settings::default());
+        };
+        let loaded = match named {
+            Some(_) => Config::load(&path)?,
+            None => Config::load(&path).ok().flatten(),
+        };
+        let Some(config) = loaded else {
+            if named.is_some() {
+                tracing::warn!(path = %path.display(), "the file that --config names does not exist");
+                return NO_SUCH_FILE.into();
             }
-            None => {
-                let Some(path) = rappel_config::path() else {
-                    tracing::warn!(
-                        "neither XDG_CONFIG_HOME nor HOME is an absolute path, so rappel reads no config file"
-                    );
-                    return Ok(Settings::default());
-                };
-                let Ok(Some(config)) = Config::load(&path) else {
-                    tracing::info!(path = %path.display(), "rappel reads its settings from this file, if it exists");
-                    return Ok(Settings::default());
-                };
-                (path, config)
-            }
+            tracing::info!(path = %path.display(), "rappel reads its settings from this file, if it exists");
+            return Ok(Settings::default());
         };
         let settings = Settings::read(&config.root());
         follow_log_level(&settings.log_level);
@@ -203,6 +199,10 @@ impl Settings {
                 .unwrap_or_else(|| LOG_LEVEL.to_owned()),
         }
     }
+}
+
+pub fn path(named: Option<&Path>) -> Option<PathBuf> {
+    named.map(Path::to_owned).or_else(rappel_config::path)
 }
 
 fn log_level(text: &str) -> Option<String> {
