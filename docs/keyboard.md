@@ -568,6 +568,12 @@ Down move the selection, Enter switches to the selected tab, and Escape
 or Ctrl+Shift+O closes the list (`list_key` in the same file). The key
 that closes it keeps its repeats and its release from the shell.
 
+While the menu of a tab shows, every key goes to it too: Up and Down move
+the selection, Enter chooses the selected item, if there is one, and
+Escape closes the menu. The keys that rappel keeps do nothing then, and
+the key that closes the menu keeps its repeats and its release from the
+shell too.
+
 > Not built yet: M6 brings key bindings that the user sets (vision 21).
 
 ## The focus
