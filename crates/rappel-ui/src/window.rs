@@ -30,6 +30,7 @@ impl FrameStyle {
     ) -> Option<FrameStyle> {
         let line = (OUTLINE * scale).round().max(1.0) as u32;
         let blurred = |blur: f64, spread: f64, alpha: f64| Shadow {
+            down: 0.0,
             blur: (blur * scale) as f32,
             spread: (spread * scale) as f32,
             color: Rgba {
@@ -38,6 +39,7 @@ impl FrameStyle {
             },
         };
         let edge = |color: Rgba| Shadow {
+            down: 0.0,
             blur: 0.0,
             spread: line as f32,
             color,

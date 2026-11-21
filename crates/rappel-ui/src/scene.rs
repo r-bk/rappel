@@ -82,6 +82,7 @@ pub struct Decoration {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
+    pub down: f32,
     pub blur: f32,
     pub spread: f32,
     pub color: Rgba,
@@ -93,6 +94,11 @@ pub struct WindowFrame<'a> {
     pub radius: u32,
     pub shadows: &'a [Shadow],
     pub outline: Option<(u32, Rgba)>,
+}
+
+pub struct Popup<'a> {
+    pub frame: WindowFrame<'a>,
+    pub rows: Vec<Row<'a>>,
 }
 
 #[derive(Clone, Copy)]
@@ -119,6 +125,7 @@ pub struct Scene<'a> {
     pub rows: Vec<Row<'a>>,
     pub cursor: &'a [Rect],
     pub strips: Vec<Row<'a>>,
+    pub popup: Option<Popup<'a>>,
 }
 
 impl Default for Scene<'_> {
@@ -136,6 +143,7 @@ impl Default for Scene<'_> {
             rows: Vec::new(),
             cursor: &[],
             strips: Vec::new(),
+            popup: None,
         }
     }
 }

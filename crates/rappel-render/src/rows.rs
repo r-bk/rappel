@@ -42,6 +42,7 @@ pub(crate) struct Draws {
     pub(crate) cursor: Range<u32>,
     pub(crate) clip: [u32; 4],
     pub(crate) strips: Runs,
+    pub(crate) popup: Runs,
     pub(crate) frame: [u32; 2],
 }
 
