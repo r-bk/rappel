@@ -441,6 +441,13 @@ fn char_of(sym: Keysym) -> Option<char> {
     char::from_u32(xkb::keysym_to_utf32(sym)).filter(|&c| c != '\0')
 }
 
+pub fn key_named(name: &str) -> Option<Key> {
+    if name.contains('\0') {
+        return None;
+    }
+    key(xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS), None)
+}
+
 fn key(sym: Keysym, unshifted: Option<Keysym>) -> Option<Key> {
     keypad(sym.raw())
         .or_else(|| unshifted.and_then(|sym| function(sym.raw())))
@@ -1139,5 +1146,33 @@ mod tests {
         let mut keys = Keys::with_compose(context, None);
         assert_eq!(keys.press(KEY_A), None);
         assert_eq!(keys.release(KEY_A), None);
+    }
+
+    // Exercises the key that a name of xkbcommon gives.
+    // Simulates names that a user writes for a key: a letter in either
+    // case, a digit, a sign, a key of the keypad, a key without text, a
+    // letter that is not ASCII and a modifier, and names that give no key.
+    #[test]
+    fn finds_a_key_by_its_name() {
+        // Each name gives the key that rappel reports for its symbol.
+        assert_eq!(key_named("t"), Some(Key::Char('t')));
+        assert_eq!(key_named("T"), Some(Key::Char('T')));
+        assert_eq!(key_named("3"), Some(Key::Char('3')));
+        assert_eq!(key_named("minus"), Some(Key::Char('-')));
+        assert_eq!(key_named("KP_1"), Some(Key::Keypad(KeypadKey::One)));
+        assert_eq!(key_named("Page_Up"), Some(Key::PageUp));
+        assert_eq!(key_named("Return"), Some(Key::Enter));
+        assert_eq!(key_named("F5"), Some(Key::F(5)));
+        assert_eq!(key_named("Cyrillic_es"), Some(Key::Char('\u{441}')));
+        let shift = Key::Modifier(ModifierKey::LeftShift);
+        assert_eq!(key_named("Shift_L"), Some(shift));
+        // A name that xkbcommon lacks, one in the wrong case, an empty one,
+        // one with a NUL, which a KDL string can hold, and a symbol that
+        // rappel does not report give none.
+        assert_eq!(key_named("Ctrl"), None);
+        assert_eq!(key_named("page_up"), None);
+        assert_eq!(key_named(""), None);
+        assert_eq!(key_named("Page_Up\0"), None);
+        assert_eq!(key_named("XF86MonBrightnessUp"), None);
     }
 }
