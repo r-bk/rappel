@@ -35,8 +35,9 @@ use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::CellMetrics;
 use rappel_ui::{
-    Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, Rect, Rgba, Row,
-    Scene, TabBarView, TabHit, TabListView, Theme, WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
+    Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, MenuAnchor, MenuHit,
+    MenuItem, Rect, Rgba, Row, Scene, TabBarView, TabHit, TabListView, TabMenuView, Theme,
+    WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
 };
 use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
 
@@ -111,6 +112,7 @@ enum TabAction {
     MoveLeft,
     MoveRight,
     List,
+    Menu(usize, (i32, i32)),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -341,6 +343,8 @@ fn run(
     bar.set_focus(focused);
     let mut list = TabListView::new(theme.tab_list);
     let mut listing = false;
+    let mut menu = TabMenuView::new(theme.tab_list);
+    let mut menu_tab: Option<u64> = None;
     let mut hovered: Option<TabHit> = None;
     let mut press: Option<Press> = None;
     let mut closed_by: Option<Key> = None;
@@ -536,6 +540,7 @@ fn run(
                         }
                         bar.set_colors(theme.tab_bar);
                         list.set_colors(theme.tab_list);
+                        menu.set_colors(theme.tab_list);
                         let recolored = about
                             .as_mut()
                             .map(|about| about.set_theme(&mut platform, &mut ui_fonts, &theme));
@@ -621,6 +626,26 @@ fn run(
                         continue;
                     }
                     let taken = bindings.take(&event);
+                    if menu_tab.is_some() {
+                        pending = true;
+                        match (taken, list_key(&event)) {
+                            (None, Some(ListKey::Close)) => {
+                                menu_tab = None;
+                                closed_by = Some(event.key);
+                            }
+                            (None, Some(ListKey::Choose)) => {
+                                if let Some(item) = menu.chosen() {
+                                    actions.extend(menu_action(item, menu_tab, &tabs));
+                                    menu_tab = None;
+                                    closed_by = Some(event.key);
+                                }
+                            }
+                            (None, Some(ListKey::Up)) => menu.move_selection(-1),
+                            (None, Some(ListKey::Down)) => menu.move_selection(1),
+                            _ => {}
+                        }
+                        continue;
+                    }
                     if listing {
                         pending = true;
                         match (taken, list_key(&event)) {
@@ -693,6 +718,24 @@ fn run(
                         && taken_button == Some(button)
                     {
                         taken_button = None;
+                        continue;
+                    }
+                    if menu_tab.is_some() {
+                        if let PointerKind::Press(button) = event.kind {
+                            taken_button = Some(button);
+                        }
+                        match (event.kind, device.and_then(|at| menu.hit(at))) {
+                            (PointerKind::Press(MouseButton::Left), Some(MenuHit::Item(item))) => {
+                                actions.extend(menu_action(item, menu_tab, &tabs));
+                                menu_tab = None;
+                            }
+                            (PointerKind::Press(_), None) => menu_tab = None,
+                            (PointerKind::Motion, Some(MenuHit::Item(item))) => menu.select(item),
+                            _ => {}
+                        }
+                        pending = true;
+                        chrome = Some(edge.unwrap_or(PointerShape::Arrow));
+                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
                         continue;
                     }
                     if listing {
@@ -809,7 +852,7 @@ fn run(
                                 grab: None,
                             });
                         }
-                        actions.extend(bar_action(event.kind, hover));
+                        actions.extend(bar_action(event.kind, hover, device));
                         continue;
                     }
                     if pointer.without_terminal(&event) {
@@ -1050,6 +1093,17 @@ fn run(
                     pending = true;
                     None
                 }
+                TabAction::Menu(index, at) => {
+                    if let Some(tab) = tabs.get(index) {
+                        menu_tab = Some(tab.id);
+                        menu.open(at);
+                        if let Some(frame) = frame {
+                            menu.lay_out(&mut ui_fonts, frame.scale, menu_anchor(frame, side));
+                        }
+                        pending = true;
+                    }
+                    None
+                }
             };
             if let Some(to) = to
                 && switch_tab(&mut tabs, &mut active, to, shown)
@@ -1083,8 +1137,13 @@ fn run(
             }
         }
         blink.set_shown(visible, now);
-        if listing && (toggle.is_hiding() || !visible) {
+        if toggle.is_hiding() || !visible {
             listing = false;
+            menu_tab = None;
+        }
+        if menu_tab.is_some_and(|id| !tabs.iter().any(|tab| tab.id == id)) {
+            menu_tab = None;
+            pending = true;
         }
         if blink.cursor_shown(now) != blinked {
             pending = true;
@@ -1208,6 +1267,10 @@ fn run(
             };
             scene.popup = Some(list.popup(&mut ui_fonts, scale, anchor)?);
         }
+        if menu_tab.is_some() {
+            let anchor = menu_anchor(frame, side);
+            scene.popup = Some(menu.popup(&mut ui_fonts, scale, anchor)?);
+        }
         let state = match (filled, frame.tiled) {
             (true, _) => WindowState::Filled,
             (false, true) => WindowState::Tiled,
@@ -1325,17 +1388,36 @@ fn drag(
     true
 }
 
-fn bar_action(kind: PointerKind, hit: Option<TabHit>) -> Option<TabAction> {
+fn bar_action(kind: PointerKind, hit: Option<TabHit>, at: Option<(i32, i32)>) -> Option<TabAction> {
     let left = PointerKind::Press(MouseButton::Left);
     let middle = PointerKind::Press(MouseButton::Middle);
+    let right = PointerKind::Press(MouseButton::Right);
     match (kind, hit) {
         (PointerKind::Wheel { x, y }, _) if y > 0 || x > 0 => Some(TabAction::Scroll(true)),
         (PointerKind::Wheel { x, y }, _) if y < 0 || x < 0 => Some(TabAction::Scroll(false)),
         (_, Some(TabHit::Tab(index))) if kind == left => Some(TabAction::Switch(index)),
         (_, Some(TabHit::Tab(index))) if kind == middle => Some(TabAction::Close(index)),
+        (_, Some(TabHit::Tab(index))) if kind == right => at.map(|at| TabAction::Menu(index, at)),
         (_, Some(TabHit::NewTab)) if kind == left => Some(TabAction::New),
         (_, Some(TabHit::List)) if kind == left => Some(TabAction::List),
         _ => None,
+    }
+}
+
+fn menu_anchor(frame: Frame, side: Bar) -> MenuAnchor {
+    MenuAnchor {
+        up: side == Bar::Below,
+        bounds: frame.inner(),
+    }
+}
+
+fn menu_action(item: MenuItem, tab: Option<u64>, tabs: &[Tab]) -> Option<TabAction> {
+    match item {
+        MenuItem::NewTab => Some(TabAction::New),
+        MenuItem::Close => {
+            let index = tabs.iter().position(|kept| Some(kept.id) == tab)?;
+            Some(TabAction::Close(index))
+        }
     }
 }
 

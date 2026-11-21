@@ -1,5 +1,6 @@
 use std::{
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::Instant,
 };
 
@@ -13,7 +14,10 @@ use crate::{Error, io::Io};
 const UNTITLED: &str = "Terminal";
 const LOCALHOST: &str = "localhost";
 
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
 pub struct Tab {
+    pub id: u64,
     pub io: Io,
     pub view: TerminalView,
     pub snapshot: Snapshot,
@@ -47,6 +51,7 @@ impl Tab {
         let mut view = TerminalView::new(theme.clone());
         view.set_focus(focused);
         Ok(Tab {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             io,
             view,
             snapshot: Snapshot::default(),
