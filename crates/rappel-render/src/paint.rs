@@ -1,62 +1,312 @@
 use rappel_text::Format;
-use rappel_ui::{Corner, Quadrant, Rgba, Row};
+use rappel_ui::{Area, Corner, Quadrant, Rgba, Row, Shadow, WindowFrame};
 
-use crate::premultiplied;
+use crate::{premultiplied, window_frame};
 
-pub fn paint(canvas: &mut [u8], width: u32, height: u32, background: Rgba, rows: &[Row<'_>]) {
-    let pixels = (width as usize) * (height as usize);
-    let len = (pixels * 4).min(canvas.len());
-    let canvas = &mut canvas[..len];
-    let fill = bgra(premultiplied(background));
-    for pixel in canvas.as_chunks_mut::<4>().0 {
-        *pixel = fill;
-    }
-    let mut target = Target {
-        canvas,
-        width,
-        height,
-    };
-    for row in rows {
-        for rect in row.backgrounds {
-            let color = premultiplied(rect.color);
-            let top = row.y.saturating_add(rect.y);
-            for y in 0..rect.height {
-                for x in 0..rect.width {
-                    let at = (
-                        rect.x.saturating_add_unsigned(x),
-                        top.saturating_add_unsigned(y),
-                    );
-                    target.blend(at, color, [1.0; 3]);
+#[derive(Default)]
+pub struct Painter {
+    framing: Option<Framing>,
+}
+
+impl Painter {
+    pub fn paint(
+        &mut self,
+        canvas: &mut [u8],
+        (width, height): (u32, u32),
+        background: Rgba,
+        frame: Option<&WindowFrame<'_>>,
+        rows: &[Row<'_>],
+    ) {
+        let pixels = (width as usize) * (height as usize);
+        let len = (pixels * 4).min(canvas.len());
+        let canvas = &mut canvas[..len];
+        let framing = match frame {
+            Some(frame) => {
+                let fits = |framing: &Framing| framing.fits((width, height), background, frame);
+                if !self.framing.as_ref().is_some_and(fits) {
+                    self.framing = Some(Framing::new((width, height), background, frame));
+                }
+                self.framing.as_ref()
+            }
+            None => {
+                self.framing = None;
+                None
+            }
+        };
+        match framing {
+            Some(framing) => canvas.copy_from_slice(&framing.base[..len]),
+            None => {
+                let fill = bgra(premultiplied(background));
+                for pixel in canvas.as_chunks_mut::<4>().0 {
+                    *pixel = fill;
                 }
             }
         }
-        for corner in row.corners {
-            paint_corner(&mut target, row.y, corner);
+        let mut target = Target {
+            canvas,
+            width,
+            height,
+        };
+        for row in rows {
+            paint_row(&mut target, row);
         }
-        for glyph in row.glyphs {
-            let color = premultiplied(glyph.color);
-            let bitmap = &glyph.bitmap;
-            let channels = bitmap.format.bytes_per_pixel();
-            let top = row.y.saturating_add(glyph.y);
-            for y in 0..bitmap.height {
-                for x in 0..bitmap.width {
-                    let at = ((y * bitmap.width + x) as usize) * channels;
-                    let Some(data) = bitmap.data.get(at..at + channels) else {
-                        continue;
-                    };
-                    let coverage = match bitmap.format {
-                        Format::Gray => [f32::from(data[0]) / 255.0; 3],
-                        Format::Lcd => [0, 1, 2].map(|c| f32::from(data[c]) / 255.0),
-                    };
-                    let at = (
-                        glyph.x.saturating_add_unsigned(x),
-                        top.saturating_add_unsigned(y),
-                    );
-                    target.blend(at, color, coverage);
-                }
+        for touch in framing.iter().flat_map(|framing| &framing.touches) {
+            let Some(pixel) = target.canvas.get_mut(touch.at..touch.at + 4) else {
+                continue;
+            };
+            let old =
+                [pixel[2], pixel[1], pixel[0], pixel[3]].map(|value| f32::from(value) / 255.0);
+            let new: [f32; 4] = std::array::from_fn(|c| touch.add[c] + old[c] * touch.keep);
+            pixel.copy_from_slice(&bgra(new));
+        }
+    }
+}
+
+fn paint_row(target: &mut Target<'_>, row: &Row<'_>) {
+    for rect in row.backgrounds {
+        let color = premultiplied(rect.color);
+        let top = row.y.saturating_add(rect.y);
+        for y in 0..rect.height {
+            for x in 0..rect.width {
+                let at = (
+                    rect.x.saturating_add_unsigned(x),
+                    top.saturating_add_unsigned(y),
+                );
+                target.blend(at, color, [1.0; 3]);
             }
         }
     }
+    for corner in row.corners {
+        paint_corner(target, row.y, corner);
+    }
+    for glyph in row.glyphs {
+        let color = premultiplied(glyph.color);
+        let bitmap = &glyph.bitmap;
+        let channels = bitmap.format.bytes_per_pixel();
+        let top = row.y.saturating_add(glyph.y);
+        for y in 0..bitmap.height {
+            for x in 0..bitmap.width {
+                let at = ((y * bitmap.width + x) as usize) * channels;
+                let Some(data) = bitmap.data.get(at..at + channels) else {
+                    continue;
+                };
+                let coverage = match bitmap.format {
+                    Format::Gray => [f32::from(data[0]) / 255.0; 3],
+                    Format::Lcd => [0, 1, 2].map(|c| f32::from(data[c]) / 255.0),
+                };
+                let at = (
+                    glyph.x.saturating_add_unsigned(x),
+                    top.saturating_add_unsigned(y),
+                );
+                target.blend(at, color, coverage);
+            }
+        }
+    }
+}
+
+struct Framing {
+    size: (u32, u32),
+    background: Rgba,
+    area: Area,
+    radius: u32,
+    shadows: Vec<Shadow>,
+    outline: Option<(u32, Rgba)>,
+    base: Vec<u8>,
+    touches: Vec<Touch>,
+}
+
+struct Touch {
+    at: usize,
+    add: [f32; 4],
+    keep: f32,
+}
+
+impl Framing {
+    fn new((width, height): (u32, u32), background: Rgba, frame: &WindowFrame<'_>) -> Self {
+        let mut effect = Effect {
+            width,
+            height,
+            add: vec![[0.0; 4]; (width as usize) * (height as usize)],
+            keep: vec![1.0; (width as usize) * (height as usize)],
+        };
+        effect.shade(frame);
+        let fill = bgra(premultiplied(background));
+        let area = frame.area;
+        let inside = |at: u32, start: i32, length: u32| {
+            let at = i64::from(at);
+            at >= i64::from(start) && at < i64::from(start) + i64::from(length)
+        };
+        let mut base = Vec::with_capacity(effect.add.len() * 4);
+        let mut touches = Vec::new();
+        for (i, (&add, &keep)) in effect.add.iter().zip(&effect.keep).enumerate() {
+            let (x, y) = ((i % width as usize) as u32, (i / width as usize) as u32);
+            if !(inside(x, area.x, area.width) && inside(y, area.y, area.height)) {
+                base.extend(bgra(add));
+                continue;
+            }
+            base.extend(fill);
+            if keep != 1.0 || add != [0.0; 4] {
+                touches.push(Touch {
+                    at: i * 4,
+                    add,
+                    keep,
+                });
+            }
+        }
+        Framing {
+            size: (width, height),
+            background,
+            area,
+            radius: frame.radius,
+            shadows: frame.shadows.to_vec(),
+            outline: frame.outline,
+            base,
+            touches,
+        }
+    }
+
+    fn fits(&self, size: (u32, u32), background: Rgba, frame: &WindowFrame<'_>) -> bool {
+        self.size == size
+            && self.background == background
+            && self.area == frame.area
+            && self.radius == frame.radius
+            && self.shadows == frame.shadows
+            && self.outline == frame.outline
+    }
+}
+
+struct Effect {
+    width: u32,
+    height: u32,
+    add: Vec<[f32; 4]>,
+    keep: Vec<f32>,
+}
+
+impl Effect {
+    fn index(&self, (x, y): (i32, i32)) -> Option<usize> {
+        let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+            return None;
+        };
+        (x < self.width && y < self.height)
+            .then(|| (y as usize) * (self.width as usize) + x as usize)
+    }
+
+    fn scale(&mut self, at: (i32, i32), by: f32) {
+        if let Some(i) = self.index(at) {
+            self.add[i] = self.add[i].map(|value| value * by);
+            self.keep[i] *= by;
+        }
+    }
+
+    fn blend(&mut self, at: (i32, i32), color: [f32; 4], coverage: f32) {
+        if let Some(i) = self.index(at) {
+            let kept = 1.0 - color[3] * coverage;
+            self.add[i] = std::array::from_fn(|c| color[c] * coverage + self.add[i][c] * kept);
+            self.keep[i] *= kept;
+        }
+    }
+
+    fn shade(&mut self, frame: &WindowFrame<'_>) {
+        let Some((bounds, radius)) = window_frame::shape(frame) else {
+            return;
+        };
+        let [x, y, width, height] = bounds;
+        if radius > 0.0 {
+            for (left, top) in [
+                (x, y),
+                (x + width - radius, y),
+                (x, y + height - radius),
+                (x + width - radius, y + height - radius),
+            ] {
+                for at in covered([left, top, radius, radius]) {
+                    self.scale(at, inside(center(at), bounds, radius));
+                }
+            }
+        }
+        for shadow in frame.shadows.iter().rev() {
+            if shadow.color.a == 0 {
+                continue;
+            }
+            let sigma = shadow.blur.max(0.0) / 2.0;
+            let reach = (3.0 * sigma + shadow.spread.max(0.0)).ceil() + 1.0;
+            let cast = [x, y + shadow.down, width, height];
+            let spread = grown(cast, shadow.spread);
+            let corner = if radius > 0.0 {
+                radius + shadow.spread
+            } else {
+                0.0
+            };
+            let color = premultiplied(shadow.color);
+            let quads = window_frame::around(cast, reach, radius.max(shadow.down.abs()));
+            for at in quads.into_iter().flatten().flat_map(covered) {
+                let p = center(at);
+                let outside = 1.0 - inside(p, bounds, radius);
+                if outside <= 0.0 {
+                    continue;
+                }
+                let d = distance_to(p, spread, corner);
+                let falloff = if sigma > 0.0 {
+                    0.5 - 0.5 * erf(d / (sigma * std::f32::consts::SQRT_2))
+                } else {
+                    (0.5 - d).clamp(0.0, 1.0)
+                };
+                self.blend(at, color, falloff * outside);
+            }
+        }
+        if let Some((line, color)) = frame.outline
+            && line > 0
+            && color.a > 0
+        {
+            let line = line as f32;
+            let within = grown(bounds, -line);
+            let color = premultiplied(color);
+            let quads = window_frame::around(bounds, 0.0, radius.max(line));
+            for at in quads.into_iter().flatten().flat_map(covered) {
+                let p = center(at);
+                let inner = inside(p, within, (radius - line).max(0.0));
+                self.blend(at, color, inside(p, bounds, radius) - inner);
+            }
+        }
+    }
+}
+
+fn covered([x, y, width, height]: [f32; 4]) -> impl Iterator<Item = (i32, i32)> {
+    let span =
+        |start: f32, length: f32| (start - 0.5).ceil() as i32..(start + length - 0.5).ceil() as i32;
+    let columns = span(x, width);
+    span(y, height).flat_map(move |row| columns.clone().map(move |column| (column, row)))
+}
+
+fn center((x, y): (i32, i32)) -> (f32, f32) {
+    (x as f32 + 0.5, y as f32 + 0.5)
+}
+
+fn inside(p: (f32, f32), bounds: [f32; 4], radius: f32) -> f32 {
+    (0.5 - distance_to(p, bounds, radius)).clamp(0.0, 1.0)
+}
+
+fn distance_to((x, y): (f32, f32), [left, top, width, height]: [f32; 4], radius: f32) -> f32 {
+    let (half_x, half_y) = (width / 2.0, height / 2.0);
+    let r = radius.min(half_x).min(half_y);
+    let qx = (x - left - half_x).abs() - half_x + r;
+    let qy = (y - top - half_y).abs() - half_y + r;
+    let (ox, oy) = (qx.max(0.0), qy.max(0.0));
+    (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - r
+}
+
+fn erf(x: f32) -> f32 {
+    let x = f64::from(x);
+    let a = x.abs();
+    let t = 1.0 / (1.0 + 0.327_591_1 * a);
+    let poly = ((((1.061_405_429 * t - 1.453_152_027) * t + 1.421_413_741) * t - 0.284_496_736)
+        * t
+        + 0.254_829_592)
+        * t;
+    (x.signum() * (1.0 - poly * (-a * a).exp())) as f32
+}
+
+fn grown([x, y, width, height]: [f32; 4], by: f32) -> [f32; 4] {
+    [x - by, y - by, width + 2.0 * by, height + 2.0 * by]
 }
 
 fn paint_corner(target: &mut Target<'_>, top: i32, corner: &Corner) {
@@ -94,15 +344,19 @@ struct Target<'a> {
 }
 
 impl Target<'_> {
-    fn blend(&mut self, (x, y): (i32, i32), color: [f32; 4], coverage: [f32; 3]) {
+    fn pixel(&mut self, (x, y): (i32, i32)) -> Option<&mut [u8]> {
         let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
-            return;
+            return None;
         };
         if x >= self.width || y >= self.height {
-            return;
+            return None;
         }
         let at = ((y as usize) * (self.width as usize) + x as usize) * 4;
-        let Some(pixel) = self.canvas.get_mut(at..at + 4) else {
+        self.canvas.get_mut(at..at + 4)
+    }
+
+    fn blend(&mut self, at: (i32, i32), color: [f32; 4], coverage: [f32; 3]) {
+        let Some(pixel) = self.pixel(at) else {
             return;
         };
         let old = [pixel[2], pixel[1], pixel[0], pixel[3]].map(|value| f32::from(value) / 255.0);
@@ -180,7 +434,7 @@ mod tests {
             glyphs: &glyphs,
             decorations: &[],
         }];
-        paint(&mut canvas, width, height, BLACK, &rows);
+        Painter::default().paint(&mut canvas, (width, height), BLACK, None, &rows);
         // The background fills the canvas, in blue, green, red, alpha.
         assert_eq!(pixel(&canvas, width, 0, 0), [0, 0, 0, 255]);
         // The rect sits on its row and is cut at the right edge.
@@ -193,8 +447,92 @@ mod tests {
         assert_eq!(pixel(&canvas, width, 1, 2), [255, 0, 255, 255]);
         // A translucent background stays premultiplied.
         let mut clear = vec![0; 4];
-        paint(&mut clear, 1, 1, Rgba { a: 128, ..WHITE }, &[]);
+        Painter::default().paint(&mut clear, (1, 1), Rgba { a: 128, ..WHITE }, None, &[]);
         assert_eq!(clear, [128, 128, 128, 128]);
+    }
+
+    // Exercises the frame that a painter keeps between paints.
+    // Simulates the About window repainted for the pointer: a window of 12
+    // by 8 px inside a margin of 4 px, with round corners, a blurred shadow
+    // and an outline, painted under one row and then another, then without
+    // the focus, whose shadow is lighter, over another background, on a
+    // larger surface, with smaller corners and without the outline.
+    #[test]
+    fn keeps_the_frame_of_a_window_between_paints() {
+        let area = Area {
+            x: 4,
+            y: 4,
+            width: 12,
+            height: 8,
+        };
+        let shadow = |a: u8| Shadow {
+            down: 0.0,
+            blur: 4.0,
+            spread: 1.0,
+            color: Rgba { a, ..BLACK },
+        };
+        let (focused, unfocused) = ([shadow(38)], [shadow(20)]);
+        let line = Some((1, Rgba { a: 18, ..WHITE }));
+        let frame = |shadows, radius, outline| WindowFrame {
+            area,
+            radius,
+            shadows,
+            outline,
+        };
+        let fill = |color: Rgba| {
+            [Rect {
+                x: 4,
+                y: 4,
+                width: 12,
+                height: 3,
+                color,
+            }]
+        };
+        let gray = Rgba::opaque(0x40, 0x40, 0x40);
+        let (light, dark) = (fill(WHITE), fill(gray));
+        let row = |backgrounds| Row {
+            id: 0,
+            y: 0,
+            damaged: true,
+            backgrounds,
+            corners: &[],
+            glyphs: &[],
+            decorations: &[],
+        };
+        let painted = |painter: &mut Painter,
+                       ((width, height), background): ((u32, u32), Rgba),
+                       frame: &WindowFrame,
+                       backgrounds| {
+            let mut canvas = vec![0; (width * height * 4) as usize];
+            let rows = [row(backgrounds)];
+            painter.paint(&mut canvas, (width, height), background, Some(frame), &rows);
+            canvas
+        };
+        let (small, large) = ((20, 16), (24, 20));
+        let mut kept = Painter::default();
+        for (surface, frame, backgrounds) in [
+            ((small, BLACK), frame(&focused, 3, line), &light),
+            ((small, BLACK), frame(&focused, 3, line), &dark),
+            ((small, BLACK), frame(&unfocused, 3, line), &dark),
+            ((small, gray), frame(&unfocused, 3, line), &dark),
+            ((large, gray), frame(&unfocused, 3, line), &dark),
+            ((large, gray), frame(&unfocused, 2, line), &dark),
+            ((large, gray), frame(&unfocused, 2, None), &dark),
+        ] {
+            // A painter that kept the frame of earlier paints paints what a
+            // new one does, over the new row, and with the new shadow,
+            // background, size, corners and outline.
+            let again = painted(&mut kept, surface, &frame, backgrounds);
+            let new = painted(&mut Painter::default(), surface, &frame, backgrounds);
+            assert_eq!(again, new);
+        }
+        // The corner of the window shows the shadow alone, over a clear
+        // margin, and the row inside the window keeps its color.
+        let canvas = painted(&mut kept, (small, BLACK), &frame(&focused, 3, line), &light);
+        let corner = pixel(&canvas, small.0, 4, 4);
+        assert!(corner[3] > 0 && corner[3] < 40, "{corner:?}");
+        assert_eq!(pixel(&canvas, small.0, 0, 0), [0; 4]);
+        assert_eq!(pixel(&canvas, small.0, 10, 5), [255; 4]);
     }
 
     // Exercises the corners of a row on the CPU.
@@ -232,7 +570,7 @@ mod tests {
             glyphs: &[],
             decorations: &[],
         }];
-        paint(&mut canvas, width, height, BLACK, &rows);
+        Painter::default().paint(&mut canvas, (width, height), BLACK, None, &rows);
         // Near its center the quarter covers the pixel, at the arc a part
         // of it, and beyond the arc none.
         assert_eq!(pixel(&canvas, width, 0, 2), [255, 255, 255, 255]);

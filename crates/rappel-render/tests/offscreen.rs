@@ -1,6 +1,6 @@
 use std::{f64::consts::PI, path::Path, rc::Rc};
 
-use rappel_render::{Correction, Frame, Renderer, RendererOptions, errors::kind::*};
+use rappel_render::{Correction, Frame, Painter, Renderer, RendererOptions, errors::kind::*};
 use rappel_text::{
     Antialias, Bitmap, Face, Format, GlyphKey, HintStyle, LcdFilter, Rasterizer, RenderOptions,
     Shaper, Skrifa, SubpixelOrder,
@@ -1811,6 +1811,67 @@ fn draws_the_frame_smaller_around_its_middle_at_a_zoom() {
     assert_eq!(pixel(&frame, 29, 13), [0, 0, 0, 0]);
 }
 
+const BODY: Area = Area {
+    x: 12,
+    y: 6,
+    width: 40,
+    height: 20,
+};
+const SHADOWS: [Shadow; 2] = [
+    Shadow {
+        down: 0.0,
+        blur: 8.0,
+        spread: 2.0,
+        color: Rgba { a: 38, ..BLACK },
+    },
+    Shadow {
+        down: 0.0,
+        blur: 0.0,
+        spread: 1.0,
+        color: Rgba { a: 13, ..BLACK },
+    },
+];
+const LINE: [Shadow; 1] = [Shadow {
+    down: 0.0,
+    blur: 0.0,
+    spread: 1.0,
+    color: Rgba { a: 38, ..WHITE },
+}];
+
+fn framed(fills: &[Rect]) -> Scene<'_> {
+    Scene {
+        body: Some(BODY),
+        frame: Some(WindowFrame {
+            area: BODY,
+            radius: 6,
+            shadows: &SHADOWS,
+            outline: Some((1, Rgba { a: 77, ..WHITE })),
+        }),
+        strips: vec![Row {
+            id: 1,
+            y: 6,
+            damaged: true,
+            backgrounds: fills,
+            corners: &[],
+            glyphs: &[],
+            decorations: &[],
+        }],
+        ..band(&[])
+    }
+}
+
+fn tiled(fills: &[Rect]) -> Scene<'_> {
+    Scene {
+        frame: Some(WindowFrame {
+            area: BODY,
+            radius: 0,
+            shadows: &LINE,
+            outline: None,
+        }),
+        ..framed(fills)
+    }
+}
+
 // Exercises the frame of a window.
 // Simulates a window of 40 by 20 px inside a margin, with corners of 6 px,
 // two shadows, one blurred and spread and one a line of 1 px, an outline
@@ -1819,48 +1880,8 @@ fn draws_the_frame_smaller_around_its_middle_at_a_zoom() {
 // square corners.
 #[test]
 fn draws_the_frame_of_a_window() {
-    let body = Area {
-        x: 12,
-        y: 6,
-        width: 40,
-        height: 20,
-    };
-    let shadows = [
-        Shadow {
-            down: 0.0,
-            blur: 8.0,
-            spread: 2.0,
-            color: Rgba { a: 38, ..BLACK },
-        },
-        Shadow {
-            down: 0.0,
-            blur: 0.0,
-            spread: 1.0,
-            color: Rgba { a: 13, ..BLACK },
-        },
-    ];
     let fills = [rect(12, 0, (40, 4), LIGHT), rect(12, 16, (40, 4), LIGHT)];
-    let strip = Row {
-        id: 1,
-        y: 6,
-        damaged: true,
-        backgrounds: &fills,
-        corners: &[],
-        glyphs: &[],
-        decorations: &[],
-    };
-    let outline = Rgba { a: 77, ..WHITE };
-    let scene = Scene {
-        body: Some(body),
-        frame: Some(WindowFrame {
-            area: body,
-            radius: 6,
-            shadows: &shadows,
-            outline: Some((1, outline)),
-        }),
-        strips: vec![strip],
-        ..band(&[])
-    };
+    let scene = framed(&fills);
     let mut renderer = renderer();
     for _ in 0..2 {
         let frame = renderer.draw(&scene).unwrap();
@@ -1882,28 +1903,48 @@ fn draws_the_frame_of_a_window() {
     }
     // A tiled window has square corners and a line of 1 px in the border
     // color outside its edge.
-    let border = Rgba { a: 38, ..WHITE };
-    let line = [Shadow {
-        down: 0.0,
-        blur: 0.0,
-        spread: 1.0,
-        color: border,
-    }];
-    let tiled = Scene {
-        frame: Some(WindowFrame {
-            area: body,
-            radius: 0,
-            shadows: &line,
-            outline: None,
-        }),
-        ..scene
-    };
+    let tiled = tiled(&fills);
     let frame = renderer.draw(&tiled).unwrap();
     assert_close(&frame, &tiled);
     assert_eq!(pixel(&frame, 11, 16), [38, 38, 38, 38]);
     assert_eq!(pixel(&frame, 11, 5), [38, 38, 38, 38]);
     assert_eq!(pixel(&frame, 10, 16), [0; 4]);
     assert_eq!(pixel(&frame, 12, 6), [LIGHT.r, LIGHT.g, LIGHT.b, 255]);
+}
+
+// Exercises the frame of a window painted on the CPU, as the About window
+// paints its own.
+// Simulates the window and the tiled window of the test above, painted
+// into premultiplied BGRA and compared with the reference that the GPU
+// matches.
+#[test]
+fn paints_the_frame_of_a_window_on_the_cpu_like_the_reference() {
+    let fills = [rect(12, 0, (40, 4), LIGHT), rect(12, 16, (40, 4), LIGHT)];
+    for scene in [&framed(&fills), &tiled(&fills)] {
+        let mut canvas = vec![0; (WIDTH * HEIGHT * 4) as usize];
+        let frame = scene.frame.as_ref();
+        Painter::default().paint(&mut canvas, (WIDTH, HEIGHT), DARK, frame, &scene.strips);
+        // The painted pixels, turned to RGBA, match the reference.
+        let painted: Vec<u8> = canvas
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[b, g, r, a]| [r, g, b, a])
+            .collect();
+        let expected = reference(scene, &PLAIN);
+        let worst = painted
+            .iter()
+            .zip(&expected)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(worst <= 1, "largest difference {worst}");
+        // The margin far from the window stays clear, and the middle of
+        // the body takes the background.
+        assert_eq!(painted[..4], [0; 4]);
+        let middle = ((16 * WIDTH + 32) * 4) as usize;
+        assert_eq!(painted[middle..middle + 4], [DARK.r, DARK.g, DARK.b, 255]);
+    }
 }
 
 // Exercises a popup over the strips.

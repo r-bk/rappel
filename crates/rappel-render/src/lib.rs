@@ -14,7 +14,7 @@ pub mod errors {
 pub use correction::Correction;
 pub use errors::Error;
 pub use gpu::{Frame, Renderer, RendererOptions};
-pub use paint::paint;
+pub use paint::Painter;
 pub use window::{Instance, Presented, WindowRenderer};
 
 use rappel_ui::{Rgba, Scene};

@@ -183,7 +183,7 @@ impl FramePass {
     }
 }
 
-fn shape(frame: &WindowFrame) -> Option<([f32; 4], f32)> {
+pub(crate) fn shape(frame: &WindowFrame) -> Option<([f32; 4], f32)> {
     let area = frame.area;
     if area.width == 0 || area.height == 0 {
         return None;
@@ -251,7 +251,11 @@ fn paint(frame: &WindowFrame, paints: &mut Vec<f32>) {
     }
 }
 
-fn around([x, y, width, height]: [f32; 4], outside: f32, inside: f32) -> [Option<[f32; 4]>; 4] {
+pub(crate) fn around(
+    [x, y, width, height]: [f32; 4],
+    outside: f32,
+    inside: f32,
+) -> [Option<[f32; 4]>; 4] {
     let inside = inside.min(width / 2.0).min(height / 2.0);
     let across = width + 2.0 * outside;
     let band = outside + inside;
