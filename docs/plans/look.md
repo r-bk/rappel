@@ -15,7 +15,7 @@ M5 is done when rappel follows a theme or accent change live.
 
 ## What
 
-Nineteen steps, one pull request each, stacked where one builds on another:
+Twenty-two steps, one pull request each, stacked where one builds on another:
 
 1. **Plan.** This file, and the vision changes:
    - The system monitor panel moves out of M5, to later (21).
@@ -695,7 +695,94 @@ Nineteen steps, one pull request each, stacked where one builds on another:
     - Unit tests of the field, and harness tests of a name that a later
       title does not replace and of an empty name that brings the title
       back.
-19. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
+19. **`rappel-text`, `rappel-ui` and `rappel`: the tab-list button.** The
+    tab-list button shows a figure-eight descender, a device to rappel on
+    ([Descender](https://en.wikipedia.org/wiki/Descender_(climbing))), in
+    place of the arrow of step 9, which the maintainer found does not fit
+    the round window buttons of window mode. A press turns it half a turn,
+    as Chrome's app menu button turns its logo in.
+    - Chrome's app menu button shows three dots in a column
+      ([browser_tools_chrome_refresh.icon](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/app/vector_icons/browser_tools_chrome_refresh.icon)).
+      Behind `kToolbarGlowUp`, a flag that is off by default in Chrome 149
+      ([ui_features.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/ui_features.cc#39)), a press
+      starts an animation before the menu opens, and the menu closing plays
+      it backward
+      ([browser_app_menu_button.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/views/toolbar/browser_app_menu_button.cc#349),
+      [L176](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/views/toolbar/browser_app_menu_button.cc#176)),
+      in 300 ms ([L66](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/views/toolbar/browser_app_menu_button.cc#66))
+      on the ease-out curve 1 - (1 - t)^2
+      ([slide_animation.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/ui/gfx/animation/slide_animation.h#108),
+      [tween.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/ui/gfx/animation/tween.cc#72)). In it the dots go and
+      the Chrome logo turns half a turn into place
+      ([app_menu_button_hover.json](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/resources/toolbar/app_menu_button_hover.json),
+      layer `chrome_product`).
+    - The descender is two rings joined in a figure eight, the smaller one
+      above, stroked 2 px wide as the icons of the window buttons of step
+      13, in the 16 px canvas in which `draw_icon` draws the search icon of
+      the tab list. It shows in the band and in window mode, the smaller
+      ring above under the terminal too, where the bar is mirrored.
+    - Opening the tab list turns the descender half a turn clockwise, as
+      Chrome's logo turns from -180 to 0 degrees, in 300 ms on Chrome's
+      curve, and it stays turned, the smaller ring below, while the list
+      shows; closing the list turns it back the same way. Chrome's 300 ms
+      and curve drive its whole animation, in which the logo turns from
+      frame 13 to 23 of 24; rappel turns over the whole time. With
+      animations off or reduced motion on it takes its place at once, as
+      the other motions do.
+    - `TabBarView` holds no clock, so the binary gives it the turn of each
+      frame, and it draws the turn rounded to 1/32 of the half turn, so
+      that the atlas holds at most 33 descenders of each size. The glyph
+      key of an icon gains the turn.
+    - `docs/rendering.md`, which gives the glyph key of an icon and names
+      the motions that the main loop draws a frame for, follows.
+    - Unit tests of the descender at rest and turned, and of the turn in
+      motion. The harness test of the tab list still opens it from the
+      button.
+20. **`rappel-ui` and `rappel`: the close button of the About window.** The
+    About window draws its close button as window mode draws its own, the
+    cross of 8 px in a disc of 24 px that lights up under the pointer and
+    on a press (step 13), in place of the bare cross of 10 px of its
+    strip, which the maintainer asked for, so that rappel's windows look
+    alike. It shows the close button alone.
+    - GTK 4 would show minimize too, which it shows on a window that has
+      no parent and is not modal, while maximize needs a window that can
+      be resized
+      ([gtkwindowcontrols.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwindowcontrols.c#L305-L368)).
+      The maintainer chose the close button alone, which the About window
+      has had since it came (vision 5.1).
+    - `StripView` draws the button with the code that `ControlsView` draws
+      it with, 34 px wide, in the middle of the strip, with the odd pixel
+      of the 37 px strip below it, and 7 px from its end, as the window
+      buttons sit 7 px from the edge of the window. The About window tracks
+      the press on the button already (`Strip::pressed`); it tracks the
+      pointer over the button too, from every pointer event, not only from
+      those on the strip, and gives the strip both. The strip takes the
+      backdrop look of the button without the focus.
+    - `docs/rendering.md`, which says when the About window changes and
+      what its corners round, follows.
+    - Unit tests of the strip with its button at rest, under the pointer
+      and pressed, without the focus too. The harness test of the About
+      window still closes it from the button.
+21. **`rappel-ui` and `rappel`: plain values in the About window.** The
+    values of the About window show in the text color with no background
+    at rest, as libadwaita's flat buttons, and a fill that fits them
+    closely under the pointer and on a press, in place of the pill of
+    step 14, which the maintainer found made the values stand out over
+    their labels.
+    - libadwaita's flat buttons have no background at rest, the text color
+      at 7% under the pointer and at 16% on a press
+      ([_buttons.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_buttons.scss#L234-L257),
+      [_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L274-L275)).
+    - The fill reaches 6 px past the value on each side and 1 px above and
+      below it, with round ends, where the pill reached 18 px and 3 px.
+      The lines keep the gap of 3 px between fills, so each line is 5 px
+      taller than plain text, where it was 9 px.
+    - The toast and the copy stay as in step 14.
+    - `docs/rendering.md`, which says what the corners of the About window
+      round, follows.
+    - Unit tests of the layout of the values at rest, under the pointer
+      and pressed. The harness test of the copy still clicks the commit.
+22. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
     this plan records the result.
 
 ## The colors of the themes
@@ -792,10 +879,13 @@ already uses.
 | An empty name gives the tab back the title that its programs set                                                                                                                                 | Chosen by the maintainer. Guake takes `-` for that ([notebook.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/notebook.py#L507-L524))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Enter on a name that was not edited leaves the tab as it was                                                                                                                                     | rappel's own. Guake keeps the text of its dialog as the tab's own name whatever it is ([notebook.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/notebook.py#L507-L524)), so opening the dialog and pressing Enter stops the tab from following its programs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | The maintainer checks M5 on Ubuntu 26.04 by hand                                                                                                                                                 | As for M4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| The tab-list button shows a figure-eight descender that turns half a turn while the list shows                                                                                                   | Asked by the maintainer, for an icon that fits the round window buttons and speaks of rappelling, which turns as Chrome's app menu button turns its logo in behind `kToolbarGlowUp`. The turn takes the 300 ms and the curve of Chrome's whole animation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| The About window shows only a close button, drawn as the one of window mode                                                                                                                      | Asked by the maintainer, so that the windows look alike. GTK 4 would show minimize too on a window without a parent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| The values of the About window are plain until the pointer is over them                                                                                                                          | Chosen by the maintainer, who found that the pills of step 14 made the values stand out over their labels. libadwaita's flat buttons have no background at rest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Check on Ubuntu 26.04
 
-On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 18, with
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 21, with
 rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 
 1. In Settings, Appearance, switch between the light and dark styles while
@@ -840,6 +930,12 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 16. Rename in the menu of a tab, Ctrl+Shift+R and a double click on a tab
     open its name all selected. A typed name stays after a `cd`, and an
     empty one brings back the title of the shell.
+17. The tab-list button shows a figure-eight descender, which turns half a
+    turn as the list opens and turns back as it closes.
+18. The close button of the About window looks like the one of `rappel
+    --window` and lights up under the pointer.
+19. The values of the About window show as plain text, and a fill shows
+    around the value under the pointer.
 
 ## Hidden behaviour changes
 
@@ -972,6 +1068,15 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - From step 18 a double click on a tab opens the field of its name, where
   it switched to the tab twice. Ctrl+Shift+R no longer reaches the shell.
   A renamed tab no longer takes the titles that its programs set.
+- From step 19 the tab-list button shows a figure-eight descender where it
+  showed an arrow that pointed to where the list opens, which no setting
+  brings back.
+- From step 20 the close button of the About window lights up under the
+  pointer, and it moves to 7 px from the end of the strip, where it was
+  4 px from it, and takes the pointer over 34 px, where it took 30 px.
+- From step 21 the values of the About window lose their pill and their
+  accent color at rest, and a closer fill shows under the pointer. The
+  window is 4 px shorter for each value.
 
 ## Known issues
 
@@ -1028,4 +1133,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Tabs that fit their titles
 - [ ] The menu of a tab
 - [ ] Renaming a tab
+- [ ] The tab-list button
+- [ ] The close button of the About window
+- [ ] Plain values in the About window
 - [ ] Check
