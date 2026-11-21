@@ -25,8 +25,10 @@ use smithay_client_toolkit::{
     },
     reexports::{
         calloop::{
-            EventLoop, LoopHandle, channel,
+            EventLoop, Interest, LoopHandle, Mode, PostAction, RegistrationToken, channel,
+            generic::Generic,
             ping::{Ping, make_ping},
+            timer::{TimeoutAction, Timer},
         },
         calloop_wayland_source::WaylandSource,
     },
@@ -101,11 +103,13 @@ use crate::{
     pointer::{self, Edge, PointerEvent, PointerKind, PointerShape, Wheel},
     portal::{self, Shortcut},
     scope::Scopes,
+    watch::Watch,
 };
 
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
 const TITLE_BYTES: usize = 1024;
 const TOKEN_BYTES: usize = 1024;
+const SETTLE: Duration = Duration::from_millis(200);
 pub(crate) const SCALE_DENOMINATOR: f64 = 120.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -145,6 +149,7 @@ pub enum Event {
     },
     About(AboutEvent),
     Desktop(Desktop),
+    FileChanged,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -214,6 +219,7 @@ struct State {
     shm: Shm,
     about: Option<AboutWindow>,
     keys_to_about: bool,
+    settling: Option<RegistrationToken>,
     events: Vec<Event>,
 }
 
@@ -472,6 +478,30 @@ impl Platform {
             shown,
             sender,
         ))
+    }
+
+    pub fn watch(&mut self, mut watch: Watch) {
+        let fd = match watch.fd().try_clone() {
+            Ok(fd) => fd,
+            Err(error) => {
+                tracing::warn!(path = %watch.path().display(), %error, "rappel cannot watch this file");
+                return;
+            }
+        };
+        let path = watch.path().to_owned();
+        let source = Generic::new(fd, Interest::READ, Mode::Level);
+        let inserted = self
+            .event_loop
+            .handle()
+            .insert_source(source, move |_, _, state| {
+                if watch.changed() {
+                    state.settle();
+                }
+                Ok(PostAction::Continue)
+            });
+        if let Err(error) = inserted {
+            tracing::warn!(path = %path.display(), %error, "rappel cannot add the watch of this file to the event loop");
+        }
     }
 
     pub fn serve(&mut self, requests: Requests) -> Result<(), Error> {
@@ -790,6 +820,7 @@ impl Platform {
             shm,
             about: None,
             keys_to_about: false,
+            settling: None,
             events: Vec::new(),
         };
         let hidden = state.band.is_some() && options.hidden;
@@ -825,6 +856,25 @@ impl Drop for State {
 }
 
 impl State {
+    fn settle(&mut self) {
+        if let Some(token) = self.settling.take() {
+            self.handle.remove(token);
+        }
+        let timer = Timer::from_duration(SETTLE);
+        let settled = self.handle.insert_source(timer, |_, _, state| {
+            state.settling = None;
+            state.events.push(Event::FileChanged);
+            TimeoutAction::Drop
+        });
+        match settled {
+            Ok(token) => self.settling = Some(token),
+            Err(error) => {
+                tracing::warn!(%error, "cannot wait for a watched file to settle");
+                self.events.push(Event::FileChanged);
+            }
+        }
+    }
+
     fn map(&mut self) {
         if self.toplevel.is_some() {
             return;

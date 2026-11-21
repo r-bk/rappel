@@ -1,4 +1,5 @@
 use std::{
+    fs,
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::{
@@ -11,7 +12,7 @@ use std::{
 
 use rappel_harness::{Error, Session, SessionOptions, Window, reference};
 use rappel_linux::{
-    Event, Placement, Platform, PlatformOptions, PointerEvent, PointerKind, Selection,
+    Event, Placement, Platform, PlatformOptions, PointerEvent, PointerKind, Selection, Watch,
 };
 use rappel_render::{Correction, Instance, RendererOptions, WindowRenderer};
 use rappel_ui::{Rgba, Scene};
@@ -169,7 +170,8 @@ impl Band {
                         | Event::Wake
                         | Event::OpenAbout { .. }
                         | Event::About(_)
-                        | Event::Desktop(_) => {}
+                        | Event::Desktop(_)
+                        | Event::FileChanged => {}
                     }
                 }
             }
@@ -969,4 +971,46 @@ fn wakes_the_event_loop_from_another_thread() {
     // Without a wake, the next dispatch gives none.
     let events = platform.dispatch(Some(Duration::from_millis(200))).unwrap();
     assert_eq!(wakes(events), 0);
+}
+
+// Exercises the watch of a file through the event loop.
+// Simulates an editor that writes the config file three times in quick
+// succession: one change is reported, once no write has come for 200 ms.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn reports_a_changed_file_once_it_settles() {
+    logs();
+    let session = Session::start(SessionOptions::default()).unwrap();
+    // Connect to the compositor, watch a file of the session, and let the
+    // events of the start-up pass.
+    let options = PlatformOptions {
+        app_id: APP_ID.to_owned(),
+        title: "rappel".to_owned(),
+        placement: Placement::default(),
+        window: false,
+        hidden: true,
+    };
+    let mut platform = Platform::connect_to(&session.wayland_socket(), &options).unwrap();
+    let path = session.dir().join("watched.kdl");
+    fs::write(&path, "opacity 1.0\n").unwrap();
+    platform.watch(Watch::new(&path).unwrap());
+    let changes = |events: Vec<Event>| events.iter().filter(|e| **e == Event::FileChanged).count();
+    while !platform
+        .dispatch(Some(Duration::from_millis(200)))
+        .unwrap()
+        .is_empty()
+    {}
+    // Write the file three times, 50 ms apart: no change is reported yet.
+    for opacity in ["0.9", "0.8", "0.7"] {
+        fs::write(&path, format!("opacity {opacity}\n")).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(changes(platform.dispatch(Some(Duration::ZERO)).unwrap()), 0);
+    }
+    // One change comes within a second, and no other follows it.
+    let written = Instant::now();
+    let mut reported = 0;
+    while written.elapsed() < Duration::from_secs(1) {
+        reported += changes(platform.dispatch(Some(Duration::from_millis(100))).unwrap());
+    }
+    assert_eq!(reported, 1);
 }

@@ -589,6 +589,7 @@ fn run(
                         }
                     }
                 }
+                Event::FileChanged => {}
                 Event::About(event) => {
                     let handled = about
                         .as_mut()

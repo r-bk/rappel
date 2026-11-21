@@ -151,3 +151,22 @@ The root `AGENTS.md` applies; these invariants add to it.
   `AboutEvent`s, and so do the keys while its surface has the keyboard
   focus, since `wl_keyboard.key` names no surface. The pointer over it
   shows the default arrow.
+- A `Watch` watches one file with inotify: the directory that holds it,
+  for the file's name, which sees an editor rename a new file over the
+  old one, and the file itself, through a symbolic link, which sees a
+  write into a file kept elsewhere. While a directory on the path is
+  missing it watches the nearest one that exists, for the next directory
+  on the path to be made or moved in alone, so that other files there do
+  not wake rappel, and moves down as the directories come. After each
+  change it watches again from scratch, so a replaced file, link target
+  or directory is watched in its new place. A directory made while it
+  moves up to an ancestor is found by looking for it once the ancestor is
+  watched. The binary makes the `Watch` before it reads the file, so that
+  a change in between is not lost, and hands it to `Platform::watch`,
+  which reports `Event::FileChanged` once no change has come for 200 ms,
+  since an editor can write a file in several steps. WezTerm also waits
+  200 ms after a change before it reads its file
+  ([lib.rs](https://github.com/wezterm/wezterm/blob/20240203-110809-5046fc22/config/src/lib.rs#L508-L554)).
+  A change of the awaited name's siblings in the file's own directory
+  wakes the event loop and is dropped. A failure to watch is logged, with
+  its error, and rappel runs on without the watch.
