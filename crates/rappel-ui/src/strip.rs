@@ -1,17 +1,14 @@
-use std::rc::Rc;
+use rappel_text::Error;
 
-use rappel_text::{Error, GlyphKey, draw};
-
-use crate::{Area, FontStyle, Fonts, Glyph, Placed, Rect, Rgba, Row, StripColors};
+use crate::{
+    Area, FontStyle, Fonts, Glyph, Placed, Row, StripColors,
+    controls::{self, BUTTON, EDGE, Look},
+    shapes::{Layer, half},
+};
 
 const HEIGHT: f64 = 37.0;
-const BUTTON: f64 = 30.0;
-const BUTTON_TOP: f64 = 3.0;
-const BUTTON_RIGHT: f64 = 4.0;
-const ICON: f64 = 10.0;
 const PADDING: f64 = 12.0;
 const LINE: f64 = 1.0;
-const CLOSE: char = '\u{2573}';
 
 struct Shown {
     fonts: u64,
@@ -19,6 +16,8 @@ struct Shown {
     left: i32,
     width: u32,
     focused: bool,
+    hover: bool,
+    pressed: bool,
     colors: StripColors,
     title: String,
 }
@@ -26,10 +25,12 @@ struct Shown {
 pub struct StripView {
     title: String,
     focused: bool,
+    hover: bool,
+    pressed: bool,
     colors: StripColors,
     shown: Option<Shown>,
     damaged: bool,
-    backgrounds: Vec<Rect>,
+    layer: Layer,
     glyphs: Vec<Glyph>,
     placed: Vec<Placed>,
 }
@@ -39,10 +40,12 @@ impl StripView {
         StripView {
             title: title.to_owned(),
             focused,
+            hover: false,
+            pressed: false,
             colors,
             shown: None,
             damaged: true,
-            backgrounds: Vec::new(),
+            layer: Layer::default(),
             glyphs: Vec::new(),
             placed: Vec::new(),
         }
@@ -53,16 +56,16 @@ impl StripView {
     }
 
     pub fn min_width(scale: f64) -> u32 {
-        device(BUTTON + 2.0 * BUTTON_RIGHT, scale).max(1) as u32
+        device(BUTTON + 2.0 * EDGE, scale).max(1) as u32
     }
 
     pub fn close_button(scale: f64, width: u32) -> Area {
-        let size = device(BUTTON, scale).max(1) as u32;
+        let size = device(BUTTON, scale).max(1);
         Area {
-            x: width as i32 - device(BUTTON_RIGHT, scale) - size as i32,
-            y: device(BUTTON_TOP, scale),
-            width: size,
-            height: size,
+            x: width as i32 - device(EDGE, scale) - size,
+            y: device(((HEIGHT - BUTTON) / 2.0).floor(), scale),
+            width: size as u32,
+            height: size as u32,
         }
     }
 
@@ -72,6 +75,14 @@ impl StripView {
 
     pub fn set_focus(&mut self, focused: bool) {
         self.focused = focused;
+    }
+
+    pub fn set_hover(&mut self, hover: bool) {
+        self.hover = hover;
+    }
+
+    pub fn set_pressed(&mut self, pressed: bool) {
+        self.pressed = pressed;
     }
 
     pub fn set_colors(&mut self, colors: StripColors) {
@@ -92,6 +103,8 @@ impl StripView {
                 && shown.left == left
                 && shown.width == width
                 && shown.focused == self.focused
+                && shown.hover == self.hover
+                && shown.pressed == self.pressed
                 && shown.colors == self.colors
                 && shown.title == self.title
         });
@@ -102,9 +115,7 @@ impl StripView {
                 .map(|shown| shown.title)
                 .unwrap_or_default();
             self.lay_out(fonts, scale, width)?;
-            for rect in &mut self.backgrounds {
-                rect.x += left;
-            }
+            self.layer.shift(left);
             for glyph in &mut self.glyphs {
                 glyph.x += left;
             }
@@ -115,6 +126,8 @@ impl StripView {
                 left,
                 width,
                 focused: self.focused,
+                hover: self.hover,
+                pressed: self.pressed,
                 colors: self.colors,
                 title,
             });
@@ -123,8 +136,8 @@ impl StripView {
             id: 0,
             y: top,
             damaged: self.damaged,
-            backgrounds: &self.backgrounds,
-            corners: &[],
+            backgrounds: &self.layer.fills,
+            corners: &self.layer.corners,
             glyphs: &self.glyphs,
             decorations: &[],
         })
@@ -136,34 +149,26 @@ impl StripView {
         let (background, color) = if self.focused {
             (colors.background, colors.foreground)
         } else {
-            (
-                colors.backdrop,
-                Rgba {
-                    a: colors.foreground.a.div_ceil(2),
-                    ..colors.foreground
-                },
-            )
+            (colors.backdrop, half(colors.foreground))
         };
         let line = device(LINE, scale).max(1) as u32;
-        self.backgrounds.clear();
-        self.backgrounds.extend([
-            Rect {
-                x: 0,
-                y: 0,
-                width,
-                height,
-                color: background,
-            },
-            Rect {
-                x: 0,
-                y: height.saturating_sub(line) as i32,
-                width,
-                height: line.min(height),
-                color: colors.line,
-            },
-        ]);
+        let wide = i32::try_from(width).unwrap_or(i32::MAX);
+        self.layer.clear();
+        self.layer.fill((0, 0), (wide, height as i32), background);
+        self.layer.fill(
+            (0, height.saturating_sub(line) as i32),
+            (wide, line.min(height) as i32),
+            colors.line,
+        );
         self.glyphs.clear();
         let button = Self::close_button(scale, width);
+        let look = Look {
+            hover: self.hover,
+            pressed: self.pressed,
+            focused: self.focused,
+        };
+        let at = (button.x, button.y);
+        controls::disc(&mut self.layer, at, scale, colors.buttons, look, background);
         let padding = device(PADDING, scale);
         let cell = fonts.cell(scale)?;
         let baseline = (height as i32 - cell.height as i32) / 2 + cell.ascent as i32;
@@ -198,16 +203,7 @@ impl StripView {
                 })
                 .filter(|glyph| glyph.x + glyph.bitmap.width as i32 <= end),
         );
-        let icon = device(ICON, scale).max(1) as u32;
-        let bitmap = Rc::new(draw(CLOSE, icon, icon));
-        let inset = (button.width as i32 - icon as i32) / 2;
-        self.glyphs.push(Glyph {
-            x: button.x + inset + bitmap.left,
-            y: button.y + inset - bitmap.top,
-            key: Some(GlyphKey::drawn(CLOSE, icon, icon)),
-            bitmap,
-            color,
-        });
+        controls::cross(&mut self.glyphs, at, scale, color);
         Ok(())
     }
 }
@@ -218,11 +214,13 @@ fn device(logical: f64, scale: f64) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use rappel_text::{Discovery, RasterKind};
+    use rappel_text::{Discovery, GlyphKey, RasterKind, draw};
     use rappel_vt::ColorScheme;
 
     use super::*;
-    use crate::{FontSpec, Theme};
+    use crate::{FontSpec, Rect, Rgba, Theme, theme};
+
+    const CLOSE: char = '\u{2573}';
 
     fn colors() -> StripColors {
         Theme::gnome(ColorScheme::Dark, None, false).strip
@@ -272,24 +270,96 @@ mod tests {
         let middle = 200 - (3 * cell.width as i32) / 2;
         assert!((title[0].x - middle).abs() <= 2);
         assert!(title.iter().all(|glyph| glyph.color == colors().foreground));
-        // The cross is drawn in code in a box of 10 px in the middle of
-        // the button, which is 30 px wide and 4 px from the right edge.
+        // The close button is a window button of window mode: 34 px wide,
+        // 7 px from the right edge and in the middle of the strip, with the
+        // odd pixel below it; a disc of 24 px in the foreground at 10% over
+        // the strip, and a cross drawn in code in a box of 8 px in the
+        // middle.
         let button = StripView::close_button(1.0, 400);
         assert_eq!(
             button,
             Area {
-                x: 366,
-                y: 3,
-                width: 30,
-                height: 30,
+                x: 359,
+                y: 1,
+                width: 34,
+                height: 34,
             }
         );
-        // The narrowest strip leaves 4 px on both sides of the button.
-        assert_eq!(StripView::min_width(1.0), 38);
-        assert_eq!(cross.key, Some(GlyphKey::drawn(CLOSE, 10, 10)));
-        assert_eq!(*cross.bitmap, draw(CLOSE, 10, 10));
+        let fill = theme::over(colors().buttons.rest, colors().background);
+        let disc: Vec<_> = row
+            .corners
+            .iter()
+            .map(|corner| (corner.x, corner.y, corner.radius, corner.color))
+            .collect();
+        assert_eq!(
+            disc,
+            [
+                (364, 6, 12, fill),
+                (376, 6, 12, fill),
+                (364, 18, 12, fill),
+                (376, 18, 12, fill)
+            ]
+        );
+        assert_eq!(cross.key, Some(GlyphKey::drawn(CLOSE, 8, 8)));
+        assert_eq!(*cross.bitmap, draw(CLOSE, 8, 8));
         let (left, top) = (cross.bitmap.left, cross.bitmap.top);
-        assert_eq!((cross.x, cross.y), (376 + left, 13 - top));
+        assert_eq!((cross.x, cross.y), (372 + left, 14 - top));
+        // The narrowest strip leaves 7 px on both sides of the button.
+        assert_eq!(StripView::min_width(1.0), 48);
+        // At scale 2 every size doubles: the button is 68 px wide, 14 px
+        // from the right edge and 2 px from the top.
+        let button = StripView::close_button(2.0, 800);
+        assert_eq!((button.x, button.y, button.width), (718, 2, 68));
+    }
+
+    // Exercises the states of the close button.
+    // Simulates the pointer over the button, a press on it, a window
+    // without the focus, and high contrast; skipped when fontconfig is
+    // missing.
+    #[test]
+    fn shows_the_close_button_under_the_pointer_and_pressed() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let disc = |strip: &mut StripView, fonts: &mut Fonts| -> Vec<(u32, Rgba)> {
+            let row = strip.row(fonts, 1.0, (0, 0), 400).unwrap();
+            row.corners
+                .iter()
+                .step_by(4)
+                .map(|corner| (corner.radius, corner.color))
+                .collect()
+        };
+        let colors = colors();
+        let over = |fill| theme::over(fill, colors.background);
+        let mut strip = StripView::new("rappel", true, colors);
+        // The disc takes the foreground at 15% under the pointer and at
+        // 30% while pressed, as the window buttons.
+        strip.set_hover(true);
+        assert_eq!(
+            disc(&mut strip, &mut fonts),
+            [(12, over(colors.buttons.hover))]
+        );
+        strip.set_pressed(true);
+        assert_eq!(
+            disc(&mut strip, &mut fonts),
+            [(12, over(colors.buttons.active))]
+        );
+        // Without the focus the disc and the cross take half their
+        // opacity, over the backdrop, as the window buttons do.
+        strip.set_hover(false);
+        strip.set_pressed(false);
+        strip.set_focus(false);
+        let backdrop = theme::over(half(colors.buttons.rest), colors.backdrop);
+        assert_eq!(disc(&mut strip, &mut fonts), [(12, backdrop)]);
+        let row = strip.row(&mut fonts, 1.0, (0, 0), 400).unwrap();
+        assert_eq!(row.glyphs.last().unwrap().color, half(colors.foreground));
+        // With high contrast the disc gets a ring of 1 px in the border
+        // color.
+        let high = Theme::gnome(ColorScheme::Dark, None, true).strip;
+        let mut strip = StripView::new("rappel", true, high);
+        let inner = theme::over(high.buttons.rest, high.background);
+        let ring = theme::over(high.buttons.ring, inner);
+        assert_eq!(disc(&mut strip, &mut fonts), [(12, ring), (11, inner)]);
     }
 
     // Exercises the place of the strip in the scene.
@@ -388,8 +458,8 @@ mod tests {
 
     // Exercises when the strip is laid out again.
     // Simulates frames with nothing new, a new title, the same title set
-    // again, the loss of the focus, a wider window, another scale and new
-    // fonts.
+    // again, the loss of the focus, the pointer over the close button and
+    // a press on it, a wider window, another scale and new fonts.
     #[test]
     fn lays_out_the_strip_again_only_when_it_changes() {
         let Some(mut fonts) = fonts() else {
@@ -415,6 +485,13 @@ mod tests {
         let row = strip.row(fonts, 1.0, (0, 0), 400).unwrap();
         assert_eq!(row.backgrounds[0].color, colors().backdrop);
         assert!(row.glyphs.iter().all(|glyph| glyph.color.a == 128));
+        // The pointer over the close button and a press on it lay it out
+        // again.
+        strip.set_hover(true);
+        assert!(damaged(&mut strip, fonts, 1.0, 400));
+        strip.set_pressed(true);
+        assert!(damaged(&mut strip, fonts, 1.0, 400));
+        assert!(!damaged(&mut strip, fonts, 1.0, 400));
         // New colors lay it out again.
         let light = Theme::gnome(ColorScheme::Light, None, false).strip;
         strip.set_colors(light);

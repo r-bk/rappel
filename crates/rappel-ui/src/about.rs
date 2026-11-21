@@ -74,6 +74,14 @@ impl AboutView {
         self.strip.set_focus(focused);
     }
 
+    pub fn set_close_hover(&mut self, hover: bool) {
+        self.strip.set_hover(hover);
+    }
+
+    pub fn set_close_pressed(&mut self, pressed: bool) {
+        self.strip.set_pressed(pressed);
+    }
+
     pub fn set_hover(&mut self, hover: Option<usize>) {
         self.hover = hover;
     }

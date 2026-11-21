@@ -34,6 +34,7 @@ pub struct StripColors {
     pub backdrop: Rgba,
     pub foreground: Rgba,
     pub line: Rgba,
+    pub buttons: ButtonColors,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,6 +191,7 @@ impl Theme {
                 backdrop,
                 foreground: ink,
                 line: border,
+                buttons,
             },
             tab_bar: TabBarColors {
                 background: sidebar,
@@ -359,8 +361,9 @@ mod tests {
         // unfocused selection the background at 10%.
         assert_eq!(hex(theme.reverse_cursor), "#0461be");
         assert_eq!(hex(theme.reverse_unfocused_selection), "#1d1d20/1a");
-        // The strip takes the colors of libadwaita's header bar, and its
-        // line the border color, as the line under the tab bar.
+        // The strip takes the colors of libadwaita's header bar, its line
+        // the border color, as the line under the tab bar, and its close
+        // button the colors of the window buttons.
         assert_eq!(
             theme.strip,
             StripColors {
@@ -373,6 +376,7 @@ mod tests {
                     b: 255,
                     a: 38,
                 },
+                buttons: theme.tab_bar.buttons,
             }
         );
         // The tab bar takes the colors of libadwaita's sidebar, its line
@@ -458,7 +462,8 @@ mod tests {
         // In reverse video the colors of the dark style take their place.
         assert_eq!(hex(theme.reverse_cursor), "#81d0ff");
         assert_eq!(hex(theme.reverse_unfocused_selection), "#ffffff/1a");
-        // The strip's text keeps the header bar's translucent foreground.
+        // The strip's text keeps the header bar's translucent foreground,
+        // and its close button the colors of the window buttons.
         assert_eq!(
             theme.strip,
             StripColors {
@@ -476,6 +481,7 @@ mod tests {
                     b: 6,
                     a: 31,
                 },
+                buttons: theme.tab_bar.buttons,
             }
         );
         // The light sidebar is darker than the white view, so the active
@@ -554,10 +560,12 @@ mod tests {
             assert_eq!(high.tab_bar.line, faded(ink, 0.5));
             assert_eq!(high.tab_bar.divider, faded(ink, 0.5));
             assert_eq!(high.tab_list.border, faded(ink, 0.5));
-            // The window buttons and the selected row of the menu of a tab
-            // gain a ring in the border color, as libadwaita's window
-            // buttons and rows of a popover menu with high contrast.
+            // The window buttons, the close button of the About window and
+            // the selected row of the menu of a tab gain a ring in the
+            // border color, as libadwaita's window buttons and rows of a
+            // popover menu with high contrast.
             assert_eq!(high.tab_bar.buttons.ring, faded(ink, 0.5));
+            assert_eq!(high.strip.buttons.ring, faded(ink, 0.5));
             assert_eq!(high.tab_list.row_ring, faded(ink, 0.5));
             // The search icon of the tab list takes the foreground at 85%,
             // as libadwaita raises the icons of an entry.
@@ -566,6 +574,10 @@ mod tests {
             let lined = |theme: Theme| Theme {
                 strip: StripColors {
                     line: Rgba::default(),
+                    buttons: ButtonColors {
+                        ring: Rgba::default(),
+                        ..theme.strip.buttons
+                    },
                     ..theme.strip
                 },
                 tab_bar: TabBarColors {
