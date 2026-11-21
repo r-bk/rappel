@@ -8,7 +8,7 @@ use std::{
 };
 
 use common::{
-    APP_ID, BAND_LINE, default_band, focused, lavapipe, logged, logs, rappel_window, session,
+    APP_ID, BAND_LINE, default_band, focused, lavapipe, logged, logs, rappel_window, rgb, session,
     start_with,
 };
 use rappel_harness::{Client, Session, TransientUnit};
@@ -28,12 +28,14 @@ const KEY_DOT: u32 = 52;
 const KEY_LEFTALT: u32 = 56;
 const KEY_SPACE: u32 = 57;
 const KEY_PAGEUP: u32 = 104;
+const KEY_DOWN: u32 = 108;
 const KEY_PAGEDOWN: u32 = 109;
 const LETTERS: [u32; 26] = [
     30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45,
     21, 44,
 ];
 const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
 const BTN_MIDDLE: u32 = 0x112;
 const BAR: f64 = 41.0;
 const MARGIN: f64 = 6.0;
@@ -486,6 +488,102 @@ fn switches_through_the_tab_list_with_a_filter() {
     chord(&session, &ctrl_shift, KEY_O);
     type_text(&session, "alp\n");
     assert_eq!(tabs.ask(&mut session), first);
+}
+
+// Exercises the menu of a tab on GNOME Shell.
+// Simulates a right click on the only tab of a band at the top, letters
+// typed while the menu shows and a click on New Tab; then right clicks on
+// the first tab while the second shows, followed by Escape, by a click
+// beside the menu, and by Down twice and Enter, which choose Close; then
+// a right click and Escape; then a right click on a tab whose shell ends
+// while its menu shows.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn opens_and_closes_tabs_from_the_menu_of_a_tab() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let bar = Bar::of(&session);
+    let first = tabs.ask(&mut session);
+    // The bar is under the terminal, so the menu grows up from the
+    // pointer: 1 px of border, 6 px of padding and two rows of 32 px, New
+    // Tab and Close, 78 px in all.
+    let (x, y) = bar.at(32.0);
+    let new_tab = (x + 47.0, y - 78.0 + 7.0 + 16.0);
+    let close = (new_tab.0, new_tab.1 + 32.0);
+    // A right click on the tab opens its menu, which takes the letters
+    // typed, and a click on New Tab opens a second tab, which shows.
+    click(&session, (x, y), BTN_RIGHT);
+    type_text(&session, "xyz");
+    click(&session, new_tab, BTN_LEFT);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    assert_ne!(second, first);
+    // The shell of the first tab got none of the letters, so it answers.
+    chord(&session, &[KEY_LEFTALT], KEY_1);
+    assert_eq!(tabs.ask(&mut session), first);
+    // With the second tab shown, a right click on the first opens its
+    // menu without showing it, so the second tab still shows after
+    // Escape.
+    chord(&session, &[KEY_LEFTALT], KEY_2);
+    assert_eq!(tabs.ask(&mut session), second);
+    click(&session, (x, y), BTN_RIGHT);
+    session.press_key(KEY_ESC).unwrap();
+    assert_eq!(tabs.ask(&mut session), second);
+    // A left click on the first tab beside the menu, which starts at the
+    // pointer, closes the menu and goes nowhere else: the second tab
+    // still shows.
+    click(&session, (x, y), BTN_RIGHT);
+    click(&session, (x - 10.0, y), BTN_LEFT);
+    assert_eq!(tabs.ask(&mut session), second);
+    // Down twice and Enter in the menu of the first tab close it; the
+    // second tab still shows.
+    click(&session, (x, y), BTN_RIGHT);
+    session.press_key(KEY_DOWN).unwrap();
+    session.press_key(KEY_DOWN).unwrap();
+    session.press_key(KEY_ENTER).unwrap();
+    session
+        .wait_for("the first shell to end", |_| {
+            Ok(gone(first.pid).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session), second);
+    // Escape closes the menu without choosing, and keys reach the shell
+    // again; the pointer over Close only selects it.
+    click(&session, (x, y), BTN_RIGHT);
+    session.move_pointer(close.0, close.1).unwrap();
+    session.press_key(KEY_ESC).unwrap();
+    assert_eq!(tabs.ask(&mut session), second);
+    // The shell of the second tab, now the first in the bar, becomes a
+    // script that ends when a file appears, and a third tab opens and
+    // shows.
+    type_text(&session, "exec hold.sh\n");
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 3);
+    let third = tabs.ask(&mut session);
+    // The pointer over Close in the menu of the second tab lights the
+    // row, which shows that the menu is open before the script ends.
+    let lit = ((x + 100.0) as u32, close.1 as u32);
+    let unlit = rgb(session.frame().unwrap().pixel(lit.0, lit.1));
+    click(&session, (x, y), BTN_RIGHT);
+    session
+        .move_pointer(f64::from(lit.0), f64::from(lit.1))
+        .unwrap();
+    session
+        .wait_for("the menu to show", |session| {
+            let pixel = rgb(session.frame()?.pixel(lit.0, lit.1));
+            Ok((pixel != unlit).then_some(()))
+        })
+        .unwrap();
+    // The menu closes when the script ends, so the keys reach the shell
+    // of the third tab again.
+    fs::write(session.dir().join("tabs.go"), "").unwrap();
+    session
+        .wait_for("the second shell to end", |_| {
+            Ok(gone(second.pid).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session), third);
 }
 
 // Exercises a panic of the IO thread of a tab on GNOME Shell.

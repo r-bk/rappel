@@ -289,8 +289,9 @@ fn moves_the_window_by_its_header_bar() {
 // Exercises the clicks on the header bar of window mode on GNOME Shell.
 // Simulates a double click on the bar right of the tabs, which maximizes
 // the window, a second one, which brings it back, a right click on the
-// tab, which is the tab's, and a right click right of the tabs, which
-// opens the window menu of GNOME Shell until Escape closes it.
+// tab, which opens the tab's menu until Escape closes it, and a right
+// click right of the tabs, which opens the window menu of GNOME Shell
+// until Escape closes it.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn maximizes_and_opens_the_menu_from_its_header_bar() {
@@ -330,7 +331,8 @@ fn maximizes_and_opens_the_menu_from_its_header_bar() {
             }))
         })
         .unwrap();
-    // A right click on the tab opens no window menu.
+    // A right click on the tab opens the menu of the tab and no window
+    // menu, and Escape closes the menu of the tab.
     let window = shown(&mut session, &mut rappel);
     let menu = "Main.wm._windowMenuManager._manager.activeMenu != null";
     session
@@ -340,6 +342,7 @@ fn maximizes_and_opens_the_menu_from_its_header_bar() {
     session.release_button(BTN_RIGHT).unwrap();
     thread::sleep(Duration::from_millis(300));
     assert!(!session.eval::<bool>(menu).unwrap());
+    session.press_key(KEY_ESC).unwrap();
     // A right click right of the tabs opens the window menu where the
     // pointer is, and Escape closes it.
     let (x, y) = empty_bar(&window);
