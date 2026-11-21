@@ -4,8 +4,9 @@ use rappel_linux::{PointerEvent, PointerKind};
 use rappel_ui::Control;
 use rappel_vt::MouseButton;
 
+use crate::clicks::Clicks;
+
 const DRAG_THRESHOLD: u32 = 8;
-const DOUBLE_CLICK_DISTANCE: f64 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -37,18 +38,9 @@ enum Press {
     Done,
 }
 
-#[derive(Clone, Copy)]
-struct Clicks {
-    count: u8,
-    at: Instant,
-    x: f64,
-    y: f64,
-}
-
 pub struct Strip {
     press: Option<Press>,
-    clicks: Option<Clicks>,
-    double_click: Duration,
+    clicks: Clicks,
     drag_threshold: f64,
 }
 
@@ -56,14 +48,13 @@ impl Strip {
     pub fn new(double_click: Duration) -> Strip {
         Strip {
             press: None,
-            clicks: None,
-            double_click,
+            clicks: Clicks::new(double_click),
             drag_threshold: f64::from(DRAG_THRESHOLD),
         }
     }
 
     pub fn set_double_click(&mut self, double_click: Duration) {
-        self.double_click = double_click;
+        self.clicks.set_double_click(double_click);
     }
 
     pub fn set_drag_threshold(&mut self, threshold: u32) {
@@ -91,45 +82,26 @@ impl Strip {
         match event.kind {
             PointerKind::Press(MouseButton::Left) if button.is_some() => {
                 self.press = button.map(Press::Button);
-                self.clicks = None;
+                self.clicks.forget();
                 None
             }
             PointerKind::Press(MouseButton::Left) => {
-                let clicks = match self.clicks {
-                    Some(clicks)
-                        if now.saturating_duration_since(clicks.at) < self.double_click
-                            && (x - clicks.x).abs() < DOUBLE_CLICK_DISTANCE
-                            && (y - clicks.y).abs() < DOUBLE_CLICK_DISTANCE =>
-                    {
-                        Clicks {
-                            count: clicks.count.saturating_add(1),
-                            at: now,
-                            ..clicks
-                        }
-                    }
-                    _ => Clicks {
-                        count: 1,
-                        at: now,
-                        x,
-                        y,
-                    },
-                };
-                self.clicks = Some(clicks);
-                if clicks.count > 1 {
+                let count = self.clicks.press((x, y), now);
+                if count > 1 {
                     self.press = Some(Press::Done);
-                    return (clicks.count == 2).then_some(Action::DoubleClick { x, y });
+                    return (count == 2).then_some(Action::DoubleClick { x, y });
                 }
                 self.press = Some(Press::Drag { x, y });
                 None
             }
             PointerKind::Press(MouseButton::Middle) if button.is_none() => {
                 self.press = Some(Press::Done);
-                self.clicks = None;
+                self.clicks.forget();
                 Some(Action::MiddleClick { x, y })
             }
             PointerKind::Press(MouseButton::Right) if button.is_none() => {
                 self.press = Some(Press::Done);
-                self.clicks = None;
+                self.clicks.forget();
                 Some(Action::RightClick { x, y })
             }
             PointerKind::Motion => match self.press {
@@ -140,7 +112,7 @@ impl Strip {
                     || (y - from_y).abs() > self.drag_threshold =>
                 {
                     self.press = Some(Press::Done);
-                    self.clicks = None;
+                    self.clicks.forget();
                     Some(Action::Move)
                 }
                 _ => None,
