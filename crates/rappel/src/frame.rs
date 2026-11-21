@@ -6,6 +6,8 @@ pub const REACH: u32 = 12;
 const CORNER: f64 = 24.0;
 const INSIDE: f64 = 5.0;
 const LINE: f64 = 1.0;
+const PADDING: u32 = 1;
+const PADDING_BOTTOM: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Hit {
@@ -156,6 +158,18 @@ impl Frame {
         }
     }
 
+    pub fn grid(&self) -> Area {
+        let terminal = self.terminal();
+        let padding = device(PADDING, self.scale);
+        let bottom = device(PADDING_BOTTOM, self.scale);
+        Area {
+            x: terminal.x + padding as i32,
+            y: terminal.y + padding as i32,
+            width: terminal.width.saturating_sub(2 * padding),
+            height: terminal.height.saturating_sub(padding + bottom),
+        }
+    }
+
     pub fn in_bar(&self, x: f64, y: f64) -> bool {
         self.inside(self.bar(), x, y)
     }
@@ -172,9 +186,9 @@ impl Frame {
         (left..right).contains(&x) && (top..bottom).contains(&y)
     }
 
-    pub fn terminal_origin(&self) -> (f64, f64) {
-        let terminal = self.terminal();
-        (self.logical(terminal.x), self.logical(terminal.y))
+    pub fn grid_origin(&self) -> (f64, f64) {
+        let grid = self.grid();
+        (self.logical(grid.x), self.logical(grid.y))
     }
 
     pub fn hit(&self, event: &PointerEvent, held: bool, button: bool) -> Hit {
@@ -245,6 +259,10 @@ impl Frame {
     }
 }
 
+pub fn padded((width, height): (u32, u32)) -> (u32, u32) {
+    (width + 2 * PADDING, height + PADDING + PADDING_BOTTOM)
+}
+
 fn device(logical: u32, scale: f64) -> u32 {
     (f64::from(logical) * scale).round() as u32
 }
@@ -267,6 +285,76 @@ mod tests {
             bar: Bar::Above,
             lined: Lined::default(),
         }
+    }
+
+    // Exercises the padding around the grid of the terminal.
+    // Simulates window mode at scales 1, 2 and 1.25, and the band that
+    // drops from the top of the screen with its tab bar under the
+    // terminal.
+    #[test]
+    fn pads_the_grid_inside_the_terminal() {
+        let frame = window(MARGIN, true);
+        // The grid starts 1 px inside the terminal and ends 2 px above
+        // its bottom.
+        let terminal = Area {
+            x: 25,
+            y: 66,
+            width: 400,
+            height: 259,
+        };
+        assert_eq!(frame.terminal(), terminal);
+        assert_eq!(
+            frame.grid(),
+            Area {
+                x: 26,
+                y: 67,
+                width: 398,
+                height: 256,
+            }
+        );
+        // At scale 2 the padding takes twice as many device pixels.
+        let double = Frame {
+            scale: 2.0,
+            ..frame
+        };
+        assert_eq!(
+            double.grid(),
+            Area {
+                x: 52,
+                y: 134,
+                width: 796,
+                height: 512,
+            }
+        );
+        // At scale 1.25 the padding rounds to 1 px, and to 3 px at the
+        // bottom.
+        let fractional = Frame {
+            scale: 1.25,
+            ..frame
+        };
+        let (outer, inner) = (fractional.terminal(), fractional.grid());
+        assert_eq!((inner.x - outer.x, inner.y - outer.y), (1, 1));
+        assert_eq!(outer.width - inner.width, 2);
+        assert_eq!(outer.height - inner.height, 4);
+        // A window made for a grid grows by the padding.
+        assert_eq!(padded((640, 432)), (642, 435));
+        // The band keeps the bottom padding above its tab bar.
+        let band = Frame {
+            margin: 0,
+            resizable: false,
+            controls: (0, 0),
+            bar: Bar::Below,
+            ..frame
+        };
+        assert_eq!(
+            band.grid(),
+            Area {
+                x: 1,
+                y: 1,
+                width: 448,
+                height: 306,
+            }
+        );
     }
 
     // Exercises the layout of window mode.
@@ -304,7 +392,7 @@ mod tests {
                 ..body
             }
         );
-        assert_eq!(frame.terminal_origin(), (25.0, 66.0));
+        assert_eq!(frame.grid_origin(), (26.0, 67.0));
         // Buttons at the start push the tab bar right.
         let start = Frame {
             controls: (47, 0),
@@ -318,7 +406,7 @@ mod tests {
         };
         assert_eq!(double.device(), (900, 700));
         assert_eq!(double.terminal().y, 132);
-        assert_eq!(double.terminal_origin(), (25.0, 66.0));
+        assert_eq!(double.grid_origin(), (26.0, 67.0));
         // The band that drops from the top holds the terminal and the tab
         // bar under it, on its free edge.
         let band = Frame {
