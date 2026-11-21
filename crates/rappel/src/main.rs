@@ -30,7 +30,7 @@ use std::{
 
 use rappel_linux::{
     Anchor, Claim, Desktop, Event, Forwarded, Name, Platform, PlatformOptions, PointerKind,
-    PointerShape, Request, Requests, Scopes, Selection, Shortcut, TitlebarAction, Waker,
+    PointerShape, Request, Requests, Scopes, Selection, Shortcut, TitlebarAction, Waker, Watch,
 };
 use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
@@ -167,8 +167,9 @@ fn start(options: &Options, logging: &Logging) -> Result<(), Error> {
     let follow = |level: &str| logging.set_level(level);
     let request = match options.mode {
         Mode::Window => {
+            let watch = settings::path(config).and_then(|path| Watch::new(&path));
             let settings = Settings::load(config, follow)?;
-            return run(options, &settings, None, None);
+            return run(options, logging, settings, watch, None, None);
         }
         Mode::Show => Some(Request::Show),
         Mode::Toggle => Some(Request::Toggle),
@@ -201,8 +202,9 @@ fn start(options: &Options, logging: &Logging) -> Result<(), Error> {
             }
         }
     };
+    let watch = settings::path(config).and_then(|path| Watch::new(&path));
     let settings = Settings::load(config, follow)?;
-    run(options, &settings, Some(resident), token)
+    run(options, logging, settings, watch, Some(resident), token)
 }
 
 fn forward(request: Request, token: Option<String>, config: Option<&Path>) -> Result<bool, Error> {
@@ -211,7 +213,7 @@ fn forward(request: Request, token: Option<String>, config: Option<&Path>) -> Re
             if let Some(path) = config {
                 tracing::warn!(
                     path = %path.display(),
-                    "the running rappel read its settings when it started, so it ignores --config"
+                    "the running rappel follows the file it started with, so it ignores --config"
                 );
             }
             Ok(true)
@@ -229,7 +231,9 @@ fn quit() -> Result<(), Error> {
 
 fn run(
     options: &Options,
-    settings: &Settings,
+    logging: &Logging,
+    mut settings: Settings,
+    watch: Option<Watch>,
     resident: Option<(Requests, Name)>,
     token: Option<String>,
 ) -> Result<(), Error> {
@@ -248,6 +252,9 @@ fn run(
     }
     let asked = Instant::now();
     let scopes = platform.follow_desktop()?;
+    if let Some(watch) = watch {
+        platform.watch(watch);
+    }
     let mut renderer = WindowRenderer::new(
         &instance,
         RendererOptions::default(),
@@ -258,13 +265,13 @@ fn run(
         software = renderer.is_software(),
         "the band is drawn by this GPU"
     );
-    let alpha = background_alpha(&renderer, settings.opacity);
+    let mut alpha = background_alpha(&renderer, settings.opacity);
     let mut opaque = alpha == u8::MAX;
     platform.set_opaque(opaque);
     let subpixel = renderer.draws_subpixel();
     let raster = args::raster(std::env::var_os(RASTER).as_deref());
     tracing::info!(?raster, "the text is drawn by this rasterizer");
-    let desktop = match platform.first_desktop(asked + DESKTOP_WAIT)? {
+    let mut desktop = match platform.first_desktop(asked + DESKTOP_WAIT)? {
         Some(desktop) => desktop,
         None => {
             tracing::info!(
@@ -330,10 +337,10 @@ fn run(
     }
     let waker = platform.waker()?;
     let links = (&waker, &scopes);
-    let lined = Lined::of(window, settings.placement.edge, settings.placement.gap);
+    let mut lined = Lined::of(window, settings.placement.edge, settings.placement.gap);
     let mut lines: Vec<Rect> = Vec::new();
     let mut lined_at: [Option<Rect>; 4] = [None; 4];
-    let side = bar_side(window, settings.placement.edge);
+    let mut side = bar_side(window, settings.placement.edge);
     let mut bar = TabBarView::new(theme.tab_bar);
     bar.set_below(side == Bar::Below);
     bar.set_focus(focused);
@@ -496,7 +503,8 @@ fn run(
                         tracing::warn!(%error, "the About window cannot be laid out");
                     }
                 }
-                Event::Desktop(desktop) => {
+                Event::Desktop(changed) => {
+                    desktop = changed;
                     toggle.set_motion(Motion::of(&desktop));
                     moves.set_motion(Motion::of(&desktop));
                     drag_threshold = desktop.drag_threshold;
@@ -576,7 +584,34 @@ fn run(
                         }
                     }
                 }
-                Event::FileChanged => {}
+                Event::FileChanged => {
+                    let follow = |level: &str| logging.set_level(level);
+                    let Some(read) = Settings::reload(options.config.as_deref(), follow) else {
+                        continue;
+                    };
+                    if read.opacity != settings.opacity {
+                        alpha = background_alpha(&renderer, read.opacity);
+                        pending = true;
+                    }
+                    if !window && read.placement != settings.placement {
+                        lined = Lined::of(window, read.placement.edge, read.placement.gap);
+                        side = bar_side(window, read.placement.edge);
+                        bar.set_below(side == Bar::Below);
+                        if let Some(frame) = &mut frame {
+                            frame.bar = side;
+                            frame.lined = lined;
+                        }
+                        platform.set_placement(read.placement.clone());
+                        events.extend(platform.dispatch(Some(Duration::ZERO))?);
+                        resized = true;
+                        pending = true;
+                    }
+                    let restyled = read.themes != settings.themes || read.font != settings.font;
+                    settings = read;
+                    if restyled {
+                        events.push_front(Event::Desktop(desktop.clone()));
+                    }
+                }
                 Event::About(event) => {
                     let handled = about
                         .as_mut()

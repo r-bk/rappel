@@ -1194,7 +1194,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   the font (10.1). A setting of another kind, such as `hide-on-focus-loss`
   (5.1) or `log-level` (16.1), stays at the top level.
 - Every setting defaults to following the system; the file only overrides.
-- Changes apply live.
+- Changes apply live: rappel watches the file and reads it again whenever
+  it changes. A file that does not parse keeps the settings in use, so
+  that a file saved halfway through an edit changes nothing.
 - Key bindings live in their own section.
 - `rappel config defaults` prints every setting with its default, as KDL.
 

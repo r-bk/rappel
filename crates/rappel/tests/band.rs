@@ -305,6 +305,36 @@ fn shows_the_sample_on_a_translucent_band() {
     assert!(logged(session.dir(), "software=true"));
 }
 
+// Exercises a change of the opacity in config.kdl while the band shows.
+// Simulates a user who makes an opaque band translucent: the background
+// lets a fifth of the desktop through as soon as the file is saved, and the
+// sample stays opaque.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn follows_a_change_of_the_opacity() {
+    logs();
+    let mut session = session(1);
+    let points = points(&session);
+    // Note the desktop where the band's background will be, and check that
+    // it is bright enough to tell a translucent band from an opaque one.
+    let desktop = rgb(session
+        .frame()
+        .unwrap()
+        .pixel(points.background.0, points.background.1));
+    assert!(desktop.iter().any(|&c| c >= 32), "the desktop is too dark");
+    // Start rappel without a config file: the band is opaque.
+    let mut rappel = start(&mut session, &[]);
+    wait_for_band(&mut session, &mut rappel, &points, background());
+    // Write an opacity of 80 percent: the background shows at an alpha of
+    // 204 over the desktop.
+    configure(&session, "appearance opacity=0.8\n");
+    let color = background();
+    let through = std::array::from_fn(|c| {
+        ((f64::from(color[c]) * 204.0 + f64::from(desktop[c]) * 51.0) / 255.0).round() as u8
+    });
+    wait_for_band(&mut session, &mut rappel, &points, through);
+}
+
 // Exercises keys typed into the shell of the band on GNOME Shell.
 // Simulates a user who types a key while rappel has the focus, and then
 // another one, while the sample script waits for a line: the terminal

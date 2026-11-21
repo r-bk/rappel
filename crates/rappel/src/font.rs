@@ -111,7 +111,7 @@ pub fn change(
                 %error,
                 family = wanted.family,
                 points = wanted.points,
-                "rappel cannot draw the desktop's new font, so it keeps the font it draws"
+                "rappel cannot draw the new font, so it keeps the font it draws"
             );
             *refused = Some(wanted);
             false
