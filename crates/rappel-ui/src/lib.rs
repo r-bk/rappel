@@ -8,6 +8,7 @@ mod shapes;
 mod strip;
 mod tab_bar;
 mod tab_list;
+mod tab_menu;
 mod terminal;
 mod theme;
 mod window;
@@ -23,6 +24,7 @@ pub use scene::{
 pub use strip::StripView;
 pub use tab_bar::{Slot, TabBarView, TabHit};
 pub use tab_list::{ListAnchor, ListHit, TabListView};
+pub use tab_menu::{MenuAnchor, MenuHit, MenuItem, TabMenuView};
 pub use terminal::{TerminalView, row_offset};
 pub use theme::{AboutColors, StripColors, TabBarColors, TabListColors, Theme};
 pub use window::{FrameStyle, WINDOW_MARGIN, WINDOW_RADIUS, WindowState};

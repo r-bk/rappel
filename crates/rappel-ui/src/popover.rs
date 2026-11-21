@@ -12,8 +12,12 @@ const BORDER: f64 = 1.0;
 const PADDING: f64 = 6.0;
 const RADIUS: f64 = 15.0;
 
+pub(crate) fn border(scale: f64) -> i32 {
+    device(BORDER, scale).max(1)
+}
+
 pub(crate) fn inset(scale: f64) -> i32 {
-    device(BORDER, scale).max(1) + device(PADDING, scale)
+    border(scale) + device(PADDING, scale)
 }
 
 pub(crate) fn draw_frame(
@@ -23,7 +27,7 @@ pub(crate) fn draw_frame(
     scale: f64,
     colors: &TabListColors,
 ) {
-    let border = device(BORDER, scale).max(1);
+    let border = border(scale);
     let radius = device(RADIUS, scale);
     layer.rounded((x, y), (width, height), radius, colors.border);
     layer.rounded(

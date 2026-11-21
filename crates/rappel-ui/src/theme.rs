@@ -57,6 +57,8 @@ pub struct TabListColors {
     pub icon: Rgba,
     pub border: Rgba,
     pub selected: Rgba,
+    pub row_hover: Rgba,
+    pub row_ring: Rgba,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +201,12 @@ impl Theme {
                     translucent([0, 0, 0], 0.14)
                 },
                 selected: translucent(accent, 0.25),
+                row_hover: faded(ink, 0.1),
+                row_ring: if high_contrast {
+                    border
+                } else {
+                    Rgba::default()
+                },
             },
             about: AboutColors {
                 value: standalone(accent, scheme),
@@ -541,9 +549,11 @@ mod tests {
             assert_eq!(high.tab_bar.line, faded(ink, 0.5));
             assert_eq!(high.tab_bar.divider, faded(ink, 0.5));
             assert_eq!(high.tab_list.border, faded(ink, 0.5));
-            // The window buttons gain a ring in the border color, as
-            // libadwaita's window buttons with high contrast.
+            // The window buttons and the selected row of the menu of a tab
+            // gain a ring in the border color, as libadwaita's window
+            // buttons and rows of a popover menu with high contrast.
             assert_eq!(high.tab_bar.button_ring, faded(ink, 0.5));
+            assert_eq!(high.tab_list.row_ring, faded(ink, 0.5));
             // The search icon of the tab list takes the foreground at 85%,
             // as libadwaita raises the icons of an entry.
             assert_eq!(high.tab_list.icon, faded(ink, 0.85));
@@ -562,6 +572,7 @@ mod tests {
                 tab_list: TabListColors {
                     icon: Rgba::default(),
                     border: Rgba::default(),
+                    row_ring: Rgba::default(),
                     ..theme.tab_list
                 },
                 ..theme
