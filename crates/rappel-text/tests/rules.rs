@@ -1,11 +1,13 @@
 use std::{env, fs, path::Path, process::Command};
 
-use rappel_text::{Antialias, Discovery, FontQuery, HintStyle, Slant, Weight};
+use rappel_text::{Antialias, Discovery, FontFlags, FontQuery, HintStyle, Slant, Weight};
 
 const RULE: &str = "RAPPEL_TEST_RULE";
 const HINT_TEST: &str = "leaves_the_hint_style_to_fontconfig_rules";
 const LIST_TEST: &str = "reads_every_family_of_a_list";
+const FLAGS_TEST: &str = "reads_the_yes_no_values_of_font_rules";
 const HINT_NONE: &str = r#"<match target="pattern"><edit name="hintstyle" mode="append"><const>hintnone</const></edit></match>"#;
+const FONT_FLAGS: &str = r#"<match target="font"><edit name="antialias" mode="assign"><bool>false</bool></edit><edit name="autohint" mode="assign"><bool>true</bool></edit><edit name="embeddedbitmap" mode="assign"><bool>false</bool></edit></match>"#;
 
 // Exercises the order in which the desktop's hint style meets fontconfig's
 // rules.
@@ -36,6 +38,21 @@ fn reads_every_family_of_a_list() {
     }
     let rule = r#"<match target="pattern"><test name="family"><string>Adwaita Mono</string></test><edit name="hintstyle" mode="append"><const>hintnone</const></edit></match>"#;
     run_with(LIST_TEST, "list", rule);
+}
+
+// Exercises the yes/no values that fontconfig's rules give a font, in
+// the match of a query and in the match of a fallback font settled by its
+// file.
+// Simulates fontconfig set up with the bundled Adwaita Mono alone and a
+// rule on the font that turns antialiasing and embedded bitmaps off and
+// the autohinter on, in a process of its own.
+#[test]
+fn reads_the_yes_no_values_of_font_rules() {
+    if env::var(RULE).is_ok() {
+        check_flags();
+        return;
+    }
+    run_with(FLAGS_TEST, "flags", FONT_FLAGS);
 }
 
 fn run_with(test: &str, case: &str, edit: &str) {
@@ -104,4 +121,36 @@ fn check(rule: &str) {
             assert_eq!(options.hint_style, HintStyle::Slight);
         }
     }
+}
+
+fn check_flags() {
+    let Ok(discovery) = Discovery::new() else {
+        eprintln!("skipped: fontconfig is not available");
+        return;
+    };
+    let ruled = FontFlags {
+        antialias: false,
+        hinting: true,
+        autohint: true,
+        embedded_bitmap: false,
+    };
+    // The match of a query carries the values of the rule.
+    let found = discovery.best(&query("Adwaita Mono")).unwrap();
+    assert_eq!(found.flags, ruled);
+    // The font settled by its file for the bold face of another family
+    // carries them too.
+    let bold = FontQuery {
+        weight: Weight::BOLD,
+        ..query("monospace")
+    };
+    let settled = discovery.settle(&bold, &found.candidate).unwrap();
+    assert_eq!(settled.candidate, found.candidate);
+    assert_eq!(settled.flags, ruled);
+    // The font goes without antialiasing whatever the desktop asks, and
+    // takes the autohinter.
+    let options = settled.render_options(Antialias::Gray, HintStyle::Slight, 17.0);
+    assert_eq!(
+        (options.antialias, options.autohint),
+        (Antialias::None, true)
+    );
 }

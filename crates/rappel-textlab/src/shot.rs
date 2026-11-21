@@ -88,6 +88,8 @@ impl Fonts {
                 antialias: options.antialias,
                 hint_style: HintStyle::Slight,
                 lcd_filter,
+                autohint: false,
+                bitmaps: true,
             },
             raster: options.raster,
         })

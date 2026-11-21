@@ -49,6 +49,8 @@ pub fn bench(
             antialias,
             hint_style: HintStyle::Slight,
             lcd_filter: LcdFilter::Default,
+            autohint: false,
+            bitmaps: true,
         };
         #[cfg(feature = "freetype")]
         {

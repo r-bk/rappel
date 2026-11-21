@@ -28,6 +28,8 @@ pub fn options(pixels: f64, antialias: Antialias) -> RenderOptions {
         antialias,
         hint_style: HintStyle::Slight,
         lcd_filter: LcdFilter::Default,
+        autohint: false,
+        bitmaps: true,
     }
 }
 

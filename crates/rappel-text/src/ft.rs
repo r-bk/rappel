@@ -144,7 +144,17 @@ fn load_flags(options: &RenderOptions) -> LoadFlag {
         Antialias::None => LoadFlag::MONOCHROME,
         Antialias::Gray | Antialias::Subpixel(_) => LoadFlag::empty(),
     };
-    target | mono | LoadFlag::IGNORE_GLOBAL_ADVANCE_WITH
+    let autohint = if options.autohint {
+        LoadFlag::FORCE_AUTOHINT
+    } else {
+        LoadFlag::empty()
+    };
+    let bitmaps = if options.bitmaps {
+        LoadFlag::empty()
+    } else {
+        LoadFlag::NO_BITMAP
+    };
+    target | mono | autohint | bitmaps | LoadFlag::IGNORE_GLOBAL_ADVANCE_WITH
 }
 
 fn lcd_filter(filter: LcdFilter) -> freetype::LcdFilter {
@@ -264,6 +274,8 @@ mod tests {
             antialias,
             hint_style,
             lcd_filter: LcdFilter::Default,
+            autohint: false,
+            bitmaps: true,
         }
     }
 
@@ -325,6 +337,25 @@ mod tests {
                 "{style:?} {antialias:?}"
             );
         }
+        // A font that fontconfig gives autohint forces the autohinter, and
+        // one that it denies embedded bitmaps loads none, as cairo's
+        // _get_pattern_ft_options sets those flags.
+        let autohinted = RenderOptions {
+            autohint: true,
+            ..options(HintStyle::Slight, Antialias::Gray)
+        };
+        assert_eq!(
+            load_flags(&autohinted),
+            LoadFlag::TARGET_LIGHT | LoadFlag::FORCE_AUTOHINT | common
+        );
+        let outlined = RenderOptions {
+            bitmaps: false,
+            ..options(HintStyle::Slight, Antialias::Gray)
+        };
+        assert_eq!(
+            load_flags(&outlined),
+            LoadFlag::TARGET_LIGHT | LoadFlag::NO_BITMAP | common
+        );
     }
 
     // Exercises reading pixels from the four bitmap formats FreeType gives.

@@ -147,6 +147,8 @@ mod tests {
             antialias: Antialias::Gray,
             hint_style: HintStyle::Slight,
             lcd_filter: LcdFilter::Default,
+            autohint: false,
+            bitmaps: true,
         };
         (0..count)
             .map(|glyph| GlyphKey::new(&face, glyph, &options, 0))

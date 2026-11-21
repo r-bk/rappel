@@ -147,6 +147,8 @@ fn bitmaps(text: &str, antialias: Antialias) -> Vec<Rc<Bitmap>> {
             antialias,
             hint_style: HintStyle::Slight,
             lcd_filter: LcdFilter::Default,
+            autohint: false,
+            bitmaps: true,
         },
     )
     .unwrap();
@@ -178,6 +180,8 @@ fn keys(count: u32) -> Vec<GlyphKey> {
         antialias: Antialias::Gray,
         hint_style: HintStyle::Slight,
         lcd_filter: LcdFilter::Default,
+        autohint: false,
+        bitmaps: true,
     };
     (0..count)
         .map(|glyph| GlyphKey::new(&face, glyph, &options, 0))

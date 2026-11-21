@@ -33,6 +33,8 @@ pub struct RenderOptions {
     pub antialias: Antialias,
     pub hint_style: HintStyle,
     pub lcd_filter: LcdFilter,
+    pub autohint: bool,
+    pub bitmaps: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
