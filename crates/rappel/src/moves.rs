@@ -20,6 +20,7 @@ struct Tween {
 struct Place {
     live: bool,
     weight: Tween,
+    advance: Option<Tween>,
     shift: Tween,
 }
 
@@ -84,6 +85,13 @@ impl Tween {
     }
 }
 
+impl Place {
+    fn width(&self, now: Instant) -> f64 {
+        let advance = self.advance.map_or(0.0, |advance| advance.value(now));
+        self.weight.value(now) * advance
+    }
+}
+
 impl Moves {
     pub fn reset(&mut self, count: usize, now: Instant) {
         self.drag = None;
@@ -91,6 +99,7 @@ impl Moves {
             .map(|_| Place {
                 live: true,
                 weight: Tween::fixed(1.0, now),
+                advance: None,
                 shift: Tween::fixed(0.0, now),
             })
             .collect();
@@ -110,6 +119,7 @@ impl Moves {
             Place {
                 live: true,
                 weight,
+                advance: None,
                 shift: Tween::fixed(0.0, now),
             },
         );
@@ -124,6 +134,19 @@ impl Moves {
         let place = &mut self.places[at];
         place.live = false;
         place.weight.aim(0.0, now, length);
+    }
+
+    pub fn set_widths(&mut self, advances: &[i32], now: Instant) -> bool {
+        let mut changed = false;
+        let live = self.places.iter_mut().filter(|place| place.live);
+        for (place, &to) in live.zip(advances) {
+            let to = f64::from(to);
+            if place.advance.is_none_or(|tween| tween.to != to) {
+                place.advance = Some(Tween::fixed(to, now));
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn moved(&mut self, from: usize, to: usize, now: Instant) {
@@ -144,10 +167,10 @@ impl Moves {
             return;
         };
         let lefts = self.lefts(now);
-        let width = self.places[dragged].weight.value(now);
+        let width = self.places[dragged].width(now);
         let live: Vec<(usize, usize)> = self.live_places().collect();
         let covered = live.iter().find(|&&(_, place)| {
-            let center = lefts[place] + self.places[place].weight.value(now) / 2.0;
+            let center = lefts[place] + self.places[place].width(now) / 2.0;
             center >= at && center < at + width
         });
         let drop = covered.map_or(drag.drop, |&(tab, _)| tab);
@@ -189,6 +212,7 @@ impl Moves {
                 let slot = Slot {
                     tab: place.live.then_some(tab),
                     weight: place.weight.value(now),
+                    advance: place.advance.map_or(0.0, |advance| advance.value(now)),
                     shift: place.shift.value(now),
                 };
                 tab += usize::from(place.live);
@@ -267,7 +291,7 @@ impl Moves {
             .iter()
             .map(|place| {
                 let left = at;
-                at += place.weight.value(now);
+                at += place.width(now);
                 left
             })
             .collect()
@@ -326,6 +350,17 @@ mod tests {
             .iter()
             .map(|slot| (slot.tab, (slot.weight * 100.0).round() / 100.0))
             .collect()
+    }
+
+    fn sized(count: usize, now: Instant) -> Moves {
+        let mut moves = Moves::default();
+        moves.reset(count, now);
+        moves.set_widths(&vec![100; count], now);
+        moves
+    }
+
+    fn advances(moves: &Moves, now: Instant) -> Vec<f64> {
+        moves.slots(now).iter().map(|slot| slot.advance).collect()
     }
 
     fn shifts(moves: &Moves, now: Instant) -> Vec<f64> {
@@ -418,17 +453,39 @@ mod tests {
         }
     }
 
+    // Exercises the widths that the tab bar gives.
+    // Simulates the widths of two tabs, the same widths again, a new width
+    // for the second, and a third tab that opens.
+    #[test]
+    fn sets_the_widths_of_the_tabs() {
+        let start = Instant::now();
+        let mut moves = Moves::default();
+        moves.reset(2, start);
+        // Tabs have no width until the bar gives theirs, which they take at
+        // once; the same widths change nothing.
+        assert_eq!(advances(&moves, start), [0.0, 0.0]);
+        assert!(moves.set_widths(&[46, 238], start));
+        assert_eq!(advances(&moves, start), [46.0, 238.0]);
+        assert!(!moves.set_widths(&[46, 238], start));
+        assert!(moves.set_widths(&[46, 100], start));
+        assert_eq!(advances(&moves, start), [46.0, 100.0]);
+        // A new tab takes its width at once and grows into it.
+        moves.opened(2, start);
+        assert!(moves.set_widths(&[46, 100, 60], start));
+        assert_eq!(advances(&moves, start), [46.0, 100.0, 60.0]);
+        assert_eq!(weights(&moves, start)[2], (Some(2), 0.0));
+    }
+
     // Exercises a tab that the keys move.
     // Simulates the second of three tabs moved to the right.
     #[test]
     fn slides_a_moved_tab_into_its_place() {
         let start = Instant::now();
-        let mut moves = Moves::default();
-        moves.reset(3, start);
+        let mut moves = sized(3, start);
         moves.moved(1, 2, start);
         // The moved tab starts where it was, a tab left of its new place,
         // and the tab it passed a tab right of its own; both slide in.
-        assert_eq!(shifts(&moves, start), [0.0, 1.0, -1.0]);
+        assert_eq!(shifts(&moves, start), [0.0, 100.0, -100.0]);
         assert!(moves.step(start + ms(125)));
         assert!(moves.step(start + REORDER));
         assert!(!moves.step(start + REORDER));
@@ -436,45 +493,78 @@ mod tests {
     }
 
     // Exercises a drag of a tab.
-    // Simulates the first of three tabs dragged right, a little, half a
-    // tab, past the middle of the second, then to the end, and dropped back
-    // over the second.
+    // Simulates the first of three tabs 100 px wide dragged right, a
+    // little, half a tab, past the middle of the second, then to the end,
+    // and dropped back over the second.
     #[test]
     fn reorders_the_tabs_as_a_drag_covers_their_middles() {
         let start = Instant::now();
-        let mut moves = Moves::default();
-        moves.reset(3, start);
+        let mut moves = sized(3, start);
         moves.start_drag(0, 0.0);
         // A little to the right, the dragged tab still covers its own
         // middle first, and nothing moves.
-        moves.drag_to(0.4, start);
+        moves.drag_to(40.0, start);
         assert_eq!(shifts(&moves, start + REORDER), [0.0, 0.0, 0.0]);
         // Half a tab to the right, it covers its own middle still.
-        moves.drag_to(0.5, start);
+        moves.drag_to(50.0, start);
         assert_eq!(shifts(&moves, start + REORDER), [0.0, 0.0, 0.0]);
         // Past the middle of the second tab, the second slides left into
         // its place, and the drop goes there.
-        moves.drag_to(0.6, start);
-        assert_eq!(shifts(&moves, start + REORDER), [0.0, -1.0, 0.0]);
+        moves.drag_to(60.0, start);
+        assert_eq!(shifts(&moves, start + REORDER), [0.0, -100.0, 0.0]);
         // At the end the third slides too.
-        moves.drag_to(2.0, start + REORDER);
-        assert_eq!(shifts(&moves, start + 2 * REORDER), [0.0, -1.0, -1.0]);
-        assert_eq!(moves.dragged(), Some((0, 2.0)));
+        moves.drag_to(200.0, start + REORDER);
+        assert_eq!(shifts(&moves, start + 2 * REORDER), [0.0, -100.0, -100.0]);
+        assert_eq!(moves.dragged(), Some((0, 200.0)));
         // Back over the second, the third slides back, and the release
         // drops the tab second: the tabs swap, and the dropped tab slides
         // from where the pointer left it into its place.
         let back = start + 2 * REORDER;
-        moves.drag_to(0.6, back);
+        moves.drag_to(60.0, back);
         let end = back + REORDER;
         assert_eq!(moves.end_drag(end), Some((0, 1)));
         assert_eq!(moves.dragged(), None);
-        assert_eq!(shifts(&moves, end), [0.0, -0.4, 0.0]);
+        assert_eq!(shifts(&moves, end), [0.0, -40.0, 0.0]);
         assert!(moves.step(end + REORDER));
         assert!(!moves.step(end + REORDER));
         // A drag that drops a tab where it was reorders nothing.
-        moves.start_drag(1, 1.0);
-        moves.drag_to(1.1, end + REORDER);
+        moves.start_drag(1, 100.0);
+        moves.drag_to(110.0, end + REORDER);
         assert_eq!(moves.end_drag(end + REORDER), None);
+    }
+
+    // Exercises a drag over tabs of different widths.
+    // Simulates tabs of 50, 200 and 100 px, the narrow first one dragged
+    // right over the middles of the other two and dropped last, then the
+    // wide one, now first, dragged right over the middle of the next.
+    #[test]
+    fn reorders_tabs_of_different_widths() {
+        let start = Instant::now();
+        let mut moves = Moves::default();
+        moves.reset(3, start);
+        moves.set_widths(&[50, 200, 100], start);
+        moves.start_drag(0, 0.0);
+        // The middle of the second tab lies at 150 px: the dragged tab
+        // covers it from 101 px on, and the second slides left by the
+        // width of the dragged one.
+        moves.drag_to(100.0, start);
+        assert_eq!(shifts(&moves, start + REORDER), [0.0, 0.0, 0.0]);
+        moves.drag_to(101.0, start);
+        assert_eq!(shifts(&moves, start + REORDER), [0.0, -50.0, 0.0]);
+        // The middle of the third lies at 300 px.
+        moves.drag_to(260.0, start);
+        assert_eq!(shifts(&moves, start + REORDER), [0.0, -50.0, -50.0]);
+        assert_eq!(moves.end_drag(start + REORDER), Some((0, 2)));
+        assert!(moves.step(start + 2 * REORDER));
+        // The wide tab, now the first, covers its own middle, at 100 px,
+        // until it passes it; then it covers the middle of the second, at
+        // 250 px, which slides left by the 200 px of the wide tab.
+        let later = start + 2 * REORDER;
+        moves.start_drag(0, 0.0);
+        moves.drag_to(100.0, later);
+        assert_eq!(shifts(&moves, later + REORDER), [0.0, 0.0, 0.0]);
+        moves.drag_to(101.0, later);
+        assert_eq!(shifts(&moves, later + REORDER), [0.0, -200.0, 0.0]);
     }
 
     // Exercises a drag over the gap of a closed tab.
@@ -483,13 +573,12 @@ mod tests {
     #[test]
     fn keeps_the_drop_while_a_drag_covers_no_middle() {
         let start = Instant::now();
-        let mut moves = Moves::default();
-        moves.reset(3, start);
+        let mut moves = sized(3, start);
         moves.closed(1, start);
         moves.start_drag(0, 0.0);
         // Over the gap the dragged tab covers no middle, so the drop stays
         // where it was, and nothing moves.
-        moves.drag_to(1.0, start);
+        moves.drag_to(100.0, start);
         assert_eq!(shifts(&moves, start + REORDER), [0.0, 0.0, 0.0]);
         assert_eq!(moves.end_drag(start), None);
     }
@@ -499,10 +588,9 @@ mod tests {
     #[test]
     fn ends_a_drag_when_a_tab_closes() {
         let start = Instant::now();
-        let mut moves = Moves::default();
-        moves.reset(3, start);
+        let mut moves = sized(3, start);
         moves.start_drag(0, 0.0);
-        moves.drag_to(0.6, start);
+        moves.drag_to(60.0, start);
         // The drag ends without a drop, and the tabs slide back.
         moves.closed(2, start + ms(50));
         assert_eq!(moves.dragged(), None);

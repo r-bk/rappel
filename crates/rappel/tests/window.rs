@@ -331,7 +331,7 @@ fn maximizes_and_opens_the_menu_from_its_header_bar() {
     let window = shown(&mut session, &mut rappel);
     let menu = "Main.wm._windowMenuManager._manager.activeMenu != null";
     session
-        .move_pointer(f64::from(window.x + 100), f64::from(window.y + 20))
+        .move_pointer(f64::from(window.x + 32), f64::from(window.y + 20))
         .unwrap();
     session.hold_button(BTN_RIGHT).unwrap();
     session.release_button(BTN_RIGHT).unwrap();
