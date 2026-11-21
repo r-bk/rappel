@@ -6,8 +6,9 @@ use std::{
 
 use rappel_render::{Correction, Renderer, RendererOptions};
 use rappel_text::{
-    Antialias, Bitmap, CellMetrics, Discovery, Face, FontChain, FontQuery, Format, HintStyle,
-    LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant, Weight, cell_metrics,
+    Antialias, Bitmap, Candidate, CellMetrics, Discovery, Face, FontChain, FontQuery, Format,
+    HintStyle, LcdFilter, Match, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant,
+    Weight, cell_metrics,
 };
 use rappel_ui::{Glyph, Rgba, Row, Scene};
 
@@ -62,17 +63,26 @@ impl Fonts {
         let mut lcd_filter = LcdFilter::Default;
         let mut chain = |style| -> Result<FontChain, Error> {
             let query = query(options, style);
-            let face = match &options.font_file {
-                Some(path) => Face::load(path, 0)?,
+            let (face, found) = match &options.font_file {
+                Some(path) => {
+                    let candidate = Candidate {
+                        family: String::new(),
+                        style: String::new(),
+                        path: path.clone(),
+                        index: 0,
+                    };
+                    (Face::load(path, 0)?, Match::unmatched(candidate))
+                }
                 None => {
                     let found = discovery.best(&query)?;
                     if style == Style::Regular {
                         lcd_filter = found.lcd_filter.unwrap_or(LcdFilter::Default);
                     }
-                    Face::load(&found.candidate.path, found.candidate.index)?
+                    let face = Face::load(&found.candidate.path, found.candidate.index)?;
+                    (face, found)
                 }
             };
-            Ok(FontChain::new(query, face))
+            Ok(FontChain::new(query, face, found))
         };
         let regular = chain(Style::Regular)?;
         let bold = chain(Style::Bold)?;

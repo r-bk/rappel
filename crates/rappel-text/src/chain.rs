@@ -3,22 +3,24 @@ use std::{
     path::PathBuf,
 };
 
-use crate::{Candidate, Discovery, Face, FontQuery, discovery::Fallback};
+use crate::{Candidate, Discovery, Face, FontQuery, Match, discovery::Fallback};
 
 pub struct FontChain {
     query: FontQuery,
     primary: Face,
-    fallbacks: Vec<Face>,
+    found: Match,
+    fallbacks: Vec<(Face, Match)>,
     sorted: Option<Vec<Fallback>>,
     by_char: HashMap<char, Option<usize>>,
     broken: HashSet<(PathBuf, u32)>,
 }
 
 impl FontChain {
-    pub fn new(query: FontQuery, primary: Face) -> Self {
+    pub fn new(query: FontQuery, primary: Face, found: Match) -> Self {
         FontChain {
             query,
             primary,
+            found,
             fallbacks: Vec::new(),
             sorted: None,
             by_char: HashMap::new(),
@@ -30,9 +32,17 @@ impl FontChain {
         &self.primary
     }
 
+    pub fn primary_match(&self) -> &Match {
+        &self.found
+    }
+
     pub fn face_for(&mut self, discovery: &Discovery, ch: char) -> &Face {
+        self.font_for(discovery, ch).0
+    }
+
+    pub fn font_for(&mut self, discovery: &Discovery, ch: char) -> (&Face, &Match) {
         if self.primary.covers(ch) {
-            return &self.primary;
+            return (&self.primary, &self.found);
         }
         let slot = match self.by_char.get(&ch) {
             Some(&slot) => slot,
@@ -42,8 +52,10 @@ impl FontChain {
                 slot
             }
         };
-        slot.and_then(|i| self.fallbacks.get(i))
-            .unwrap_or(&self.primary)
+        match slot.and_then(|i| self.fallbacks.get(i)) {
+            Some((face, found)) => (face, found),
+            None => (&self.primary, &self.found),
+        }
     }
 
     fn find(&mut self, discovery: &Discovery, ch: char) -> Option<usize> {
@@ -54,20 +66,20 @@ impl FontChain {
         let found = sorted
             .iter()
             .filter(|fallback| fallback.covers(ch))
-            .find_map(|fallback| self.adopt(fallback.candidate.clone(), ch));
+            .find_map(|fallback| self.adopt(discovery, &fallback.candidate, ch));
         self.sorted = Some(sorted);
         found
     }
 
-    fn adopt(&mut self, candidate: Candidate, ch: char) -> Option<usize> {
-        let font = (candidate.path, candidate.index);
+    fn adopt(&mut self, discovery: &Discovery, candidate: &Candidate, ch: char) -> Option<usize> {
+        let font = (candidate.path.clone(), candidate.index);
         if self.broken.contains(&font) {
             return None;
         }
         let known = self
             .fallbacks
             .iter()
-            .position(|f| f.path() == font.0 && f.index() == font.1);
+            .position(|(f, _)| f.path() == font.0 && f.index() == font.1);
         let i = match known {
             Some(i) => i,
             None => {
@@ -75,11 +87,14 @@ impl FontChain {
                     self.broken.insert(font);
                     return None;
                 };
-                self.fallbacks.push(face);
+                let found = discovery
+                    .settle(&self.query, candidate)
+                    .unwrap_or_else(|_| Match::unmatched(candidate.clone()));
+                self.fallbacks.push((face, found));
                 self.fallbacks.len() - 1
             }
         };
-        self.fallbacks.get(i)?.covers(ch).then_some(i)
+        self.fallbacks.get(i)?.0.covers(ch).then_some(i)
     }
 }
 
@@ -104,7 +119,17 @@ mod tests {
             dpi: 96.0,
             hint_style: HintStyle::Slight,
         };
-        FontChain::new(query, Face::load(Path::new(ADWAITA_MONO), 0).unwrap())
+        let found = Match::unmatched(Candidate {
+            family: "Adwaita Mono".to_owned(),
+            style: "Regular".to_owned(),
+            path: PathBuf::from(ADWAITA_MONO),
+            index: 0,
+        });
+        FontChain::new(
+            query,
+            Face::load(Path::new(ADWAITA_MONO), 0).unwrap(),
+            found,
+        )
     }
 
     fn discovery() -> Option<Discovery> {
@@ -151,7 +176,7 @@ mod tests {
         // The answer is remembered, and no font kept as a fallback covers
         // the character.
         assert_eq!(chain.by_char.get(&ch), Some(&None));
-        assert!(chain.fallbacks.iter().all(|f| !f.covers(ch)));
+        assert!(chain.fallbacks.iter().all(|(f, _)| !f.covers(ch)));
         // The fonts were sorted for this first character that the primary
         // font lacks, and a second one takes the same list instead of
         // sorting again.
@@ -178,8 +203,14 @@ mod tests {
             eprintln!("skipped: no system font covers U+4E2D");
             return;
         }
-        // The fallback covers the character.
-        assert!(chain.fallbacks[0].covers(first));
+        // The fallback covers the character, and fontconfig settled its
+        // own render settings for it: a match that failed has no hint
+        // style.
+        let (face, found) = &chain.fallbacks[0];
+        assert!(face.covers(first));
+        assert_eq!(found.candidate.path, path);
+        assert!(found.hint_style.is_some());
+        assert_eq!(chain.font_for(&discovery, first).1.candidate.path, path);
         // When the same font covers a second character, it is not loaded
         // again.
         if chain.face_for(&discovery, second).path() == path {
@@ -189,9 +220,13 @@ mod tests {
 
     // Exercises a fallback font that fails to load.
     // Simulates a font that fontconfig still lists after its file was
-    // removed, and that is installed again later.
+    // removed, and that is installed again later; skipped when fontconfig
+    // is missing.
     #[test]
     fn does_not_load_a_broken_fallback_font_again() {
+        let Some(discovery) = discovery() else {
+            return;
+        };
         // Point a candidate at a file that does not exist.
         let path = std::env::temp_dir().join(format!(
             "rappel-chain-{}-AdwaitaMono-Regular.ttf",
@@ -205,11 +240,11 @@ mod tests {
         };
         let mut chain = chain();
         // The font fails to load, so the character gets no fallback.
-        assert_eq!(chain.adopt(candidate.clone(), 'A'), None);
+        assert_eq!(chain.adopt(&discovery, &candidate, 'A'), None);
         // Put a valid font at the same path.
         std::fs::copy(ADWAITA_MONO, &path).unwrap();
         // The font is remembered as broken and not loaded again.
-        let again = chain.adopt(candidate, 'B');
+        let again = chain.adopt(&discovery, &candidate, 'B');
         std::fs::remove_file(&path).unwrap();
         assert_eq!(again, None);
         assert!(chain.fallbacks.is_empty());
