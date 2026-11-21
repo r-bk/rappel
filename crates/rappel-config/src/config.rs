@@ -170,7 +170,7 @@ impl Config {
     }
 }
 
-fn unknown(name: &str, group: Option<&str>) -> String {
+pub(crate) fn unknown(name: &str, group: Option<&str>) -> String {
     match group {
         Some(group) => format!("{name} is not a setting of {group}"),
         None => format!("{name} is not a setting"),

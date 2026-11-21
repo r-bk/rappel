@@ -9,4 +9,4 @@ pub mod errors {
 pub use config::{Config, Place, Problem};
 pub use errors::Error;
 pub use path::path;
-pub use reader::{Group, Value};
+pub use reader::{Group, Node, Value};
