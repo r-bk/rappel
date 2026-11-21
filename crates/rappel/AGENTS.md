@@ -126,8 +126,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   the rest lets the pointer through to the window below. On a GPU without
   premultiplied alpha the window has no margin, a line in the border color
   inside its edges, and a resize starts 5 px inside them.
-- rappel reads `config.kdl`, or the file that `--config` names, once, at
-  start, before it connects to Wayland. A named file that does not exist
+- rappel reads `config.kdl`, or the file that `--config` names, at start,
+  before it connects to Wayland. A named file that does not exist
   stops rappel with `NO_SUCH_FILE` and the usage, and one that cannot be
   read with the error of `rappel-config`. It logs each problem in the file
   as a warning, as `path:line:column: message`, once every setting is
@@ -138,6 +138,20 @@ The binary (vision 6.1): it wires the library crates together. The root
   themes and the font, and `hide-on-focus-loss` and `log-level` stay at
   the top level (vision 15). The opacity applies in both modes, the
   placement and `hide-on-focus-loss` to the band alone.
+- In both modes rappel makes a `Watch` of the file before it reads it, so
+  that a change in between is not lost, and reads the file again whenever
+  `Platform::watch` reports a change. A file that cannot be read or does
+  not parse keeps the settings in use, and its problems are logged, so
+  that a file saved halfway through an edit changes nothing. One that
+  parses applies as at start, and a missing file brings back every
+  default. The band alone takes a new placement: it is laid out again,
+  the tab bar moves to its free edge, and the main loop takes the new
+  size before it draws, so that no frame shows at the old size. A new
+  monitor takes effect at the next show. The themes and the font apply as
+  a change of the desktop's settings does: the main loop handles the
+  current `Desktop` once more, under the new settings. So a font that
+  cannot be drawn keeps the font in use, where at start rappel falls back
+  to the desktop's.
 - `rappel config defaults` prints `DEFAULTS` and reads no file. A test
   reads that text back as the defaults that rappel takes, so the two
   cannot drift apart.
@@ -234,9 +248,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   `cargo xtask install-dev` points them at its copy in `~/.local/bin`.
 - Logs go to stderr. `RAPPEL_LOG` sets the filter, and the default is
   `warn`. Release builds compile `debug` and `trace` out (vision 16.1).
-  When `RAPPEL_LOG` is unset, `Settings::load` hands `log-level` to
-  `Logging::set_level` once it has read the file, before it logs the file
-  and its problems, so that they follow it. A `RAPPEL_LOG` that does not
+  When `RAPPEL_LOG` is unset, `Settings::load` and `Settings::reload`
+  hand `log-level` to `Logging::set_level` once they have read the file,
+  before they log the file and its problems, so that they follow it. A `RAPPEL_LOG` that does not
   parse still wins, with `warn`. The reload raises the level of the `log`
   crate too
   ([reload.rs](https://github.com/tokio-rs/tracing/blob/tracing-subscriber-0.3.23/tracing-subscriber/src/reload.rs#L321-L328)),

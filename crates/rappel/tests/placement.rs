@@ -4,6 +4,8 @@ use common::{
     configure, default_band, lavapipe, logged, logs, session, start_with, theme, work_area,
 };
 use rappel_harness::{Client, Session};
+use rappel_ui::Theme;
+use rappel_vt::ColorScheme;
 
 type Probes = Vec<(u32, u32)>;
 type Colored = Vec<((u32, u32), [u8; 3])>;
@@ -17,6 +19,13 @@ fn rgb(pixel: [u8; 4]) -> [u8; 3] {
 
 fn background() -> [u8; 3] {
     let color = theme().palette.background;
+    [color.r, color.g, color.b]
+}
+
+fn light_background() -> [u8; 3] {
+    let color = Theme::gnome(ColorScheme::Light, None, false)
+        .palette
+        .background;
     [color.r, color.g, color.b]
 }
 
@@ -222,4 +231,62 @@ fn reads_the_file_that_the_command_line_names() {
     let mut rappel = start_with(&mut session, &["--config", named], vars);
     let band = [x + area_width - width, y, width, height];
     wait_for_band(&mut session, &mut rappel, band);
+}
+
+// Exercises the reload of the config file while the band shows.
+// Simulates a user who edits config.kdl: a narrow band on the right, then
+// the light theme too, then a save halfway through an edit, which does not
+// parse, and at last the removal of the file.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn follows_changes_of_the_config_file() {
+    logs();
+    let mut session = session(1);
+    // Start rappel without a config file: the band takes its default place.
+    let mut rappel = start(&mut session);
+    let default = default_band(&session);
+    wait_for_band(&mut session, &mut rappel, default);
+    // Write a narrow band on the right: the band moves there.
+    let narrow = "appearance {\n    placement width=\"50%\" align=\"right\"\n";
+    configure(&session, &format!("{narrow}}}\n"));
+    let (width, height, [x, y, area_width, _]) = band(&session, 0.5, 0.8);
+    let band = [x + area_width - width, y, width, height];
+    wait_for_band(&mut session, &mut rappel, band);
+    // Add the light theme: the terminal takes its background.
+    configure(
+        &session,
+        &format!("{narrow}    theme \"gnome-light\"\n}}\n"),
+    );
+    let middle = ((band[0] + width / 2) as u32, (band[1] + height / 2) as u32);
+    session
+        .wait_for("the light theme", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let pixel = rgb(session.frame()?.pixel(middle.0, middle.1));
+            Ok(close(pixel, light_background()).then_some(()))
+        })
+        .unwrap();
+    // Save a file that does not parse: rappel says so. A frame of a new
+    // screen cast, which starts after the log line, still shows the narrow
+    // band on the right in the light theme.
+    configure(&session, narrow);
+    session
+        .wait_for("the file that does not parse to be logged", |session| {
+            Ok(logged(session.dir(), "the config file does not parse").then_some(()))
+        })
+        .unwrap();
+    let (inside, outside) = probes(band, work_area(&session));
+    let frame = session.frame().unwrap();
+    let pixel = rgb(frame.pixel(middle.0, middle.1));
+    assert!(close(pixel, light_background()), "{pixel:?}");
+    let placed = inside
+        .iter()
+        .filter(|&&(_, color)| color != tab_bar())
+        .all(|&((x, y), _)| close(rgb(frame.pixel(x, y)), light_background()));
+    let clear = outside
+        .iter()
+        .all(|&(x, y)| !close(rgb(frame.pixel(x, y)), light_background()));
+    assert!(placed && clear, "the band left its place");
+    // Remove the file: the band goes back to its default place and theme.
+    std::fs::remove_file(session.dir().join("config/rappel/config.kdl")).unwrap();
+    wait_for_band(&mut session, &mut rappel, default);
 }

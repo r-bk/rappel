@@ -179,6 +179,33 @@ impl Settings {
         Ok(settings)
     }
 
+    pub fn reload(named: Option<&Path>, follow_log_level: impl FnOnce(&str)) -> Option<Settings> {
+        let path = path(named)?;
+        let Ok(config) = Config::load(&path) else {
+            tracing::warn!(path = %path.display(), "the config file cannot be read, so rappel keeps its settings");
+            return None;
+        };
+        let Some(config) = config else {
+            follow_log_level(LOG_LEVEL);
+            tracing::info!(path = %path.display(), "the config file is gone, so rappel takes the defaults");
+            return Some(Settings::default());
+        };
+        if !config.parsed() {
+            for problem in config.problems() {
+                tracing::warn!("{}:{problem}", path.display());
+            }
+            tracing::warn!(path = %path.display(), "the config file does not parse, so rappel keeps its settings");
+            return None;
+        }
+        let settings = Settings::read(&config.root());
+        follow_log_level(&settings.log_level);
+        tracing::info!(path = %path.display(), "rappel reads its settings again from this file");
+        for problem in config.problems() {
+            tracing::warn!("{}:{problem}", path.display());
+        }
+        Some(settings)
+    }
+
     pub fn read(root: &Group<'_>) -> Settings {
         let appearance = root.group("appearance");
         Settings {
@@ -259,6 +286,34 @@ mod tests {
         // A file that cannot be read is an error of rappel-config.
         let error = Settings::load(Some(&fixtures), |_| {}).unwrap_err();
         assert_eq!(error.category(), category::CONFIG);
+    }
+
+    // Exercises the reading of a file that changed.
+    // Simulates a user who edits config.kdl while rappel runs: a change that
+    // parses, a save halfway through an edit, which does not parse, and the
+    // removal of the file.
+    #[test]
+    fn reads_the_file_again_unless_it_does_not_parse() {
+        let dir = std::env::temp_dir().join(format!("rappel-reload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.kdl");
+        let mut followed = Vec::new();
+        // A file that parses gives its settings, and its log level is
+        // followed.
+        std::fs::write(&path, "appearance opacity=0.8\nlog-level \"info\"\n").unwrap();
+        let settings = Settings::reload(Some(&path), |level| followed.push(level.to_owned()));
+        assert_eq!(settings.map(|settings| settings.opacity), Some(0.8));
+        // A file that does not parse gives none, and the level stays.
+        std::fs::write(&path, "appearance opacity=\n").unwrap();
+        let settings = Settings::reload(Some(&path), |level| followed.push(level.to_owned()));
+        assert_eq!(settings, None);
+        // A removed file gives the defaults, with their level.
+        std::fs::remove_file(&path).unwrap();
+        let settings = Settings::reload(Some(&path), |level| followed.push(level.to_owned()));
+        assert_eq!(settings, Some(Settings::default()));
+        assert_eq!(followed, ["info", LOG_LEVEL]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     // Exercises the text that `rappel config defaults` prints.
