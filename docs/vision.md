@@ -151,9 +151,12 @@ Tabs behave like Guake's and look like Google Chrome's:
     active tab, which it leaves open to the terminal at its base.
 - **Width.** Each tab is as wide as its title, as Guake's tabs are
   ([gtknotebook.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/3.24.52/gtk/gtknotebook.c#L847-L851)),
-  between a minimum width and the maximum of Chrome's tabs. When the tabs
-  do not fit, the widest shrink first, down to the minimum. Past that the
-  bar scrolls.
+  between the width of Chrome's pinned tabs and the maximum of its tabs
+  ([tab_style.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/tabs/tab_style.cc#51)).
+  When the tabs do not fit, the widest shrink first, down to the width of
+  libadwaita's tabs
+  ([adw-tab.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab.c#L21)).
+  Past that the bar scrolls.
 - **Controls.** The new-tab button follows the last tab. Tabs have no close
   button, as Guake shows none by default
   ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/data/org.guake.gschema.xml#L329-L333)):

@@ -587,8 +587,9 @@ Nineteen steps, one pull request each, stacked where one builds on another:
       a band that drops from the top it lies below the tab bar, on the
       background, not on the bar.
 16. **`rappel-ui` and `rappel`: tabs that fit their titles.** Each tab is
-    as wide as its title, as in Guake, between the narrowest tab of step 9
-    and the 256 px of Chrome's tabs, and grows and shrinks with its title.
+    as wide as its title, as in Guake, between the 64 px of Chrome's pinned
+    tabs and the 256 px of its widest, and grows and shrinks with its
+    title.
     - Guake's tabs are the pages of a GTK notebook, whose tabs take the
       width of their labels unless `tab-expand` is set, which Guake leaves
       off
@@ -600,22 +601,28 @@ Nineteen steps, one pull request each, stacked where one builds on another:
       ([utils.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/utils.py#L154-L163),
       [org.guake.gschema.xml](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/data/org.guake.gschema.xml#L304-L308)).
     - A tab is its title with the 20 px of step 9 on each side, at least
-      136 px wide, as step 9's tabs are at their narrowest, 118 px apart
-      with their overlap of 18 px, and at most 256 px. When the tabs do not
-      fit the bar, the widest shrink first, down to a width that they
-      share, until the tabs fit or all reach the narrowest; past that the
-      bar scrolls as in step 9.
+      64 px wide, as Chrome's pinned tabs, which hold 24 px between those
+      sides
+      ([tab_style.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/tabs/tab_style.cc#51)),
+      and at most 256 px. When the tabs do not fit the bar, the widest
+      shrink first, down to a width that they share, until the tabs fit or
+      the shrinking ones are 136 px wide, as step 9's tabs at their
+      narrowest, 118 px apart with their overlap of 18 px; past that the
+      bar scrolls as in step 9. A tab narrower than 136 px keeps its width.
     - `TabBarView` measures a title when it, the font or the scale
       changes, and keeps the width. It shapes no more of a title than the
       216 px that the widest tab holds, so a title of 64 KiB costs no more
-      than a short one.
+      than a short one. A title is as wide as its advance, or as the right
+      edge of its last glyph where that passes the advance, as subpixel
+      text widens every bitmap, so that its last letter shows.
     - A tab whose width changes moves to its new width in the time and on
       the curve of a tab that opens, and the tabs after it follow, at once
       with animations off or reduced motion on. A new title that leaves the
       width as it was starts no motion, so a title whose text stays under
-      96 px or over 216 px never moves its tab. A change of the scale, the
-      width of the bar or the font sets the widths at once. During a drag
-      the widths hold until the drop.
+      24 px or over 216 px never moves its tab. A change of the scale, the
+      width of the bar or the font sets the widths at once, and so does a
+      show of the band, so that titles that changed while it hid move no
+      tab during its fade-in. During a drag the widths hold until the drop.
     - The tabs no longer share one stride, which the motions of step 12
       count in: `Moves` keeps widths and shifts in device pixels, and so do
       the places that `TabBarView` draws and hits. A tab still makes room
@@ -777,7 +784,9 @@ already uses.
 | Tab actions wait in a queue that runs before the next event                                                                                                                                      | The actions need the whole state of the main loop. Running them after every event of a dispatch let keys typed right after a switch reach the old tab                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Debug builds make the IO thread panic on output that holds the value of `RAPPEL_IO_PANIC`                                                                                                        | The harness test of a panic needs to make the thread of the real binary panic. Release builds ignore the variable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Tabs fit their titles, 256 px wide at most                                                                                                                                                       | Asked by the maintainer, as Guake's tabs fit their titles, with no maximum in pixels (step 16). The maintainer chose the maximum of Chrome's tabs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Tabs are 64 px wide at least                                                                                                                                                                     | Asked by the maintainer, in place of step 9's 136 px, which a short title such as `bash` took too. Chrome's pinned tabs are 64 px wide ([tab_style.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/ui/tabs/tab_style.cc#51))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | When the tabs do not fit, the widest shrink first                                                                                                                                                | rappel's own. Guake scrolls its tabs at once, and libadwaita, whose tabs share one width, shrinks them all alike ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L289-L330)). Shrinking the widest first keeps short titles whole                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Tabs that do not fit shrink to 136 px, not 64                                                                                                                                                    | rappel's own. A long title keeps 96 px of text before the bar scrolls, where 64 px would leave it 24 px                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | A right click on a tab opens a menu with New Tab, Rename and Close                                                                                                                               | Asked by the maintainer, as Guake has the menu, with Reset custom colors too ([menus.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/menus.py#L13-L32)). rappel has no colors per tab                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Renaming a tab moves back to M5, with Ctrl+Shift+R and a double click                                                                                                                            | Chosen by the maintainer together with the menu of a tab. Guake renames a tab with the same key and the double click ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/data/org.guake.gschema.xml#L536-L540), [boxes.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/boxes.py#L718-L719))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | An empty name gives the tab back the title that its programs set                                                                                                                                 | Chosen by the maintainer. Guake takes `-` for that ([notebook.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/notebook.py#L507-L524))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -953,9 +962,11 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - From step 16 a tab changes width when its title does, which a shell
   that sets the title in its prompt does on every `cd`, and the tabs after
   it move, so the tab under a still pointer can change. Until now all tabs
-  had one width. A tab with a short title takes 136 px where it took up to
-  256 px, so a few tabs no longer fill the bar. The bar scrolls with as
-  many tabs as before, once all of them are at 136 px.
+  had one width. A tab with a short title takes as little as 64 px where
+  it took 256 px, or 136 px in a full bar, so a few tabs no longer fill
+  the bar, and a full bar holds more tabs before it scrolls. With long
+  titles alone the bar scrolls with as many tabs as before, once all of
+  them are 136 px wide.
 - From step 17 a right click on a tab opens its menu. Until now it did
   nothing. The tab list takes the shadow of a popover, which it lacked.
 - From step 18 a double click on a tab opens the field of its name, where
@@ -1014,7 +1025,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] The header bar
 - [x] Copy from the About window
 - [x] The frame of the band
-- [ ] Tabs that fit their titles
+- [x] Tabs that fit their titles
 - [ ] The menu of a tab
 - [ ] Renaming a tab
 - [ ] Check
