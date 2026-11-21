@@ -801,13 +801,18 @@ Twenty-three steps, one pull request each, stacked where one builds on another:
       buttons sit 7 px from the edge of the window. The About window tracks
       the press on the button already (`Strip::pressed`); it tracks the
       pointer over the button too, from every pointer event, not only from
-      those on the strip, and gives the strip both. The strip takes the
-      backdrop look of the button without the focus.
+      those on the strip, and gives the strip both. It shows the press
+      only while the pointer stays over the button, as window mode does.
+      The strip takes the colors of the window buttons, which
+      `ButtonColors` holds for both, and the backdrop look of the button
+      without the focus.
     - `docs/rendering.md`, which says when the About window changes and
       what its corners round, follows.
     - Unit tests of the strip with its button at rest, under the pointer
       and pressed, without the focus too. The harness test of the About
-      window still closes it from the button.
+      window moves the pointer over the button, into the window and back,
+      holds the button there, moves off and back, and closes the window
+      with the release, checking the color of the button at each step.
 21. **`rappel-ui` and `rappel`: plain values in the About window.** The
     values of the About window show in the text color with no background
     at rest, as libadwaita's flat buttons, and a fill that fits them
@@ -1218,7 +1223,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] The menu of a tab
 - [x] Renaming a tab
 - [x] The tab-list button
-- [ ] The close button of the About window
+- [x] The close button of the About window
 - [ ] Plain values in the About window
 - [x] Padding around the grid
 - [ ] Check
