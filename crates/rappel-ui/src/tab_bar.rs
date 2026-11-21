@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rappel_text::{CellMetrics, Error, GlyphKey, draw};
+use rappel_text::{CellMetrics, Error, GlyphKey, draw, draw_icon};
 
 use crate::{
     Area, Fonts, Glyph, Placed, Quadrant, Rgba, Row, TabBarColors,
@@ -25,11 +25,11 @@ const DIVIDER_LEFT: f64 = 8.0;
 const DIVIDER_MARGIN: f64 = 2.0;
 const BUTTON: f64 = 28.0;
 const BUTTON_ICON: f64 = 12.0;
+const LIST_ICON: f64 = 16.0;
 const MARGIN: f64 = 6.0;
 const FADE: f64 = 18.0;
 const PLUS: char = '\u{253c}';
-const POINTS_DOWN: char = '\u{1fb6d}';
-const POINTS_UP: char = '\u{1fb6f}';
+const TURNS: f64 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabHit {
@@ -189,8 +189,14 @@ struct Title {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Char(char),
+    Icon(rappel_text::Icon),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Icon {
-    ch: char,
+    shape: Shape,
     x: i32,
     y: i32,
     size: u32,
@@ -374,17 +380,18 @@ impl Layout {
         }
         let button = geometry.button;
         let top = geometry.button_top;
-        let icon = device(BUTTON_ICON, scale).max(1);
-        let arrow = if view.below { POINTS_UP } else { POINTS_DOWN };
-        for (left, hit, ch) in [
-            (geometry.new_tab, TabHit::NewTab, PLUS),
-            (geometry.list, TabHit::List, arrow),
+        let plus = Shape::Char(PLUS);
+        let descender = Shape::Icon(rappel_text::Icon::Descender(view.turn));
+        for (left, hit, shape, icon) in [
+            (geometry.new_tab, TabHit::NewTab, plus, BUTTON_ICON),
+            (geometry.list, TabHit::List, descender, LIST_ICON),
         ] {
             if view.hover == Some(hit) {
                 over.rounded((left, top), (button, button), button / 2, colors.hover);
             }
+            let icon = device(icon, scale).max(1);
             self.icons.push(Icon {
-                ch,
+                shape,
                 x: left + (button - icon) / 2,
                 y: top + (button - icon) / 2,
                 size: icon as u32,
@@ -471,6 +478,7 @@ pub struct TabBarView {
     slots: Option<Vec<Slot>>,
     dragged: Option<(usize, f64)>,
     hover: Option<TabHit>,
+    turn: u8,
     below: bool,
     focused: bool,
     colors: TabBarColors,
@@ -496,6 +504,7 @@ impl TabBarView {
             slots: None,
             dragged: None,
             hover: None,
+            turn: 0,
             below: true,
             focused: true,
             colors,
@@ -591,6 +600,12 @@ impl TabBarView {
     pub fn set_hover(&mut self, hover: Option<TabHit>) {
         self.damaged |= self.hover != hover;
         self.hover = hover;
+    }
+
+    pub fn set_turn(&mut self, turn: f64) {
+        let turn = (turn.clamp(0.0, 1.0) * TURNS).round() as u8;
+        self.damaged |= self.turn != turn;
+        self.turn = turn;
     }
 
     pub fn set_below(&mut self, below: bool) {
@@ -747,11 +762,16 @@ impl TabBarView {
             );
         }
         for icon in &self.layout.icons {
-            let bitmap = Rc::new(draw(icon.ch, icon.size, icon.size));
+            let size = icon.size;
+            let (bitmap, key) = match icon.shape {
+                Shape::Char(ch) => (draw(ch, size, size), GlyphKey::drawn(ch, size, size)),
+                Shape::Icon(drawn) => (draw_icon(drawn, size), GlyphKey::icon(drawn, size)),
+            };
+            let bitmap = Rc::new(bitmap);
             self.glyphs.push(Glyph {
                 x: icon.x + bitmap.left,
                 y: icon.y - bitmap.top,
-                key: Some(GlyphKey::drawn(icon.ch, icon.size, icon.size)),
+                key: Some(key),
                 bitmap,
                 color: icon.color,
             });
@@ -849,10 +869,13 @@ mod tests {
             .unwrap();
         }
         for icon in &layout.icons {
+            let shape = match icon.shape {
+                Shape::Char(ch) => ch.escape_unicode().to_string(),
+                Shape::Icon(icon) => format!("{icon:?}"),
+            };
             writeln!(
                 out,
-                "icon {} at {},{} size {} {}",
-                icon.ch.escape_unicode(),
+                "icon {shape} at {},{} size {} {}",
                 icon.x,
                 icon.y,
                 icon.size,
@@ -920,7 +943,7 @@ mod tests {
         title 1 at 258,28 until 474 #ffffff
         title 2 at 496,28 until 712 #ffffff
         icon \u{253c} at 740,14 size 12 #ffffff
-        icon \u{1fb6d} at 774,14 size 12 #ffffff
+        icon Descender(0) at 772,12 size 16 #ffffff
         "#);
     }
 
@@ -963,11 +986,33 @@ mod tests {
             ]
         );
         // The titles sit in the middle of the tabs, now 1 px from the top,
-        // and the arrow of the tab-list button points up, where the list
-        // opens.
+        // and the descender of the tab-list button is not mirrored, so it
+        // keeps its smaller ring at the upper right.
         assert!(down.titles.iter().all(|title| title.baseline == 23));
-        let arrow = down.icons.last().unwrap();
-        assert_eq!((arrow.ch, arrow.y), (POINTS_UP, 15));
+        let descender = down.icons.last().unwrap();
+        let rest = Shape::Icon(rappel_text::Icon::Descender(0));
+        assert_eq!((descender.shape, descender.y), (rest, 13));
+    }
+
+    // Exercises the turn of the descender.
+    // Simulates the turns that the binary gives the bar while the tab list
+    // opens, and turns past both ends.
+    #[test]
+    fn turns_the_descender_in_32nds_of_a_half_turn() {
+        let mut view = view(&["one"], 0, false);
+        let turn = |view: &mut TabBarView, turn: f64| {
+            view.set_turn(turn);
+            lay_out(view, 1.0, 800).icons.last().unwrap().shape
+        };
+        let descender = |turn| Shape::Icon(rappel_text::Icon::Descender(turn));
+        // Halfway the descender shows a quarter turn, and a turn between
+        // two steps takes the nearer one.
+        assert_eq!(turn(&mut view, 0.5), descender(16));
+        assert_eq!(turn(&mut view, 0.52), descender(17));
+        assert_eq!(turn(&mut view, 1.0), descender(32));
+        // Turns past the ends stop at them.
+        assert_eq!(turn(&mut view, 2.0), descender(32));
+        assert_eq!(turn(&mut view, -1.0), descender(0));
     }
 
     // Exercises the look of a tab under the pointer.
@@ -991,7 +1036,7 @@ mod tests {
         title 1 at 258,28 until 474 #ffffff
         title 2 at 496,28 until 712 #ffffff
         icon \u{253c} at 740,14 size 12 #ffffff
-        icon \u{1fb6d} at 774,14 size 12 #ffffff
+        icon Descender(0) at 772,12 size 16 #ffffff
         "#);
     }
 
@@ -1016,7 +1061,7 @@ mod tests {
         title 1 at 258,28 until 474 #ffffff
         title 2 at 496,28 until 712 #ffffff
         icon \u{253c} at 740,14 size 12 #ffffff
-        icon \u{1fb6d} at 774,14 size 12 #ffffff
+        icon Descender(0) at 772,12 size 16 #ffffff
         "#);
     }
 
@@ -1055,7 +1100,7 @@ mod tests {
         assert_eq!(view.scroll, 20 * 118 + 18 - 732);
         assert_eq!(layout.bar.fills[2].x, 732);
         let new_tab = &layout.icons[layout.icons.len() - 2];
-        assert_eq!((new_tab.ch, new_tab.x), (PLUS, 740));
+        assert_eq!((new_tab.shape, new_tab.x), (Shape::Char(PLUS), 740));
         // Tabs scrolled out of view have no title, and the first one in
         // view keeps its title, whose glyphs left of the bar go.
         let first = layout.titles[0];
@@ -1477,9 +1522,9 @@ mod tests {
 
     // Exercises when the bar is laid out again.
     // Simulates frames with nothing new, the same titles set again, a new
-    // title, another active tab, the pointer over a tab, a move of the bar
-    // to the right and down, and new fonts; skipped when fontconfig is
-    // missing.
+    // title, another active tab, the pointer over a tab, turns of the
+    // descender, a move of the bar to the right and down, and new fonts;
+    // skipped when fontconfig is missing.
     #[test]
     fn lays_out_the_bar_again_only_when_it_changes() {
         let Some(mut fonts) = fonts() else {
@@ -1503,6 +1548,12 @@ mod tests {
         assert!(damaged(&mut view, &mut fonts, (0, 0)));
         view.set_hover(Some(TabHit::Tab(0)));
         assert!(damaged(&mut view, &mut fonts, (0, 0)));
+        // A turn of the descender lays it out again, unless it rounds to
+        // the step that shows.
+        view.set_turn(0.5);
+        assert!(damaged(&mut view, &mut fonts, (0, 0)));
+        view.set_turn(0.51);
+        assert!(!damaged(&mut view, &mut fonts, (0, 0)));
         // A move to the right lays it out again; a move down changes only
         // the top of its rows.
         assert!(damaged(&mut view, &mut fonts, (10, 0)));

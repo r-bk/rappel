@@ -72,8 +72,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - `TabBarView` lays out the tab bar of vision 5.3 in the sizes of Chrome's
   tabs: a bar 41 px tall, tabs 34 px tall that overlap by 18 px, with top
   corners of 10 px and curves of 12 px where the active tab meets the
-  terminal, dividers 2 by 16 px, and round buttons of 28 px for a new tab
-  and for the tab list, but no close button. A tab is as wide as its title
+  terminal, dividers 2 by 16 px, and round buttons of 28 px for a new tab,
+  with a plus of 12 px, and for the tab list, with a figure-eight
+  descender of 16 px, but no close button. A tab is as wide as its title
   with 20 px on each side, at least 64 px, as Chrome's pinned tabs, and at
   most 256 px. When the tabs do not fit, the widest shrink first to a width
   they share, but no narrower than 136 px, 118 px apart as libadwaita's, and
@@ -88,12 +89,14 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   terminal, which runs on around the active tab inside its edge, in its
   color over the bar's, and above it the hover fills, the dividers, the
   titles and the icons, so that no corner of the bar covers a hover. Under
-  the terminal it lays the bar out mirrored from top to bottom. The binary
-  gives it the slots of the tabs for each frame, the gaps of closed tabs
-  among them, each with the share of its width that shows, its width less
-  the overlap and its shift, and the dragged tab with its place, all in
-  device pixels; it holds no clock. It lays out again only when its titles,
-  active tab, slots, dragged tab, hover, side, focus, colors, width, scale,
+  the terminal it lays the bar out mirrored from top to bottom, all but the
+  descender, which keeps its look. The binary gives it the slots
+  of the tabs for each frame, the gaps of closed tabs among them, each with
+  the share of its width that shows, its width less the overlap and its
+  shift, and the dragged tab with its place, all in device pixels, and the
+  turn of the descender, which it rounds to 32nds of a half turn; it holds
+  no clock. It lays out again only when its titles, active tab, slots,
+  dragged tab, hover, rounded turn, side, focus, colors, width, scale,
   fonts or left edge change, and finds what the pointer hits at a place in
   the pixels of the scene, from its last layout, the dragged tab first.
 - `ControlsView` lays out the window buttons of the header bar of window
