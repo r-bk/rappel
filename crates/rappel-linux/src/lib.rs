@@ -7,6 +7,7 @@ mod placement;
 mod pointer;
 mod portal;
 mod scope;
+mod watch;
 mod wayland;
 
 pub mod errors {
@@ -22,4 +23,5 @@ pub use placement::{Align, Anchor, Placement};
 pub use pointer::{Edge, PointerEvent, PointerKind, PointerShape};
 pub use portal::Shortcut;
 pub use scope::Scopes;
+pub use watch::Watch;
 pub use wayland::{AboutEvent, Event, Platform, PlatformOptions, Waker};
