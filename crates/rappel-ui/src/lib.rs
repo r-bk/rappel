@@ -28,5 +28,5 @@ pub use tab_list::{ListAnchor, ListHit, TabListView};
 pub use tab_menu::{MenuAnchor, MenuHit, MenuItem, TabMenuView};
 pub use tab_name::{NameAnchor, TabNameView};
 pub use terminal::{TerminalView, row_offset};
-pub use theme::{AboutColors, StripColors, TabBarColors, TabListColors, Theme};
+pub use theme::{AboutColors, ButtonColors, StripColors, TabBarColors, TabListColors, Theme};
 pub use window::{FrameStyle, WINDOW_MARGIN, WINDOW_RADIUS, WindowState};

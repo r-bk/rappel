@@ -37,6 +37,14 @@ pub struct StripColors {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonColors {
+    pub rest: Rgba,
+    pub hover: Rgba,
+    pub active: Rgba,
+    pub ring: Rgba,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TabBarColors {
     pub background: Rgba,
     pub backdrop: Rgba,
@@ -44,10 +52,7 @@ pub struct TabBarColors {
     pub line: Rgba,
     pub divider: Rgba,
     pub hover: Rgba,
-    pub button: Rgba,
-    pub button_hover: Rgba,
-    pub button_active: Rgba,
-    pub button_ring: Rgba,
+    pub buttons: ButtonColors,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,6 +163,16 @@ impl Theme {
             ),
         };
         let border = faded(ink, if high_contrast { 0.5 } else { 0.15 });
+        let buttons = ButtonColors {
+            rest: faded(ink, 0.1),
+            hover: faded(ink, 0.15),
+            active: faded(ink, 0.3),
+            ring: if high_contrast {
+                border
+            } else {
+                Rgba::default()
+            },
+        };
         Theme {
             scheme,
             palette: Palette {
@@ -183,14 +198,7 @@ impl Theme {
                 line: border,
                 divider: border,
                 hover: faded(ink, 0.07),
-                button: faded(ink, 0.1),
-                button_hover: faded(ink, 0.15),
-                button_active: faded(ink, 0.3),
-                button_ring: if high_contrast {
-                    border
-                } else {
-                    Rgba::default()
-                },
+                buttons,
             },
             tab_list: TabListColors {
                 background: popover,
@@ -382,14 +390,9 @@ mod tests {
         // The window buttons take the colors of libadwaita's buttons, the
         // foreground at 10%, 15% under the pointer and 30% while pressed,
         // and no ring.
+        let buttons = bar.buttons;
         assert_eq!(
-            [
-                bar.button,
-                bar.button_hover,
-                bar.button_active,
-                bar.button_ring
-            ]
-            .map(hex),
+            [buttons.rest, buttons.hover, buttons.active, buttons.ring].map(hex),
             ["#ffffff/1a", "#ffffff/26", "#ffffff/4d", "#000000/00"]
         );
         // The tab list takes the colors of a popover, its search icon the
@@ -554,7 +557,7 @@ mod tests {
             // The window buttons and the selected row of the menu of a tab
             // gain a ring in the border color, as libadwaita's window
             // buttons and rows of a popover menu with high contrast.
-            assert_eq!(high.tab_bar.button_ring, faded(ink, 0.5));
+            assert_eq!(high.tab_bar.buttons.ring, faded(ink, 0.5));
             assert_eq!(high.tab_list.row_ring, faded(ink, 0.5));
             // The search icon of the tab list takes the foreground at 85%,
             // as libadwaita raises the icons of an entry.
@@ -568,7 +571,10 @@ mod tests {
                 tab_bar: TabBarColors {
                     line: Rgba::default(),
                     divider: Rgba::default(),
-                    button_ring: Rgba::default(),
+                    buttons: ButtonColors {
+                        ring: Rgba::default(),
+                        ..theme.tab_bar.buttons
+                    },
                     ..theme.tab_bar
                 },
                 tab_list: TabListColors {

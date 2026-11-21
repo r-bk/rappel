@@ -3,17 +3,17 @@ use std::rc::Rc;
 use rappel_text::{GlyphKey, draw};
 
 use crate::{
-    Area, Glyph, Rgba, Row, TabBarColors, TabBarView,
+    Area, ButtonColors, Glyph, Rgba, Row, TabBarColors, TabBarView,
     shapes::{Layer, device, half},
     theme,
 };
 
-const BUTTON: f64 = 34.0;
+pub(crate) const BUTTON: f64 = 34.0;
 const CIRCLE: f64 = 24.0;
 const ICON: f64 = 16.0;
 const CROSS: f64 = 8.0;
 const SPACING: f64 = 3.0;
-const EDGE: f64 = 7.0;
+pub(crate) const EDGE: f64 = 7.0;
 const GAP: f64 = 6.0;
 const CENTER: f64 = 20.0;
 const LINE: f64 = 1.0;
@@ -25,6 +25,13 @@ pub enum Control {
     Minimize,
     Maximize,
     Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Look {
+    pub(crate) hover: bool,
+    pub(crate) pressed: bool,
+    pub(crate) focused: bool,
 }
 
 pub struct ControlsView {
@@ -195,38 +202,13 @@ impl ControlsView {
         scale: f64,
         (bg, ink): (Rgba, Rgba),
     ) {
-        let colors = self.colors;
-        let fill = if self.pressed == Some(control) {
-            colors.button_active
-        } else if self.hover == Some(control) {
-            colors.button_hover
-        } else {
-            colors.button
+        let look = Look {
+            hover: self.hover == Some(control),
+            pressed: self.pressed == Some(control),
+            focused: self.focused,
         };
-        let fill = if self.focused { fill } else { half(fill) };
-        let inner = theme::over(fill, bg);
+        disc(&mut self.bar, (x, y), scale, self.colors.buttons, look, bg);
         let button = device(BUTTON, scale);
-        let circle = device(CIRCLE, scale);
-        let at = (x + (button - circle) / 2, y + (button - circle) / 2);
-        let ring = if self.focused {
-            colors.button_ring
-        } else {
-            half(colors.button_ring)
-        };
-        if ring.a > 0 {
-            let line = device(LINE, scale).max(1);
-            self.bar
-                .rounded(at, (circle, circle), circle / 2, theme::over(ring, inner));
-            let inside = circle - 2 * line;
-            self.bar.rounded(
-                (at.0 + line, at.1 + line),
-                (inside, inside),
-                inside / 2,
-                inner,
-            );
-        } else {
-            self.bar.rounded(at, (circle, circle), circle / 2, inner);
-        }
         let icon = device(ICON, scale);
         let (ix, iy) = (x + (button - icon) / 2, y + (button - icon) / 2);
         let stroke = device(STROKE, scale).max(1);
@@ -254,20 +236,64 @@ impl ControlsView {
                     ink,
                 );
             }
-            Control::Close => {
-                let cross = px(CROSS).max(1);
-                let bitmap = Rc::new(draw(CLOSE, cross as u32, cross as u32));
-                let (cx, cy) = (ix + (icon - cross) / 2, iy + (icon - cross) / 2);
-                self.glyphs.push(Glyph {
-                    x: cx + bitmap.left,
-                    y: cy - bitmap.top,
-                    key: Some(GlyphKey::drawn(CLOSE, cross as u32, cross as u32)),
-                    bitmap,
-                    color: ink,
-                });
-            }
+            Control::Close => cross(&mut self.glyphs, (x, y), scale, ink),
         }
     }
+}
+
+pub(crate) fn disc(
+    layer: &mut Layer,
+    (x, y): (i32, i32),
+    scale: f64,
+    colors: ButtonColors,
+    look: Look,
+    background: Rgba,
+) {
+    let fill = if look.pressed {
+        colors.active
+    } else if look.hover {
+        colors.hover
+    } else {
+        colors.rest
+    };
+    let (fill, ring) = if look.focused {
+        (fill, colors.ring)
+    } else {
+        (half(fill), half(colors.ring))
+    };
+    let inner = theme::over(fill, background);
+    let button = device(BUTTON, scale);
+    let circle = device(CIRCLE, scale);
+    let at = (x + (button - circle) / 2, y + (button - circle) / 2);
+    if ring.a > 0 {
+        let line = device(LINE, scale).max(1);
+        layer.rounded(at, (circle, circle), circle / 2, theme::over(ring, inner));
+        let inside = circle - 2 * line;
+        layer.rounded(
+            (at.0 + line, at.1 + line),
+            (inside, inside),
+            inside / 2,
+            inner,
+        );
+    } else {
+        layer.rounded(at, (circle, circle), circle / 2, inner);
+    }
+}
+
+pub(crate) fn cross(glyphs: &mut Vec<Glyph>, (x, y): (i32, i32), scale: f64, ink: Rgba) {
+    let button = device(BUTTON, scale);
+    let icon = device(ICON, scale);
+    let cross = device(CROSS, scale).max(1);
+    let (ix, iy) = (x + (button - icon) / 2, y + (button - icon) / 2);
+    let (cx, cy) = (ix + (icon - cross) / 2, iy + (icon - cross) / 2);
+    let bitmap = Rc::new(draw(CLOSE, cross as u32, cross as u32));
+    glyphs.push(Glyph {
+        x: cx + bitmap.left,
+        y: cy - bitmap.top,
+        key: Some(GlyphKey::drawn(CLOSE, cross as u32, cross as u32)),
+        bitmap,
+        color: ink,
+    });
 }
 
 fn controls(half: &str) -> Vec<Control> {
