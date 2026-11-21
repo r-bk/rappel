@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use rappel_linux::{AboutEvent, Platform, PointerEvent, PointerKind, Selection};
 use rappel_render::Painter;
-use rappel_ui::{AboutLine, AboutView, Control, Fonts, Rgba, StripView, Theme};
+use rappel_ui::{AboutLine, AboutView, Area, Control, Fonts, Rgba, StripView, Theme};
 use rappel_vt::{Key, KeyAction, MouseButton};
 
 use crate::{
@@ -272,7 +272,13 @@ impl About {
         self.view.set_toast(self.buttons.toast.is_some());
         self.view.set_close_hover(self.close.0);
         self.view.set_close_pressed(self.close.1);
-        let rows = self.view.rows(fonts, self.scale, (width, height))?;
+        let area = Area {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        let rows = self.view.rows(fonts, self.scale, area)?;
         let (painter, background) = (&mut self.painter, self.background);
         platform.present_about(width, height, |canvas| {
             painter.paint(canvas, (width, height), background, None, &rows);

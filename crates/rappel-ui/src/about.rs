@@ -134,15 +134,16 @@ impl AboutView {
         &mut self,
         fonts: &mut Fonts,
         scale: f64,
-        (width, height): (u32, u32),
+        area: Area,
     ) -> Result<[Row<'_>; 4], Error> {
+        let (width, height) = (area.width, area.height);
         let cell = fonts.cell(scale)?;
         let top = StripView::height(scale);
         let lines = u32::try_from(self.lines.len()).unwrap_or(u32::MAX);
         let pitch = pitch(cell.height, scale);
         let block = lines.saturating_mul(pitch);
         let first = height.saturating_sub(top).saturating_sub(block) / 2;
-        let left = device(PADDING_X, scale) as i32;
+        let left = area.x + device(PADDING_X, scale) as i32;
         let pad = device(FILL_X, scale) as i32;
         let fill_height = (cell.height + 2 * device(FILL_Y, scale)) as i32;
         self.glyphs.clear();
@@ -172,7 +173,7 @@ impl AboutView {
                 index,
                 Area {
                     x: at.0,
-                    y: top as i32 + row_top,
+                    y: area.y + top as i32 + row_top,
                     width: size.0 as u32,
                     height: size.1 as u32,
                 },
@@ -186,8 +187,8 @@ impl AboutView {
             let toast_width = (text_width
                 + f64::from(device(TOAST_LEFT, scale) + device(TOAST_RIGHT, scale)))
             .round() as i32;
-            let x = (width as i32 - toast_width) / 2;
-            let y = height as i32 - device(TOAST_BOTTOM, scale) as i32 - toast_height;
+            let x = area.x + (width as i32 - toast_width) / 2;
+            let y = area.y + height as i32 - device(TOAST_BOTTOM, scale) as i32 - toast_height;
             self.notice.rounded(
                 (x, y),
                 (toast_width, toast_height),
@@ -216,17 +217,17 @@ impl AboutView {
             (width - line, line, line, side),
         ] {
             self.edges.push(Rect {
-                x: x as i32,
-                y: y as i32,
+                x: area.x + x as i32,
+                y: area.y + y as i32,
                 width: w,
                 height: h,
                 color: self.border,
             });
         }
-        let strip = self.strip.row(fonts, scale, (0, 0), width)?;
+        let strip = self.strip.row(fonts, scale, (area.x, area.y), width)?;
         let body = Row {
             id: 1,
-            y: top as i32,
+            y: area.y + top as i32,
             damaged: true,
             backgrounds: &self.body.fills,
             corners: &self.body.corners,
@@ -350,6 +351,15 @@ mod tests {
         }
     }
 
+    fn whole((width, height): (u32, u32)) -> Area {
+        Area {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }
+    }
+
     fn build(commit: bool) -> Vec<AboutLine> {
         let mut lines = vec![line("rappel ", Some("0.0.0"))];
         if commit {
@@ -379,7 +389,8 @@ mod tests {
         assert_eq!(height, 37 + 48 + 4 * (cell.height + 5));
         // The strip comes first, at the top, and the lines below it, inside
         // the window, starting at the padding on the left.
-        let [strip, body, notice, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        let [strip, body, notice, edges] =
+            view.rows(&mut fonts, 1.0, whole((width, height))).unwrap();
         assert_eq!((strip.y, body.y), (0, 37));
         assert!(!body.glyphs.is_empty());
         let left = body.glyphs.iter().map(|glyph| glyph.x).min().unwrap();
@@ -434,7 +445,7 @@ mod tests {
         // A new theme colors the lines, the strip and the edges.
         let light = Theme::gnome(ColorScheme::Light, None, false);
         view.set_theme(&light);
-        let [strip, body, _, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        let [strip, body, _, edges] = view.rows(&mut fonts, 1.0, whole((width, height))).unwrap();
         assert_eq!(strip.backgrounds[0].color, light.strip.backdrop);
         assert!(
             body.glyphs
@@ -442,6 +453,55 @@ mod tests {
                 .all(|glyph| glyph.color == light.palette.foreground)
         );
         assert_eq!(edges.backgrounds[0].color, light.strip.line);
+    }
+
+    // Exercises the layout of the About window inside its surface.
+    // Simulates the window 25 px right of and 20 px below the corner of its
+    // surface, with a value under the pointer and the toast showing;
+    // skipped when fontconfig is missing.
+    #[test]
+    fn lays_out_the_window_inside_its_area() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let theme = Theme::gnome(ColorScheme::Dark, None, false);
+        let mut view = AboutView::new("About rappel", build(true), &theme);
+        view.set_hover(Some(1));
+        view.set_toast(true);
+        let size = view.size(&mut fonts, 1.0).unwrap();
+        let spots = |rows: &[Row<'_>]| -> Vec<(i32, i32)> {
+            rows.iter()
+                .flat_map(|row| {
+                    let rects = row.backgrounds.iter().map(|rect| (rect.x, rect.y));
+                    let corners = row.corners.iter().map(|corner| (corner.x, corner.y));
+                    let glyphs = row.glyphs.iter().map(|glyph| (glyph.x, glyph.y));
+                    let spots: Vec<_> = rects.chain(corners).chain(glyphs).collect();
+                    spots.into_iter().map(|(x, y)| (x, row.y + y))
+                })
+                .collect()
+        };
+        // Lay out the window at the corner of its surface, then inside it.
+        let cornered = spots(&view.rows(&mut fonts, 1.0, whole(size)).unwrap());
+        let hits = view.buttons.clone();
+        let area = Area {
+            x: 25,
+            y: 20,
+            width: size.0,
+            height: size.1,
+        };
+        let inside = spots(&view.rows(&mut fonts, 1.0, area).unwrap());
+        // Every fill, corner and glyph moves by the corner of the area, and
+        // so does what the pointer hits.
+        let moved: Vec<_> = cornered.iter().map(|&(x, y)| (x + 25, y + 20)).collect();
+        assert_eq!(inside, moved);
+        let moved: Vec<_> = hits
+            .iter()
+            .map(|&(line, hit)| {
+                let (x, y) = (hit.x + 25, hit.y + 20);
+                (line, Area { x, y, ..hit })
+            })
+            .collect();
+        assert_eq!(view.buttons, moved);
     }
 
     // Exercises the buttons of the About window.
@@ -458,7 +518,7 @@ mod tests {
         let size = view.size(&mut fonts, 1.0).unwrap();
         // Lay out the window at rest and keep where each glyph starts, in
         // the coordinates of the window.
-        let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
+        let [_, body, _, _] = view.rows(&mut fonts, 1.0, whole(size)).unwrap();
         let inks: Vec<(i32, i32)> = body
             .glyphs
             .iter()
@@ -510,7 +570,7 @@ mod tests {
         // pointer hits.
         view.set_hover(Some(1));
         view.set_pressed(Some(2));
-        let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
+        let [_, body, _, _] = view.rows(&mut fonts, 1.0, whole(size)).unwrap();
         let colors: Vec<Rgba> = body
             .corners
             .iter()
@@ -533,7 +593,7 @@ mod tests {
         // At scale 2 the button is a cell and 2 px above and below it,
         // reaching 12 px past the value.
         let big = view.size(&mut fonts, 2.0).unwrap();
-        view.rows(&mut fonts, 2.0, big).unwrap();
+        view.rows(&mut fonts, 2.0, whole(big)).unwrap();
         let value = view.place(&mut fonts, 2.0, "8da4e89a78-dirty", 0).unwrap();
         let (_, commit) = view.buttons[1];
         assert_eq!(commit.height, fonts.cell(2.0).unwrap().height + 4);
@@ -541,7 +601,7 @@ mod tests {
         // A build without git has no commit button.
         let mut bare = AboutView::new("About rappel", build(false), &theme);
         let size = bare.size(&mut fonts, 1.0).unwrap();
-        bare.rows(&mut fonts, 1.0, size).unwrap();
+        bare.rows(&mut fonts, 1.0, whole(size)).unwrap();
         assert_eq!(bare.buttons.len(), 2);
         assert_eq!(bare.value(1), Some("1763400000"));
     }
@@ -558,14 +618,14 @@ mod tests {
         let mut view = AboutView::new("About rappel", build(true), &theme);
         let size = view.size(&mut fonts, 1.0).unwrap();
         // At rest the values show no ring.
-        let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
+        let [_, body, _, _] = view.rows(&mut fonts, 1.0, whole(size)).unwrap();
         assert!(body.backgrounds.is_empty() && body.corners.is_empty());
         let (_, commit) = view.buttons[1];
         // Under the pointer a ring of 1 px in the border color goes around
         // the fill, over the fill as libadwaita draws it: the ring's shape,
         // then the fill 1 px inside it.
         view.set_hover(Some(1));
-        let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
+        let [_, body, _, _] = view.rows(&mut fonts, 1.0, whole(size)).unwrap();
         let colors: Vec<Rgba> = body
             .corners
             .iter()
@@ -592,7 +652,7 @@ mod tests {
         let mut view = AboutView::new("About rappel", build(true), &theme);
         let (width, height) = view.size(&mut fonts, 1.0).unwrap();
         view.set_toast(true);
-        let [_, _, notice, _] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        let [_, _, notice, _] = view.rows(&mut fonts, 1.0, whole((width, height))).unwrap();
         let cell = fonts.cell(1.0).unwrap();
         // The toast is a pill of libadwaita's toast color, centered, 24 px
         // above the bottom, 6 px above and below its text, with the text
@@ -628,7 +688,7 @@ mod tests {
         );
         // Once it is over, the toast goes.
         view.set_toast(false);
-        let [_, _, notice, _] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
+        let [_, _, notice, _] = view.rows(&mut fonts, 1.0, whole((width, height))).unwrap();
         assert!(notice.backgrounds.is_empty());
     }
 }
