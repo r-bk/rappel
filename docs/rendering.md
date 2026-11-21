@@ -300,7 +300,15 @@ steps:
    and cairo then keeps the desktop's hint style unless the font's is
    `none`, and takes the font's LCD filter
    ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L1935-L1945)).
-   rappel does the same (`Match::render_options`).
+   cairo also turns antialiasing off where the rules say `antialias` false,
+   and forces FreeType's autohinter where they say `autohint`. In a font
+   that stays antialiased, it turns hinting off where they say `hinting`
+   false, as for the hint style `none`, and leaves out embedded bitmaps
+   where they say `embeddedbitmap` false
+   ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L1767-L1909)).
+   It takes these from the match of each font it draws, a fallback too.
+   rappel does the same (`Match::render_options`, and `FontChain`, which
+   keeps the match of each face).
 2. **Shape.** harfrust, the Rust port of HarfBuzz (vision 10.2), turns the
    text of the cell into glyph numbers and their positions (`Shaper`). Each
    cell is shaped alone, so no ligature joins two cells.
