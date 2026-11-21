@@ -59,6 +59,7 @@ pub struct TabListColors {
     pub selected: Rgba,
     pub row_hover: Rgba,
     pub row_ring: Rgba,
+    pub text_selection: Rgba,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +208,7 @@ impl Theme {
                 } else {
                     Rgba::default()
                 },
+                text_selection: translucent(accent, 0.3),
             },
             about: AboutColors {
                 value: standalone(accent, scheme),

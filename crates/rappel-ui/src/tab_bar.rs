@@ -624,6 +624,11 @@ impl TabBarView {
         Some(f64::from(place.left + geometry.scroll))
     }
 
+    pub fn tab_left(&self, tab: usize) -> Option<i32> {
+        let geometry = self.geometry.as_ref()?;
+        Some(self.at.0 + geometry.place(tab)?.left)
+    }
+
     pub fn drag_range(&self, tab: usize) -> Option<(f64, f64)> {
         let geometry = self.geometry.as_ref()?;
         let place = geometry.place(tab)?;
@@ -1215,7 +1220,8 @@ mod tests {
         assert!(layout.over.fills.is_empty());
     }
 
-    // Exercises the places that a drag reads from the bar.
+    // Exercises the places that a drag and the field of a name read from
+    // the bar.
     // Simulates the bar of three tabs of different widths drawn at 10,300
     // in the scene.
     #[test]
@@ -1233,6 +1239,11 @@ mod tests {
         // the last tab, so the narrow one goes further.
         assert_eq!(view.drag_range(0), Some((0.0, 284.0)));
         assert_eq!(view.drag_range(1), Some((0.0, 476.0)));
+        // The left edge of a tab in the scene, where the field of its name
+        // opens.
+        assert_eq!(view.tab_left(0), Some(10));
+        assert_eq!(view.tab_left(2), Some(10 + 284));
+        assert_eq!(view.tab_left(3), None);
     }
 
     // Exercises the widths of tabs that fit their titles.
