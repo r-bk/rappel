@@ -155,6 +155,12 @@ Twenty-three steps, one pull request each, stacked where one builds on another:
      options, turns hinting off when the font's hint style is `none`, and
      takes the font's LCD filter, since GTK sets none
      ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L1911-L2002)).
+     It also follows the font's `antialias` and `autohint`, and in a font
+     that stays antialiased its `hinting` and `embeddedbitmap`, from the
+     match of each face, the bold, italic and fallback faces too
+     ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L1767-L1909)).
+     The fontconfig crate reads no yes/no values, so `pattern_bool` of
+     `rappel-unsafe` reads them, an item that the maintainer approved.
      The fontconfig crate runs the rules again before every match, so
      rappel runs them on a copy of the pattern first, to see whether they
      set a hint style.
@@ -996,6 +1002,12 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - From step 6 the hint style follows `font-hinting`, and a font whose
   fontconfig rules set the hint style `none` is drawn without hinting.
   Until now the hint style was always slight.
+- Once `pattern_bool` came, after step 6, a font whose fontconfig rules
+  say `antialias` or `hinting` false, `autohint` true or `embeddedbitmap`
+  false is drawn as cairo draws it, and the bold, italic and fallback faces
+  take the render settings of their own match. Until then rappel ignored
+  those four values, and every face took the settings of the regular
+  face.
 - From step 6 the strip of window mode and the About window draw the
   interface font: Ubuntu Sans 11 on Ubuntu, Adwaita Sans 11 on GNOME,
   always in grayscale. Until now they drew Ubuntu Mono 13, the title in
@@ -1113,13 +1125,6 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   size grows by as much.
 
 ## Known issues
-
-- From step 6 rappel does not follow fontconfig's `antialias`, `hinting`,
-  `autohint` and `embeddedbitmap` for a font, which cairo reads: the
-  fontconfig crate reads no boolean values, and an item of `rappel-unsafe`
-  that reads them waits for the maintainer's approval. Every face, the
-  fallbacks too, takes the render options of the match of the main font,
-  where cairo takes those of each face.
 
 - From step 6 rappel drops the width of a font name, such as `Condensed`
   in `Roboto Condensed 11`, and matches the face of normal width, where
