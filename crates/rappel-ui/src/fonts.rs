@@ -7,7 +7,7 @@ use std::{
 
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, GlyphCache,
-    GlyphKey, HintStyle, Match, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant,
+    GlyphKey, HintStyle, LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant,
     Strokes, Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, strokes,
 };
 
@@ -61,7 +61,6 @@ pub struct Fonts {
     discovery: Discovery,
     chains: [FontChain; 4],
     spec: FontSpec,
-    found: Match,
     raster: RasterKind,
     size: Option<Size>,
     shaper: Shaper,
@@ -71,34 +70,31 @@ pub struct Fonts {
 struct Size {
     scale: f64,
     pixels: f64,
-    render: RenderOptions,
     cell: CellMetrics,
     strokes: Strokes,
-    rasterizers: HashMap<(PathBuf, u32), Result<Raster, ErrorKind>>,
+    rasterizers: HashMap<RasterKey, Result<Raster, ErrorKind>>,
 }
 
 impl Fonts {
     pub fn new(spec: &FontSpec, raster: RasterKind) -> Result<Fonts, Error> {
         let discovery = Discovery::new()?;
-        let chain = |style| -> Result<(FontChain, Match), Error> {
+        let chain = |style| -> Result<FontChain, Error> {
             let query = query(spec, style);
             let found = discovery.best(&query)?;
             let face = Face::load(&found.candidate.path, found.candidate.index)?;
-            Ok((FontChain::new(query, face), found))
+            Ok(FontChain::new(query, face, found))
         };
-        let (regular, found) = chain(FontStyle::Regular)?;
         let chains = [
-            regular,
-            chain(FontStyle::Bold)?.0,
-            chain(FontStyle::Italic)?.0,
-            chain(FontStyle::BoldItalic)?.0,
+            chain(FontStyle::Regular)?,
+            chain(FontStyle::Bold)?,
+            chain(FontStyle::Italic)?,
+            chain(FontStyle::BoldItalic)?,
         ];
         Ok(Fonts {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             discovery,
             chains,
             spec: spec.clone(),
-            found,
             raster,
             size: None,
             shaper: Shaper::default(),
@@ -126,14 +122,11 @@ impl Fonts {
         let Fonts {
             chains,
             spec,
-            found,
             raster,
             size,
             ..
         } = self;
-        sized(size, scale, || {
-            Size::new(chains[0].primary(), spec, found, *raster, scale)
-        })
+        sized(size, scale, || Size::new(&chains[0], spec, *raster, scale))
     }
 
     pub fn place(
@@ -151,16 +144,13 @@ impl Fonts {
             discovery,
             chains,
             spec,
-            found,
             raster,
             size,
             shaper,
             glyphs,
             ..
         } = self;
-        let size = sized(size, scale, || {
-            Size::new(chains[0].primary(), spec, found, *raster, scale)
-        })?;
+        let size = sized(size, scale, || Size::new(&chains[0], spec, *raster, scale))?;
         if text.len() == first.len_utf8() && is_drawn(first) {
             let CellMetrics {
                 width,
@@ -177,14 +167,15 @@ impl Fonts {
             });
             return Ok(f64::from(width));
         }
-        let face = chains[style as usize].face_for(discovery, first);
+        let (face, found) = chains[style as usize].font_for(discovery, first);
+        let render = found.render_options(spec.antialias, spec.hint_style, size.pixels);
         let units = size.pixels / f64::from(face.font().units_per_em());
         let mut pen = 0.0;
         for glyph in shaper.shape(face, text)? {
             let (x, phase) = phase_of(left + (pen + f64::from(glyph.x_offset)) * units);
-            let key = GlyphKey::new(face, glyph.glyph, &size.render, phase);
+            let key = GlyphKey::new(face, glyph.glyph, &render, phase);
             let bitmap = glyphs.glyph(key, || {
-                rasterizer(&mut size.rasterizers, *raster, face, &size.render)?
+                rasterizer(&mut size.rasterizers, *raster, face, &render)?
                     .render(glyph.glyph, phase)
             })?;
             let lift = (f64::from(glyph.y_offset) * units).round() as i32;
@@ -202,20 +193,21 @@ impl Fonts {
 
 impl Size {
     fn new(
-        primary: &Face,
+        chain: &FontChain,
         spec: &FontSpec,
-        found: &Match,
         raster: RasterKind,
         scale: f64,
     ) -> Result<Size, Error> {
+        let primary = chain.primary();
         let pixels = spec.points * spec.dpi / 72.0 * scale;
-        let render = found.render_options(spec.antialias, spec.hint_style, pixels);
+        let render = chain
+            .primary_match()
+            .render_options(spec.antialias, spec.hint_style, pixels);
         let mut rasterizers = HashMap::new();
         let cell = cell_metrics(rasterizer(&mut rasterizers, raster, primary, &render)?)?;
         Ok(Size {
             scale,
             pixels,
-            render,
             cell,
             strokes: strokes(primary, pixels, cell),
             rasterizers,
@@ -260,21 +252,47 @@ fn query(spec: &FontSpec, style: FontStyle) -> FontQuery {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct RasterKey {
+    path: PathBuf,
+    index: u32,
+    antialias: Antialias,
+    hint_style: HintStyle,
+    lcd_filter: LcdFilter,
+    autohint: bool,
+    bitmaps: bool,
+}
+
+impl RasterKey {
+    fn new(face: &Face, render: &RenderOptions) -> RasterKey {
+        RasterKey {
+            path: face.path().to_owned(),
+            index: face.index(),
+            antialias: render.antialias,
+            hint_style: render.hint_style,
+            lcd_filter: render.lcd_filter,
+            autohint: render.autohint,
+            bitmaps: render.bitmaps,
+        }
+    }
+}
+
 fn rasterizer<'a>(
-    rasterizers: &'a mut HashMap<(PathBuf, u32), Result<Raster, ErrorKind>>,
+    rasterizers: &'a mut HashMap<RasterKey, Result<Raster, ErrorKind>>,
     kind: RasterKind,
     face: &Face,
     render: &RenderOptions,
 ) -> Result<&'a mut Raster, Error> {
-    remembered(rasterizers, face, || Raster::new(kind, face, render))
+    let key = RasterKey::new(face, render);
+    remembered(rasterizers, key, || Raster::new(kind, face, render))
 }
 
-fn remembered<'a, R>(
-    made: &'a mut HashMap<(PathBuf, u32), Result<R, ErrorKind>>,
-    face: &Face,
+fn remembered<R>(
+    made: &mut HashMap<RasterKey, Result<R, ErrorKind>>,
+    key: RasterKey,
     make: impl FnOnce() -> Result<R, Error>,
-) -> Result<&'a mut R, Error> {
-    made.entry((face.path().to_owned(), face.index()))
+) -> Result<&mut R, Error> {
+    made.entry(key)
         .or_insert_with(|| make().map_err(|error| error.kind()))
         .as_mut()
         .map_err(|kind| (*kind).into())
@@ -311,12 +329,56 @@ mod tests {
             FREETYPE_FAILED.into()
         };
         // The first request tries to set the face up, and fails.
-        let first = remembered(&mut made, &face, failing).unwrap_err();
+        let render = RenderOptions {
+            pixels: 17.0,
+            antialias: Antialias::Gray,
+            hint_style: HintStyle::Slight,
+            lcd_filter: LcdFilter::Default,
+            autohint: false,
+            bitmaps: true,
+        };
+        let key = RasterKey::new(&face, &render);
+        let first = remembered(&mut made, key.clone(), failing).unwrap_err();
         assert_eq!(first.kind(), FREETYPE_FAILED);
         // The second fails with the same kind without trying again.
-        let second = remembered(&mut made, &face, failing).unwrap_err();
+        let second = remembered(&mut made, key, failing).unwrap_err();
         assert_eq!(second.kind(), FREETYPE_FAILED);
         assert_eq!(tries.get(), 1);
+    }
+
+    // Exercises the rasterizers that Fonts keeps per face and render
+    // settings.
+    // Simulates one font file that two chains match with other settings,
+    // as when fontconfig's rules give the autohinter to a font in one of
+    // them.
+    #[test]
+    fn sets_up_a_face_once_per_render_settings() {
+        let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        let mut made = HashMap::new();
+        let tries = Cell::new(0);
+        let making = || -> Result<(), Error> {
+            tries.set(tries.get() + 1);
+            Ok(())
+        };
+        let render = RenderOptions {
+            pixels: 17.0,
+            antialias: Antialias::Gray,
+            hint_style: HintStyle::Slight,
+            lcd_filter: LcdFilter::Default,
+            autohint: false,
+            bitmaps: true,
+        };
+        let autohinted = RenderOptions {
+            autohint: true,
+            ..render
+        };
+        // Each of the two settings sets the face up.
+        remembered(&mut made, RasterKey::new(&face, &render), making).unwrap();
+        remembered(&mut made, RasterKey::new(&face, &autohinted), making).unwrap();
+        assert_eq!(tries.get(), 2);
+        // The first settings again find the face set up.
+        remembered(&mut made, RasterKey::new(&face, &render), making).unwrap();
+        assert_eq!(tries.get(), 2);
     }
 
     // Exercises the glyphs that Fonts keeps across frames and scales, and

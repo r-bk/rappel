@@ -166,6 +166,15 @@ pub struct Match {
 }
 
 impl Match {
+    pub fn unmatched(candidate: Candidate) -> Match {
+        Match {
+            candidate,
+            hint_style: None,
+            lcd_filter: None,
+            flags: FontFlags::default(),
+        }
+    }
+
     pub fn render_options(
         &self,
         antialias: Antialias,
@@ -264,12 +273,7 @@ impl Discovery {
                 ..found
             })
         } else {
-            Ok(Match {
-                candidate: candidate.clone(),
-                hint_style: None,
-                lcd_filter: None,
-                flags: FontFlags::default(),
-            })
+            Ok(Match::unmatched(candidate.clone()))
         }
     }
 
