@@ -639,9 +639,10 @@ classDiagram
   more (`ControlsView` in `controls.rs`); and while it shows, the tab list
   over the terminal, in two more (`TabListView` in `tab_list.rs`); and
   last, the line along the edges of the band (`Frame::lines` in
-  `crates/rappel/src/frame.rs`). While tabs open, close or move, the main
-  loop draws a frame at each frame callback, and gives the tab bar the
-  places of the tabs at that time (`crates/rappel/src/moves.rs`). The
+  `crates/rappel/src/frame.rs`). While tabs open, close, move or change
+  width, the main loop draws a frame at each frame callback, and gives the
+  tab bar the places and widths of the tabs at that time
+  (`crates/rappel/src/moves.rs`). The
   offset does not move them and the area does not cut them. The terminal
   view lays the terminal out beside the tab bar, at the place in the scene
   that the binary gives it, and the binary draws the terminal of the tab
