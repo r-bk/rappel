@@ -4,10 +4,11 @@ use std::{
 };
 
 use fontconfig::{
-    FC_DPI, FC_FAMILY, FC_FILE, FC_FONTFORMAT, FC_HINT_STYLE, FC_LCD_FILTER, FC_SIZE, FC_SLANT,
-    FC_STYLE, FC_WEIGHT, FontFormat, Fontconfig, FontconfigError, Pattern, UnicodeCoverage,
+    FC_ANTIALIAS, FC_AUTOHINT, FC_DPI, FC_EMBEDDED_BITMAP, FC_FAMILY, FC_FILE, FC_FONTFORMAT,
+    FC_HINT_STYLE, FC_HINTING, FC_LCD_FILTER, FC_SIZE, FC_SLANT, FC_STYLE, FC_WEIGHT, FontFormat,
+    Fontconfig, FontconfigError, Pattern, UnicodeCoverage,
 };
-use rappel_unsafe::FontCharset;
+use rappel_unsafe::{FontCharset, pattern_bool};
 
 use crate::{Antialias, Error, RenderOptions, errors::kind::*};
 
@@ -137,11 +138,31 @@ pub struct Candidate {
     pub index: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FontFlags {
+    pub antialias: bool,
+    pub hinting: bool,
+    pub autohint: bool,
+    pub embedded_bitmap: bool,
+}
+
+impl Default for FontFlags {
+    fn default() -> Self {
+        FontFlags {
+            antialias: true,
+            hinting: true,
+            autohint: false,
+            embedded_bitmap: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Match {
     pub candidate: Candidate,
     pub hint_style: Option<HintStyle>,
     pub lcd_filter: Option<LcdFilter>,
+    pub flags: FontFlags,
 }
 
 impl Match {
@@ -151,14 +172,23 @@ impl Match {
         hint_style: HintStyle,
         pixels: f64,
     ) -> RenderOptions {
+        let flags = self.flags;
+        let unhinted = !flags.hinting || matches!(self.hint_style, Some(HintStyle::None));
         RenderOptions {
             pixels,
-            antialias,
-            hint_style: match self.hint_style {
-                Some(HintStyle::None) => HintStyle::None,
-                _ => hint_style,
+            antialias: if flags.antialias {
+                antialias
+            } else {
+                Antialias::None
+            },
+            hint_style: if flags.antialias && unhinted {
+                HintStyle::None
+            } else {
+                hint_style
             },
             lcd_filter: self.lcd_filter.unwrap_or(LcdFilter::Default),
+            autohint: flags.autohint,
+            bitmaps: flags.embedded_bitmap || !flags.antialias,
         }
     }
 }
@@ -238,6 +268,7 @@ impl Discovery {
                 candidate: candidate.clone(),
                 hint_style: None,
                 lcd_filter: None,
+                flags: FontFlags::default(),
             })
         }
     }
@@ -332,12 +363,25 @@ fn read_match(pattern: &Pattern) -> Result<Match, Error> {
             .get_int(FC_LCD_FILTER)
             .ok()
             .and_then(LcdFilter::from_fontconfig),
+        flags: read_flags(pattern),
     })
+}
+
+fn read_flags(pattern: &Pattern) -> FontFlags {
+    let flag = |name, absent| pattern_bool(pattern, name).unwrap_or(absent);
+    let absent = FontFlags::default();
+    FontFlags {
+        antialias: flag(FC_ANTIALIAS, absent.antialias),
+        hinting: flag(FC_HINTING, absent.hinting),
+        autohint: flag(FC_AUTOHINT, absent.autohint),
+        embedded_bitmap: flag(FC_EMBEDDED_BITMAP, absent.embedded_bitmap),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SubpixelOrder;
 
     fn ubuntu_mono(weight: Weight) -> FontQuery {
         FontQuery {
@@ -359,9 +403,9 @@ mod tests {
     }
 
     // Exercises how the desktop's options meet those of the matched font.
-    // Simulates cairo's _cairo_ft_options_merge for GTK 3's options, which
-    // always name the antialiasing and the hint style and never the LCD
-    // filter.
+    // Simulates cairo's _get_pattern_ft_options and _cairo_ft_options_merge
+    // for GTK 3's options, which always name the antialiasing and the hint
+    // style and never the LCD filter.
     #[test]
     fn merges_the_options_as_cairo_does() {
         let found = |hint_style, lcd_filter| Match {
@@ -373,6 +417,7 @@ mod tests {
             },
             hint_style,
             lcd_filter,
+            flags: FontFlags::default(),
         };
         let gray = Antialias::Gray;
         // The desktop's hint style wins over the font's, whatever it is.
@@ -395,6 +440,75 @@ mod tests {
         assert_eq!(options.lcd_filter, LcdFilter::Light);
         let options = found(None, None).render_options(gray, HintStyle::Slight, 17.0);
         assert_eq!(options.lcd_filter, LcdFilter::Default);
+        // A font that fontconfig's rules leave alone takes the desktop's
+        // options and keeps its embedded bitmaps.
+        let flagged = |flags| Match {
+            flags,
+            ..found(None, None)
+        };
+        let rgb = Antialias::Subpixel(SubpixelOrder::Rgb);
+        let defaults = FontFlags::default();
+        let options = flagged(defaults).render_options(rgb, HintStyle::Full, 17.0);
+        assert_eq!(
+            (
+                options.antialias,
+                options.hint_style,
+                options.autohint,
+                options.bitmaps
+            ),
+            (rgb, HintStyle::Full, false, true)
+        );
+        // A font denied antialiasing goes without, whatever the desktop
+        // asks. It keeps the desktop's hint style and its embedded bitmaps,
+        // even where the rules also deny them.
+        let aliased = FontFlags {
+            antialias: false,
+            hinting: false,
+            embedded_bitmap: false,
+            ..defaults
+        };
+        let options = flagged(aliased).render_options(rgb, HintStyle::Full, 17.0);
+        assert_eq!(
+            (options.antialias, options.hint_style, options.bitmaps),
+            (Antialias::None, HintStyle::Full, true)
+        );
+        // An aliased font whose hint style is none keeps the desktop's.
+        let options = Match {
+            flags: FontFlags {
+                antialias: false,
+                ..defaults
+            },
+            ..found(Some(HintStyle::None), None)
+        }
+        .render_options(rgb, HintStyle::Slight, 17.0);
+        assert_eq!(options.hint_style, HintStyle::Slight);
+        // An antialiased font denied hinting goes without.
+        let unhinted = FontFlags {
+            hinting: false,
+            ..defaults
+        };
+        let options = flagged(unhinted).render_options(rgb, HintStyle::Full, 17.0);
+        assert_eq!(options.hint_style, HintStyle::None);
+        // A font given the autohinter says so to the rasterizer, and one
+        // denied embedded bitmaps leaves them out.
+        let autohinted = FontFlags {
+            autohint: true,
+            embedded_bitmap: false,
+            ..defaults
+        };
+        let options = flagged(autohinted).render_options(rgb, HintStyle::Full, 17.0);
+        assert_eq!((options.autohint, options.bitmaps), (true, false));
+        // A font denied embedded bitmaps leaves them out also where the
+        // desktop turns antialiasing off.
+        let bare = FontFlags {
+            embedded_bitmap: false,
+            ..defaults
+        };
+        let options = flagged(bare).render_options(Antialias::None, HintStyle::Slight, 17.0);
+        assert_eq!(
+            (options.antialias, options.bitmaps),
+            (Antialias::None, false)
+        );
     }
 
     // Exercises the conversion from points to pixels.

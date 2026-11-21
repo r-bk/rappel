@@ -36,7 +36,7 @@ impl Skrifa {
             ScalerFont::unhinted(font.clone(), Some(ppem)).outline_source(),
             Some(OutlineSource::Cff | OutlineSource::Cff2 | OutlineSource::Type1)
         );
-        let scaler = match hinting(options.hint_style, options.antialias, postscript) {
+        let scaler = match hinting(options, postscript) {
             Some(hinting) => ScalerFont::hinted(font, ppem, hinting),
             None => ScalerFont::unhinted(font, Some(ppem)),
         };
@@ -143,11 +143,11 @@ impl Rasterizer for Skrifa {
     }
 }
 
-fn hinting(hint_style: HintStyle, antialias: Antialias, postscript: bool) -> Option<HintOptions> {
-    let target = match (hint_style, antialias) {
+fn hinting(options: &RenderOptions, postscript: bool) -> Option<HintOptions> {
+    let target = match (options.hint_style, options.antialias) {
         (HintStyle::None, _) => return None,
         (_, Antialias::None) => RasterTarget::Mono,
-        (HintStyle::Slight, _) if postscript => {
+        (HintStyle::Slight, _) if postscript && !options.autohint => {
             return Some(HintOptions::interpreter().with_target(RasterTarget::Light));
         }
         (HintStyle::Slight, _) => {
@@ -159,7 +159,12 @@ fn hinting(hint_style: HintStyle, antialias: Antialias, postscript: bool) -> Opt
         }
         (HintStyle::Full, Antialias::Subpixel(_)) => RasterTarget::Lcd,
     };
-    Some(HintOptions::auto_fallback().with_target(target))
+    let hinting = if options.autohint {
+        HintOptions::auto()
+    } else {
+        HintOptions::auto_fallback()
+    };
+    Some(hinting.with_target(target))
 }
 
 struct Outline {
@@ -333,6 +338,17 @@ mod tests {
     use super::*;
     use crate::SubpixelOrder;
 
+    fn options(hint_style: HintStyle, antialias: Antialias, autohint: bool) -> RenderOptions {
+        RenderOptions {
+            pixels: 17.0,
+            antialias,
+            hint_style,
+            lcd_filter: LcdFilter::Default,
+            autohint,
+            bitmaps: true,
+        }
+    }
+
     // Exercises the hinting for every hint style and antialiasing mode.
     // Simulates cairo's _cairo_ft_options_merge, which picks FreeType's load
     // target, for a TrueType font and for a PostScript one.
@@ -384,7 +400,7 @@ mod tests {
             (HintStyle::Full, vbgr, fallback(RasterTarget::VerticalLcd)),
         ] {
             assert_eq!(
-                hinting(style, antialias, false),
+                hinting(&options(style, antialias, false), false),
                 expected,
                 "{style:?} {antialias:?}"
             );
@@ -392,17 +408,33 @@ mod tests {
         // A PostScript font runs its own hints for slight hinting, and
         // otherwise hints as a TrueType font does.
         assert_eq!(
-            hinting(HintStyle::Slight, rgb, true),
+            hinting(&options(HintStyle::Slight, rgb, false), true),
             interpreter(RasterTarget::Light)
         );
         assert_eq!(
-            hinting(HintStyle::Slight, Antialias::None, true),
+            hinting(&options(HintStyle::Slight, Antialias::None, false), true),
             fallback(RasterTarget::Mono)
         );
         assert_eq!(
-            hinting(HintStyle::Full, rgb, true),
+            hinting(&options(HintStyle::Full, rgb, false), true),
             fallback(RasterTarget::Lcd)
         );
+        // A font that fontconfig gives autohint takes the autohinter, also
+        // where it would run its own hints, as FreeType's
+        // FT_LOAD_FORCE_AUTOHINT does; without hinting it stays unhinted.
+        assert_eq!(
+            hinting(&options(HintStyle::Slight, rgb, true), true),
+            auto(RasterTarget::Light)
+        );
+        assert_eq!(
+            hinting(&options(HintStyle::Full, rgb, true), false),
+            auto(RasterTarget::Lcd)
+        );
+        assert_eq!(
+            hinting(&options(HintStyle::Medium, Antialias::None, true), false),
+            auto(RasterTarget::Mono)
+        );
+        assert_eq!(hinting(&options(HintStyle::None, rgb, true), false), None);
     }
 
     // Exercises the guard in front of zeno.

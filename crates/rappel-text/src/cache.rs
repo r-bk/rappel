@@ -20,6 +20,8 @@ enum Key {
         antialias: Antialias,
         hint_style: HintStyle,
         lcd_filter: LcdFilter,
+        autohint: bool,
+        bitmaps: bool,
     },
     Drawn {
         ch: char,
@@ -42,6 +44,8 @@ impl GlyphKey {
             antialias: options.antialias,
             hint_style: options.hint_style,
             lcd_filter: options.lcd_filter,
+            autohint: options.autohint,
+            bitmaps: options.bitmaps,
         })
     }
 
@@ -160,6 +164,8 @@ mod tests {
             antialias: Antialias::Gray,
             hint_style: HintStyle::Slight,
             lcd_filter: LcdFilter::Default,
+            autohint: false,
+            bitmaps: true,
         }
     }
 
@@ -220,6 +226,24 @@ mod tests {
                 36,
                 &RenderOptions {
                     lcd_filter: LcdFilter::Light,
+                    ..base
+                },
+                0,
+            ),
+            GlyphKey::new(
+                &face,
+                36,
+                &RenderOptions {
+                    autohint: true,
+                    ..base
+                },
+                0,
+            ),
+            GlyphKey::new(
+                &face,
+                36,
+                &RenderOptions {
+                    bitmaps: false,
                     ..base
                 },
                 0,

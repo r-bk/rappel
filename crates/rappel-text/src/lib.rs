@@ -18,7 +18,9 @@ pub mod errors {
 pub use cache::{GlyphCache, GlyphKey};
 pub use chain::FontChain;
 pub use description::{FontDescription, FontSize};
-pub use discovery::{Candidate, Discovery, FontQuery, HintStyle, LcdFilter, Match, Slant, Weight};
+pub use discovery::{
+    Candidate, Discovery, FontFlags, FontQuery, HintStyle, LcdFilter, Match, Slant, Weight,
+};
 pub use drawn::{Icon, draw, draw_icon, is_drawn};
 pub use errors::Error;
 pub use face::{Face, FaceId};

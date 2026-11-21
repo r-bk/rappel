@@ -5,7 +5,8 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
 
 - The only IO is reading font files and asking fontconfig. No GPU, no
   windowing, no workspace crate other than `rappel-config` and
-  `rappel-unsafe`, whose `FontCharset` reads the charset of a font.
+  `rappel-unsafe`, whose `FontCharset` reads the charset of a font and
+  whose `pattern_bool` reads its yes/no values.
 - No panic on any font file, any text and any fontconfig answer: a font that
   cannot be read or parsed is an `Error` or a skipped fallback.
 - fontconfig is loaded at run time (`dlopen`), so building needs nothing
@@ -31,8 +32,14 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   every match, so `Discovery` runs them on a copy first to see what they
   set. `Match::render_options` merges as cairo's `_cairo_ft_options_merge`
   does, for the settings that rappel reads: the antialiasing and the hint
-  style are the caller's, the font's hint style `none` turns hinting off,
-  and the font's LCD filter applies.
+  style are the caller's, the font's `antialias` false turns antialiasing
+  off, its `autohint` forces the autohinter, and its LCD filter applies.
+  In a font that stays antialiased, its hint style `none` or `hinting`
+  false turns hinting off and its `embeddedbitmap` false keeps embedded
+  bitmaps out, since cairo's `_get_pattern_ft_options` reads these three
+  only there.
+  The skrifa rasterizer draws outlines only, so embedded bitmaps change
+  FreeType's glyphs alone.
 - A face index follows fontconfig and FreeType: the low 16 bits pick the face
   in a collection, the high bits the named instance, counted from 1, with 0
   for the default instance.

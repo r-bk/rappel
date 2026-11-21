@@ -1385,6 +1385,8 @@ mod tests {
             antialias: Antialias::Gray,
             hint_style: HintStyle::Slight,
             lcd_filter: LcdFilter::Default,
+            autohint: false,
+            bitmaps: true,
         };
         let bitmap = Rc::new(Bitmap {
             format: Format::Gray,
@@ -1453,6 +1455,8 @@ mod tests {
             antialias: Antialias::Gray,
             hint_style: HintStyle::Slight,
             lcd_filter: LcdFilter::Default,
+            autohint: false,
+            bitmaps: true,
         };
         let bitmap = Rc::new(Bitmap {
             format: Format::Gray,
