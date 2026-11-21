@@ -285,8 +285,8 @@ fn run(
     )?;
     log_font(fonts.spec(), "the terminal draws this font");
     let (mut ui_fonts, mut ui_refused) = font::set_up_or(
-        font::interface(&desktop),
-        &font::interface(&font::fallback(&desktop)),
+        font::interface(&desktop, subpixel),
+        &font::interface(&font::fallback(&desktop), subpixel),
         raster,
     )?;
     log_font(
@@ -555,7 +555,7 @@ fn run(
                             platform.set_min_size(min_width, min_height);
                         }
                     }
-                    let wanted = font::interface(&desktop);
+                    let wanted = font::interface(&desktop, subpixel);
                     if font::change(&mut ui_fonts, &mut ui_refused, wanted, raster, scale) {
                         log_font(
                             ui_fonts.spec(),

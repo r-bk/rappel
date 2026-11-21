@@ -37,7 +37,7 @@ pub fn terminal(desktop: &Desktop, setting: &FontSetting, subpixel: bool) -> Fon
     }
 }
 
-pub fn interface(desktop: &Desktop) -> FontSpec {
+pub fn interface(desktop: &Desktop, subpixel: bool) -> FontSpec {
     let description = FontDescription::parse(&desktop.font);
     let dpi = DPI * desktop.text_scaling;
     FontSpec {
@@ -46,8 +46,8 @@ pub fn interface(desktop: &Desktop) -> FontSpec {
         dpi,
         regular: description.weight,
         bold: Weight::BOLD,
-        antialias: Antialias::Gray,
-        hint_style: HintStyle::Slight,
+        antialias: antialias(desktop, subpixel),
+        hint_style: hint_style(desktop.hinting),
     }
 }
 
@@ -285,21 +285,21 @@ mod tests {
 
     // Exercises the interface font of the strip and the About window.
     // Simulates GNOME's Adwaita Sans 11 at a larger text size, with
-    // subpixel text and full hinting on the desktop, a light interface
-    // font, and a name without a family.
+    // subpixel text and full hinting on the desktop, a GPU that cannot
+    // blend subpixel text, a light interface font, and a name without a
+    // family.
     #[test]
     fn takes_the_desktops_interface_font() {
         // The family, the size and the weight of font-name, with bold at
-        // libadwaita's bold title, at the dpi of the terminal font, in
-        // grayscale with slight hinting whatever the desktop asks, as GTK 4
-        // draws by default.
+        // libadwaita's bold title, at the dpi of the terminal font, in the
+        // antialiasing and the hinting of the desktop, as the terminal font.
         let large = Desktop {
             text_scaling: 1.25,
             antialiasing: Antialiasing::Rgba,
             hinting: Hinting::Full,
             ..Desktop::default()
         };
-        let spec = interface(&large);
+        let spec = interface(&large, true);
         assert_eq!(
             spec,
             FontSpec {
@@ -308,23 +308,25 @@ mod tests {
                 dpi: 120.0,
                 regular: Weight::REGULAR,
                 bold: Weight::BOLD,
-                antialias: Antialias::Gray,
-                hint_style: HintStyle::Slight,
+                antialias: Antialias::Subpixel(SubpixelOrder::Rgb),
+                hint_style: HintStyle::Full,
             }
         );
+        // A GPU without dual-source blending draws it in gray.
+        assert_eq!(interface(&large, false).antialias, Antialias::Gray);
         // A light font keeps its weight, and its bold stays at 700.
         let light = Desktop {
             font: "Ubuntu Sans Light 10".to_owned(),
             ..Desktop::default()
         };
-        let spec = interface(&light);
+        let spec = interface(&light, true);
         assert_eq!((spec.regular, spec.bold), (Weight(300), Weight::BOLD));
         // Without a family, Sans.
         let bare = Desktop {
             font: "12".to_owned(),
             ..Desktop::default()
         };
-        assert_eq!(interface(&bare).family, "Sans");
+        assert_eq!(interface(&bare, true).family, "Sans");
     }
 
     // Exercises the antialiasing and the hinting of the terminal font.
