@@ -1,7 +1,30 @@
-use std::ptr::{self, NonNull};
+use std::{
+    ffi::CStr,
+    ptr::{self, NonNull},
+};
 
 use fontconfig::Pattern;
-use fontconfig_sys::{FcCharSet, FcResultMatch, constants::FC_CHARSET, ffi_dispatch, statics::LIB};
+use fontconfig_sys::{
+    FcBool, FcCharSet, FcResultMatch, constants::FC_CHARSET, ffi_dispatch, statics::LIB,
+};
+
+pub fn pattern_bool(pattern: &Pattern<'_>, object: &CStr) -> Option<bool> {
+    let mut value: FcBool = 0;
+    // SAFETY: `pattern` holds a reference to a live `FcPattern`, which
+    // FcPatternGetBool only reads, and `object` is a C string that outlives
+    // the call. It writes one `FcBool` into `value`, and only on a match.
+    let result = unsafe {
+        ffi_dispatch!(
+            LIB,
+            FcPatternGetBool,
+            pattern.as_ptr().cast_mut(),
+            object.as_ptr(),
+            0,
+            &mut value
+        )
+    };
+    (result == FcResultMatch).then_some(value != 0)
+}
 
 pub struct FontCharset {
     charset: NonNull<FcCharSet>,
@@ -53,9 +76,42 @@ impl Drop for FontCharset {
 
 #[cfg(test)]
 mod tests {
-    use fontconfig::{CharSet, FC_FAMILY, Fontconfig, Pattern};
+    use fontconfig::{
+        CharSet, FC_ANTIALIAS, FC_AUTOHINT, FC_FAMILY, FC_HINTING, Fontconfig, Pattern,
+    };
+    use fontconfig_sys::{ffi_dispatch, statics::LIB};
 
-    use super::FontCharset;
+    use super::{FontCharset, pattern_bool};
+
+    // Exercises the yes/no values of a pattern: one that the pattern holds
+    // reads back, false or true, and one that it lacks or holds as another
+    // type reads as none.
+    // Simulates the render settings that fontconfig's rules leave in the
+    // match of a font, with a pattern parsed from a font name.
+    #[test]
+    fn reads_the_boolean_values_of_a_pattern() {
+        let Some(fc) = Fontconfig::new() else {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        };
+        // Parse a name that turns antialiasing off and hinting on.
+        let name = c"sans:antialias=false:hinting=true";
+        // SAFETY: `name` is a C string, which FcNameParse only reads; it
+        // returns a new pattern, or null when it runs out of memory.
+        let parsed = unsafe { ffi_dispatch!(LIB, FcNameParse, name.as_ptr().cast()) };
+        assert!(!parsed.is_null());
+        // SAFETY: `parsed` is a live pattern. `from_pattern` takes a
+        // reference of its own, so the one that FcNameParse gave goes back.
+        let pattern = unsafe { Pattern::from_pattern(&fc, parsed) };
+        // SAFETY: this gives back the reference that FcNameParse returned,
+        // once; `pattern` holds its own.
+        unsafe { ffi_dispatch!(LIB, FcPatternDestroy, parsed) };
+        // Read the two values back, and two that are no yes/no values.
+        assert_eq!(pattern_bool(&pattern, FC_ANTIALIAS), Some(false));
+        assert_eq!(pattern_bool(&pattern, FC_HINTING), Some(true));
+        assert_eq!(pattern_bool(&pattern, FC_AUTOHINT), None);
+        assert_eq!(pattern_bool(&pattern, FC_FAMILY), None);
+    }
 
     // Exercises the charset of a matched font: it covers a letter and not
     // a code point that Unicode leaves unassigned, also after the pattern
