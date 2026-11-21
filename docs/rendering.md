@@ -184,9 +184,10 @@ copies the rows that changed since the last frame, the damage, into a
 snapshot under a short lock (`Terminal::snapshot`, vision 7). The IO thread
 of the binary feeds `rappel-vt` what the shell prints ([Threads](#threads)).
 
-The view shows the screen, or older rows of the scrollback when the wheel
-or the touchpad scrolls back. The touchpad moves it as far as the fingers
-move, so it can stop between two rows. A snapshot of a view scrolled back
+The view shows the screen, or older rows of the scrollback when the wheel,
+the touchpad or a key that scrolls the view (`docs/keyboard.md`) scrolls
+back. The touchpad moves it as far as the fingers move, so it can stop
+between two rows. A snapshot of a view scrolled back
 holds one row more, the row below the view, and the fraction of a row by
 which the rows move up, so that part of that row comes in at the bottom
 (`Terminal::scroll_view_by`).

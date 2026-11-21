@@ -2,7 +2,7 @@ use std::ops::RangeInclusive;
 
 use rappel_config::{Group, Node};
 use rappel_linux::key_named;
-use rappel_vt::{Key, KeyAction, KeyEvent, KeypadKey, Mods};
+use rappel_vt::{Key, KeyAction, KeyEvent, KeypadKey, Mods, Terminal};
 
 const MODS: [(&str, Mods); 4] = [
     ("Ctrl", Mods::CTRL),
@@ -22,7 +22,7 @@ const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
 const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
 const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
 const PLACES: RangeInclusive<i64> = 1..=99;
-const ACTIONS: [(&str, Binding); 10] = [
+const ACTIONS: [(&str, Binding); 18] = [
     ("copy", Binding::Copy),
     ("paste", Binding::Paste),
     ("new-tab", Binding::NewTab),
@@ -33,8 +33,16 @@ const ACTIONS: [(&str, Binding); 10] = [
     ("move-tab-right", Binding::MoveTabRight),
     ("tab-list", Binding::TabList),
     ("rename-tab", Binding::RenameTab),
+    ("scroll-page-up", Binding::ScrollPageUp),
+    ("scroll-page-down", Binding::ScrollPageDown),
+    ("scroll-line-up", Binding::ScrollLineUp),
+    ("scroll-line-down", Binding::ScrollLineDown),
+    ("scroll-to-top", Binding::ScrollToTop),
+    ("scroll-to-bottom", Binding::ScrollToBottom),
+    ("scroll-to-previous-prompt", Binding::ScrollToPreviousPrompt),
+    ("scroll-to-next-prompt", Binding::ScrollToNextPrompt),
 ];
-const DEFAULTS: [(&str, Binding); 19] = [
+const DEFAULTS: [(&str, Binding); 27] = [
     ("Ctrl+Shift+C", Binding::Copy),
     ("Ctrl+Shift+V", Binding::Paste),
     ("Ctrl+Shift+T", Binding::NewTab),
@@ -54,6 +62,14 @@ const DEFAULTS: [(&str, Binding); 19] = [
     ("Alt+9", Binding::Tab(8)),
     ("Ctrl+Shift+O", Binding::TabList),
     ("Ctrl+Shift+R", Binding::RenameTab),
+    ("Shift+Page_Up", Binding::ScrollPageUp),
+    ("Shift+Page_Down", Binding::ScrollPageDown),
+    ("Ctrl+Shift+Up", Binding::ScrollLineUp),
+    ("Ctrl+Shift+Down", Binding::ScrollLineDown),
+    ("Shift+Home", Binding::ScrollToTop),
+    ("Shift+End", Binding::ScrollToBottom),
+    ("Ctrl+Shift+Left", Binding::ScrollToPreviousPrompt),
+    ("Ctrl+Shift+Right", Binding::ScrollToNextPrompt),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,13 +85,39 @@ pub enum Binding {
     Tab(usize),
     TabList,
     RenameTab,
+    ScrollPageUp,
+    ScrollPageDown,
+    ScrollLineUp,
+    ScrollLineDown,
+    ScrollToTop,
+    ScrollToBottom,
+    ScrollToPreviousPrompt,
+    ScrollToNextPrompt,
 }
 
 impl Binding {
     fn repeats(self) -> bool {
+        self.scrolls()
+            || matches!(
+                self,
+                Binding::PreviousTab
+                    | Binding::NextTab
+                    | Binding::MoveTabLeft
+                    | Binding::MoveTabRight
+            )
+    }
+
+    fn scrolls(self) -> bool {
         matches!(
             self,
-            Binding::PreviousTab | Binding::NextTab | Binding::MoveTabLeft | Binding::MoveTabRight
+            Binding::ScrollPageUp
+                | Binding::ScrollPageDown
+                | Binding::ScrollLineUp
+                | Binding::ScrollLineDown
+                | Binding::ScrollToTop
+                | Binding::ScrollToBottom
+                | Binding::ScrollToPreviousPrompt
+                | Binding::ScrollToNextPrompt
         )
     }
 }
@@ -225,11 +267,14 @@ impl Bindings {
         self.map = map;
     }
 
-    pub fn take(&mut self, event: &KeyEvent) -> Option<Taken> {
+    pub fn take(&mut self, event: &KeyEvent, normal: impl FnOnce() -> bool) -> Option<Taken> {
         let held = self.held.filter(|&(key, _)| key == event.key);
         match event.action {
             KeyAction::Press => {
                 let action = self.map.find(event)?;
+                if action.scrolls() && !normal() {
+                    return None;
+                }
                 self.held = Some((event.key, action));
                 Some(Taken::Bound(action))
             }
@@ -264,6 +309,23 @@ pub fn list_key(event: &KeyEvent) -> Option<ListKey> {
             (!event.text.is_empty() && !chord).then_some(ListKey::Type)
         }
     }
+}
+
+pub fn scroll(binding: Binding, terminal: &mut Terminal) -> bool {
+    let before = (terminal.view_offset(), terminal.view_fraction());
+    let page = usize::from(terminal.rows());
+    match binding {
+        Binding::ScrollPageUp => terminal.scroll_view_up(page),
+        Binding::ScrollPageDown => terminal.scroll_view_down(page),
+        Binding::ScrollLineUp => terminal.scroll_view_up(1),
+        Binding::ScrollLineDown => terminal.scroll_view_down(1),
+        Binding::ScrollToTop => terminal.scroll_view_up(usize::MAX),
+        Binding::ScrollToBottom => terminal.scroll_view_to_bottom(),
+        Binding::ScrollToPreviousPrompt => terminal.scroll_view_to_previous_prompt(),
+        Binding::ScrollToNextPrompt => terminal.scroll_view_to_next_prompt(),
+        _ => {}
+    }
+    (terminal.view_offset(), terminal.view_fraction()) != before
 }
 
 fn defaults() -> Vec<(Chord, Binding)> {
@@ -348,6 +410,8 @@ mod tests {
     use rappel_config::Config;
 
     use super::*;
+
+    const PROMPT: &str = "\x1b]133;A\x07";
 
     fn binding(event: &KeyEvent) -> Option<Binding> {
         KeyMap::default().find(event)
@@ -477,23 +541,32 @@ mod tests {
         };
         // The repeats of Ctrl+Page Down switch again.
         let press = event(Key::PageDown, KeyAction::Press, Mods::CTRL);
-        assert_eq!(bindings.take(&press), Some(Taken::Bound(Binding::NextTab)));
+        assert_eq!(
+            bindings.take(&press, || true),
+            Some(Taken::Bound(Binding::NextTab))
+        );
         let repeat = event(Key::PageDown, KeyAction::Repeat, Mods::CTRL);
-        assert_eq!(bindings.take(&repeat), Some(Taken::Bound(Binding::NextTab)));
+        assert_eq!(
+            bindings.take(&repeat, || true),
+            Some(Taken::Bound(Binding::NextTab))
+        );
         let release = event(Key::PageDown, KeyAction::Release, Mods::CTRL);
-        assert_eq!(bindings.take(&release), Some(Taken::Held));
+        assert_eq!(bindings.take(&release, || true), Some(Taken::Held));
         // The repeats of Ctrl+Shift+T open nothing more.
         let both = Mods::CTRL | Mods::SHIFT;
         let t = KeyEvent {
             action: KeyAction::Press,
             ..key(Key::Char('t'), both, Some('t'))
         };
-        assert_eq!(bindings.take(&t), Some(Taken::Bound(Binding::NewTab)));
+        assert_eq!(
+            bindings.take(&t, || true),
+            Some(Taken::Bound(Binding::NewTab))
+        );
         let again = KeyEvent {
             action: KeyAction::Repeat,
             ..t.clone()
         };
-        assert_eq!(bindings.take(&again), Some(Taken::Held));
+        assert_eq!(bindings.take(&again, || true), Some(Taken::Held));
     }
 
     // Exercises the repeats and the release of a key that copies or pastes,
@@ -512,24 +585,30 @@ mod tests {
         };
         // The press pastes, and its repeat is kept.
         let press = event('v', KeyAction::Press, both);
-        assert_eq!(bindings.take(&press), Some(Taken::Bound(Binding::Paste)));
+        assert_eq!(
+            bindings.take(&press, || true),
+            Some(Taken::Bound(Binding::Paste))
+        );
         let repeat = event('v', KeyAction::Repeat, both);
-        assert_eq!(bindings.take(&repeat), Some(Taken::Held));
+        assert_eq!(bindings.take(&repeat, || true), Some(Taken::Held));
         // Its release is kept too, with Ctrl and Shift let go before it.
         let release = event('v', KeyAction::Release, none);
-        assert_eq!(bindings.take(&release), Some(Taken::Held));
+        assert_eq!(bindings.take(&release, || true), Some(Taken::Held));
         // V alone goes to the shell again, its release too.
         let alone = event('v', KeyAction::Press, none);
-        assert_eq!(bindings.take(&alone), None);
-        assert_eq!(bindings.take(&release), None);
+        assert_eq!(bindings.take(&alone, || true), None);
+        assert_eq!(bindings.take(&release, || true), None);
         // Another key typed while C is held goes to the shell, and the
         // release of C is still kept.
         let copy = event('c', KeyAction::Press, both);
-        assert_eq!(bindings.take(&copy), Some(Taken::Bound(Binding::Copy)));
+        assert_eq!(
+            bindings.take(&copy, || true),
+            Some(Taken::Bound(Binding::Copy))
+        );
         let other = event('x', KeyAction::Press, both);
-        assert_eq!(bindings.take(&other), None);
+        assert_eq!(bindings.take(&other, || true), None);
         let done = event('c', KeyAction::Release, none);
-        assert_eq!(bindings.take(&done), Some(Taken::Held));
+        assert_eq!(bindings.take(&done, || true), Some(Taken::Held));
     }
 
     fn read(text: &str) -> (KeyMap, Vec<String>) {
@@ -666,5 +745,74 @@ mod tests {
         assert_eq!(letter('t', both), Some(Binding::NewTab));
         assert_eq!(letter('0', Mods::ALT), None);
         assert_eq!(letter('p', both), Some(Binding::Paste));
+    }
+
+    // Exercises the keys that scroll the view, with the defaults of VTE.
+    // Simulates a shell that marks two prompts with OSC 133 A and printed
+    // more than a screen, and a user who goes through its output by pages,
+    // by rows, to the top and the bottom, and from prompt to prompt.
+    #[test]
+    fn scrolls_the_view_with_the_keys_of_vte() {
+        let map = KeyMap::default();
+        let mut terminal = Terminal::new(10, 3);
+        // Print twelve rows, with a prompt on the first and the seventh: ten
+        // of them go to the scrollback.
+        for line in 1..=12 {
+            let prompt = if line == 1 || line == 7 { PROMPT } else { "" };
+            terminal.advance(format!("{prompt}{line}\r\n").as_bytes());
+        }
+        let shift = Mods::SHIFT;
+        let both = Mods::CTRL | Mods::SHIFT;
+        let press = |key, mods, terminal: &mut Terminal| {
+            let binding = map.find(&self::key(key, mods, None)).unwrap();
+            (scroll(binding, terminal), terminal.view_offset())
+        };
+        // Shift+Page Up goes back a page of three rows, and Ctrl+Shift+Up a
+        // row more.
+        assert_eq!(press(Key::PageUp, shift, &mut terminal), (true, 3));
+        assert_eq!(press(Key::Up, both, &mut terminal), (true, 4));
+        // Ctrl+Shift+Down and Shift+Page Down go forward, down to the screen.
+        assert_eq!(press(Key::Down, both, &mut terminal), (true, 3));
+        assert_eq!(press(Key::PageDown, shift, &mut terminal), (true, 0));
+        assert_eq!(press(Key::PageDown, shift, &mut terminal), (false, 0));
+        // Shift+Home goes to the oldest row, and Shift+End back to the
+        // screen.
+        assert_eq!(press(Key::Home, shift, &mut terminal), (true, 10));
+        assert_eq!(press(Key::End, shift, &mut terminal), (true, 0));
+        // Ctrl+Shift+Left goes up to the second prompt, then the first, and
+        // Ctrl+Shift+Right down to the second, and finds no third.
+        assert_eq!(press(Key::Left, both, &mut terminal), (true, 4));
+        assert_eq!(press(Key::Left, both, &mut terminal), (true, 10));
+        assert_eq!(press(Key::Right, both, &mut terminal), (true, 4));
+        assert_eq!(press(Key::Right, both, &mut terminal), (false, 4));
+    }
+
+    // Exercises a key that scrolls the view on the alternate screen.
+    // Simulates Shift+Page Up held in a full-screen program, which reads
+    // it, then on the normal screen, where it repeats, and Ctrl+Shift+T,
+    // which needs no screen.
+    #[test]
+    fn leaves_the_scroll_keys_to_full_screen_programs() {
+        let mut bindings = Bindings::default();
+        let event = |action| KeyEvent {
+            action,
+            ..key(Key::PageUp, Mods::SHIFT, None)
+        };
+        let (press, repeat, release) = (KeyAction::Press, KeyAction::Repeat, KeyAction::Release);
+        // On the alternate screen the press, its repeat and its release go
+        // to the program.
+        for action in [press, repeat, release] {
+            assert_eq!(bindings.take(&event(action), || false), None);
+        }
+        // On the normal screen the press scrolls, its repeat scrolls again,
+        // and its release is kept.
+        let page = Some(Taken::Bound(Binding::ScrollPageUp));
+        assert_eq!(bindings.take(&event(press), || true), page);
+        assert_eq!(bindings.take(&event(repeat), || true), page);
+        assert_eq!(bindings.take(&event(release), || true), Some(Taken::Held));
+        // A key that does not scroll does not ask for the screen.
+        let t = key(Key::Char('t'), Mods::CTRL | Mods::SHIFT, Some('t'));
+        let opened = bindings.take(&t, || unreachable!("Ctrl+Shift+T scrolls nothing"));
+        assert_eq!(opened, Some(Taken::Bound(Binding::NewTab)));
     }
 }

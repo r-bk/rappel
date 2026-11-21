@@ -177,7 +177,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   types no ASCII. While the tab list, the menu of a tab or the field of a
   name shows, its own keys come before the bindings, but the repeats and
   the release of a bound key, such as the one that opened it, stay with
-  the binding.
+  the binding. A key bound to a scroll of the view reaches the program on
+  the alternate screen, as in VTE, with its repeats and its release.
 - Each tab has its own shell, IO thread, terminal, view and snapshot
   (`Tab` in `tab.rs`). Only the active tab has the focus, is visible to
   its thread and is drawn; a tab that shows again lays out every row,
