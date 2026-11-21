@@ -1,15 +1,24 @@
-use std::f32::consts::FRAC_1_SQRT_2;
+use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
+
+use zeno::Command;
 
 use super::{canvas::Canvas, legacy::circle_path, powerline::polygon};
+
+const TILT: f32 = PI / 6.0;
+const SMALL: ((f32, f32), f32, f32) = ((8.0, 3.5), 3.0, 1.25);
+const LARGE: ((f32, f32), f32, f32) = ((8.0, 10.5), 5.0, 3.0);
+const FILLET: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
     Search,
+    Descender(u8),
 }
 
 pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
     match icon {
         Icon::Search => search(canvas),
+        Icon::Descender(turn) => descender(canvas, turn),
     }
 }
 
@@ -26,6 +35,79 @@ fn search(canvas: &mut Canvas) {
         (from - side, from + side),
     ]));
     canvas.fill(&circle_path(to, to, unit));
+}
+
+fn descender(canvas: &mut Canvas, turn: u8) {
+    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
+    let (sin, cos) = (TILT + f32::from(turn) * PI / 32.0).sin_cos();
+    let place = |x: f32, y: f32| {
+        let (x, y) = (x - 8.0, y - 8.0);
+        [
+            (8.0 + x * cos - y * sin) * unit,
+            (8.0 + x * sin + y * cos) * unit,
+        ]
+    };
+    let ((small, r1, h1), (large, r2, h2)) = (SMALL, LARGE);
+    let gap = large.1 - small.1;
+    let rise = (gap * gap + (r1 + FILLET).powi(2) - (r2 + FILLET).powi(2)) / (2.0 * gap);
+    let side = ((r1 + FILLET).powi(2) - rise * rise).sqrt();
+    let (top, bottom) = (rise.atan2(side), (rise - gap).atan2(side));
+    let (left, right) = (
+        (small.0 - side, small.1 + rise),
+        (small.0 + side, small.1 + rise),
+    );
+    let mut path = vec![Command::MoveTo(
+        place(small.0 + r1 * top.cos(), small.1 + r1 * top.sin()).into(),
+    )];
+    arc(&mut path, &place, (small, r1), (top, -PI - 2.0 * top));
+    arc(&mut path, &place, (left, FILLET), (-top, top - bottom));
+    arc(
+        &mut path,
+        &place,
+        (large, r2),
+        (PI - bottom, 2.0 * bottom - PI),
+    );
+    arc(
+        &mut path,
+        &place,
+        (right, FILLET),
+        (PI + bottom, top - bottom),
+    );
+    path.push(Command::Close);
+    for (center, radius) in [(small, h1), (large, h2)] {
+        path.push(Command::MoveTo(place(center.0 + radius, center.1).into()));
+        arc(&mut path, &place, (center, radius), (0.0, TAU));
+        path.push(Command::Close);
+    }
+    canvas.fill(&path);
+}
+
+fn arc(
+    path: &mut Vec<Command>,
+    place: &impl Fn(f32, f32) -> [f32; 2],
+    ((x, y), radius): ((f32, f32), f32),
+    (from, sweep): (f32, f32),
+) {
+    let steps = (sweep.abs() / FRAC_PI_2).ceil().max(1.0);
+    let step = sweep / steps;
+    let handle = 4.0 / 3.0 * (step / 4.0).tan() * radius;
+    let point = |angle: f32, along: f32| {
+        let (sin, cos) = angle.sin_cos();
+        place(
+            x + radius * cos - along * sin,
+            y + radius * sin + along * cos,
+        )
+        .into()
+    };
+    for index in 0..steps as usize {
+        let start = from + step * index as f32;
+        let end = start + step;
+        path.push(Command::CurveTo(
+            point(start, handle),
+            point(end, -handle),
+            point(end, 0.0),
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -91,5 +173,112 @@ mod tests {
         // No pixels, or too many, give an empty bitmap.
         assert_eq!(draw_icon(Icon::Search, 0).width, 0);
         assert_eq!(draw_icon(Icon::Search, 5000).width, 0);
+    }
+
+    fn regions(grid: &[Vec<u8>]) -> (usize, Vec<(usize, f64, f64)>) {
+        let size = grid.len();
+        let mut seen = vec![vec![false; size]; size];
+        let (mut pieces, mut holes) = (0, Vec::new());
+        for start in 0..size * size {
+            let (x, y) = (start % size, start / size);
+            if seen[y][x] {
+                continue;
+            }
+            let lit = grid[y][x] > 127;
+            let (mut area, mut sum, mut edge) = (0, (0.0, 0.0), false);
+            let mut stack = vec![(x, y)];
+            seen[y][x] = true;
+            while let Some((x, y)) = stack.pop() {
+                area += 1;
+                sum = (sum.0 + x as f64 + 0.5, sum.1 + y as f64 + 0.5);
+                edge |= x == 0 || y == 0 || x == size - 1 || y == size - 1;
+                let near = [
+                    (x.wrapping_sub(1), y),
+                    (x + 1, y),
+                    (x, y.wrapping_sub(1)),
+                    (x, y + 1),
+                ];
+                for (x, y) in near {
+                    if x < size && y < size && !seen[y][x] && (grid[y][x] > 127) == lit {
+                        seen[y][x] = true;
+                        stack.push((x, y));
+                    }
+                }
+            }
+            if lit {
+                pieces += 1;
+            } else if !edge {
+                holes.push((area, sum.0 / area as f64, sum.1 / area as f64));
+            }
+        }
+        (pieces, holes)
+    }
+
+    // Exercises the descender at rest.
+    // Simulates the icon at 16 px, the size of the tab-list button's at
+    // scale 1, and at 32 px, where its holes are large enough to measure.
+    #[test]
+    fn draws_a_tilted_plate_with_two_holes() {
+        let bitmap = draw_icon(Icon::Descender(0), 16);
+        // The icon stays inside its square.
+        assert!(bitmap.left >= 0 && bitmap.top <= 0);
+        assert!(bitmap.left + bitmap.width as i32 <= 16);
+        assert!(bitmap.height as i32 - bitmap.top <= 16);
+        // The plate is one piece around two holes: a small one, the
+        // attachment hole, and one more than three times as large, the
+        // rope ring.
+        let (pieces, mut holes) = regions(&grid(&draw_icon(Icon::Descender(0), 32), 32));
+        assert_eq!(pieces, 1);
+        assert_eq!(holes.len(), 2, "{holes:?}");
+        holes.sort_by_key(|&(area, _, _)| area);
+        let [(small, sx, sy), (large, lx, ly)] = [holes[0], holes[1]];
+        assert!(3 * small < large, "{small} and {large} px");
+        // The small hole lies above the large one and to its right, 30
+        // degrees off the vertical, so that the plate does not stand as
+        // the digit 8 does.
+        let tilt = (sx - lx).atan2(ly - sy).to_degrees();
+        assert!((tilt - 30.0).abs() < 3.0, "{tilt} degrees");
+    }
+
+    // Exercises the turns of the descender.
+    // Simulates the icon a quarter and a half turn clockwise, in 32nds of
+    // a half turn.
+    #[test]
+    fn turns_the_descender_clockwise() {
+        let rest = grid(&draw_icon(Icon::Descender(0), 16), 16);
+        let quarter = grid(&draw_icon(Icon::Descender(16), 16), 16);
+        let half = grid(&draw_icon(Icon::Descender(32), 16), 16);
+        for y in 0..16 {
+            for x in 0..16 {
+                // A quarter turn takes what lies at the top to the right,
+                // and a half turn to the bottom. The turned curves cover
+                // the pixels at their edges a few levels apart.
+                let (a, b) = (quarter[y][x], rest[15 - x][y]);
+                assert!(a.abs_diff(b) <= 6, "{a} at {x},{y} and {b}");
+                let (a, b) = (half[y][x], rest[15 - y][15 - x]);
+                assert!(a.abs_diff(b) <= 6, "{a} at {x},{y} and {b}");
+            }
+        }
+        // The lower right of the rope ring at rest lies off the plate
+        // after a half turn, where the harness test of the tab list looks.
+        assert!(rest[13][9] > 200, "{}", rest[13][9]);
+        assert_eq!(half[13][9], 0);
+        // Each turn is an icon of its own.
+        assert_ne!(Icon::Descender(1), Icon::Descender(2));
+    }
+
+    // Exercises the sizes of the descender.
+    // Simulates the icon at scale 2, and at sizes without pixels or larger
+    // than a cell can be.
+    #[test]
+    fn scales_the_descender_with_its_size() {
+        let small = draw_icon(Icon::Descender(0), 16);
+        let large = draw_icon(Icon::Descender(0), 32);
+        // At twice the size the icon is about twice as wide and tall.
+        assert!(large.width.abs_diff(2 * small.width) <= 2);
+        assert!(large.height.abs_diff(2 * small.height) <= 2);
+        // No pixels, or too many, give an empty bitmap.
+        assert_eq!(draw_icon(Icon::Descender(0), 0).width, 0);
+        assert_eq!(draw_icon(Icon::Descender(0), 5000).width, 0);
     }
 }
