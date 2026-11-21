@@ -70,10 +70,9 @@ pub struct TabListColors {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AboutColors {
-    pub value: Rgba,
-    pub button: Rgba,
-    pub button_hover: Rgba,
-    pub button_active: Rgba,
+    pub hover: Rgba,
+    pub active: Rgba,
+    pub ring: Rgba,
     pub toast: Rgba,
     pub toast_text: Rgba,
 }
@@ -221,10 +220,13 @@ impl Theme {
                 text_selection: translucent(accent, 0.3),
             },
             about: AboutColors {
-                value: standalone(accent, scheme),
-                button: faded(standalone(accent, scheme), 0.1),
-                button_hover: faded(standalone(accent, scheme), 0.15),
-                button_active: faded(standalone(accent, scheme), 0.3),
+                hover: faded(ink, 0.07),
+                active: faded(ink, 0.16),
+                ring: if high_contrast {
+                    border
+                } else {
+                    Rgba::default()
+                },
                 toast: Rgba::opaque(0x50, 0x50, 0x53),
                 toast_text: Rgba::opaque(0xff, 0xff, 0xff),
             },
@@ -412,19 +414,13 @@ mod tests {
             [list.border, list.selected].map(hex),
             ["#000000/24", "#3584e4/40"]
         );
-        // The values of the About window take the standalone color of the
-        // accent, and their pills that color at 10%, 15% under the pointer
-        // and 30% while pressed, as libadwaita's buttons.
+        // The values of the About window take the foreground at 7% under
+        // the pointer and 16% while pressed, and no ring, as libadwaita's
+        // flat buttons.
         let about = theme.about;
         assert_eq!(
-            [
-                about.value,
-                about.button,
-                about.button_hover,
-                about.button_active
-            ]
-            .map(hex),
-            ["#81d0ff", "#81d0ff/1a", "#81d0ff/26", "#81d0ff/4d"]
+            [about.hover, about.active, about.ring].map(hex),
+            ["#ffffff/12", "#ffffff/29", "#000000/00"]
         );
         // The toast takes libadwaita's colors of a toast.
         assert_eq!(
@@ -504,17 +500,12 @@ mod tests {
             [list.border, list.selected].map(hex),
             ["#000000/24", "#3584e4/40"]
         );
-        // The values of the About window take the darker standalone blue.
+        // The fills of the values of the About window take the foreground
+        // at 7% and 16%, which is itself 80% opaque in the light style.
         let about = theme.about;
         assert_eq!(
-            [
-                about.value,
-                about.button,
-                about.button_hover,
-                about.button_active
-            ]
-            .map(hex),
-            ["#0461be", "#0461be/1a", "#0461be/26", "#0461be/4d"]
+            [about.hover, about.active].map(hex),
+            ["#000006/0e", "#000006/21"]
         );
         // The toast keeps its colors in the light style.
         assert_eq!(
@@ -560,13 +551,15 @@ mod tests {
             assert_eq!(high.tab_bar.line, faded(ink, 0.5));
             assert_eq!(high.tab_bar.divider, faded(ink, 0.5));
             assert_eq!(high.tab_list.border, faded(ink, 0.5));
-            // The window buttons, the close button of the About window and
-            // the selected row of the menu of a tab gain a ring in the
-            // border color, as libadwaita's window buttons and rows of a
-            // popover menu with high contrast.
+            // The window buttons, the close button of the About window, the
+            // selected row of the menu of a tab and the fills of the values
+            // of the About window gain a ring in the border color, as
+            // libadwaita's window buttons, rows of a popover menu and flat
+            // buttons with high contrast.
             assert_eq!(high.tab_bar.buttons.ring, faded(ink, 0.5));
             assert_eq!(high.strip.buttons.ring, faded(ink, 0.5));
             assert_eq!(high.tab_list.row_ring, faded(ink, 0.5));
+            assert_eq!(high.about.ring, faded(ink, 0.5));
             // The search icon of the tab list takes the foreground at 85%,
             // as libadwaita raises the icons of an entry.
             assert_eq!(high.tab_list.icon, faded(ink, 0.85));
@@ -594,6 +587,10 @@ mod tests {
                     border: Rgba::default(),
                     row_ring: Rgba::default(),
                     ..theme.tab_list
+                },
+                about: AboutColors {
+                    ring: Rgba::default(),
+                    ..theme.about
                 },
                 ..theme
             };
