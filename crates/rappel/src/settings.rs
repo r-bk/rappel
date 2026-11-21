@@ -6,7 +6,7 @@ use rappel_text::FontDescription;
 use rappel_ui::Theme;
 use tracing_subscriber::filter::{Directive, LevelFilter};
 
-use crate::{Error, errors::kind::*};
+use crate::{Error, bindings::KeyMap, errors::kind::*};
 
 const OPACITY: f64 = 1.0;
 const HIDE_ON_FOCUS_LOSS: bool = true;
@@ -36,6 +36,27 @@ pub const DEFAULTS: &str = r#"appearance {
 }
 hide-on-focus-loss #true
 log-level "warn"
+keys {
+    bind "Ctrl+Shift+C" { copy }
+    bind "Ctrl+Shift+V" { paste }
+    bind "Ctrl+Shift+T" { new-tab }
+    bind "Ctrl+Shift+W" { close-tab }
+    bind "Ctrl+Page_Up" { previous-tab }
+    bind "Ctrl+Page_Down" { next-tab }
+    bind "Ctrl+Shift+Page_Up" { move-tab-left }
+    bind "Ctrl+Shift+Page_Down" { move-tab-right }
+    bind "Alt+1" { switch-tab 1 }
+    bind "Alt+2" { switch-tab 2 }
+    bind "Alt+3" { switch-tab 3 }
+    bind "Alt+4" { switch-tab 4 }
+    bind "Alt+5" { switch-tab 5 }
+    bind "Alt+6" { switch-tab 6 }
+    bind "Alt+7" { switch-tab 7 }
+    bind "Alt+8" { switch-tab 8 }
+    bind "Alt+9" { switch-tab 9 }
+    bind "Ctrl+Shift+O" { tab-list }
+    bind "Ctrl+Shift+R" { rename-tab }
+}
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +149,7 @@ pub struct Settings {
     pub themes: Themes,
     pub font: FontSetting,
     pub log_level: String,
+    pub keys: KeyMap,
 }
 
 impl Default for Settings {
@@ -139,6 +161,7 @@ impl Default for Settings {
             themes: Themes::default(),
             font: FontSetting::default(),
             log_level: LOG_LEVEL.to_owned(),
+            keys: KeyMap::default(),
         }
     }
 }
@@ -224,6 +247,7 @@ impl Settings {
                 .setting("log-level")
                 .and_then(|value| value.parsed(LOG_FILTERS, log_level))
                 .unwrap_or_else(|| LOG_LEVEL.to_owned()),
+            keys: KeyMap::read(root),
         }
     }
 }

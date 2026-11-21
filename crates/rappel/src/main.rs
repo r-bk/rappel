@@ -45,7 +45,7 @@ use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
 use crate::{
     about::About,
     args::{Command, Mode, Options},
-    bindings::{Binding, Bindings, ListKey, list_key},
+    bindings::{Binding, Bindings, ListKey, Taken, list_key},
     blink::Blink,
     clicks::TabClicks,
     errors::{Error, category, kind::*},
@@ -405,7 +405,7 @@ fn run(
         moves.reset(tabs.len(), Instant::now());
     }
     let mut pointer = Pointer::new(desktop.double_click, desktop.primary_paste);
-    let mut bindings = Bindings::default();
+    let mut bindings = Bindings::new(settings.keys.clone());
     let mut sync = Sync::Off;
     let mut visible = true;
     let mut pending = false;
@@ -606,6 +606,7 @@ fn run(
                         resized = true;
                         pending = true;
                     }
+                    bindings.set_map(read.keys.clone());
                     let restyled = read.themes != settings.themes || read.font != settings.font;
                     settings = read;
                     if restyled {
@@ -666,11 +667,12 @@ fn run(
                     if let Some(id) = naming {
                         pending = true;
                         match (taken, list_key(&event)) {
-                            (None, Some(ListKey::Close)) => {
+                            (Some(Taken::Held), _) => {}
+                            (_, Some(ListKey::Close)) => {
                                 naming = None;
                                 closed_by = Some(event.key);
                             }
-                            (None, Some(ListKey::Choose)) => {
+                            (_, Some(ListKey::Choose)) => {
                                 let at = tabs.iter().position(|tab| tab.id == id);
                                 if let (Some(name), Some(at)) = (field.edited(), at) {
                                     tabs[at].rename(name);
@@ -681,73 +683,78 @@ fn run(
                                 naming = None;
                                 closed_by = Some(event.key);
                             }
-                            (None, Some(ListKey::Erase)) => field.pop(),
-                            (None, Some(ListKey::Type)) => field.push(&event.text),
-                            _ => {}
+                            (_, Some(ListKey::Erase)) => field.pop(),
+                            (_, Some(ListKey::Type)) => field.push(&event.text),
+                            (_, Some(ListKey::Up | ListKey::Down) | None) => {}
                         }
                         continue;
                     }
                     if menu_tab.is_some() {
                         pending = true;
                         match (taken, list_key(&event)) {
-                            (None, Some(ListKey::Close)) => {
+                            (Some(Taken::Held), _) => {}
+                            (_, Some(ListKey::Close)) => {
                                 menu_tab = None;
                                 closed_by = Some(event.key);
                             }
-                            (None, Some(ListKey::Choose)) => {
+                            (_, Some(ListKey::Choose)) => {
                                 if let Some(item) = menu.chosen() {
                                     actions.extend(menu_action(item, menu_tab, &tabs));
                                     menu_tab = None;
                                     closed_by = Some(event.key);
                                 }
                             }
-                            (None, Some(ListKey::Up)) => menu.move_selection(-1),
-                            (None, Some(ListKey::Down)) => menu.move_selection(1),
-                            _ => {}
+                            (_, Some(ListKey::Up)) => menu.move_selection(-1),
+                            (_, Some(ListKey::Down)) => menu.move_selection(1),
+                            (_, Some(ListKey::Erase | ListKey::Type) | None) => {}
                         }
                         continue;
                     }
                     if listing {
                         pending = true;
                         match (taken, list_key(&event)) {
-                            (Some(Binding::TabList), _) => listing = false,
-                            (Some(_), _) | (None, None) => {}
-                            (None, Some(ListKey::Close)) => {
+                            (Some(Taken::Held), _) => {}
+                            (_, Some(ListKey::Close)) => {
                                 listing = false;
                                 closed_by = Some(event.key);
                             }
-                            (None, Some(ListKey::Choose)) => {
+                            (_, Some(ListKey::Choose)) => {
                                 if let Some(chosen) = list.chosen() {
                                     actions.push(TabAction::Switch(chosen));
                                 }
                                 listing = false;
                                 closed_by = Some(event.key);
                             }
-                            (None, Some(ListKey::Up)) => list.move_selection(-1),
-                            (None, Some(ListKey::Down)) => list.move_selection(1),
-                            (None, Some(ListKey::Erase)) => list.pop(),
-                            (None, Some(ListKey::Type)) => list.push(&event.text),
+                            (_, Some(ListKey::Up)) => list.move_selection(-1),
+                            (_, Some(ListKey::Down)) => list.move_selection(1),
+                            (_, Some(ListKey::Erase)) => list.pop(),
+                            (_, Some(ListKey::Type)) => list.push(&event.text),
+                            (Some(Taken::Bound(Binding::TabList)), None) => listing = false,
+                            (_, None) => {}
                         }
                         continue;
                     }
                     match taken {
-                        Some(Binding::Copy) => {
-                            let text = io.update(|terminal, _| terminal.selection_text()).flatten();
-                            if let Some(text) = text.filter(|text| !text.is_empty()) {
-                                platform.copy(Selection::Clipboard, text);
+                        Some(Taken::Bound(binding)) => match binding {
+                            Binding::Copy => {
+                                let text =
+                                    io.update(|terminal, _| terminal.selection_text()).flatten();
+                                if let Some(text) = text.filter(|text| !text.is_empty()) {
+                                    platform.copy(Selection::Clipboard, text);
+                                }
                             }
-                        }
-                        Some(Binding::Paste) => platform.paste(Selection::Clipboard),
-                        Some(Binding::NewTab) => actions.push(TabAction::New),
-                        Some(Binding::CloseTab) => actions.push(TabAction::Close(active)),
-                        Some(Binding::PreviousTab) => actions.push(TabAction::Previous),
-                        Some(Binding::NextTab) => actions.push(TabAction::Next),
-                        Some(Binding::MoveTabLeft) => actions.push(TabAction::MoveLeft),
-                        Some(Binding::MoveTabRight) => actions.push(TabAction::MoveRight),
-                        Some(Binding::Tab(place)) => actions.push(TabAction::Switch(place)),
-                        Some(Binding::TabList) => actions.push(TabAction::List),
-                        Some(Binding::RenameTab) => actions.push(TabAction::Rename(active)),
-                        Some(Binding::Held) => {}
+                            Binding::Paste => platform.paste(Selection::Clipboard),
+                            Binding::NewTab => actions.push(TabAction::New),
+                            Binding::CloseTab => actions.push(TabAction::Close(active)),
+                            Binding::PreviousTab => actions.push(TabAction::Previous),
+                            Binding::NextTab => actions.push(TabAction::Next),
+                            Binding::MoveTabLeft => actions.push(TabAction::MoveLeft),
+                            Binding::MoveTabRight => actions.push(TabAction::MoveRight),
+                            Binding::Tab(place) => actions.push(TabAction::Switch(place)),
+                            Binding::TabList => actions.push(TabAction::List),
+                            Binding::RenameTab => actions.push(TabAction::Rename(active)),
+                        },
+                        Some(Taken::Held) => {}
                         None => pending |= io.send_key(&event),
                     }
                 }
