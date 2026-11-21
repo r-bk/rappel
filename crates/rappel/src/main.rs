@@ -1224,7 +1224,6 @@ fn run(
             opaque = wanted;
         }
         let scale = frame.scale;
-        let terminal = frame.terminal();
         let mut scene = view.scene(snapshot, &mut fonts, scale, frame.device(), frame.grid())?;
         let area = frame.tab_bar();
         let place = (area.x, area.y);
@@ -1254,13 +1253,7 @@ fn run(
             lines.extend(edges.into_iter().flatten());
         }
         if listing {
-            let (edge, limit) = match side {
-                Bar::Below => (area.y, terminal.y),
-                Bar::Above => (
-                    area.y + area.height as i32,
-                    terminal.y + terminal.height as i32,
-                ),
-            };
+            let (edge, limit) = bar_edges(frame, side);
             let anchor = ListAnchor {
                 right: button.x + button.width as i32,
                 edge,
@@ -1402,6 +1395,17 @@ fn bar_action(kind: PointerKind, hit: Option<TabHit>, at: Option<(i32, i32)>) ->
         (_, Some(TabHit::NewTab)) if kind == left => Some(TabAction::New),
         (_, Some(TabHit::List)) if kind == left => Some(TabAction::List),
         _ => None,
+    }
+}
+
+fn bar_edges(frame: Frame, side: Bar) -> (i32, i32) {
+    let (area, terminal) = (frame.tab_bar(), frame.terminal());
+    match side {
+        Bar::Below => (area.y, terminal.y),
+        Bar::Above => (
+            area.y + area.height as i32,
+            terminal.y + terminal.height as i32,
+        ),
     }
 }
 
