@@ -9,10 +9,11 @@ use std::{
 
 use common::{APP_ID, Band, logged, logs, rgb, run, session, theme};
 use rappel_harness::{Session, StatusItem, Watcher, Window};
-use rappel_ui::StripView;
+use rappel_ui::{Rgba, StripView};
 
 const ABOUT_TITLE: &str = "About rappel";
 const KEY_ESC: u32 = 1;
+const BTN_LEFT: u32 = 0x110;
 const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
 const SHOW_HIDE: i32 = 1;
 const QUIT: i32 = 2;
@@ -205,6 +206,7 @@ fn registers_its_icon_when_a_watcher_starts() {
 // Exercises the About window.
 // Simulates a click on About in the extension's menu, with the token that
 // the extension provides, a larger interface font while the window shows,
+// the pointer over the close button, off it and back with the button held,
 // and the three ways to close the window: Escape, its close button, and
 // the close request that Alt+F4 or the dock send.
 #[test]
@@ -292,12 +294,60 @@ fn shows_about_in_a_window_of_its_own() {
     // Escape closes the window.
     session.press_key(KEY_ESC).unwrap();
     wait_about_closed(&mut session);
-    // A click on its close button closes it.
+    // The close button lights up under the pointer and goes dark again when
+    // the pointer moves on into the window. A press shows only while the
+    // pointer stays over the button, and its release there closes the
+    // window. A pixel of the disc of the button, 8 px left of its middle and
+    // off its cross, takes the foreground at 10% over the strip, 15% under
+    // the pointer and 30% while pressed. Captures leave the pointer out.
     let window = open_about(&mut session, &item);
     let button = StripView::close_button(1.0, window.width as u32);
     let x = window.x + button.x + button.width as i32 / 2;
     let y = window.y + button.y + button.height as i32 / 2;
-    session.click(f64::from(x), f64::from(y)).unwrap();
+    let buttons = theme.strip.buttons;
+    let disc = |session: &mut Session, fill: Rgba, what: &str| {
+        let bottom = theme.strip.background;
+        let a = u32::from(fill.a);
+        let mix = |top: u8, under: u8| {
+            ((u32::from(top) * a + u32::from(under) * (255 - a) + 127) / 255) as u8
+        };
+        let wanted = [
+            mix(fill.r, bottom.r),
+            mix(fill.g, bottom.g),
+            mix(fill.b, bottom.b),
+        ];
+        session
+            .wait_for(what, |session| {
+                let pixel = rgb(session.frame()?.pixel((x - 8) as u32, y as u32));
+                let near = pixel.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 2);
+                Ok(near.then_some(()))
+            })
+            .unwrap();
+    };
+    let inside = (f64::from(x - 100), f64::from(y + 100));
+    let on = (f64::from(x), f64::from(y));
+    session.move_pointer(inside.0, inside.1).unwrap();
+    disc(&mut session, buttons.rest, "the close button at rest");
+    session.move_pointer(on.0, on.1).unwrap();
+    disc(
+        &mut session,
+        buttons.hover,
+        "the close button under the pointer",
+    );
+    session.move_pointer(inside.0, inside.1).unwrap();
+    disc(&mut session, buttons.rest, "the close button at rest again");
+    session.move_pointer(on.0, on.1).unwrap();
+    session.hold_button(BTN_LEFT).unwrap();
+    disc(&mut session, buttons.active, "the close button pressed");
+    session.move_pointer(inside.0, inside.1).unwrap();
+    disc(&mut session, buttons.rest, "the press off the close button");
+    session.move_pointer(on.0, on.1).unwrap();
+    disc(
+        &mut session,
+        buttons.active,
+        "the press back on the close button",
+    );
+    session.release_button(BTN_LEFT).unwrap();
     wait_about_closed(&mut session);
     // A close request from GNOME Shell closes it.
     open_about(&mut session, &item);
