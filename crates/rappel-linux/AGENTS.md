@@ -25,6 +25,9 @@ The root `AGENTS.md` applies; these invariants add to it.
   not the offset of a subsurface. Each new toplevel and each change of
   scale set the band's position again, and commit the toplevel, which
   applies it.
+- `set_placement` lays the band out again in the toplevel it has, and
+  commits the toplevel. A new `monitor` takes effect with the next
+  toplevel, since a toplevel is put on its monitor when it is made.
 - A band that starts `hidden` has no toplevel until `map`. `band_size`
   lays it out on the logical size of the named monitor, or else of the
   first, since only a configure gives the work area, so the size it gives
