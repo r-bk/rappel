@@ -1,0 +1,448 @@
+# M6 daily driver: rappel replaces Ptyxis
+
+Status: in progress.
+
+## Why
+
+M6 makes rappel a terminal to work in all day, in place of Ptyxis (vision
+21). Until M6 rappel read `config.kdl` only at start, had fixed keys, ended
+the programs of a tab without asking, lost its tabs on a restart, could not
+search its scrollback, dropped hyperlinks, the bell and notifications, took
+no input method, drew no color emoji, blurred nothing behind a translucent
+band, came only through `cargo xtask install-dev`, and was last measured
+in M3.
+
+M6 is done when rappel replaces Ptyxis for the maintainer's daily work.
+
+## What
+
+Sixteen steps, one pull request each, stacked where one builds on another.
+The reload of `config.kdl` and key bindings come first, since every later
+step adds settings that are to apply live and actions that are to get keys.
+
+1. **Plan.** This file.
+2. **`rappel-linux` and `rappel`: reload `config.kdl`.** rappel reads the
+   file again whenever it changes and applies what changed at once, as
+   vision 5.8 and 15 ask.
+   - `rappel-linux` watches the file with inotify, through the safe API of
+     rustix
+     ([inotify](https://docs.rs/rustix/1.1.6/rustix/fs/inotify/index.html)),
+     as a source of its event loop. It watches the directory for the name
+     of the file, which catches an editor that writes a new file and
+     renames it over the old one, and the file itself, through a symbolic
+     link, which catches a write into a file kept elsewhere. While a
+     directory on the path does not exist, it watches the nearest one that
+     does, for that one entry to be made or moved in alone, so that a file
+     made after the start is read too, and other files there do not wake
+     rappel. After each change it watches again from scratch, so that a
+     link whose target an editor replaced leads to the new target.
+   - A change of the file wakes even a hidden rappel, which vision 2 and 7
+     now allow.
+   - It reads the file once the events stop for a moment, since an editor
+     can write a file in several steps.
+   - The binary applies each setting that changed: the opacity, the
+     placement, the themes, the font, `hide-on-focus-loss`, and
+     `log-level`, which `RAPPEL_LOG` still overrides (vision 16.1). Window
+     mode follows the file too, without the placement.
+   - A file that does not parse keeps the settings in use, and rappel logs
+     its problems. A file that parses applies whole, and a wrong value
+     takes its default, as at start. A removed file brings back every
+     default.
+   - A forwarded command still ignores its `--config`, and its warning
+     says that the running rappel follows the file it started with.
+   - Vision 15 and `crates/rappel-linux/AGENTS.md` say how the file is
+     watched.
+   - Tests: the watcher in a temporary directory, with a write in place, a
+     rename over the file, a file and a directory made after the start, a
+     symbolic link and a removal. A harness test changes the theme and the
+     opacity in the file while the band shows, and reads the colors on the
+     screen.
+3. **`rappel`: key bindings.** `bind` nodes in `config.kdl` replace the
+   fixed keys of `bindings.rs` (vision 15):
+
+   ```kdl
+   bind "Ctrl+Shift+T" { new-tab }
+   bind "Alt+3" { switch-tab 3 }
+   unbind "Ctrl+Shift+C"
+   ```
+
+   - The defaults are the keys of today: Ctrl+Shift+C and Ctrl+Shift+V
+     copy and paste, Ctrl+Shift+T opens a tab and Ctrl+Shift+W closes
+     one, Ctrl+Page Up and Ctrl+Page Down switch tabs, Ctrl+Shift+Page Up
+     and Ctrl+Shift+Page Down move the tab, Alt+1 to Alt+9 switch to a tab
+     by its place, Ctrl+Shift+O opens the tab list and Ctrl+Shift+R
+     renames the tab.
+   - New actions scroll the view, which until now only the pointer moved,
+     with VTE's keys: Shift+Page Up and Shift+Page Down by a page,
+     Shift+Home and Shift+End to the top and the bottom, Ctrl+Shift+Up and
+     Ctrl+Shift+Down by a row, and Ctrl+Shift+Left and Ctrl+Shift+Right to
+     the previous and the next prompt
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5164-L5253)).
+     As in VTE, all of them scroll only on the normal screen, and on the
+     alternate screen of full-screen programs they still reach the
+     program. They repeat while held, as switching tabs does.
+   - A key is a list of modifiers, `Ctrl`, `Shift`, `Alt` and `Super`, and
+     a key name as xkbcommon names keysyms, such as `T`, `Page_Up` or
+     `F5`. As the fixed keys do now (`docs/keyboard.md`), a digit always
+     matches the key at its place on a US keyboard, so that Alt+1 works
+     where digits need Shift, as on a French layout, and a letter matches
+     the letter that the key types, or on a layout without Latin letters
+     the key at its place on a US keyboard.
+   - A `bind` adds a key to its action, which keeps its default keys. A key
+     bound twice keeps the later binding, with a warning that names both
+     places, as a setting given twice does (vision 15).
+   - `unbind` removes the default binding of a key, so that the key reaches
+     the program, and `unbind "all"` removes every default. It touches
+     only the defaults, so its place among the `bind` nodes does not
+     matter. An unknown action or a key that does not parse is a problem at
+     its place, as for every setting.
+   - Bindings follow the reload of step 2. `rappel config defaults` prints
+     them.
+   - The keys inside the tab list, the menu of a tab and the field of its
+     name stay fixed. The key bound to the tab list closes the list as it
+     opens it.
+   - `docs/keyboard.md` replaces its note that bindings are not built yet.
+4. **`rappel` and `rappel-ui`: ask before closing a busy tab.** Closing a
+   tab whose shell runs a program asks first, and so do `rappel quit`, the
+   Quit item of the top-bar menu and closing the window of
+   `rappel --window` while any tab is busy (vision 5.3).
+   - A tab is busy when the foreground process group of its terminal is
+     not its shell's and the program that leads it is not a shell, as in
+     Ptyxis
+     ([ptyxis-process-impl.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/agent/ptyxis-process-impl.c#L266-L267),
+     [ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L1861-L1875)).
+   - The question is drawn inside the band or the window, in the style of
+     libadwaita's alert dialog, and lists the command line of each busy
+     tab, as Ptyxis's dialog does
+     ([ptyxis-close-dialog.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-close-dialog.c#L111-L160)).
+     The maintainer judges the look from screenshots before the step lands.
+   - The D-Bus thread hands `Quit` to the main loop before it replies,
+     since `forward` waits 5 s for the reply, and a rappel that goes on
+     running must keep its name, or a second one would take it. When no
+     tab is busy, rappel quits as now: it gives up its name, replies and
+     ends. Otherwise it replies at once, keeps its name, shows the band and
+     asks. Cancel leaves it running, and Close gives up the name and ends.
+     So `rappel quit` returns once the question shows. The Quit item of the
+     top-bar menu and the quit action of the desktop file take the same
+     path.
+   - `confirm-close #false` closes without asking, as Ptyxis's
+     `prompt-on-close`
+     ([gschema](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/org.gnome.Ptyxis.gschema.xml.in#L241-L245)).
+   - The end of the session, which stops the user unit, does not ask.
+   - Tests: the busy check against a shell that runs `sleep`, snapshot
+     tests of the question, and a harness test that closes a busy tab.
+5. **`rappel`: restore the tabs after a restart.** The band writes its
+   tabs to `$XDG_STATE_HOME/rappel/session.kdl` and opens them again at
+   start, as vision 16 says and as Guake does by default
+   ([gschema](https://github.com/Guake/guake/blob/3.10.1/guake/data/org.guake.gschema.xml#L34-L48)).
+   - Each tab keeps its place, the name that the user gave it and its
+     working directory, and the file keeps the active tab. The title that
+     the shell set is not kept, since the shell sets it again.
+   - The file is written whenever a tab opens, closes, moves, is renamed
+     or reports its directory through OSC 7, and when the band hides, since
+     a directory changed without OSC 7 is only seen in `/proc`. A directory
+     that OSC 7 reports writes the file only when it differs from the one
+     before, since shells report it at every prompt, and the tabs that
+     close because rappel quits leave the file as it was. The file is
+     written to a new one that is renamed over the old one, so that a crash
+     never leaves half a file. It holds a few lines, so the main loop
+     writes it.
+   - A tab whose directory is gone opens in the home directory. A file
+     that does not parse is kept as `session.kdl.bak`, and the band starts
+     with one tab, as Guake keeps a broken session
+     ([guake_app.py](https://github.com/Guake/guake/blob/3.10.1/guake/guake_app.py#L1440-L1560)).
+   - `restore-tabs #false` starts with one tab and writes no file. Window
+     mode keeps no session (vision 16).
+6. **`rappel-vt`, `rappel-ui` and `rappel`: search.** A new action of step
+   3, Ctrl+Shift+F by default, opens a search field, as in Ptyxis and
+   Ghostty
+   ([gschema](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/org.gnome.Ptyxis.gschema.xml.in#L482-L486),
+   [Config.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/config/Config.zig#L7002-L7015)).
+   - `rappel-vt` finds text in the scrollback and the grid, also across
+     rows that the terminal wrapped. The search runs under the terminal's
+     lock in capped batches, as the IO thread parses (vision 7), so that
+     neither the IO thread nor a frame waits long. Its matches are places
+     in the scrollback, which move as rows scroll and go as rows leave it.
+   - Typing searches as the text changes, ignoring case, with Ptyxis's
+     options: match case, whole words and regular expressions
+     ([ptyxis-find-bar.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L73-L95)).
+     Regular expressions use the `regex` crate (Crates).
+   - The matches in view are marked with the accent, the current one
+     stronger, and the view scrolls to the current one. Enter and Ctrl+G go
+     to the older match, Shift+Enter and Ctrl+Shift+G to the newer one, and
+     the search wraps around at the ends, as in Ptyxis
+     ([ptyxis-find-bar.ui](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.ui#L46-L53),
+     [ptyxis-find-bar.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L141-L145),
+     [L240-L241](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L240-L241)).
+     Esc closes the field.
+   - While the field shows, every key goes to it, and it takes a paste.
+   - The maintainer judges the look from screenshots before the step lands.
+7. **`rappel-vt` and `rappel`: links.** OSC 8 hyperlinks and the links in
+   plain text open on Ctrl+click, as in Ptyxis
+   ([ptyxis-terminal.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-terminal.c#L270-L313)).
+   - `rappel-vt` keeps the link of each cell. A URI holds at most 2083
+     bytes and an id 250, as in VTE
+     ([vtedefines.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L99-L119)).
+   - Only `http`, `https`, `ftp` and `mailto` links open, and `file` links
+     of this machine (vision 18). Plain text is searched for links of these
+     schemes and for bare `www.` hosts when Ctrl is held over it, with the
+     patterns of Ptyxis
+     ([terminal-regex.h](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/terminal-regex.h)).
+     An OSC 8 link wins over a link found in the text.
+   - With Ctrl held, the link under the pointer is underlined and the
+     pointer turns into a hand. Over an OSC 8 link rappel also shows the
+     target near the pointer, since the text of such a link need not say
+     where it leads.
+   - rappel opens a link through the OpenURI portal, with an activation
+     token, as Ptyxis and GTK do; the portal opens web and mail links with
+     the default app without asking
+     ([open-uri.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/open-uri.c#L479-L503)).
+     A `file` URI of this machine goes through `OpenFile`, since `OpenURI`
+     takes no local file
+     ([OpenURI.xml](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/data/org.freedesktop.portal.OpenURI.xml#L25-L70)).
+   - `docs/sequences.md` gains OSC 8.
+8. **`rappel-vt`, `rappel-linux` and `rappel`: the bell and
+   notifications.**
+   - The bell rings the system bell through xdg-system-bell, which Mutter
+     50 and 51 serve
+     ([meta-wayland-versions.h](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.0/src/wayland/meta-wayland-versions.h#L64))
+     and which follows `audible-bell` and `visual-bell`
+     ([bell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/bell.c#L229-L254)),
+     at most once in 100 ms, as VTE rings it
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L11061-L11065)).
+     While rappel is hidden it posts a desktop notification instead
+     (vision 5.5).
+   - `OSC 777 ; notify ; title ; body` posts a notification. So does
+     `OSC 9 ; text`, unless a number and a `;` open the text, which is a
+     command of ConEmu, as foot reads it
+     ([osc.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1383-L1397)).
+     That settles the choice that the terminal plan left to M6.
+   - Notifications go through the Notification portal, which GNOME 51
+     serves in version 1. The portal knows a host app by its systemd unit,
+     or by the app id that its connection registered with the Registry,
+     and GNOME Shell drops a notification from an app it does not know
+     without an error
+     ([xdp-app-info-host.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/xdp-app-info-host.c#L165-L198),
+     [notificationDaemon.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/notificationDaemon.js#L497-L505)),
+     so the step makes sure that the band and window mode are both known.
+     A click on one shows the band at the tab that sent it, with the
+     activation token that comes with the click
+     ([notificationDaemon.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/notificationDaemon.js#L528-L540)).
+   - Each tab owns one notification, so a new one replaces the one before,
+     and posts at most one a second. The title and the body are cut at a
+     character to a length that the step sets, since any program can write
+     them.
+   - A tab that a panic closed is reported in a notification (vision 5.5).
+   - `docs/sequences.md` gains BEL, OSC 9 and OSC 777, and
+     `docs/rendering.md` the new protocol.
+9. **`rappel-vt`, `rappel-ui` and `rappel`: marks on tabs.**
+   - `OSC 9 ; 4 ; state ; percent` shows progress on the tab, as Ptyxis
+     shows it
+     ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L2349-L2393)),
+     with the states of ConEmu
+     ([ConEmu](https://github.com/ConEmu/ConEmu.github.io/blob/64d7db1668b95924835c33ecc41e88a03da4861e/_includes/AnsiEscapeCodes.md#L477)).
+   - A tab that printed while rappel was hidden is marked until it shows,
+     and so is a tab that rang the bell while it did not show (vision 5.5).
+   - `docs/sequences.md` gains OSC 9;4.
+   - The maintainer judges the marks from screenshots before the step
+     lands.
+10. **`rappel-linux`, `rappel-ui` and `rappel`: input methods.** rappel
+    takes text from input methods through text-input-v3, which Mutter 50
+    serves in version 1 and Mutter 51 in version 2
+    ([meta-wayland-versions.h](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-versions.h#L51)),
+    and draws the preedit text at the cursor (vision 11).
+    - Once a client enables text-input-v3, GNOME Shell sends every key to
+      IBus first, and a key that IBus does not take comes back as a key
+      event after that round trip
+      ([inputMethod.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/inputMethod.js#L404-L433),
+      [clutter-input-method.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/clutter/clutter/clutter-input-method.c#L384-L408)).
+      Even a plain keyboard layout is an IBus engine on GNOME
+      ([keyboard.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/status/keyboard.js#L510-L524)).
+      foot enables text-input-v3 whenever it has the focus
+      ([ime.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/ime.c#L69-L82),
+      [terminal.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/terminal.c#L1412)),
+      so it pays the same round trip. The step measures the latency of a
+      key with and without text-input-v3 before it lands: it is to stay on
+      par with foot (vision 17), or a setting turns input methods off. The
+      step also finds out whether IBus then composes dead keys in place of
+      rappel.
+    - The cursor rectangle follows the cursor and the preedit, so that the
+      candidate window opens next to it.
+    - `docs/keyboard.md` describes the path of a key through the input
+      method.
+11. **`rappel-text`, `rappel-render` and `rappel-ui`: color emoji from
+    bitmaps.** Ubuntu's Noto Color Emoji holds its emoji as PNG bitmaps
+    in CBDT
+    ([noto-emoji](https://github.com/googlefonts/noto-emoji/blob/07f4da8b2217c125fc7aff00a92dac2ffaf60caf/README.md#L19)),
+    which skrifa hands over as they are
+    ([bitmap](https://docs.rs/skrifa/0.49.0/skrifa/font/glyph/bitmap/index.html)),
+    so rappel decodes them with the `png` crate (Crates).
+    - Fallback asks fontconfig for a color font where the text calls for
+      emoji, as Pango does
+      ([itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L921-L936)).
+    - The bitmap is scaled by the size of the text over the size of its
+      strike, as cairo scales it for VTE
+      ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L788-L850)),
+      and kept inside its cells.
+    - The atlas gains color glyphs, which the text color does not tint.
+    - The FreeType backend passes `FT_LOAD_COLOR`.
+    - `docs/rendering.md` replaces its note that color emoji are not built
+      yet. Golden tests with a small CBDT font (Crates).
+12. **`rappel-text`: color emoji from COLR.** Fedora ships Noto Color Emoji
+    as COLRv1
+    ([spec](https://src.fedoraproject.org/rpms/google-noto-color-emoji-fonts/blob/9e3bd172a755ebe32c84cdb9219d9de2c8060376/f/google-noto-color-emoji-fonts.spec)),
+    whose layers, gradients and blend modes skrifa hands to a painter that
+    the caller writes
+    ([color](https://docs.rs/skrifa/0.49.0/skrifa/font/glyph/color/index.html)).
+    rappel paints them into a color bitmap, which then takes the path of
+    step 11. zeno gives the coverage of each layer, and the gradients,
+    transforms, clips and blend modes are rappel's own code, so the step
+    may take two pull requests.
+13. **`rappel-linux` and `rappel`: blur.** Where the compositor offers
+    ext-background-effect-v1, rappel asks it to blur what shows through the
+    terminal's translucent background (vision 5.6.1, 8.1). Mutter 51
+    offers it and picks the strength of the blur itself; Mutter 50 lacks
+    it
+    ([meta-wayland-background-effect.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-background-effect.c#L204-L218),
+    [compositor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/compositor.c#L1386-L1398)).
+    - The blur region is the part of the band or the window that the
+      background at `opacity` covers, and is empty at opacity 1.
+    - `appearance { blur #false }` turns it off, as a setting of the look
+      (vision 15). A change of the opacity, the placement or `blur` applies
+      live.
+    - `docs/rendering.md` gains the protocol.
+    - A harness test on GNOME 51 checks that a window behind the band shows
+      blurred.
+14. **`xtask`: `.deb` and `.rpm` packages.** `cargo xtask package` builds
+    both with cargo-deb and cargo-generate-rpm, both MIT
+    ([cargo-deb](https://github.com/kornelski/cargo-deb/blob/v3.8.0/README.md),
+    [cargo-generate-rpm](https://github.com/cat-in-136/cargo-generate-rpm/blob/v0.21.1/README.md)).
+    - A package installs the binary, the desktop file, the D-Bus service,
+      the systemd user unit, the icons and an AppStream metainfo file into
+      the system's directories
+      ([systemd.unit](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html),
+      [AppStream](https://www.freedesktop.org/software/appstream/docs/chap-Quickstart.html)),
+      as `install-dev` installs them into the user's.
+    - The step finds out how a package enables a user unit for every user,
+      and how `install-dev` and a package live side by side.
+    - `CONTRIBUTING.md` says how to build the packages.
+15. **`rappel-harness` and `docs`: measure again.** Key latency, frame
+    pacing and vtebench throughput are measured against foot and
+    Alacritty as in step 18 of the terminal plan, with the median of three
+    runs. Vision 17 records the results.
+16. **Check.** The maintainer works in rappel in place of Ptyxis, and
+    checks M6 on Ubuntu 26.04 by hand, as for M4 and M5.
+
+## Crates
+
+| Crate or tool      | License           | Step | Why                                                                                                                                                                                                                                        |
+| ------------------ | ----------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| png                | MIT OR Apache-2.0 | 11   | Decodes the PNG bitmaps of CBDT fonts, which skrifa hands over undecoded ([Pixels](https://docs.rs/skrifa/0.49.0/skrifa/font/glyph/bitmap/enum.Pixels.html)). `Cargo.lock` holds it already, for `rappel-textlab`; it reads font data only |
+| regex              | MIT OR Apache-2.0 | 6    | The regular expressions of the search, in `rappel-vt`, which does no IO and depends on no workspace crate. A size limit keeps an expression that the user types small, and the fuzz crate locks it as it locks the others                  |
+| cargo-deb          | MIT               | 14   | A tool that `cargo xtask package` runs and the developer installs, not a dependency of rappel                                                                                                                                              |
+| cargo-generate-rpm | MIT               | 14   | The same, for the `.rpm`                                                                                                                                                                                                                   |
+
+The watch of step 2 takes inotify from rustix's `fs` feature, which
+`rappel-linux` has. The golden tests of step 11 need a small CBDT font
+under the OFL, recorded in `THIRD_PARTY_NOTICES.md`; the step picks or
+makes one.
+
+## Decisions and their reasons
+
+| Decision                                                                                    | Reason                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The reload and key bindings are the first steps                                             | Every later step adds settings or actions; with these two in place each one applies live and gets a key from the start                                                                                                                                                                                                                                                                                   |
+| rappel watches `config.kdl`, where Ghostty reloads on a key or a signal and foot not at all | Vision 5.8 and 15 ask for live reload. Ghostty reloads through its `reload_config` action ([Binding.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/input/Binding.zig#L719)) or SIGUSR2 ([application.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/apprt/gtk/class/application.zig#L1437))                                                                                    |
+| A file that does not parse keeps the settings in use                                        | A file saved halfway through an edit would otherwise bring back every default. At start such a file reads as empty, as before, since there are no settings in use to keep                                                                                                                                                                                                                                |
+| New keys scroll the view, with VTE's defaults                                               | Ptyxis gets them from VTE ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5164-L5253)), and until now only the pointer scrolled rappel's view                                                                                                                                                                                                                                     |
+| A busy tab is one whose foreground program is not a shell, and asking is on by default      | Ptyxis's rule and default ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L1861-L1875), [gschema](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/org.gnome.Ptyxis.gschema.xml.in#L241-L245)). Guake asks before it quits but not before it closes a tab ([gschema](https://github.com/Guake/guake/blob/3.10.1/guake/data/org.guake.gschema.xml#L74-L83)) |
+| Restoring tabs is on by default and keeps names and directories                             | Vision 16, and Guake's defaults ([gschema](https://github.com/Guake/guake/blob/3.10.1/guake/data/org.guake.gschema.xml#L34-L48)). The file goes to `$XDG_STATE_HOME`, which the spec gives to state that a program reuses on a restart ([spec](https://specifications.freedesktop.org/basedir-spec/latest/#variables)), where Guake writes to its config directory                                       |
+| Search ignores case and takes plain text by default, with Ptyxis's options                  | Ptyxis, Ghostty and foot all ignore case by default; Ptyxis alone offers regular expressions, behind an option ([ptyxis-find-bar.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L73-L95))                                                                                                                                                                                 |
+| Links open on Ctrl+click through the OpenURI portal                                         | Ptyxis does both ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L2241-L2300)), and so does GTK 4 outside a sandbox ([gtkurilauncher.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkurilauncher.c#L349-L359)); a plain click stays with selection and with programs that read the mouse                                                                |
+| The bell goes to the compositor through xdg-system-bell                                     | Mutter then follows the user's choice of an audible or a visual bell, as GTK's bell does for VTE ([gdkdisplay-wayland.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gdk/wayland/gdkdisplay-wayland.c#L1207-L1244))                                                                                                                                                                                 |
+| OSC 9 is a notification unless a number and a `;` open its text                             | foot's rule ([osc.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1383-L1397)). Ghostty decides by the first byte and takes `OSC 9 ; 5 min` for a ConEmu command ([osc9.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/osc/parsers/osc9.zig#L8-L285))                                                                                                                      |
+| Notifications go through the Notification portal                                            | Vision 5.5 and 7.1                                                                                                                                                                                                                                                                                                                                                                                       |
+| rappel has no bell setting of its own                                                       | GNOME's `audible-bell` and `visual-bell` decide, as for GTK apps. Ptyxis has settings of its own ([gschema](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/org.gnome.Ptyxis.gschema.xml.in#L117-L128))                                                                                                                                                                                         |
+| `Quit` with a busy tab replies before it asks, and keeps the name until the user confirms   | `forward` waits 5 s for the reply, and a rappel that goes on running without its name would let a second one take it                                                                                                                                                                                                                                                                                     |
+| Only `http`, `https`, `ftp`, `mailto` and local `file` links open                           | Vision 18. The portal opens the first four with the default app without asking ([open-uri.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/open-uri.c#L479-L503)), and a local file through `OpenFile`                                                                                                                                                                                   |
+| Input methods stay on par with foot in latency                                              | Vision 2 puts latency first, and foot takes the same path through IBus ([ime.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/ime.c#L69-L82))                                                                                                                                                                                                                                                            |
+| Color emoji come in two steps, bitmaps first                                                | Ubuntu, the first target (vision 4), ships bitmaps; COLRv1 needs a painter of gradients and blend modes, a step of its own                                                                                                                                                                                                                                                                               |
+| The maintainer checks M6 on Ubuntu 26.04 by hand                                            | As for M4 and M5                                                                                                                                                                                                                                                                                                                                                                                         |
+
+## Check on Ubuntu 26.04
+
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 15, with
+rappel installed by `cargo xtask install-dev`:
+
+1. Change `opacity` and the placement in `config.kdl` while the band
+   shows: the band follows as the file is saved.
+2. With `bind "Ctrl+Shift+N" { new-tab }` in `config.kdl`, Ctrl+Shift+N
+   opens a tab. Shift+Page Up scrolls the view by a page.
+3. Run `sleep 100` in a tab and press Ctrl+Shift+W: rappel asks first, and
+   Cancel keeps the tab. `rappel quit` asks too.
+4. Rename one tab and `cd /tmp` in another, then `rappel quit` and start
+   rappel again: the tabs come back with the name and the directory.
+5. Ctrl+Shift+F finds a word in the scrollback, and Enter goes to the
+   older match.
+6. Ctrl+click on `https://gnome.org` printed by `echo` opens the browser.
+   After `printf '\e]8;;https://gnome.org\e\\link\e]8;;\e\\\n'`, Ctrl over
+   the word shows where it leads.
+7. `printf '\a'` plays the alert sound. With the band hidden,
+   `sleep 2; printf '\a'` posts a notification, and a click on it shows
+   the band at that tab.
+8. `printf '\e]9;4;1;50\e\\'` shows progress on the tab.
+9. With a Japanese input source, typing shows the preedit at the cursor
+   and the candidates next to it.
+10. `printf '\U1F600\n'` shows a color emoji across two cells.
+11. With `opacity 0.8` the desktop shows through sharp, since GNOME 50
+    offers no blur.
+12. `sudo apt install ./rappel_*.deb` installs rappel, and after a new
+    login the hotkey toggles the band.
+
+## Hidden behaviour changes
+
+- From step 2 a change of `config.kdl` applies while rappel runs. Until now
+  it applied at the next start.
+- From step 3 Shift+Page Up, Shift+Page Down, Shift+Home, Shift+End and
+  Ctrl+Shift with an arrow key scroll the view on the normal screen. Until
+  now they went to the program.
+- From step 4 closing a busy tab and quitting ask first. Until now they
+  ended the programs without asking. `rappel quit` can then return while
+  rappel still runs, until the user answers.
+- From step 5 the band opens the tabs of its last run. Until now it opened
+  one tab.
+- From step 6 Ctrl+Shift+F opens the search, and while the search field
+  shows every key goes to it. Until now Ctrl+Shift+F went to the program.
+- From step 7 Ctrl+click on a link opens it. Until now the click went to
+  the terminal as any click with Ctrl.
+- From step 8 BEL rings the system bell, which plays a sound by GNOME's
+  default, and `OSC 9 ; text` and `OSC 777 ; notify` post desktop
+  notifications. Until now rappel dropped all three.
+- From step 10 every key passes through IBus before it reaches rappel.
+- From step 13 what shows through a translucent band is blurred where the
+  compositor offers it. Until now it showed sharp.
+
+## Known issues
+
+- From step 5 the end of the session keeps the directories of the last
+  write of `session.kdl`, since rappel ends on SIGTERM without writing; a
+  shell that sends OSC 7 keeps them current.
+
+## Progress
+
+- [x] Plan
+- [ ] Reload `config.kdl`
+- [ ] Key bindings
+- [ ] Ask before closing a busy tab
+- [ ] Restore the tabs after a restart
+- [ ] Search
+- [ ] Links
+- [ ] The bell and notifications
+- [ ] Marks on tabs
+- [ ] Input methods
+- [ ] Color emoji from bitmaps
+- [ ] Color emoji from COLR
+- [ ] Blur
+- [ ] Packages
+- [ ] Measure again
+- [ ] Check
