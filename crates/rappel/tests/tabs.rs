@@ -461,10 +461,12 @@ fn clicks_tabs_where_their_titles_put_them() {
     tabs.wait_for_shells(&mut session, 4);
 }
 
-// Exercises the tab list on GNOME Shell.
+// Exercises the tab list and the turn of the descender on its button on
+// GNOME Shell.
 // Simulates two tabs whose programs set the titles alpha-one and beta-two,
 // the list opened with Ctrl+Shift+O and closed with Escape, then opened
-// again, filtered by typing alp, and chosen with Enter.
+// again with a click on the tab-list button, filtered by typing alp, and
+// chosen with Enter.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn switches_through_the_tab_list_with_a_filter() {
@@ -485,11 +487,34 @@ fn switches_through_the_tab_list_with_a_filter() {
     type_text(&session, "xyz");
     session.press_key(KEY_ESC).unwrap();
     assert_eq!(tabs.ask(&mut session), second);
+    // A click on the tab-list button opens the list and turns the
+    // descender on the button half a turn, at once, since the harness
+    // turns the animations off. A pixel at the lower right of the rope
+    // ring, 9 px into the icon of 16 px and 13 px down, changes from the
+    // ink to the fill of the button as the plate turns off it. Captures
+    // leave the pointer out.
+    let bar = Bar::of(&session);
+    let button = bar.at(bar.width - MARGIN - BUTTON / 2.0);
+    let ring = ((button.0 + 1.0) as u32, (button.1 + 5.5) as u32);
+    let rest = rgb(session.frame().unwrap().pixel(ring.0, ring.1));
+    let turned = |pixel: [u8; 3]| pixel.iter().zip(rest).any(|(a, b)| a.abs_diff(b) > 100);
+    click(&session, button, BTN_LEFT);
+    session
+        .wait_for("the descender to turn", |session| {
+            let pixel = rgb(session.frame()?.pixel(ring.0, ring.1));
+            Ok(turned(pixel).then_some(()))
+        })
+        .unwrap();
     // Typing alp leaves the first tab alone in the list, and Enter shows
-    // it.
-    chord(&session, &ctrl_shift, KEY_O);
+    // it, closes the list and turns the descender back.
     type_text(&session, "alp\n");
     assert_eq!(tabs.ask(&mut session), first);
+    session
+        .wait_for("the descender to turn back", |session| {
+            let pixel = rgb(session.frame()?.pixel(ring.0, ring.1));
+            Ok((!turned(pixel)).then_some(()))
+        })
+        .unwrap();
 }
 
 // Exercises the menu of a tab on GNOME Shell.

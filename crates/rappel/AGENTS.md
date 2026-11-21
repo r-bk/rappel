@@ -168,6 +168,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   a new width in the time of a tab that opens, but takes it at once on the
   first frame, after a change of the fonts, the scale or the width of the
   bar, and when the band shows, and keeps its width while a drag lasts.
+  `Moves` also turns the descender of the tab-list button half a turn in
+  `TURN`, 300 ms, while the tab list shows, and back when the list closes,
+  from where it is when the turn reverses, and the tab bar takes the turn
+  of each frame. With reduced motion or the animations off, the motions of
+  `Moves` take their end at once.
 - A press on a tab counts as a held pointer, so that a release over the
   margin of window mode still ends its drag. A drag ends with the release
   or a leave, and without a drop on any action on the tabs but the switch

@@ -1213,6 +1213,7 @@ fn run(
             menu_tab = None;
             naming = None;
         }
+        pending |= moves.turn_to(listing, now);
         let gone = |id: u64| !tabs.iter().any(|tab| tab.id == id);
         if menu_tab.is_some_and(gone) || naming.is_some_and(gone) {
             menu_tab = None;
@@ -1273,6 +1274,7 @@ fn run(
         }
         bar.set_slots(&moves.slots(now));
         bar.set_dragged(moves.dragged());
+        bar.set_turn(moves.turn(now));
         if listing {
             list.set_titles(tabs.iter().map(Tab::label));
         }

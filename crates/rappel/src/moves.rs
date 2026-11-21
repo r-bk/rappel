@@ -7,6 +7,13 @@ use crate::toggle::Motion;
 pub const OPEN: Duration = Duration::from_millis(200);
 pub const CLOSE: Duration = Duration::from_millis(200);
 pub const REORDER: Duration = Duration::from_millis(250);
+pub const TURN: Duration = Duration::from_millis(300);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Curve {
+    Ease,
+    EaseOut,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Tween {
@@ -14,6 +21,7 @@ struct Tween {
     to: f64,
     since: Instant,
     length: Duration,
+    curve: Curve,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +44,16 @@ pub struct Moves {
     motion: Motion,
     places: Vec<Place>,
     drag: Option<Drag>,
+    turn: Option<Tween>,
+}
+
+impl Curve {
+    fn at(self, progress: f64) -> f64 {
+        match self {
+            Curve::Ease => ease(progress),
+            Curve::EaseOut => 1.0 - (1.0 - progress).powi(2),
+        }
+    }
 }
 
 impl Tween {
@@ -45,6 +63,7 @@ impl Tween {
             to: value,
             since: now,
             length: Duration::ZERO,
+            curve: Curve::Ease,
         }
     }
 
@@ -54,7 +73,7 @@ impl Tween {
             return self.to;
         }
         let progress = elapsed.as_secs_f64() / self.length.as_secs_f64();
-        self.from + (self.to - self.from) * ease(progress)
+        self.from + (self.to - self.from) * self.curve.at(progress)
     }
 
     fn running(&self, now: Instant) -> bool {
@@ -75,6 +94,7 @@ impl Tween {
             to,
             since: now,
             length,
+            curve: self.curve,
         };
     }
 
@@ -235,8 +255,27 @@ impl Moves {
             .collect()
     }
 
+    pub fn turn_to(&mut self, turned: bool, now: Instant) -> bool {
+        let to = if turned { 1.0 } else { 0.0 };
+        let length = self.length(TURN);
+        let turn = self.turn.get_or_insert_with(|| Tween {
+            curve: Curve::EaseOut,
+            ..Tween::fixed(0.0, now)
+        });
+        let changed = turn.to != to;
+        turn.aim(to, now, length);
+        changed
+    }
+
+    pub fn turn(&self, now: Instant) -> f64 {
+        self.turn.map_or(0.0, |turn| turn.value(now))
+    }
+
     pub fn step(&mut self, now: Instant) -> bool {
         let mut moving = false;
+        if let Some(turn) = &mut self.turn {
+            moving |= turn.settle(now);
+        }
         for place in &mut self.places {
             moving |= place.weight.settle(now);
             moving |= place.shift.settle(now);
@@ -392,15 +431,19 @@ mod tests {
             .collect()
     }
 
-    // Exercises the curve of every motion.
+    // Exercises the curves of the motions.
     // Simulates the start, the middle and the end of a motion.
     #[test]
-    fn eases_as_css_ease() {
-        // The curve starts at 0 and ends at 1, and is past 80% halfway, as
-        // cubic-bezier(0.25, 0.1, 0.25, 1.0) is.
-        assert!(near(ease(0.0), 0.0));
-        assert!(near(ease(1.0), 1.0));
-        assert!((ease(0.5) - 0.8024).abs() < 1e-3);
+    fn eases_as_css_and_chrome() {
+        // The curve of the tabs starts at 0 and ends at 1, and is past 80%
+        // halfway, as cubic-bezier(0.25, 0.1, 0.25, 1.0) is.
+        assert!(near(Curve::Ease.at(0.0), 0.0));
+        assert!(near(Curve::Ease.at(1.0), 1.0));
+        assert!((Curve::Ease.at(0.5) - 0.8024).abs() < 1e-3);
+        // The curve of the turn is Chrome's ease-out, 1 - (1 - t)^2.
+        assert!(near(Curve::EaseOut.at(0.0), 0.0));
+        assert!(near(Curve::EaseOut.at(0.5), 0.75));
+        assert!(near(Curve::EaseOut.at(1.0), 1.0));
     }
 
     // Exercises a tab that opens.
@@ -471,6 +514,68 @@ mod tests {
             assert!(!moves.step(start));
             assert_eq!(weights(&moves, start), [(Some(0), 1.0), (Some(1), 1.0)]);
             assert_eq!(shifts(&moves, start), [0.0, 0.0]);
+        }
+    }
+
+    // Exercises the turn of the descender of the tab-list button.
+    // Simulates the tab list opened, the frames of the 300 ms of its turn,
+    // and the list closed a second later.
+    #[test]
+    fn turns_the_descender_in_300_ms() {
+        let start = Instant::now();
+        let mut moves = Moves::default();
+        // At rest the descender has not turned, and a closed list starts
+        // nothing.
+        assert!(!moves.turn_to(false, start));
+        assert_eq!(moves.turn(start), 0.0);
+        // Opening the list turns it, and saying so again changes nothing;
+        // halfway it is three quarters of the way.
+        assert!(moves.turn_to(true, start));
+        assert!(!moves.turn_to(true, start + ms(10)));
+        assert!(moves.step(start + ms(150)));
+        assert!(near(moves.turn(start + ms(150)), 0.75));
+        // The step at the end still reports the turn, so that the loop
+        // draws its last frame, and the next one does not.
+        assert!(moves.step(start + TURN));
+        assert!(!moves.step(start + TURN));
+        assert_eq!(moves.turn(start + TURN), 1.0);
+        // Closing the list turns it back the same way.
+        let closed = start + ms(1000);
+        assert!(moves.turn_to(false, closed));
+        assert!(near(moves.turn(closed + ms(150)), 0.25));
+        assert_eq!(moves.turn(closed + TURN), 0.0);
+    }
+
+    // Exercises a turn that reverses.
+    // Simulates the tab list closed 150 ms after it opened.
+    #[test]
+    fn turns_the_descender_back_from_where_it_is() {
+        let start = Instant::now();
+        let mut moves = Moves::default();
+        moves.turn_to(true, start);
+        let closed = start + ms(150);
+        moves.turn_to(false, closed);
+        // The turn back starts at three quarters of the way and takes
+        // 300 ms on the same curve.
+        assert!(near(moves.turn(closed), 0.75));
+        assert!(near(moves.turn(closed + ms(150)), 0.75 * 0.25));
+        assert_eq!(moves.turn(closed + TURN), 0.0);
+    }
+
+    // Exercises the turn without motion.
+    // Simulates reduced motion and animations turned off while the tab
+    // list opens.
+    #[test]
+    fn turns_the_descender_at_once_without_motion() {
+        let start = Instant::now();
+        for motion in [Motion::Reduced, Motion::Off] {
+            let mut moves = Moves::default();
+            moves.set_motion(motion);
+            assert!(moves.turn_to(true, start));
+            assert_eq!(moves.turn(start), 1.0);
+            // The first step reports the end, so that the loop draws it.
+            assert!(moves.step(start));
+            assert!(!moves.step(start));
         }
     }
 
