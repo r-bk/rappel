@@ -38,12 +38,17 @@ step adds settings that are to apply live and actions that are to get keys.
      link whose target an editor replaced leads to the new target.
    - A change of the file wakes even a hidden rappel, which vision 2 and 7
      now allow.
-   - It reads the file once the events stop for a moment, since an editor
-     can write a file in several steps.
+   - It reports a change once no event has come for 200 ms, since an
+     editor can write a file in several steps. WezTerm also waits 200 ms
+     after a change before it reads its file
+     ([lib.rs](https://github.com/wezterm/wezterm/blob/20240203-110809-5046fc22/config/src/lib.rs#L508-L554)).
    - The binary applies each setting that changed: the opacity, the
      placement, the themes, the font, `hide-on-focus-loss`, and
      `log-level`, which `RAPPEL_LOG` still overrides (vision 16.1). Window
-     mode follows the file too, without the placement.
+     mode follows the file too, without the placement. A new placement
+     lays the band out again and moves the tab bar to its free edge. The
+     themes and the font apply as a change of the desktop's settings does,
+     through the same event, handled once more under the new settings.
    - A file that does not parse keeps the settings in use, and rappel logs
      its problems. A file that parses applies whole, and a wrong value
      takes its default, as at start. A removed file brings back every
@@ -52,11 +57,16 @@ step adds settings that are to apply live and actions that are to get keys.
      says that the running rappel follows the file it started with.
    - Vision 15 and `crates/rappel-linux/AGENTS.md` say how the file is
      watched.
+   - The binary makes the watch before it reads the file, so that a change
+     in between is not lost.
    - Tests: the watcher in a temporary directory, with a write in place, a
      rename over the file, a file and a directory made after the start, a
-     symbolic link and a removal. A harness test changes the theme and the
-     opacity in the file while the band shows, and reads the colors on the
-     screen.
+     symbolic link and a removal. Harness tests of the platform check that
+     three writes in quick succession make one change, and that a new
+     placement reports the band's new size at once. Harness tests of the
+     binary change the opacity, and the placement and the theme, in the
+     file while the band shows, then save a file that does not parse and
+     remove the file, and read the band's place and colors on the screen.
 3. **`rappel`: key bindings.** `bind` nodes in `config.kdl` replace the
    fixed keys of `bindings.rs` (vision 15):
 
@@ -424,6 +434,8 @@ rappel installed by `cargo xtask install-dev`:
 
 ## Known issues
 
+- From step 2 a change of `monitor` takes effect at the next show of the
+  band, since its toplevel is put on its monitor when it is made.
 - From step 5 the end of the session keeps the directories of the last
   write of `session.kdl`, since rappel ends on SIGTERM without writing; a
   shell that sends OSC 7 keeps them current.
@@ -431,7 +443,7 @@ rappel installed by `cargo xtask install-dev`:
 ## Progress
 
 - [x] Plan
-- [ ] Reload `config.kdl`
+- [x] Reload `config.kdl`
 - [ ] Key bindings
 - [ ] Ask before closing a busy tab
 - [ ] Restore the tabs after a restart
