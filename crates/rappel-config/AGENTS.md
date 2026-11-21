@@ -34,6 +34,11 @@ The config file, `config.kdl`, and the reader over its nodes (vision 6.1,
 - `Group::holds_value` tells whether the later of the nodes and properties
   of a name holds one value, so that a caller can read a name that takes
   either a value or settings as a setting or as a group.
+- `Group::nodes` reads every node of a name that may repeat, such as a
+  key binding, in the order of the file. A `Node` gives its values, its
+  child nodes and its place, and reports a problem at its place, so that
+  the caller checks what the node holds. A property of such a node is
+  reported as a name that is not a setting.
 - `Config::problems` lists each problem once, in the order of the file, so
   that a setting read twice is reported once.
 - `Config::problems` also reports every node and property that no reader

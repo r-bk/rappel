@@ -1,0 +1,10 @@
+keys {
+    bind "Ctrl+T" { new-tab }
+    bind "Alt+3" key="x" {
+        switch-tab 3
+    }
+    bnid "Alt+4"
+}
+keys {
+    unbind "all"
+}

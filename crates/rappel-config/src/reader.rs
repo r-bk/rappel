@@ -2,7 +2,7 @@ use std::{fmt::Display, ops::RangeInclusive};
 
 use kdl::{KdlDocument, KdlEntry, KdlNode, KdlValue};
 
-use crate::{Config, Place};
+use crate::{Config, Place, config::unknown};
 
 #[derive(Clone, Copy)]
 struct Scope<'a> {
@@ -43,7 +43,7 @@ impl<'a> Group<'a> {
     }
 
     pub fn group(&self, name: &str) -> Group<'a> {
-        let nodes: Vec<&'a KdlNode> = self.nodes(name).collect();
+        let nodes: Vec<&'a KdlNode> = self.named(name).collect();
         for node in &nodes {
             self.config.ask_group(node.span().offset());
             for entry in node.entries().iter().filter(|entry| entry.name().is_none()) {
@@ -119,8 +119,70 @@ impl<'a> Group<'a> {
             .unwrap_or(false)
     }
 
-    fn nodes(&self, name: &str) -> impl Iterator<Item = &'a KdlNode> {
+    pub fn nodes(&self, name: &str) -> Vec<Node<'a>> {
+        self.named(name)
+            .map(|node| {
+                self.config.ask_setting(node.span().offset());
+                Node::new(self.config, node)
+            })
+            .collect()
+    }
+
+    fn named(&self, name: &str) -> impl Iterator<Item = &'a KdlNode> {
         self.scopes.iter().flat_map(move |scope| nodes(scope, name))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Node<'a> {
+    config: &'a Config,
+    node: &'a KdlNode,
+}
+
+impl<'a> Node<'a> {
+    fn new(config: &'a Config, node: &'a KdlNode) -> Self {
+        let name = node.name().value();
+        for entry in node.entries() {
+            if let Some(key) = entry.name() {
+                config.report(entry.span().offset(), unknown(key.value(), Some(name)));
+            }
+        }
+        Node { config, node }
+    }
+
+    pub fn name(&self) -> &'a str {
+        self.node.name().value()
+    }
+
+    pub fn place(&self) -> Place {
+        self.config.place(self.node.span().offset())
+    }
+
+    pub fn values(&self) -> Vec<Value<'a>> {
+        let name = self.name();
+        self.node
+            .entries()
+            .iter()
+            .filter(|entry| entry.name().is_none())
+            .map(|entry| Value {
+                config: self.config,
+                name,
+                entry,
+            })
+            .collect()
+    }
+
+    pub fn children(&self) -> Vec<Node<'a>> {
+        self.node
+            .children()
+            .into_iter()
+            .flat_map(KdlDocument::nodes)
+            .map(|node| Node::new(self.config, node))
+            .collect()
+    }
+
+    pub fn report(&self, message: impl Into<String>) {
+        self.config.report(self.node.span().offset(), message);
     }
 }
 

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use rappel_config::{Config, Group, Place, Problem, errors::kind::*};
+use rappel_config::{Config, Group, Node, Place, Problem, errors::kind::*};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Edge {
@@ -429,4 +429,66 @@ fn tells_a_value_from_a_group() {
     // An absent name holds no value.
     let config = Config::parse(b"");
     assert!(!config.root().holds_value("theme"));
+}
+
+// Exercises nodes whose name repeats, with values and child nodes of their
+// own.
+// Simulates key bindings in a group given twice: two binds, one with a
+// property it does not take and its action on a line of its own, a
+// misspelled bind, and an unbind in the second group.
+#[test]
+fn reads_nodes_that_repeat() {
+    // Load the file and read the binds and the unbinds of the group.
+    let config = load("repeated.kdl");
+    let keys = config.root().group("keys");
+    let binds = keys.nodes("bind");
+    let unbinds = keys.nodes("unbind");
+    // Check that both binds come in the order of the file, each with its
+    // key, its place and its action.
+    let values = |node: &Node<'_>| -> Vec<String> {
+        let values = node.values();
+        values
+            .iter()
+            .map(|value| match node.name() {
+                "switch-tab" => value.integer(0..=9).unwrap().to_string(),
+                _ => value.string().unwrap().to_owned(),
+            })
+            .collect()
+    };
+    let read: Vec<(Vec<String>, Place)> = binds
+        .iter()
+        .map(|node| (values(node), node.place()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (vec!["Ctrl+T".to_owned()], Place { line: 2, column: 5 }),
+            (vec!["Alt+3".to_owned()], Place { line: 3, column: 5 }),
+        ]
+    );
+    let actions: Vec<(&str, Vec<String>)> = binds
+        .iter()
+        .flat_map(|node| node.children())
+        .map(|action| (action.name(), values(&action)))
+        .collect();
+    assert_eq!(
+        actions,
+        [("new-tab", vec![]), ("switch-tab", vec!["3".to_owned()])]
+    );
+    // Check that the unbind of the second group is read too.
+    assert_eq!(unbinds.len(), 1);
+    assert_eq!(values(&unbinds[0]), ["all"]);
+    // Report a problem at the first bind.
+    binds[0].report("Ctrl+T is bound again");
+    // Check that the problem is at its place, that the property is not a
+    // setting of bind, and that the misspelled bind, which no reader asked
+    // for, is reported too.
+    assert_eq!(
+        messages(&config),
+        [
+            "2:5: Ctrl+T is bound again",
+            "3:18: key is not a setting of bind",
+            "6:5: bnid is not a setting of keys",
+        ]
+    );
 }
