@@ -61,8 +61,7 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - `AboutView` lays out the About window: the strip with its title, and
   below it the lines that the binary gives, left-aligned 32 px from the
   left edge, in the regular style of the same fonts, with the block
-  centered from top to bottom in the rest of the window, and over both a
-  line 1 px thick in the border color inside each edge. A line is a label,
+  centered from top to bottom in the rest of the window. A line is a label,
   and a value when it has one, in a flat button of libadwaita that starts
   after the label: the value in the color of the label, 6 px from the ends
   of the button and 1 px from its top and bottom, on no fill at rest, and
