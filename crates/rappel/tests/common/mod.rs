@@ -283,3 +283,31 @@ pub fn run(session: &mut Session, name: &str, args: &[&str], token: Option<Strin
         .wait_for(name, |_| Ok(command.exit_status()))
         .unwrap()
 }
+
+fn erf(x: f64) -> f64 {
+    let a = x.abs();
+    let t = 1.0 / (1.0 + 0.327_591_1 * a);
+    let poly = ((((1.061_405_429 * t - 1.453_152_027) * t + 1.421_413_741) * t - 0.284_496_736)
+        * t
+        + 0.254_829_592)
+        * t;
+    x.signum() * (1.0 - poly * (-a * a).exp())
+}
+
+// The share of the desktop that libadwaita's shadows of a window with the
+// focus cover a pixel out from the straight edge of the window.
+pub fn shadow(out: f64) -> f64 {
+    let cast = |blur: f64, spread: f64, alpha: f64| {
+        let sigma = blur / 2.0;
+        alpha * (0.5 - 0.5 * erf((out - spread) / (sigma * 2f64.sqrt())))
+    };
+    let line = if out < 1.0 { 0.05 } else { 0.0 };
+    1.0 - (1.0 - cast(14.0, 5.0, 0.15)) * (1.0 - cast(5.0, 2.0, 0.1)) * (1.0 - line)
+}
+
+pub fn close_to(pixel: [u8; 3], wanted: [f64; 3], tolerance: f64) -> bool {
+    pixel
+        .iter()
+        .zip(wanted)
+        .all(|(&got, want)| (f64::from(got) - want).abs() <= tolerance)
+}

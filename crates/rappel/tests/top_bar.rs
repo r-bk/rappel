@@ -7,7 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use common::{APP_ID, Band, logged, logs, rgb, run, session, theme};
+use common::{APP_ID, Band, close, close_to, logged, logs, rgb, run, session, shadow, theme};
 use rappel_harness::{Session, StatusItem, Watcher, Window};
 use rappel_ui::{Rgba, StripView};
 
@@ -78,6 +78,19 @@ fn wait_about_closed(session: &mut Session) {
     session
         .wait_for("the About window to close", |session| {
             Ok(about_window(session).is_none().then_some(()))
+        })
+        .unwrap();
+}
+
+fn wait_band_hidden(session: &mut Session, band: &Band) {
+    session
+        .wait_for("the band to hide", |session| {
+            let windows = session.windows()?;
+            let shown = windows
+                .iter()
+                .any(|window| window.app_id == APP_ID && window.title != ABOUT_TITLE);
+            let pixel = rgb(session.frame()?.pixel(band.block.0, band.block.1));
+            Ok((!shown && close(pixel, band.desktop)).then_some(()))
         })
         .unwrap();
 }
@@ -205,7 +218,8 @@ fn registers_its_icon_when_a_watcher_starts() {
 
 // Exercises the About window.
 // Simulates a click on About in the extension's menu, with the token that
-// the extension provides, a larger interface font while the window shows,
+// the extension provides, the window over the desktop once the band hides,
+// a larger interface font while the window shows,
 // the pointer over the close button, off it and back with the button held,
 // and the three ways to close the window: Escape, its close button, and
 // the close request that Alt+F4 or the dock send.
@@ -214,30 +228,67 @@ fn registers_its_icon_when_a_watcher_starts() {
 fn shows_about_in_a_window_of_its_own() {
     logs();
     let mut session = session(1);
+    let desktop = session.frame().unwrap();
     let watcher = session.start_watcher().unwrap();
     let mut band = Band::start(&mut session);
     let item = registered(&mut session, &watcher);
     // About opens a window of its own with the focus, under a strip, with
-    // rappel's background below it, and a line of 1 px in the border color
-    // inside its left edge.
+    // rappel's background below it, and the band hides as it loses the
+    // focus.
     let window = open_about(&mut session, &item);
+    wait_band_hidden(&mut session, &band);
+    // The window takes the frame of a libadwaita window: its corner lies
+    // outside its rounded corner, 4 px out from its arc, where the shadow
+    // covers the desktop.
     let theme = theme();
-    let (line, background) = (theme.strip.line, theme.palette.background);
-    let mix = |top: u8, bottom: u8| {
-        let a = u32::from(line.a);
-        ((u32::from(top) * a + u32::from(bottom) * (255 - a) + 127) / 255) as u8
-    };
-    let edge = [
-        mix(line.r, background.r),
-        mix(line.g, background.g),
-        mix(line.b, background.b),
-    ];
     let frame = session.frame().unwrap();
-    let left = rgb(frame.pixel(window.x as u32, window.y as u32 + 60));
+    let (x, y) = (window.x, window.y);
+    let middle = y + window.height / 2;
+    let at = |x: i32, y: i32| rgb(frame.pixel(x as u32, y as u32));
+    let under = |x: i32, y: i32| rgb(desktop.pixel(x as u32, y as u32)).map(f64::from);
+    let out = 15.0 - 13.5_f64.hypot(13.5);
+    let wanted = under(x + 1, y + 1).map(|c| c * (1.0 - shadow(-out)));
+    let got = at(x + 1, y + 1);
+    assert!(close_to(got, wanted, 3.0), "corner: {got:?} {wanted:?}");
+    // Inside the top and the left edge runs a line of white at 7% over the
+    // strip and over the background.
+    let over = |color: [u8; 3]| color.map(|c| f64::from(c) + (255.0 - f64::from(c)) * 0.07);
+    let background = theme.palette.background;
+    let body = [background.r, background.g, background.b];
     assert!(
-        left.iter().zip(edge).all(|(a, b)| a.abs_diff(b) <= 1),
-        "{left:?} {edge:?}"
+        close_to(at(x + 100, y), over(STRIP), 1.5),
+        "{:?}",
+        at(x + 100, y)
     );
+    assert!(
+        close_to(at(x, middle), over(body), 1.5),
+        "{:?}",
+        at(x, middle)
+    );
+    // Out from the left edge the shadows darken the desktop, by less the
+    // farther out.
+    for out in [0, 4, 10, 20] {
+        let wanted = under(x - 1 - out, middle).map(|c| c * (1.0 - shadow(f64::from(out) + 0.5)));
+        let got = at(x - 1 - out, middle);
+        assert!(
+            close_to(got, wanted, 2.0),
+            "{out} px out: {got:?} {wanted:?}"
+        );
+    }
+    // The window takes the pointer, and its margin lets it through to what
+    // lies below, since the window cannot be resized. The pick mode 1 is
+    // Clutter's reactive mode.
+    let picked = |x: i32, y: i32| -> String {
+        session
+            .eval(&format!(
+                "let a = global.stage.get_actor_at_pos(1, {x}, {y});
+                while (a && !a.meta_window) a = a.get_parent();
+                a ? a.meta_window.get_wm_class() ?? '' : ''"
+            ))
+            .unwrap()
+    };
+    assert_eq!(picked(x + 6, middle), APP_ID);
+    assert_ne!(picked(x - 6, middle), APP_ID);
     // rappel shows the version, the first 10 characters of the commit of
     // this tree with its dirty flag, the build time and the copyright line
     // of LICENSE, and logs them as it opens the window.
@@ -388,6 +439,7 @@ fn copies_the_commit_from_the_about_window() {
     // Find the lines of About by their text, which stands out from the
     // background: the version, the commit, the build time and the
     // copyright line. Each band of rows keeps the right end of its text.
+    // The search stays off the rounded corners, where the desktop shows.
     let theme = theme();
     let background = theme.palette.background;
     let body = [background.r, background.g, background.b];
@@ -398,7 +450,7 @@ fn copies_the_commit_from_the_about_window() {
     };
     let mut lines: Vec<(i32, i32, i32)> = Vec::new();
     for y in window.y + 37..window.y + window.height - 1 {
-        let end = (window.x + 1..window.x + window.width - 1)
+        let end = (window.x + 15..window.x + window.width - 15)
             .rev()
             .find(|&x| inked(x, y));
         match (end, lines.last_mut()) {

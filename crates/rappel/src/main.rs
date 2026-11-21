@@ -327,8 +327,14 @@ fn run(
     let mut chrome: Option<PointerShape> = None;
     let mut colors = terminal_colors(&theme);
     let mut background = theme.palette.background;
-    let mut about =
-        (!window).then(|| About::new(version::about(TITLE), &theme, desktop.double_click));
+    let mut about = (!window).then(|| {
+        About::new(
+            version::about(TITLE),
+            &theme,
+            desktop.high_contrast,
+            desktop.double_click,
+        )
+    });
     if let Some(about) = &mut about {
         about.set_drag_threshold(desktop.drag_threshold);
     }
@@ -549,9 +555,9 @@ fn run(
                         list.set_colors(theme.tab_list);
                         menu.set_colors(theme.tab_list);
                         field.set_colors(theme.tab_list);
-                        let recolored = about
-                            .as_mut()
-                            .map(|about| about.set_theme(&mut platform, &mut ui_fonts, &theme));
+                        let recolored = about.as_mut().map(|about| {
+                            about.set_theme(&mut platform, &mut ui_fonts, &theme, high_contrast)
+                        });
                         if let Some(Err(error)) = recolored {
                             tracing::warn!(%error, "the About window cannot be drawn");
                         }

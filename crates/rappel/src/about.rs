@@ -2,7 +2,10 @@ use std::time::{Duration, Instant};
 
 use rappel_linux::{AboutEvent, Platform, PointerEvent, PointerKind, Selection};
 use rappel_render::Painter;
-use rappel_ui::{AboutLine, AboutView, Area, Control, Fonts, Rgba, StripView, Theme};
+use rappel_ui::{
+    AboutLine, AboutView, Area, Control, Fonts, FrameStyle, Rgba, StripView, Theme, WINDOW_MARGIN,
+    WindowState,
+};
 use rappel_vt::{Key, KeyAction, MouseButton};
 
 use crate::{
@@ -18,6 +21,8 @@ pub struct About {
     view: AboutView,
     painter: Painter,
     background: Rgba,
+    focused: bool,
+    high_contrast: bool,
     strip: Strip,
     double_click: Duration,
     drag_threshold: u32,
@@ -68,12 +73,19 @@ impl Buttons {
 }
 
 impl About {
-    pub fn new(lines: Vec<AboutLine>, theme: &Theme, double_click: Duration) -> Self {
+    pub fn new(
+        lines: Vec<AboutLine>,
+        theme: &Theme,
+        high_contrast: bool,
+        double_click: Duration,
+    ) -> Self {
         About {
             lines: lines.iter().map(version::text).collect(),
             view: AboutView::new(TITLE, lines, theme),
             painter: Painter::default(),
             background: theme.palette.background,
+            focused: false,
+            high_contrast,
             strip: Strip::new(double_click),
             double_click,
             drag_threshold: 8,
@@ -109,9 +121,11 @@ impl About {
         platform: &mut Platform,
         fonts: &mut Fonts,
         theme: &Theme,
+        high_contrast: bool,
     ) -> Result<(), rappel_text::Error> {
         self.view.set_theme(theme);
         self.background = theme.palette.background;
+        self.high_contrast = high_contrast;
         if self.configured && platform.is_about_open() {
             self.draw(platform, fonts)?;
         }
@@ -160,9 +174,10 @@ impl About {
             self.configured = false;
             self.buttons = Buttons::default();
             self.close = (false, false);
+            self.focused = false;
             self.view.set_focus(false);
             tracing::info!(lines = ?self.lines, "rappel opens its About window");
-            platform.open_about(TITLE, self.size.0, self.size.1, 0);
+            platform.open_about(TITLE, self.size.0, self.size.1, WINDOW_MARGIN);
         }
         if let Some(token) = token {
             platform.activate_about(token);
@@ -183,11 +198,12 @@ impl About {
                 self.draw(platform, fonts)?;
             }
             AboutEvent::Focus(focused) => {
+                self.focused = focused;
                 self.view.set_focus(focused);
                 self.draw(platform, fonts)?;
             }
             AboutEvent::Pointer(event) => {
-                let strip = f64::from(StripView::height(1.0));
+                let strip = f64::from(WINDOW_MARGIN + StripView::height(1.0));
                 let leave = event.kind == PointerKind::Leave;
                 let over = !leave && self.close_button().contains(event.x, event.y);
                 let on_strip =
@@ -247,14 +263,16 @@ impl About {
     fn close(&mut self, platform: &mut Platform) {
         tracing::info!("rappel closes its About window");
         self.buttons.toast = None;
+        self.painter = Painter::default();
         platform.close_about();
     }
 
     fn close_button(&self) -> Button {
         let area = StripView::close_button(1.0, self.size.0);
+        let margin = f64::from(WINDOW_MARGIN);
         Button {
-            x: f64::from(area.x),
-            y: f64::from(area.y),
+            x: margin + f64::from(area.x),
+            y: margin + f64::from(area.y),
             width: f64::from(area.width),
             height: f64::from(area.height),
         }
@@ -266,22 +284,32 @@ impl About {
         fonts: &mut Fonts,
     ) -> Result<(), rappel_text::Error> {
         let device = |logical: u32| (f64::from(logical) * self.scale).round().max(1.0) as u32;
-        let (width, height) = (device(self.size.0), device(self.size.1));
+        let margin = device(WINDOW_MARGIN);
+        let width = device(self.size.0 + 2 * WINDOW_MARGIN);
+        let height = device(self.size.1 + 2 * WINDOW_MARGIN);
         self.view.set_hover(self.buttons.hover);
         self.view.set_pressed(self.buttons.pressed());
         self.view.set_toast(self.buttons.toast.is_some());
         self.view.set_close_hover(self.close.0);
         self.view.set_close_pressed(self.close.1);
         let area = Area {
-            x: 0,
-            y: 0,
-            width,
-            height,
+            x: margin as i32,
+            y: margin as i32,
+            width: width.saturating_sub(2 * margin),
+            height: height.saturating_sub(2 * margin),
         };
         let rows = self.view.rows(fonts, self.scale, area)?;
+        let style = FrameStyle::libadwaita(
+            WindowState::Free,
+            self.focused,
+            self.high_contrast,
+            Rgba::default(),
+            self.scale,
+        );
+        let frame = style.as_ref().map(|style| style.frame(area));
         let (painter, background) = (&mut self.painter, self.background);
         platform.present_about(width, height, |canvas| {
-            painter.paint(canvas, (width, height), background, None, &rows);
+            painter.paint(canvas, (width, height), background, frame.as_ref(), &rows);
         });
         Ok(())
     }
@@ -361,5 +389,23 @@ mod tests {
         assert!(buttons.expire(secs(8)));
         assert_eq!(buttons.toast, None);
         assert!(!buttons.expire(secs(9)));
+    }
+
+    // Exercises where the About window looks for its close button.
+    // Simulates a window 400 px wide inside the margin of its surface,
+    // where the pointer events come in the coordinates of the surface.
+    #[test]
+    fn finds_the_close_button_inside_the_margin() {
+        let theme = Theme::gnome(rappel_vt::ColorScheme::Dark, None, false);
+        let mut about = About::new(Vec::new(), &theme, false, Duration::from_millis(400));
+        about.size = (400, 200);
+        // The button lies where the strip draws it, moved by the margin
+        // from the corner of the surface.
+        let drawn = StripView::close_button(1.0, 400);
+        let middle = |start: i32, size: u32| f64::from(25 + start) + f64::from(size) / 2.0;
+        let (x, y) = (middle(drawn.x, drawn.width), middle(drawn.y, drawn.height));
+        let button = about.close_button();
+        assert!(button.contains(x, y));
+        assert!(!button.contains(x - 25.0, y - 25.0));
     }
 }
