@@ -10,6 +10,6 @@ mod fontconfig;
 mod wayland;
 
 #[cfg(feature = "fontconfig")]
-pub use fontconfig::FontCharset;
+pub use fontconfig::{FontCharset, pattern_bool};
 #[cfg(feature = "wayland")]
 pub use wayland::WaylandSurfaceHandle;
