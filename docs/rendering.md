@@ -495,11 +495,12 @@ zeno draws gray coverage only, so for skrifa rappel keeps every pixel that
 a glyph covers at least half, and empties the others (`render` in
 `crates/rappel-text/src/skrifa_zeno.rs`).
 
-rappel follows GNOME's `font-antialiasing` setting: `rgba` gives subpixel
-text in the order of `font-rgba-order`, `grayscale` gives grayscale and
-`none` gives none (vision 10.1). A GPU that cannot blend subpixel text
-(part 5) gets grayscale. A change of the font settings sets up the fonts
-again, lays out every row and resizes the grid.
+rappel follows GNOME's `font-antialiasing` setting, for the terminal and the
+interface text alike: `rgba` gives subpixel text in the order of
+`font-rgba-order`, `grayscale` gives grayscale and `none` gives none
+(vision 10.1). A GPU that cannot blend subpixel text (part 5) gets
+grayscale. A change of the font settings sets up the fonts again, lays out
+every row and resizes the grid.
 
 ## 4. The scene: a list of what to draw
 
@@ -950,13 +951,11 @@ is small and changes only when it opens, when its scale changes, when it
 gains or loses the focus, when the desktop's interface font changes, which
 also gives it a new size, when the pointer moves onto or off a value or
 presses one, and when its toast comes or goes, so it needs no GPU device
-of its own. Its
-text and its title are in the interface font, `font-name`,
-as GTK draws them, with the title in bold as libadwaita draws a window
-title
-([_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L214-L219)),
-in grayscale with slight hinting whatever the desktop asks, as GTK 4 draws
-text by default
+of its own. Its text and its title are in GTK's interface font,
+`font-name`, with the title in bold as libadwaita draws a window title
+([_header-bar.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_header-bar.scss#L214-L219)).
+They take the desktop's antialiasing and hinting, as the terminal's text,
+where GTK 4 draws grayscale with slight hinting by default
 ([gtkwidget.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkwidget.c#L6816-L6830)).
 
 ## Where the data lives
