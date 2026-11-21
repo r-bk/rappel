@@ -113,21 +113,7 @@ impl Line {
         if room <= 0.0 {
             return 0.0;
         }
-        placed.clear();
-        let mut pen = 0.0;
-        let mut bytes = [0; 4];
-        for ch in text.chars().take(room as usize + 1) {
-            if pen > room {
-                break;
-            }
-            let ch = ch.encode_utf8(&mut bytes);
-            let before = placed.len();
-            let at = (pen, self.baseline);
-            match fonts.place(scale, ch, FontStyle::Regular, at, placed) {
-                Ok(advance) => pen += advance,
-                Err(_) => placed.truncate(before),
-            }
-        }
+        let pen = shape(fonts, scale, text, (room, self.baseline), placed);
         let cut = pen > room;
         let fade = f64::from(self.fade.max(1));
         for glyph in placed.drain(..) {
@@ -151,6 +137,30 @@ impl Line {
         }
         pen
     }
+}
+
+fn shape(
+    fonts: &mut Fonts,
+    scale: f64,
+    text: &str,
+    (room, baseline): (f64, i32),
+    placed: &mut Vec<Placed>,
+) -> f64 {
+    placed.clear();
+    let mut pen = 0.0;
+    let mut bytes = [0; 4];
+    for ch in text.chars().take(room as usize + 1) {
+        if pen > room {
+            break;
+        }
+        let ch = ch.encode_utf8(&mut bytes);
+        let before = placed.len();
+        match fonts.place(scale, ch, FontStyle::Regular, (pen, baseline), placed) {
+            Ok(advance) => pen += advance,
+            Err(_) => placed.truncate(before),
+        }
+    }
+    pen
 }
 
 pub(crate) fn half(color: Rgba) -> Rgba {
