@@ -367,17 +367,14 @@ fn shows_about_in_a_window_of_its_own() {
 }
 
 // Exercises copying from the About window on GNOME Shell.
-// Simulates a click on the pill of the commit, which copies the commit to
-// the clipboard of the session and shows a toast at the bottom of the
-// window until 5 s are over.
+// Simulates the pointer over the commit and a click on it, which copies
+// the commit to the clipboard of the session and shows a toast at the
+// bottom of the window until 5 s are over.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn copies_the_commit_from_the_about_window() {
     logs();
     let mut session = session(1);
-    session
-        .set_setting("org.gnome.desktop.interface", "accent-color", "blue")
-        .unwrap();
     let watcher = session.start_watcher().unwrap();
     let mut band = Band::start(&mut session);
     let item = registered(&mut session, &watcher);
@@ -388,41 +385,57 @@ fn copies_the_commit_from_the_about_window() {
         .find_map(|line| line.strip_prefix("commit "))
         .unwrap()
         .to_owned();
-    // Find the pills of the values by their color, the accent at 10% over
-    // the background: the version, the commit and the build time.
+    // Find the lines of About by their text, which stands out from the
+    // background: the version, the commit, the build time and the
+    // copyright line. Each band of rows keeps the right end of its text.
     let theme = theme();
-    let (button, background) = (theme.about.button, theme.palette.background);
-    let mix = |top: u8, bottom: u8| {
-        let a = u32::from(button.a);
-        ((u32::from(top) * a + u32::from(bottom) * (255 - a) + 127) / 255) as u8
-    };
-    let pill = [
-        mix(button.r, background.r),
-        mix(button.g, background.g),
-        mix(button.b, background.b),
-    ];
+    let background = theme.palette.background;
+    let body = [background.r, background.g, background.b];
     let frame = session.frame().unwrap();
-    let near = |pixel: [u8; 3]| pixel.iter().zip(pill).all(|(a, b)| a.abs_diff(b) <= 1);
-    let mut bands: Vec<(i32, i32, i32)> = Vec::new();
-    for y in window.y + 37..window.y + window.height {
-        let first = (window.x..window.x + window.width)
-            .find(|&x| near(rgb(frame.pixel(x as u32, y as u32))));
-        match (first, bands.last_mut()) {
-            (Some(x), Some((_, bottom, left))) if *bottom == y - 1 => {
+    let inked = |x: i32, y: i32| {
+        let pixel = rgb(frame.pixel(x as u32, y as u32));
+        pixel.iter().zip(body).any(|(a, b)| a.abs_diff(b) > 64)
+    };
+    let mut lines: Vec<(i32, i32, i32)> = Vec::new();
+    for y in window.y + 37..window.y + window.height - 1 {
+        let end = (window.x + 1..window.x + window.width - 1)
+            .rev()
+            .find(|&x| inked(x, y));
+        match (end, lines.last_mut()) {
+            (Some(x), Some((_, bottom, right))) if *bottom == y - 1 => {
                 *bottom = y;
-                *left = (*left).min(x);
+                *right = (*right).max(x);
             }
-            (Some(x), _) => bands.push((y, y, x)),
+            (Some(x), _) => lines.push((y, y, x)),
             (None, _) => {}
         }
     }
-    assert_eq!(bands.len(), 3, "{bands:?}");
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    // Under the pointer the commit fills with the foreground at 7% over
+    // the background, which reaches past the end of its text.
+    let (top, bottom, right) = lines[1];
+    let on = (f64::from(right - 2), f64::from((top + bottom) / 2));
+    session.move_pointer(on.0, on.1).unwrap();
+    let hover = theme.about.hover;
+    let mix = |top: u8, under: u8| {
+        let a = u32::from(hover.a);
+        ((u32::from(top) * a + u32::from(under) * (255 - a) + 127) / 255) as u8
+    };
+    let fill = [
+        mix(hover.r, background.r),
+        mix(hover.g, background.g),
+        mix(hover.b, background.b),
+    ];
+    session
+        .wait_for("the fill of the commit", |session| {
+            let pixel = rgb(session.frame()?.pixel((right + 3) as u32, on.1 as u32));
+            let near = pixel.iter().zip(fill).all(|(a, b)| a.abs_diff(b) <= 1);
+            Ok(near.then_some(()))
+        })
+        .unwrap();
     // A click on the commit copies it, without its label, and shows the
     // toast of libadwaita's color in the bottom middle of the window.
-    let (top, bottom, left) = bands[1];
-    session
-        .click(f64::from(left + 10), f64::from((top + bottom) / 2))
-        .unwrap();
+    session.click(on.0, on.1).unwrap();
     session
         .wait_for("the commit in the clipboard", |session| {
             assert!(!band.rappel.has_exited(), "rappel exited");

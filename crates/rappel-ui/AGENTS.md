@@ -63,16 +63,18 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   left edge, in the regular style of the same fonts, with the block
   centered from top to bottom in the rest of the window, and over both a
   line 1 px thick in the border color inside each edge. A line is a label,
-  and a value when it has one, which sits in a pill as libadwaita draws
-  the version of its About dialog: the value in the accent color, 18 px
-  from the ends of the pill and 3 px from its top and bottom, on the
-  accent at 10%, at 15% under the pointer and at 30% while pressed. Each
-  line takes a cell and 9 px, room for its pill and 3 px above it. The pill
-  is what the pointer hits. While the binary asks for it, a toast saying
-  "Copied to clipboard" floats over the bottom of the window, centered,
-  24 px above the bottom, in libadwaita's colors and sizes of a toast. The
-  window is at least 360 px wide, with 32 px at the sides of the widest
-  line and 24 px above and below the lines.
+  and a value when it has one, in a flat button of libadwaita that starts
+  after the label: the value in the color of the label, 6 px from the ends
+  of the button and 1 px from its top and bottom, on no fill at rest, and
+  on a fill with round ends under the pointer and while pressed, the
+  foreground at 7% and at 16%, ringed with 1 px of the border color with
+  high contrast. Each line takes a cell and 5 px, room for its button and
+  3 px above it. The button is what the pointer hits, at rest too. While the
+  binary asks for it, a toast saying "Copied to clipboard" floats over the
+  bottom of the window, centered, 24 px above the bottom, in libadwaita's
+  colors and sizes of a toast. The window is at least 360 px wide, with
+  32 px at the sides of the widest line and 24 px above and below the
+  lines.
 - `TabBarView` lays out the tab bar of vision 5.3 in the sizes of Chrome's
   tabs: a bar 41 px tall, tabs 34 px tall that overlap by 18 px, with top
   corners of 10 px and curves of 12 px where the active tab meets the

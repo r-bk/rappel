@@ -2,16 +2,16 @@ use rappel_text::Error;
 
 use crate::{
     AboutColors, Area, FontStyle, Fonts, Glyph, Placed, Rect, Rgba, Row, StripView, Theme,
-    shapes::Layer,
+    shapes::Layer, theme,
 };
 
 const PADDING_X: f64 = 32.0;
 const PADDING_Y: f64 = 24.0;
 const MIN_WIDTH: f64 = 360.0;
 const LINE: f64 = 1.0;
-const PILL_X: f64 = 18.0;
-const PILL_Y: f64 = 3.0;
-const PILL_GAP: f64 = 3.0;
+const FILL_X: f64 = 6.0;
+const FILL_Y: f64 = 1.0;
+const GAP: f64 = 3.0;
 const TOAST_LEFT: f64 = 18.0;
 const TOAST_RIGHT: f64 = 12.0;
 const TOAST_Y: f64 = 6.0;
@@ -27,6 +27,7 @@ pub struct AboutLine {
 pub struct AboutView {
     lines: Vec<AboutLine>,
     color: Rgba,
+    background: Rgba,
     border: Rgba,
     colors: AboutColors,
     strip: StripView,
@@ -47,6 +48,7 @@ impl AboutView {
         AboutView {
             lines,
             color: theme.palette.foreground,
+            background: theme.palette.background,
             border: theme.strip.line,
             colors: theme.about,
             strip: StripView::new(title, false, theme.strip),
@@ -65,6 +67,7 @@ impl AboutView {
 
     pub fn set_theme(&mut self, theme: &Theme) {
         self.color = theme.palette.foreground;
+        self.background = theme.palette.background;
         self.border = theme.strip.line;
         self.colors = theme.about;
         self.strip.set_colors(theme.strip);
@@ -140,15 +143,15 @@ impl AboutView {
         let block = lines.saturating_mul(pitch);
         let first = height.saturating_sub(top).saturating_sub(block) / 2;
         let left = device(PADDING_X, scale) as i32;
-        let pad = device(PILL_X, scale) as f64;
-        let pill_height = (cell.height + 2 * device(PILL_Y, scale)) as i32;
+        let pad = device(FILL_X, scale) as i32;
+        let fill_height = (cell.height + 2 * device(FILL_Y, scale)) as i32;
         self.glyphs.clear();
         self.body.clear();
         self.buttons.clear();
         for index in 0..self.lines.len() {
             let line = u32::try_from(index).unwrap_or(u32::MAX);
-            let row_top = (first + line.saturating_mul(pitch) + device(PILL_GAP, scale)) as i32;
-            let baseline = row_top + device(PILL_Y, scale) as i32 + cell.ascent as i32;
+            let row_top = (first + line.saturating_mul(pitch) + device(GAP, scale)) as i32;
+            let baseline = row_top + device(FILL_Y, scale) as i32 + cell.ascent as i32;
             let label = self.lines[index].label.clone();
             let advance = self.place(fonts, scale, &label, baseline)?;
             self.take(left, self.color);
@@ -157,28 +160,21 @@ impl AboutView {
             };
             let x = left + advance.round() as i32;
             let inner = self.place(fonts, scale, &value, baseline)?;
-            let pill_width = (inner + 2.0 * pad).round() as i32;
-            let fill = if self.pressed == Some(index) {
-                self.colors.button_active
+            self.take(x + pad, self.color);
+            let at = (x, row_top);
+            let size = (inner.round() as i32 + 2 * pad, fill_height);
+            if self.pressed == Some(index) {
+                self.flat(at, size, scale, self.colors.active);
             } else if self.hover == Some(index) {
-                self.colors.button_hover
-            } else {
-                self.colors.button
-            };
-            self.body.rounded(
-                (x, row_top),
-                (pill_width, pill_height),
-                pill_height / 2,
-                fill,
-            );
-            self.take(x + pad as i32, self.colors.value);
+                self.flat(at, size, scale, self.colors.hover);
+            }
             self.buttons.push((
                 index,
                 Area {
-                    x,
+                    x: at.0,
                     y: top as i32 + row_top,
-                    width: pill_width as u32,
-                    height: pill_height as u32,
+                    width: size.0 as u32,
+                    height: size.1 as u32,
                 },
             ));
         }
@@ -264,9 +260,24 @@ impl AboutView {
         if let Some(value) = self.lines[index].value.clone() {
             width = width.round()
                 + self.place(fonts, scale, &value, 0)?
-                + 2.0 * f64::from(device(PILL_X, scale));
+                + 2.0 * f64::from(device(FILL_X, scale));
         }
         Ok(width)
+    }
+
+    fn flat(&mut self, at: (i32, i32), (width, height): (i32, i32), scale: f64, fill: Rgba) {
+        let ring = self.colors.ring;
+        if ring.a == 0 {
+            self.body.rounded(at, (width, height), height / 2, fill);
+            return;
+        }
+        let line = device(LINE, scale).max(1) as i32;
+        let within = (at.0 + line, at.1 + line);
+        let inside = (width - 2 * line, height - 2 * line);
+        let inner = theme::over(fill, self.background);
+        self.body
+            .rounded(at, (width, height), height / 2, theme::over(ring, inner));
+        self.body.rounded(within, inside, inside.1 / 2, inner);
     }
 
     fn take(&mut self, left: i32, color: Rgba) {
@@ -309,7 +320,7 @@ impl AboutView {
 }
 
 fn pitch(cell: u32, scale: f64) -> u32 {
-    cell + 2 * device(PILL_Y, scale) + device(PILL_GAP, scale)
+    cell + 2 * device(FILL_Y, scale) + device(GAP, scale)
 }
 
 fn device(logical: f64, scale: f64) -> u32 {
@@ -361,11 +372,11 @@ mod tests {
         let mut view = AboutView::new("About rappel", build(true), &theme);
         let cell = fonts.cell(1.0).unwrap();
         // The window is at least 360 px wide, and as high as the strip, the
-        // padding and, for each line, a cell, the 3 px above and below the
+        // padding and, for each line, a cell, the 1 px above and below the
         // text of a button and the 3 px above a button.
         let (width, height) = view.size(&mut fonts, 1.0).unwrap();
         assert!(width >= 360, "{width}");
-        assert_eq!(height, 37 + 48 + 4 * (cell.height + 9));
+        assert_eq!(height, 37 + 48 + 4 * (cell.height + 5));
         // The strip comes first, at the top, and the lines below it, inside
         // the window, starting at the padding on the left.
         let [strip, body, notice, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
@@ -387,11 +398,14 @@ mod tests {
             .max()
             .unwrap();
         assert!(bottom < height as i32);
-        // The labels take the theme's foreground and the values the
-        // accent, and no toast shows.
-        let colors: Vec<Rgba> = body.glyphs.iter().map(|glyph| glyph.color).collect();
-        assert!(colors.contains(&theme.palette.foreground));
-        assert!(colors.contains(&theme.about.value));
+        // The labels and the values take the theme's foreground, on no fill,
+        // and no toast shows.
+        assert!(
+            body.glyphs
+                .iter()
+                .all(|glyph| glyph.color == theme.palette.foreground)
+        );
+        assert!(body.backgrounds.is_empty() && body.corners.is_empty());
         assert!(notice.backgrounds.is_empty() && notice.glyphs.is_empty());
         // A line of 1 px in the border color runs inside each edge, over
         // the strip, as libadwaita frames a window without a shadow.
@@ -410,57 +424,90 @@ mod tests {
                 (width as i32 - 1, 1, 1, height - 2, border),
             ]
         );
-        // At scale 2 the window grows with the scale.
+        // At scale 2 the window grows with the scale, and so do the
+        // padding, the 1 px around the text of a button and the 3 px above
+        // it.
         let (wide, high) = view.size(&mut fonts, 2.0).unwrap();
-        assert!(wide >= 2 * 360 && high > height, "{wide}x{high}");
+        let big = fonts.cell(2.0).unwrap();
+        assert!(wide >= 2 * 360, "{wide}");
+        assert_eq!(high, 74 + 96 + 4 * (big.height + 10));
         // A new theme colors the lines, the strip and the edges.
         let light = Theme::gnome(ColorScheme::Light, None, false);
         view.set_theme(&light);
         let [strip, body, _, edges] = view.rows(&mut fonts, 1.0, (width, height)).unwrap();
         assert_eq!(strip.backgrounds[0].color, light.strip.backdrop);
-        assert!(body.glyphs.iter().all(
-            |glyph| glyph.color == light.palette.foreground || glyph.color == light.about.value
-        ));
+        assert!(
+            body.glyphs
+                .iter()
+                .all(|glyph| glyph.color == light.palette.foreground)
+        );
         assert_eq!(edges.backgrounds[0].color, light.strip.line);
     }
 
     // Exercises the buttons of the About window.
     // Simulates the pointer over a value, its label and the padding, a
-    // hover and a press, and a build without git; skipped when fontconfig
-    // is missing.
+    // hover and a press, at scale 1 and 2, and a build without git;
+    // skipped when fontconfig is missing.
     #[test]
-    fn makes_buttons_of_the_values() {
+    fn makes_flat_buttons_of_the_values() {
         let Some(mut fonts) = fonts() else {
             return;
         };
         let theme = Theme::gnome(ColorScheme::Dark, None, false);
         let mut view = AboutView::new("About rappel", build(true), &theme);
         let size = view.size(&mut fonts, 1.0).unwrap();
+        // Lay out the window at rest and keep where each glyph starts, in
+        // the coordinates of the window.
         let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
-        // Each value sits in a pill in the accent at 10%, as tall as a
-        // cell and 3 px above and below it, with 18 px at its ends.
-        let pills: Vec<Rgba> = body.corners.iter().map(|corner| corner.color).collect();
-        assert_eq!(pills.len(), 3 * 4);
-        assert!(pills.iter().all(|&color| color == theme.about.button));
+        let inks: Vec<(i32, i32)> = body
+            .glyphs
+            .iter()
+            .map(|glyph| (glyph.x, body.y + glyph.y))
+            .collect();
+        // Each value is a button that starts after its label, as tall as a
+        // cell and 1 px above and below it, and reaches 6 px past the value
+        // on each side.
         let buttons = view.buttons.clone();
         assert_eq!(
             buttons.iter().map(|(line, _)| *line).collect::<Vec<_>>(),
             [0, 1, 2]
         );
         let cell = fonts.cell(1.0).unwrap();
+        let label = view.place(&mut fonts, 1.0, "commit ", 0).unwrap();
+        let value = view.place(&mut fonts, 1.0, "8da4e89a78-dirty", 0).unwrap();
         let (_, commit) = buttons[1];
-        assert_eq!(commit.height, cell.height + 6);
-        // The pill copies; the label before it, the space after it and the
-        // copyright line do not.
+        assert_eq!(commit.x, 32 + label.round() as i32);
+        assert_eq!(commit.width, value.round() as u32 + 12);
+        assert_eq!(commit.height, cell.height + 2);
+        // The text of the commit starts 6 px inside its button, give or
+        // take the bearing of its first glyph.
+        let start = inks
+            .iter()
+            .filter(|&&(x, y)| {
+                x >= commit.x && (commit.y..commit.y + commit.height as i32).contains(&y)
+            })
+            .map(|&(x, _)| x)
+            .min()
+            .unwrap();
+        let text = commit.x + 6;
+        assert!((text..text + cell.width as i32).contains(&start), "{start}");
+        // The button copies; the label before it, the space after it and
+        // the copyright line do not.
         let inside = (commit.x + 1, commit.y + commit.height as i32 / 2);
         assert_eq!(view.hit(inside), Some(1));
         assert_eq!(view.value(1), Some("8da4e89a78-dirty"));
         assert_eq!(view.hit((33, inside.1)), None);
+        assert_eq!(view.hit((commit.x - 1, inside.1)), None);
         assert_eq!(view.hit((commit.x + commit.width as i32, inside.1)), None);
         assert_eq!(view.hit((commit.x + 1, commit.y - 1)), None);
+        assert_eq!(
+            view.hit((commit.x + 1, commit.y + commit.height as i32)),
+            None
+        );
         assert_eq!(view.value(3), None);
-        // Under the pointer the pill takes the accent at 15%, and pressed
-        // at 30%.
+        // Under the pointer the button fills with the foreground at 7%,
+        // and pressed at 16%, with round ends, over the area that the
+        // pointer hits.
         view.set_hover(Some(1));
         view.set_pressed(Some(2));
         let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
@@ -471,16 +518,67 @@ mod tests {
             .map(|corner| corner.color)
             .collect();
         let about = theme.about;
-        assert_eq!(
-            colors,
-            [about.button, about.button_hover, about.button_active]
-        );
+        assert_eq!(colors, [about.hover, about.active]);
+        let corners = &body.corners[..4];
+        let left = corners.iter().map(|corner| corner.x).min().unwrap();
+        let right = corners
+            .iter()
+            .map(|corner| corner.x + corner.radius as i32)
+            .max()
+            .unwrap();
+        let top = corners.iter().map(|corner| corner.y).min().unwrap();
+        assert_eq!((left, right), (commit.x, commit.x + commit.width as i32));
+        assert_eq!(body.y + top, commit.y);
+        assert_eq!(corners[0].radius, commit.height / 2);
+        // At scale 2 the button is a cell and 2 px above and below it,
+        // reaching 12 px past the value.
+        let big = view.size(&mut fonts, 2.0).unwrap();
+        view.rows(&mut fonts, 2.0, big).unwrap();
+        let value = view.place(&mut fonts, 2.0, "8da4e89a78-dirty", 0).unwrap();
+        let (_, commit) = view.buttons[1];
+        assert_eq!(commit.height, fonts.cell(2.0).unwrap().height + 4);
+        assert_eq!(commit.width, value.round() as u32 + 24);
         // A build without git has no commit button.
         let mut bare = AboutView::new("About rappel", build(false), &theme);
         let size = bare.size(&mut fonts, 1.0).unwrap();
         bare.rows(&mut fonts, 1.0, size).unwrap();
         assert_eq!(bare.buttons.len(), 2);
         assert_eq!(bare.value(1), Some("1763400000"));
+    }
+
+    // Exercises the buttons of the About window with high contrast.
+    // Simulates the pointer over a value with the desktop's high contrast
+    // setting; skipped when fontconfig is missing.
+    #[test]
+    fn rings_the_fill_of_a_value_in_high_contrast() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let theme = Theme::gnome(ColorScheme::Dark, None, true);
+        let mut view = AboutView::new("About rappel", build(true), &theme);
+        let size = view.size(&mut fonts, 1.0).unwrap();
+        // At rest the values show no ring.
+        let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
+        assert!(body.backgrounds.is_empty() && body.corners.is_empty());
+        let (_, commit) = view.buttons[1];
+        // Under the pointer a ring of 1 px in the border color goes around
+        // the fill, over the fill as libadwaita draws it: the ring's shape,
+        // then the fill 1 px inside it.
+        view.set_hover(Some(1));
+        let [_, body, _, _] = view.rows(&mut fonts, 1.0, size).unwrap();
+        let colors: Vec<Rgba> = body
+            .corners
+            .iter()
+            .step_by(4)
+            .map(|corner| corner.color)
+            .collect();
+        let fill = theme::over(theme.about.hover, theme.palette.background);
+        assert_eq!(colors, [theme::over(theme.about.ring, fill), fill]);
+        let ring = body.corners[0];
+        let inner = body.corners[4];
+        assert_eq!((ring.x, body.y + ring.y), (commit.x, commit.y));
+        assert_eq!((inner.x, inner.y), (ring.x + 1, ring.y + 1));
+        assert_eq!(inner.radius, (commit.height - 2) / 2);
     }
 
     // Exercises the toast of the About window.
