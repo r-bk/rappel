@@ -143,10 +143,10 @@ mod tests {
     use super::*;
 
     const CLOSE: Button = Button {
-        x: 366.0,
-        y: 3.0,
-        width: 30.0,
-        height: 30.0,
+        x: 359.0,
+        y: 1.0,
+        width: 34.0,
+        height: 34.0,
     };
 
     fn handle(strip: &mut Strip, event: &PointerEvent, now: Instant) -> Option<Action> {

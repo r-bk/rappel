@@ -23,6 +23,7 @@ pub struct About {
     scale: f64,
     configured: bool,
     buttons: Buttons,
+    close: (bool, bool),
 }
 
 #[derive(Debug, Default)]
@@ -77,6 +78,7 @@ impl About {
             scale: 1.0,
             configured: false,
             buttons: Buttons::default(),
+            close: (false, false),
         }
     }
 
@@ -154,6 +156,7 @@ impl About {
             self.strip.set_drag_threshold(self.drag_threshold);
             self.configured = false;
             self.buttons = Buttons::default();
+            self.close = (false, false);
             self.view.set_focus(false);
             tracing::info!(lines = ?self.lines, "rappel opens its About window");
             platform.open_about(TITLE, self.size.0, self.size.1);
@@ -183,11 +186,11 @@ impl About {
             AboutEvent::Pointer(event) => {
                 let strip = f64::from(StripView::height(1.0));
                 let leave = event.kind == PointerKind::Leave;
+                let over = !leave && self.close_button().contains(event.x, event.y);
                 let on_strip =
                     self.strip.holds() || self.buttons.pressed.is_none() && event.y < strip;
                 if on_strip || leave {
-                    let close = self.close_button().contains(event.x, event.y);
-                    let button = close.then_some(Control::Close);
+                    let button = over.then_some(Control::Close);
                     match self.strip.handle(&event, Instant::now(), button) {
                         Some(Action::Move) => platform.start_about_move(),
                         Some(Action::RightClick { x, y }) => platform.show_about_menu(x, y),
@@ -195,6 +198,9 @@ impl About {
                         Some(Action::DoubleClick { .. } | Action::MiddleClick { .. }) | None => {}
                     }
                 }
+                let close = (over, over && self.strip.pressed() == Some(Control::Close));
+                let lit = close != self.close;
+                self.close = close;
                 let event = if on_strip {
                     PointerEvent {
                         kind: PointerKind::Leave,
@@ -203,7 +209,7 @@ impl About {
                 } else {
                     event
                 };
-                if self.click(platform, &event) {
+                if self.click(platform, &event) || lit {
                     self.draw(platform, fonts)?;
                 }
             }
@@ -261,6 +267,8 @@ impl About {
         self.view.set_hover(self.buttons.hover);
         self.view.set_pressed(self.buttons.pressed());
         self.view.set_toast(self.buttons.toast.is_some());
+        self.view.set_close_hover(self.close.0);
+        self.view.set_close_pressed(self.close.1);
         let rows = self.view.rows(fonts, self.scale, (width, height))?;
         let background = self.background;
         platform.present_about(width, height, |canvas| {
