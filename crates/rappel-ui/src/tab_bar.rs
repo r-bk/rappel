@@ -4,7 +4,7 @@ use rappel_text::{CellMetrics, Error, GlyphKey, draw};
 
 use crate::{
     Area, Fonts, Glyph, Placed, Quadrant, Rgba, Row, TabBarColors,
-    shapes::{Layer, Line, device, half},
+    shapes::{Layer, Line, device, half, measure},
     theme,
 };
 
@@ -14,8 +14,9 @@ const LINE: f64 = 1.0;
 const TOP_RADIUS: f64 = 10.0;
 const BASE_RADIUS: f64 = 12.0;
 const OVERLAP: f64 = 18.0;
-const STRIDE: f64 = 238.0;
-const MIN_STRIDE: f64 = 118.0;
+const MAX_WIDTH: f64 = 256.0;
+const MIN_WIDTH: f64 = 64.0;
+const SHRUNK_WIDTH: f64 = 136.0;
 const INSET: f64 = 20.0;
 const HOVER_HEIGHT: f64 = 28.0;
 const DIVIDER_WIDTH: f64 = 2.0;
@@ -41,6 +42,7 @@ pub enum TabHit {
 pub struct Slot {
     pub tab: Option<usize>,
     pub weight: f64,
+    pub advance: f64,
     pub shift: f64,
 }
 
@@ -49,6 +51,7 @@ struct Place {
     tab: usize,
     left: i32,
     width: i32,
+    full: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -57,8 +60,6 @@ struct Geometry {
     below: bool,
     width: i32,
     height: i32,
-    stride: i32,
-    overlap: i32,
     scroll: i32,
     end: i32,
     total: i32,
@@ -78,39 +79,37 @@ impl Geometry {
         below: bool,
         scroll: i32,
     ) -> Geometry {
+        let room = room(width, scale);
         let width = i32::try_from(width).unwrap_or(i32::MAX);
         let button = device(BUTTON, scale);
         let margin = device(MARGIN, scale);
         let overlap = device(OVERLAP, scale);
         let list = width - margin - button;
-        let end = list - margin - button;
-        let weights: f64 = slots.iter().map(|slot| slot.weight.clamp(0.0, 1.0)).sum();
-        let stride = (f64::from(end - overlap) / weights.max(1.0)).floor() as i32;
-        let stride = stride
-            .min(device(STRIDE, scale))
-            .max(device(MIN_STRIDE, scale));
         let mut at = 0.0;
-        let mut active_left = 0;
+        let (mut active_left, mut active_width) = (0, 0);
         let mut places = Vec::with_capacity(slots.len());
         for slot in slots {
             let weight = slot.weight.clamp(0.0, 1.0);
+            let advance = slot.advance.max(0.0);
+            let full = advance + f64::from(overlap);
             if let Some(tab) = slot.tab {
-                if tab == active {
-                    active_left = (at * f64::from(stride)).round() as i32;
-                }
-                places.push(Place {
+                let place = Place {
                     tab,
-                    left: ((at + slot.shift) * f64::from(stride)).round() as i32,
-                    width: (weight * f64::from(stride + overlap)).round() as i32,
-                });
+                    left: (at + slot.shift).round() as i32,
+                    width: (weight * full).round() as i32,
+                    full: full.round() as i32,
+                };
+                if tab == active {
+                    (active_left, active_width) = (at.round() as i32, place.full);
+                }
+                places.push(place);
             }
-            at += weight;
+            at += weight * advance;
         }
-        let total = (at * f64::from(stride)).round() as i32 + overlap;
-        let room = end.max(0);
+        let total = at.round() as i32 + overlap;
         let mut scroll = scroll;
         if dragged.is_none() {
-            let right = active_left + stride + overlap;
+            let right = active_left + active_width;
             scroll = scroll.min(active_left);
             if right - scroll > room {
                 scroll = right - room;
@@ -123,8 +122,8 @@ impl Geometry {
             if let Some((tab, left)) = dragged
                 && tab == place.tab
             {
-                place.left = (left * f64::from(stride)).round() as i32 - scroll;
-                place.width = stride + overlap;
+                place.left = left.round() as i32 - scroll;
+                place.width = place.full;
                 dragging = Some(index);
             }
         }
@@ -133,8 +132,6 @@ impl Geometry {
             below,
             width,
             height: TabBarView::height(scale) as i32,
-            stride,
-            overlap,
             scroll,
             end: room,
             total,
@@ -408,6 +405,52 @@ impl Layout {
     }
 }
 
+fn room(width: u32, scale: f64) -> i32 {
+    let width = i32::try_from(width).unwrap_or(i32::MAX);
+    (width - 2 * (device(MARGIN, scale) + device(BUTTON, scale))).max(0)
+}
+
+fn fit(texts: &[Option<i32>], scale: f64, width: u32) -> Vec<i32> {
+    let overlap = device(OVERLAP, scale);
+    let inset = device(INSET, scale);
+    let widest = device(MAX_WIDTH, scale);
+    let narrowest = device(MIN_WIDTH, scale);
+    let shrunk = device(SHRUNK_WIDTH, scale);
+    let room = i64::from(room(width, scale));
+    let natural: Vec<i32> = texts
+        .iter()
+        .map(|text| text.map_or(widest, |text| text.saturating_add(2 * inset)))
+        .map(|width| width.clamp(narrowest, widest))
+        .collect();
+    let total = |cap: i32| -> i64 {
+        let advances: i64 = natural
+            .iter()
+            .map(|&width| i64::from(width.min(cap) - overlap))
+            .sum();
+        advances + i64::from(overlap)
+    };
+    let cap = if total(widest) <= room {
+        widest
+    } else if total(shrunk) > room {
+        shrunk
+    } else {
+        let (mut low, mut high) = (shrunk, widest);
+        while high - low > 1 {
+            let middle = low + (high - low) / 2;
+            if total(middle) <= room {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        low
+    };
+    natural
+        .iter()
+        .map(|&width| width.min(cap) - overlap)
+        .collect()
+}
+
 fn radii(width: i32, scale: f64) -> (i32, i32) {
     let base = device(BASE_RADIUS, scale);
     let top = device(TOP_RADIUS, scale);
@@ -420,6 +463,10 @@ fn radii(width: i32, scale: f64) -> (i32, i32) {
 
 pub struct TabBarView {
     titles: Vec<String>,
+    texts: Vec<Option<i32>>,
+    measured: Option<(u64, u64)>,
+    fitted: Option<(u64, u64, u32)>,
+    targets: Vec<i32>,
     active: usize,
     slots: Option<Vec<Slot>>,
     dragged: Option<(usize, f64)>,
@@ -441,6 +488,10 @@ impl TabBarView {
     pub fn new(colors: TabBarColors) -> Self {
         TabBarView {
             titles: Vec::new(),
+            texts: Vec::new(),
+            measured: None,
+            fitted: None,
+            targets: Vec::new(),
             active: 0,
             slots: None,
             dragged: None,
@@ -474,10 +525,12 @@ impl TabBarView {
                 Some(kept) if kept == title => {}
                 Some(kept) => {
                     title.clone_into(kept);
+                    self.texts[index] = None;
                     self.damaged = true;
                 }
                 None => {
                     self.titles.push(title.to_owned());
+                    self.texts.push(None);
                     self.damaged = true;
                 }
             }
@@ -485,8 +538,32 @@ impl TabBarView {
         }
         if count < self.titles.len() {
             self.titles.truncate(count);
+            self.texts.truncate(count);
             self.damaged = true;
         }
+    }
+
+    pub fn widths(&mut self, fonts: &mut Fonts, scale: f64, width: u32) -> &[i32] {
+        let measured = Some((fonts.id(), scale.to_bits()));
+        if self.measured != measured {
+            self.measured = measured;
+            self.texts.fill(None);
+        }
+        let fitted = Some((fonts.id(), scale.to_bits(), width));
+        let mut refit = self.fitted != fitted || self.targets.len() != self.texts.len();
+        self.fitted = fitted;
+        let room = f64::from(device(MAX_WIDTH, scale) - 2 * device(INSET, scale));
+        for (text, title) in self.texts.iter_mut().zip(&self.titles) {
+            if text.is_none() {
+                let pen = measure(fonts, scale, title, room, &mut self.placed);
+                *text = Some(pen.ceil() as i32);
+                refit = true;
+            }
+        }
+        if refit {
+            self.targets = fit(&self.texts, scale, width);
+        }
+        &self.targets
     }
 
     pub fn set_active(&mut self, active: usize) {
@@ -533,21 +610,21 @@ impl TabBarView {
 
     pub fn slot_at(&self, x: i32) -> Option<f64> {
         let geometry = self.geometry.as_ref()?;
-        Some(f64::from(x - self.at.0 + geometry.scroll) / f64::from(geometry.stride))
+        Some(f64::from(x - self.at.0 + geometry.scroll))
     }
 
     pub fn tab_slot(&self, tab: usize) -> Option<f64> {
         let geometry = self.geometry.as_ref()?;
         let place = geometry.place(tab)?;
-        Some(f64::from(place.left + geometry.scroll) / f64::from(geometry.stride))
+        Some(f64::from(place.left + geometry.scroll))
     }
 
-    pub fn drag_range(&self) -> Option<(f64, f64)> {
+    pub fn drag_range(&self, tab: usize) -> Option<(f64, f64)> {
         let geometry = self.geometry.as_ref()?;
-        let stride = f64::from(geometry.stride);
+        let place = geometry.place(tab)?;
         let end = geometry.end.min(geometry.total - geometry.scroll);
-        let low = f64::from(geometry.scroll) / stride;
-        let high = f64::from(end - geometry.stride - geometry.overlap + geometry.scroll) / stride;
+        let low = f64::from(geometry.scroll);
+        let high = f64::from(end - place.full + geometry.scroll);
         Some((low, high.max(low)))
     }
 
@@ -556,10 +633,13 @@ impl TabBarView {
         let slots = match &self.slots {
             Some(slots) => slots.as_slice(),
             None => {
-                all = (0..self.titles.len())
-                    .map(|tab| Slot {
+                all = fit(&self.texts, scale, width)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(tab, advance)| Slot {
                         tab: Some(tab),
                         weight: 1.0,
+                        advance: f64::from(advance),
                         shift: 0.0,
                     })
                     .collect();
@@ -674,7 +754,7 @@ impl TabBarView {
 mod tests {
     use std::fmt::Write;
 
-    use rappel_text::{Discovery, RasterKind};
+    use rappel_text::{Antialias, Discovery, RasterKind, SubpixelOrder};
     use rappel_vt::ColorScheme;
 
     use super::*;
@@ -802,8 +882,9 @@ mod tests {
         // that the background of the terminal shows there. The line along
         // the terminal runs on around the active tab, inside its edge, in
         // its color over the bar's, and leaves the base of the tab open.
-        // Tabs are 256 px wide and overlap by 18 px, with no close button,
-        // so every title runs to 20 px before the end of its tab; the
+        // Titles not measured yet take the widest tab, 256 px, and tabs
+        // overlap by 18 px, with no close button, so every title runs to
+        // 20 px before the end of its tab; the
         // new-tab button follows the last tab, before the tab-list button
         // at the end.
         insta::assert_snapshot!(dump(&mut view, 1.0, 800), @r#"
@@ -957,8 +1038,9 @@ mod tests {
     #[test]
     fn scrolls_to_keep_the_active_tab_in_view() {
         let mut view = view(&["tab"; 20], 19, false);
-        // Tabs shrink to their minimum, 118 px apart, and the bar scrolls
-        // so that the last tab ends where the new-tab button starts.
+        // Tabs of long titles shrink to 136 px, 118 px apart, and the bar
+        // scrolls so that the last tab ends where the new-tab button
+        // starts.
         let layout = lay_out(&mut view, 1.0, 800);
         assert_eq!(view.scroll, 20 * 118 + 18 - 732);
         assert_eq!(layout.bar.fills[2].x, 732);
@@ -1045,7 +1127,12 @@ mod tests {
     }
 
     fn slot(tab: Option<usize>, weight: f64, shift: f64) -> Slot {
-        Slot { tab, weight, shift }
+        Slot {
+            tab,
+            weight,
+            advance: 238.0,
+            shift,
+        }
     }
 
     // Exercises a bar whose tabs open and close.
@@ -1092,8 +1179,8 @@ mod tests {
     }
 
     // Exercises a tab that the pointer drags.
-    // Simulates the first of three tabs dragged 1.3 tabs to the right,
-    // over the second, which has not moved aside yet, and the third moving
+    // Simulates the first of three tabs dragged 309 px to the right, over
+    // the second, which has not moved aside yet, and the third moving
     // aside, a third of the way.
     #[test]
     fn draws_the_dragged_tab_above_the_others() {
@@ -1101,9 +1188,9 @@ mod tests {
         view.set_slots(&[
             slot(Some(0), 1.0, 0.0),
             slot(Some(1), 1.0, 0.0),
-            slot(Some(2), 1.0, -0.33),
+            slot(Some(2), 1.0, -79.0),
         ]);
-        view.set_dragged(Some((0, 1.3)));
+        view.set_dragged(Some((0, 309.0)));
         let layout = lay_out(&mut view, 1.0, 800);
         // The dragged tab, which is active, leaves its hole in the bar where
         // the pointer has it, and takes the pointer there, above the second.
@@ -1124,19 +1211,154 @@ mod tests {
     }
 
     // Exercises the places that a drag reads from the bar.
-    // Simulates the bar of three tabs drawn at 10,300 in the scene.
+    // Simulates the bar of three tabs of different widths drawn at 10,300
+    // in the scene.
     #[test]
-    fn gives_the_places_of_a_drag_in_tabs() {
+    fn gives_the_places_of_a_drag_in_pixels() {
         let mut view = view(&["one", "two", "three"], 0, false);
+        view.texts = vec![Some(400), Some(8), Some(400)];
         lay_out(&mut view, 1.0, 800);
         view.at = (10, 300);
-        // A place in the scene, in tabs from the start of the bar, and the
-        // place of each tab.
-        assert_eq!(view.slot_at(10 + 119), Some(0.5));
-        assert_eq!(view.tab_slot(2), Some(2.0));
+        // A place in the scene, in pixels from the start of the bar, and
+        // the place of each tab.
+        assert_eq!(view.slot_at(10 + 119), Some(119.0));
+        assert_eq!(view.tab_slot(1), Some(238.0));
+        assert_eq!(view.tab_slot(2), Some(284.0));
         // A dragged tab stays between the start of the bar and the end of
-        // the last tab.
-        assert_eq!(view.drag_range(), Some((0.0, 2.0)));
+        // the last tab, so the narrow one goes further.
+        assert_eq!(view.drag_range(0), Some((0.0, 284.0)));
+        assert_eq!(view.drag_range(1), Some((0.0, 476.0)));
+    }
+
+    // Exercises the widths of tabs that fit their titles.
+    // Simulates titles of 8, 33, 150 and 400 px in a band 800 px wide.
+    #[test]
+    fn fits_each_tab_to_its_title() {
+        let mut view = view(&["~", "bash", "vim notes.md", "long"], 3, false);
+        view.texts = vec![Some(8), Some(33), Some(150), Some(400)];
+        lay_out(&mut view, 1.0, 800);
+        // A tab is its title and 20 px on each side, at least 64 px wide,
+        // as Chrome's pinned tabs, and at most 256 px; its title runs to
+        // 20 px before its end.
+        let places: Vec<_> = view
+            .geometry
+            .as_ref()
+            .unwrap()
+            .places
+            .iter()
+            .map(|place| (place.left, place.width))
+            .collect();
+        assert_eq!(places, [(0, 64), (46, 73), (101, 190), (273, 256)]);
+        let layout = lay_out(&mut view, 1.0, 800);
+        let titles: Vec<_> = layout.titles.iter().map(|t| (t.x, t.end)).collect();
+        assert_eq!(titles, [(20, 44), (66, 99), (121, 271), (293, 509)]);
+        // The new-tab button follows the last tab.
+        let new_tab = &layout.icons[layout.icons.len() - 2];
+        assert_eq!(new_tab.x, 273 + 256 + 8);
+        // A tab takes the pointer between its curves, as before.
+        assert_eq!(view.hit((54, 20)), Some(TabHit::Tab(0)));
+        assert_eq!(view.hit((56, 20)), Some(TabHit::Tab(1)));
+        assert_eq!(view.hit((300, 20)), Some(TabHit::Tab(3)));
+    }
+
+    // Exercises tabs that do not fit the bar.
+    // Simulates two short titles and four long ones in a band 800 px wide,
+    // then two short titles and ten long ones.
+    #[test]
+    fn shrinks_the_widest_tabs_first() {
+        // The long tabs shrink to the widest width that lets all tabs fit,
+        // 173 px, and the short ones keep their 64 px.
+        let six = [Some(8), Some(8), Some(400), Some(400), Some(400), Some(400)];
+        assert_eq!(fit(&six, 1.0, 800), [46, 46, 155, 155, 155, 155]);
+        // The long tabs shrink no narrower than 136 px, so that their
+        // titles keep 96 px, and past that the bar scrolls.
+        let mut twelve = vec![Some(8), Some(8)];
+        twelve.extend([Some(400); 10]);
+        let advances = fit(&twelve, 1.0, 800);
+        assert_eq!(advances[..3], [46, 46, 118]);
+        assert!(advances[2..].iter().all(|&advance| advance == 118));
+        let mut view = view(&["a"; 12], 11, false);
+        view.texts = twelve;
+        lay_out(&mut view, 1.0, 800);
+        assert_eq!(view.scroll, 2 * 46 + 10 * 118 + 18 - 732);
+        // A tab narrower than 136 px keeps its own width while the long
+        // ones shrink to 136 px.
+        let mut mid = vec![Some(60)];
+        mid.extend([Some(400); 10]);
+        assert_eq!(fit(&mid, 1.0, 800)[..2], [100 - 18, 118]);
+    }
+
+    // Exercises the widths at other scales.
+    // Simulates a title of 10 px and one of 1,000 px at scales 2 and 1.25.
+    #[test]
+    fn fits_the_tabs_in_device_pixels() {
+        // At scale 2 a tab is at least 128 px and at most 512 px wide,
+        // overlapping by 36 px.
+        assert_eq!(fit(&[Some(10), Some(1000)], 2.0, 1600), [92, 476]);
+        // At 1.25 the sizes round to whole pixels: 80 px at least, 320 px
+        // at most, an overlap of 23 px.
+        assert_eq!(fit(&[Some(10), Some(1000)], 1.25, 1000), [57, 297]);
+    }
+
+    // Exercises the measured widths of the titles.
+    // Simulates a short title and one of 100,000 letters, a new title, and
+    // scale 2; skipped when fontconfig is missing.
+    #[test]
+    fn measures_the_titles() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let long = "a".repeat(100_000);
+        let mut view = view(&["ab", &long], 0, false);
+        // The short title takes the narrowest tab and the long one the
+        // widest, measured no further than the widest tab holds.
+        assert_eq!(view.widths(&mut fonts, 1.0, 800), [46, 238]);
+        assert!(view.placed.capacity() < 200);
+        // A new title is measured again.
+        view.set_titles(["ab", "a title of some width"]);
+        let widths = view.widths(&mut fonts, 1.0, 800);
+        assert!(widths[1] > 46 && widths[1] < 238);
+        // At scale 2 the titles are measured again, and the short one
+        // takes the narrowest tab of the scale.
+        assert_eq!(view.widths(&mut fonts, 2.0, 1600)[0], 92);
+    }
+
+    // Exercises titles whose last letter reaches past its advance.
+    // Simulates titles that end in letters with little room on their
+    // right, in subpixel text, whose filter widens every bitmap; skipped
+    // when fontconfig is missing.
+    #[test]
+    fn keeps_the_last_letter_of_a_fitted_title() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let spec = FontSpec {
+            antialias: Antialias::Subpixel(SubpixelOrder::Rgb),
+            ..FontSpec::new("sans", 11.0)
+        };
+        let mut fonts = Fonts::new(&spec, RasterKind::default()).unwrap();
+        let titles = ["mostly wavy", "a fast surf", "the lazy dog ran far"];
+        let mut view = view(&titles, 0, false);
+        // Fit the tabs to the titles and place them.
+        view.widths(&mut fonts, 1.0, 800);
+        let ends: Vec<_> = {
+            view.rows(&mut fonts, 1.0, (0, 0), 800).unwrap();
+            view.layout.titles.iter().map(|t| (t.x, t.end)).collect()
+        };
+        // Every letter of every title shows whole, so none was dropped at
+        // the end of its tab. A glyph may start a little left of its title,
+        // where the filter widens it, but not in the title before.
+        for ((x, end), title) in ends.iter().zip(titles) {
+            let start = x - INSET as i32;
+            let inked = view
+                .glyphs
+                .iter()
+                .filter(|glyph| glyph.x >= start && glyph.x < *end && glyph.bitmap.width > 0)
+                .count();
+            let letters = title.chars().filter(|ch| *ch != ' ').count();
+            assert_eq!(inked, letters, "{title}");
+        }
     }
 
     // Exercises the bar at scale 2.

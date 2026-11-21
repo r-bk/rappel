@@ -70,26 +70,30 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   window is at least 360 px wide, with 32 px at the sides of the widest
   line and 24 px above and below the lines.
 - `TabBarView` lays out the tab bar of vision 5.3 in the sizes of Chrome's
-  tabs: a bar 41 px tall, tabs 34 px tall and 256 px wide at most that
-  overlap by 18 px, with top corners of 10 px and curves of 12 px where
-  the active tab meets the terminal, dividers 2 by 16 px, and round
-  buttons of 28 px for a new tab and for the tab list, but no close
-  button. Tabs shrink to 118 px apart, as libadwaita's, and past that the
-  bar scrolls the least it can to keep the active tab in view, while the
-  new-tab button stays before the tab-list button. It gives the scene two
-  rows: the bar, which leaves out the shape of the active tab so that the
-  background of the scene shows there, with the line along the terminal,
-  which runs on around the active tab
-  inside its edge, in its color over the bar's, and above it the hover
-  fills, the dividers, the titles and the icons, so that no corner of the
-  bar covers a hover. Under the terminal it lays the bar out mirrored from top to
-  bottom. The binary gives it the slots of the tabs for each frame, the
-  gaps of closed tabs among them, each with its share of a tab's width and
-  its shift, and the dragged tab with its place, all in tabs; it holds no
-  clock. It lays out again only when its titles, active tab, slots,
-  dragged tab, hover, side, focus, colors, width, scale, fonts or left
-  edge change, and finds what the pointer hits at a place in the pixels
-  of the scene, from its last layout, the dragged tab first.
+  tabs: a bar 41 px tall, tabs 34 px tall that overlap by 18 px, with top
+  corners of 10 px and curves of 12 px where the active tab meets the
+  terminal, dividers 2 by 16 px, and round buttons of 28 px for a new tab
+  and for the tab list, but no close button. A tab is as wide as its title
+  with 20 px on each side, at least 64 px, as Chrome's pinned tabs, and at
+  most 256 px. When the tabs do not fit, the widest shrink first to a width
+  they share, but no narrower than 136 px, 118 px apart as libadwaita's, and
+  past that the bar scrolls the least it can to keep the active tab in view,
+  while the new-tab button stays before the tab-list button. It measures a
+  title when the title, the fonts or the scale change, no further than the
+  widest tab holds, and gives the binary the widths that the tabs fit. It
+  gives the scene two rows: the bar, which leaves out the shape of the
+  active tab so that the background of the scene shows there, with the line
+  along the terminal, which runs on around the active tab inside its edge,
+  in its color over the bar's, and above it the hover fills, the dividers,
+  the titles and the icons, so that no corner of the bar covers a hover.
+  Under the terminal it lays the bar out mirrored from top to bottom. The
+  binary gives it the slots of the tabs for each frame, the gaps of closed
+  tabs among them, each with the share of its width that shows, its width
+  less the overlap and its shift, and the dragged tab with its place, all in
+  device pixels; it holds no clock. It lays out again only when its titles,
+  active tab, slots, dragged tab, hover, side, focus, colors, width, scale,
+  fonts or left edge change, and finds what the pointer hits at a place in
+  the pixels of the scene, from its last layout, the dragged tab first.
 - `ControlsView` lays out the window buttons of the header bar of window
   mode from `button-layout`, as GTK 4 reads it: the part before the colon
   at the start of the bar and the part after it at the end, or the whole

@@ -139,6 +139,23 @@ impl Line {
     }
 }
 
+pub(crate) fn measure(
+    fonts: &mut Fonts,
+    scale: f64,
+    text: &str,
+    room: f64,
+    placed: &mut Vec<Placed>,
+) -> f64 {
+    let pen = shape(fonts, scale, text, (room, 0), placed);
+    let ink = placed
+        .iter()
+        .map(|glyph| glyph.x + glyph.bitmap.width as i32)
+        .max()
+        .unwrap_or(0);
+    placed.clear();
+    pen.max(f64::from(ink))
+}
+
 fn shape(
     fonts: &mut Fonts,
     scale: f64,

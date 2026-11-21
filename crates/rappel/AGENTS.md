@@ -159,7 +159,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   which follow `tabs`: every change of `tabs` tells `Moves` with `opened`,
   `closed`, `moved` or `reset`, and the main loop resets it whenever it
   counts other tabs than `tabs` holds. The main loop steps it before each
-  frame, and draws as long as it reports a motion, the end of one too.
+  frame, gives it the widths that the tab bar fits to the titles, and
+  draws as long as it reports a motion, the end of one too.
 - A press on a tab counts as a held pointer, so that a release over the
   margin of window mode still ends its drag. A drag ends with the release
   or a leave, and without a drop on any action on the tabs but the switch

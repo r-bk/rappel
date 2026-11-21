@@ -1133,6 +1133,10 @@ fn run(
         }
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
+        if let (true, Some(frame)) = (visible, frame) {
+            let widths = bar.widths(&mut ui_fonts, frame.scale, frame.tab_bar().width);
+            pending |= moves.set_widths(widths, now);
+        }
         bar.set_slots(&moves.slots(now));
         bar.set_dragged(moves.dragged());
         if listing {
@@ -1313,7 +1317,8 @@ fn drag(
         press.grab = Some(start - left);
         moves.start_drag(press.tab, left);
     }
-    let (Some(grab), Some(at), Some((low, high))) = (press.grab, bar.slot_at(x), bar.drag_range())
+    let (Some(grab), Some(at), Some((low, high))) =
+        (press.grab, bar.slot_at(x), bar.drag_range(press.tab))
     else {
         return false;
     };

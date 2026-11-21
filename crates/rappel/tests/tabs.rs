@@ -175,7 +175,8 @@ fn gone(pid: u32) -> bool {
 
 // The places of the tab bar of a band at the top of the screen, which puts
 // the bar inside the line along its bottom edge, with the sizes of
-// Chrome's tabs.
+// Chrome's tabs. `tab`, `stride` and `new_tab` hold for tabs whose titles
+// are too long for the widest tab, which share one width.
 struct Bar {
     left: f64,
     top: f64,
@@ -209,8 +210,19 @@ impl Bar {
     fn new_tab(&self, count: usize) -> (f64, f64) {
         let end = self.width - 2.0 * (MARGIN + BUTTON);
         let after = (count as f64 * self.stride(count) + OVERLAP).min(end);
-        (self.left + after + BUTTON / 2.0, self.top + BAR / 2.0)
+        self.at(after + BUTTON / 2.0)
     }
+
+    fn at(&self, x: f64) -> (f64, f64) {
+        (self.left + x, self.top + BAR / 2.0)
+    }
+}
+
+// Gives every shell a title too long for the widest tab, from the file that
+// an interactive sh reads when it starts.
+fn long_titles() -> (&'static str, OsString) {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/long-title.sh");
+    ("ENV", file.into_os_string())
 }
 
 fn click(session: &Session, (x, y): (f64, f64), button: u32) {
@@ -316,15 +328,16 @@ fn opens_a_tab_in_the_directory_of_the_current_one() {
 }
 
 // Exercises the pointer on the tab bar on GNOME Shell.
-// Simulates clicks on the new-tab button and on a tab, steps of the wheel
-// over the bar, and clicks with the middle button on the active tab and on
-// another one.
+// Simulates tabs whose shells set titles too long for the widest tab,
+// clicks on the new-tab button and on a tab, steps of the wheel over the
+// bar, and clicks with the middle button on the active tab and on another
+// one.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn switches_and_closes_tabs_with_the_pointer() {
     logs();
     let mut session = session(1);
-    let mut tabs = Tabs::start(&mut session, &[]);
+    let mut tabs = Tabs::start(&mut session, &[long_titles()]);
     let bar = Bar::of(&session);
     let first = tabs.ask(&mut session);
     // The new-tab button after the only tab opens a second and a third.
@@ -364,15 +377,16 @@ fn switches_and_closes_tabs_with_the_pointer() {
 }
 
 // Exercises dragging a tab on GNOME Shell.
-// Simulates three tabs, the first pressed with the left button, dragged
-// right past the middle of the second in steps, and released: the two
-// swap, and the dragged tab still shows.
+// Simulates three tabs whose shells set titles too long for the widest
+// tab, the first pressed with the left button, dragged right past the
+// middle of the second in steps, and released: the two swap, and the
+// dragged tab still shows.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn reorders_the_tabs_with_a_drag() {
     logs();
     let mut session = session(1);
-    let mut tabs = Tabs::start(&mut session, &[]);
+    let mut tabs = Tabs::start(&mut session, &[long_titles()]);
     let bar = Bar::of(&session);
     let first = tabs.ask(&mut session);
     // Open a second and a third tab.
@@ -400,6 +414,47 @@ fn reorders_the_tabs_with_a_drag() {
     assert_eq!(tabs.ask(&mut session), first);
     chord(&session, &[KEY_LEFTALT], KEY_3);
     assert_eq!(tabs.ask(&mut session), third);
+}
+
+// Exercises tabs that fit their titles on GNOME Shell.
+// Simulates three tabs whose programs set a title of one letter, a title
+// too long for the widest tab and another letter, and clicks on each tab
+// and on the new-tab button where those widths put them.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn clicks_tabs_where_their_titles_put_them() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let bar = Bar::of(&session);
+    // Title the first tab with a letter, which gives it the narrowest
+    // tab, 64 px, open a second with a title too long for the widest tab,
+    // 256 px, and a third with a letter.
+    type_text(&session, "title.sh a\n");
+    let first = tabs.ask(&mut session);
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    type_text(
+        &session,
+        "title.sh a-title-too-long-for-the-widest-tab-of-the-bar\n",
+    );
+    let second = tabs.ask(&mut session);
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 3);
+    type_text(&session, "title.sh b\n");
+    let third = tabs.ask(&mut session);
+    // The tabs overlap by 18 px, so they start at 0, 46 and 284 px; a
+    // click in the middle of each shows it.
+    click(&session, bar.at(32.0), BTN_LEFT);
+    assert_eq!(tabs.ask(&mut session), first);
+    click(&session, bar.at(46.0 + 128.0), BTN_LEFT);
+    assert_eq!(tabs.ask(&mut session), second);
+    click(&session, bar.at(284.0 + 32.0), BTN_LEFT);
+    assert_eq!(tabs.ask(&mut session), third);
+    // The new-tab button follows the last tab, which ends at 348 px, and
+    // opens a fourth tab.
+    click(&session, bar.at(348.0 + BUTTON / 2.0), BTN_LEFT);
+    tabs.wait_for_shells(&mut session, 4);
 }
 
 // Exercises the tab list on GNOME Shell.
