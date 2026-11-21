@@ -827,11 +827,20 @@ Twenty-three steps, one pull request each, stacked where one builds on another:
       below it, with round ends, where the pill reached 18 px and 3 px.
       The lines keep the gap of 3 px between fills, so each line is 5 px
       taller than plain text, where it was 9 px.
+    - A flat button keeps its padding at rest, so the value starts 6 px
+      after the space that ends its label: in the interface font that
+      space is narrower than 6 px, and a fill that reached into it covered
+      the end of the label.
+    - With high contrast the fill gains a ring of 1 px in the border
+      color, as libadwaita's flat buttons
+      ([_buttons.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_buttons.scss#L241-L248)).
     - The toast and the copy stay as in step 14.
     - `docs/rendering.md`, which says what the corners of the About window
       round, follows.
-    - Unit tests of the layout of the values at rest, under the pointer
-      and pressed. The harness test of the copy still clicks the commit.
+    - Unit tests of the layout of the values at rest, under the pointer,
+      pressed, at scale 2 and with high contrast. The harness test of the
+      copy finds the commit by its text, since nothing marks it at rest,
+      sees its fill under the pointer and still clicks it.
 22. **`rappel`: padding around the grid.** The grid of the terminal keeps
     1 px free inside the top and the sides of the part of the window that
     the terminal takes, and 2 px above its bottom, since the maintainer
@@ -1165,8 +1174,11 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
   pointer, and it moves to 7 px from the end of the strip, where it was
   4 px from it, and takes the pointer over 34 px, where it took 30 px.
 - From step 21 the values of the About window lose their pill and their
-  accent color at rest, and a closer fill shows under the pointer. The
-  window is 4 px shorter for each value.
+  accent color at rest, and a closer fill shows under the pointer, ringed
+  in the border color with high contrast. Each value starts 12 px closer
+  to its label, and takes the pointer over 6 px past it and 1 px above and
+  below it, where it took 18 px and 3 px. The window is 4 px shorter for
+  each line, and 24 px narrower when its widest line sets its width.
 - From step 22 the grid starts 1 px inside the part of the window that
   the terminal takes and ends at least 2 px above its bottom. A band or a
   window whose size stays has a column less where the width left over was
@@ -1224,6 +1236,6 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Renaming a tab
 - [x] The tab-list button
 - [x] The close button of the About window
-- [ ] Plain values in the About window
+- [x] Plain values in the About window
 - [x] Padding around the grid
 - [ ] Check
