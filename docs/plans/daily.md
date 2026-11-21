@@ -67,14 +67,22 @@ step adds settings that are to apply live and actions that are to get keys.
      binary change the opacity, and the placement and the theme, in the
      file while the band shows, then save a file that does not parse and
      remove the file, and read the band's place and colors on the screen.
-3. **`rappel`: key bindings.** `bind` nodes in `config.kdl` replace the
-   fixed keys of `bindings.rs` (vision 15):
+3. **`rappel`: key bindings.** `bind` nodes in the `keys` group of
+   `config.kdl` replace the fixed keys of `bindings.rs` (vision 15):
 
    ```kdl
-   bind "Ctrl+Shift+T" { new-tab }
-   bind "Alt+3" { switch-tab 3 }
-   unbind "Ctrl+Shift+C"
+   keys {
+       bind "Ctrl+Shift+T" { new-tab }
+       bind "Alt+3" { switch-tab 3 }
+       unbind "Ctrl+Shift+C"
+   }
    ```
+
+   - `rappel-config` reads nodes whose name repeats, each with its values
+     and its child nodes, and `rappel-linux` gives the key that a keysym
+     name stands for, so that xkbcommon stays there.
+   - The actions are named in `docs/keyboard.md`. `switch-tab` takes the
+     place of the tab, from 1 to 99.
 
    - The defaults are the keys of today: Ctrl+Shift+C and Ctrl+Shift+V
      copy and paste, Ctrl+Shift+T opens a tab and Ctrl+Shift+W closes
@@ -104,14 +112,21 @@ step adds settings that are to apply live and actions that are to get keys.
    - `unbind` removes the default binding of a key, so that the key reaches
      the program, and `unbind "all"` removes every default. It touches
      only the defaults, so its place among the `bind` nodes does not
-     matter. An unknown action or a key that does not parse is a problem at
-     its place, as for every setting.
+     matter. An unknown action, a key that does not parse and an `unbind`
+     of a key without a default binding are problems at their place, as
+     for every setting.
    - Bindings follow the reload of step 2. `rappel config defaults` prints
      them.
    - The keys inside the tab list, the menu of a tab and the field of its
-     name stay fixed. The key bound to the tab list closes the list as it
-     opens it.
+     name stay fixed, and come before the bindings. The key bound to the
+     tab list closes the list as it opens it.
    - `docs/keyboard.md` replaces its note that bindings are not built yet.
+   - Tests: unit tests read keys, bindings and their problems, match keys
+     on the US, French and Russian layouts, scroll a terminal by each key
+     and leave the keys to a program on the alternate screen. Harness tests
+     bind two keys in the file, one of them Escape, which still closes the
+     tab list, and unbind another, then reload the file, and scroll the
+     sample out of the band and back with Shift+Home and Shift+End.
 4. **`rappel` and `rappel-ui`: ask before closing a busy tab.** Closing a
    tab whose shell runs a program asks first, and so do `rappel quit`, the
    Quit item of the top-bar menu and closing the window of
@@ -361,6 +376,7 @@ makes one.
 
 | Decision                                                                                    | Reason                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Key bindings live in a `keys` group                                                         | Vision 15 gives them a section of their own, as it groups settings by what they are about                                                                                                                                                                                                                                                                                                                |
 | The reload and key bindings are the first steps                                             | Every later step adds settings or actions; with these two in place each one applies live and gets a key from the start                                                                                                                                                                                                                                                                                   |
 | rappel watches `config.kdl`, where Ghostty reloads on a key or a signal and foot not at all | Vision 5.8 and 15 ask for live reload. Ghostty reloads through its `reload_config` action ([Binding.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/input/Binding.zig#L719)) or SIGUSR2 ([application.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/apprt/gtk/class/application.zig#L1437))                                                                                    |
 | A file that does not parse keeps the settings in use                                        | A file saved halfway through an edit would otherwise bring back every default. At start such a file reads as empty, as before, since there are no settings in use to keep                                                                                                                                                                                                                                |
@@ -386,8 +402,8 @@ rappel installed by `cargo xtask install-dev`:
 
 1. Change `opacity` and the placement in `config.kdl` while the band
    shows: the band follows as the file is saved.
-2. With `bind "Ctrl+Shift+N" { new-tab }` in `config.kdl`, Ctrl+Shift+N
-   opens a tab. Shift+Page Up scrolls the view by a page.
+2. With `keys { bind "Ctrl+Shift+N" { new-tab }; }` in `config.kdl`,
+   Ctrl+Shift+N opens a tab. Shift+Page Up scrolls the view by a page.
 3. Run `sleep 100` in a tab and press Ctrl+Shift+W: rappel asks first, and
    Cancel keeps the tab. `rappel quit` asks too.
 4. Rename one tab and `cd /tmp` in another, then `rappel quit` and start
@@ -444,7 +460,7 @@ rappel installed by `cargo xtask install-dev`:
 
 - [x] Plan
 - [x] Reload `config.kdl`
-- [ ] Key bindings
+- [x] Key bindings
 - [ ] Ask before closing a busy tab
 - [ ] Restore the tabs after a restart
 - [ ] Search
