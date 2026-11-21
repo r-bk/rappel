@@ -753,28 +753,36 @@ Twenty-three steps, one pull request each, stacked where one builds on another:
       the Chrome logo turns half a turn into place
       ([app_menu_button_hover.json](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.238/chrome/browser/resources/toolbar/app_menu_button_hover.json),
       layer `chrome_product`).
-    - The descender is two rings joined in a figure eight, the smaller one
-      above, stroked 2 px wide as the icons of the window buttons of step
-      13, in the 16 px canvas in which `draw_icon` draws the search icon of
-      the tab list. It shows in the band and in window mode, the smaller
-      ring above under the terminal too, where the bar is mirrored.
+    - The descender is a plate in a figure eight, a small attachment hole
+      above a large rope ring, in the 16 px canvas in which `draw_icon`
+      draws the search icon of the tab list: discs of 6 and 10 px joined
+      by curves of 2 px at the waist, around holes of 2.5 and 6 px. It
+      rests tilted 30 degrees clockwise, the small hole at the upper right,
+      since the maintainer found that two upright rings, stroked 2 px wide
+      as the icons of the window buttons of step 13, read as the digit 8.
+      It shows in the band and in window mode, the small hole at the upper
+      right under the terminal too, where the bar is mirrored.
     - Opening the tab list turns the descender half a turn clockwise, as
       Chrome's logo turns from -180 to 0 degrees, in 300 ms on Chrome's
-      curve, and it stays turned, the smaller ring below, while the list
-      shows; closing the list turns it back the same way. Chrome's 300 ms
-      and curve drive its whole animation, in which the logo turns from
-      frame 13 to 23 of 24; rappel turns over the whole time. With
-      animations off or reduced motion on it takes its place at once, as
-      the other motions do.
+      curve, and it stays turned, the small hole at the lower left, while
+      the list shows; closing the list turns it back the same way.
+      Chrome's 300 ms and curve drive its whole animation, in which the
+      logo turns from frame 13 to 23 of 24; rappel turns over the whole
+      time. With animations off or reduced motion on it takes its place at
+      once, as the other motions do. A turn that reverses midway starts
+      from where it is, as the motions of the tabs do.
     - `TabBarView` holds no clock, so the binary gives it the turn of each
       frame, and it draws the turn rounded to 1/32 of the half turn, so
-      that the atlas holds at most 33 descenders of each size. The glyph
-      key of an icon gains the turn.
+      that the atlas holds at most 33 descenders of each size. The icon of
+      the descender carries the turn, and so does the glyph key of an
+      icon, which holds the icon.
     - `docs/rendering.md`, which gives the glyph key of an icon and names
       the motions that the main loop draws a frame for, follows.
     - Unit tests of the descender at rest and turned, and of the turn in
-      motion. The harness test of the tab list still opens it from the
-      button.
+      motion. The harness test of the tab list opens it from the button
+      the second time, where it opened it with Ctrl+Shift+O, since no
+      harness test clicked the button, and checks there that the
+      descender turns and turns back.
 20. **`rappel-ui` and `rappel`: the close button of the About window.** The
     About window draws its close button as window mode draws its own, the
     cross of 8 px in a disc of 24 px that lights up under the pointer and
@@ -1209,7 +1217,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Tabs that fit their titles
 - [x] The menu of a tab
 - [x] Renaming a tab
-- [ ] The tab-list button
+- [x] The tab-list button
 - [ ] The close button of the About window
 - [ ] Plain values in the About window
 - [x] Padding around the grid

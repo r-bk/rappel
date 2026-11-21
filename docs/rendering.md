@@ -450,7 +450,9 @@ drawing.
 
 `draw_icon` draws the icons of rappel's own controls the same way, on a
 canvas the size of the icon: the search icon of the tab list is a ring
-with a handle. Its glyph key is the icon and its size.
+with a handle, and the descender of the tab-list button a tilted plate in
+a figure eight with two holes, which carries its turn in 32nds of a half
+turn. Its glyph key is the icon, with the turn, and its size.
 
 ### Grayscale and subpixel text
 
@@ -659,8 +661,9 @@ classDiagram
   more (`ControlsView` in `controls.rs`); and last, the line along the
   edges of the band (`Frame::lines` in
   `crates/rappel/src/frame.rs`). While tabs open, close, move or change
-  width, the main loop draws a frame at each frame callback, and gives the
-  tab bar the places and widths of the tabs at that time
+  width, and while the descender of the tab-list button turns, the main
+  loop draws a frame at each frame callback, and gives the tab bar the
+  places and widths of the tabs and the turn at that time
   (`crates/rappel/src/moves.rs`). The
   offset does not move them and the area does not cut them. The terminal
   view lays the terminal out beside the tab bar, at the place in the scene
