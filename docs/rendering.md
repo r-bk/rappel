@@ -667,8 +667,9 @@ classDiagram
   that the binary gives it, and the binary draws the terminal of the tab
   that shows.
 - `popup`, while one shows, is the tab list (`TabListView` in
-  `crates/rappel-ui/src/tab_list.rs`) or the menu of a tab (`TabMenuView`
-  in `tab_menu.rs`), each in two rows, and the frame of a libadwaita
+  `crates/rappel-ui/src/tab_list.rs`), the menu of a tab (`TabMenuView`
+  in `tab_menu.rs`) or the field of a tab's name (`TabNameView` in
+  `tab_name.rs`), each in two rows, and the frame of a libadwaita
   popover around it: its corners and two shadows that fall 1 and 2 px
   down. It lies over the terminal and the tab bar, and its shadows over
   both.

@@ -691,7 +691,10 @@ Twenty-three steps, one pull request each, stacked where one builds on another:
     Rename joins the menu between New Tab and Close. Renaming moves from M6
     back to M5 (vision 21).
     - The field opens at the tab and grows into the terminal, in a popover
-      like the tab list, and looks like its filter line.
+      like the tab list, and looks like its filter line: as wide as the
+      list and a row tall, at the left edge of the tab, 6 px off the bar,
+      and moved left where needed to stay 6 px inside the band, with the
+      name 12 px in.
       It shows the name all selected, as a GTK entry selects its text when
       it takes the focus
       ([gtksettings.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/3.24.52/gtk/gtksettings.c#L1376-L1381)),
@@ -703,8 +706,19 @@ Twenty-three steps, one pull request each, stacked where one builds on another:
       field does not stop the tab from following its programs. While the
       field shows, the keys go to it and not to the shell. The field holds
       its tab, not its place, and goes when the tab closes.
+    - The selected name lies on the accent at 30%, as libadwaita fills the
+      selection of a focused entry
+      ([_common.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_common.scss#L63-L70)),
+      and no beam shows while it is selected, as GTK draws no cursor beside
+      a selection
+      ([gtktext.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtktext.c#L2749-L2758)).
+      A name wider than the field moves left so that its end and the beam
+      show, as an entry keeps its cursor in view.
     - The double click on a tab takes the time of `double-click`, as the
-      clicks of step 7 do.
+      clicks of step 7 do, and GTK's 5 px between the clicks
+      ([gtksettings.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtksettings.c#L343-L345)),
+      as the header bar takes them. Its first click shows the tab, as a
+      click does.
     - A name that the user gives wins over the titles that programs set
       with OSC 0 and 2, in the bar, in the tab list, which filters by it,
       and in the title of window mode, as in Guake
@@ -1128,8 +1142,9 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - From step 17 a right click on a tab opens its menu. Until now it did
   nothing. The tab list takes the shadow of a popover, which it lacked.
 - From step 18 a double click on a tab opens the field of its name, where
-  it switched to the tab twice. Ctrl+Shift+R no longer reaches the shell.
-  A renamed tab no longer takes the titles that its programs set.
+  it switched to the tab twice, and a fast third click closes the field
+  again. Ctrl+Shift+R no longer reaches the shell. A renamed tab no longer
+  takes the titles that its programs set.
 - From step 19 the tab-list button shows a figure-eight descender where it
   showed an arrow that pointed to where the list opens, which no setting
   brings back.
@@ -1193,7 +1208,7 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] The frame of the band
 - [x] Tabs that fit their titles
 - [x] The menu of a tab
-- [ ] Renaming a tab
+- [x] Renaming a tab
 - [ ] The tab-list button
 - [ ] The close button of the About window
 - [ ] Plain values in the About window
