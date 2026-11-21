@@ -44,6 +44,10 @@ The root `AGENTS.md` applies; these invariants add to it.
   keyboard of sctk. It reads the keymap with `read_exact_at`, which leaves
   alone the offset of the file that Mutter shares between its clients,
   and compiles it from a string, because `Keymap::new_from_fd` is unsafe.
+- `key_named` gives the key that a keysym name of xkbcommon stands for,
+  such as `Page_Up`, so that the binary reads the keys of its bindings
+  without xkbcommon. A name with a NUL gives none, since the crate's
+  `keysym_from_name` panics on one.
 - A repeat or a release reaches the binary only after a press that
   rappel reported. It keeps the key of that press, and takes the
   modifiers held at its time.
