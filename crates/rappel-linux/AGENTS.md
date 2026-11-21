@@ -142,8 +142,11 @@ The root `AGENTS.md` applies; these invariants add to it.
 - The About window is a toplevel of its own, with a `wl_surface`, a
   viewport and a fractional scale of its own, which `close_about`
   destroys. Its minimum and maximum size are the size the binary gives,
-  so it cannot be resized. rappel draws it into `wl_shm` buffers from
-  sctk's `SlotPool`, not through wgpu, so its surface hands out no handle.
+  so it cannot be resized. Its surface takes the margin that the binary
+  gives on every side, for a shadow, which its window geometry and its
+  input region leave out, so that a click there reaches the window below.
+  rappel draws it into `wl_shm` buffers from sctk's `SlotPool`, not
+  through wgpu, so its surface hands out no handle.
   Its configure, scale, focus, pointer events and close request come as
   `AboutEvent`s, and so do the keys while its surface has the keyboard
   focus, since `wl_keyboard.key` names no surface. The pointer over it

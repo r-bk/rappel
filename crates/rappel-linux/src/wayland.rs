@@ -224,10 +224,26 @@ struct AboutWindow {
     pool: Option<SlotPool>,
     buffer: Option<Buffer>,
     size: (u32, u32),
+    margin: u32,
     scale: f64,
     configured: bool,
     focused: bool,
     pressed: Option<u32>,
+}
+
+impl AboutWindow {
+    fn place(&self, compositor: &CompositorState) {
+        let (width, height) = self.size;
+        self.window
+            .set_window_geometry(self.margin, self.margin, width, height);
+        let region = Region::new(compositor).ok();
+        if let Some(region) = &region {
+            let at = self.margin as i32;
+            region.add(at, at, width as i32, height as i32);
+        }
+        self.window
+            .set_input_region(region.as_ref().map(Region::wl_region));
+    }
 }
 
 impl Drop for AboutWindow {
@@ -583,8 +599,8 @@ impl Platform {
         }
     }
 
-    pub fn open_about(&mut self, title: &str, width: u32, height: u32) {
-        self.state.open_about(title, width, height);
+    pub fn open_about(&mut self, title: &str, width: u32, height: u32, margin: u32) {
+        self.state.open_about(title, width, height, margin);
     }
 
     pub fn resize_about(&mut self, width: u32, height: u32) {
@@ -869,7 +885,7 @@ impl State {
         });
     }
 
-    fn open_about(&mut self, title: &str, width: u32, height: u32) {
+    fn open_about(&mut self, title: &str, width: u32, height: u32, margin: u32) {
         if self.about.is_some() {
             return;
         }
@@ -888,23 +904,26 @@ impl State {
         let size = (width.max(1), height.max(1));
         window.set_min_size(Some(size));
         window.set_max_size(Some(size));
-        window.commit();
         let scale = match self.fractional_manager {
             Some(_) => self.scale,
             None => 1.0,
         };
-        self.about = Some(AboutWindow {
+        let about = AboutWindow {
             window,
             viewport,
             fractional,
             pool: None,
             buffer: None,
             size,
+            margin,
             scale,
             configured: false,
             focused: false,
             pressed: None,
-        });
+        };
+        about.place(&self.compositor);
+        about.window.commit();
+        self.about = Some(about);
     }
 
     fn resize_about(&mut self, width: u32, height: u32) {
@@ -915,6 +934,7 @@ impl State {
         about.size = size;
         about.window.set_min_size(Some(size));
         about.window.set_max_size(Some(size));
+        about.place(&self.compositor);
     }
 
     fn present_about(&mut self, width: u32, height: u32, paint: impl FnOnce(&mut [u8])) {
@@ -957,9 +977,10 @@ impl State {
         }
         surface.damage_buffer(0, 0, width, height);
         let (logical_width, logical_height) = about.size;
-        about
-            .viewport
-            .set_destination(logical_width as i32, logical_height as i32);
+        about.viewport.set_destination(
+            (logical_width + 2 * about.margin) as i32,
+            (logical_height + 2 * about.margin) as i32,
+        );
         about.window.commit();
         about.buffer = Some(buffer);
     }
