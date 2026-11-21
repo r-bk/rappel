@@ -89,7 +89,8 @@ fn reads_settings_from_properties() {
     // Load the file and read every setting.
     let config = load("properties.kdl");
     let settings = read(&config);
-    // Check each value and that nothing was reported.
+    // Check that the file parsed, each value, and that nothing was reported.
+    assert!(config.parsed());
     assert_eq!(
         settings,
         Settings {
@@ -295,7 +296,9 @@ fn reports_syntax_errors_with_their_places() {
     // Load the file, whose last lines hold an invalid number and an unknown
     // keyword.
     let config = load("broken.kdl");
-    // Check that even the valid setting before the errors is not read.
+    // Check that the file counts as not parsed, and that even the valid
+    // setting before the errors is not read.
+    assert!(!config.parsed());
     assert_eq!(read(&config), unset());
     // Check that each error names its place.
     let problems = config.problems();
@@ -323,7 +326,9 @@ fn reports_syntax_errors_with_their_places() {
 fn reports_bytes_that_are_not_utf8() {
     // Parse text whose second line holds a Latin-1 byte.
     let config = Config::parse(b"opacity 1\nfamily \"\xe9\"\n");
-    // Check that nothing is read and that the byte is named.
+    // Check that the file counts as not parsed, that nothing is read and
+    // that the byte is named.
+    assert!(!config.parsed());
     assert_eq!(read(&config), unset());
     assert_eq!(messages(&config), ["2:9: the file is not UTF-8 text"]);
 }
@@ -361,9 +366,10 @@ fn loads_no_config_from_a_missing_file() {
         // Check that the load succeeds without a config.
         assert!(Config::load(&path).unwrap().is_none());
     }
-    // Check that an empty config, which a caller takes in its place, sets
-    // nothing and reports nothing.
+    // Check that an empty config, which a caller takes in its place,
+    // counts as parsed, sets nothing and reports nothing.
     let config = Config::default();
+    assert!(config.parsed());
     assert_eq!(read(&config), unset());
     assert_eq!(messages(&config), Vec::<String>::new());
 }
@@ -385,7 +391,9 @@ fn reads_nothing_from_an_absent_group() {
     // Parse an empty file and read a group from it.
     let config = Config::parse(b"");
     let group: Group<'_> = config.root().group("placement");
-    // Check that the group has no setting and that nothing is reported.
+    // Check that the empty file parsed, that the group has no setting and
+    // that nothing is reported.
+    assert!(config.parsed());
     assert!(group.setting("edge").is_none());
     assert_eq!(messages(&config), Vec::<String>::new());
 }

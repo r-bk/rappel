@@ -39,6 +39,7 @@ pub struct Config {
     text: String,
     lines: Vec<usize>,
     document: KdlDocument,
+    failed: bool,
     problems: RefCell<BTreeSet<Problem>>,
     asked: RefCell<Asked>,
 }
@@ -94,6 +95,10 @@ impl Config {
                 config
             }
         }
+    }
+
+    pub fn parsed(&self) -> bool {
+        !self.failed
     }
 
     pub fn root(&self) -> Group<'_> {
@@ -159,6 +164,7 @@ impl Config {
         Self {
             text: text.to_owned(),
             lines: line_starts(text),
+            failed: true,
             ..Self::default()
         }
     }

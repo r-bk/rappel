@@ -15,7 +15,8 @@ The config file, `config.kdl`, and the reader over its nodes (vision 6.1,
   empty one. `Error` means only that the file exists and cannot be read.
   Anything wrong inside it is a `Problem`, and the setting reads as `None`,
   so the caller keeps its default. A file that is not UTF-8 or does not
-  parse reads as empty, with a problem per error.
+  parse reads as empty, with a problem per error, and `Config::parsed`
+  tells it from an empty file.
 - Every problem names its place: the line, counted as KDL counts newlines,
   with CRLF as one
   ([spec](https://github.com/kdl-org/kdl/blob/89c1087d5e7f530de328f18b6a0fad54ca8ea227/draft-marchan-kdl2.md#L903-L920)),
