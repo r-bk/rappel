@@ -117,11 +117,11 @@ Ubuntu 26.04 LTS ships GNOME 50
   which Ubuntu's AppIndicator extension, on by default in Ubuntu 26.04
   ([ubuntu.json](https://git.launchpad.net/ubuntu/+source/gnome-shell/plain/debian/ubuntu-session-mods/ubuntu.json?h=ubuntu/resolute)),
   and KDE Plasma show; a GNOME without that extension shows none. Its
-  About item opens a window, with a close button only, that shows rappel's
-  version, the git commit it was built from, the build time and the
-  copyright notice. A click on the version, the commit or the build time
-  copies it to the clipboard, as libadwaita's About dialog copies its
-  version
+  About item opens a window that shows rappel's version, the git commit it
+  was built from, the build time and the copyright notice, with a close
+  button only, drawn as the one of window mode. A click on the version,
+  the commit or the build time copies it to the clipboard, as libadwaita's
+  About dialog copies its version
   ([adw-about-dialog.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-about-dialog.c#L1425-L1445)).
 - The dock and the dash list the same commands as actions of rappel's
   desktop file, on every GNOME.
@@ -165,9 +165,12 @@ Tabs behave like Guake's and look like Google Chrome's:
 - **Tab list.** A button at the end of the bar, which stays in place while
   the bar scrolls, opens a list of every tab by its title, as in Guake.
   Typing filters the list, and choosing a tab switches to it. A shortcut
-  opens it too, so a tab can be found by name without the pointer.
-- **Motion.** Opening, closing, reordering and resizing a tab animate,
-  unless animations are off or reduced motion is on.
+  opens it too, so a tab can be found by name without the pointer. The
+  button shows a figure-eight descender, which turns half a turn while the
+  list shows.
+- **Motion.** Opening, closing, reordering and resizing a tab animate, and
+  so does the turn of the tab-list button, unless animations are off or
+  reduced motion is on.
 - **Menu.** A right click on a tab opens a menu with New Tab, Rename and
   Close, as in Guake
   ([menus.py](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/menus.py#L13-L32)).
