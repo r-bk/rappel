@@ -80,16 +80,18 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   past that the bar scrolls the least it can to keep the active tab in view,
   while the new-tab button stays before the tab-list button. It measures a
   title when the title, the fonts or the scale change, no further than the
-  widest tab holds, and gives the binary the widths that the tabs fit. It
-  gives the scene two rows: the bar, which leaves out the shape of the
-  active tab so that the background of the scene shows there, with the line
-  along the terminal, which runs on around the active tab inside its edge,
-  in its color over the bar's, and above it the hover fills, the dividers,
-  the titles and the icons, so that no corner of the bar covers a hover.
-  Under the terminal it lays the bar out mirrored from top to bottom. The
-  binary gives it the slots of the tabs for each frame, the gaps of closed
-  tabs among them, each with the share of its width that shows, its width
-  less the overlap and its shift, and the dragged tab with its place, all in
+  widest tab holds, and gives the binary the widths that the tabs fit, with
+  whether to move to them: not on the first call, nor after a change of the
+  fonts, the scale or the width, nor after `reset_widths`. It gives the
+  scene two rows: the bar, which leaves out the shape of the active tab so
+  that the background of the scene shows there, with the line along the
+  terminal, which runs on around the active tab inside its edge, in its
+  color over the bar's, and above it the hover fills, the dividers, the
+  titles and the icons, so that no corner of the bar covers a hover. Under
+  the terminal it lays the bar out mirrored from top to bottom. The binary
+  gives it the slots of the tabs for each frame, the gaps of closed tabs
+  among them, each with the share of its width that shows, its width less
+  the overlap and its shift, and the dragged tab with its place, all in
   device pixels; it holds no clock. It lays out again only when its titles,
   active tab, slots, dragged tab, hover, side, focus, colors, width, scale,
   fonts or left edge change, and finds what the pointer hits at a place in

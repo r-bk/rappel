@@ -1074,6 +1074,7 @@ fn run(
         let shown = !toggle.is_hidden();
         if shown != visible {
             visible = shown;
+            bar.reset_widths();
             if let Some(Tab { io, .. }) = tabs.get(active) {
                 io.set_visible(visible);
             }
@@ -1134,8 +1135,8 @@ fn run(
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
         if let (true, Some(frame)) = (visible, frame) {
-            let widths = bar.widths(&mut ui_fonts, frame.scale, frame.tab_bar().width);
-            pending |= moves.set_widths(widths, now);
+            let (widths, animate) = bar.widths(&mut ui_fonts, frame.scale, frame.tab_bar().width);
+            pending |= moves.set_widths(widths, animate, now);
         }
         bar.set_slots(&moves.slots(now));
         bar.set_dragged(moves.dragged());

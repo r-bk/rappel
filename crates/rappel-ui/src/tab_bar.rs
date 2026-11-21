@@ -543,14 +543,15 @@ impl TabBarView {
         }
     }
 
-    pub fn widths(&mut self, fonts: &mut Fonts, scale: f64, width: u32) -> &[i32] {
+    pub fn widths(&mut self, fonts: &mut Fonts, scale: f64, width: u32) -> (&[i32], bool) {
         let measured = Some((fonts.id(), scale.to_bits()));
         if self.measured != measured {
             self.measured = measured;
             self.texts.fill(None);
         }
         let fitted = Some((fonts.id(), scale.to_bits(), width));
-        let mut refit = self.fitted != fitted || self.targets.len() != self.texts.len();
+        let animate = self.fitted == fitted;
+        let mut refit = !animate || self.targets.len() != self.texts.len();
         self.fitted = fitted;
         let room = f64::from(device(MAX_WIDTH, scale) - 2 * device(INSET, scale));
         for (text, title) in self.texts.iter_mut().zip(&self.titles) {
@@ -563,7 +564,11 @@ impl TabBarView {
         if refit {
             self.targets = fit(&self.texts, scale, width);
         }
-        &self.targets
+        (&self.targets, animate)
+    }
+
+    pub fn reset_widths(&mut self) {
+        self.fitted = None;
     }
 
     pub fn set_active(&mut self, active: usize) {
@@ -1301,26 +1306,39 @@ mod tests {
     }
 
     // Exercises the measured widths of the titles.
-    // Simulates a short title and one of 100,000 letters, a new title, and
-    // scale 2; skipped when fontconfig is missing.
+    // Simulates a short title and one of 100,000 letters, a frame with
+    // nothing new, a new title, a wider bar, scale 2, new fonts and a show
+    // of the band; skipped when fontconfig is missing.
     #[test]
-    fn measures_the_titles() {
+    fn measures_the_titles_and_says_when_widths_move() {
         let Some(mut fonts) = fonts() else {
             return;
         };
         let long = "a".repeat(100_000);
         let mut view = view(&["ab", &long], 0, false);
         // The short title takes the narrowest tab and the long one the
-        // widest, measured no further than the widest tab holds.
-        assert_eq!(view.widths(&mut fonts, 1.0, 800), [46, 238]);
+        // widest, measured no further than the widest tab holds. The first
+        // widths come at once.
+        let (widths, animate) = view.widths(&mut fonts, 1.0, 800);
+        assert_eq!((widths, animate), (&[46, 238][..], false));
         assert!(view.placed.capacity() < 200);
-        // A new title is measured again.
+        // From then on the tabs move to their widths, as to that of a new
+        // title, which is measured again.
+        assert!(view.widths(&mut fonts, 1.0, 800).1);
         view.set_titles(["ab", "a title of some width"]);
-        let widths = view.widths(&mut fonts, 1.0, 800);
-        assert!(widths[1] > 46 && widths[1] < 238);
-        // At scale 2 the titles are measured again, and the short one
-        // takes the narrowest tab of the scale.
-        assert_eq!(view.widths(&mut fonts, 2.0, 1600)[0], 92);
+        let (widths, animate) = view.widths(&mut fonts, 1.0, 800);
+        assert!(animate && widths[1] > 46 && widths[1] < 238);
+        // A wider bar, another scale, new fonts and a reset set them at
+        // once. At scale 2 the short title takes the narrowest tab of the
+        // scale.
+        assert!(!view.widths(&mut fonts, 1.0, 900).1);
+        let (widths, animate) = view.widths(&mut fonts, 2.0, 1600);
+        assert_eq!((widths[0], animate), (92, false));
+        let mut renewed = Fonts::new(&FontSpec::new("sans", 11.0), RasterKind::default()).unwrap();
+        assert!(!view.widths(&mut renewed, 2.0, 1600).1);
+        assert!(view.widths(&mut renewed, 2.0, 1600).1);
+        view.reset_widths();
+        assert!(!view.widths(&mut renewed, 2.0, 1600).1);
     }
 
     // Exercises titles whose last letter reaches past its advance.

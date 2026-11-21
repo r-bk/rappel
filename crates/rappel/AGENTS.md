@@ -160,7 +160,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   `closed`, `moved` or `reset`, and the main loop resets it whenever it
   counts other tabs than `tabs` holds. The main loop steps it before each
   frame, gives it the widths that the tab bar fits to the titles, and
-  draws as long as it reports a motion, the end of one too.
+  draws as long as it reports a motion, the end of one too. A tab moves to
+  a new width in the time of a tab that opens, but takes it at once on the
+  first frame, after a change of the fonts, the scale or the width of the
+  bar, and when the band shows, and keeps its width while a drag lasts.
 - A press on a tab counts as a held pointer, so that a release over the
   margin of window mode still ends its drag. A drag ends with the release
   or a leave, and without a drop on any action on the tabs but the switch

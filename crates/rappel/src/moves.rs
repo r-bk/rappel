@@ -136,14 +136,28 @@ impl Moves {
         place.weight.aim(0.0, now, length);
     }
 
-    pub fn set_widths(&mut self, advances: &[i32], now: Instant) -> bool {
+    pub fn set_widths(&mut self, advances: &[i32], animate: bool, now: Instant) -> bool {
+        let length = if animate {
+            self.length(OPEN)
+        } else {
+            Duration::ZERO
+        };
+        let dragging = self.drag.is_some();
         let mut changed = false;
         let live = self.places.iter_mut().filter(|place| place.live);
         for (place, &to) in live.zip(advances) {
             let to = f64::from(to);
-            if place.advance.is_none_or(|tween| tween.to != to) {
-                place.advance = Some(Tween::fixed(to, now));
-                changed = true;
+            match &mut place.advance {
+                Some(tween) if tween.to == to => {}
+                Some(_) if dragging => {}
+                Some(tween) => {
+                    tween.aim(to, now, length);
+                    changed = true;
+                }
+                advance @ None => {
+                    *advance = Some(Tween::fixed(to, now));
+                    changed = true;
+                }
             }
         }
         changed
@@ -226,6 +240,9 @@ impl Moves {
         for place in &mut self.places {
             moving |= place.weight.settle(now);
             moving |= place.shift.settle(now);
+            if let Some(advance) = &mut place.advance {
+                moving |= advance.settle(now);
+            }
         }
         self.places
             .retain(|place| place.live || place.weight.from != place.weight.to);
@@ -355,12 +372,16 @@ mod tests {
     fn sized(count: usize, now: Instant) -> Moves {
         let mut moves = Moves::default();
         moves.reset(count, now);
-        moves.set_widths(&vec![100; count], now);
+        moves.set_widths(&vec![100; count], false, now);
         moves
     }
 
     fn advances(moves: &Moves, now: Instant) -> Vec<f64> {
-        moves.slots(now).iter().map(|slot| slot.advance).collect()
+        moves
+            .slots(now)
+            .iter()
+            .map(|slot| (slot.advance * 100.0).round() / 100.0)
+            .collect()
     }
 
     fn shifts(moves: &Moves, now: Instant) -> Vec<f64> {
@@ -464,16 +485,73 @@ mod tests {
         // Tabs have no width until the bar gives theirs, which they take at
         // once; the same widths change nothing.
         assert_eq!(advances(&moves, start), [0.0, 0.0]);
-        assert!(moves.set_widths(&[46, 238], start));
+        assert!(moves.set_widths(&[46, 238], false, start));
         assert_eq!(advances(&moves, start), [46.0, 238.0]);
-        assert!(!moves.set_widths(&[46, 238], start));
-        assert!(moves.set_widths(&[46, 100], start));
+        assert!(!moves.set_widths(&[46, 238], false, start));
+        assert!(moves.set_widths(&[46, 100], false, start));
         assert_eq!(advances(&moves, start), [46.0, 100.0]);
         // A new tab takes its width at once and grows into it.
         moves.opened(2, start);
-        assert!(moves.set_widths(&[46, 100, 60], start));
+        assert!(moves.set_widths(&[46, 100, 60], true, start));
         assert_eq!(advances(&moves, start), [46.0, 100.0, 60.0]);
         assert_eq!(weights(&moves, start)[2], (Some(2), 0.0));
+    }
+
+    // Exercises a tab whose title changes its width.
+    // Simulates the second of two tabs widened by its new title, and the
+    // frames of its 200 ms.
+    #[test]
+    fn moves_a_tab_to_a_new_width_in_200_ms() {
+        let start = Instant::now();
+        let mut moves = sized(2, start);
+        assert!(moves.set_widths(&[100, 150], true, start));
+        // The tab starts at its old width and has the new one at the end,
+        // on the curve of a tab that opens.
+        assert_eq!(advances(&moves, start), [100.0, 100.0]);
+        assert!(moves.step(start + ms(100)));
+        let half = advances(&moves, start + ms(100))[1];
+        assert!(half > 125.0 && half < 150.0);
+        // The step at the end still reports the motion, and the next one
+        // does not.
+        assert!(moves.step(start + OPEN));
+        assert!(!moves.step(start + OPEN));
+        assert_eq!(advances(&moves, start + OPEN), [100.0, 150.0]);
+    }
+
+    // Exercises widths that change at once.
+    // Simulates widths that a change of the scale, the fonts or the bar
+    // gives, then a new title with reduced motion.
+    #[test]
+    fn sets_widths_at_once_without_animation_or_motion() {
+        let start = Instant::now();
+        let mut moves = sized(2, start);
+        // Widths that the bar gives without animation come at once, and
+        // the first step reports them, so that the loop draws them.
+        assert!(moves.set_widths(&[100, 150], false, start));
+        assert_eq!(advances(&moves, start), [100.0, 150.0]);
+        assert!(moves.step(start));
+        assert!(!moves.step(start));
+        // With reduced motion a new title sets the width at once too.
+        moves.set_motion(Motion::Reduced);
+        assert!(moves.set_widths(&[60, 150], true, start));
+        assert_eq!(advances(&moves, start), [60.0, 150.0]);
+    }
+
+    // Exercises a title that changes during a drag.
+    // Simulates a new width for the second of three tabs while the first
+    // is dragged, then the drop.
+    #[test]
+    fn holds_the_widths_during_a_drag() {
+        let start = Instant::now();
+        let mut moves = sized(3, start);
+        moves.start_drag(0, 0.0);
+        // The width waits while the drag lasts.
+        assert!(!moves.set_widths(&[100, 150, 100], true, start));
+        assert_eq!(advances(&moves, start + OPEN), [100.0, 100.0, 100.0]);
+        // After the drop it moves to the new width.
+        assert_eq!(moves.end_drag(start), None);
+        assert!(moves.set_widths(&[100, 150, 100], true, start));
+        assert_eq!(advances(&moves, start + OPEN), [100.0, 150.0, 100.0]);
     }
 
     // Exercises a tab that the keys move.
@@ -542,7 +620,7 @@ mod tests {
         let start = Instant::now();
         let mut moves = Moves::default();
         moves.reset(3, start);
-        moves.set_widths(&[50, 200, 100], start);
+        moves.set_widths(&[50, 200, 100], false, start);
         moves.start_drag(0, 0.0);
         // The middle of the second tab lies at 150 px: the dragged tab
         // covers it from 101 px on, and the second slides left by the
