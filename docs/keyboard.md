@@ -555,6 +555,7 @@ rappel keeps these keys for itself (`binding` in
 | Ctrl+Shift+Page Up, Page Down      | move the tab left, right             |
 | Alt+1 to Alt+9                     | switch to the tab at that place      |
 | Ctrl+Shift+O                       | open or close the tab list           |
+| Ctrl+Shift+R                       | rename the tab                       |
 
 None of them, nor their repeats and their release, reaches the shell. The
 repeats of the keys that switch or move tabs switch or move again; the
@@ -573,6 +574,13 @@ the selection, Enter chooses the selected item, if there is one, and
 Escape closes the menu. The keys that rappel keeps do nothing then, and
 the key that closes the menu keeps its repeats and its release from the
 shell too.
+
+While the field of a tab's name shows, every key goes to it as well. It
+opens with the name selected, so typing replaces the name and Backspace
+erases it all; after that, typing adds at the end and Backspace removes
+the last character. Enter keeps the name if it was edited, Escape leaves
+it as it was, and the key that closes the field keeps its repeats and its
+release from the shell.
 
 > Not built yet: M6 brings key bindings that the user sets (vision 21).
 
