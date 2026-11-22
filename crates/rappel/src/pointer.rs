@@ -315,6 +315,11 @@ impl Pointer {
         }
     }
 
+    pub fn cell(&self, (x, y): (f64, f64), terminal: &Terminal) -> (u16, u16) {
+        let (left, top) = self.origin;
+        self.cell_at(x - left, y - top, terminal)
+    }
+
     fn cell_at(&self, x: f64, y: f64, terminal: &Terminal) -> (u16, u16) {
         let index = |at: f64, size: f64, count: u16| {
             ((at / size).floor().max(0.0) as u16).min(count.saturating_sub(1))

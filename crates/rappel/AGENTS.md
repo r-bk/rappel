@@ -259,6 +259,24 @@ The binary (vision 6.1): it wires the library crates together. The root
   still scrolls the view. A hide of the band, a switch of tabs and the
   question before closing busy tabs close it too, and closing it ends the
   search, which clears its marks.
+- While Ctrl is held over the grid with no popup open, the link under the
+  pointer (`Terminal::hover_link`) is underlined, the pointer turns into a
+  hand, and an OSC 8 link shows its URI in a tooltip by the pointer
+  (`Linker` in `links.rs`). Only a link that rappel opens counts: http,
+  https and ftp links without a user name or a password before their
+  host, which could hide the host from the reader, mailto links, and the
+  file links of this machine (`links::target`). Ctrl comes from the
+  modifiers of the pointer and from the presses and releases of the Ctrl
+  keys, so that pressing or letting go of Ctrl over a link shows or hides
+  it at once; a loss of the focus lets go of it. The main loop asks the
+  terminal about the link on every pass while Ctrl is held, so that
+  output under a still pointer, a switch of tabs or a popup moves the
+  link, and letting go clears the link of every tab it marked. A press of
+  the left or the middle button with Ctrl over a link opens it through
+  `Platform::open`, as in Ptyxis, and neither the press nor its release
+  reaches the selection or a program that reads the mouse. A link that
+  changed under the pointer since the last pass stays closed, so that a
+  click never opens another link than the one shown.
 - A press on a tab counts as a held pointer, so that a release over the
   margin of window mode still ends its drag. A drag ends with the release
   or a leave, and without a drop on any action on the tabs but the switch
