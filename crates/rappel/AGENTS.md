@@ -323,7 +323,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   has the focus.
 - The bell of a tab rings the system bell while the band shows, at most
   once in 100 ms for all the tabs, as VTE rings it
-  ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L11061-L11065)).
+  ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L11061-L11065)),
+  and posts a notification titled after the tab while the band is hidden.
 - A notification of OSC 9 or OSC 777 from the tab that shows, while
   rappel has the focus, is dropped, as foot drops one while it has the
   focus
