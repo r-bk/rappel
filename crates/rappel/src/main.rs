@@ -38,6 +38,7 @@ use rappel_linux::{
 };
 use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
+use rappel_store::TabId;
 use rappel_text::CellMetrics;
 use rappel_ui::{
     Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, MenuAnchor, MenuHit,
@@ -356,9 +357,9 @@ fn run(
     let mut list = TabListView::new(theme.tab_list);
     let mut listing = false;
     let mut menu = TabMenuView::new(theme.tab_list);
-    let mut menu_tab: Option<u64> = None;
+    let mut menu_tab: Option<TabId> = None;
     let mut field = TabNameView::new(theme.tab_list);
-    let mut naming: Option<u64> = None;
+    let mut naming: Option<TabId> = None;
     let mut closer = Closer::new(theme.question);
     let mut keyed = false;
     let mut tab_clicks = TabClicks::new(desktop.double_click);
@@ -1382,7 +1383,7 @@ fn run(
             naming = None;
         }
         pending |= moves.turn_to(listing, now);
-        let gone = |id: u64| !tabs.iter().any(|tab| tab.id == id);
+        let gone = |id: TabId| !tabs.iter().any(|tab| tab.id == id);
         pending |= closer.forget(|id| !gone(id));
         if menu_tab.is_some_and(gone) || naming.is_some_and(gone) {
             menu_tab = None;
@@ -1661,7 +1662,7 @@ fn answer(
     tabs: &[Tab],
     actions: &mut Vec<TabAction>,
 ) -> bool {
-    let place = |id: u64| tabs.iter().position(|tab| tab.id == id);
+    let place = |id: TabId| tabs.iter().position(|tab| tab.id == id);
     match closer.answer(response, place) {
         Answer::Close(index) => actions.push(TabAction::Close { index, asked: true }),
         Answer::Quit => {
@@ -1715,7 +1716,7 @@ fn menu_anchor(frame: Frame, side: Bar) -> MenuAnchor {
     }
 }
 
-fn menu_action(item: MenuItem, tab: Option<u64>, tabs: &[Tab]) -> Option<TabAction> {
+fn menu_action(item: MenuItem, tab: Option<TabId>, tabs: &[Tab]) -> Option<TabAction> {
     let index = tabs.iter().position(|kept| Some(kept.id) == tab);
     match item {
         MenuItem::NewTab => Some(TabAction::New),

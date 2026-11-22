@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use rappel_store::TabId;
+
 const DISTANCE: f64 = 5.0;
 
 #[derive(Clone, Copy)]
@@ -58,7 +60,7 @@ impl Clicks {
 
 pub struct TabClicks {
     clicks: Clicks,
-    tab: Option<u64>,
+    tab: Option<TabId>,
 }
 
 impl TabClicks {
@@ -73,7 +75,7 @@ impl TabClicks {
         self.clicks.set_double_click(double_click);
     }
 
-    pub fn press(&mut self, tab: Option<u64>, at: (f64, f64), now: Instant) -> u8 {
+    pub fn press(&mut self, tab: Option<TabId>, at: (f64, f64), now: Instant) -> u8 {
         if tab != self.tab {
             self.clicks.forget();
             self.tab = tab;
@@ -95,17 +97,18 @@ mod tests {
     // that tab again.
     #[test]
     fn counts_the_clicks_of_one_tab() {
+        let (one, two) = (TabId::new(), TabId::new());
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         let mut clicks = TabClicks::new(Duration::from_millis(400));
         // Two presses on one tab make a double click.
-        assert_eq!(clicks.press(Some(1), (10.0, 10.0), at(0)), 1);
-        assert_eq!(clicks.press(Some(1), (11.0, 10.0), at(100)), 2);
+        assert_eq!(clicks.press(Some(one), (10.0, 10.0), at(0)), 1);
+        assert_eq!(clicks.press(Some(one), (11.0, 10.0), at(100)), 2);
         // A press on the next tab, 1 px away, starts a count of its own.
-        assert_eq!(clicks.press(Some(2), (12.0, 10.0), at(200)), 1);
+        assert_eq!(clicks.press(Some(two), (12.0, 10.0), at(200)), 1);
         // A press beside the tabs counts nothing and ends the count, so
         // the next press on the tab is a first click again.
         assert_eq!(clicks.press(None, (13.0, 10.0), at(250)), 0);
-        assert_eq!(clicks.press(Some(2), (12.0, 10.0), at(300)), 1);
+        assert_eq!(clicks.press(Some(two), (12.0, 10.0), at(300)), 1);
     }
 }

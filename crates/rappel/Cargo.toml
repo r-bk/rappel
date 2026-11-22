@@ -18,6 +18,7 @@ rappel-config = { path = "../rappel-config" }
 rappel-linux = { path = "../rappel-linux" }
 rappel-pty = { path = "../rappel-pty" }
 rappel-render = { path = "../rappel-render" }
+rappel-store = { path = "../rappel-store" }
 rappel-text = { path = "../rappel-text" }
 rappel-ui = { path = "../rappel-ui" }
 rappel-vt = { path = "../rappel-vt" }
