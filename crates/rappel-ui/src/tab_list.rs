@@ -3,14 +3,16 @@ use std::rc::Rc;
 use rappel_text::{CellMetrics, Error, GlyphKey, Icon, draw_icon};
 
 use crate::{
-    Fonts, Glyph, Placed, Popup, Rect, Row, Shadow, TabListColors,
+    Fonts, Glyph, Mark, Placed, Popup, Rect, Rgba, Row, Shadow, TabListColors,
     popover::{FADE, MARGIN, ROW, ROW_RADIUS, TEXT, draw_frame, frame, inset, shadows},
     shapes::{Layer, Line, device},
+    tab_bar::progress_icon,
 };
 
 pub(crate) const WIDTH: f64 = 320.0;
 const ICON: f64 = 16.0;
 const AFTER_ICON: f64 = 6.0;
+const DOT: f64 = 8.0;
 const BEAM: f64 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,12 +90,22 @@ struct Text {
     end: i32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MarkIcon {
+    icon: Icon,
+    x: i32,
+    y: i32,
+    size: u32,
+    color: Rgba,
+}
+
 #[derive(Default)]
 struct Layout {
     frame: Layer,
     content: Layer,
     search: (i32, i32, i32),
     texts: Vec<Text>,
+    marks: Vec<MarkIcon>,
 }
 
 impl Layout {
@@ -101,6 +113,7 @@ impl Layout {
         self.frame.clear();
         self.content.clear();
         self.texts.clear();
+        self.marks.clear();
         let colors = view.colors;
         let scale = geometry.scale;
         let (x, y, width) = (geometry.x, geometry.y, geometry.width);
@@ -135,11 +148,37 @@ impl Layout {
                     colors.selected,
                 );
             }
+            let mark = view.marks.get(tab).copied().unwrap_or_default();
+            let gap = device(AFTER_ICON, scale);
+            let mut end = left + inner - text;
+            if let Some(progress) = mark.progress {
+                let (icon_kind, color) = progress_icon(progress, colors.foreground, colors.error);
+                end -= icon;
+                self.marks.push(MarkIcon {
+                    icon: icon_kind,
+                    x: end,
+                    y: row_top + (geometry.row - icon) / 2,
+                    size: icon as u32,
+                    color,
+                });
+                end -= gap;
+            }
+            if mark.attention {
+                let dot = device(DOT, scale).max(1);
+                end -= dot;
+                self.content.rounded(
+                    (end, row_top + (geometry.row - dot) / 2),
+                    (dot, dot),
+                    dot / 2,
+                    colors.attention,
+                );
+                end -= gap;
+            }
             self.texts.push(Text {
                 tab: Some(tab),
                 x: left + text,
                 baseline: row_top + middle,
-                end: left + inner - text,
+                end,
             });
         }
     }
@@ -147,6 +186,7 @@ impl Layout {
 
 pub struct TabListView {
     titles: Vec<String>,
+    marks: Vec<Mark>,
     filter: String,
     matches: Vec<usize>,
     selected: usize,
@@ -165,6 +205,7 @@ impl TabListView {
     pub fn new(colors: TabListColors) -> Self {
         TabListView {
             titles: Vec::new(),
+            marks: Vec::new(),
             filter: String::new(),
             matches: Vec::new(),
             selected: 0,
@@ -211,6 +252,28 @@ impl TabListView {
         }
         if changed {
             self.filter_tabs(self.chosen());
+        }
+    }
+
+    pub fn set_marks(&mut self, marks: impl IntoIterator<Item = Mark>) {
+        let mut count = 0;
+        for (index, mark) in marks.into_iter().enumerate() {
+            match self.marks.get_mut(index) {
+                Some(kept) if *kept == mark => {}
+                Some(kept) => {
+                    *kept = mark;
+                    self.damaged = true;
+                }
+                None => {
+                    self.marks.push(mark);
+                    self.damaged = true;
+                }
+            }
+            count = index + 1;
+        }
+        if count < self.marks.len() {
+            self.marks.truncate(count);
+            self.damaged = true;
         }
     }
 
@@ -358,6 +421,16 @@ impl TabListView {
             bitmap,
             color: self.colors.icon,
         });
+        for mark in &self.layout.marks {
+            let bitmap = Rc::new(draw_icon(mark.icon, mark.size));
+            self.glyphs.push(Glyph {
+                x: mark.x + bitmap.left,
+                y: mark.y - bitmap.top,
+                key: Some(GlyphKey::icon(mark.icon, mark.size)),
+                bitmap,
+                color: mark.color,
+            });
+        }
         let fade = device(FADE, scale).max(1);
         let color = self.colors.foreground;
         for text in &self.layout.texts {
@@ -391,7 +464,7 @@ mod tests {
     use std::fmt::Write;
 
     use rappel_text::{Discovery, RasterKind};
-    use rappel_vt::ColorScheme;
+    use rappel_vt::{ColorScheme, Progress};
 
     use super::*;
     use crate::{Area, FontSpec, Rgba, Theme};
@@ -486,6 +559,18 @@ mod tests {
             )
             .unwrap();
         }
+        for mark in &layout.marks {
+            writeln!(
+                out,
+                "mark {:?} at {},{} size {} {}",
+                mark.icon,
+                mark.x,
+                mark.y,
+                mark.size,
+                hex(mark.color)
+            )
+            .unwrap();
+        }
         out
     }
 
@@ -499,6 +584,77 @@ mod tests {
 
     fn shells() -> [String; 5] {
         ["vim", "Cargo build", "htop", "cargo test", "ssh"].map(String::from)
+    }
+
+    // Exercises the marks of the rows: the progress at the end of a row,
+    // in the colors of the tab bar, and before it a dot in the accent for
+    // a tab that wants the user, each taking its room from the title; the
+    // list lays out again only when the marks change.
+    // Simulates five tabs, a build at 40% that printed while rappel was
+    // hidden, a tab that rang the bell, and a failed test, in a list that
+    // grows down from the button.
+    #[test]
+    fn marks_the_rows_that_have_progress_or_want_the_user() {
+        let mut view = list(&shells(), 0);
+        let marks = [
+            Mark::default(),
+            Mark {
+                progress: Some(Progress::Normal(40)),
+                attention: true,
+            },
+            Mark {
+                progress: None,
+                attention: true,
+            },
+            Mark {
+                progress: Some(Progress::Error(None)),
+                attention: false,
+            },
+        ];
+        view.set_marks(marks);
+        // The progress ends 12 px before the row ends, as the titles do,
+        // and the dot of 8 px sits 6 px before it, or in its place when
+        // there is no progress.
+        insta::assert_snapshot!(
+            dump(&mut view, DOWN)
+                .lines()
+                .filter(|line| !line.starts_with("frame "))
+                .map(|line| format!("{line}\n"))
+                .collect::<String>(),
+            @r#"
+            content fill 490,86 288x32 #3584e4/40
+            content fill 481,95 9x14 #3584e4/40
+            content fill 778,95 9x14 #3584e4/40
+            content corner 481,86 r9 BottomRight #3584e4/40
+            content corner 778,86 r9 BottomLeft #3584e4/40
+            content corner 481,109 r9 TopRight #3584e4/40
+            content corner 778,109 r9 TopLeft #3584e4/40
+            content corner 745,130 r4 BottomRight #81d0ff
+            content corner 749,130 r4 BottomLeft #81d0ff
+            content corner 745,134 r4 TopRight #81d0ff
+            content corner 749,134 r4 TopLeft #81d0ff
+            content corner 767,162 r4 BottomRight #81d0ff
+            content corner 771,162 r4 BottomLeft #81d0ff
+            content corner 767,166 r4 TopRight #81d0ff
+            content corner 771,166 r4 TopLeft #81d0ff
+            search icon at 493,62 size 16
+            text filter "" at 515,75 until 775
+            text tab 0 at 493,107 until 775
+            text tab 1 at 493,139 until 739
+            text tab 2 at 493,171 until 761
+            text tab 3 at 493,203 until 753
+            text tab 4 at 493,235 until 775
+            mark Progress(40) at 759,126 size 16 #ffffff
+            mark Progress(100) at 759,190 size 16 #ff938c
+            "#
+        );
+        // The same marks change nothing; another one lays the list out
+        // again.
+        view.damaged = false;
+        view.set_marks(marks);
+        assert!(!view.damaged);
+        view.set_marks([Mark::default(); 4]);
+        assert!(view.damaged);
     }
 
     // Exercises the layout of a list longer than the room it has.

@@ -54,6 +54,8 @@ pub struct TabBarColors {
     pub line: Rgba,
     pub divider: Rgba,
     pub hover: Rgba,
+    pub attention: Rgba,
+    pub error: Rgba,
     pub buttons: ButtonColors,
 }
 
@@ -62,6 +64,8 @@ pub struct TabListColors {
     pub background: Rgba,
     pub foreground: Rgba,
     pub icon: Rgba,
+    pub attention: Rgba,
+    pub error: Rgba,
     pub border: Rgba,
     pub selected: Rgba,
     pub row_hover: Rgba,
@@ -227,6 +231,8 @@ impl Theme {
             background: popover,
             foreground: ink,
             icon: faded(ink, if high_contrast { 0.85 } else { 0.7 }),
+            attention: standalone(accent, scheme),
+            error: destructive,
             border: if high_contrast {
                 border
             } else {
@@ -268,6 +274,11 @@ impl Theme {
                 line: border,
                 divider: border,
                 hover: faded(ink, 0.07),
+                attention: faded(
+                    standalone(accent, scheme),
+                    if high_contrast { 1.0 } else { 0.5 },
+                ),
+                error: destructive,
                 buttons,
             },
             tab_list,
@@ -678,6 +689,10 @@ mod tests {
             assert_eq!(question.subtitle, faded(ink, 0.9));
             assert_eq!(question.focus.a, 204);
             assert_eq!(question.destructive_focus.a, 204);
+            // The line under a tab that wants the user takes the accent
+            // whole, as libadwaita's needs-attention indicator.
+            assert_eq!(high.tab_bar.attention.a, 255);
+            assert_eq!(normal.tab_bar.attention.a, 128);
             // Everything else keeps its colors.
             let lined = |theme: Theme| Theme {
                 strip: StripColors {
@@ -691,6 +706,7 @@ mod tests {
                 tab_bar: TabBarColors {
                     line: Rgba::default(),
                     divider: Rgba::default(),
+                    attention: Rgba::default(),
                     buttons: ButtonColors {
                         ring: Rgba::default(),
                         ..theme.tab_bar.buttons

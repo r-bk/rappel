@@ -134,15 +134,32 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   color over the bar's, and above it the hover fills, the dividers, the
   titles and the icons, so that no corner of the bar covers a hover. Under
   the terminal it lays the bar out mirrored from top to bottom, all but the
-  descender, which keeps its look. The binary gives it the slots
+  descender, which keeps its look. A tab with progress shows it in an
+  icon of 16 px before its title, 6 px from it, and is wider by both: in
+  the ink while running, in the color of errors on an error, full when
+  the error brings no share, dimmed while paused, and a ring when the
+  share is unknown. A tab that wants the user has a line under its title,
+  2 px tall and 4 px above the base, 60% as wide as the tab less 20 px
+  on each side, from 20 to 180 px, in the accent at half strength, whole with
+  high contrast, as libadwaita marks a tab that needs attention
+  ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L170-L179),
+  [adw-tab.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab.c#L24-L27)).
+  When more than half of such a tab lies past an end of the tabs in
+  view, a line 2 px wide in the same color stands 6 px in from that end,
+  3 px short of the top and the base of the tabs, as libadwaita points at
+  such a tab
+  ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L798-L811),
+  [_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L46-L55)).
+  The binary gives it the slots
   of the tabs for each frame, the gaps of closed tabs among them, each with
   the share of its width that shows, its width less the overlap and its
   shift, and the dragged tab with its place, all in device pixels, and the
   turn of the descender, which it rounds to 32nds of a half turn; it holds
-  no clock. It lays out again only when its titles, active tab, slots,
-  dragged tab, hover, rounded turn, side, focus, colors, width, scale,
-  fonts or left edge change, and finds what the pointer hits at a place in
-  the pixels of the scene, from its last layout, the dragged tab first.
+  no clock. It lays out again only when its titles, active tab, marks,
+  slots, dragged tab, hover, rounded turn, side, focus, colors, width,
+  scale, fonts or left edge change, and finds what the pointer hits at a
+  place in the pixels of the scene, from its last layout, the dragged tab
+  first.
 - `ControlsView` lays out the window buttons of the header bar of window
   mode from `button-layout`, as GTK 4 reads it: the part before the colon
   at the start of the bar and the part after it at the end, or the whole
@@ -173,7 +190,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   least it can to keep the selected row in view. It ignores typed control
   characters, and finds the row under the pointer at a place in the
   pixels of the scene. Its beam follows the advance of the typed text,
-  spaces included.
+  spaces included. At the end of a row it draws the progress of the tab
+  as the tab bar does, and before it a dot of 8 px in the accent for a
+  tab that wants the user, so that the titles stay aligned.
 - `QuestionView` lays out the question asked before busy tabs close, in
   the sizes and colors of libadwaita's alert dialog. It is at least 300 and
   at most 372 px wide, in sp, as wide as its heading and 24 px at each side

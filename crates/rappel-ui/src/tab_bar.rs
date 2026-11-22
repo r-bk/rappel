@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use rappel_text::{CellMetrics, Error, GlyphKey, draw, draw_icon};
+use rappel_vt::Progress;
 
 use crate::{
     Area, Fonts, Glyph, Placed, Quadrant, Rgba, Row, TabBarColors,
@@ -30,12 +31,27 @@ const MARGIN: f64 = 6.0;
 const FADE: f64 = 18.0;
 const PLUS: char = '\u{253c}';
 const TURNS: f64 = 32.0;
+const MARK: f64 = 16.0;
+const MARK_GAP: f64 = 6.0;
+const ATTENTION: f64 = 2.0;
+const ATTENTION_BELOW: f64 = 4.0;
+const ATTENTION_SHARE: f64 = 0.6;
+const ATTENTION_MIN: f64 = 20.0;
+const ATTENTION_MAX: f64 = 180.0;
+const EDGE_MARGIN: f64 = 6.0;
+const EDGE_INSET: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabHit {
     Tab(usize),
     NewTab,
     List,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mark {
+    pub progress: Option<Progress>,
+    pub attention: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -359,7 +375,26 @@ impl Layout {
                     over.fill((x, (height - size.1) / 2), size, divider);
                 }
             }
-            let x = left + inset;
+            let mark = view.marks.get(index).copied().unwrap_or_default();
+            if mark.attention {
+                let content = f64::from(place.width - 2 * inset).max(0.0) / scale;
+                let width = (content * ATTENTION_SHARE).clamp(ATTENTION_MIN, ATTENTION_MAX);
+                let width = device(width, scale).max(1);
+                let size = (width, device(ATTENTION, scale).max(1));
+                let x = left + (place.width - width) / 2;
+                let y = base - device(ATTENTION_BELOW, scale) - size.1;
+                let (mut from, mut to) = (x.max(0), (x + width).min(geometry.end));
+                if index != active && left < hole_left {
+                    to = to.min(hole_left);
+                } else if index != active {
+                    from = from.max(hole_right);
+                }
+                if to - from >= size.1 && !under(from, to - from) {
+                    let size = (to - from, size.1);
+                    over.rounded((from, y), size, size.1 / 2, colors.attention);
+                }
+            }
+            let mut x = left + inset;
             let mut end = (right - inset).min(geometry.end);
             if index != active {
                 if x < hole_left {
@@ -367,6 +402,20 @@ impl Layout {
                 } else if x < hole_right {
                     continue;
                 }
+            }
+            if let Some(progress) = mark.progress {
+                let (icon, color) = progress_icon(progress, ink, colors.error);
+                let size = device(MARK, scale).max(1);
+                if x + size <= end {
+                    self.icons.push(Icon {
+                        shape: Shape::Icon(icon),
+                        x,
+                        y: pad + (body - size) / 2,
+                        size: size as u32,
+                        color,
+                    });
+                }
+                x += size + device(MARK_GAP, scale);
             }
             if end > x {
                 self.titles.push(Title {
@@ -376,6 +425,28 @@ impl Layout {
                     end,
                     color: ink,
                 });
+            }
+        }
+        let (mut past_left, mut past_right) = (false, false);
+        for place in &geometry.places {
+            if view.marks.get(place.tab).is_some_and(|mark| mark.attention) {
+                let middle = place.left + place.width / 2;
+                past_left |= middle <= 0;
+                past_right |= middle >= geometry.end;
+            }
+        }
+        let size = (
+            device(ATTENTION, scale).max(1),
+            (body - 2 * device(EDGE_INSET, scale)).max(1),
+        );
+        let y = pad + device(EDGE_INSET, scale);
+        let margin = device(EDGE_MARGIN, scale);
+        for (beyond, x) in [
+            (past_left, margin),
+            (past_right, geometry.end - margin - size.0),
+        ] {
+            if beyond {
+                over.rounded((x, y), size, size.0 / 2, colors.attention);
             }
         }
         let button = geometry.button;
@@ -458,6 +529,19 @@ fn fit(texts: &[Option<i32>], scale: f64, width: u32) -> Vec<i32> {
         .collect()
 }
 
+pub(crate) fn progress_icon(
+    progress: Progress,
+    ink: Rgba,
+    error: Rgba,
+) -> (rappel_text::Icon, Rgba) {
+    match progress {
+        Progress::Normal(value) => (rappel_text::Icon::Progress(value), ink),
+        Progress::Error(value) => (rappel_text::Icon::Progress(value.unwrap_or(100)), error),
+        Progress::Paused(value) => (rappel_text::Icon::Progress(value.unwrap_or(0)), half(ink)),
+        Progress::Indeterminate => (rappel_text::Icon::Ring, ink),
+    }
+}
+
 fn radii(width: i32, scale: f64) -> (i32, i32) {
     let base = device(BASE_RADIUS, scale);
     let top = device(TOP_RADIUS, scale);
@@ -471,6 +555,7 @@ fn radii(width: i32, scale: f64) -> (i32, i32) {
 pub struct TabBarView {
     titles: Vec<String>,
     texts: Vec<Option<i32>>,
+    contents: Vec<Option<i32>>,
     measured: Option<(u64, u64)>,
     fitted: Option<(u64, u64, u32)>,
     targets: Vec<i32>,
@@ -479,6 +564,7 @@ pub struct TabBarView {
     dragged: Option<(usize, f64)>,
     hover: Option<TabHit>,
     turn: u8,
+    marks: Vec<Mark>,
     below: bool,
     focused: bool,
     colors: TabBarColors,
@@ -497,6 +583,7 @@ impl TabBarView {
         TabBarView {
             titles: Vec::new(),
             texts: Vec::new(),
+            contents: Vec::new(),
             measured: None,
             fitted: None,
             targets: Vec::new(),
@@ -505,6 +592,7 @@ impl TabBarView {
             dragged: None,
             hover: None,
             turn: 0,
+            marks: Vec::new(),
             below: true,
             focused: true,
             colors,
@@ -570,10 +658,33 @@ impl TabBarView {
                 refit = true;
             }
         }
-        if refit {
-            self.targets = fit(&self.texts, scale, width);
+        let mut changed = self.contents.len() != self.texts.len();
+        self.contents.resize(self.texts.len(), None);
+        for index in 0..self.texts.len() {
+            let content = self.content(index, scale);
+            changed |= self.contents[index] != content;
+            self.contents[index] = content;
+        }
+        if refit || changed {
+            self.targets = fit(&self.contents, scale, width);
         }
         (&self.targets, animate)
+    }
+
+    fn content(&self, index: usize, scale: f64) -> Option<i32> {
+        let progress = self
+            .marks
+            .get(index)
+            .is_some_and(|mark| mark.progress.is_some());
+        let room = match progress {
+            true => device(MARK, scale) + device(MARK_GAP, scale),
+            false => 0,
+        };
+        self.texts
+            .get(index)
+            .copied()
+            .flatten()
+            .map(|text| text.saturating_add(room))
     }
 
     pub fn reset_widths(&mut self) {
@@ -606,6 +717,28 @@ impl TabBarView {
         let turn = (turn.clamp(0.0, 1.0) * TURNS).round() as u8;
         self.damaged |= self.turn != turn;
         self.turn = turn;
+    }
+
+    pub fn set_marks(&mut self, marks: impl IntoIterator<Item = Mark>) {
+        let mut count = 0;
+        for (index, mark) in marks.into_iter().enumerate() {
+            match self.marks.get_mut(index) {
+                Some(kept) if *kept == mark => {}
+                Some(kept) => {
+                    *kept = mark;
+                    self.damaged = true;
+                }
+                None => {
+                    self.marks.push(mark);
+                    self.damaged = true;
+                }
+            }
+            count = index + 1;
+        }
+        if count < self.marks.len() {
+            self.marks.truncate(count);
+            self.damaged = true;
+        }
     }
 
     pub fn set_below(&mut self, below: bool) {
@@ -658,7 +791,10 @@ impl TabBarView {
         let slots = match &self.slots {
             Some(slots) => slots.as_slice(),
             None => {
-                all = fit(&self.texts, scale, width)
+                let contents: Vec<Option<i32>> = (0..self.texts.len())
+                    .map(|index| self.content(index, scale))
+                    .collect();
+                all = fit(&contents, scale, width)
                     .into_iter()
                     .enumerate()
                     .map(|(tab, advance)| Slot {
@@ -902,6 +1038,85 @@ mod tests {
         Some(Fonts::new(&FontSpec::new("sans", 11.0), RasterKind::default()).unwrap())
     }
 
+    // Exercises the marks of the tabs: the progress before the title, in
+    // the ink while running, in the color of errors on an error, full when
+    // the error has no value, dimmed while paused and as a ring when its
+    // share is unknown, and the line under a tab that wants the user, in
+    // the accent; the bar is laid out again only when the marks change.
+    // Simulates four tabs, the second active, that a build, a failed
+    // build, a paused copy and a job without a share report, the first and
+    // the last of them marked as printed while rappel was hidden.
+    #[test]
+    fn marks_the_progress_and_the_tabs_that_want_the_user() {
+        let mut view = view(&["one", "two", "three", "four"], 1, false);
+        let marks = [
+            Mark {
+                progress: Some(Progress::Normal(40)),
+                attention: true,
+            },
+            Mark {
+                progress: Some(Progress::Error(None)),
+                attention: false,
+            },
+            Mark {
+                progress: Some(Progress::Paused(Some(30))),
+                attention: false,
+            },
+            Mark {
+                progress: Some(Progress::Indeterminate),
+                attention: true,
+            },
+        ];
+        view.set_marks(marks);
+        // Each icon takes 16 px and a gap of 6 px from the start of its
+        // title, and the lines of attention run under the first and the
+        // last title, 2 px tall and 4 px above the base.
+        insta::assert_snapshot!(dump_over(&mut view, 1.0, 1200), @r"
+        over fill 64,34 128x2 #81d0ff/80
+        over fill 722,12 2x16 #ffffff/26
+        over fill 778,34 128x2 #81d0ff/80
+        over corner 63,34 r1 BottomRight inside #81d0ff/80
+        over corner 192,34 r1 BottomLeft inside #81d0ff/80
+        over corner 63,35 r1 TopRight inside #81d0ff/80
+        over corner 192,35 r1 TopLeft inside #81d0ff/80
+        over corner 777,34 r1 BottomRight inside #81d0ff/80
+        over corner 906,34 r1 BottomLeft inside #81d0ff/80
+        over corner 777,35 r1 TopRight inside #81d0ff/80
+        over corner 906,35 r1 TopLeft inside #81d0ff/80
+        title 0 at 42,28 until 236 #ffffff
+        title 1 at 280,28 until 474 #ffffff
+        title 2 at 518,28 until 712 #ffffff
+        title 3 at 756,28 until 950 #ffffff
+        icon Progress(40) at 20,15 size 16 #ffffff
+        icon Progress(100) at 258,15 size 16 #ff938c
+        icon Progress(30) at 496,15 size 16 #ffffff/80
+        icon Ring at 734,15 size 16 #ffffff
+        icon \u{253c} at 978,14 size 12 #ffffff
+        icon Descender(0) at 1172,12 size 16 #ffffff
+        ");
+        // At other scales the line keeps its share of the tab in logical
+        // pixels: 130 of the 216 that a tab of 256 leaves, less its round
+        // ends.
+        for (scale, wanted) in [(1.25, 160), (2.0, 255)] {
+            let layout = lay_out(&mut view, scale, 3000);
+            let height = device(ATTENTION, scale) as u32;
+            let line = layout
+                .over
+                .fills
+                .iter()
+                .find(|fill| fill.color == colors().attention && fill.height == height)
+                .unwrap();
+            assert_eq!(line.width, wanted, "at scale {scale}");
+        }
+        // The same marks change nothing; another one lays the bar out
+        // again.
+        view.damaged = false;
+        view.set_marks(marks);
+        assert!(!view.damaged);
+        view.set_marks([Mark::default(); 4]);
+        assert!(view.damaged);
+    }
+
     // Exercises the shape of the bar, the widths of its tabs and its
     // buttons.
     // Simulates a band 800 px wide at scale 1 that rises from the bottom of
@@ -1120,6 +1335,64 @@ mod tests {
         assert_eq!(view.scroll, 11 * 118 + 18 - 732);
     }
 
+    // Exercises the marks at the ends of a bar that scrolled: a tab that
+    // wants the user, with more than half of it past an end, lights a line
+    // at that end, as libadwaita does, and one in view lights none.
+    // Simulates twenty tabs in a band 800 px wide, the last one active and
+    // the first one marked, then the first one active and the last one
+    // marked, then the fourth one marked.
+    #[test]
+    fn marks_the_ends_past_which_a_tab_wants_the_user() {
+        let mut view = view(&["tab"; 20], 19, false);
+        let marked = |tab: usize| {
+            (0..20).map(move |index| Mark {
+                progress: None,
+                attention: index == tab,
+            })
+        };
+        // The lines at the ends are the only fills in the accent taller
+        // than the line under a title.
+        let edges = |view: &mut TabBarView| -> Vec<i32> {
+            let layout = lay_out(view, 1.0, 800);
+            layout
+                .over
+                .fills
+                .iter()
+                .filter(|fill| fill.color == colors().attention && fill.height > 2)
+                .map(|fill| fill.x)
+                .collect()
+        };
+        assert!(edges(&mut view).is_empty());
+        // The first tab lies past the left end: its line is 2 px wide, 6
+        // px from the end.
+        view.set_marks(marked(0));
+        assert_eq!(edges(&mut view), [6, 7]);
+        // The last tab lies past the right end, where the tabs end at 732
+        // px.
+        view.set_active(0);
+        view.set_marks(marked(19));
+        assert_eq!(edges(&mut view), [724, 725]);
+        // A tab in view lights no end.
+        view.set_marks(marked(3));
+        assert!(edges(&mut view).is_empty());
+        // A tab cut by the left end, its middle still in view, keeps the
+        // part of its line in view and lights no end: in a band 740 px
+        // wide the fifteenth tab starts 54 px left of the bar, and its
+        // line of 58 px, 39 px into the tab, shows its last 43 px, less
+        // its round end.
+        view.set_active(19);
+        view.set_marks(marked(14));
+        let layout = lay_out(&mut view, 1.0, 740);
+        let lines: Vec<(i32, u32)> = layout
+            .over
+            .fills
+            .iter()
+            .filter(|fill| fill.color == colors().attention)
+            .map(|fill| (fill.x, fill.width))
+            .collect();
+        assert_eq!(lines, [(1, 41)]);
+    }
+
     // Exercises what the pointer hits on the bar.
     // Simulates the bar of three tabs above the terminal and under it.
     #[test]
@@ -1320,6 +1593,26 @@ mod tests {
         assert_eq!(view.hit((54, 20)), Some(TabHit::Tab(0)));
         assert_eq!(view.hit((56, 20)), Some(TabHit::Tab(1)));
         assert_eq!(view.hit((300, 20)), Some(TabHit::Tab(3)));
+        // A tab with progress grows by its icon and the gap after it, 22
+        // px, and its title keeps its room.
+        view.set_marks([
+            Mark::default(),
+            Mark {
+                progress: Some(Progress::Normal(10)),
+                attention: false,
+            },
+        ]);
+        let layout = lay_out(&mut view, 1.0, 800);
+        let places: Vec<_> = view
+            .geometry
+            .as_ref()
+            .unwrap()
+            .places
+            .iter()
+            .map(|place| (place.left, place.width))
+            .collect();
+        assert_eq!(places, [(0, 64), (46, 95), (123, 190), (295, 256)]);
+        assert_eq!((layout.titles[1].x, layout.titles[1].end), (88, 121));
     }
 
     // Exercises tabs that do not fit the bar.
