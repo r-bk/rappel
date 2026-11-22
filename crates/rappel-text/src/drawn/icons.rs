@@ -10,6 +10,7 @@ const LARGE: ((f32, f32), f32, f32) = ((8.0, 10.5), 5.0, 3.0);
 const FILLET: f32 = 2.0;
 const CHEVRON_REACH: f32 = 5.0;
 const CHEVRON_WIDTH: f32 = 2.0;
+const FAINT: u8 = 38;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
@@ -17,6 +18,8 @@ pub enum Icon {
     Descender(u8),
     Up,
     Down,
+    Progress(u8),
+    Ring,
 }
 
 pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
@@ -25,7 +28,41 @@ pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
         Icon::Descender(turn) => descender(canvas, turn),
         Icon::Up => chevron(canvas, true),
         Icon::Down => chevron(canvas, false),
+        Icon::Progress(percent) => progress(canvas, percent),
+        Icon::Ring => ring(canvas),
     }
+}
+
+fn progress(canvas: &mut Canvas, percent: u8) {
+    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
+    let (center, radius) = (8.0 * unit, 8.0 * unit);
+    let disc = circle_path(center, center, radius);
+    match percent {
+        0 => canvas.fill_shade(&disc, FAINT),
+        100.. => canvas.fill(&disc),
+        _ => {
+            canvas.fill_shade(&disc, FAINT);
+            let sweep = f32::from(percent) / 100.0 * TAU;
+            let mut path = vec![
+                Command::MoveTo([center, center].into()),
+                Command::LineTo([center, center - radius].into()),
+            ];
+            let place = |x: f32, y: f32| [x, y];
+            arc(
+                &mut path,
+                &place,
+                ((center, center), radius),
+                (-FRAC_PI_2, sweep),
+            );
+            path.push(Command::Close);
+            canvas.fill(&path);
+        }
+    }
+}
+
+fn ring(canvas: &mut Canvas) {
+    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
+    canvas.stroke(&circle_path(8.0 * unit, 8.0 * unit, 7.0 * unit), 2.0 * unit);
 }
 
 fn search(canvas: &mut Canvas) {
@@ -346,5 +383,45 @@ mod tests {
         let (small, large) = (draw_icon(Icon::Up, 16), draw_icon(Icon::Up, 32));
         assert!(large.width.abs_diff(2 * small.width) <= 2);
         assert!(large.height.abs_diff(2 * small.height) <= 2);
+    }
+
+    // Exercises the progress icon: a faint disc that the share of the job
+    // fills from the top clockwise, empty at 0 and full at 100.
+    // Simulates a job at 0, 25, 50 and 100 percent, and past 100.
+    #[test]
+    fn fills_the_progress_disc_clockwise_from_the_top() {
+        let at = |percent| grid(&draw_icon(Icon::Progress(percent), 16), 16);
+        let faint = |value: u8| (20..60).contains(&value);
+        // At 0 the whole disc is faint, and its corners stay empty.
+        let empty = at(0);
+        assert!(
+            faint(empty[4][11]) && faint(empty[11][4]),
+            "{}",
+            empty[4][11]
+        );
+        assert_eq!(empty[0][0], 0);
+        // At 25 the top right quarter is full and the rest faint.
+        let quarter = at(25);
+        assert!(quarter[4][11] > 200, "top right: {}", quarter[4][11]);
+        assert!(faint(quarter[11][11]) && faint(quarter[11][4]) && faint(quarter[4][4]));
+        // At 50 the right half is full.
+        let half = at(50);
+        assert!(half[11][11] > 200 && faint(half[11][4]) && faint(half[4][4]));
+        // At 100 and past it the disc is full.
+        for percent in [100, 255] {
+            let full = at(percent);
+            assert!(full[4][4] > 200 && full[11][4] > 200, "{percent}");
+        }
+    }
+
+    // Exercises the ring of an indeterminate progress: a full circle with
+    // an empty middle.
+    // Simulates the icon at 16 px, the size of the progress in a tab.
+    #[test]
+    fn draws_a_ring_with_an_empty_middle() {
+        let grid = grid(&draw_icon(Icon::Ring, 16), 16);
+        assert!(grid[1][8] > 200 && grid[8][1] > 200 && grid[14][8] > 200);
+        assert_eq!(grid[8][8], 0);
+        assert_eq!(grid[0][0], 0);
     }
 }

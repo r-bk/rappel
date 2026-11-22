@@ -456,10 +456,12 @@ drawing.
 
 `draw_icon` draws the icons of rappel's own controls the same way, on a
 canvas the size of the icon: the search icon of the tab list is a ring
-with a handle, and the descender of the tab-list button a tilted plate in
-a figure eight with two holes, which carries its turn in 32nds of a half
-turn, and the buttons of the search field show chevrons 2 px thick that
-point up and down. Its glyph key is the icon, with the turn, and its size.
+with a handle, the descender of the tab-list button a tilted plate in a
+figure eight with two holes, which carries its turn in 32nds of a half
+turn, the buttons of the search field show chevrons 2 px thick that point
+up and down, and the progress of a tab is a faint disc that its share
+fills clockwise from the top, or a ring when the share is unknown. Its
+glyph key is the icon, with the turn or the share, and its size.
 
 ### Grayscale and subpixel text
 
