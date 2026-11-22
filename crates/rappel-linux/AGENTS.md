@@ -95,10 +95,11 @@ The root `AGENTS.md` applies; these invariants add to it.
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`.
 - The hotkey, the name `io.rbk.rappel`, a forwarded command, the top-bar
-  icon and the desktop's settings each run on a D-Bus thread of their own,
-  with a connection of their own, the only async code here. Their tests run
-  rappel as a client of a `rappel-harness` session: in the test process, the
-  threads would reach the developer's own session bus and portals.
+  icon, the desktop's settings and each link that opens run on a D-Bus
+  thread of their own, with a connection of their own, the only async code
+  here. Their tests run rappel as a client of a `rappel-harness` session:
+  in the test process, the threads would reach the developer's own session
+  bus and portals.
 - The hotkey reaches the binary as a `Toggle` request, as the command of
   `rappel toggle` does. `ActivateAction` of `org.freedesktop.Application`
   runs the actions `toggle` and `quit` of the desktop file as the commands
@@ -164,6 +165,19 @@ The root `AGENTS.md` applies; these invariants add to it.
   `AboutEvent`s, and so do the keys while its surface has the keyboard
   focus, since `wl_keyboard.key` names no surface. The pointer over it
   shows the default arrow.
+- `open` asks the OpenURI portal to open a link, on a D-Bus thread of its
+  own that lives as long as the call: a URI through `OpenURI`, and a local
+  file through `OpenFile`, since `OpenURI` takes no `file` URI
+  ([OpenURI.xml](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/data/org.freedesktop.portal.OpenURI.xml)).
+  It opens the file for reading without blocking and passes it only when
+  it is a regular file or a directory, so that a FIFO cannot hold the
+  thread forever. It logs when the portal takes the call.
+  It first asks xdg-activation for a token with the serial of the newest
+  input event and the toplevel's surface, and passes it as
+  `activation_token`, so that the app that opens the link takes the
+  focus; without the protocol, a toplevel or an input event it opens the
+  link without one. It checks no scheme: the binary decides what opens.
+  The pointer takes the hand of `Shape::Pointer` for `PointerShape::Hand`.
 - A `Watch` watches one file with inotify: the directory that holds it,
   for the file's name, which sees an editor rename a new file over the
   old one, and the file itself, through a symbolic link, which sees a
