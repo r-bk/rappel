@@ -324,6 +324,18 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The bell of a tab rings the system bell while the band shows, at most
   once in 100 ms for all the tabs, as VTE rings it
   ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L11061-L11065)).
+- A notification of OSC 9 or OSC 777 from the tab that shows, while
+  rappel has the focus, is dropped, as foot drops one while it has the
+  focus
+  ([notify.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/notify.c#L359-L365)).
+  Others are posted, titled after the tab when they bring no title.
+- Each tab owns one notification, with the tab's id as its id, so a new
+  one replaces the one before, and posts at most once a second: the
+  newest notification of the second waits for its end (`Notices` in
+  `notices.rs`). The title keeps at most 256 characters and the body
+  1024, cut at a character, since any program can write them. A click on
+  a notification switches to its tab, and the `Activate` that comes with
+  the click shows the band with its token.
 - The main loop asks for a frame callback before every present, and
   presents again only once it comes, or after `FRAME_WAIT`. While
   synchronized output is set, it takes no snapshot and presents nothing,

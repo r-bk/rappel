@@ -67,6 +67,7 @@ use crate::{
     links::Linker,
     logging::Logging,
     moves::Moves,
+    notices::Notices,
     pointer::Pointer,
     session::Keeper,
     settings::{DEFAULTS, FontSetting, Settings},
@@ -77,6 +78,7 @@ use crate::{
 
 const APP_ID: &str = "io.rbk.rappel";
 const BELL_GAP: Duration = Duration::from_millis(100);
+const DROP_LOG_GAP: Duration = Duration::from_secs(1);
 const TITLE: &str = "rappel";
 const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
@@ -374,7 +376,9 @@ fn run(
     let mut closer = Closer::new(theme.question);
     let mut finder = Finder::new(theme.search);
     let mut linker = Linker::default();
+    let mut notices = Notices::default();
     let mut rung = None;
+    let mut dropped = None;
     let mut keyed = false;
     let mut tab_clicks = TabClicks::new(desktop.double_click);
     let mut hovered: Option<TabHit> = None;
@@ -456,9 +460,13 @@ fn run(
     };
     loop {
         let started = Instant::now();
+        for notice in notices.due(started) {
+            platform.notify(notice);
+        }
         let deadline = sync
             .deadline()
             .into_iter()
+            .chain(notices.deadline())
             .chain(blink.deadline(started))
             .chain(about.as_ref().and_then(About::deadline))
             .chain(finder.running().then_some(started));
@@ -634,7 +642,12 @@ fn run(
                         }
                     }
                 }
-                Event::NoticeClicked(_) => {}
+                Event::NoticeClicked(id) => {
+                    if let Some(index) = tabs.iter().position(|tab| tab.id.to_string() == id) {
+                        tracing::info!(tab = index, "a click on a notification shows its tab");
+                        actions.push(TabAction::Switch(index));
+                    }
+                }
                 Event::FileChanged => {
                     let follow = |level: &str| logging.set_level(level);
                     let Some(read) = Settings::reload(options.config.as_deref(), follow) else {
@@ -1288,7 +1301,29 @@ fn run(
                                         platform.ring_bell();
                                     }
                                 }
-                                rappel_vt::Event::Bell | rappel_vt::Event::Notify { .. } => {}
+                                rappel_vt::Event::Bell => {}
+                                rappel_vt::Event::Notify { .. } if shown && focused && visible => {
+                                    if notices::take_turn(
+                                        &mut dropped,
+                                        Instant::now(),
+                                        DROP_LOG_GAP,
+                                    ) {
+                                        tracing::info!(
+                                            "the shown tab posted a notification while rappel has the focus, so rappel drops it"
+                                        );
+                                    }
+                                }
+                                rappel_vt::Event::Notify { title, body } => {
+                                    let title = match title.is_empty() {
+                                        true => tab.label(),
+                                        false => &title,
+                                    };
+                                    let text = (title, body.as_str());
+                                    if let Some(notice) = notices.post(tab.id, text, Instant::now())
+                                    {
+                                        platform.notify(notice);
+                                    }
+                                }
                             }
                         }
                     }
