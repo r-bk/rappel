@@ -1,11 +1,11 @@
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
     time::Instant,
 };
 
 use rappel_linux::Scopes;
 use rappel_pty::{Shell, Size};
+use rappel_store::TabId;
 use rappel_ui::{TerminalView, Theme};
 use rappel_vt::{Colors, Snapshot, Terminal};
 
@@ -18,10 +18,8 @@ use crate::{
 const UNTITLED: &str = "Terminal";
 const LOCALHOST: &str = "localhost";
 
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
 pub struct Tab {
-    pub id: u64,
+    pub id: TabId,
     pub io: Io,
     pub view: TerminalView,
     pub snapshot: Snapshot,
@@ -56,7 +54,7 @@ impl Tab {
         let mut view = TerminalView::new(theme.clone());
         view.set_focus(focused);
         Ok(Tab {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: TabId::new(),
             io,
             view,
             snapshot: Snapshot::default(),

@@ -1,3 +1,4 @@
+use rappel_store::TabId;
 use rappel_ui::{Question, QuestionColors, QuestionRow, QuestionView, Response};
 
 use crate::tab::Tab;
@@ -6,7 +7,7 @@ const BODY: &str = "Some processes are still running.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closing {
-    Tab(u64),
+    Tab(TabId),
     Quit,
     Window,
 }
@@ -20,7 +21,7 @@ pub enum Answer {
 
 pub struct Closer {
     pub view: QuestionView,
-    asking: Option<(Closing, Vec<(u64, QuestionRow)>)>,
+    asking: Option<(Closing, Vec<(TabId, QuestionRow)>)>,
 }
 
 impl Closer {
@@ -35,7 +36,7 @@ impl Closer {
         self.asking.is_some()
     }
 
-    pub fn ask(&mut self, closing: Closing, busy: Vec<(u64, QuestionRow)>, keyed: bool) -> bool {
+    pub fn ask(&mut self, closing: Closing, busy: Vec<(TabId, QuestionRow)>, keyed: bool) -> bool {
         if busy.is_empty() {
             return false;
         }
@@ -48,7 +49,7 @@ impl Closer {
         self.asking = None;
     }
 
-    pub fn answer(&mut self, response: Response, place: impl Fn(u64) -> Option<usize>) -> Answer {
+    pub fn answer(&mut self, response: Response, place: impl Fn(TabId) -> Option<usize>) -> Answer {
         let Some((closing, _)) = self.asking.take() else {
             return Answer::Nothing;
         };
@@ -61,7 +62,7 @@ impl Closer {
         }
     }
 
-    pub fn forget(&mut self, alive: impl Fn(u64) -> bool) -> bool {
+    pub fn forget(&mut self, alive: impl Fn(TabId) -> bool) -> bool {
         let Some((closing, busy)) = &mut self.asking else {
             return false;
         };
@@ -78,7 +79,10 @@ impl Closer {
     }
 }
 
-pub fn busy_tabs(tabs: &[Tab], places: impl IntoIterator<Item = usize>) -> Vec<(u64, QuestionRow)> {
+pub fn busy_tabs(
+    tabs: &[Tab],
+    places: impl IntoIterator<Item = usize>,
+) -> Vec<(TabId, QuestionRow)> {
     places
         .into_iter()
         .filter_map(|place| {
@@ -94,7 +98,7 @@ pub fn busy_tabs(tabs: &[Tab], places: impl IntoIterator<Item = usize>) -> Vec<(
         .collect()
 }
 
-fn question(closing: Closing, busy: &[(u64, QuestionRow)]) -> Question {
+fn question(closing: Closing, busy: &[(TabId, QuestionRow)]) -> Question {
     let heading = match closing {
         Closing::Tab(_) => "Close Tab?",
         Closing::Quit => "Quit rappel?",
@@ -135,9 +139,10 @@ mod tests {
     // busy tabs, and closing the window of window mode with one.
     #[test]
     fn names_what_closes_and_offers_close_all_for_several() {
-        let one = [(1, row("sleep 9"))];
-        let two = [(1, row("sleep 9")), (2, row("vim"))];
-        let asked = question(Closing::Tab(1), &one);
+        let (first, second) = (TabId::new(), TabId::new());
+        let one = [(first, row("sleep 9"))];
+        let two = [(first, row("sleep 9")), (second, row("vim"))];
+        let asked = question(Closing::Tab(first), &one);
         assert_eq!(
             (asked.heading.as_str(), asked.confirm.as_str()),
             ("Close Tab?", "Close")
@@ -159,27 +164,28 @@ mod tests {
     // and for one that closed meanwhile, and Close of a quit.
     #[test]
     fn closes_or_quits_only_on_confirm() {
+        let tab = TabId::new();
         let mut closer = closer();
         // Without a busy tab, nothing is asked.
         assert!(!closer.ask(Closing::Quit, Vec::new(), false));
         assert!(!closer.is_asking());
         // Cancel closes the question and nothing else.
-        assert!(closer.ask(Closing::Tab(4), vec![(4, row("sleep 9"))], false));
+        assert!(closer.ask(Closing::Tab(tab), vec![(tab, row("sleep 9"))], false));
         assert_eq!(
             closer.answer(Response::Cancel, |_| Some(2)),
             Answer::Nothing
         );
         assert!(!closer.is_asking());
         // Close closes the tab at its place now.
-        closer.ask(Closing::Tab(4), vec![(4, row("sleep 9"))], false);
+        closer.ask(Closing::Tab(tab), vec![(tab, row("sleep 9"))], false);
         assert_eq!(
             closer.answer(Response::Confirm, |_| Some(2)),
             Answer::Close(2)
         );
-        closer.ask(Closing::Tab(4), vec![(4, row("sleep 9"))], false);
+        closer.ask(Closing::Tab(tab), vec![(tab, row("sleep 9"))], false);
         assert_eq!(closer.answer(Response::Confirm, |_| None), Answer::Nothing);
         // Close of a quit quits.
-        closer.ask(Closing::Quit, vec![(4, row("sleep 9"))], true);
+        closer.ask(Closing::Quit, vec![(tab, row("sleep 9"))], true);
         assert_eq!(closer.answer(Response::Confirm, |_| None), Answer::Quit);
         assert_eq!(closer.answer(Response::Confirm, |_| None), Answer::Nothing);
     }
@@ -189,21 +195,22 @@ mod tests {
     // busy tabs of a quit closing, then the other.
     #[test]
     fn forgets_the_tabs_that_close_meanwhile() {
+        let (tab, other) = (TabId::new(), TabId::new());
         let mut closer = closer();
         // The question about a tab goes with the tab.
-        closer.ask(Closing::Tab(4), vec![(4, row("sleep 9"))], false);
-        assert!(!closer.forget(|id| id != 5));
+        closer.ask(Closing::Tab(tab), vec![(tab, row("sleep 9"))], false);
+        assert!(!closer.forget(|id| id != other));
         assert!(closer.is_asking());
-        assert!(closer.forget(|id| id != 4));
+        assert!(closer.forget(|id| id != tab));
         assert!(!closer.is_asking());
         // The question of a quit drops the rows of the tabs that closed,
         // and goes with the last one.
-        let busy = vec![(4, row("sleep 9")), (5, row("vim"))];
+        let busy = vec![(tab, row("sleep 9")), (other, row("vim"))];
         closer.ask(Closing::Quit, busy, false);
-        assert!(closer.forget(|id| id != 4));
+        assert!(closer.forget(|id| id != tab));
         assert!(closer.is_asking());
         assert_eq!(closer.answer(Response::Confirm, |_| None), Answer::Quit);
-        closer.ask(Closing::Quit, vec![(5, row("vim"))], false);
+        closer.ask(Closing::Quit, vec![(other, row("vim"))], false);
         assert!(closer.forget(|_| false));
         assert!(!closer.is_asking());
     }

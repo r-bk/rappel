@@ -1205,6 +1205,7 @@ dependencies = [
  "rappel-linux",
  "rappel-pty",
  "rappel-render",
+ "rappel-store",
  "rappel-text",
  "rappel-ui",
  "rappel-vt",
