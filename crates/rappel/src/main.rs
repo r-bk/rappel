@@ -5,6 +5,7 @@ mod blink;
 mod busy;
 mod clicks;
 mod closing;
+mod finder;
 mod font;
 mod frame;
 mod io;
@@ -43,19 +44,23 @@ use rappel_store::{Session, Store, TabId};
 use rappel_text::CellMetrics;
 use rappel_ui::{
     Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, MenuAnchor, MenuHit,
-    MenuItem, NameAnchor, QuestionHit, Rect, Response, Rgba, Row, Scene, TabBarView, TabHit,
-    TabListView, TabMenuView, TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
+    MenuItem, NameAnchor, QuestionHit, Rect, Response, Rgba, Row, Scene, SearchHit, TabBarView,
+    TabHit, TabListView, TabMenuView, TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS,
+    WindowState,
 };
 use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
 
 use crate::{
     about::About,
     args::{Command, Mode, Options},
-    bindings::{Binding, Bindings, ListKey, QuestionKey, Taken, list_key, question_key, scroll},
+    bindings::{
+        Binding, Bindings, ListKey, QuestionKey, Taken, list_key, question_key, scroll, search_key,
+    },
     blink::Blink,
     clicks::TabClicks,
     closing::{Answer, Closer, Closing, busy_tabs},
     errors::{Error, category, kind::*},
+    finder::Finder,
     frame::{Bar, Frame, Hit, Lined, REACH, padded},
     logging::Logging,
     moves::Moves,
@@ -363,6 +368,7 @@ fn run(
     let mut field = TabNameView::new(theme.tab_list);
     let mut naming: Option<TabId> = None;
     let mut closer = Closer::new(theme.question);
+    let mut finder = Finder::new(theme.search);
     let mut keyed = false;
     let mut tab_clicks = TabClicks::new(desktop.double_click);
     let mut hovered: Option<TabHit> = None;
@@ -448,7 +454,8 @@ fn run(
             .deadline()
             .into_iter()
             .chain(blink.deadline(started))
-            .chain(about.as_ref().and_then(About::deadline));
+            .chain(about.as_ref().and_then(About::deadline))
+            .chain(finder.running().then_some(started));
         let timeout = timeout(
             started,
             pending && awaited.is_none(),
@@ -583,6 +590,7 @@ fn run(
                         menu.set_colors(theme.tab_list);
                         field.set_colors(theme.tab_list);
                         closer.view.set_colors(theme.question);
+                        finder.view.set_colors(theme.search);
                         let recolored = about.as_mut().map(|about| {
                             about.set_theme(&mut platform, &mut ui_fonts, &theme, high_contrast)
                         });
@@ -742,6 +750,23 @@ fn run(
                         }
                         continue;
                     }
+                    if finder.is_open() {
+                        pending = true;
+                        match (taken, search_key(&event)) {
+                            (Some(Taken::Held), _) => {}
+                            (Some(Taken::Bound(Binding::Paste)), _) => {
+                                platform.paste(Selection::Clipboard);
+                            }
+                            (_, Some(key)) => {
+                                finder.key(key, &event.text, &tabs);
+                                if !finder.is_open() {
+                                    closed_by = Some(event.key);
+                                }
+                            }
+                            (_, None) => {}
+                        }
+                        continue;
+                    }
                     if let Some(id) = naming {
                         pending = true;
                         match (taken, list_key(&event)) {
@@ -834,6 +859,10 @@ fn run(
                             Binding::Tab(place) => actions.push(TabAction::Switch(place)),
                             Binding::TabList => actions.push(TabAction::List),
                             Binding::RenameTab => actions.push(TabAction::Rename(active)),
+                            Binding::Search => {
+                                finder.open(&tabs[active]);
+                                pending = true;
+                            }
                             Binding::ScrollPageUp
                             | Binding::ScrollPageDown
                             | Binding::ScrollLineUp
@@ -907,6 +936,50 @@ fn run(
                             _ => {}
                         }
                         closer.view.set_hover(over.filter(|_| !leave));
+                        pending = true;
+                        chrome = Some(edge.unwrap_or(PointerShape::Arrow));
+                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        continue;
+                    }
+                    let wheel = matches!(
+                        event.kind,
+                        PointerKind::Wheel { .. } | PointerKind::Scroll { .. }
+                    );
+                    if finder.is_open() && !wheel {
+                        let hit = device.and_then(|at| finder.view.hit(at));
+                        let over = match hit {
+                            Some(SearchHit::Button(button)) => Some(button),
+                            Some(SearchHit::Inside) | None => None,
+                        };
+                        match event.kind {
+                            PointerKind::Press(button) => {
+                                keyed = false;
+                                taken_button = Some(button);
+                                match hit {
+                                    None => {
+                                        finder.close(&tabs);
+                                    }
+                                    Some(_) if button == MouseButton::Left => {
+                                        finder.view.set_pressed(over);
+                                    }
+                                    Some(_) => {}
+                                }
+                            }
+                            PointerKind::Release(button) => {
+                                if taken_button == Some(button) {
+                                    taken_button = None;
+                                }
+                                let pressed = finder.view.pressed();
+                                finder.view.set_pressed(None);
+                                if let (MouseButton::Left, Some(pressed)) = (button, pressed)
+                                    && over == Some(pressed)
+                                {
+                                    finder.press(pressed, &tabs);
+                                }
+                            }
+                            _ => {}
+                        }
+                        finder.view.set_hover(over.filter(|_| !leave));
                         pending = true;
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
                         platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
@@ -1111,7 +1184,10 @@ fn run(
                     }
                 }
                 Event::Paste(text) => {
-                    if let Some(Tab { io, .. }) = tabs.get(active) {
+                    if finder.is_open() {
+                        finder.type_text(&text, &tabs);
+                        pending = true;
+                    } else if let Some(Tab { io, .. }) = tabs.get(active) {
                         pending |= io.paste(&text);
                     }
                 }
@@ -1407,7 +1483,12 @@ fn run(
             listing = false;
             menu_tab = None;
             naming = None;
+            pending |= finder.close(&tabs);
         }
+        if finder.is_open() && finder.tab() != tabs.get(active).map(|tab| tab.id) {
+            pending |= finder.close(&tabs);
+        }
+        pending |= finder.step(&tabs);
         pending |= moves.turn_to(listing, now);
         let gone = |id: TabId| !tabs.iter().any(|tab| tab.id == id);
         pending |= closer.forget(|id| !gone(id));
@@ -1543,6 +1624,9 @@ fn run(
         }
         if let Some(anchor) = name_at {
             scene.popup = Some(field.popup(&mut ui_fonts, scale, anchor)?);
+        }
+        if finder.is_open() {
+            scene.popup = Some(finder.view.popup(&mut ui_fonts, scale, frame.grid())?);
         }
         if closer.is_asking() {
             closer.view.lay_out(&mut ui_fonts, scale, frame.body())?;

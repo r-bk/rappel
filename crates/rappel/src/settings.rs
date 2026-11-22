@@ -68,6 +68,7 @@ keys {
     bind "Shift+End" { scroll-to-bottom }
     bind "Ctrl+Shift+Left" { scroll-to-previous-prompt }
     bind "Ctrl+Shift+Right" { scroll-to-next-prompt }
+    bind "Ctrl+Shift+F" { search }
 }
 "#;
 

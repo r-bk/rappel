@@ -176,8 +176,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   with exactly its modifiers, a digit by its base key, and another letter
   or sign by the key that types it, or by its base key where that key
   types no ASCII. While the tab list, the menu of a tab, the field of a
-  name or the question before closing busy tabs shows, its own keys come
-  before the bindings, but the repeats and
+  name, the search field or the question before closing busy tabs shows,
+  its own keys come before the bindings, but the repeats and
   the release of a bound key, such as the one that opened it, stay with
   the binding. A key bound to a scroll of the view reaches the program on
   the alternate screen, as in VTE, with its repeats and its release.
@@ -242,6 +242,23 @@ The binary (vision 6.1): it wires the library crates together. The root
   was. Dropping the keeper, after the name, waits for that write. Window mode keeps no session, and the end of the session writes
   nothing, since SIGTERM ends rappel. A reload that turns `restore-tabs` on
   starts the keeper, and one that turns it off drops it, without reading.
+- `search`, Ctrl+Shift+F by default, opens the search field over the tab
+  that shows (`Finder` in `finder.rs`), which searches the terminal of
+  that tab whenever its text or its options change. The field opens with
+  the text of the last search, and searches it again only once it is
+  edited, an option switched, or Enter or Shift+Enter pressed, so that
+  opening it never moves the view. The expression compiles before the
+  lock of the terminal is taken, and the field keeps at most 1024
+  characters. While a search runs,
+  the main loop runs a batch of it on each pass, with a deadline of now so
+  that it waits for no event. Every key goes to the field, and a key bound
+  to `paste` pastes the first line of the clipboard into it. A click on a
+  toggle switches its option, and one on the up or the down button goes
+  to the older or the newer match, as Enter and Shift+Enter do. A press
+  outside the field closes it and reaches nothing else, while the wheel
+  still scrolls the view. A hide of the band, a switch of tabs and the
+  question before closing busy tabs close it too, and closing it ends the
+  search, which clears its marks.
 - A press on a tab counts as a held pointer, so that a release over the
   margin of window mode still ends its drag. A drag ends with the release
   or a leave, and without a drop on any action on the tabs but the switch

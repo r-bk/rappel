@@ -638,7 +638,8 @@ classDiagram
   the frame before: the terminal view keeps the layout of each row and
   lays out again only the rows that changed.
 - `backgrounds` are the cells whose background differs from the band's,
-  with the selection and a block cursor already applied as colors.
+  with the selection, the matches of a search and a block cursor already
+  applied as colors.
 - `corners` round the shapes that rappel draws around the terminal, such
   as tabs. A corner is a square box with its `radius` as its side; it
   covers the quarter of a disc around the corner of the box that `center`
@@ -673,10 +674,11 @@ classDiagram
   that shows.
 - `popup`, while one shows, is the tab list (`TabListView` in
   `crates/rappel-ui/src/tab_list.rs`), the menu of a tab (`TabMenuView`
-  in `tab_menu.rs`) or the field of a tab's name (`TabNameView` in
-  `tab_name.rs`), each in two rows, and the frame of a libadwaita
-  popover around it: its corners and two shadows that fall 1 and 2 px
-  down. It lies over the terminal and the tab bar, and its shadows over
+  in `tab_menu.rs`), the field of a tab's name (`TabNameView` in
+  `tab_name.rs`) or the search field at the bottom right of the terminal
+  (`SearchView` in `search.rs`), each in two rows, and the frame of a
+  libadwaita popover around it: its corners and two shadows that fall 1
+  and 2 px down. It lies over the terminal and the tab bar, and its shadows over
   both. The question asked before busy tabs close (`QuestionView` in
   `question.rs`) is a popup too, in two rows and the frame of a
   libadwaita dialog: corners of 18 px, three shadows around it and an
@@ -1135,6 +1137,11 @@ flowchart LR
   [fairness](https://docs.rs/parking_lot/0.12.5/parking_lot/type.Mutex.html#fairness)).
 - **Keys do not wait for a frame.** The main thread encodes a key press and
   queues it for the IO thread at once.
+- **A search reads the scrollback in batches.** The main thread compiles
+  the expression first, then runs the search under the same lock, about
+  256 Ki cells at a time, one batch per pass of its loop, so that a search
+  through a long scrollback holds up neither the IO thread nor a frame
+  (`Terminal::continue_search`).
 - **One IO thread per tab.** Each tab has a shell and an IO thread of its
   own (`Tab` in `crates/rappel/src/tab.rs`). Only the thread of the tab
   that shows wakes the main loop for output; the others wake it for an

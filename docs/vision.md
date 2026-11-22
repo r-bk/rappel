@@ -387,6 +387,10 @@ frame
     visibility first and takes the snapshot after.
 - **The UI never parses.** It copies damaged rows under a short lock. A
   scroll is a rotation of rows, not a full repaint.
+- **A search** runs on the main thread, under the lock of the terminal, in
+  batches of about a fixed number of cells, one per pass of the loop, so
+  that a search through a long scrollback holds up neither the IO thread
+  nor a frame. Its expression compiles before the lock is taken.
 - **Key presses** are encoded and queued for the IO thread at once, without
   waiting for a frame.
 - **Resize** reflows the grid first, then tells the PTY (`TIOCSWINSZ`).
