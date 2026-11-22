@@ -92,6 +92,7 @@ use wayland_protocols::{
             xdg_activation_v1::XdgActivationV1,
         },
         shell::client::xdg_toplevel::ResizeEdge,
+        system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1,
     },
 };
 
@@ -212,6 +213,7 @@ struct State {
     surface: WlSurface,
     band: Option<Band>,
     activation: Option<XdgActivationV1>,
+    bell: Option<XdgSystemBellV1>,
     focused: bool,
     maximized: bool,
     fullscreen: bool,
@@ -651,6 +653,13 @@ impl Platform {
         token.commit();
     }
 
+    pub fn ring_bell(&self) {
+        if let Some(bell) = &self.state.bell {
+            let toplevel = self.state.toplevel.as_ref();
+            bell.ring(toplevel.map(|toplevel| toplevel.window.wl_surface()));
+        }
+    }
+
     pub fn activate(&self, token: String) {
         if !fits(&token) {
             tracing::warn!(
@@ -797,6 +806,10 @@ impl Platform {
             );
         }
         let activation: Option<XdgActivationV1> = globals.bind(&qh, 1..=1, Ignore).ok();
+        let bell: Option<XdgSystemBellV1> = globals.bind(&qh, 1..=1, Ignore).ok();
+        if bell.is_none() {
+            tracing::info!("the compositor lacks xdg-system-bell, so the bell does not ring");
+        }
         let cursor_shapes: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, Ignore).ok();
         let data_devices = DataDeviceManagerState::bind(&globals, &qh).ok();
         if data_devices.is_none() {
@@ -845,6 +858,7 @@ impl Platform {
             surface,
             band,
             activation,
+            bell,
             focused: false,
             maximized: false,
             fullscreen: false,
