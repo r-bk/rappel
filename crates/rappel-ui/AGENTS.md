@@ -136,6 +136,24 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   characters, and finds the row under the pointer at a place in the
   pixels of the scene. Its beam follows the advance of the typed text,
   spaces included.
+- `QuestionView` lays out the question asked before busy tabs close, in
+  the sizes and colors of libadwaita's alert dialog. It is at least 300 and
+  at most 372 px wide, in sp, as wide as its heading and 24 px at each side
+  ask, and lies in the middle of the area that the binary gives, at least
+  the padding of libadwaita's floating sheet from its edges. Its heading is
+  bold at 136% of the size of its fonts, its body regular in a line of
+  140%, both centered. Below them, 18 px down, a card holds a row for each
+  busy tab, 50 px tall, with a title and a subtitle at 1/1.2 of the size,
+  dimmed, 12 px in; when the rows do not fit, the last row shown counts
+  those it stands for. Two buttons 44 px tall share the width at the
+  bottom, 12 px apart and 24 px from the edges: Cancel, and the
+  destructive one, with bold labels. The focus starts on Cancel, and its
+  ring of 2 px inside the button shows only after a key. The view gives
+  the scene the dimming of the area, the shade at twice its opacity, as a
+  strip, and a popup with the frame of a dialog: corners of 18 px, its
+  three shadows and an outline inside its edge. The card keeps only the
+  ring of 1 px of its shadows, since only the frame of a popup casts
+  shadows.
 - The tab bar and the tab list place no more of a title than fits, as the
   strip does, and a title cut short fades out over its last 18 px, as
   libadwaita's tabs do. They look at no more characters of a title than

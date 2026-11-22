@@ -17,6 +17,7 @@ const YELLOW_4: Rgba = Rgba::opaque(0xf5, 0xc2, 0x11);
 const YELLOW_5: Rgba = Rgba::opaque(0xe5, 0xa5, 0x0a);
 const RED_1: Rgba = Rgba::opaque(0xf6, 0x61, 0x51);
 const RED_2: Rgba = Rgba::opaque(0xed, 0x33, 0x3b);
+const RED_3: [u8; 3] = [0xe0, 0x1b, 0x24];
 const RED_4: Rgba = Rgba::opaque(0xc0, 0x1c, 0x28);
 const PURPLE_1: Rgba = Rgba::opaque(0xdc, 0x8a, 0xdd);
 const PURPLE_2: Rgba = Rgba::opaque(0xc0, 0x61, 0xcb);
@@ -77,6 +78,24 @@ pub struct AboutColors {
     pub toast_text: Rgba,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuestionColors {
+    pub dimming: Rgba,
+    pub background: Rgba,
+    pub foreground: Rgba,
+    pub subtitle: Rgba,
+    pub outline: Rgba,
+    pub edge: Rgba,
+    pub card: Rgba,
+    pub card_ring: Rgba,
+    pub separator: Rgba,
+    pub button: ButtonColors,
+    pub destructive: Rgba,
+    pub destructive_button: ButtonColors,
+    pub focus: Rgba,
+    pub destructive_focus: Rgba,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theme {
     pub scheme: ColorScheme,
@@ -90,6 +109,7 @@ pub struct Theme {
     pub tab_bar: TabBarColors,
     pub tab_list: TabListColors,
     pub about: AboutColors,
+    pub question: QuestionColors,
 }
 
 impl Theme {
@@ -162,6 +182,25 @@ impl Theme {
                 Rgba::opaque(0xff, 0xff, 0xff),
             ),
         };
+        let (dialog, card, shade, red) = match scheme {
+            ColorScheme::Dark => (
+                Rgba::opaque(0x36, 0x36, 0x3a),
+                translucent([0xff, 0xff, 0xff], 0.08),
+                0.25,
+                [RED_4.r, RED_4.g, RED_4.b],
+            ),
+            ColorScheme::Light => (
+                Rgba::opaque(0xfa, 0xfa, 0xfb),
+                Rgba::opaque(0xff, 0xff, 0xff),
+                0.07,
+                RED_3,
+            ),
+        };
+        let card_shade = match scheme {
+            ColorScheme::Dark => translucent(SHADE, 0.36),
+            ColorScheme::Light => translucent(SHADE, 0.07),
+        };
+        let destructive = standalone(red, scheme);
         let border = faded(ink, if high_contrast { 0.5 } else { 0.15 });
         let buttons = ButtonColors {
             rest: faded(ink, 0.1),
@@ -229,6 +268,34 @@ impl Theme {
                 },
                 toast: Rgba::opaque(0x50, 0x50, 0x53),
                 toast_text: Rgba::opaque(0xff, 0xff, 0xff),
+            },
+            question: QuestionColors {
+                dimming: translucent(SHADE, 2.0 * shade),
+                background: dialog,
+                foreground: ink,
+                subtitle: faded(ink, if high_contrast { 0.9 } else { 0.55 }),
+                outline: translucent([0xff, 0xff, 0xff], if high_contrast { 0.3 } else { 0.07 }),
+                edge: translucent([0, 0, 0], if high_contrast { 0.8 } else { 0.05 }),
+                card,
+                card_ring: if high_contrast {
+                    border
+                } else {
+                    translucent(SHADE, 0.03)
+                },
+                separator: if high_contrast { border } else { card_shade },
+                button: buttons,
+                destructive,
+                destructive_button: ButtonColors {
+                    rest: faded(destructive, 0.15),
+                    hover: faded(destructive, 0.2),
+                    active: faded(destructive, 0.35),
+                    ring: buttons.ring,
+                },
+                focus: faded(
+                    standalone(accent, scheme),
+                    if high_contrast { 0.8 } else { 0.5 },
+                ),
+                destructive_focus: faded(destructive, if high_contrast { 0.8 } else { 0.5 }),
             },
         }
     }
@@ -563,6 +630,21 @@ mod tests {
             // The search icon of the tab list takes the foreground at 85%,
             // as libadwaita raises the icons of an entry.
             assert_eq!(high.tab_list.icon, faded(ink, 0.85));
+            // The close question rings its buttons and its card in the
+            // border color, and draws the separators of its rows in it, as
+            // libadwaita's buttons and boxed lists. Its outline, its edge,
+            // the dimmed subtitles and the focus rings grow stronger, as
+            // libadwaita's dialogs, dimmed labels and focus rings.
+            let question = high.question;
+            assert_eq!(question.button.ring, faded(ink, 0.5));
+            assert_eq!(question.destructive_button.ring, faded(ink, 0.5));
+            assert_eq!(question.card_ring, faded(ink, 0.5));
+            assert_eq!(question.separator, faded(ink, 0.5));
+            assert_eq!(hex(question.outline), "#ffffff/4d");
+            assert_eq!(hex(question.edge), "#000000/cc");
+            assert_eq!(question.subtitle, faded(ink, 0.9));
+            assert_eq!(question.focus.a, 204);
+            assert_eq!(question.destructive_focus.a, 204);
             // Everything else keeps its colors.
             let lined = |theme: Theme| Theme {
                 strip: StripColors {
@@ -592,6 +674,24 @@ mod tests {
                     ring: Rgba::default(),
                     ..theme.about
                 },
+                question: QuestionColors {
+                    subtitle: Rgba::default(),
+                    outline: Rgba::default(),
+                    edge: Rgba::default(),
+                    card_ring: Rgba::default(),
+                    separator: Rgba::default(),
+                    button: ButtonColors {
+                        ring: Rgba::default(),
+                        ..theme.question.button
+                    },
+                    destructive_button: ButtonColors {
+                        ring: Rgba::default(),
+                        ..theme.question.destructive_button
+                    },
+                    focus: Rgba::default(),
+                    destructive_focus: Rgba::default(),
+                    ..theme.question
+                },
                 ..theme
             };
             assert_eq!(lined(high), lined(normal));
@@ -604,6 +704,39 @@ mod tests {
             hex(Theme::gnome(ColorScheme::Light, None, true).strip.line),
             "#000006/66"
         );
+    }
+
+    // Exercises the colors of the close question.
+    // Simulates both styles without high contrast and with the default
+    // accent.
+    #[test]
+    fn takes_the_colors_of_an_alert_dialog() {
+        let dark = Theme::gnome(ColorScheme::Dark, None, false).question;
+        let light = Theme::gnome(ColorScheme::Light, None, false).question;
+        // The dialog takes libadwaita's dialog colors, over a dimming of
+        // the shade color at twice its opacity.
+        assert_eq!(hex(dark.background), "#36363a");
+        assert_eq!(hex(light.background), "#fafafb");
+        assert_eq!(hex(dark.foreground), "#ffffff");
+        assert_eq!(hex(light.foreground), "#000006/cc");
+        assert_eq!(hex(dark.dimming), "#000006/80");
+        assert_eq!(hex(light.dimming), "#000006/24");
+        // Its card takes the colors of a card, its separators the shade of
+        // a card.
+        assert_eq!(hex(dark.card), "#ffffff/14");
+        assert_eq!(hex(light.card), "#ffffff");
+        assert_eq!(hex(dark.separator), "#000006/5c");
+        assert_eq!(hex(light.separator), "#000006/12");
+        // The destructive button takes the standalone color of red 4 in
+        // the dark style and of red 3 in the light one, and its fills are
+        // that color at 15%, 20% and 35%.
+        assert_eq!(hex(dark.destructive), "#ff938c");
+        assert_eq!(hex(light.destructive), "#c30000");
+        assert_eq!(hex(dark.destructive_button.rest), "#ff938c/26");
+        assert_eq!(hex(dark.destructive_button.hover), "#ff938c/33");
+        assert_eq!(hex(dark.destructive_button.active), "#ff938c/59");
+        // The focus ring takes the accent at half its opacity.
+        assert_eq!(hex(dark.focus), "#81d0ff/80");
     }
 
     // Exercises the mix of a translucent color over an opaque one.
