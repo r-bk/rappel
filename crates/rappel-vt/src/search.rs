@@ -95,7 +95,12 @@ pub(crate) struct Search {
     generation: u64,
     lines: Vec<u64>,
     found: Vec<Found>,
-    text: String,
+    text: Text,
+}
+
+#[derive(Default)]
+pub(crate) struct Text {
+    pub(crate) text: String,
     map: Vec<(usize, Pos)>,
 }
 
@@ -110,8 +115,7 @@ impl Search {
             generation: 0,
             lines: Vec::new(),
             found: Vec::new(),
-            text: String::new(),
-            map: Vec::new(),
+            text: Text::default(),
         }
     }
 
@@ -166,7 +170,7 @@ impl Search {
                 break Some(None);
             }
             let (start, end) = piece(lines, task.next);
-            budget = budget.saturating_sub(self.read(lines, start, end));
+            budget = budget.saturating_sub(self.text.read(lines, start, end));
             let holds_origin = (start..=end).contains(&task.origin.line);
             let origin = task.origin;
             let wanted = |at: Pos| match (holds_origin, task.wrapped, task.older, task.inclusive) {
@@ -176,11 +180,12 @@ impl Search {
                 (true, false, false, false) | (true, true, true, true) => at > origin,
                 (true, false, false, true) | (true, true, true, false) => at >= origin,
             };
+            let text = &self.text;
             let mut matches = self
                 .regex
-                .find_iter(&self.text)
+                .find_iter(&text.text)
                 .filter(|found| !found.is_empty())
-                .map(|found| place(lines, &self.map, found.range()))
+                .map(|found| text.place(lines, found.range()))
                 .filter(|found| wanted(found.start));
             let picked = if task.older {
                 matches.last()
@@ -237,12 +242,12 @@ impl Search {
         let mut line = seen.top.max(lines.first);
         while line <= seen.bottom.min(lines.last()) {
             let (start, end) = piece(lines, line);
-            self.read(lines, start, end);
-            for found in self.regex.find_iter(&self.text) {
+            self.text.read(lines, start, end);
+            for found in self.regex.find_iter(&self.text.text) {
                 if found.is_empty() {
                     continue;
                 }
-                let found = place(lines, &self.map, found.range());
+                let found = self.text.place(lines, found.range());
                 let current = Some(found) == self.current;
                 let shown = found.start.line.max(seen.top)..=found.end.line.min(seen.bottom);
                 for at in shown {
@@ -272,8 +277,10 @@ impl Search {
         let end = self.lines.partition_point(|&at| at <= line);
         &self.found[start..end]
     }
+}
 
-    fn read(&mut self, lines: &Lines<'_>, start: u64, end: u64) -> usize {
+impl Text {
+    pub(crate) fn read(&mut self, lines: &Lines<'_>, start: u64, end: u64) -> usize {
         self.text.clear();
         self.map.clear();
         let mut cells = 0;
@@ -299,9 +306,22 @@ impl Search {
         }
         cells.max(1)
     }
+
+    pub(crate) fn place(&self, lines: &Lines<'_>, range: Range<usize>) -> Match {
+        let at = |offset: usize| {
+            let index = self.map.partition_point(|&(start, _)| start <= offset);
+            self.map[index.saturating_sub(1)].1
+        };
+        let start = at(range.start);
+        let mut end = at(range.end - 1);
+        if lines.cell(end).map(|cell| cell.width()) == Some(CellWidth::Wide) {
+            end.col += 1;
+        }
+        Match { start, end }
+    }
 }
 
-fn piece(lines: &Lines<'_>, line: u64) -> (u64, u64) {
+pub(crate) fn piece(lines: &Lines<'_>, line: u64) -> (u64, u64) {
     let (first, last) = (lines.first, lines.last());
     let mut start = line;
     while start > first && !start.is_multiple_of(PIECE_ROWS) && lines.wrapped(start - 1) {
@@ -312,19 +332,6 @@ fn piece(lines: &Lines<'_>, line: u64) -> (u64, u64) {
         end += 1;
     }
     (start, end)
-}
-
-fn place(lines: &Lines<'_>, map: &[(usize, Pos)], range: Range<usize>) -> Match {
-    let at = |offset: usize| {
-        let index = map.partition_point(|&(start, _)| start <= offset);
-        map[index.saturating_sub(1)].1
-    };
-    let start = at(range.start);
-    let mut end = at(range.end - 1);
-    if lines.cell(end).map(|cell| cell.width()) == Some(CellWidth::Wide) {
-        end.col += 1;
-    }
-    Match { start, end }
 }
 
 fn to_u16(value: usize) -> u16 {
