@@ -139,15 +139,15 @@ The title is `topic: subject`.
 
 - **topic** is the crate or area the commit is mainly about, lowercase:
 
-  | Topic                                                                                            | Covers                                                             |
-  | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-  | `vt`, `pty`, `text`, `unsafe`, `render`, `ui`, `sysmon`, `config`, `linux`, `textlab`, `harness` | the `rappel-<topic>` crate                                         |
-  | `app`                                                                                            | the `rappel` binary                                                |
-  | `xtask`                                                                                          | the check pipeline                                                 |
-  | `cargo`                                                                                          | workspace files: manifests, toolchain pin, editor and git settings |
-  | `deps`                                                                                           | dependency updates                                                 |
-  | `docs`                                                                                           | `docs/`, `AGENTS.md`, `CONTRIBUTING.md`                            |
-  | `github`                                                                                         | GitHub settings in `.github/`                                      |
+  | Topic                                                                                                     | Covers                                                             |
+  | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+  | `vt`, `pty`, `text`, `unsafe`, `render`, `ui`, `sysmon`, `config`, `linux`, `store`, `textlab`, `harness` | the `rappel-<topic>` crate                                         |
+  | `app`                                                                                                     | the `rappel` binary                                                |
+  | `xtask`                                                                                                   | the check pipeline                                                 |
+  | `cargo`                                                                                                   | workspace files: manifests, toolchain pin, editor and git settings |
+  | `deps`                                                                                                    | dependency updates                                                 |
+  | `docs`                                                                                                    | `docs/`, `AGENTS.md`, `CONTRIBUTING.md`                            |
+  | `github`                                                                                                  | GitHub settings in `.github/`                                      |
 
 - A commit that changes no behaviour adds `coding:` as a second topic:
   `render: coding: extract atlas allocator`. Use it for extracting functions,

@@ -7,6 +7,7 @@ members = [
     "crates/rappel-linux",
     "crates/rappel-pty",
     "crates/rappel-render",
+    "crates/rappel-store",
     "crates/rappel-text",
     "crates/rappel-textlab",
     "crates/rappel-ui",
