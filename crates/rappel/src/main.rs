@@ -9,6 +9,7 @@ mod finder;
 mod font;
 mod frame;
 mod io;
+mod links;
 mod logging;
 mod moves;
 mod pointer;
@@ -43,12 +44,12 @@ use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_store::{Session, Store, TabId};
 use rappel_text::CellMetrics;
 use rappel_ui::{
-    Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, MenuAnchor, MenuHit,
-    MenuItem, NameAnchor, QuestionHit, Rect, Response, Rgba, Row, Scene, SearchHit, TabBarView,
-    TabHit, TabListView, TabMenuView, TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS,
+    Area, Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, MenuAnchor,
+    MenuHit, MenuItem, NameAnchor, QuestionHit, Rect, Response, Rgba, Row, Scene, SearchHit,
+    TabBarView, TabHit, TabListView, TabMenuView, TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS,
     WindowState,
 };
-use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
+use rappel_vt::{Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButton};
 
 use crate::{
     about::About,
@@ -62,6 +63,7 @@ use crate::{
     errors::{Error, category, kind::*},
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, REACH, padded},
+    links::Linker,
     logging::Logging,
     moves::Moves,
     pointer::Pointer,
@@ -369,6 +371,7 @@ fn run(
     let mut naming: Option<TabId> = None;
     let mut closer = Closer::new(theme.question);
     let mut finder = Finder::new(theme.search);
+    let mut linker = Linker::default();
     let mut keyed = false;
     let mut tab_clicks = TabClicks::new(desktop.double_click);
     let mut hovered: Option<TabHit> = None;
@@ -509,6 +512,9 @@ fn run(
                     }
                     blink.set_focus(has, Instant::now());
                     bar.set_focus(has);
+                    if !has {
+                        linker.set_ctrl(false);
+                    }
                     if let Some(tab) = tabs.get_mut(active) {
                         tab.view.set_focus(has);
                         tab.io.set_focus(has);
@@ -718,6 +724,14 @@ fn run(
                         blink.key(Instant::now());
                         keyed = true;
                     }
+                    if let Key::Modifier(ModifierKey::LeftControl | ModifierKey::RightControl) =
+                        event.key
+                        && linker.set_ctrl(event.action != KeyAction::Release)
+                    {
+                        pending |= hover_link(&mut linker, &tabs, active, (&pointer, &hostname));
+                        let shape = pointer_shape(chrome, pointer.tracking());
+                        platform.set_pointer_shape(linker.shape(shape));
+                    }
                     if closed_by == Some(event.key) && event.action != KeyAction::Press {
                         if event.action == KeyAction::Release {
                             closed_by = None;
@@ -884,6 +898,19 @@ fn run(
                     let leave = event.kind == PointerKind::Leave;
                     let held = titlebar.holds() || pointer.holds() || press.is_some();
                     let device = frame.map(|frame| frame.device_point(event.x, event.y));
+                    if leave {
+                        taken_button = None;
+                    }
+                    let overlaid = closer.is_asking()
+                        || finder.is_open()
+                        || naming.is_some()
+                        || menu_tab.is_some()
+                        || listing;
+                    let on_grid = frame
+                        .zip(device)
+                        .filter(|&(frame, at)| !leave && !overlaid && inside(frame.grid(), at));
+                    linker.set_ctrl(event.mods.contains(Mods::CTRL));
+                    linker.set_at(on_grid.map(|(_, at)| ((event.x, event.y), at)));
                     let free = !leave && !pointer.holds();
                     let control = match (&controls, device) {
                         (Some(controls), Some(at)) if free => controls.hit(at),
@@ -1162,6 +1189,24 @@ fn run(
                         actions.extend(bar_action(event.kind, hover, device));
                         continue;
                     }
+                    let shown = linker.hovered().cloned();
+                    pending |= hover_link(&mut linker, &tabs, active, (&pointer, &hostname));
+                    if let PointerKind::Press(button @ (MouseButton::Left | MouseButton::Middle)) =
+                        event.kind
+                        && linker.ctrl()
+                        && let Some(link) = linker.hovered()
+                    {
+                        match links::target(&link.uri, &hostname) {
+                            Some(target) if shown.as_ref() == Some(link) => platform.open(target),
+                            _ => tracing::info!(
+                                "the link under the pointer changed before the click, so it stays closed"
+                            ),
+                        }
+                        taken_button = Some(button);
+                        continue;
+                    }
+                    let shape = pointer_shape(chrome, pointer.tracking());
+                    platform.set_pointer_shape(linker.shape(shape));
                     if pointer.without_terminal(&event) {
                         continue;
                     }
@@ -1174,7 +1219,7 @@ fn run(
                             continue;
                         };
                         pending |= outcome.redraw;
-                        platform.set_pointer_shape(pointer_shape(chrome, tracking));
+                        platform.set_pointer_shape(linker.shape(pointer_shape(chrome, tracking)));
                         if let Some(text) = outcome.copy {
                             platform.copy(Selection::Primary, text);
                         }
@@ -1208,7 +1253,8 @@ fn run(
                         if shown {
                             pending |= state.damaged;
                             pointer.set_tracking(state.tracking);
-                            platform.set_pointer_shape(pointer_shape(chrome, state.tracking));
+                            let shape = pointer_shape(chrome, state.tracking);
+                            platform.set_pointer_shape(linker.shape(shape));
                         }
                         for event in state.events {
                             match event {
@@ -1489,6 +1535,15 @@ fn run(
             pending |= finder.close(&tabs);
         }
         pending |= finder.step(&tabs);
+        let overlaid = closer.is_asking() || finder.is_open() || naming.is_some();
+        if overlaid || menu_tab.is_some() || listing || !visible {
+            linker.set_at(None);
+        }
+        if hover_link(&mut linker, &tabs, active, (&pointer, &hostname)) {
+            pending = true;
+            let shape = pointer_shape(chrome, pointer.tracking());
+            platform.set_pointer_shape(linker.shape(shape));
+        }
         pending |= moves.turn_to(listing, now);
         let gone = |id: TabId| !tabs.iter().any(|tab| tab.id == id);
         pending |= closer.forget(|id| !gone(id));
@@ -1627,6 +1682,9 @@ fn run(
         }
         if finder.is_open() {
             scene.popup = Some(finder.view.popup(&mut ui_fonts, scale, frame.grid())?);
+        }
+        if scene.popup.is_none() {
+            scene.popup = linker.popup(&mut ui_fonts, scale, frame.body())?;
         }
         if closer.is_asking() {
             closer.view.lay_out(&mut ui_fonts, scale, frame.body())?;
@@ -2038,6 +2096,47 @@ fn copy(platform: &mut Platform, focused: bool, target: CopyTarget, text: String
         CopyTarget::Primary => Selection::Primary,
     };
     platform.copy(selection, text);
+}
+
+fn hover_link(
+    linker: &mut Linker,
+    tabs: &[Tab],
+    active: usize,
+    (pointer, hostname): (&Pointer, &str),
+) -> bool {
+    let Some(at) = linker.wanted() else {
+        return false;
+    };
+    let tab = tabs.get(active);
+    if let Some(left) = linker
+        .tab()
+        .filter(|&left| Some(left) != tab.map(|tab| tab.id))
+        && let Some(left) = tabs.iter().find(|tab| tab.id == left)
+    {
+        left.io.update(|terminal, _| terminal.hover_link(None));
+    }
+    let (Some(at), Some(tab)) = (at, tab) else {
+        if let Some(tab) = tab {
+            tab.io.update(|terminal, _| terminal.hover_link(None));
+        }
+        return linker.set_hovered(None, None, None);
+    };
+    let found = tab.io.update(|terminal, _| {
+        let (row, col) = pointer.cell(at, terminal);
+        let link = terminal
+            .link_at(row, col)
+            .filter(|link| links::target(&link.uri, hostname).is_some());
+        terminal.hover_link(link.as_ref().map(|_| (row, col)));
+        ((row, col), link)
+    });
+    match found {
+        Some((cell, link)) => linker.set_hovered(Some(tab.id), Some(cell), link),
+        None => linker.set_hovered(None, None, None),
+    }
+}
+
+fn inside(area: Area, (x, y): (i32, i32)) -> bool {
+    x >= area.x && y >= area.y && x < area.x + area.width as i32 && y < area.y + area.height as i32
 }
 
 fn pointer_shape(chrome: Option<PointerShape>, tracking: bool) -> PointerShape {

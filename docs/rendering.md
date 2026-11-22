@@ -108,7 +108,8 @@ What GNOME Shell does for rappel:
   how far two fingers move on a touchpad. Clicks elsewhere go to the
   windows below (part 6).
 - **It shows the pointer** in the shape rappel asks for: the text cursor,
-  or the arrow while a program in the terminal takes the mouse
+  the arrow while a program in the terminal takes the mouse, or the hand
+  over a link while Ctrl is held
   ([cursor-shape](https://wayland.app/protocols/cursor-shape-v1)).
 - **It carries the clipboard and the primary selection.** It tells rappel
   what they hold, and passes text between rappel and other programs
