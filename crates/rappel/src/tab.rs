@@ -13,6 +13,7 @@ use crate::{
     Error,
     busy::{self, Busy},
     io::Io,
+    marks::Marks,
 };
 
 const UNTITLED: &str = "Terminal";
@@ -29,6 +30,7 @@ pub struct Tab {
     pub name: Option<String>,
     pub directory: Option<PathBuf>,
     pub known_directory: Option<PathBuf>,
+    pub marks: Marks,
 }
 
 impl Tab {
@@ -67,6 +69,7 @@ impl Tab {
             known_directory: dir
                 .map(Path::to_owned)
                 .or_else(|| std::env::current_dir().ok()),
+            marks: Marks::default(),
         })
     }
 
