@@ -127,20 +127,39 @@ step adds settings that are to apply live and actions that are to get keys.
      bind two keys in the file, one of them Escape, which still closes the
      tab list, and unbind another, then reload the file, and scroll the
      sample out of the band and back with Shift+Home and Shift+End.
-4. **`rappel` and `rappel-ui`: ask before closing a busy tab.** Closing a
-   tab whose shell runs a program asks first, and so do `rappel quit`, the
-   Quit item of the top-bar menu and closing the window of
-   `rappel --window` while any tab is busy (vision 5.3).
+4. **`rappel-linux`, `rappel-ui` and `rappel`: ask before closing a busy
+   tab.** Closing a tab whose shell runs a program asks first, and so do
+   `rappel quit`, the Quit item of the top-bar menu and closing the window
+   of `rappel --window` while any tab is busy (vision 5.3).
    - A tab is busy when the foreground process group of its terminal is
      not its shell's and the program that leads it is not a shell, as in
      Ptyxis
      ([ptyxis-process-impl.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/agent/ptyxis-process-impl.c#L266-L267),
-     [ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L1861-L1875)).
-   - The question is drawn inside the band or the window, in the style of
-     libadwaita's alert dialog, and lists the command line of each busy
-     tab, as Ptyxis's dialog does
+     [ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L1861-L1875)):
+     one that Ptyxis knows by name, or a line of `/etc/shells`
+     ([ptyxis-util.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-util.c#L263-L294)).
+     rappel reads the group from the eighth field of the shell's `stat`
+     in `/proc`
+     ([proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)),
+     since the IO thread owns the master, and a copy of it would keep the
+     shell from its hangup. A group whose leader has no command line counts
+     as busy, where Ptyxis does not, since a program of the group may
+     still run.
+   - The question is drawn inside the band or the window, over a dimmed
+     band, in the sizes and colors of libadwaita's alert dialog
+     ([_message-dialog.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.10.0/src/stylesheet/widgets/_message-dialog.scss),
+     [adw-alert-dialog.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.10.0/src/adw-alert-dialog.c#L175-L181)),
+     and lists the command line and the process group of each busy tab,
+     as Ptyxis's dialog does
      ([ptyxis-close-dialog.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-close-dialog.c#L111-L160)).
-     The maintainer judges the look from screenshots before the step lands.
+     It asks "Close Tab?", "Quit rappel?" or "Close Window?", and offers
+     Cancel and Close, or Close All for several tabs. The focus starts on
+     Cancel, as in an alert dialog without a default response
+     ([adw-alert-dialog.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.10.0/src/adw-alert-dialog.c#L382-L420)).
+     Tab and the arrows move it, Enter and Space press the button with the
+     focus, and Escape cancels. A hide of the band cancels the question,
+     and a busy tab that closes meanwhile leaves it. The maintainer judges
+     the look from screenshots before the step lands.
    - The D-Bus thread hands `Quit` to the main loop before it replies,
      since `forward` waits 5 s for the reply, and a rappel that goes on
      running must keep its name, or a second one would take it. When no
@@ -154,8 +173,10 @@ step adds settings that are to apply live and actions that are to get keys.
      `prompt-on-close`
      ([gschema](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/org.gnome.Ptyxis.gschema.xml.in#L241-L245)).
    - The end of the session, which stops the user unit, does not ask.
-   - Tests: the busy check against a shell that runs `sleep`, snapshot
-     tests of the question, and a harness test that closes a busy tab.
+   - Tests: unit tests of the busy check against a shell that runs
+     `sleep`, of the decision of the main loop on `Quit`, and snapshot
+     tests of the question. A harness test closes a busy tab with the keys,
+     after it kept the tab once, and quits with `rappel quit` the same way.
 5. **`rappel`: restore the tabs after a restart.** The band writes its
    tabs to `$XDG_STATE_HOME/rappel/session.kdl` and opens them again at
    start, as vision 16 says and as Guake does by default
@@ -389,6 +410,7 @@ makes one.
 | OSC 9 is a notification unless a number and a `;` open its text                             | foot's rule ([osc.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1383-L1397)). Ghostty decides by the first byte and takes `OSC 9 ; 5 min` for a ConEmu command ([osc9.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/osc/parsers/osc9.zig#L8-L285))                                                                                                                      |
 | Notifications go through the Notification portal                                            | Vision 5.5 and 7.1                                                                                                                                                                                                                                                                                                                                                                                       |
 | rappel has no bell setting of its own                                                       | GNOME's `audible-bell` and `visual-bell` decide, as for GTK apps. Ptyxis has settings of its own ([gschema](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/org.gnome.Ptyxis.gschema.xml.in#L117-L128))                                                                                                                                                                                         |
+| The busy check reads the foreground group from `/proc`                                      | The IO thread owns the master, and a copy of it would keep the shell from its hangup                                                                                                                                                                                                                                                                                                                     |
 | `Quit` with a busy tab replies before it asks, and keeps the name until the user confirms   | `forward` waits 5 s for the reply, and a rappel that goes on running without its name would let a second one take it                                                                                                                                                                                                                                                                                     |
 | Only `http`, `https`, `ftp`, `mailto` and local `file` links open                           | Vision 18. The portal opens the first four with the default app without asking ([open-uri.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/open-uri.c#L479-L503)), and a local file through `OpenFile`                                                                                                                                                                                   |
 | Input methods stay on par with foot in latency                                              | Vision 2 puts latency first, and foot takes the same path through IBus ([ime.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/ime.c#L69-L82))                                                                                                                                                                                                                                                            |
@@ -434,7 +456,9 @@ rappel installed by `cargo xtask install-dev`:
   now they went to the program.
 - From step 4 closing a busy tab and quitting ask first. Until now they
   ended the programs without asking. `rappel quit` can then return while
-  rappel still runs, until the user answers.
+  rappel still runs, until the user answers. The reply to `Quit` waits for
+  the main loop, which decides whether to ask; until now the D-Bus thread
+  replied at once.
 - From step 5 the band opens the tabs of its last run. Until now it opened
   one tab.
 - From step 6 Ctrl+Shift+F opens the search, and while the search field
@@ -461,7 +485,7 @@ rappel installed by `cargo xtask install-dev`:
 - [x] Plan
 - [x] Reload `config.kdl`
 - [x] Key bindings
-- [ ] Ask before closing a busy tab
+- [x] Ask before closing a busy tab
 - [ ] Restore the tabs after a restart
 - [ ] Search
 - [ ] Links
