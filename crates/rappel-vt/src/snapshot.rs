@@ -2,6 +2,7 @@ use crate::{
     cell::{Cell, CellWidth},
     cluster::Clusters,
     grid::Row,
+    search::Found,
 };
 use std::ops::Range;
 
@@ -41,6 +42,12 @@ pub struct SnapshotRow {
     joined: String,
     spans: Vec<Range<usize>>,
     selected: Option<Range<u16>>,
+    found: Vec<Found>,
+}
+
+pub(crate) struct Marks<'a> {
+    pub(crate) selected: Option<Range<u16>>,
+    pub(crate) found: &'a [Found],
 }
 
 impl SnapshotRow {
@@ -85,6 +92,7 @@ impl SnapshotRow {
             cells: std::mem::take(&mut self.cells),
             joined: std::mem::take(&mut self.joined),
             spans: std::mem::take(&mut self.spans),
+            found: std::mem::take(&mut self.found),
             ..SnapshotRow::default()
         }
     }
@@ -104,6 +112,10 @@ impl SnapshotRow {
 
     pub fn selected(&self) -> Option<Range<u16>> {
         self.selected.clone()
+    }
+
+    pub fn found(&self) -> &[Found] {
+        &self.found
     }
 }
 
@@ -134,9 +146,9 @@ impl Snapshot {
         self.fraction
     }
 
-    pub(crate) fn update<'a>(
+    pub(crate) fn update<'a, 'b>(
         &mut self,
-        grid: impl Iterator<Item = (&'a mut Row, Option<Range<u16>>)>,
+        grid: impl Iterator<Item = (&'a mut Row, Marks<'b>)>,
         clusters: &Clusters,
         cols: usize,
         cursor: SnapshotCursor,
@@ -146,22 +158,27 @@ impl Snapshot {
         let mut old = std::mem::replace(&mut self.rows, std::mem::take(&mut self.next));
         old.sort_unstable_by_key(|row| row.id);
         self.rows.reserve(grid.size_hint().0);
-        for (row, selected) in grid {
-            let found = old.binary_search_by_key(&row.id, |old| old.id).ok();
-            let damaged = row.damaged || found.is_none_or(|i| old[i].selected != selected);
-            let mut kept = match found {
+        for (row, marks) in grid {
+            let at = old.binary_search_by_key(&row.id, |old| old.id).ok();
+            let damaged = row.damaged
+                || at.is_none_or(|i| {
+                    old[i].selected != marks.selected || old[i].found != marks.found
+                });
+            let mut kept = match at {
                 Some(i) => old[i].take_cells(),
                 None => self.spare.pop().unwrap_or_default(),
             };
             if damaged {
                 kept.copy(row, clusters, cols);
             }
+            kept.found.clear();
+            kept.found.extend_from_slice(marks.found);
             row.damaged = false;
             self.rows.push(SnapshotRow {
                 id: row.id,
                 damaged,
                 wrapped: row.wrapped,
-                selected,
+                selected: marks.selected,
                 ..kept
             });
         }
