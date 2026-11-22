@@ -5,6 +5,7 @@ mod palette;
 mod popover;
 mod question;
 mod scene;
+mod search;
 mod shapes;
 mod strip;
 mod tab_bar;
@@ -24,6 +25,7 @@ pub use scene::{
     Area, Corner, Decoration, Glyph, LineStyle, Popup, Quadrant, Rect, Rgba, Row, Scene, Shadow,
     WindowFrame,
 };
+pub use search::{SearchButton, SearchHit, SearchToggle, SearchView};
 pub use strip::StripView;
 pub use tab_bar::{Slot, TabBarView, TabHit};
 pub use tab_list::{ListAnchor, ListHit, TabListView};
@@ -31,6 +33,7 @@ pub use tab_menu::{MenuAnchor, MenuHit, MenuItem, TabMenuView};
 pub use tab_name::{NameAnchor, TabNameView};
 pub use terminal::{TerminalView, row_offset};
 pub use theme::{
-    AboutColors, ButtonColors, QuestionColors, StripColors, TabBarColors, TabListColors, Theme,
+    AboutColors, ButtonColors, QuestionColors, SearchColors, StripColors, TabBarColors,
+    TabListColors, Theme,
 };
 pub use window::{FrameStyle, WINDOW_MARGIN, WINDOW_RADIUS, WindowState};

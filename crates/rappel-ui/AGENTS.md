@@ -47,6 +47,26 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The terminal view lays the matches of a search on `Theme::found` over
   the background of their cells, as the selection, and the current match
   in the colors of the block cursor.
+- `SearchView` lays out the search field: the popover of the field of a
+  name, 416 px wide, or as wide as the place of the terminal less 6 px at
+  each side, with a row of 32 px, 6 px inside the bottom and the right
+  edge of that place, and never above its top. Its text has a beam after
+  it, or lies selected on the accent at 30% from the time the field opens
+  until it is edited, and an empty field shows "Search" in the color of
+  an icon. Glyphs whose pen lies left of the text go, so that a long text
+  scrolls under the start, but not one whose ink alone starts there, as
+  the subpixel filter starts it. At the right end of the row lie two
+  square buttons with chevrons of 16 px in the foreground, up for the
+  older match and down for the newer one, and 6 px before them three
+  toggles, Aa, ab with a bracket under it, and .*, for matching case,
+  whole words and regular expressions, as wide as their label with 6 px
+  at both sides, at least square. All are flat buttons 24 px tall, 2 px
+  apart and 4 px inside the end of the row, with corners of 6 px, lit in
+  the foreground at 7% under the pointer and at 16% while pressed, and a
+  toggle in the accent at 25% while checked. The text takes the
+  destructive red while the search finds nothing or the expression does
+  not compile. The field keeps its text and its options while it is
+  closed.
 - The strip of the About window, `StripView`, takes the sizes of the
   default title bar of libadwaita and the colors that the theme gives it: 37 px
   tall, its title in the middle in bold, set in the fonts that the binary
