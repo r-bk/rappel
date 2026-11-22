@@ -70,6 +70,15 @@ pub struct TabListColors {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SearchColors {
+    pub field: TabListColors,
+    pub hover: Rgba,
+    pub active: Rgba,
+    pub checked: Rgba,
+    pub error: Rgba,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AboutColors {
     pub hover: Rgba,
     pub active: Rgba,
@@ -109,6 +118,7 @@ pub struct Theme {
     pub strip: StripColors,
     pub tab_bar: TabBarColors,
     pub tab_list: TabListColors,
+    pub search: SearchColors,
     pub about: AboutColors,
     pub question: QuestionColors,
 }
@@ -213,6 +223,24 @@ impl Theme {
                 Rgba::default()
             },
         };
+        let tab_list = TabListColors {
+            background: popover,
+            foreground: ink,
+            icon: faded(ink, if high_contrast { 0.85 } else { 0.7 }),
+            border: if high_contrast {
+                border
+            } else {
+                translucent([0, 0, 0], 0.14)
+            },
+            selected: translucent(accent, 0.25),
+            row_hover: faded(ink, 0.1),
+            row_ring: if high_contrast {
+                border
+            } else {
+                Rgba::default()
+            },
+            text_selection: translucent(accent, 0.3),
+        };
         Theme {
             scheme,
             palette: Palette {
@@ -242,23 +270,13 @@ impl Theme {
                 hover: faded(ink, 0.07),
                 buttons,
             },
-            tab_list: TabListColors {
-                background: popover,
-                foreground: ink,
-                icon: faded(ink, if high_contrast { 0.85 } else { 0.7 }),
-                border: if high_contrast {
-                    border
-                } else {
-                    translucent([0, 0, 0], 0.14)
-                },
-                selected: translucent(accent, 0.25),
-                row_hover: faded(ink, 0.1),
-                row_ring: if high_contrast {
-                    border
-                } else {
-                    Rgba::default()
-                },
-                text_selection: translucent(accent, 0.3),
+            tab_list,
+            search: SearchColors {
+                field: tab_list,
+                hover: faded(ink, 0.07),
+                active: faded(ink, 0.16),
+                checked: translucent(accent, 0.25),
+                error: destructive,
             },
             about: AboutColors {
                 hover: faded(ink, 0.07),
@@ -432,8 +450,16 @@ mod tests {
         // unfocused selection the background at 10%.
         assert_eq!(hex(theme.reverse_cursor), "#0461be");
         assert_eq!(hex(theme.reverse_unfocused_selection), "#1d1d20/1a");
-        // The matches of a search take the accent at 30%.
+        // The matches of a search take the accent at 30%. The search field
+        // lights its toggles in the foreground at 7% and 16%, as the flat
+        // buttons of About, and a checked one in the accent at 25%, and it
+        // takes the destructive red for a text that it does not find.
         assert_eq!(hex(theme.found), "#3584e4/4d");
+        let search = theme.search;
+        assert_eq!(
+            [search.hover, search.active, search.checked, search.error].map(hex),
+            ["#ffffff/12", "#ffffff/29", "#3584e4/40", "#ff938c"]
+        );
         // The strip takes the colors of libadwaita's header bar, its line
         // the border color, as the line under the tab bar, and its close
         // button the colors of the window buttons.
@@ -634,6 +660,9 @@ mod tests {
             // The search icon of the tab list takes the foreground at 85%,
             // as libadwaita raises the icons of an entry.
             assert_eq!(high.tab_list.icon, faded(ink, 0.85));
+            // The search field draws in the colors of the tab list, as a
+            // popover of the same kind.
+            assert_eq!(high.search.field, high.tab_list);
             // The close question rings its buttons and its card in the
             // border color, and draws the separators of its rows in it, as
             // libadwaita's buttons and boxed lists. Its outline, its edge,
@@ -673,6 +702,15 @@ mod tests {
                     border: Rgba::default(),
                     row_ring: Rgba::default(),
                     ..theme.tab_list
+                },
+                search: SearchColors {
+                    field: TabListColors {
+                        icon: Rgba::default(),
+                        border: Rgba::default(),
+                        row_ring: Rgba::default(),
+                        ..theme.search.field
+                    },
+                    ..theme.search
                 },
                 about: AboutColors {
                     ring: Rgba::default(),
