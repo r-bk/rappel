@@ -12,6 +12,7 @@ mod io;
 mod links;
 mod logging;
 mod moves;
+mod notices;
 mod pointer;
 mod session;
 mod settings;
@@ -75,6 +76,7 @@ use crate::{
 };
 
 const APP_ID: &str = "io.rbk.rappel";
+const BELL_GAP: Duration = Duration::from_millis(100);
 const TITLE: &str = "rappel";
 const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
@@ -372,6 +374,7 @@ fn run(
     let mut closer = Closer::new(theme.question);
     let mut finder = Finder::new(theme.search);
     let mut linker = Linker::default();
+    let mut rung = None;
     let mut keyed = false;
     let mut tab_clicks = TabClicks::new(desktop.double_click);
     let mut hovered: Option<TabHit> = None;
@@ -1278,6 +1281,11 @@ fn run(
                                     if tab::is_local(&host, &hostname) {
                                         tab.known_directory = Some(path.clone());
                                         tab.directory = Some(path);
+                                    }
+                                }
+                                rappel_vt::Event::Bell if visible => {
+                                    if notices::take_turn(&mut rung, Instant::now(), BELL_GAP) {
+                                        platform.ring_bell();
                                     }
                                 }
                                 rappel_vt::Event::Bell | rappel_vt::Event::Notify { .. } => {}
