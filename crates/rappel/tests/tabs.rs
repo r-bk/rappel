@@ -992,7 +992,7 @@ fn renames_a_tab_over_the_titles_of_its_programs() {
 // Exercises a panic of the IO thread of a tab on GNOME Shell.
 // Simulates a bug that panics on the output of a program in the second
 // tab, through the debug-only RAPPEL_IO_PANIC: that tab closes with its
-// shell, and the first tab and rappel run on.
+// shell, a notification says why, and the first tab and rappel run on.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn closes_only_the_tab_whose_io_thread_panics() {
@@ -1017,6 +1017,20 @@ fn closes_only_the_tab_whose_io_thread_panics() {
     session
         .wait_for("the shell of the tab to end", |_| {
             Ok(gone(second.pid).then_some(()))
+        })
+        .unwrap();
+    // GNOME Shell holds a notification of rappel that says why the tab
+    // closed.
+    session
+        .wait_for("the notification", |session| {
+            let bodies: Vec<String> = session.eval(
+                "Main.messageTray.getSources()
+                    .filter(source => source.title === 'io.rbk.rappel')
+                    .flatMap(source => source.notifications)
+                    .map(notification => notification.body ?? '')",
+            )?;
+            let failed = "rappel closed this tab after an error in it";
+            Ok(bodies.iter().any(|body| body == failed).then_some(()))
         })
         .unwrap();
     assert_eq!(tabs.ask(&mut session), first);

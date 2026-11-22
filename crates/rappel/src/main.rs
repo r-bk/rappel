@@ -80,6 +80,7 @@ const APP_ID: &str = "io.rbk.rappel";
 const BELL_GAP: Duration = Duration::from_millis(100);
 const DROP_LOG_GAP: Duration = Duration::from_secs(1);
 const BELL: &str = "The bell rang";
+const FAILED: &str = "rappel closed this tab after an error in it";
 const TITLE: &str = "rappel";
 const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
@@ -1335,6 +1336,13 @@ fn run(
                         }
                     }
                     for (index, end) in ended.into_iter().rev() {
+                        if end.is_err() && (tabs.len() > 1 || !window) {
+                            let tab = &tabs[index];
+                            let text = (tab.label(), FAILED);
+                            if let Some(notice) = notices.post(tab.id, text, Instant::now()) {
+                                platform.notify(notice);
+                            }
+                        }
                         if tabs.len() > 1 {
                             match end {
                                 Ok(status) => tracing::info!(

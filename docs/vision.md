@@ -211,7 +211,8 @@ Tabs behave like Guake's and look like Google Chrome's:
 - OSC 9;4 progress, shown on the tab.
 - A tab that printed while rappel was hidden, or rang the bell while it
   did not show, is marked until it shows.
-- A tab that a panic closed (7) is reported in a desktop notification.
+- A tab whose IO thread failed, as on a panic (7), is reported in a
+  desktop notification.
 
 ### 5.6 Look
 

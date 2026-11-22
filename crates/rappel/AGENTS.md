@@ -330,6 +330,7 @@ The binary (vision 6.1): it wires the library crates together. The root
   focus
   ([notify.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/notify.c#L359-L365)).
   Others are posted, titled after the tab when they bring no title.
+  A tab whose IO thread failed posts one that says so as it closes.
 - Each tab owns one notification, with the tab's id as its id, so a new
   one replaces the one before, and posts at most once a second: the
   newest notification of the second waits for its end (`Notices` in
