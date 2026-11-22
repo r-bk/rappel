@@ -215,8 +215,10 @@ step adds settings that are to apply live and actions that are to get keys.
      mode keeps no session (vision 16).
    - Tests: unit tests of the store with a new store, tabs saved and read
      back, a directory that is not UTF-8, a broken store and a newer one.
-     A harness test renames one tab and changes the directory of another,
-     quits, and finds both after a new start.
+     A harness test renames a tab and changes its directory, quits, and
+     finds both after a hidden start, as the user unit starts rappel.
+     Another one finds no store after window mode and after a run with
+     `restore-tabs #false`.
 6. **`rappel-vt`, `rappel-ui` and `rappel`: search.** A new action of step
    3, Ctrl+Shift+F by default, opens a search field, as in Ptyxis and
    Ghostty
@@ -507,7 +509,7 @@ rappel installed by `cargo xtask install-dev`:
 - [x] Reload `config.kdl`
 - [x] Key bindings
 - [x] Ask before closing a busy tab
-- [ ] Restore the tabs after a restart
+- [x] Restore the tabs after a restart
 - [ ] Search
 - [ ] Links
 - [ ] The bell and notifications
