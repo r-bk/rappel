@@ -3,8 +3,8 @@
 use libfuzzer_sys::fuzz_target;
 use rappel_vt::{
     CellWidth, ColorScheme, Colors, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
-    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, Query, SearchOptions, SelectionKind,
-    Snapshot, Terminal,
+    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, Progress, Query, SearchOptions,
+    SelectionKind, Snapshot, Terminal,
 };
 
 const SPACED: &[u8] = &[
@@ -140,6 +140,13 @@ fn check_output(term: &mut Terminal) {
             }
             Event::Notify { title, body } => {
                 assert!(!title.chars().chain(body.chars()).any(char::is_control));
+            }
+            Event::Progress(progress) => {
+                assert!(
+                    progress
+                        .and_then(Progress::value)
+                        .is_none_or(|value| value <= 100)
+                );
             }
             Event::Copy { .. } | Event::Bell => {}
         }

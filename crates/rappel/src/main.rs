@@ -1332,6 +1332,7 @@ fn run(
                                         platform.notify(notice);
                                     }
                                 }
+                                rappel_vt::Event::Progress(_) => {}
                             }
                         }
                     }

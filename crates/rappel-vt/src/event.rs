@@ -7,12 +7,31 @@ pub enum Event {
     Copy { target: CopyTarget, text: String },
     Bell,
     Notify { title: String, body: String },
+    Progress(Option<Progress>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    Normal(u8),
+    Error(Option<u8>),
+    Indeterminate,
+    Paused(Option<u8>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyTarget {
     Clipboard,
     Primary,
+}
+
+impl Progress {
+    pub fn value(self) -> Option<u8> {
+        match self {
+            Progress::Normal(value) => Some(value),
+            Progress::Error(value) | Progress::Paused(value) => value,
+            Progress::Indeterminate => None,
+        }
+    }
 }
 
 impl Event {
