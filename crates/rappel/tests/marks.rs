@@ -1,14 +1,22 @@
 mod common;
 
 use std::{
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-use common::{Band, close_to, default_band, lavapipe, logs, rgb, session, theme};
+use common::{Band, close_to, default_band, lavapipe, logs, rgb, run, session, theme};
 use rappel_harness::Session;
 use rappel_ui::Rgba;
+
+const KEY_ESC: u32 = 1;
+const KEY_T: u32 = 20;
+const KEY_O: u32 = 24;
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_LEFTSHIFT: u32 = 42;
+const KEY_PAGEUP: u32 = 104;
 
 struct Mark {
     what: &'static str,
@@ -57,6 +65,23 @@ fn error_mark() -> Mark {
     }
 }
 
+fn attention_mark() -> Mark {
+    let colors = theme().tab_bar;
+    Mark {
+        what: "the mark",
+        color: over(colors.attention, colors.background),
+        run: 20,
+    }
+}
+
+fn dot_mark() -> Mark {
+    Mark {
+        what: "the dot",
+        color: over(theme().tab_list.attention, theme().tab_list.background),
+        run: 6,
+    }
+}
+
 fn shows(session: &Session, mark: &Mark) -> bool {
     longest_run(session, mark.color) >= mark.run
 }
@@ -69,20 +94,43 @@ fn wait_marked(session: &mut Session, mark: &Mark, shown: bool) {
         .unwrap();
 }
 
+fn vars(session: &Session) -> [(&'static str, OsString); 3] {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marks.sh");
+    [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into_os_string()),
+        ("MARKS_LOG", session.dir().join("marks").into_os_string()),
+    ]
+}
+
+fn ctrl_shift(session: &mut Session, key: u32) {
+    session.hold_key(KEY_LEFTCTRL).unwrap();
+    session.hold_key(KEY_LEFTSHIFT).unwrap();
+    session.press_key(key).unwrap();
+    session.release_key(KEY_LEFTSHIFT).unwrap();
+    session.release_key(KEY_LEFTCTRL).unwrap();
+}
+
+fn open_tab(session: &mut Session) {
+    ctrl_shift(session, KEY_T);
+}
+
+fn wait_file(session: &mut Session, path: &Path) {
+    session
+        .wait_for(&path.display().to_string(), |_| {
+            Ok(path.exists().then_some(()))
+        })
+        .unwrap();
+}
+
 fn start(session: &mut Session) -> (Band, impl Fn(&str) -> PathBuf + use<>) {
     // The accent of the desktop is the one of the theme the marks are
     // checked against.
     session
         .set_setting("org.gnome.desktop.interface", "accent-color", "blue")
         .unwrap();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marks.sh");
     let dir = session.dir().to_owned();
-    let vars = [
-        ("VK_DRIVER_FILES", lavapipe()),
-        ("SHELL", script.into_os_string()),
-        ("MARKS_LOG", dir.join("marks").into_os_string()),
-    ];
-    let band = Band::start_with(session, vars);
+    let band = Band::start_with(session, vars(session));
     let file = move |suffix: &str| dir.join(format!("marks.{suffix}"));
     let ready = file("ready");
     session
@@ -109,4 +157,106 @@ fn shows_the_progress_on_the_tab() {
     fs::write(file("clear"), "").unwrap();
     wait_marked(&mut session, &error, false);
     assert!(shown.elapsed() < Duration::from_secs(10));
+}
+
+// Exercises the marks of the tabs that want the user on GNOME Shell: the
+// bell of a tab that does not show marks it in the accent, on the bar and
+// in the tab list, until it shows, and a tab that printed while the band
+// was hidden is marked as the band shows.
+// Simulates a program that rings the bell while a second tab shows, the
+// user who looks at the tab list and switches to the tab, and a second
+// tab that prints while the band is hidden.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn marks_the_tabs_that_want_the_user() {
+    logs();
+    let mut session = session(1);
+    let (attention, dot) = (attention_mark(), dot_mark());
+    let (mut band, file) = start(&mut session);
+    // Nothing wants the user yet; the first tab clears its progress.
+    assert!(!shows(&session, &attention));
+    fs::write(file("clear"), "").unwrap();
+    // A second tab opens and shows, then the first rings the bell.
+    open_tab(&mut session);
+    wait_file(&mut session, &file("second"));
+    fs::write(file("bell"), "").unwrap();
+    wait_marked(&mut session, &attention, true);
+    // The tab list shows the dot on the row of the first tab, until it
+    // closes.
+    ctrl_shift(&mut session, KEY_O);
+    wait_marked(&mut session, &dot, true);
+    session.press_key(KEY_ESC).unwrap();
+    wait_marked(&mut session, &dot, false);
+    // Showing the first tab clears its mark.
+    session.hold_key(KEY_LEFTCTRL).unwrap();
+    session.press_key(KEY_PAGEUP).unwrap();
+    session.release_key(KEY_LEFTCTRL).unwrap();
+    wait_marked(&mut session, &attention, false);
+    // The second tab prints while the band is hidden, and is marked as
+    // the band shows.
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    band.wait_hidden(&mut session);
+    fs::write(file("print"), "").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    band.wait_shown(&mut session);
+    wait_marked(&mut session, &attention, true);
+}
+
+// Exercises a start of the band hidden on GNOME Shell: the tabs it
+// restores print while it is hidden, before the user ever saw the band,
+// and none is marked as it first shows.
+// Simulates a user who opens a second tab and quits, then a start of the
+// user unit, hidden, whose two restored tabs print, and a show.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn leaves_the_tabs_of_a_hidden_start_unmarked() {
+    logs();
+    let mut session = session(1);
+    let attention = attention_mark();
+    let (mut band, file) = start(&mut session);
+    // A second tab opens, and both programs end their work and wait, so
+    // that no tab is busy.
+    open_tab(&mut session);
+    wait_file(&mut session, &file("second"));
+    for step in ["clear", "bell", "print"] {
+        fs::write(file(step), "").unwrap();
+    }
+    wait_file(&mut session, &file("rang"));
+    wait_file(&mut session, &file("printed"));
+    // Quit, which keeps both tabs.
+    assert!(run(&mut session, "quit", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit", |_| {
+            Ok(band.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    // A hidden start restores both tabs, which print while it is hidden.
+    let env = vars(&session)
+        .into_iter()
+        .chain([("RAPPEL_LOG", "info".into())]);
+    band.rappel = session
+        .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["--hidden"], env)
+        .unwrap();
+    let dir = session.dir().to_owned();
+    session
+        .wait_for("the restored tabs to print", |_| {
+            let restored = fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("marks.restored.")
+                })
+                .count();
+            Ok((restored == 2).then_some(()))
+        })
+        .unwrap();
+    // The band shows, and no tab is marked.
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    band.wait_shown(&mut session);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!shows(&session, &attention));
 }
