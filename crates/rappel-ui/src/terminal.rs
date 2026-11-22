@@ -288,6 +288,8 @@ impl Layout {
             out.texts.clear();
             out.decorations.clear();
             let selected = row.selected();
+            let found = row.found();
+            let mut next = 0;
             let mut run: Option<Rect> = None;
             for (c, content) in row.cells().iter().enumerate() {
                 let x = left + c as i32 * width;
@@ -297,13 +299,25 @@ impl Layout {
                 let in_cursor = block
                     .as_ref()
                     .is_some_and(|(line, cols)| *line == r && cols.contains(&c));
+                while found
+                    .get(next)
+                    .is_some_and(|found| usize::from(found.cols.end) <= c)
+                {
+                    next += 1;
+                }
+                let mark = found
+                    .get(next)
+                    .filter(|found| found.cols.contains(&(c as u16)));
                 let style = content.style();
                 let (color, fill) = colors(
                     style,
                     palette,
                     defaults,
-                    in_selection.then_some(selection),
-                    in_cursor.then_some(cursor),
+                    (
+                        in_selection.then_some(selection),
+                        mark.filter(|mark| !mark.current).map(|_| theme.found),
+                    ),
+                    (in_cursor || mark.is_some_and(|mark| mark.current)).then_some(cursor),
                 );
                 match (&mut run, fill) {
                     (Some(rect), Some(fill)) if rect.color == fill => rect.width += cell.width,
@@ -456,7 +470,7 @@ fn colors(
     style: &Style,
     palette: &Palette,
     defaults: Defaults,
-    selection: Option<Rgba>,
+    (selection, found): (Option<Rgba>, Option<Rgba>),
     cursor: Option<Rgba>,
 ) -> (Rgba, Option<Rgba>) {
     if let Some(cursor) = cursor {
@@ -469,10 +483,12 @@ fn colors(
     } else {
         (foreground, background)
     };
-    let fill = match selection {
-        Some(selection) => Some(over(selection, fill.unwrap_or(defaults.background))),
-        None => fill,
-    };
+    let fill = [selection, found]
+        .into_iter()
+        .flatten()
+        .fold(fill, |fill, mark| {
+            Some(over(mark, fill.unwrap_or(defaults.background)))
+        });
     if style.attrs.contains(Attrs::FAINT) {
         color.a = FAINT_ALPHA;
     }
@@ -530,7 +546,7 @@ mod tests {
     use std::{fmt::Write, rc::Rc};
 
     use rappel_text::{Bitmap, Discovery, Format, RasterKind, Stroke};
-    use rappel_vt::{ColorScheme, SelectionKind, Terminal};
+    use rappel_vt::{ColorScheme, Query, SearchOptions, SearchState, SelectionKind, Terminal};
 
     use super::*;
     use crate::FontSpec;
@@ -1282,6 +1298,55 @@ mod tests {
         assert_eq!(frames.build(&mut term, CELL, false), [false, true, false]);
         assert_eq!(frames.build(&mut term, CELL, false), [false; 3]);
         assert_eq!(frames.build(&mut term, CELL, true), [false, true, false]);
+    }
+
+    // Exercises the marks of a search: the matches lie on the accent at
+    // 30%, and the current one takes the colors of the block cursor.
+    // Simulates "ab" searched in two rows that hold it three times, with
+    // the cursor hidden.
+    #[test]
+    fn marks_the_matches_of_a_search() {
+        let mut term = terminal(6, 2, &format!("{HIDE_CURSOR}ab ab\r\nab"));
+        term.search(Query::new("ab", SearchOptions::default()).unwrap());
+        while term.continue_search() == SearchState::Searching {}
+        let marks: String = dump(&mut term, true)
+            .lines()
+            .filter(|line| !line.starts_with("text") || line.contains("\"a\""))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        insta::assert_snapshot!(marks, @r#"
+        background #1d1d20
+        fill 0,0 20x20 #243c5b
+        fill 30,0 20x20 #243c5b
+        fill 0,20 20x20 #81d0ff
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:3 at 30,15 "a" Regular #ffffff
+        text 1:0 at 0,35 "a" Regular #1d1d20
+        "#);
+    }
+
+    // Exercises the rows that a search lays out again: those whose marks
+    // change, and no others.
+    // Simulates "b" searched in three rows, then Enter pressed to go to
+    // the older match.
+    #[test]
+    fn lays_out_the_rows_whose_marks_change() {
+        let mut term = terminal(4, 3, &format!("{HIDE_CURSOR}b\r\na\r\nb"));
+        let mut frames = Frames::new();
+        frames.build(&mut term, CELL, true);
+        // The search marks the first and the last row, the last one as
+        // the current match.
+        term.search(Query::new("b", SearchOptions::default()).unwrap());
+        while term.continue_search() == SearchState::Searching {}
+        assert_eq!(frames.build(&mut term, CELL, true), [true, false, true]);
+        assert_eq!(frames.build(&mut term, CELL, true), [false; 3]);
+        // The current match moves to the first row.
+        term.search_older();
+        while term.continue_search() == SearchState::Searching {}
+        assert_eq!(frames.build(&mut term, CELL, true), [true, false, true]);
+        // Ending the search clears both marks.
+        term.end_search();
+        assert_eq!(frames.build(&mut term, CELL, true), [true, false, true]);
     }
 
     // Exercises the changes that lay out every row.

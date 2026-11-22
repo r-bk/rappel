@@ -44,6 +44,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   same `Snapshot`. The binary gives it the phase of the blinking with
   `set_cursor_shown`: in the off phase a focused cursor is not drawn, and
   the hollow box of an unfocused one still is.
+- The terminal view lays the matches of a search on `Theme::found` over
+  the background of their cells, as the selection, and the current match
+  in the colors of the block cursor.
 - The strip of the About window, `StripView`, takes the sizes of the
   default title bar of libadwaita and the colors that the theme gives it: 37 px
   tall, its title in the middle in bold, set in the fonts that the binary

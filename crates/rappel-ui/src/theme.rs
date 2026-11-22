@@ -105,6 +105,7 @@ pub struct Theme {
     pub selection: Rgba,
     pub unfocused_selection: Rgba,
     pub reverse_unfocused_selection: Rgba,
+    pub found: Rgba,
     pub strip: StripColors,
     pub tab_bar: TabBarColors,
     pub tab_list: TabListColors,
@@ -224,6 +225,7 @@ impl Theme {
             selection: translucent(accent, 0.3),
             unfocused_selection: faded(ink, 0.1),
             reverse_unfocused_selection: faded(background, 0.1),
+            found: translucent(accent, 0.3),
             strip: StripColors {
                 background: headerbar,
                 backdrop,
@@ -430,6 +432,8 @@ mod tests {
         // unfocused selection the background at 10%.
         assert_eq!(hex(theme.reverse_cursor), "#0461be");
         assert_eq!(hex(theme.reverse_unfocused_selection), "#1d1d20/1a");
+        // The matches of a search take the accent at 30%.
+        assert_eq!(hex(theme.found), "#3584e4/4d");
         // The strip takes the colors of libadwaita's header bar, its line
         // the border color, as the line under the tab bar, and its close
         // button the colors of the window buttons.
