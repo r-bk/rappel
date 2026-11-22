@@ -566,6 +566,7 @@ rappel keeps the keys of its bindings for itself (`KeyMap` in
 | Shift+End            | `scroll-to-bottom`               | scroll the view to the bottom                   |
 | Ctrl+Shift+Left      | `scroll-to-previous-prompt`      | scroll the view to the prompt above its top row |
 | Ctrl+Shift+Right     | `scroll-to-next-prompt`          | scroll the view to the prompt below its top row |
+| Ctrl+Shift+F         | `search`                         | open the search field                           |
 
 None of them, nor their repeats and their release, reaches the shell. The
 repeats of the keys that switch or move tabs or scroll the view act
@@ -636,6 +637,23 @@ the last character. Enter keeps the name if it was edited, Escape leaves
 it as it was, and the key that closes the field keeps its repeats and its
 release from the shell.
 
+While the search field shows, every key goes to it as well
+(`search_key` in the same file). It opens with the text of the last
+search selected, so typing replaces it, and searches as the text
+changes; the text of the last search is searched again only once Enter
+or Shift+Enter is pressed. Backspace removes the last character, or the
+whole selected text. Enter and Ctrl+G go to the older match, Shift+Enter and
+Ctrl+Shift+G to the newer one, as in Ptyxis
+([ptyxis-find-bar.ui](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.ui#L46-L53),
+[ptyxis-find-bar.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L240-L241)),
+Alt+C, Alt+W and Alt+R switch matching case, whole words and regular
+expressions, the letters that Ptyxis underlines in the names of these
+options
+([ptyxis-find-bar.ui](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.ui#L95-L111)),
+and Escape closes the field. A key bound to `paste` pastes the first line
+of the clipboard into the field. The key that closes the field keeps its
+repeats and its release from the shell.
+
 While the question asked before busy tabs close shows, every key goes to
 it too: Tab, Left and Right move the focus between Cancel and Close,
 Enter or Space presses the button with the focus, which starts on Cancel,
@@ -643,7 +661,7 @@ and Escape cancels (`question_key` in the same file). The ring of the
 focus shows once a key was pressed, as GTK shows it. The key that closes
 the question keeps its repeats and its release from the shell.
 
-The keys of the tab list, the menu, the field and the question come
+The keys of the tab list, the menu, the fields and the question come
 before the bindings, so that a binding never takes them. The repeats and
 the release of a bound key, such as the one that opened them, stay with
 its binding, so that holding Ctrl+Shift+R types nothing into the field.

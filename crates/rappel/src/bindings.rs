@@ -2,6 +2,7 @@ use std::ops::RangeInclusive;
 
 use rappel_config::{Group, Node};
 use rappel_linux::key_named;
+use rappel_ui::SearchToggle;
 use rappel_vt::{Key, KeyAction, KeyEvent, KeypadKey, Mods, Terminal};
 
 const MODS: [(&str, Mods); 4] = [
@@ -22,7 +23,7 @@ const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
 const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
 const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
 const PLACES: RangeInclusive<i64> = 1..=99;
-const ACTIONS: [(&str, Binding); 18] = [
+const ACTIONS: [(&str, Binding); 19] = [
     ("copy", Binding::Copy),
     ("paste", Binding::Paste),
     ("new-tab", Binding::NewTab),
@@ -41,8 +42,9 @@ const ACTIONS: [(&str, Binding); 18] = [
     ("scroll-to-bottom", Binding::ScrollToBottom),
     ("scroll-to-previous-prompt", Binding::ScrollToPreviousPrompt),
     ("scroll-to-next-prompt", Binding::ScrollToNextPrompt),
+    ("search", Binding::Search),
 ];
-const DEFAULTS: [(&str, Binding); 27] = [
+const DEFAULTS: [(&str, Binding); 28] = [
     ("Ctrl+Shift+C", Binding::Copy),
     ("Ctrl+Shift+V", Binding::Paste),
     ("Ctrl+Shift+T", Binding::NewTab),
@@ -70,6 +72,7 @@ const DEFAULTS: [(&str, Binding); 27] = [
     ("Shift+End", Binding::ScrollToBottom),
     ("Ctrl+Shift+Left", Binding::ScrollToPreviousPrompt),
     ("Ctrl+Shift+Right", Binding::ScrollToNextPrompt),
+    ("Ctrl+Shift+F", Binding::Search),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +96,7 @@ pub enum Binding {
     ScrollToBottom,
     ScrollToPreviousPrompt,
     ScrollToNextPrompt,
+    Search,
 }
 
 impl Binding {
@@ -134,6 +138,16 @@ pub enum ListKey {
     Choose,
     Up,
     Down,
+    Erase,
+    Type,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchKey {
+    Close,
+    Older,
+    Newer,
+    Toggle(SearchToggle),
     Erase,
     Type,
 }
@@ -318,6 +332,39 @@ pub fn list_key(event: &KeyEvent) -> Option<ListKey> {
     }
 }
 
+pub fn search_key(event: &KeyEvent) -> Option<SearchKey> {
+    if !matches!(event.action, KeyAction::Press | KeyAction::Repeat) {
+        return None;
+    }
+    let held = HELD
+        .into_iter()
+        .filter(|&held| event.mods.contains(held))
+        .fold(Mods::default(), |all, held| all | held);
+    let letter = match event.key {
+        Key::Char(typed) if typed.is_ascii() => Some(typed.to_ascii_lowercase()),
+        _ => event.base,
+    };
+    let shift = Mods::SHIFT;
+    match (event.key, letter) {
+        (Key::Escape, _) => Some(SearchKey::Close),
+        (Key::Enter | Key::Keypad(KeypadKey::Enter), _) if held == Mods::default() => {
+            Some(SearchKey::Older)
+        }
+        (Key::Enter | Key::Keypad(KeypadKey::Enter), _) if held == shift => Some(SearchKey::Newer),
+        (_, Some('g')) if held == Mods::CTRL => Some(SearchKey::Older),
+        (_, Some('g')) if held == Mods::CTRL | shift => Some(SearchKey::Newer),
+        (_, Some('c')) if held == Mods::ALT => Some(SearchKey::Toggle(SearchToggle::MatchCase)),
+        (_, Some('w')) if held == Mods::ALT => Some(SearchKey::Toggle(SearchToggle::WholeWords)),
+        (_, Some('r')) if held == Mods::ALT => Some(SearchKey::Toggle(SearchToggle::Regex)),
+        (Key::Backspace, _) => Some(SearchKey::Erase),
+        _ => {
+            let chord = [Mods::CTRL, Mods::ALT, Mods::SUPER, Mods::HYPER, Mods::META];
+            let chord = chord.into_iter().any(|held| event.mods.contains(held));
+            (!event.text.is_empty() && !chord).then_some(SearchKey::Type)
+        }
+    }
+}
+
 pub fn question_key(event: &KeyEvent) -> Option<QuestionKey> {
     match (event.action, event.key) {
         (KeyAction::Press | KeyAction::Repeat, Key::Escape) => Some(QuestionKey::Cancel),
@@ -489,6 +536,8 @@ mod tests {
         assert_eq!(letter('w', both), Some(Binding::CloseTab));
         assert_eq!(letter('o', both), Some(Binding::TabList));
         assert_eq!(letter('r', both), Some(Binding::RenameTab));
+        // Ctrl+Shift+F opens the search field, as in Ptyxis.
+        assert_eq!(letter('f', both), Some(Binding::Search));
         // Ctrl+Page Up and Down switch tabs, and with Shift move the tab.
         let page = |key, mods| binding(&self::key(key, mods, None));
         assert_eq!(page(Key::PageUp, Mods::CTRL), Some(Binding::PreviousTab));
@@ -585,6 +634,75 @@ mod tests {
         assert_eq!(typed(Key::Escape, KeyAction::Release), None);
         assert_eq!(typed(Key::Char('y'), press), None);
         assert_eq!(typed(Key::Up, press), None);
+    }
+
+    // Exercises the keys of the search field.
+    // Simulates Escape, Enter and Ctrl+G with and without Shift, Alt with
+    // the letters of the options, on a US and on a Russian layout,
+    // Backspace and letters typed while the field shows, and a release.
+    #[test]
+    fn reads_the_keys_of_the_search_field() {
+        let typed = |key, mods, text: &str, base| {
+            search_key(&KeyEvent {
+                key,
+                action: KeyAction::Press,
+                mods,
+                consumed: Mods::default(),
+                text: text.to_owned(),
+                base,
+            })
+        };
+        let none = Mods::default();
+        // Escape closes the field.
+        assert_eq!(typed(Key::Escape, none, "", None), Some(SearchKey::Close));
+        // Enter and Ctrl+G go to the older match, and with Shift to the
+        // newer one.
+        let keypad = Key::Keypad(KeypadKey::Enter);
+        for key in [Key::Enter, keypad] {
+            assert_eq!(typed(key, none, "\r", None), Some(SearchKey::Older));
+            assert_eq!(typed(key, Mods::SHIFT, "\r", None), Some(SearchKey::Newer));
+        }
+        let g = Key::Char('g');
+        let ctrl_shift = Mods::CTRL | Mods::SHIFT;
+        assert_eq!(typed(g, Mods::CTRL, "", None), Some(SearchKey::Older));
+        assert_eq!(
+            typed(Key::Char('G'), ctrl_shift, "", None),
+            Some(SearchKey::Newer)
+        );
+        // On a Russian layout the key at the place of G does too.
+        let ghe = Key::Char('\u{43f}');
+        assert_eq!(
+            typed(ghe, Mods::CTRL, "", Some('g')),
+            Some(SearchKey::Older)
+        );
+        // Alt+C, Alt+W and Alt+R switch the options.
+        let option = |letter, base| typed(Key::Char(letter), Mods::ALT, "", base);
+        let toggle = |toggle| Some(SearchKey::Toggle(toggle));
+        assert_eq!(option('c', None), toggle(SearchToggle::MatchCase));
+        assert_eq!(option('w', None), toggle(SearchToggle::WholeWords));
+        assert_eq!(option('r', None), toggle(SearchToggle::Regex));
+        assert_eq!(option('\u{43a}', Some('r')), toggle(SearchToggle::Regex));
+        // Backspace erases, and a letter without Ctrl or Alt types.
+        assert_eq!(
+            typed(Key::Backspace, none, "", None),
+            Some(SearchKey::Erase)
+        );
+        let x = Key::Char('x');
+        assert_eq!(typed(x, none, "x", None), Some(SearchKey::Type));
+        assert_eq!(typed(x, Mods::SHIFT, "X", None), Some(SearchKey::Type));
+        // A letter with Ctrl or another letter with Alt does nothing, and
+        // neither does a release.
+        assert_eq!(typed(x, Mods::CTRL, "", None), None);
+        assert_eq!(typed(x, Mods::ALT, "x", None), None);
+        let release = KeyEvent {
+            key: Key::Escape,
+            action: KeyAction::Release,
+            mods: none,
+            consumed: none,
+            text: String::new(),
+            base: None,
+        };
+        assert_eq!(search_key(&release), None);
     }
 
     // Exercises held keys that switch or move tabs.
@@ -714,7 +832,8 @@ mod tests {
     // Exercises bindings that the file adds, changes and removes.
     // Simulates a user who binds a new key to an action that keeps its
     // default key, gives a default key another action, unbinds a default
-    // key, and binds Alt+0 to the tenth tab: the other defaults stay.
+    // key, binds Alt+0 to the tenth tab and Ctrl+Shift+S to the search:
+    // the other defaults stay.
     #[test]
     fn binds_and_unbinds_keys() {
         // Read the bindings, without a problem.
@@ -724,6 +843,7 @@ mod tests {
             "    bind \"Ctrl+Shift+W\" { rename-tab }\n",
             "    unbind \"Ctrl+Shift+C\"\n",
             "    bind \"Alt+0\" { switch-tab 10 }\n",
+            "    bind \"Ctrl+Shift+S\" { search }\n",
             "}\n",
         ));
         assert_eq!(problems, Vec::<String>::new());
@@ -739,6 +859,9 @@ mod tests {
         assert_eq!(letter('v', both), Some(Binding::Paste));
         // Alt+0 switches to the tenth tab.
         assert_eq!(letter('0', Mods::ALT), Some(Binding::Tab(9)));
+        // Ctrl+Shift+S opens the search field, and so does Ctrl+Shift+F.
+        assert_eq!(letter('s', both), Some(Binding::Search));
+        assert_eq!(letter('f', both), Some(Binding::Search));
     }
 
     // Exercises unbind "all", wherever it stands among the binds.
