@@ -187,6 +187,7 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Shortcuts: new, close, next, previous, Alt+1..9, move left, move right,
   the tab list, rename.
 - Closing a tab, or quitting, while a foreground process runs asks first.
+  `confirm-close #false` turns this off.
 - Tabs come back after a restart, with their names and working directories.
 
 ### 5.4 Terminal

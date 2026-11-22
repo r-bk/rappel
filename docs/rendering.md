@@ -676,7 +676,11 @@ classDiagram
   `tab_name.rs`), each in two rows, and the frame of a libadwaita
   popover around it: its corners and two shadows that fall 1 and 2 px
   down. It lies over the terminal and the tab bar, and its shadows over
-  both.
+  both. The question asked before busy tabs close (`QuestionView` in
+  `question.rs`) is a popup too, in two rows and the frame of a
+  libadwaita dialog: corners of 18 px, three shadows around it and an
+  outline inside its edge. A strip under it dims the band, as libadwaita
+  dims a window under a dialog.
 
 The scene holds nothing of the GPU, so tests check it without one, and
 `rappel-ui` never depends on the GPU (vision 6.2).

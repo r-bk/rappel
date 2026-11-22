@@ -139,6 +139,13 @@ pub enum ListKey {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuestionKey {
+    Cancel,
+    Choose,
+    Focus,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Chord {
     mods: Mods,
     key: Key,
@@ -308,6 +315,19 @@ pub fn list_key(event: &KeyEvent) -> Option<ListKey> {
             let chord = held.into_iter().any(|held| event.mods.contains(held));
             (!event.text.is_empty() && !chord).then_some(ListKey::Type)
         }
+    }
+}
+
+pub fn question_key(event: &KeyEvent) -> Option<QuestionKey> {
+    match (event.action, event.key) {
+        (KeyAction::Press | KeyAction::Repeat, Key::Escape) => Some(QuestionKey::Cancel),
+        (KeyAction::Press, Key::Enter | Key::Keypad(KeypadKey::Enter) | Key::Char(' ')) => {
+            Some(QuestionKey::Choose)
+        }
+        (KeyAction::Press | KeyAction::Repeat, Key::Tab | Key::Left | Key::Right) => {
+            Some(QuestionKey::Focus)
+        }
+        _ => None,
     }
 }
 
@@ -527,6 +547,44 @@ mod tests {
         assert_eq!(typed(a, "a", Mods::CTRL, press), None);
         assert_eq!(typed(a, "a", Mods::ALT, press), None);
         assert_eq!(typed(Key::Left, "", none, press), None);
+    }
+
+    // Exercises the keys of the question asked before busy tabs close.
+    // Simulates Escape, Enter, Space, Tab and the arrows pressed while the
+    // question shows, their repeats, and their releases.
+    #[test]
+    fn reads_the_keys_of_the_question() {
+        let typed = |key, action| {
+            question_key(&KeyEvent {
+                key,
+                action,
+                mods: Mods::default(),
+                consumed: Mods::default(),
+                text: String::new(),
+                base: None,
+            })
+        };
+        let (press, repeat) = (KeyAction::Press, KeyAction::Repeat);
+        // Escape cancels, also when it repeats.
+        assert_eq!(typed(Key::Escape, press), Some(QuestionKey::Cancel));
+        assert_eq!(typed(Key::Escape, repeat), Some(QuestionKey::Cancel));
+        // Enter, the Enter of the keypad and Space choose on a press only,
+        // so that a key held from before never answers.
+        let keypad = Key::Keypad(KeypadKey::Enter);
+        for key in [Key::Enter, keypad, Key::Char(' ')] {
+            assert_eq!(typed(key, press), Some(QuestionKey::Choose));
+            assert_eq!(typed(key, repeat), None);
+        }
+        // Tab and the arrows move the focus, also when they repeat.
+        for key in [Key::Tab, Key::Left, Key::Right] {
+            assert_eq!(typed(key, press), Some(QuestionKey::Focus));
+            assert_eq!(typed(key, repeat), Some(QuestionKey::Focus));
+        }
+        // A release, and any other key, do nothing.
+        assert_eq!(typed(Key::Enter, KeyAction::Release), None);
+        assert_eq!(typed(Key::Escape, KeyAction::Release), None);
+        assert_eq!(typed(Key::Char('y'), press), None);
+        assert_eq!(typed(Key::Up, press), None);
     }
 
     // Exercises held keys that switch or move tabs.

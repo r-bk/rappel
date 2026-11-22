@@ -636,10 +636,17 @@ the last character. Enter keeps the name if it was edited, Escape leaves
 it as it was, and the key that closes the field keeps its repeats and its
 release from the shell.
 
-The keys of the tab list, the menu and the field come before the
-bindings, so that a binding never takes them. The repeats and the release
-of a bound key, such as the one that opened them, stay with its binding,
-so that holding Ctrl+Shift+R types nothing into the field.
+While the question asked before busy tabs close shows, every key goes to
+it too: Tab, Left and Right move the focus between Cancel and Close,
+Enter or Space presses the button with the focus, which starts on Cancel,
+and Escape cancels (`question_key` in the same file). The ring of the
+focus shows once a key was pressed, as GTK shows it. The key that closes
+the question keeps its repeats and its release from the shell.
+
+The keys of the tab list, the menu, the field and the question come
+before the bindings, so that a binding never takes them. The repeats and
+the release of a bound key, such as the one that opened them, stay with
+its binding, so that holding Ctrl+Shift+R types nothing into the field.
 
 ## The focus
 

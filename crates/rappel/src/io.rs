@@ -478,7 +478,6 @@ mod tests {
     use std::{
         ffi::OsString,
         sync::{
-            Mutex,
             atomic::{AtomicBool, Ordering},
             mpsc::{self, Receiver},
         },
@@ -488,12 +487,11 @@ mod tests {
     use rappel_vt::{ColorScheme, CopyTarget, Key, KeyAction, ModifierKey, Mods};
 
     use super::*;
+    use crate::SPAWN;
 
     const WAIT: Duration = Duration::from_secs(10);
     const QUIET: Duration = Duration::from_millis(300);
     const DA1_REPLY: &[u8] = b"\x1b[?62;22;52c";
-
-    static SPAWN: Mutex<()> = Mutex::new(());
 
     struct Running {
         io: Io,

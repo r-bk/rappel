@@ -9,7 +9,7 @@ use std::{
 
 use common::{
     APP_ID, BAND_LINE, configure, default_band, focused, lavapipe, logged, logs, rappel_window,
-    rgb, session, start_with,
+    rgb, run, session, start_with,
 };
 use rappel_harness::{Client, Frame, Session, TransientUnit};
 
@@ -19,6 +19,7 @@ const KEY_2: u32 = 3;
 const KEY_3: u32 = 4;
 const KEY_MINUS: u32 = 12;
 const KEY_BACKSPACE: u32 = 14;
+const KEY_TAB: u32 = 15;
 const KEY_W: u32 = 17;
 const KEY_R: u32 = 19;
 const KEY_T: u32 = 20;
@@ -151,6 +152,8 @@ impl Tabs {
 fn key(ch: char) -> u32 {
     match ch {
         'a'..='z' => LETTERS[usize::from(ch as u8 - b'a')],
+        '1'..='9' => KEY_1 + u32::from(ch as u8 - b'1'),
+        '0' => KEY_1 + 9,
         ' ' => KEY_SPACE,
         '.' => KEY_DOT,
         '-' => KEY_MINUS,
@@ -177,6 +180,34 @@ fn chord(session: &Session, mods: &[u32], key: u32) {
 
 fn gone(pid: u32) -> bool {
     !Path::new(&format!("/proc/{pid}")).exists()
+}
+
+// Waits until a program that a shell runs leads the foreground group of
+// its terminal, which the eighth field of the shell's stat names.
+fn wait_busy(session: &mut Session, shell: u32) {
+    let group = || {
+        let stat = fs::read_to_string(format!("/proc/{shell}/stat")).ok()?;
+        let (_, fields) = stat.rsplit_once(')')?;
+        fields.split_whitespace().nth(5)?.parse::<i64>().ok()
+    };
+    session
+        .wait_for("a program in the foreground", |_| {
+            Ok(group()
+                .filter(|&group| group != i64::from(shell))
+                .map(|_| ()))
+        })
+        .unwrap();
+}
+
+// Waits until rappel has asked as many times as given, as its log counts.
+fn wait_asked(session: &mut Session, before: &str, times: usize) {
+    let asked = format!("so rappel asks before it {before}");
+    session
+        .wait_for("rappel to ask", |session| {
+            let log = fs::read_to_string(session.dir().join("log/rappel")).unwrap_or_default();
+            Ok((log.matches(&asked).count() >= times).then_some(()))
+        })
+        .unwrap();
 }
 
 // The places of the tab bar of a band at the top of the screen, which puts
@@ -365,6 +396,64 @@ fn follows_the_key_bindings_of_the_config_file() {
         })
         .unwrap();
     assert_eq!(tabs.ask(&mut session), first);
+}
+
+// Exercises the question asked before busy tabs close, on GNOME Shell.
+// Simulates a user who runs sleep in a second tab and closes it with
+// Ctrl+Shift+W, keeps it with Escape, then closes it with Tab and Enter,
+// and who then runs sleep in the first tab and runs `rappel quit`, keeps
+// rappel with Escape, and runs it again and confirms.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn asks_before_closing_a_busy_tab() {
+    logs();
+    let mut session = session(1);
+    let ctrl_shift = [KEY_LEFTCTRL, KEY_LEFTSHIFT];
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let first = tabs.ask(&mut session);
+    // Open a second tab and run sleep in it.
+    chord(&session, &ctrl_shift, KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    type_text(&session, "sleep 100\n");
+    wait_busy(&mut session, second.pid);
+    // Ctrl+Shift+W asks rather than close the tab, and Escape keeps it.
+    chord(&session, &ctrl_shift, KEY_W);
+    wait_asked(&mut session, "closes the tab", 1);
+    session.press_key(KEY_ESC).unwrap();
+    // So Ctrl+Shift+W asks again. Tab moves the focus from Cancel to
+    // Close, and Enter closes the tab, whose shell ends.
+    chord(&session, &ctrl_shift, KEY_W);
+    wait_asked(&mut session, "closes the tab", 2);
+    assert!(!gone(second.pid));
+    session.press_key(KEY_TAB).unwrap();
+    session.press_key(KEY_ENTER).unwrap();
+    session
+        .wait_for("the shell of the closed tab to end", |_| {
+            Ok(gone(second.pid).then_some(()))
+        })
+        .unwrap();
+    // The first tab shows, and Enter did not reach it.
+    assert_eq!(tabs.ask(&mut session), first);
+    // With sleep in the first tab, `rappel quit` returns while rappel asks
+    // and runs on, and Escape keeps it.
+    type_text(&session, "sleep 100\n");
+    wait_busy(&mut session, first.pid);
+    assert!(run(&mut session, "quit", &["quit"], None).success());
+    wait_asked(&mut session, "quits", 1);
+    assert!(!tabs.rappel.has_exited());
+    session.press_key(KEY_ESC).unwrap();
+    // A second quit asks again, and Close ends rappel.
+    assert!(run(&mut session, "quit-again", &["quit"], None).success());
+    wait_asked(&mut session, "quits", 2);
+    assert!(!tabs.rappel.has_exited());
+    session.press_key(KEY_TAB).unwrap();
+    session.press_key(KEY_ENTER).unwrap();
+    session
+        .wait_for("rappel to quit", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
 }
 
 // Exercises the directory of a new tab on GNOME Shell.

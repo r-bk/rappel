@@ -10,6 +10,7 @@ use crate::{Error, bindings::KeyMap, errors::kind::*};
 
 const OPACITY: f64 = 1.0;
 const HIDE_ON_FOCUS_LOSS: bool = true;
+const CONFIRM_CLOSE: bool = true;
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
 pub const LOG_LEVEL: &str = "warn";
 const LOG_FILTERS: &str = "a level or a filter, such as \"info\" or \"warn,rappel_render=debug\"";
@@ -35,6 +36,7 @@ pub const DEFAULTS: &str = r#"appearance {
     }
 }
 hide-on-focus-loss #true
+confirm-close #true
 log-level "warn"
 keys {
     bind "Ctrl+Shift+C" { copy }
@@ -154,6 +156,7 @@ pub struct Settings {
     pub opacity: f64,
     pub placement: Placement,
     pub hide_on_focus_loss: bool,
+    pub confirm_close: bool,
     pub themes: Themes,
     pub font: FontSetting,
     pub log_level: String,
@@ -166,6 +169,7 @@ impl Default for Settings {
             opacity: OPACITY,
             placement: Placement::default(),
             hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
+            confirm_close: CONFIRM_CLOSE,
             themes: Themes::default(),
             font: FontSetting::default(),
             log_level: LOG_LEVEL.to_owned(),
@@ -249,6 +253,10 @@ impl Settings {
                 .setting("hide-on-focus-loss")
                 .and_then(|value| value.boolean())
                 .unwrap_or(HIDE_ON_FOCUS_LOSS),
+            confirm_close: root
+                .setting("confirm-close")
+                .and_then(|value| value.boolean())
+                .unwrap_or(CONFIRM_CLOSE),
             themes: Themes::read(&appearance),
             font: FontSetting::read(&appearance),
             log_level: root
@@ -384,6 +392,21 @@ mod tests {
         let (settings, problems) = read("hide-on-focus-loss \"no\"");
         assert!(settings.hide_on_focus_loss);
         assert_eq!(problems, ["1:20: hide-on-focus-loss takes #true or #false"]);
+    }
+
+    // Exercises the setting that asks before busy tabs close.
+    // Simulates a user who turns it off, and one who writes a value that is
+    // not a boolean.
+    #[test]
+    fn reads_confirm_close() {
+        // #false turns it off, without a problem.
+        let (settings, problems) = read("confirm-close #false");
+        assert!(!settings.confirm_close);
+        assert_eq!(problems, Vec::<String>::new());
+        // A number keeps it on, and is reported at its place.
+        let (settings, problems) = read("confirm-close 0");
+        assert!(settings.confirm_close);
+        assert_eq!(problems, ["1:15: confirm-close takes #true or #false"]);
     }
 
     // Exercises the themes that the file names.
