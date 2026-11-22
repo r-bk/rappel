@@ -343,6 +343,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   ([surface.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/apprt/gtk/class/surface.zig#L1141-L1159)),
   since a program that stops reporting leaves it behind. A pause without
   a share keeps the share shown before (`Marks` in `marks.rs`).
+- A tab is marked when it printed while the band was hidden, or rang the
+  bell while it did not show, until it shows. Any output of its shell
+  counts as printing (`Io::take_printed`). The first show of a hidden
+  start marks nothing, since the tabs it restored print their prompts
+  before the user ever saw the band.
 - The main loop asks for a frame callback before every present, and
   presents again only once it comes, or after `FRAME_WAIT`. While
   synchronized output is set, it takes no snapshot and presents nothing,

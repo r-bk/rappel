@@ -49,6 +49,7 @@ struct Shared {
     input: Vec<u8>,
     size: Option<Size>,
     damaged: bool,
+    printed: bool,
     woken: bool,
     visible: bool,
     exited: Option<ExitStatus>,
@@ -93,6 +94,7 @@ impl Shared {
             input: Vec::new(),
             size: None,
             damaged: true,
+            printed: false,
             woken: false,
             visible: true,
             exited: None,
@@ -215,6 +217,10 @@ impl Io {
         if sent {
             self.notify();
         }
+    }
+
+    pub fn take_printed(&self) -> bool {
+        std::mem::take(&mut self.shared.lock().printed)
     }
 
     pub fn set_visible(&self, visible: bool) {
@@ -461,6 +467,7 @@ fn read(
         }
         state.queue_replies();
         state.damaged = true;
+        state.printed = true;
         let wake = (state.visible && !state.woken)
             || state.terminal.has_events()
             || state.terminal.mouse_tracking() != tracking;
@@ -812,6 +819,25 @@ mod tests {
         assert!(running.io.state().unwrap().damaged);
         assert!(running.io.snapshot(&mut running.snapshot, |_| true));
         assert!(!running.io.state().unwrap().damaged);
+    }
+
+    // Exercises the record of output: it holds that the shell printed
+    // since the last take, and a take clears it.
+    // Simulates the main loop that takes it as the band hides and again as
+    // it shows, with a command that prints in between.
+    #[test]
+    fn records_that_the_shell_printed() {
+        let mut running = Running::start();
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        // The prompt was output; once taken, nothing is left.
+        assert!(running.io.take_printed());
+        assert!(!running.io.take_printed());
+        // A command prints, and the next take sees it once.
+        running.type_text("echo printed\r");
+        running.wait_until_quiet();
+        assert!(running.io.take_printed());
+        assert!(!running.io.take_printed());
     }
 
     // Exercises the wake at the end of synchronized output.

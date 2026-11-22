@@ -8,6 +8,7 @@ const STALE: Duration = Duration::from_secs(15);
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Marks {
     progress: Option<(Progress, Instant)>,
+    attention: bool,
 }
 
 impl Marks {
@@ -33,10 +34,18 @@ impl Marks {
         stale
     }
 
+    pub fn call(&mut self) -> bool {
+        !std::mem::replace(&mut self.attention, true)
+    }
+
+    pub fn seen(&mut self) {
+        self.attention = false;
+    }
+
     pub fn mark(&self) -> Mark {
         Mark {
             progress: self.progress.map(|(progress, _)| progress),
-            attention: false,
+            attention: self.attention,
         }
     }
 }
@@ -77,5 +86,20 @@ mod tests {
         assert!(marks.set_progress(None, paused));
         assert_eq!(marks.mark().progress, None);
         assert!(!marks.set_progress(None, paused));
+    }
+
+    // Exercises the attention of a tab: it stays until the tab shows, and
+    // only the first call says that it changed.
+    // Simulates a tab that rang the bell twice while another one showed,
+    // and the user who switches to it.
+    #[test]
+    fn keeps_the_attention_until_the_tab_shows() {
+        let mut marks = Marks::default();
+        assert!(!marks.mark().attention);
+        assert!(marks.call());
+        assert!(!marks.call());
+        assert!(marks.mark().attention);
+        marks.seen();
+        assert!(!marks.mark().attention);
     }
 }

@@ -452,6 +452,7 @@ fn run(
     let mut bindings = Bindings::new(settings.keys.clone());
     let mut sync = Sync::Off;
     let mut visible = true;
+    let mut shown_before = !toggle.is_hidden();
     let mut pending = false;
     let mut awaited: Option<Instant> = None;
     let _name = match resident {
@@ -1304,11 +1305,15 @@ fn run(
                                     }
                                 }
                                 rappel_vt::Event::Bell if visible => {
+                                    if !shown && tab.marks.call() {
+                                        pending = true;
+                                    }
                                     if notices::take_turn(&mut rung, Instant::now(), BELL_GAP) {
                                         platform.ring_bell();
                                     }
                                 }
                                 rappel_vt::Event::Bell => {
+                                    tab.marks.call();
                                     let text = (tab.label(), BELL);
                                     if let Some(notice) = notices.post(tab.id, text, Instant::now())
                                     {
@@ -1582,6 +1587,12 @@ fn run(
             if !visible {
                 tabs.iter_mut().for_each(Tab::refresh_directory);
             }
+            for (index, tab) in tabs.iter_mut().enumerate() {
+                if tab.io.take_printed() && visible && shown_before && index != active {
+                    tab.marks.call();
+                }
+            }
+            shown_before |= visible;
             bar.reset_widths();
             if let Some(Tab { io, .. }) = tabs.get(active) {
                 io.set_visible(visible);
@@ -1669,6 +1680,9 @@ fn run(
             awaited = Some(now);
             toggle.cleared();
             continue;
+        }
+        if let (true, Some(tab)) = (visible, tabs.get_mut(active)) {
+            tab.marks.seen();
         }
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
