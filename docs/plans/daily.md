@@ -229,19 +229,28 @@ step adds settings that are to apply live and actions that are to get keys.
      lock in capped batches, as the IO thread parses (vision 7), so that
      neither the IO thread nor a frame waits long. Its matches are places
      in the scrollback, which move as rows scroll and go as rows leave it.
+     It steps from the current match to the next one rather than listing
+     them all, and a snapshot carries the matches of the rows in view.
    - Typing searches as the text changes, ignoring case, with Ptyxis's
      options: match case, whole words and regular expressions
      ([ptyxis-find-bar.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L73-L95)).
-     Regular expressions use the `regex` crate (Crates).
+     Regular expressions use the `regex` crate (Crates). The field floats
+     at the bottom right of the terminal, with a toggle for each option at
+     its right end, and Alt+C, Alt+W and Alt+R switch them, the letters
+     that Ptyxis underlines in their names
+     ([ptyxis-find-bar.ui](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.ui#L95-L111)).
    - The matches in view are marked with the accent, the current one
-     stronger, and the view scrolls to the current one. Enter and Ctrl+G go
-     to the older match, Shift+Enter and Ctrl+Shift+G to the newer one, and
-     the search wraps around at the ends, as in Ptyxis
-     ([ptyxis-find-bar.ui](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.ui#L46-L53),
+     stronger, in the colors of the block cursor, and the view scrolls to
+     the current one. Enter, Ctrl+G and a button with an up chevron at the
+     end of the field go to the older match, Shift+Enter, Ctrl+Shift+G and
+     a button with a down chevron to the newer one, and the search wraps
+     around at the ends, as in Ptyxis
+     ([ptyxis-find-bar.ui](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.ui#L46-L78),
      [ptyxis-find-bar.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L141-L145),
      [L240-L241](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L240-L241)).
      Esc closes the field.
-   - While the field shows, every key goes to it, and it takes a paste.
+   - While the field shows, every key goes to it, and it takes a paste. A
+     press outside the field closes it.
    - The maintainer judges the look from screenshots before the step lands.
 7. **`rappel-vt` and `rappel`: links.** OSC 8 hyperlinks and the links in
    plain text open on Ctrl+click, as in Ptyxis
@@ -425,6 +434,9 @@ makes one.
 | New keys scroll the view, with VTE's defaults                                               | Ptyxis gets them from VTE ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5164-L5253)), and until now only the pointer scrolled rappel's view                                                                                                                                                                                                                                     |
 | A busy tab is one whose foreground program is not a shell, and asking is on by default      | Ptyxis's rule and default ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L1861-L1875), [gschema](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/org.gnome.Ptyxis.gschema.xml.in#L241-L245)). Guake asks before it quits but not before it closes a tab ([gschema](https://github.com/Guake/guake/blob/3.10.1/guake/data/org.guake.gschema.xml#L74-L83)) |
 | Restoring tabs is on by default and keeps names and directories                             | Vision 16, and Guake's defaults ([gschema](https://github.com/Guake/guake/blob/3.10.1/guake/data/org.guake.gschema.xml#L34-L48)). The database goes to `$XDG_STATE_HOME`, which the spec gives to state that a program reuses on a restart ([spec](https://specifications.freedesktop.org/basedir-spec/latest/#variables)), where Guake writes to its config directory                                   |
+| The search field floats over the terminal                                                   | Opening it resizes no grid, which would reflow the scrollback and drop the current match                                                                                                                                                                                                                                                                                                                 |
+| The search steps from match to match and keeps no list of matches                           | A step reads only as far as the next match and the marks only the rows in view, where a list would have to follow every row printed and dropped                                                                                                                                                                                                                                                          |
+| The current match takes the colors of the block cursor                                      | The other matches take the accent at 30%, as the selection, and the cursor's colors are the strongest the theme gives the accent while the text stays readable                                                                                                                                                                                                                                           |
 | Search ignores case and takes plain text by default, with Ptyxis's options                  | Ptyxis, Ghostty and foot all ignore case by default; Ptyxis alone offers regular expressions, behind an option ([ptyxis-find-bar.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L73-L95))                                                                                                                                                                                 |
 | Links open on Ctrl+click through the OpenURI portal                                         | Ptyxis does both ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L2241-L2300)), and so does GTK 4 outside a sandbox ([gtkurilauncher.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkurilauncher.c#L349-L359)); a plain click stays with selection and with programs that read the mouse                                                                |
 | The bell goes to the compositor through xdg-system-bell                                     | Mutter then follows the user's choice of an audible or a visual bell, as GTK's bell does for VTE ([gdkdisplay-wayland.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gdk/wayland/gdkdisplay-wayland.c#L1207-L1244))                                                                                                                                                                                 |
@@ -485,7 +497,8 @@ rappel installed by `cargo xtask install-dev`:
 - From step 5 the band opens the tabs of its last run. Until now it opened
   one tab.
 - From step 6 Ctrl+Shift+F opens the search, and while the search field
-  shows every key goes to it. Until now Ctrl+Shift+F went to the program.
+  shows every key goes to it, and a press outside it closes it without
+  reaching the terminal. Until now Ctrl+Shift+F went to the program.
 - From step 7 Ctrl+click on a link opens it. Until now the click went to
   the terminal as any click with Ctrl.
 - From step 8 BEL rings the system bell, which plays a sound by GNOME's
@@ -502,6 +515,8 @@ rappel installed by `cargo xtask install-dev`:
 - From step 5 the end of the session keeps the directories of the last
   write of the session, since rappel ends on SIGTERM without writing; a
   shell that sends OSC 7 keeps them current.
+- From step 6 a line that wraps over more than 256 rows is searched in
+  pieces of 256 rows, so a match across two pieces is not found.
 
 ## Progress
 
@@ -510,7 +525,7 @@ rappel installed by `cargo xtask install-dev`:
 - [x] Key bindings
 - [x] Ask before closing a busy tab
 - [x] Restore the tabs after a restart
-- [ ] Search
+- [x] Search
 - [ ] Links
 - [ ] The bell and notifications
 - [ ] Marks on tabs
