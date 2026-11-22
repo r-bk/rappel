@@ -1279,6 +1279,7 @@ fn run(
                                         tab.directory = Some(path);
                                     }
                                 }
+                                rappel_vt::Event::Bell | rappel_vt::Event::Notify { .. } => {}
                             }
                         }
                     }

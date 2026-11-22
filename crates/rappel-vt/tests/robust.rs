@@ -445,7 +445,10 @@ fn random_calls_keep_the_invariants() {
                         path.is_absolute() && !path.as_os_str().as_encoded_bytes().contains(&0)
                     );
                 }
-                Event::Copy { .. } => {}
+                Event::Notify { title, body } => {
+                    assert!(!title.chars().chain(body.chars()).any(char::is_control));
+                }
+                Event::Copy { .. } | Event::Bell => {}
             }
         }
         // Check the kept snapshot, and compare it with a fresh one.

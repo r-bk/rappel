@@ -471,12 +471,15 @@ impl State {
     }
 
     fn set_title(&mut self, parts: &[&[u8]]) {
-        let bytes = parts.join(&b';');
-        let title = String::from_utf8_lossy(&bytes)
-            .chars()
-            .filter(|c| !c.is_control())
-            .collect();
-        self.push_event(Event::Title(title));
+        self.push_event(Event::Title(printable(&parts.join(&b';'))));
+    }
+
+    fn notify(&mut self, title: &[u8], body: &[&[u8]]) {
+        let (title, body) = (printable(title), printable(&body.join(&b';')));
+        if title.is_empty() && body.is_empty() {
+            return;
+        }
+        self.push_event(Event::Notify { title, body });
     }
 
     fn push_event(&mut self, event: Event) {
@@ -1714,6 +1717,7 @@ impl Perform for State {
                     self.carriage_return();
                 }
             }
+            0x07 => self.push_event(Event::Bell),
             0x0d => self.carriage_return(),
             0x0e => self.cursor.gl = 1,
             0x0f => self.cursor.gl = 0,
@@ -1741,6 +1745,8 @@ impl Perform for State {
                 self.grid().rows[row].prompt = true;
             }
             [b"8", params, uri @ ..] if !uri.is_empty() => self.set_link(params, &uri.join(&b';')),
+            [b"9", text @ ..] if !text.is_empty() && !conemu(text) => self.notify(b"", text),
+            [b"777", b"notify", title, body @ ..] => self.notify(title, body),
             [b"7", uri @ ..] if !uri.is_empty() => {
                 if let Some((host, path)) = osc::file_uri(&uri.join(&b';')) {
                     self.push_event(Event::WorkingDirectory { host, path });
@@ -1914,6 +1920,17 @@ fn add_line_feeds(out: &mut Vec<u8>, start: usize) {
 
 fn to_u16(value: usize) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
+}
+
+fn printable(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect()
+}
+
+fn conemu(text: &[&[u8]]) -> bool {
+    text.len() > 1 && text[0].iter().all(u8::is_ascii_digit)
 }
 
 fn param(params: &Params, i: usize) -> u16 {
