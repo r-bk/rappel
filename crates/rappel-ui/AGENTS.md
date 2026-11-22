@@ -47,6 +47,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The terminal view lays the matches of a search on `Theme::found` over
   the background of their cells, as the selection, and the current match
   in the colors of the block cursor.
+- The terminal view underlines the cells of the link that the snapshot
+  marks hovered, in the color of their text, and once only over a cell
+  that has a single underline already.
 - `SearchView` lays out the search field: the popover of the field of a
   name, 416 px wide, or as wide as the place of the terminal less 6 px at
   each side, with a row of 32 px, 6 px inside the bottom and the right

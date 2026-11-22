@@ -355,6 +355,11 @@ impl Layout {
                     if let Some((stripe, line_style)) = stripes.underline(style.underline) {
                         out.decorations.push(line(stripe, line_style, underline));
                     }
+                    let hovered = row.hovered().iter().any(|cols| cols.contains(&(c as u16)));
+                    if hovered && style.underline != Underline::Single {
+                        out.decorations
+                            .push(line(stripes.underline, LineStyle::Single, color));
+                    }
                     if style.attrs.contains(Attrs::OVERLINE) {
                         out.decorations
                             .push(line(stripes.overline, LineStyle::Single, color));
@@ -1323,6 +1328,28 @@ mod tests {
         text 0:3 at 30,15 "a" Regular #ffffff
         text 1:0 at 0,35 "a" Regular #1d1d20
         "#);
+    }
+
+    // Exercises the link under the pointer while Ctrl is held: its cells
+    // are underlined in the color of their text, once over a cell that
+    // has a single underline already.
+    // Simulates an OSC 8 link, one cell of it underlined by SGR 4,
+    // hovered, with the cursor hidden.
+    #[test]
+    fn underlines_the_hovered_link() {
+        let link = "\x1b]8;;https://gnome.org\x1b\\a\x1b[4mb\x1b[24mc\x1b]8;;\x1b\\d";
+        let mut term = terminal(6, 1, &format!("{HIDE_CURSOR}{link}"));
+        term.hover_link(Some((0, 0)));
+        let lines: String = dump(&mut term, true)
+            .lines()
+            .filter(|line| line.starts_with("line"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        insta::assert_snapshot!(lines, @r"
+        line 0,17 10x1 by 1 Single #ffffff
+        line 10,17 10x1 by 1 Single #ffffff
+        line 20,17 10x1 by 1 Single #ffffff
+        ");
     }
 
     // Exercises the rows that a search lays out again: those whose marks

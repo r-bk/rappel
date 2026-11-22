@@ -650,7 +650,8 @@ classDiagram
 - `glyphs` say where each bitmap goes and in which color, with its glyph
   key. The bitmap itself stays in the glyph cache; the glyph only points
   to it, and the scene points to the glyphs that the terminal view keeps.
-- `decorations` are underlines, overlines and strikeouts.
+- `decorations` are underlines, overlines and strikeouts, and the
+  underline of the link under the pointer while Ctrl is held.
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
   underline, and the hollow box of a window without the focus. They are
   placed in the band, outside the rows. While the cursor blinks, the main
