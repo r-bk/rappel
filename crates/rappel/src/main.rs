@@ -79,6 +79,7 @@ use crate::{
 const APP_ID: &str = "io.rbk.rappel";
 const BELL_GAP: Duration = Duration::from_millis(100);
 const DROP_LOG_GAP: Duration = Duration::from_secs(1);
+const BELL: &str = "The bell rang";
 const TITLE: &str = "rappel";
 const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
@@ -1301,7 +1302,13 @@ fn run(
                                         platform.ring_bell();
                                     }
                                 }
-                                rappel_vt::Event::Bell => {}
+                                rappel_vt::Event::Bell => {
+                                    let text = (tab.label(), BELL);
+                                    if let Some(notice) = notices.post(tab.id, text, Instant::now())
+                                    {
+                                        platform.notify(notice);
+                                    }
+                                }
                                 rappel_vt::Event::Notify { .. } if shown && focused && visible => {
                                     if notices::take_turn(
                                         &mut dropped,

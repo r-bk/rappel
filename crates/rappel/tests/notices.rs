@@ -46,12 +46,13 @@ fn wait_notifications(session: &mut Session, wanted: &[(&str, &str)]) {
 }
 
 // Exercises notifications on GNOME Shell: a notification of the shown tab
-// while rappel has the focus is dropped; while rappel is hidden, one of a
-// tab that does not show is posted, and a click on it shows the band at
-// that tab.
-// Simulates a program that posts through OSC 9 at once, then through
-// OSC 777 while a second tab shows and the band is hidden, and a user who
-// clicks the notification.
+// while rappel has the focus is dropped; while rappel is hidden, the bell
+// of a tab that does not show posts a notification titled after the tab,
+// and a notification that the same tab posts within a second replaces it
+// once the second ends; a click on it shows the band at that tab.
+// Simulates a program that posts through OSC 9 at once, then rings the
+// bell and posts through OSC 777 while a second tab shows and the band is
+// hidden, and a user who clicks the notification.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn posts_notifications_through_the_portal() {
@@ -60,7 +61,7 @@ fn posts_notifications_through_the_portal() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/notify.sh");
     let marker = session.dir().join("notify");
     let file = |suffix: &str| session.dir().join(format!("notify.{suffix}"));
-    let (ready, second, post) = (file("ready"), file("second"), file("post"));
+    let (ready, second, bell, post) = (file("ready"), file("second"), file("bell"), file("post"));
     let vars = [
         ("VK_DRIVER_FILES", lavapipe()),
         ("SHELL", script.into_os_string()),
@@ -86,10 +87,13 @@ fn posts_notifications_through_the_portal() {
         .unwrap();
     assert!(run(&mut session, "toggle", &["toggle"], None).success());
     band.wait_hidden(&mut session);
-    // The first tab posts a notification.
+    // The bell of the first tab posts a notification titled after the tab.
+    fs::write(&bell, "").unwrap();
+    wait_notifications(&mut session, &[("Terminal", "The bell rang")]);
+    // A notification right after it replaces it once the second ends.
     fs::write(&post, "").unwrap();
     wait_notifications(&mut session, &[("Build", "done; all green")]);
-    assert_eq!(count(&session, POSTED), 1);
+    assert_eq!(count(&session, POSTED), 2);
     // A click on it shows the band at the first tab.
     let clicked: bool = session
         .eval(
