@@ -1,0 +1,111 @@
+mod common;
+
+use std::{fs, path::Path};
+
+use common::{Band, lavapipe, logged, logs, run, session};
+use rappel_harness::Session;
+
+const KEY_T: u32 = 20;
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_LEFTSHIFT: u32 = 42;
+const POSTED: &str = "the desktop portal took a notification";
+const SHOWS: &str = "a click on a notification shows its tab";
+const DROPPED: &str =
+    "the shown tab posted a notification while rappel has the focus, so rappel drops it";
+
+fn count(session: &Session, text: &str) -> usize {
+    fs::read_to_string(session.dir().join("log/rappel"))
+        .unwrap_or_default()
+        .matches(text)
+        .count()
+}
+
+// Reads the title and the body of every notification that GNOME Shell
+// holds for rappel, whose source is named after its desktop file.
+fn notifications(session: &Session) -> Vec<(String, String)> {
+    session
+        .eval(
+            "Main.messageTray.getSources()
+                .filter(source => source.title === 'io.rbk.rappel')
+                .flatMap(source => source.notifications)
+                .map(notification => [notification.title ?? '', notification.body ?? ''])",
+        )
+        .unwrap()
+}
+
+fn wait_notifications(session: &mut Session, wanted: &[(&str, &str)]) {
+    let wanted: Vec<(String, String)> = wanted
+        .iter()
+        .map(|(title, body)| (title.to_string(), body.to_string()))
+        .collect();
+    session
+        .wait_for("the notifications", |session| {
+            Ok((notifications(session) == wanted).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises notifications on GNOME Shell: a notification of the shown tab
+// while rappel has the focus is dropped; while rappel is hidden, one of a
+// tab that does not show is posted, and a click on it shows the band at
+// that tab.
+// Simulates a program that posts through OSC 9 at once, then through
+// OSC 777 while a second tab shows and the band is hidden, and a user who
+// clicks the notification.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn posts_notifications_through_the_portal() {
+    logs();
+    let mut session = session(1);
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/notify.sh");
+    let marker = session.dir().join("notify");
+    let file = |suffix: &str| session.dir().join(format!("notify.{suffix}"));
+    let (ready, second, post) = (file("ready"), file("second"), file("post"));
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into_os_string()),
+        ("NOTIFY_LOG", marker.into_os_string()),
+    ];
+    let mut band = Band::start_with(&mut session, vars);
+    session
+        .wait_for("the program to post", |session| {
+            Ok((ready.exists() && logged(session.dir(), DROPPED)).then_some(()))
+        })
+        .unwrap();
+    // The notification of the shown tab, posted while rappel had the focus,
+    // reached no one.
+    assert!(notifications(&session).is_empty());
+    // A second tab opens and shows, then the band hides.
+    session.hold_key(KEY_LEFTCTRL).unwrap();
+    session.hold_key(KEY_LEFTSHIFT).unwrap();
+    session.press_key(KEY_T).unwrap();
+    session.release_key(KEY_LEFTSHIFT).unwrap();
+    session.release_key(KEY_LEFTCTRL).unwrap();
+    session
+        .wait_for("the second tab", |_| Ok(second.exists().then_some(())))
+        .unwrap();
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    band.wait_hidden(&mut session);
+    // The first tab posts a notification.
+    fs::write(&post, "").unwrap();
+    wait_notifications(&mut session, &[("Build", "done; all green")]);
+    assert_eq!(count(&session, POSTED), 1);
+    // A click on it shows the band at the first tab.
+    let clicked: bool = session
+        .eval(
+            "const notification = Main.messageTray.getSources()
+                .flatMap(source => source.notifications)
+                .find(notification => notification.title === 'Build');
+            notification.activate();
+            true",
+        )
+        .unwrap();
+    assert!(clicked);
+    band.wait_shown(&mut session);
+    session
+        .wait_for("the tab to show", |session| {
+            Ok(logged(session.dir(), SHOWS).then_some(()))
+        })
+        .unwrap();
+    assert!(common::logged_line(session.dir(), &[SHOWS, "tab=0"]));
+}
