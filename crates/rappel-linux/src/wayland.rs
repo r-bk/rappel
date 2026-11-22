@@ -2,7 +2,7 @@ use std::{
     os::unix::net::UnixStream,
     path::Path,
     rc::Rc,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -104,6 +104,7 @@ use crate::{
     icon::{self, Icon, Order},
     instance::{Reply, Request, Requests},
     keyboard::{Keys, Repeat},
+    notify::{self, Notice, Outbox},
     opener::{self, Target},
     placement::Placement,
     pointer::{self, Edge, PointerEvent, PointerKind, PointerShape, Wheel},
@@ -160,6 +161,7 @@ pub enum Event {
     About(AboutEvent),
     Desktop(Desktop),
     FileChanged,
+    NoticeClicked(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -214,6 +216,7 @@ struct State {
     band: Option<Band>,
     activation: Option<XdgActivationV1>,
     bell: Option<XdgSystemBellV1>,
+    outbox: Option<Arc<Outbox>>,
     focused: bool,
     maximized: bool,
     fullscreen: bool,
@@ -660,6 +663,27 @@ impl Platform {
         }
     }
 
+    pub fn notify(&mut self, notice: Notice) {
+        if self.state.outbox.is_none() {
+            let (sender, channel) = channel::channel();
+            let inserted = self
+                .event_loop
+                .handle()
+                .insert_source(channel, |event, _, state| {
+                    if let channel::Event::Msg(id) = event {
+                        state.events.push(Event::NoticeClicked(id));
+                    }
+                });
+            if let Err(error) = inserted {
+                tracing::warn!(%error, "cannot add the clicks on notifications to the event loop");
+            }
+            self.state.outbox = Some(notify::spawn(self.state.app_id.clone(), sender));
+        }
+        if let Some(outbox) = &self.state.outbox {
+            outbox.send(notice);
+        }
+    }
+
     pub fn activate(&self, token: String) {
         if !fits(&token) {
             tracing::warn!(
@@ -859,6 +883,7 @@ impl Platform {
             band,
             activation,
             bell,
+            outbox: None,
             focused: false,
             maximized: false,
             fullscreen: false,

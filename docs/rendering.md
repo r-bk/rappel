@@ -1095,6 +1095,7 @@ flowchart LR
     bar["top bar<br/>AppIndicator extension"]
     settings["Settings portal"]
     openuri["OpenURI portal"]
+    notifications["Notification portal"]
     systemd["systemd user manager"]
     shell["the shell"]
     subgraph rappel["rappel"]
@@ -1104,6 +1105,7 @@ flowchart LR
         icon["D-Bus thread<br/>the top-bar icon"]
         desktop["D-Bus thread<br/>the desktop's settings, the scopes"]
         opener["D-Bus thread<br/>a link that opens"]
+        notify["D-Bus thread<br/>the notifications"]
         io["IO thread of each tab<br/>its shell's output"]
         grid[("terminal state<br/>behind a fair lock")]
         store["store thread<br/>the tabs of the band"]
@@ -1123,6 +1125,10 @@ flowchart LR
     desktop -->|a scope for the shell| systemd
     main -->|link, activation token| opener
     opener -->|link, activation token| openuri
+    main -->|notification of a tab| notify
+    notify -->|notification| notifications
+    notifications -->|click| notify
+    notify -->|the tab clicked| main
     shell <-->|PTY| io
     io -->|parses into| grid
     main -->|copies changed rows from| grid
@@ -1139,6 +1145,7 @@ flowchart LR
 | icon     | `rappel-linux` (`icon::spawn`)    | Serves the StatusNotifierItem of the top-bar icon and its menu, and registers it with the StatusNotifierWatcher, again whenever one starts. Passes each click and its activation token to the main loop over a channel, which wakes the loop, and changes the label of the menu when the main loop says that the band shows or hides                                                                                                                                                                                                                                                                                                                                                                                                |
 | desktop  | `rappel-linux` (`desktop::spawn`) | Reads the desktop's settings, such as the color scheme, the accent color and the fonts, from the Settings portal, and listens for their changes. Passes them to the main loop over a channel, which wakes the loop, once at start and again whenever one changes. At start the main thread waits for the first reading, up to half a second from the start of this thread, so that its first frame already has the desktop's colors. Takes from the main loop the shell of each new tab, and asks the systemd user manager for a scope that holds it, when rappel runs in a unit of the user manager                                                                                                                                |
 | open     | `rappel-linux` (`opener::spawn`)  | Starts for each link that opens, and ends with its call. Asks the OpenURI portal to open the link, with the activation token that the main loop got from GNOME Shell, so that the program that opens it takes the focus                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| notify   | `rappel-linux` (`notify::spawn`)  | Starts with the first notification. Registers rappel with the portal, then posts each notification that the main loop hands over through the Notification portal, and registers again whenever the portal starts again. Passes the id of each notification that the user clicks to the main loop over a channel, which wakes the loop                                                                                                                                                                                                                                                                                                                                                                                               |
 | IO       | the binary (`Io::start`)          | Owns the shell that `rappel-pty` starts on a PTY, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints, up to 64 KiB at a time, and parses each read into the terminal state under a fair lock, then wakes the main loop: while the band shows, once until the main loop takes its next snapshot, and whenever an event, such as a clipboard write, waits, or a program starts or stops asking for the pointer. Writes to the shell the keys that the main loop encoded and the replies of `rappel-vt`. Tells the main loop when the shell exits or the thread fails: the tab then closes. When its tab closes, hangs the shell up, waits a second for it to exit, kills it if it has not, and reaps it |
 | store    | the binary (`Keeper::start`)      | Writes the tabs of the band, with their ids, places, names and directories, and the active tab, to the SQLite database of `rappel-store`, since a write can take longer than a frame. Takes from the main loop only the last session that it handed over. When rappel quits, the main thread hands it the session once more and waits for it to be written before the thread ends                                                                                                                                                                                                                                                                                                                                                   |
 

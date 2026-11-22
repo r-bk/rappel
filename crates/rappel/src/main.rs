@@ -631,6 +631,7 @@ fn run(
                         }
                     }
                 }
+                Event::NoticeClicked(_) => {}
                 Event::FileChanged => {
                     let follow = |level: &str| logging.set_level(level);
                     let Some(read) = Settings::reload(options.config.as_deref(), follow) else {

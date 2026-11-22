@@ -398,12 +398,12 @@ frame
   one that owns rappel's name and serves its object (16), the one of the
   hotkey (8.5), the one of the top-bar icon (5.1), the one that reads the
   desktop's settings (14) and asks systemd for the scopes of tabs (12),
-  and one for each link that opens (18), for as long as its call lasts.
-  Each stays inside one `zbus::block_on` call for as long as its
-  connection lives. zbus 6 runs a connection's work on
-  the thread that built it, starting short-lived worker threads only for a
-  few blocking system calls, and a helper thread if `block_on` returns while
-  a connection is still alive
+  the one of the notifications (5.5), from the first one on, and one for
+  each link that opens (18), for as long as its call lasts. Each stays
+  inside one `zbus::block_on` call for as long as its connection lives.
+  zbus 6 runs a connection's work on the thread that built it, starting
+  short-lived worker threads only for a few blocking system calls, and a
+  helper thread if `block_on` returns while a connection is still alive
   ([utils.rs](https://docs.rs/crate/zbus/6.2.0/source/src/utils.rs)). The
   main loop talks to those threads over channels it can await, so that a
   blocking receive never stalls D-Bus traffic.
@@ -426,7 +426,7 @@ frame
   callbacks, and the tab IO threads wait with `epoll`.
 - No tokio.
 - rappel calls the few portal methods it needs (Settings, GlobalShortcuts,
-  Registry, OpenURI, later Notification) with zbus 6 directly, not through
+  Registry, OpenURI, Notification) with zbus 6 directly, not through
   ashpd. The latest ashpd release still depends on zbus 5
   ([manifest](https://docs.rs/crate/ashpd/0.13.13/source/Cargo.toml.orig)),
   whose connections start an executor thread of their own by default

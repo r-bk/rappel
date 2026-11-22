@@ -18,7 +18,7 @@ use crate::{Error, errors::kind::*};
 
 pub(crate) const PORTAL: &str = "org.freedesktop.portal.Desktop";
 pub(crate) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
-const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
+pub(crate) const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";

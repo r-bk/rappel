@@ -95,11 +95,11 @@ The root `AGENTS.md` applies; these invariants add to it.
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`.
 - The hotkey, the name `io.rbk.rappel`, a forwarded command, the top-bar
-  icon, the desktop's settings and each link that opens run on a D-Bus
-  thread of their own, with a connection of their own, the only async code
-  here. Their tests run rappel as a client of a `rappel-harness` session:
-  in the test process, the threads would reach the developer's own session
-  bus and portals.
+  icon, the desktop's settings, the notifications and each link that
+  opens run on a D-Bus thread of their own, with a connection of their
+  own, the only async code here. Their tests run rappel as a client of a
+  `rappel-harness` session: in the test process, the threads would reach
+  the developer's own session bus and portals.
 - The hotkey reaches the binary as a `Toggle` request, as the command of
   `rappel toggle` does. `ActivateAction` of `org.freedesktop.Application`
   runs the actions `toggle` and `quit` of the desktop file as the commands
@@ -183,6 +183,26 @@ The root `AGENTS.md` applies; these invariants add to it.
   compositor plays a sound or flashes as the desktop's settings say
   ([bell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/bell.c#L229-L254)).
   Without the protocol the bell does not ring.
+- `notify` posts a notification through the Notification portal, on a
+  D-Bus thread that the first notification starts and that lives as long
+  as rappel, since the portal passes on the clicks only while a
+  connection of the app lives
+  ([notification.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/notification.c#L1193-L1249)).
+  The thread first registers rappel's app id with the Registry, and again
+  whenever the portal starts again: the portal knows a host app by its
+  systemd unit or by that registration, and GNOME Shell drops the
+  notifications of an app it does not know
+  ([notificationDaemon.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/notificationDaemon.js#L497-L505)).
+  A notification keeps the id that the binary gives, so a new one of the
+  same id replaces the one before, and so does a notice that waits for
+  the thread. Its default action, `show`, is not one of the app's
+  actions, so a click reaches rappel twice: as `Activate` of
+  `org.freedesktop.Application`, with an activation token, which shows
+  the band, and as the portal's `ActionInvoked`, which the thread passes
+  on as `Event::NoticeClicked` with the id
+  ([notificationDaemon.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/notificationDaemon.js#L528-L540),
+  [notification.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/notification.c#L98-L146)).
+  It logs that the portal took a notification, never its text.
 - A `Watch` watches one file with inotify: the directory that holds it,
   for the file's name, which sees an editor rename a new file over the
   old one, and the file itself, through a symbolic link, which sees a
