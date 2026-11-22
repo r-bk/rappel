@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    fmt,
     future::poll_fn,
     pin::Pin,
     sync::{
@@ -39,7 +40,27 @@ pub enum Request {
     Quit,
 }
 
-pub struct Requests(pub(crate) Channel<(Request, Option<String>)>);
+pub struct Requests(pub(crate) Channel<(Request, Option<String>, Option<Reply>)>);
+
+#[derive(Clone)]
+pub struct Reply(Arc<Asker>);
+
+struct Asker(Arc<Decision>);
+
+#[derive(Default)]
+struct Decision(Mutex<Deciding>);
+
+#[derive(Default)]
+struct Deciding {
+    leave: Option<Leave>,
+    waker: Option<Waker>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Leave {
+    Quit,
+    Stay,
+}
 
 pub enum Claim {
     Owner(Requests, Name),
@@ -101,6 +122,59 @@ impl Request {
             Request::NewTab => "NewTab",
             Request::Quit => "Quit",
         }
+    }
+}
+
+impl Reply {
+    fn new() -> (Reply, Arc<Decision>) {
+        let decision = Arc::new(Decision::default());
+        (Reply(Arc::new(Asker(decision.clone()))), decision)
+    }
+
+    pub fn quit(self) {
+        self.0.0.decide(Leave::Quit);
+    }
+
+    pub fn stay(self) {
+        self.0.0.decide(Leave::Stay);
+    }
+}
+
+impl fmt::Debug for Reply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Reply")
+    }
+}
+
+impl PartialEq for Reply {
+    fn eq(&self, other: &Reply) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Drop for Asker {
+    fn drop(&mut self) {
+        self.0.decide(Leave::Quit);
+    }
+}
+
+impl Decision {
+    fn decide(&self, leave: Leave) {
+        let mut deciding = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if deciding.leave.is_none() {
+            deciding.leave = Some(leave);
+            if let Some(waker) = deciding.waker.take() {
+                waker.wake();
+            }
+        }
+    }
+
+    fn decided(&self, waker: &Waker) -> Option<Leave> {
+        let mut deciding = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if deciding.leave.is_none() {
+            deciding.waker = Some(waker.clone());
+        }
+        deciding.leave
     }
 }
 
@@ -188,7 +262,7 @@ fn wait<T>(outcome: &mpsc::Receiver<Result<T, Error>>) -> Result<T, Error> {
 
 async fn serve(
     names: &Names,
-    sender: &Sender<(Request, Option<String>)>,
+    sender: &Sender<(Request, Option<String>, Option<Reply>)>,
     claimed: &mpsc::Sender<Result<bool, Error>>,
     stop: &Stop,
 ) {
@@ -243,7 +317,7 @@ async fn answer(
     bus: &Connection,
     mut calls: MessageStream,
     names: &Names,
-    sender: &Sender<(Request, Option<String>)>,
+    sender: &Sender<(Request, Option<String>, Option<Reply>)>,
     stop: &Stop,
 ) {
     let mut quitting = false;
@@ -272,9 +346,19 @@ async fn answer(
             true => Err(fdo::Error::ServiceUnknown("rappel is quitting".to_owned())),
             false => Ok(call),
         });
-        if let Ok((Request::Quit, _)) = &request {
-            release(bus, names).await;
-            quitting = true;
+        if let Ok((Request::Quit, token)) = &request {
+            tracing::info!(token = token.is_some(), "rappel got the command to quit");
+            let (reply, decision) = Reply::new();
+            if sender
+                .send((Request::Quit, token.clone(), Some(reply)))
+                .is_err()
+            {
+                return;
+            }
+            if decide(&decision, stop).await == Leave::Quit {
+                release(bus, names).await;
+                quitting = true;
+            }
         }
         let wanted = !header.primary().flags().contains(Flags::NO_REPLY_EXPECTED);
         let replied = match &request {
@@ -289,15 +373,29 @@ async fn answer(
         if let Err(error) = replied {
             tracing::warn!(%error, "cannot answer a call");
         }
-        let Ok((request, token)) = request else {
-            continue;
+        let (request, token) = match request {
+            Ok((Request::Quit, _)) | Err(_) => continue,
+            Ok(call) => call,
         };
         tracing::info!(?request, token = token.is_some(), "rappel got a command");
-        if sender.send((request, token)).is_err() {
+        if sender.send((request, token, None)).is_err() {
             return;
         }
     }
     tracing::warn!("the session bus closed the connection, so rappel takes no more commands");
+}
+
+async fn decide(decision: &Decision, stop: &Stop) -> Leave {
+    poll_fn(|cx| {
+        if let Some(leave) = decision.decided(cx.waker()) {
+            return Poll::Ready(leave);
+        }
+        if stop.asked(cx.waker()) {
+            return Poll::Ready(Leave::Quit);
+        }
+        Poll::Pending
+    })
+    .await
 }
 
 async fn next_or_stop(calls: &mut MessageStream, stop: &Stop) -> Next {
@@ -572,6 +670,50 @@ mod tests {
             route(Some("/"), Some("io.rbk.rappel"), "Show", &names),
             Err(fdo::Error::UnknownObject(_))
         ));
+    }
+
+    // Exercises how the main loop answers a Quit that the D-Bus thread
+    // hands it.
+    // Simulates a main loop that quits, one that stays, one that answers
+    // twice, one that drops the reply unanswered, one that answers from
+    // another thread while the D-Bus thread waits, and a Name dropped while
+    // it waits.
+    #[test]
+    fn waits_for_the_main_loop_to_decide_on_quit() {
+        let stop = Stop::default();
+        // Quit and stay reach the D-Bus thread as they are.
+        let (reply, decision) = Reply::new();
+        reply.quit();
+        assert_eq!(zbus::block_on(decide(&decision, &stop)), Leave::Quit);
+        let (reply, decision) = Reply::new();
+        reply.stay();
+        assert_eq!(zbus::block_on(decide(&decision, &stop)), Leave::Stay);
+        // The first answer counts, also through a clone.
+        let (reply, decision) = Reply::new();
+        let copy = reply.clone();
+        reply.stay();
+        copy.quit();
+        assert_eq!(zbus::block_on(decide(&decision, &stop)), Leave::Stay);
+        // A reply dropped without an answer quits, once every clone is gone.
+        let (reply, decision) = Reply::new();
+        let copy = reply.clone();
+        drop(reply);
+        let waker = Waker::noop();
+        assert_eq!(decision.decided(waker), None);
+        drop(copy);
+        assert_eq!(zbus::block_on(decide(&decision, &stop)), Leave::Quit);
+        // An answer from another thread wakes the waiting thread.
+        let (reply, decision) = Reply::new();
+        let answering = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            reply.stay();
+        });
+        assert_eq!(zbus::block_on(decide(&decision, &stop)), Leave::Stay);
+        answering.join().unwrap();
+        // A Name dropped while the thread waits stops the wait, as a quit.
+        let (_reply, decision) = Reply::new();
+        stop.ask();
+        assert_eq!(zbus::block_on(decide(&decision, &stop)), Leave::Quit);
     }
 
     // Exercises the activation token of a call.

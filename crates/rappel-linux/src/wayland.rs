@@ -97,7 +97,7 @@ use crate::{
     desktop::{self, Desktop},
     errors::kind::*,
     icon::{self, Icon, Order},
-    instance::{Request, Requests},
+    instance::{Reply, Request, Requests},
     keyboard::{Keys, Repeat},
     placement::Placement,
     pointer::{self, Edge, PointerEvent, PointerKind, PointerShape, Wheel},
@@ -138,6 +138,10 @@ pub enum Event {
     Request {
         request: Request,
         token: Option<String>,
+    },
+    Quit {
+        token: Option<String>,
+        reply: Option<Reply>,
     },
     Focus(bool),
     Key(KeyEvent),
@@ -469,6 +473,7 @@ impl Platform {
             .insert_source(channel, |event, _, state| {
                 if let channel::Event::Msg((order, token)) = event {
                     state.events.push(match order {
+                        Order::Request(Request::Quit) => Event::Quit { token, reply: None },
                         Order::Request(request) => Event::Request { request, token },
                         Order::About => Event::OpenAbout { token },
                     });
@@ -514,8 +519,13 @@ impl Platform {
         self.event_loop
             .handle()
             .insert_source(requests.0, |event, _, state| {
-                if let channel::Event::Msg((request, token)) = event {
-                    state.events.push(Event::Request { request, token });
+                if let channel::Event::Msg((request, token, reply)) = event {
+                    state.events.push(match request {
+                        Request::Quit => Event::Quit { token, reply },
+                        Request::Show | Request::Hide | Request::Toggle | Request::NewTab => {
+                            Event::Request { request, token }
+                        }
+                    });
                 }
             })
             .map_err(|error| {
