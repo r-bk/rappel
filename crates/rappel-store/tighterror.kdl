@@ -1,0 +1,8 @@
+module errors {
+    category Store {
+        error OPEN_FAILED display="the store cannot be opened"
+        error NEWER_STORE display="the store comes from a newer rappel"
+        error READ_FAILED display="the store cannot be read"
+        error WRITE_FAILED display="the store cannot be written"
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "rappel-store"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.43", default-features = false, features = [
+    "bundled",
+] }
+rustix = { version = "1", default-features = false, features = ["rand", "std"] }
+tighterror = "0.0.24"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+
+[build-dependencies]
+tighterror-build = "0.0.24"
+
+[lints]
+workspace = true
