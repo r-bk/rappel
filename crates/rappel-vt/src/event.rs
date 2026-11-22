@@ -5,6 +5,8 @@ pub enum Event {
     Title(String),
     WorkingDirectory { host: String, path: PathBuf },
     Copy { target: CopyTarget, text: String },
+    Bell,
+    Notify { title: String, body: String },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

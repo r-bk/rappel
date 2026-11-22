@@ -288,3 +288,77 @@ fn strings_that_fill_the_buffer_are_dropped() {
         [title("a;b;c;d;e;f;g;h;i;j;k;l;m;n")]
     );
 }
+
+fn notify(title: &str, body: &str) -> Event {
+    Event::Notify {
+        title: title.to_owned(),
+        body: body.to_owned(),
+    }
+}
+
+// Exercises BEL: alone it rings the bell, once per take however often it
+// came, and as the end of an OSC string it does not.
+// Simulates a shell that rings the bell on a failed completion, three
+// times, and a title ended by BEL.
+#[test]
+fn bel_rings_the_bell() {
+    let mut term = Terminal::new(10, 3);
+    // Three bells between two takes make one event.
+    assert_eq!(events(&mut term, b"a\x07\x07b\x07"), [Event::Bell]);
+    // A BEL that ends a title is no bell.
+    assert_eq!(events(&mut term, b"\x1b]2;t\x07"), [title("t")]);
+}
+
+// Exercises OSC 9 and OSC 777: both post a notification, OSC 9 with its
+// text as the body, semicolons kept, and OSC 777 with the title before the
+// first semicolon and the body after it; controls are dropped, a text
+// left empty posts nothing, and OSC 9 that a number and a semicolon, or a
+// semicolon alone, open is a command of ConEmu, not a notification, as is
+// any OSC 777 command other than notify.
+// Simulates programs that announce the end of a build in both ways, and
+// one that reports progress through OSC 9 ; 4.
+#[test]
+fn osc_9_and_777_post_notifications() {
+    let mut term = Terminal::new(10, 3);
+    // OSC 9 ended by BEL, its semicolons kept.
+    assert_eq!(
+        events(&mut term, b"\x1b]9;build done; 0 errors\x07"),
+        [notify("", "build done; 0 errors")]
+    );
+    // OSC 777 ended by ST, the body keeping its semicolons.
+    assert_eq!(
+        events(&mut term, b"\x1b]777;notify;make;done; all green\x1b\\"),
+        [notify("make", "done; all green")]
+    );
+    // A title alone, and controls dropped from both parts.
+    assert_eq!(
+        events(&mut term, b"\x1b]777;notify;t\x7fi\x07"),
+        [notify("ti", "")]
+    );
+    assert_eq!(
+        events(&mut term, b"\x1b]9;a\xc2\x85b\x07"),
+        [notify("", "ab")]
+    );
+    // Commands of ConEmu, empty texts and other commands of OSC 777 post
+    // nothing.
+    for input in [
+        &b"\x1b]9;4;1;50\x07"[..],
+        b"\x1b]9;1;x\x07",
+        b"\x1b]9;;text\x07",
+        b"\x1b]9\x07",
+        b"\x1b]9;\x07",
+        b"\x1b]9;\x7f\x07",
+        b"\x1b]777;other;t;b\x07",
+        b"\x1b]777;notify\x07",
+        b"\x1b]777;notify;;\x07",
+    ] {
+        assert_eq!(events(&mut term, input), [], "{input:?}");
+    }
+    // A text that a word opens is a notification, though a number follows,
+    // and so is a number without a semicolon after it.
+    assert_eq!(
+        events(&mut term, b"\x1b]9;step;4\x07"),
+        [notify("", "step;4")]
+    );
+    assert_eq!(events(&mut term, b"\x1b]9;12\x07"), [notify("", "12")]);
+}

@@ -138,7 +138,10 @@ fn check_output(term: &mut Terminal) {
             Event::WorkingDirectory { path, .. } => {
                 assert!(path.is_absolute() && !path.as_os_str().as_encoded_bytes().contains(&0));
             }
-            Event::Copy { .. } => {}
+            Event::Notify { title, body } => {
+                assert!(!title.chars().chain(body.chars()).any(char::is_control));
+            }
+            Event::Copy { .. } | Event::Bell => {}
         }
     }
 }
