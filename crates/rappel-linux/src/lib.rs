@@ -18,7 +18,7 @@ pub use clipboard::Selection;
 pub use desktop::{Antialiasing, ColorScheme, Desktop, Hinting, SubpixelOrder, TitlebarAction};
 pub use errors::Error;
 pub use icon::Icon;
-pub use instance::{Claim, Forwarded, Name, Request, Requests, claim, forward};
+pub use instance::{Claim, Forwarded, Name, Reply, Request, Requests, claim, forward};
 pub use keyboard::key_named;
 pub use placement::{Align, Anchor, Placement};
 pub use pointer::{Edge, PointerEvent, PointerKind, PointerShape};

@@ -106,11 +106,16 @@ The root `AGENTS.md` applies; these invariants add to it.
 - `claim` opens the stream of incoming calls before it asks for the name
   with `DO_NOT_QUEUE`, so no call to the object is lost. It answers each
   call by hand, without zbus's `ObjectServer`, and only then hands the
-  request to the main loop: the reply to `Quit` leaves before the process
-  can exit. `Quit` gives up the name before its reply, and every later call
+  request to the main loop, except `Quit`: that one it hands over first,
+  as an `Event::Quit` with a `Reply`, and answers once the main loop
+  decides, so the reply still leaves before the process can exit.
+  `Reply::quit` gives up the name before the reply, and every later call
   gets `ServiceUnknown`, so a rappel started right after `rappel quit` finds
-  none running. Dropping the `Name` that `claim` returns gives up the name
-  too, waiting at most 1 s for the bus.
+  none running. `Reply::stay` replies and keeps the name, so that no second
+  rappel takes it while this one runs on. A `Reply` dropped unanswered
+  quits, and so does a `Name` dropped while the thread waits. Dropping the
+  `Name` that `claim` returns gives up the name too, waiting at most 1 s
+  for the bus.
 - `forward` sends `Quit` with `NO_AUTO_START`, so that it starts no rappel,
   and reads `ServiceUnknown`, `NameHasNoOwner` and `NoReply`, which the bus
   sends when the callee leaves without a reply, as no rappel running.
@@ -142,8 +147,9 @@ The root `AGENTS.md` applies; these invariants add to it.
   `claim` does, and hands a command to the main loop only after the reply.
 - `Activate` and `SecondaryActivate` of the icon are a `Toggle`. The menu
   offers Show or Hide, as the binary last said through `Icon::set_shown`,
-  About and Quit. A click on Show, Hide or Quit is that command, and a
-  click on About is `Event::OpenAbout`. A token that
+  About and Quit. A click on Show or Hide is that command, a click on Quit
+  an `Event::Quit` without a `Reply`, and a click on About
+  `Event::OpenAbout`. A token that
   `ProvideXdgActivationToken` provides goes with the next command of the
   icon only. `Scroll` does nothing, and does not fail.
 - The About window is a toplevel of its own, with a `wl_surface`, a

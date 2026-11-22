@@ -621,11 +621,11 @@ fn run(
                         tracing::warn!(%error, "the About window cannot be drawn");
                     }
                 }
-                Event::Request {
-                    request: Request::Quit,
-                    ..
-                } => {
+                Event::Quit { reply, .. } => {
                     tracing::info!("rappel quits, as asked");
+                    if let Some(reply) = reply {
+                        reply.quit();
+                    }
                     return Ok(());
                 }
                 Event::Request { request, token } => {

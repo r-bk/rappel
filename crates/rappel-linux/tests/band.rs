@@ -167,6 +167,7 @@ impl Band {
                         Event::Paste(text) => paste.lock().unwrap().push(text),
                         Event::Close
                         | Event::Request { .. }
+                        | Event::Quit { .. }
                         | Event::Wake
                         | Event::OpenAbout { .. }
                         | Event::About(_)
