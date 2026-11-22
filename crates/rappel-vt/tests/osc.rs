@@ -1,4 +1,4 @@
-use rappel_vt::{CopyTarget, Event, Terminal};
+use rappel_vt::{CopyTarget, Event, Progress, Terminal};
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
 
 fn events(term: &mut Terminal, input: &[u8]) -> Vec<Event> {
@@ -316,7 +316,7 @@ fn bel_rings_the_bell() {
 // semicolon alone, open is a command of ConEmu, not a notification, as is
 // any OSC 777 command other than notify.
 // Simulates programs that announce the end of a build in both ways, and
-// one that reports progress through OSC 9 ; 4.
+// ones that send other commands of ConEmu.
 #[test]
 fn osc_9_and_777_post_notifications() {
     let mut term = Terminal::new(10, 3);
@@ -342,8 +342,8 @@ fn osc_9_and_777_post_notifications() {
     // Commands of ConEmu, empty texts and other commands of OSC 777 post
     // nothing.
     for input in [
-        &b"\x1b]9;4;1;50\x07"[..],
-        b"\x1b]9;1;x\x07",
+        &b"\x1b]9;1;x\x07"[..],
+        b"\x1b]9;3;title\x07",
         b"\x1b]9;;text\x07",
         b"\x1b]9\x07",
         b"\x1b]9;\x07",
@@ -361,4 +361,70 @@ fn osc_9_and_777_post_notifications() {
         [notify("", "step;4")]
     );
     assert_eq!(events(&mut term, b"\x1b]9;12\x07"), [notify("", "12")]);
+}
+
+// Exercises OSC 9 ; 4: each state of ConEmu gives its progress, the value
+// capped at 100 and optional where ConEmu makes it so, state 0 or an empty
+// one removes the progress, and unknown states or broken numbers give
+// nothing; OSC 9 ; 4 without a state stays a notification.
+// Simulates a build that reports its progress, fails, pauses and ends, and
+// programs that send states that ConEmu does not know.
+#[test]
+fn osc_9_4_reports_progress() {
+    let mut term = Terminal::new(10, 3);
+    let progress = |progress| [Event::Progress(progress)];
+    // A running state with its value, ended by ST and by BEL.
+    assert_eq!(
+        events(&mut term, b"\x1b]9;4;1;50\x1b\\"),
+        progress(Some(Progress::Normal(50)))
+    );
+    assert_eq!(
+        events(&mut term, b"\x1b]9;4;1;7\x07"),
+        progress(Some(Progress::Normal(7)))
+    );
+    // A running state without a value is at 0, and a value past 100 is
+    // 100.
+    assert_eq!(
+        events(&mut term, b"\x1b]9;4;1\x07"),
+        progress(Some(Progress::Normal(0)))
+    );
+    assert_eq!(
+        events(&mut term, b"\x1b]9;4;1;99999999999999999999999\x07"),
+        progress(Some(Progress::Normal(100)))
+    );
+    // Error and paused keep a value only when one comes.
+    assert_eq!(
+        events(&mut term, b"\x1b]9;4;2;80\x07"),
+        progress(Some(Progress::Error(Some(80))))
+    );
+    assert_eq!(
+        events(&mut term, b"\x1b]9;4;2\x07"),
+        progress(Some(Progress::Error(None)))
+    );
+    assert_eq!(
+        events(&mut term, b"\x1b]9;4;4;x\x07"),
+        progress(Some(Progress::Paused(None)))
+    );
+    assert_eq!(
+        events(&mut term, b"\x1b]9;4;3;40\x07"),
+        progress(Some(Progress::Indeterminate))
+    );
+    // State 0 and an empty state remove the progress.
+    assert_eq!(events(&mut term, b"\x1b]9;4;0\x07"), progress(None));
+    assert_eq!(events(&mut term, b"\x1b]9;4;\x07"), progress(None));
+    // Of two reports between takes, the newer stays.
+    assert_eq!(
+        events(&mut term, b"\x1b]9;4;1;10\x07\x1b]9;4;1;20\x07"),
+        progress(Some(Progress::Normal(20)))
+    );
+    // Unknown states and broken states give nothing.
+    for input in [
+        &b"\x1b]9;4;5\x07"[..],
+        b"\x1b]9;4;6\x07",
+        b"\x1b]9;4;1x;5\x07",
+    ] {
+        assert_eq!(events(&mut term, input), [], "{input:?}");
+    }
+    // Without a state, the 4 is the text of a notification.
+    assert_eq!(events(&mut term, b"\x1b]9;4\x07"), [notify("", "4")]);
 }

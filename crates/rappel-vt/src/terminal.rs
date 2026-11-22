@@ -1745,6 +1745,11 @@ impl Perform for State {
                 self.grid().rows[row].prompt = true;
             }
             [b"8", params, uri @ ..] if !uri.is_empty() => self.set_link(params, &uri.join(&b';')),
+            [b"9", b"4", state, value @ ..] => {
+                if let Some(progress) = osc::progress(state, value.first().copied()) {
+                    self.push_event(Event::Progress(progress));
+                }
+            }
             [b"9", text @ ..] if !text.is_empty() && !conemu(text) => self.notify(b"", text),
             [b"777", b"notify", title, body @ ..] => self.notify(title, body),
             [b"7", uri @ ..] if !uri.is_empty() => {

@@ -1,5 +1,7 @@
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
 
+use crate::Progress;
+
 pub fn file_uri(uri: &[u8]) -> Option<(String, PathBuf)> {
     const SCHEME: &[u8] = b"file://";
     if !uri.get(..SCHEME.len())?.eq_ignore_ascii_case(SCHEME) {
@@ -18,6 +20,33 @@ pub fn file_uri(uri: &[u8]) -> Option<(String, PathBuf)> {
     }
     let host = String::from_utf8(host).ok()?;
     Some((host, PathBuf::from(OsString::from_vec(path))))
+}
+
+pub(crate) fn progress(state: &[u8], value: Option<&[u8]>) -> Option<Option<Progress>> {
+    let value = value.and_then(number).map(|value| value.min(100) as u8);
+    let state = match state {
+        [] => 0,
+        state => number(state)?,
+    };
+    Some(match state {
+        0 => None,
+        1 => Some(Progress::Normal(value.unwrap_or(0))),
+        2 => Some(Progress::Error(value)),
+        3 => Some(Progress::Indeterminate),
+        4 => Some(Progress::Paused(value)),
+        _ => return None,
+    })
+}
+
+fn number(bytes: &[u8]) -> Option<u64> {
+    if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    Some(bytes.iter().fold(0u64, |number, &digit| {
+        number
+            .saturating_mul(10)
+            .saturating_add(u64::from(digit - b'0'))
+    }))
 }
 
 fn percent_decode(bytes: &[u8]) -> Option<Vec<u8>> {

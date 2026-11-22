@@ -19,7 +19,7 @@ mod terminal;
 
 pub use cell::{Attrs, Cell, CellWidth, Color, Style, Underline};
 pub use colors::{ColorScheme, Colors};
-pub use event::{CopyTarget, Event};
+pub use event::{CopyTarget, Event, Progress};
 pub use keys::{Key, KeyAction, KeyEvent, KeypadKey, MediaKey, ModifierKey};
 pub use mods::Mods;
 pub use mouse::{MouseAction, MouseButton, MouseEvent};
