@@ -252,22 +252,23 @@ step adds settings that are to apply live and actions that are to get keys.
    - While the field shows, every key goes to it, and it takes a paste. A
      press outside the field closes it.
    - The maintainer judges the look from screenshots before the step lands.
-7. **`rappel-vt` and `rappel`: links.** OSC 8 hyperlinks and the links in
+7. **`rappel-vt`, `rappel-linux`, `rappel-ui` and `rappel`: links.** OSC 8
+   hyperlinks and the links in
    plain text open on Ctrl+click, as in Ptyxis
    ([ptyxis-terminal.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-terminal.c#L270-L313)).
    - `rappel-vt` keeps the link of each cell. A URI holds at most 2083
      bytes and an id 250, as in VTE
      ([vtedefines.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L99-L119)).
    - Only `http`, `https`, `ftp` and `mailto` links open, and `file` links
-     of this machine (vision 18). Plain text is searched for links of these
-     schemes and for bare `www.` hosts when Ctrl is held over it, with the
-     patterns of Ptyxis
-     ([terminal-regex.h](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/terminal-regex.h)).
-     An OSC 8 link wins over a link found in the text.
+     of this machine (vision 18), and no web link with a user name before
+     its host. Plain text is searched for links of these
+     schemes and for bare `www.` hosts when Ctrl is held over it, with a
+     pattern of rappel's own. An OSC 8 link wins over a link found in the
+     text.
    - With Ctrl held, the link under the pointer is underlined and the
      pointer turns into a hand. Over an OSC 8 link rappel also shows the
      target near the pointer, since the text of such a link need not say
-     where it leads.
+     where it leads, wrapped over several lines when it is long.
    - rappel opens a link through the OpenURI portal, with an activation
      token, as Ptyxis and GTK do; the portal opens web and mail links with
      the default app without asking
@@ -439,6 +440,10 @@ makes one.
 | The current match takes the colors of the block cursor                                      | The other matches take the accent at 30%, as the selection, and the cursor's colors are the strongest the theme gives the accent while the text stays readable                                                                                                                                                                                                                                           |
 | Search ignores case and takes plain text by default, with Ptyxis's options                  | Ptyxis, Ghostty and foot all ignore case by default; Ptyxis alone offers regular expressions, behind an option ([ptyxis-find-bar.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L73-L95))                                                                                                                                                                                 |
 | Links open on Ctrl+click through the OpenURI portal                                         | Ptyxis does both ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L2241-L2300)), and so does GTK 4 outside a sandbox ([gtkurilauncher.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkurilauncher.c#L349-L359)); a plain click stays with selection and with programs that read the mouse                                                                |
+| Links in text are found with a pattern of rappel's own                                      | Ptyxis's patterns are GPL code, which rappel may read only to learn how Ptyxis behaves (AGENTS.md)                                                                                                                                                                                                                                                                                                       |
+| A cell keeps its link in 16 bits                                                            | They fit the padding of a cell, so that cells do not grow; VTE keeps about 2^20 links, rappel 65535 at a time                                                                                                                                                                                                                                                                                            |
+| A web link with a user name before its host does not open                                   | The name can push the host out of sight, in the tooltip as in a browser's bar, so that the reader trusts the wrong host                                                                                                                                                                                                                                                                                  |
+| A click opens a link only while it is the one shown                                         | A program can change the text under a still pointer, so a link found again at the press could differ from the one the user read                                                                                                                                                                                                                                                                          |
 | The bell goes to the compositor through xdg-system-bell                                     | Mutter then follows the user's choice of an audible or a visual bell, as GTK's bell does for VTE ([gdkdisplay-wayland.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gdk/wayland/gdkdisplay-wayland.c#L1207-L1244))                                                                                                                                                                                 |
 | OSC 9 is a notification unless a number and a `;` open its text                             | foot's rule ([osc.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1383-L1397)). Ghostty decides by the first byte and takes `OSC 9 ; 5 min` for a ConEmu command ([osc9.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/osc/parsers/osc9.zig#L8-L285))                                                                                                                      |
 | Notifications go through the Notification portal                                            | Vision 5.5 and 7.1                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -499,8 +504,10 @@ rappel installed by `cargo xtask install-dev`:
 - From step 6 Ctrl+Shift+F opens the search, and while the search field
   shows every key goes to it, and a press outside it closes it without
   reaching the terminal. Until now Ctrl+Shift+F went to the program.
-- From step 7 Ctrl+click on a link opens it. Until now the click went to
-  the terminal as any click with Ctrl.
+- From step 7 Ctrl+click on a link opens it, also while a program reads
+  the mouse, and Ctrl with the middle button on a link opens it rather
+  than paste. Until now the click went to the terminal as any click with
+  Ctrl.
 - From step 8 BEL rings the system bell, which plays a sound by GNOME's
   default, and `OSC 9 ; text` and `OSC 777 ; notify` post desktop
   notifications. Until now rappel dropped all three.
@@ -526,7 +533,7 @@ rappel installed by `cargo xtask install-dev`:
 - [x] Ask before closing a busy tab
 - [x] Restore the tabs after a restart
 - [x] Search
-- [ ] Links
+- [x] Links
 - [ ] The bell and notifications
 - [ ] Marks on tabs
 - [ ] Input methods
