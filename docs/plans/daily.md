@@ -289,10 +289,11 @@ step adds settings that are to apply live and actions that are to get keys.
      While rappel is hidden it posts a desktop notification instead
      (vision 5.5).
    - `OSC 777 ; notify ; title ; body` posts a notification. So does
-     `OSC 9 ; text`, unless a number and a `;` open the text, which is a
-     command of ConEmu, as foot reads it
+     `OSC 9 ; text`, unless a number and a `;`, or a `;` alone, open the
+     text, which is a command of ConEmu, as foot reads it
      ([osc.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1383-L1397)).
-     That settles the choice that the terminal plan left to M6.
+     A text left empty posts nothing. That settles the choice that the
+     terminal plan left to M6.
    - Notifications go through the Notification portal, which GNOME 51
      serves in version 1. The portal knows a host app by its systemd unit,
      or by the app id that its connection registered with the Registry,
@@ -300,15 +301,26 @@ step adds settings that are to apply live and actions that are to get keys.
      without an error
      ([xdp-app-info-host.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/xdp-app-info-host.c#L165-L198),
      [notificationDaemon.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/notificationDaemon.js#L497-L505)),
-     so the step makes sure that the band and window mode are both known.
-     A click on one shows the band at the tab that sent it, with the
-     activation token that comes with the click
-     ([notificationDaemon.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/notificationDaemon.js#L528-L540)).
+     so the thread of the notifications registers rappel's app id with the
+     Registry, which makes the band and window mode both known, also
+     outside the unit. A click on one shows the band at the tab that sent
+     it, with the activation token that comes with the click
+     ([notificationDaemon.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/notificationDaemon.js#L528-L540)):
+     the default action `show` is not one of the app's actions, so the
+     portal of GNOME calls `Activate` of `org.freedesktop.Application`
+     with the token, which shows the band, and sends `ActionInvoked` with
+     the id of the notification, the id of the tab
+     ([notification.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/notification.c#L98-L146)).
+   - A notification of the tab that shows, while rappel has the focus, is
+     dropped, as foot drops one while it has the focus
+     ([notify.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/notify.c#L359-L365)).
+     One without a title takes the label of its tab.
    - Each tab owns one notification, so a new one replaces the one before,
-     and posts at most one a second. The title and the body are cut at a
-     character to a length that the step sets, since any program can write
-     them.
-   - A tab that a panic closed is reported in a notification (vision 5.5).
+     and posts at most one a second: the newest of the second waits for
+     its end. The title keeps at most 256 characters and the body 1024,
+     cut at a character, since any program can write them.
+   - A tab whose IO thread failed, as on a panic, is reported in a
+     notification as it closes (vision 5.5).
    - `docs/sequences.md` gains BEL, OSC 9 and OSC 777, and
      `docs/rendering.md` the new protocol.
 9. **`rappel-vt`, `rappel-ui` and `rappel`: marks on tabs.**
@@ -445,8 +457,12 @@ makes one.
 | A web link with a user name before its host does not open                                   | The name can push the host out of sight, in the tooltip as in a browser's bar, so that the reader trusts the wrong host                                                                                                                                                                                                                                                                                  |
 | A click opens a link only while it is the one shown                                         | A program can change the text under a still pointer, so a link found again at the press could differ from the one the user read                                                                                                                                                                                                                                                                          |
 | The bell goes to the compositor through xdg-system-bell                                     | Mutter then follows the user's choice of an audible or a visual bell, as GTK's bell does for VTE ([gdkdisplay-wayland.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gdk/wayland/gdkdisplay-wayland.c#L1207-L1244))                                                                                                                                                                                 |
-| OSC 9 is a notification unless a number and a `;` open its text                             | foot's rule ([osc.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1383-L1397)). Ghostty decides by the first byte and takes `OSC 9 ; 5 min` for a ConEmu command ([osc9.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/osc/parsers/osc9.zig#L8-L285))                                                                                                                      |
+| OSC 9 is a notification unless a number and a `;`, or a `;` alone, open its text            | foot's rule ([osc.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1383-L1397)). Ghostty decides by the first byte and takes `OSC 9 ; 5 min` for a ConEmu command ([osc9.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/osc/parsers/osc9.zig#L8-L285))                                                                                                                      |
 | Notifications go through the Notification portal                                            | Vision 5.5 and 7.1                                                                                                                                                                                                                                                                                                                                                                                       |
+| A click on a notification comes through an action that is not one of the app's              | GNOME 51 serves version 1 of the portal, whose `ActionInvoked` carries no activation token; for such an action the portal of GNOME also calls `Activate` with one, while an action of the app would reach rappel as `ActivateAction` without the id of the tab                                                                                                                                           |
+| A notification of the tab that shows is dropped while rappel has the focus                  | The user already sees what it says. foot drops notifications while it has the focus, by default ([config.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/config.c#L3642))                                                                                                                                                                                                                               |
+| A tab posts at most one notification a second, the newest waiting                           | A program that prints OSC 9 in a loop would fill the tray, and dropping the newest would lose the end of a build that comes right after its start                                                                                                                                                                                                                                                        |
+| Any failure of an IO thread is reported, not only a panic                                   | Both close the tab without the user asking, and a failure other than a panic is as much a bug                                                                                                                                                                                                                                                                                                            |
 | rappel has no bell setting of its own                                                       | GNOME's `audible-bell` and `visual-bell` decide, as for GTK apps. Ptyxis has settings of its own ([gschema](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/org.gnome.Ptyxis.gschema.xml.in#L117-L128))                                                                                                                                                                                         |
 | The busy check reads the foreground group from `/proc`                                      | The IO thread owns the master, and a copy of it would keep the shell from its hangup                                                                                                                                                                                                                                                                                                                     |
 | `Quit` with a busy tab replies before it asks, and keeps the name until the user confirms   | `forward` waits 5 s for the reply, and a rappel that goes on running without its name would let a second one take it                                                                                                                                                                                                                                                                                     |
@@ -510,7 +526,9 @@ rappel installed by `cargo xtask install-dev`:
   Ctrl.
 - From step 8 BEL rings the system bell, which plays a sound by GNOME's
   default, and `OSC 9 ; text` and `OSC 777 ; notify` post desktop
-  notifications. Until now rappel dropped all three.
+  notifications. Until now rappel dropped all three. A tab whose IO
+  thread fails posts a notification as it closes; until now it closed
+  without one.
 - From step 10 every key passes through IBus before it reaches rappel.
 - From step 13 what shows through a translucent band is blurred where the
   compositor offers it. Until now it showed sharp.
@@ -524,6 +542,13 @@ rappel installed by `cargo xtask install-dev`:
   shell that sends OSC 7 keeps them current.
 - From step 6 a line that wraps over more than 256 rows is searched in
   pieces of 256 rows, so a match across two pieces is not found.
+- From step 8 a click on a notification of rappel in window mode shows
+  the band, or starts it, rather than raising the window, since the
+  portal of GNOME activates the bus name `io.rbk.rappel`, which window
+  mode never owns
+  ([notification.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/notification.c#L98-L146)).
+  The window still switches to the tab, on the `ActionInvoked` that the
+  portal broadcasts.
 
 ## Progress
 
@@ -534,7 +559,7 @@ rappel installed by `cargo xtask install-dev`:
 - [x] Restore the tabs after a restart
 - [x] Search
 - [x] Links
-- [ ] The bell and notifications
+- [x] The bell and notifications
 - [ ] Marks on tabs
 - [ ] Input methods
 - [ ] Color emoji from bitmaps
