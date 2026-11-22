@@ -3,11 +3,16 @@
 use libfuzzer_sys::fuzz_target;
 use rappel_vt::{
     CellWidth, ColorScheme, Colors, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
-    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, SelectionKind, Snapshot, Terminal,
+    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, Query, SearchOptions, SelectionKind,
+    Snapshot, Terminal,
 };
 
 const SPACED: &[u8] = &[
     0x00, 0x03, 0x04, 0x05, 0x08, 0x0f, 0x11, 0x12, 0x13, 0x15, 0x16, 0x17, 0x1a, 0x1b, 0x1c, 0x7f,
+];
+
+const SEARCHES: &[&str] = &[
+    "", "a", "x+", "(", "\\b", "$", ".", "e.*", "1;", "\u{301}", "\u{65e5}", "[^ ]*",
 ];
 
 const MODS: [Mods; 8] = [
@@ -88,10 +93,14 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
         assert_eq!(row.wrapped(), other.wrapped());
         assert_eq!(row.cells(), other.cells());
         assert_eq!(row.selected(), other.selected());
+        assert_eq!(row.found(), other.found());
         let cells = row.cells();
         assert_eq!(cells.len(), cols);
         if let Some(range) = row.selected() {
             assert!(range.start < range.end && usize::from(range.end) <= cols);
+        }
+        for mark in row.found() {
+            assert!(mark.cols.start < mark.cols.end && usize::from(mark.cols.end) <= cols);
         }
         for (i, cell) in cells.iter().enumerate() {
             match cell.width() {
@@ -180,7 +189,7 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
         SelectionKind::Lines,
     ];
     let kind = kinds[usize::from(arg(3) % 3)];
-    match arg(0) % 16 {
+    match arg(0) % 19 {
         0 => term.resize(u16::from(arg(1) % 128), u16::from(arg(2) % 64)),
         1 => term.scroll_view_up(usize::from(arg(1))),
         2 => term.scroll_view_down(usize::from(arg(1))),
@@ -225,6 +234,20 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
         }
         14 => _ = term.mouse_tracking(),
         15 => term.scroll_view_by(f64::from(i16::from_le_bytes([arg(1), arg(2)])) / 64.0),
+        16 => {
+            let options = SearchOptions {
+                match_case: arg(2) & 1 != 0,
+                whole_words: arg(2) & 2 != 0,
+                regex: arg(2) & 4 != 0,
+            };
+            let text = SEARCHES[usize::from(arg(1)) % SEARCHES.len()];
+            if let Some(query) = Query::new(text, options) {
+                _ = term.search(query);
+            }
+        }
+        17 if arg(1) % 2 == 0 => _ = term.search_older(),
+        17 => _ = term.search_newer(),
+        18 => _ = term.continue_search(),
         _ => {}
     }
 }

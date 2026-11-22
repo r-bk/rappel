@@ -1365,6 +1365,7 @@ version = "0.0.0"
 dependencies = [
  "divan",
  "insta",
+ "regex",
  "unicode-segmentation",
  "unicode-width 0.2.3",
  "vte",

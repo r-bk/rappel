@@ -116,6 +116,10 @@ impl Lines<'_> {
         self.first + self.history.map_or(0, Scrollback::len) as u64
     }
 
+    pub(crate) fn last(&self) -> u64 {
+        (self.screen_first() + self.screen.len() as u64).saturating_sub(1)
+    }
+
     fn kept(&self, selection: &Selection, line: u64) -> Kept {
         let row = self.row(line);
         let columns = selection.columns(line, self.cols).unwrap_or_default();
@@ -183,7 +187,7 @@ impl Lines<'_> {
         text
     }
 
-    fn cell(&self, pos: Pos) -> Option<&Cell> {
+    pub(crate) fn cell(&self, pos: Pos) -> Option<&Cell> {
         self.row(pos.line)?.cells.get(pos.col)
     }
 
@@ -191,7 +195,7 @@ impl Lines<'_> {
         self.cell(pos).map(Cell::width)
     }
 
-    fn wrapped(&self, line: u64) -> bool {
+    pub(crate) fn wrapped(&self, line: u64) -> bool {
         self.row(line).is_some_and(|row| row.wrapped)
     }
 

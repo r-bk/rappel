@@ -34,6 +34,7 @@ pub fn dump(term: &mut Terminal) -> String {
     let mut cells = String::new();
     let mut styles = String::new();
     let mut selected = String::new();
+    let mut found = String::new();
     for (r, row) in snap.rows().iter().enumerate() {
         let mut text = String::new();
         let mut run: Option<(usize, Style)> = None;
@@ -69,6 +70,11 @@ pub fn dump(term: &mut Terminal) -> String {
         if let Some(range) = row.selected() {
             selected.push_str(&format!("{r:2}:{}-{}\n", range.start, range.end - 1));
         }
+        for mark in row.found() {
+            let current = if mark.current { " current" } else { "" };
+            let (start, end) = (mark.cols.start, mark.cols.end - 1);
+            found.push_str(&format!("{r:2}:{start}-{end}{current}\n"));
+        }
         let wrapped = if row.wrapped() { " wrapped" } else { "" };
         out.push_str(&format!("{r:2}|{text}|{wrapped}\n"));
     }
@@ -83,6 +89,10 @@ pub fn dump(term: &mut Terminal) -> String {
     if !selected.is_empty() {
         out.push_str("selected\n");
         out.push_str(&selected);
+    }
+    if !found.is_empty() {
+        out.push_str("found\n");
+        out.push_str(&found);
     }
     out
 }

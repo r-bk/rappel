@@ -10,8 +10,9 @@ use crate::{
     osc, paste,
     reflow::{Point, reflow},
     scrollback::Scrollback,
+    search::{Match, Query, Search, SearchState, Seen},
     selection::{Lines, Pos, Selection, SelectionKind},
-    snapshot::{CursorBlink, CursorShape, Snapshot, SnapshotCursor},
+    snapshot::{CursorBlink, CursorShape, Marks, Snapshot, SnapshotCursor},
 };
 use std::{
     fmt::{self, Write},
@@ -194,6 +195,34 @@ impl Terminal {
         let selection = self.state.selection.as_ref()?;
         Some(self.state.lines().text(selection))
     }
+
+    pub fn search(&mut self, query: Query) -> SearchState {
+        let current = self.state.search.as_ref().and_then(Search::current);
+        let mut search = Search::new(query);
+        let origin = match current {
+            Some(current) => current.start,
+            None => self.state.view_end(),
+        };
+        search.start(true, origin, true);
+        self.state.search = Some(search);
+        SearchState::Searching
+    }
+
+    pub fn search_older(&mut self) -> SearchState {
+        self.state.search_next(true)
+    }
+
+    pub fn search_newer(&mut self) -> SearchState {
+        self.state.search_next(false)
+    }
+
+    pub fn continue_search(&mut self) -> SearchState {
+        self.state.continue_search()
+    }
+
+    pub fn end_search(&mut self) {
+        self.state.search = None;
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -251,6 +280,7 @@ struct State {
     view: usize,
     fraction: u16,
     selection: Option<Selection>,
+    search: Option<Search>,
     cursor: Cursor,
     saved: [Option<Cursor>; 2],
     top: usize,
@@ -287,6 +317,7 @@ impl State {
             view: 0,
             fraction: 0,
             selection: None,
+            search: None,
             cursor: Cursor::default(),
             saved: [None; 2],
             top: 0,
@@ -498,6 +529,93 @@ impl State {
         }
     }
 
+    fn view_top(&self) -> u64 {
+        self.screen_line() - self.view as u64
+    }
+
+    fn view_end(&self) -> Pos {
+        Pos {
+            line: self.view_top() + self.shown_rows() as u64 - 1,
+            col: usize::MAX,
+        }
+    }
+
+    fn search_next(&mut self, older: bool) -> SearchState {
+        let origin = match self.search.as_ref().map(|search| search.current()) {
+            None => return SearchState::Idle,
+            Some(Some(current)) => Some(current.start),
+            Some(None) => None,
+        };
+        let (origin, inclusive) = match (origin, older) {
+            (Some(origin), _) => (origin, false),
+            (None, true) => (self.view_end(), true),
+            (None, false) => (
+                Pos {
+                    line: self.view_top(),
+                    col: 0,
+                },
+                true,
+            ),
+        };
+        if let Some(search) = &mut self.search {
+            search.start(older, origin, inclusive);
+        }
+        SearchState::Searching
+    }
+
+    fn continue_search(&mut self) -> SearchState {
+        let Some(mut search) = self.search.take() else {
+            return SearchState::Idle;
+        };
+        if search.state() == SearchState::Searching
+            && let Some(found) = search.step(&self.lines())
+        {
+            self.reveal(found);
+        }
+        let state = search.state();
+        self.search = Some(search);
+        state
+    }
+
+    fn reveal(&mut self, found: Match) {
+        if self.alternate_active {
+            return;
+        }
+        let top = self.view_top();
+        let bottom = top + self.rows as u64 - 1;
+        if found.start.line >= top && found.end.line <= bottom {
+            return;
+        }
+        let span = found.end.line - found.start.line + 1;
+        let above = (self.rows as u64).saturating_sub(span) / 2;
+        let wanted = found.start.line.saturating_sub(above);
+        let view = self.screen_line().saturating_sub(wanted);
+        self.set_view(usize::try_from(view).unwrap_or(usize::MAX));
+    }
+
+    fn forget_search(&mut self) {
+        if let Some(search) = &mut self.search {
+            search.forget();
+        }
+    }
+
+    fn mark_found(&mut self) {
+        let Some(mut search) = self.search.take() else {
+            return;
+        };
+        let top = self.view_top();
+        let lines = self.lines();
+        let seen = Seen {
+            top,
+            bottom: top + self.shown_rows() as u64 - 1,
+            changes: self.active().changes(),
+            first: lines.first,
+            last: lines.last(),
+        };
+        search.mark(&lines, seen);
+        self.search = Some(search);
+    }
+
     fn set_selection(&mut self, kind: SelectionKind, anchor: Pos, head: Pos) {
         self.scrollback.take_fresh();
         let since = self.active().changes();
@@ -531,6 +649,7 @@ impl State {
             return;
         }
         self.selection = None;
+        self.forget_search();
         self.resize_primary(cols, rows);
         if self.alternate_active {
             let removed = self.alternate.resize(cols, rows, self.cursor.row);
@@ -696,6 +815,7 @@ impl State {
     }
 
     fn snapshot(&mut self, snap: &mut Snapshot) {
+        self.mark_found();
         let (cols, rows, view) = (self.cols, self.shown_rows(), self.view);
         let fraction = self.fraction();
         let row = self.cursor.row.saturating_add(view);
@@ -714,7 +834,14 @@ impl State {
         };
         let reverse_video = self.modes.reverse_video;
         let selection = self.selection.as_ref();
-        let columns = |(row, line)| (row, selection.and_then(|s| columns(s, line, cols)));
+        let search = self.search.as_ref();
+        let columns = |(row, line)| {
+            let marks = Marks {
+                selected: selection.and_then(|s| columns(s, line, cols)),
+                found: search.map_or(&[][..], |search| search.found(line)),
+            };
+            (row, marks)
+        };
         let clusters = &self.clusters;
         if self.alternate_active {
             let rows = self.alternate.rows.iter_mut().zip(0..).map(columns);
@@ -1164,6 +1291,7 @@ impl State {
         self.alternate_active = true;
         self.set_view(0);
         self.selection = None;
+        self.forget_search();
         if clear {
             let (rows, erased) = (self.rows, self.erased());
             self.alternate.erase_rows(0, rows, erased);
@@ -1180,6 +1308,7 @@ impl State {
         }
         self.alternate_active = false;
         self.selection = None;
+        self.forget_search();
         if restore {
             self.restore_cursor();
         }
@@ -1322,6 +1451,7 @@ impl State {
         self.clusters = Clusters::new();
         self.set_view(0);
         self.selection = None;
+        self.forget_search();
         self.cursor = Cursor::default();
         self.saved = [None; 2];
         self.top = 0;

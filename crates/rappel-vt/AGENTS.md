@@ -84,6 +84,24 @@ it.
   gives the row a new stamp. A row with a stamp newer than the selection
   is compared with the copy, and the selection clears when a selected cell
   differs, or the wrap flag of a row that it continues past.
+- The search finds text in the scrollback and the screen with a `Query`
+  of the `regex` crate, which never backtracks, under a size limit of
+  1 MiB for the compiled expression. The binary compiles the query before
+  it takes the lock. A query of whole words checks the expression alone
+  before it puts it between word boundaries, so that the boundaries never
+  make a broken expression valid. The search keeps no list of matches: it
+  steps from the current match to the older or the newer one, and wraps
+  around at the ends. `continue_search` stops after the piece in which it
+  passes `BATCH_CELLS` cells, so that the binary can run it under the lock
+  in batches. A row
+  and the rows it wraps into are searched as one text, in pieces of at
+  most `PIECE_ROWS` rows, cut at the lines that are multiples of it, so
+  that every walk cuts a long line at the same rows; a match across a cut
+  is not found. Matches are places in lines that stay the same while rows
+  scroll, as those of the selection, and a resize, a switch of screens and
+  a reset drop the current match. A snapshot carries the matches in the
+  rows it holds, the current one flagged, and finds them again only when
+  the query, the current match, the view or the rows change.
 - The scrollback keeps the rows that leave the top of the primary screen
   while the top margin is the first row, changes them only to reflow them
   on a resize, and stays under its limit in bytes. A row loses its

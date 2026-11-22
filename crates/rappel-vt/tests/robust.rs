@@ -1,7 +1,12 @@
 use rappel_vt::{
     CellWidth, ColorScheme, Colors, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
-    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, SelectionKind, Snapshot, Terminal,
+    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, Query, SearchOptions, SelectionKind,
+    Snapshot, Terminal,
 };
+
+const SEARCHES: &[&str] = &[
+    "", "a", "x+", "(", "\\b", "$", ".", "e.*", "1;", "\u{301}", "\u{65e5}", "[^ ]*",
+];
 
 const FRAGMENTS: &[&str] = &[
     "\x1b[",
@@ -248,6 +253,9 @@ fn check(term: &mut Terminal, snap: &mut Snapshot) {
         if let Some(range) = row.selected() {
             assert!(range.start < range.end && usize::from(range.end) <= cols);
         }
+        for mark in row.found() {
+            assert!(mark.cols.start < mark.cols.end && usize::from(mark.cols.end) <= cols);
+        }
         for (i, cell) in cells.iter().enumerate() {
             match cell.width() {
                 CellWidth::Wide => {
@@ -337,16 +345,17 @@ fn huge_parameters_are_clamped() {
 }
 
 // Exercises resizes, the view, the selection, the focus, the colors, the
-// jumps between prompts and the encoding of keys, mouse events and pastes
-// between reads of random input: nothing panics, every snapshot keeps its
-// invariants, the snapshot kept across the calls matches one taken from
-// scratch, replies are ASCII, titles hold no controls, working directories
-// are absolute and hold no NUL, keys are UTF-8, mouse reports have one of
-// their forms, and pastes hold no ESC nor a control that the TTY acts on.
+// jumps between prompts, the search and the encoding of keys, mouse events
+// and pastes between reads of random input: nothing panics, every snapshot
+// keeps its invariants, the snapshot kept across the calls matches one
+// taken from scratch, replies are ASCII, titles hold no controls, working
+// directories are absolute and hold no NUL, keys are UTF-8, mouse reports
+// have one of their forms, and pastes hold no ESC nor a control that the
+// TTY acts on.
 // Simulates a window resized, scrolled back by rows and by fractions of a
-// row, selected in, focused, switched between dark and light, typed in,
-// clicked and pasted into while hostile output arrives, under a scrollback
-// limit small enough to drop rows all the time.
+// row, selected in, focused, switched between dark and light, searched,
+// typed in, clicked and pasted into while hostile output arrives, under a
+// scrollback limit small enough to drop rows all the time.
 #[test]
 fn random_calls_keep_the_invariants() {
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -377,7 +386,7 @@ fn random_calls_keep_the_invariants() {
             SelectionKind::Words,
             SelectionKind::Lines,
         ];
-        match pick % 12 {
+        match pick % 14 {
             0 => term.resize(a % 24, b % 8),
             1 => term.scroll_view_up(usize::from(a % 6)),
             2 => term.scroll_view_down(usize::from(a % 6)),
@@ -393,8 +402,23 @@ fn random_calls_keep_the_invariants() {
             8 => term.scroll_view_to_previous_prompt(),
             9 => term.scroll_view_to_next_prompt(),
             10 => term.scroll_view_by((f64::from(a % 512) - 256.0) / 64.0),
+            11 => {
+                let options = SearchOptions {
+                    match_case: b % 2 == 0,
+                    whole_words: b % 3 == 0,
+                    regex: b % 5 != 0,
+                };
+                let text = SEARCHES[usize::from(a) % SEARCHES.len()];
+                if let Some(query) = Query::new(text, options) {
+                    _ = term.search(query);
+                }
+            }
+            12 if a % 2 == 0 => _ = term.search_older(),
+            12 => _ = term.search_newer(),
             _ => {}
         }
+        // Run a batch of the search, if one runs.
+        _ = term.continue_search();
         // Take the replies and the events, and check them.
         let mut replies = Vec::new();
         term.take_replies(&mut replies);
@@ -422,6 +446,7 @@ fn random_calls_keep_the_invariants() {
             assert_eq!(row.id(), other.id());
             assert_eq!(row.cells(), other.cells());
             assert_eq!(row.selected(), other.selected());
+            assert_eq!(row.found(), other.found());
         }
     }
 }
