@@ -10,7 +10,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   once the band is off the screen or shows again, so that the fade out
   shows the old shell. A shell that exits within a second of its start
   ends rappel with an error instead. Window mode exits with its shell. A
-  close request hides the band, and window mode exits on one.
+  close request hides the band, and window mode exits on one, after it
+  asks when a tab is busy.
 - Every command but `--window` and `config defaults` goes through the
   session bus. `rappel` and `rappel toggle` forward their command first, and
   only a process that finds no rappel running claims the name, before it
@@ -19,9 +20,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   another rappel owns the name, and `rappel quit` succeeds when none runs.
   The resident holds its `Name` from the start of the main loop and drops it
   first when the loop ends, so the name is free before the slow teardown.
-  `Quit` returns from the main loop, and the closed PTY ends the shell. A
-  start with a token activates its window with it, which completes the
-  startup sequence of the launch.
+  `Quit` returns from the main loop, unless a busy tab makes it ask
+  first, and the closed PTY ends the shell. A start with a token activates
+  its window with it, which completes the startup sequence of the launch.
 - A toggle, from the hotkey or from another rappel, hides a band that has
   the focus by destroying its window, and shows a hidden band in a new
   window (ADR 0002), which it activates with the token when one comes. A
@@ -135,9 +136,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   the XDG path that cannot be read, and any file that does not parse,
   leaves every default, and a wrong value leaves the default of its
   setting. The `appearance` group holds the placement, the opacity, the
-  themes and the font, and `hide-on-focus-loss` and `log-level` stay at
-  the top level (vision 15). The opacity applies in both modes, the
-  placement and `hide-on-focus-loss` to the band alone.
+  themes and the font, and `hide-on-focus-loss`, `confirm-close` and
+  `log-level` stay at the top level (vision 15). The opacity applies in
+  both modes, the placement and `hide-on-focus-loss` to the band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
@@ -174,8 +175,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   never reach the shell (`docs/keyboard.md`). A bound key matches only
   with exactly its modifiers, a digit by its base key, and another letter
   or sign by the key that types it, or by its base key where that key
-  types no ASCII. While the tab list, the menu of a tab or the field of a
-  name shows, its own keys come before the bindings, but the repeats and
+  types no ASCII. While the tab list, the menu of a tab, the field of a
+  name or the question before closing busy tabs shows, its own keys come
+  before the bindings, but the repeats and
   the release of a bound key, such as the one that opened it, stay with
   the binding. A key bound to a scroll of the view reaches the program on
   the alternate screen, as in VTE, with its repeats and its release.
@@ -202,6 +204,27 @@ The binary (vision 6.1): it wires the library crates together. The root
   from where it is when the turn reverses, and the tab bar takes the turn
   of each frame. With reduced motion or the animations off, the motions of
   `Moves` take their end at once.
+- rappel asks before it ends the programs of busy tabs (`closing.rs`),
+  unless `confirm-close` is off. A tab is busy when the foreground process
+  group of its terminal, the eighth field of the `stat` of its shell in
+  `/proc`, is not the shell's and the program that leads it is not a
+  shell: one that Ptyxis knows by name, or a line of `/etc/shells`
+  (`busy.rs`). rappel reads `/proc`, since the IO thread owns the master,
+  and a copy of it would keep the shell from its hangup. Closing a busy
+  tab asks, from the keys, the middle button and the menu of a tab, and so
+  do `Quit`, from D-Bus or the top-bar icon, and closing the window of
+  window mode, from its close button or a close request, while any tab is
+  busy. A `Quit` that asks replies at once and keeps the name
+  (`Reply::stay`), and shows the band with the token of the call; Close
+  then ends rappel, which gives up the name as it ends. A `Quit` that does
+  not ask gives up the name before the reply (`Reply::quit`). The question
+  lists the command line and the process group of each busy tab, as
+  Ptyxis's dialog does, and offers Cancel and Close, or Close All for
+  several. It shows over the band, takes every key and the pointer, and
+  closes the tab list, the menu and the field of a name. A hide of the
+  band cancels it, and a busy tab that closes meanwhile leaves it, which
+  goes with the last one. The end of the session stops the user unit with
+  SIGTERM, which ends rappel without asking.
 - A press on a tab counts as a held pointer, so that a release over the
   margin of window mode still ends its drag. A drag ends with the release
   or a leave, and without a drop on any action on the tabs but the switch

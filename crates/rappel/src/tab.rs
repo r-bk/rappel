@@ -9,7 +9,11 @@ use rappel_pty::{Shell, Size};
 use rappel_ui::{TerminalView, Theme};
 use rappel_vt::{Colors, Snapshot, Terminal};
 
-use crate::{Error, io::Io};
+use crate::{
+    Error,
+    busy::{self, Busy},
+    io::Io,
+};
 
 const UNTITLED: &str = "Terminal";
 const LOCALHOST: &str = "localhost";
@@ -70,6 +74,10 @@ impl Tab {
 
     pub fn rename(&mut self, name: &str) {
         self.name = given(name);
+    }
+
+    pub fn busy(&self) -> Option<Busy> {
+        busy::foreground(self.pid)
     }
 
     pub fn working_directory(&self) -> Option<PathBuf> {

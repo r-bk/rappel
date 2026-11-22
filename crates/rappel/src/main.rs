@@ -2,7 +2,9 @@ mod about;
 mod args;
 mod bindings;
 mod blink;
+mod busy;
 mod clicks;
+mod closing;
 mod font;
 mod frame;
 mod io;
@@ -19,6 +21,8 @@ mod errors {
     tighterror::include_errors!(errors);
 }
 
+#[cfg(test)]
+use std::sync::Mutex;
 use std::{
     collections::VecDeque,
     ffi::OsString,
@@ -37,17 +41,18 @@ use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_text::CellMetrics;
 use rappel_ui::{
     Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, MenuAnchor, MenuHit,
-    MenuItem, NameAnchor, Rect, Rgba, Row, Scene, TabBarView, TabHit, TabListView, TabMenuView,
-    TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
+    MenuItem, NameAnchor, QuestionHit, Rect, Response, Rgba, Row, Scene, TabBarView, TabHit,
+    TabListView, TabMenuView, TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
 };
 use rappel_vt::{Colors, CopyTarget, Key, KeyAction, MouseButton};
 
 use crate::{
     about::About,
     args::{Command, Mode, Options},
-    bindings::{Binding, Bindings, ListKey, Taken, list_key, scroll},
+    bindings::{Binding, Bindings, ListKey, QuestionKey, Taken, list_key, question_key, scroll},
     blink::Blink,
     clicks::TabClicks,
+    closing::{Answer, Closer, Closing, busy_tabs},
     errors::{Error, category, kind::*},
     frame::{Bar, Frame, Hit, Lined, REACH, padded},
     logging::Logging,
@@ -76,6 +81,9 @@ const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
        rappel toggle [--config <path>]
        rappel quit
        rappel config defaults";
+
+#[cfg(test)]
+static SPAWN: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sync {
@@ -106,7 +114,7 @@ impl Sync {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TabAction {
     New,
-    Close(usize),
+    Close { index: usize, asked: bool },
     Switch(usize),
     Previous,
     Next,
@@ -223,7 +231,8 @@ fn forward(request: Request, token: Option<String>, config: Option<&Path>) -> Re
 }
 
 fn quit() -> Result<(), Error> {
-    if rappel_linux::forward(APP_ID, Request::Quit, None)? == Forwarded::NoResident {
+    let token = args::token(|name| std::env::var_os(name));
+    if rappel_linux::forward(APP_ID, Request::Quit, token)? == Forwarded::NoResident {
         tracing::info!("no rappel runs, so there is nothing to quit");
     }
     Ok(())
@@ -350,6 +359,8 @@ fn run(
     let mut menu_tab: Option<u64> = None;
     let mut field = TabNameView::new(theme.tab_list);
     let mut naming: Option<u64> = None;
+    let mut closer = Closer::new(theme.question);
+    let mut keyed = false;
     let mut tab_clicks = TabClicks::new(desktop.double_click);
     let mut hovered: Option<TabHit> = None;
     let mut press: Option<Press> = None;
@@ -489,7 +500,14 @@ fn run(
                         }
                     }
                 }
-                Event::Close if window => return Ok(()),
+                Event::Close if window => {
+                    let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
+                    if !closer.ask(Closing::Window, busy, false) {
+                        return Ok(());
+                    }
+                    tracing::info!("a program runs in a tab, so rappel asks before it closes");
+                    pending = true;
+                }
                 Event::Close => {
                     tracing::info!("the window of the band was asked to close, so the band hides");
                     let effect = toggle.request(Instant::now(), Request::Hide, focused, false);
@@ -550,6 +568,7 @@ fn run(
                         list.set_colors(theme.tab_list);
                         menu.set_colors(theme.tab_list);
                         field.set_colors(theme.tab_list);
+                        closer.view.set_colors(theme.question);
                         let recolored = about.as_mut().map(|about| {
                             about.set_theme(&mut platform, &mut ui_fonts, &theme, high_contrast)
                         });
@@ -621,12 +640,24 @@ fn run(
                         tracing::warn!(%error, "the About window cannot be drawn");
                     }
                 }
-                Event::Quit { reply, .. } => {
-                    tracing::info!("rappel quits, as asked");
-                    if let Some(reply) = reply {
-                        reply.quit();
+                Event::Quit { token, reply } => {
+                    let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
+                    if !closer.ask(Closing::Quit, busy, false) {
+                        tracing::info!("rappel quits, as asked");
+                        if let Some(reply) = reply {
+                            reply.quit();
+                        }
+                        return Ok(());
                     }
-                    return Ok(());
+                    tracing::info!("a program runs in a tab, so rappel asks before it quits");
+                    if let Some(reply) = reply {
+                        reply.stay();
+                    }
+                    events.push_front(Event::Request {
+                        request: Request::Show,
+                        token,
+                    });
+                    pending = true;
                 }
                 Event::Request { request, token } => {
                     if request == Request::NewTab && configured {
@@ -656,6 +687,7 @@ fn run(
                     };
                     if matches!(event.action, KeyAction::Press | KeyAction::Repeat) {
                         blink.key(Instant::now());
+                        keyed = true;
                     }
                     if closed_by == Some(event.key) && event.action != KeyAction::Press {
                         if event.action == KeyAction::Release {
@@ -668,6 +700,26 @@ fn run(
                             .unwrap_or(false)
                     };
                     let taken = bindings.take(&event, normal);
+                    if closer.is_asking() {
+                        pending = true;
+                        match (taken, question_key(&event)) {
+                            (Some(Taken::Held), _) => {}
+                            (_, Some(QuestionKey::Cancel)) => {
+                                closer.cancel();
+                                closed_by = Some(event.key);
+                            }
+                            (_, Some(QuestionKey::Choose)) => {
+                                let response = closer.view.focused().unwrap_or(Response::Cancel);
+                                if answer(&mut closer, response, &tabs, &mut actions) {
+                                    return Ok(());
+                                }
+                                closed_by = Some(event.key);
+                            }
+                            (_, Some(QuestionKey::Focus)) => closer.view.move_focus(),
+                            (_, None) => {}
+                        }
+                        continue;
+                    }
                     if let Some(id) = naming {
                         pending = true;
                         match (taken, list_key(&event)) {
@@ -749,7 +801,10 @@ fn run(
                             }
                             Binding::Paste => platform.paste(Selection::Clipboard),
                             Binding::NewTab => actions.push(TabAction::New),
-                            Binding::CloseTab => actions.push(TabAction::Close(active)),
+                            Binding::CloseTab => actions.push(TabAction::Close {
+                                index: active,
+                                asked: false,
+                            }),
                             Binding::PreviousTab => actions.push(TabAction::Previous),
                             Binding::NextTab => actions.push(TabAction::Next),
                             Binding::MoveTabLeft => actions.push(TabAction::MoveLeft),
@@ -798,6 +853,44 @@ fn run(
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
                         platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
                         continue;
+                    }
+                    if closer.is_asking() {
+                        let over = match device.and_then(|at| closer.view.hit(at)) {
+                            Some(QuestionHit::Response(response)) => Some(response),
+                            Some(QuestionHit::Inside) | None => None,
+                        };
+                        match event.kind {
+                            PointerKind::Press(button) => {
+                                keyed = false;
+                                taken_button = Some(button);
+                                closer.view.set_keyed(false);
+                                if button == MouseButton::Left {
+                                    closer.view.set_pressed(over);
+                                }
+                            }
+                            PointerKind::Release(button) => {
+                                if taken_button == Some(button) {
+                                    taken_button = None;
+                                }
+                                let pressed = closer.view.pressed();
+                                closer.view.set_pressed(None);
+                                if let (MouseButton::Left, Some(response)) = (button, pressed)
+                                    && over == Some(response)
+                                    && answer(&mut closer, response, &tabs, &mut actions)
+                                {
+                                    return Ok(());
+                                }
+                            }
+                            _ => {}
+                        }
+                        closer.view.set_hover(over.filter(|_| !leave));
+                        pending = true;
+                        chrome = Some(edge.unwrap_or(PointerShape::Arrow));
+                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        continue;
+                    }
+                    if let PointerKind::Press(_) = event.kind {
+                        keyed = false;
                     }
                     if let PointerKind::Release(button) = event.kind
                         && taken_button == Some(button)
@@ -909,7 +1002,16 @@ fn run(
                             }
                             Some(Action::Click(Control::Minimize)) => platform.minimize(),
                             Some(Action::Click(Control::Maximize)) => platform.toggle_maximized(),
-                            Some(Action::Click(Control::Close)) => return Ok(()),
+                            Some(Action::Click(Control::Close)) => {
+                                let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
+                                if !closer.ask(Closing::Window, busy, false) {
+                                    return Ok(());
+                                }
+                                tracing::info!(
+                                    "a program runs in a tab, so rappel asks before it closes"
+                                );
+                                pending = true;
+                            }
                             None => {}
                         }
                     }
@@ -1154,7 +1256,18 @@ fn run(
                         }
                     }
                 }
-                TabAction::Close(index) if index < count => {
+                TabAction::Close { index, asked } if index < count => {
+                    let busy = match asked || !settings.confirm_close {
+                        true => Vec::new(),
+                        false => busy_tabs(&tabs, [index]),
+                    };
+                    if closer.ask(Closing::Tab(tabs[index].id), busy, keyed) {
+                        tracing::info!(
+                            "a program runs in the tab, so rappel asks before it closes the tab"
+                        );
+                        pending = true;
+                        continue;
+                    }
                     match close_tab(&mut tabs, &mut active, index, shown) {
                         Some(switched) => {
                             moves.closed(index, Instant::now());
@@ -1179,7 +1292,7 @@ fn run(
                     }
                     None
                 }
-                TabAction::Close(_) => None,
+                TabAction::Close { .. } => None,
                 TabAction::Switch(index) => Some(index),
                 TabAction::Previous => Some(tab::neighbor(active, count, false)),
                 TabAction::Next => Some(tab::neighbor(active, count, true)),
@@ -1260,13 +1373,17 @@ fn run(
             }
         }
         blink.set_shown(visible, now);
-        if toggle.is_hiding() || !visible {
+        if toggle.is_hiding() {
+            closer.cancel();
+        }
+        if toggle.is_hiding() || !visible || closer.is_asking() {
             listing = false;
             menu_tab = None;
             naming = None;
         }
         pending |= moves.turn_to(listing, now);
         let gone = |id: u64| !tabs.iter().any(|tab| tab.id == id);
+        pending |= closer.forget(|id| !gone(id));
         if menu_tab.is_some_and(gone) || naming.is_some_and(gone) {
             menu_tab = None;
             naming = None;
@@ -1397,6 +1514,11 @@ fn run(
         if let Some(anchor) = name_at {
             scene.popup = Some(field.popup(&mut ui_fonts, scale, anchor)?);
         }
+        if closer.is_asking() {
+            closer.view.lay_out(&mut ui_fonts, scale, frame.body())?;
+            scene.strips.push(closer.view.dimming());
+            scene.popup = Some(closer.view.popup());
+        }
         let state = match (filled, frame.tiled) {
             (true, _) => WindowState::Filled,
             (false, true) => WindowState::Tiled,
@@ -1522,11 +1644,39 @@ fn bar_action(kind: PointerKind, hit: Option<TabHit>, at: Option<(i32, i32)>) ->
         (PointerKind::Wheel { x, y }, _) if y > 0 || x > 0 => Some(TabAction::Scroll(true)),
         (PointerKind::Wheel { x, y }, _) if y < 0 || x < 0 => Some(TabAction::Scroll(false)),
         (_, Some(TabHit::Tab(index))) if kind == left => Some(TabAction::Switch(index)),
-        (_, Some(TabHit::Tab(index))) if kind == middle => Some(TabAction::Close(index)),
+        (_, Some(TabHit::Tab(index))) if kind == middle => Some(TabAction::Close {
+            index,
+            asked: false,
+        }),
         (_, Some(TabHit::Tab(index))) if kind == right => at.map(|at| TabAction::Menu(index, at)),
         (_, Some(TabHit::NewTab)) if kind == left => Some(TabAction::New),
         (_, Some(TabHit::List)) if kind == left => Some(TabAction::List),
         _ => None,
+    }
+}
+
+fn answer(
+    closer: &mut Closer,
+    response: Response,
+    tabs: &[Tab],
+    actions: &mut Vec<TabAction>,
+) -> bool {
+    let place = |id: u64| tabs.iter().position(|tab| tab.id == id);
+    match closer.answer(response, place) {
+        Answer::Close(index) => actions.push(TabAction::Close { index, asked: true }),
+        Answer::Quit => {
+            tracing::info!("rappel quits, as the user confirmed");
+            return true;
+        }
+        Answer::Nothing => {}
+    }
+    false
+}
+
+fn places(tabs: &[Tab], confirm: bool) -> std::ops::Range<usize> {
+    match confirm {
+        true => 0..tabs.len(),
+        false => 0..0,
     }
 }
 
@@ -1570,7 +1720,10 @@ fn menu_action(item: MenuItem, tab: Option<u64>, tabs: &[Tab]) -> Option<TabActi
     match item {
         MenuItem::NewTab => Some(TabAction::New),
         MenuItem::Rename => index.map(TabAction::Rename),
-        MenuItem::Close => index.map(TabAction::Close),
+        MenuItem::Close => index.map(|index| TabAction::Close {
+            index,
+            asked: false,
+        }),
     }
 }
 
