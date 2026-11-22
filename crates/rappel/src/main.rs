@@ -11,6 +11,7 @@ mod frame;
 mod io;
 mod links;
 mod logging;
+mod marks;
 mod moves;
 mod notices;
 mod pointer;
@@ -465,10 +466,14 @@ fn run(
         for notice in notices.due(started) {
             platform.notify(notice);
         }
+        for tab in &mut tabs {
+            pending |= tab.marks.expire(started) && visible;
+        }
         let deadline = sync
             .deadline()
             .into_iter()
             .chain(notices.deadline())
+            .chain(tabs.iter().filter_map(|tab| tab.marks.deadline()))
             .chain(blink.deadline(started))
             .chain(about.as_ref().and_then(About::deadline))
             .chain(finder.running().then_some(started));
@@ -1332,7 +1337,10 @@ fn run(
                                         platform.notify(notice);
                                     }
                                 }
-                                rappel_vt::Event::Progress(_) => {}
+                                rappel_vt::Event::Progress(progress) => {
+                                    let changed = tab.marks.set_progress(progress, Instant::now());
+                                    pending |= changed && visible;
+                                }
                             }
                         }
                     }
@@ -1664,6 +1672,7 @@ fn run(
         }
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
+        bar.set_marks(tabs.iter().map(|tab| tab.marks.mark()));
         if let (true, Some(frame)) = (visible, frame) {
             let (widths, animate) = bar.widths(&mut ui_fonts, frame.scale, frame.tab_bar().width);
             pending |= moves.set_widths(widths, animate, now);
@@ -1673,6 +1682,7 @@ fn run(
         bar.set_turn(moves.turn(now));
         if listing {
             list.set_titles(tabs.iter().map(Tab::label));
+            list.set_marks(tabs.iter().map(|tab| tab.marks.mark()));
         }
         let named = naming.and_then(|id| tabs.iter().position(|tab| tab.id == id));
         let (Some(tab), Some(frame), true, None) = (tabs.get_mut(active), frame, pending, awaited)

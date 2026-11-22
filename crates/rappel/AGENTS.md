@@ -338,6 +338,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   1024, cut at a character, since any program can write them. A click on
   a notification switches to its tab, and the `Activate` that comes with
   the click shows the band with its token.
+- A tab shows the progress that its programs report through OSC 9 ; 4,
+  and drops it after 15 s without a report, as Ghostty does
+  ([surface.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/apprt/gtk/class/surface.zig#L1141-L1159)),
+  since a program that stops reporting leaves it behind. A pause without
+  a share keeps the share shown before (`Marks` in `marks.rs`).
 - The main loop asks for a frame callback before every present, and
   presents again only once it comes, or after `FRAME_WAIT`. While
   synchronized output is set, it takes no snapshot and presents nothing,
