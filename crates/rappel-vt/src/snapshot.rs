@@ -43,11 +43,13 @@ pub struct SnapshotRow {
     spans: Vec<Range<usize>>,
     selected: Option<Range<u16>>,
     found: Vec<Found>,
+    hovered: Vec<Range<u16>>,
 }
 
 pub(crate) struct Marks<'a> {
     pub(crate) selected: Option<Range<u16>>,
     pub(crate) found: &'a [Found],
+    pub(crate) hovered: &'a [Range<u16>],
 }
 
 impl SnapshotRow {
@@ -93,6 +95,7 @@ impl SnapshotRow {
             joined: std::mem::take(&mut self.joined),
             spans: std::mem::take(&mut self.spans),
             found: std::mem::take(&mut self.found),
+            hovered: std::mem::take(&mut self.hovered),
             ..SnapshotRow::default()
         }
     }
@@ -116,6 +119,10 @@ impl SnapshotRow {
 
     pub fn found(&self) -> &[Found] {
         &self.found
+    }
+
+    pub fn hovered(&self) -> &[Range<u16>] {
+        &self.hovered
     }
 }
 
@@ -162,7 +169,9 @@ impl Snapshot {
             let at = old.binary_search_by_key(&row.id, |old| old.id).ok();
             let damaged = row.damaged
                 || at.is_none_or(|i| {
-                    old[i].selected != marks.selected || old[i].found != marks.found
+                    old[i].selected != marks.selected
+                        || old[i].found != marks.found
+                        || old[i].hovered != marks.hovered
                 });
             let mut kept = match at {
                 Some(i) => old[i].take_cells(),
@@ -173,6 +182,8 @@ impl Snapshot {
             }
             kept.found.clear();
             kept.found.extend_from_slice(marks.found);
+            kept.hovered.clear();
+            kept.hovered.extend_from_slice(marks.hovered);
             row.damaged = false;
             self.rows.push(SnapshotRow {
                 id: row.id,

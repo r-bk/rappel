@@ -111,6 +111,11 @@ const FRAGMENTS: &[&str] = &[
     "\x1b[>1u",
     "\x1b[<u",
     "\x1b[?u",
+    "\x1b]8;;https://gnome.org\x07",
+    "\x1b]8;id=a;file:///tmp\x1b\\",
+    "\x1b]8;;\x07",
+    "https://",
+    "www.",
 ];
 
 const SPACED: &[u8] = &[
@@ -256,6 +261,9 @@ fn check(term: &mut Terminal, snap: &mut Snapshot) {
         for mark in row.found() {
             assert!(mark.cols.start < mark.cols.end && usize::from(mark.cols.end) <= cols);
         }
+        for range in row.hovered() {
+            assert!(range.start < range.end && usize::from(range.end) <= cols);
+        }
         for (i, cell) in cells.iter().enumerate() {
             match cell.width() {
                 CellWidth::Wide => {
@@ -345,17 +353,18 @@ fn huge_parameters_are_clamped() {
 }
 
 // Exercises resizes, the view, the selection, the focus, the colors, the
-// jumps between prompts, the search and the encoding of keys, mouse events
-// and pastes between reads of random input: nothing panics, every snapshot
-// keeps its invariants, the snapshot kept across the calls matches one
-// taken from scratch, replies are ASCII, titles hold no controls, working
-// directories are absolute and hold no NUL, keys are UTF-8, mouse reports
-// have one of their forms, and pastes hold no ESC nor a control that the
-// TTY acts on.
+// jumps between prompts, the search, the links and the encoding of keys,
+// mouse events and pastes between reads of random input: nothing panics,
+// every snapshot keeps its invariants, the snapshot kept across the calls
+// matches one taken from scratch, replies are ASCII, titles hold no
+// controls, working directories are absolute and hold no NUL, keys are
+// UTF-8, mouse reports have one of their forms, and pastes hold no ESC nor
+// a control that the TTY acts on.
 // Simulates a window resized, scrolled back by rows and by fractions of a
 // row, selected in, focused, switched between dark and light, searched,
-// typed in, clicked and pasted into while hostile output arrives, under a
-// scrollback limit small enough to drop rows all the time.
+// hovered with Ctrl held, typed in, clicked and pasted into while hostile
+// output arrives, under a scrollback limit small enough to drop rows all
+// the time.
 #[test]
 fn random_calls_keep_the_invariants() {
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -386,7 +395,7 @@ fn random_calls_keep_the_invariants() {
             SelectionKind::Words,
             SelectionKind::Lines,
         ];
-        match pick % 14 {
+        match pick % 16 {
             0 => term.resize(a % 24, b % 8),
             1 => term.scroll_view_up(usize::from(a % 6)),
             2 => term.scroll_view_down(usize::from(a % 6)),
@@ -415,6 +424,9 @@ fn random_calls_keep_the_invariants() {
             }
             12 if a % 2 == 0 => _ = term.search_older(),
             12 => _ = term.search_newer(),
+            13 => _ = term.hover_link(Some((a % 9, b % 26))),
+            14 if a % 2 == 0 => _ = term.hover_link(None),
+            14 => _ = term.link_at(a % 9, b % 26),
             _ => {}
         }
         // Run a batch of the search, if one runs.
@@ -447,6 +459,7 @@ fn random_calls_keep_the_invariants() {
             assert_eq!(row.cells(), other.cells());
             assert_eq!(row.selected(), other.selected());
             assert_eq!(row.found(), other.found());
+            assert_eq!(row.hovered(), other.hovered());
         }
     }
 }

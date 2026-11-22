@@ -94,6 +94,7 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
         assert_eq!(row.cells(), other.cells());
         assert_eq!(row.selected(), other.selected());
         assert_eq!(row.found(), other.found());
+        assert_eq!(row.hovered(), other.hovered());
         let cells = row.cells();
         assert_eq!(cells.len(), cols);
         if let Some(range) = row.selected() {
@@ -101,6 +102,9 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
         }
         for mark in row.found() {
             assert!(mark.cols.start < mark.cols.end && usize::from(mark.cols.end) <= cols);
+        }
+        for range in row.hovered() {
+            assert!(range.start < range.end && usize::from(range.end) <= cols);
         }
         for (i, cell) in cells.iter().enumerate() {
             match cell.width() {
@@ -189,7 +193,7 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
         SelectionKind::Lines,
     ];
     let kind = kinds[usize::from(arg(3) % 3)];
-    match arg(0) % 19 {
+    match arg(0) % 21 {
         0 => term.resize(u16::from(arg(1) % 128), u16::from(arg(2) % 64)),
         1 => term.scroll_view_up(usize::from(arg(1))),
         2 => term.scroll_view_down(usize::from(arg(1))),
@@ -248,6 +252,9 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
         17 if arg(1) % 2 == 0 => _ = term.search_older(),
         17 => _ = term.search_newer(),
         18 => _ = term.continue_search(),
+        19 => _ = term.hover_link(Some((u16::from(arg(1)), u16::from(arg(2))))),
+        20 if arg(3) % 2 == 0 => _ = term.hover_link(None),
+        20 => _ = term.link_at(u16::from(arg(1)), u16::from(arg(2))),
         _ => {}
     }
 }

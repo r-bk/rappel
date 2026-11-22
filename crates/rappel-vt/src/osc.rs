@@ -1,6 +1,6 @@
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
 
-pub(crate) fn file_uri(uri: &[u8]) -> Option<(String, PathBuf)> {
+pub fn file_uri(uri: &[u8]) -> Option<(String, PathBuf)> {
     const SCHEME: &[u8] = b"file://";
     if !uri.get(..SCHEME.len())?.eq_ignore_ascii_case(SCHEME) {
         return None;
