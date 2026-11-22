@@ -321,6 +321,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   a panic. Release builds ignore it.
 - A clipboard write of a program reaches the clipboard only while rappel
   has the focus.
+- The bell of a tab rings the system bell while the band shows, at most
+  once in 100 ms for all the tabs, as VTE rings it
+  ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L11061-L11065)).
 - The main loop asks for a frame callback before every present, and
   presents again only once it comes, or after `FRAME_WAIT`. While
   synchronized output is set, it takes no snapshot and presents nothing,
