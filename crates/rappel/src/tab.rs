@@ -28,6 +28,7 @@ pub struct Tab {
     pub title: Option<String>,
     pub name: Option<String>,
     pub directory: Option<PathBuf>,
+    pub known_directory: Option<PathBuf>,
 }
 
 impl Tab {
@@ -63,6 +64,9 @@ impl Tab {
             title: None,
             name: None,
             directory: None,
+            known_directory: dir
+                .map(Path::to_owned)
+                .or_else(|| std::env::current_dir().ok()),
         })
     }
 
@@ -80,6 +84,15 @@ impl Tab {
 
     pub fn working_directory(&self) -> Option<PathBuf> {
         directory(self.directory.as_deref(), self.pid)
+    }
+
+    pub fn refresh_directory(&mut self) {
+        if self.directory.is_some() {
+            return;
+        }
+        if let Ok(dir) = std::fs::read_link(format!("/proc/{}/cwd", self.pid)) {
+            self.known_directory = Some(dir);
+        }
     }
 
     pub fn hide(&mut self) {
