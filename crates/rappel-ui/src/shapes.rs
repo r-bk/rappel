@@ -109,11 +109,23 @@ impl Line {
         placed: &mut Vec<Placed>,
         glyphs: &mut Vec<Glyph>,
     ) -> f64 {
+        self.place_in(fonts, scale, FontStyle::Regular, text, placed, glyphs)
+    }
+
+    pub(crate) fn place_in(
+        &self,
+        fonts: &mut Fonts,
+        scale: f64,
+        style: FontStyle,
+        text: &str,
+        placed: &mut Vec<Placed>,
+        glyphs: &mut Vec<Glyph>,
+    ) -> f64 {
         let room = f64::from(self.end - self.x);
         if room <= 0.0 {
             return 0.0;
         }
-        let pen = shape(fonts, scale, text, (room, self.baseline), placed);
+        let pen = shape(fonts, (scale, style), text, (room, self.baseline), placed);
         let cut = pen > room;
         let fade = f64::from(self.fade.max(1));
         for glyph in placed.drain(..) {
@@ -146,7 +158,18 @@ pub(crate) fn measure(
     room: f64,
     placed: &mut Vec<Placed>,
 ) -> f64 {
-    let pen = shape(fonts, scale, text, (room, 0), placed);
+    measure_in(fonts, scale, FontStyle::Regular, text, room, placed)
+}
+
+pub(crate) fn measure_in(
+    fonts: &mut Fonts,
+    scale: f64,
+    style: FontStyle,
+    text: &str,
+    room: f64,
+    placed: &mut Vec<Placed>,
+) -> f64 {
+    let pen = shape(fonts, (scale, style), text, (room, 0), placed);
     let ink = placed
         .iter()
         .map(|glyph| glyph.x + glyph.bitmap.width as i32)
@@ -158,7 +181,7 @@ pub(crate) fn measure(
 
 fn shape(
     fonts: &mut Fonts,
-    scale: f64,
+    (scale, style): (f64, FontStyle),
     text: &str,
     (room, baseline): (f64, i32),
     placed: &mut Vec<Placed>,
@@ -172,7 +195,7 @@ fn shape(
         }
         let ch = ch.encode_utf8(&mut bytes);
         let before = placed.len();
-        match fonts.place(scale, ch, FontStyle::Regular, (pen, baseline), placed) {
+        match fonts.place(scale, ch, style, (pen, baseline), placed) {
             Ok(advance) => pen += advance,
             Err(_) => placed.truncate(before),
         }

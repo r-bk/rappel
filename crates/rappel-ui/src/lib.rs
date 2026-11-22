@@ -3,6 +3,7 @@ mod controls;
 mod fonts;
 mod palette;
 mod popover;
+mod question;
 mod scene;
 mod shapes;
 mod strip;
@@ -18,6 +19,7 @@ pub use about::{AboutLine, AboutView};
 pub use controls::{Control, ControlsView};
 pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use palette::Palette;
+pub use question::{Question, QuestionHit, QuestionRow, QuestionView, Response};
 pub use scene::{
     Area, Corner, Decoration, Glyph, LineStyle, Popup, Quadrant, Rect, Rgba, Row, Scene, Shadow,
     WindowFrame,
@@ -28,5 +30,7 @@ pub use tab_list::{ListAnchor, ListHit, TabListView};
 pub use tab_menu::{MenuAnchor, MenuHit, MenuItem, TabMenuView};
 pub use tab_name::{NameAnchor, TabNameView};
 pub use terminal::{TerminalView, row_offset};
-pub use theme::{AboutColors, ButtonColors, StripColors, TabBarColors, TabListColors, Theme};
+pub use theme::{
+    AboutColors, ButtonColors, QuestionColors, StripColors, TabBarColors, TabListColors, Theme,
+};
 pub use window::{FrameStyle, WINDOW_MARGIN, WINDOW_RADIUS, WindowState};
