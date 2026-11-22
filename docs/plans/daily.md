@@ -323,14 +323,37 @@ step adds settings that are to apply live and actions that are to get keys.
      notification as it closes (vision 5.5).
    - `docs/sequences.md` gains BEL, OSC 9 and OSC 777, and
      `docs/rendering.md` the new protocol.
-9. **`rappel-vt`, `rappel-ui` and `rappel`: marks on tabs.**
+9. **`rappel-vt`, `rappel-text`, `rappel-ui` and `rappel`: marks on
+   tabs.**
    - `OSC 9 ; 4 ; state ; percent` shows progress on the tab, as Ptyxis
      shows it
      ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L2349-L2393)),
      with the states of ConEmu
-     ([ConEmu](https://github.com/ConEmu/ConEmu.github.io/blob/64d7db1668b95924835c33ecc41e88a03da4861e/_includes/AnsiEscapeCodes.md#L477)).
+     ([ConEmu](https://github.com/ConEmu/ConEmu.github.io/blob/64d7db1668b95924835c33ecc41e88a03da4861e/_includes/AnsiEscapeCodes.md#L477)):
+     a disc of 16 px before the title that the share fills clockwise from
+     the top, as Ptyxis draws it
+     ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L2396-L2445)),
+     in the color of errors on an error, dimmed while paused, and a ring
+     when the share is unknown. The tab grows by the icon.
+   - The states read as VTE reads them
+     ([vteseq.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L2162-L2205)),
+     with the share optional for an error and a pause, as Ghostty reads
+     it
+     ([osc9.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/osc/parsers/osc9.zig#L145-L204)).
+     A pause without a share keeps the one shown, and a progress that no
+     report renews for 15 s goes, as in Ghostty
+     ([surface.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/apprt/gtk/class/surface.zig#L1126-L1159)).
    - A tab that printed while rappel was hidden is marked until it shows,
-     and so is a tab that rang the bell while it did not show (vision 5.5).
+     and so is a tab that rang the bell while it did not show (vision
+     5.5), with a line in the accent under its title, as libadwaita marks
+     a tab that needs attention
+     ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L170-L179)).
+     Any output of its shell counts as printing. When such a tab lies
+     past an end of the bar, a line at that end points at it, as in
+     libadwaita
+     ([adw-tab-box.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab-box.c#L798-L811)).
+   - The tab list draws both marks at the end of each row: the progress,
+     and before it a dot in the accent for a tab that wants the user.
    - `docs/sequences.md` gains OSC 9;4.
    - The maintainer judges the marks from screenshots before the step
      lands.
@@ -472,6 +495,11 @@ makes one.
 | The maintainer checks M6 on Ubuntu 26.04 by hand                                            | As for M4 and M5                                                                                                                                                                                                                                                                                                                                                                                         |
 | The tabs live in a SQLite database, each with a random id that follows it                   | The history of the tabs to come is to be searched and encrypted (ADR 0005)                                                                                                                                                                                                                                                                                                                               |
 | Quitting writes the session before the tabs close                                           | A directory changed without OSC 7 shows only in `/proc`, and `cd /tmp` followed by `rappel quit` would lose it otherwise                                                                                                                                                                                                                                                                                 |
+| An error, a pause and an unknown share of progress still show a mark                        | Ptyxis shows an error icon, and nothing for a pause or an unknown share, so its tab hides that a job runs                                                                                                                                                                                                                                                                                                |
+| A progress goes after 15 s without a report                                                 | Ghostty's rule: a program that stops reporting would leave its progress on the tab                                                                                                                                                                                                                                                                                                                       |
+| Any output of a hidden tab marks it                                                         | The IO thread knows that it read output, not whether the output changed a cell, so a title or a cursor move counts too                                                                                                                                                                                                                                                                                   |
+| The tab list draws the marks at the end of a row                                            | The titles of the rows stay aligned                                                                                                                                                                                                                                                                                                                                                                      |
+| A tab that wants the user gets a line under its title                                       | libadwaita marks a tab that needs attention so, which GNOME users know                                                                                                                                                                                                                                                                                                                                   |
 
 ## Check on Ubuntu 26.04
 
@@ -529,6 +557,10 @@ rappel installed by `cargo xtask install-dev`:
   notifications. Until now rappel dropped all three. A tab whose IO
   thread fails posts a notification as it closes; until now it closed
   without one.
+- From step 9 `OSC 9 ; 4` shows progress on the tab, which grows by its
+  icon, and a tab that printed while the band was hidden, or rang the
+  bell while it did not show, gets a mark. Until now rappel dropped the
+  progress and marked no tab.
 - From step 10 every key passes through IBus before it reaches rappel.
 - From step 13 what shows through a translucent band is blurred where the
   compositor offers it. Until now it showed sharp.
@@ -560,7 +592,7 @@ rappel installed by `cargo xtask install-dev`:
 - [x] Search
 - [x] Links
 - [x] The bell and notifications
-- [ ] Marks on tabs
+- [x] Marks on tabs
 - [ ] Input methods
 - [ ] Color emoji from bitmaps
 - [ ] Color emoji from COLR
