@@ -178,6 +178,11 @@ The root `AGENTS.md` applies; these invariants add to it.
   focus; without the protocol, a toplevel or an input event it opens the
   link without one. It checks no scheme: the binary decides what opens.
   The pointer takes the hand of `Shape::Pointer` for `PointerShape::Hand`.
+- `ring_bell` rings the system bell through xdg-system-bell, with the
+  toplevel's surface, or none while rappel has no toplevel, so that the
+  compositor plays a sound or flashes as the desktop's settings say
+  ([bell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/bell.c#L229-L254)).
+  Without the protocol the bell does not ring.
 - A `Watch` watches one file with inotify: the directory that holds it,
   for the file's name, which sees an editor rename a new file over the
   old one, and the file itself, through a symbolic link, which sees a

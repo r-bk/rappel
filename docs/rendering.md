@@ -120,6 +120,10 @@ What GNOME Shell does for rappel:
 - **It gives the focus.** It gives the window the focus when rappel shows
   it with the token of the hotkey, and tells rappel when the focus comes
   and goes (vision 8.4).
+- **It rings the bell** when a program in the band rings it, with a sound,
+  a flash or nothing, as the desktop's settings say
+  ([xdg-system-bell](https://wayland.app/protocols/xdg-system-bell-v1),
+  [bell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/bell.c#L229-L254)).
 - **It animates the window** when it appears and when it goes. rappel
   draws the band as soon as a new window has its size, and shrinks and
   fades the band out itself before its window goes, or only fades it with
