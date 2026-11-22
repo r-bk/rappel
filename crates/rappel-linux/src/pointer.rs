@@ -30,6 +30,7 @@ pub enum PointerShape {
     #[default]
     Text,
     Arrow,
+    Hand,
     Resize(Edge),
 }
 

@@ -2,6 +2,7 @@ use std::{
     os::unix::net::UnixStream,
     path::Path,
     rc::Rc,
+    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -86,7 +87,10 @@ use wayland_protocols::{
         viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
     xdg::{
-        activation::v1::client::xdg_activation_v1::XdgActivationV1,
+        activation::v1::client::{
+            xdg_activation_token_v1::{self, XdgActivationTokenV1},
+            xdg_activation_v1::XdgActivationV1,
+        },
         shell::client::xdg_toplevel::ResizeEdge,
     },
 };
@@ -99,6 +103,7 @@ use crate::{
     icon::{self, Icon, Order},
     instance::{Reply, Request, Requests},
     keyboard::{Keys, Repeat},
+    opener::{self, Target},
     placement::Placement,
     pointer::{self, Edge, PointerEvent, PointerKind, PointerShape, Wheel},
     portal::{self, Shortcut},
@@ -624,6 +629,26 @@ impl Platform {
                 toplevel.window.set_maximized();
             }
         }
+    }
+
+    pub fn open(&self, target: Target) {
+        let state = &self.state;
+        let parts = (
+            &state.activation,
+            &state.toplevel,
+            &state.pointer,
+            state.serial,
+        );
+        let (Some(activation), Some(toplevel), Some(pointer), Some(serial)) = parts else {
+            opener::spawn(target, None);
+            return;
+        };
+        let opening = Opening(Mutex::new(Some(target)));
+        let token = activation.get_activation_token(&state.qh, opening);
+        token.set_serial(serial, &pointer.seat);
+        token.set_surface(toplevel.window.wl_surface());
+        token.set_app_id(state.app_id.clone());
+        token.commit();
     }
 
     pub fn activate(&self, token: String) {
@@ -1486,6 +1511,7 @@ impl State {
             match wanted {
                 PointerShape::Text => Shape::Text,
                 PointerShape::Arrow => Shape::Default,
+                PointerShape::Hand => Shape::Pointer,
                 PointerShape::Resize(Edge::Top) => Shape::NResize,
                 PointerShape::Resize(Edge::Bottom) => Shape::SResize,
                 PointerShape::Resize(Edge::Left) => Shape::WResize,
@@ -1964,6 +1990,27 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
         };
         if let Some(event) = event {
             state.events.push(state.key(event));
+        }
+    }
+}
+
+struct Opening(Mutex<Option<Target>>);
+
+impl Dispatch2<XdgActivationTokenV1, State> for Opening {
+    fn event(
+        &self,
+        _: &mut State,
+        proxy: &XdgActivationTokenV1,
+        event: xdg_activation_token_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        if let xdg_activation_token_v1::Event::Done { token } = event {
+            proxy.destroy();
+            let target = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(target) = target {
+                opener::spawn(target, Some(token));
+            }
         }
     }
 }

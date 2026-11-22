@@ -396,8 +396,9 @@ frame
 - **Resize** reflows the grid first, then tells the PTY (`TIOCSWINSZ`).
 - **D-Bus** code runs on threads of its own, one for each connection: the
   one that owns rappel's name and serves its object (16), the one of the
-  hotkey (8.5), the one of the top-bar icon (5.1), and the one that reads
-  the desktop's settings (14) and asks systemd for the scopes of tabs (12).
+  hotkey (8.5), the one of the top-bar icon (5.1), the one that reads the
+  desktop's settings (14) and asks systemd for the scopes of tabs (12),
+  and one for each link that opens (18), for as long as its call lasts.
   Each stays inside one `zbus::block_on` call for as long as its
   connection lives. zbus 6 runs a connection's work on
   the thread that built it, starting short-lived worker threads only for a
@@ -425,8 +426,8 @@ frame
   callbacks, and the tab IO threads wait with `epoll`.
 - No tokio.
 - rappel calls the few portal methods it needs (Settings, GlobalShortcuts,
-  Registry, later Notification) with zbus 6 directly, not through ashpd.
-  The latest ashpd release still depends on zbus 5
+  Registry, OpenURI, later Notification) with zbus 6 directly, not through
+  ashpd. The latest ashpd release still depends on zbus 5
   ([manifest](https://docs.rs/crate/ashpd/0.13.13/source/Cargo.toml.orig)),
   whose connections start an executor thread of their own by default
   ([builder](https://docs.rs/zbus/5.19.0/zbus/connection/struct.Builder.html#method.internal_executor)).
