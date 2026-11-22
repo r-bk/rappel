@@ -11,6 +11,7 @@ use crate::{Error, bindings::KeyMap, errors::kind::*};
 const OPACITY: f64 = 1.0;
 const HIDE_ON_FOCUS_LOSS: bool = true;
 const CONFIRM_CLOSE: bool = true;
+const RESTORE_TABS: bool = true;
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
 pub const LOG_LEVEL: &str = "warn";
 const LOG_FILTERS: &str = "a level or a filter, such as \"info\" or \"warn,rappel_render=debug\"";
@@ -37,6 +38,7 @@ pub const DEFAULTS: &str = r#"appearance {
 }
 hide-on-focus-loss #true
 confirm-close #true
+restore-tabs #true
 log-level "warn"
 keys {
     bind "Ctrl+Shift+C" { copy }
@@ -157,6 +159,7 @@ pub struct Settings {
     pub placement: Placement,
     pub hide_on_focus_loss: bool,
     pub confirm_close: bool,
+    pub restore_tabs: bool,
     pub themes: Themes,
     pub font: FontSetting,
     pub log_level: String,
@@ -170,6 +173,7 @@ impl Default for Settings {
             placement: Placement::default(),
             hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
             confirm_close: CONFIRM_CLOSE,
+            restore_tabs: RESTORE_TABS,
             themes: Themes::default(),
             font: FontSetting::default(),
             log_level: LOG_LEVEL.to_owned(),
@@ -257,6 +261,10 @@ impl Settings {
                 .setting("confirm-close")
                 .and_then(|value| value.boolean())
                 .unwrap_or(CONFIRM_CLOSE),
+            restore_tabs: root
+                .setting("restore-tabs")
+                .and_then(|value| value.boolean())
+                .unwrap_or(RESTORE_TABS),
             themes: Themes::read(&appearance),
             font: FontSetting::read(&appearance),
             log_level: root
@@ -407,6 +415,21 @@ mod tests {
         let (settings, problems) = read("confirm-close 0");
         assert!(settings.confirm_close);
         assert_eq!(problems, ["1:15: confirm-close takes #true or #false"]);
+    }
+
+    // Exercises the setting that restores the tabs after a restart.
+    // Simulates a user who turns it off, and one who writes a value that is
+    // not a boolean.
+    #[test]
+    fn reads_restore_tabs() {
+        // #false turns it off, without a problem.
+        let (settings, problems) = read("restore-tabs #false");
+        assert!(!settings.restore_tabs);
+        assert_eq!(problems, Vec::<String>::new());
+        // A string keeps it on, and is reported at its place.
+        let (settings, problems) = read("restore-tabs \"no\"");
+        assert!(settings.restore_tabs);
+        assert_eq!(problems, ["1:14: restore-tabs takes #true or #false"]);
     }
 
     // Exercises the themes that the file names.

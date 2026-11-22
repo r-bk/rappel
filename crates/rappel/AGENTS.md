@@ -136,8 +136,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   the XDG path that cannot be read, and any file that does not parse,
   leaves every default, and a wrong value leaves the default of its
   setting. The `appearance` group holds the placement, the opacity, the
-  themes and the font, and `hide-on-focus-loss`, `confirm-close` and
-  `log-level` stay at the top level (vision 15). The opacity applies in
+  themes and the font, and `hide-on-focus-loss`, `confirm-close`,
+  `restore-tabs` and `log-level` stay at the top level (vision 15). The opacity applies in
   both modes, the placement and `hide-on-focus-loss` to the band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
@@ -225,6 +225,23 @@ The binary (vision 6.1): it wires the library crates together. The root
   band cancels it, and a busy tab that closes meanwhile leaves it, which
   goes with the last one. The end of the session stops the user unit with
   SIGTERM, which ends rappel without asking.
+- The band keeps its tabs in `rappel-store` (`session.rs`), unless
+  `restore-tabs` is off, and opens them again where the first tab starts:
+  at a hidden start and at the first configure. A restored tab keeps its
+  id and its name, and starts its shell in its directory, or in the home
+  directory when that is gone, and the active tab shows. A thread of its
+  own, `store`, writes the session, since a write can take longer than a
+  frame. After each pass of the loop the main loop hands it the session
+  when it differs from the last one, and only the last one waits there. A
+  tab keeps the directory that OSC 7 reports, and for a shell that reports
+  none, the link `cwd` of the shell in `/proc`, read when the band hides
+  and when rappel quits; reading the link stats nothing, so a dead mount
+  cannot hold up the hide. Quitting hands the session over even when it
+  looks unchanged, so a write that failed before is tried again, and
+  before the main loop returns, so the tabs that close then leave it as it
+  was. Dropping the keeper, after the name, waits for that write. Window mode keeps no session, and the end of the session writes
+  nothing, since SIGTERM ends rappel. A reload that turns `restore-tabs` on
+  starts the keeper, and one that turns it off drops it, without reading.
 - A press on a tab counts as a held pointer, so that a release over the
   margin of window mode still ends its drag. A drag ends with the release
   or a leave, and without a drop on any action on the tabs but the switch

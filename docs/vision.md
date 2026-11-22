@@ -189,6 +189,7 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Closing a tab, or quitting, while a foreground process runs asks first.
   `confirm-close #false` turns this off.
 - Tabs come back after a restart, with their names and working directories.
+  `restore-tabs #false` turns this off.
 
 ### 5.4 Terminal
 
@@ -401,6 +402,9 @@ frame
   ([utils.rs](https://docs.rs/crate/zbus/6.2.0/source/src/utils.rs)). The
   main loop talks to those threads over channels it can await, so that a
   blocking receive never stalls D-Bus traffic.
+- **The store thread** writes the tabs of the band to `rappel-store` (16),
+  since a write to SQLite can take longer than a frame. The main loop hands
+  it the last session only, and waits for that write when rappel quits.
 - **Frame scheduling.**
   - When damage arrives and no frame callback is pending, render at once.
     Otherwise render when the callback fires.

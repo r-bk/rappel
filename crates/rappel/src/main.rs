@@ -11,6 +11,7 @@ mod io;
 mod logging;
 mod moves;
 mod pointer;
+mod session;
 mod settings;
 mod strip;
 mod tab;
@@ -27,7 +28,7 @@ use std::{
     collections::VecDeque,
     ffi::OsString,
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
     time::{Duration, Instant},
 };
@@ -38,7 +39,7 @@ use rappel_linux::{
 };
 use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
-use rappel_store::TabId;
+use rappel_store::{Session, Store, TabId};
 use rappel_text::CellMetrics;
 use rappel_ui::{
     Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, MenuAnchor, MenuHit,
@@ -59,6 +60,7 @@ use crate::{
     logging::Logging,
     moves::Moves,
     pointer::Pointer,
+    session::Keeper,
     settings::{DEFAULTS, FontSetting, Settings},
     strip::{Action, Strip},
     tab::Tab,
@@ -399,6 +401,16 @@ fn run(
     let mut tabs: Vec<Tab> = Vec::new();
     let mut active = 0;
     let mut respawn = false;
+    let mut keeper: Option<Keeper> = None;
+    let mut saved = None;
+    if !window
+        && settings.restore_tabs
+        && let Some(store) = open_store()
+    {
+        let session = read_session(&store);
+        keeper = Keeper::start(store, Some(session.clone()));
+        saved = Some(session);
+    }
     if let (true, Some((width, height, scale))) = (hidden, platform.band_size()) {
         let estimate = Frame {
             width,
@@ -413,7 +425,8 @@ fn run(
         };
         let grid = grid_size(&mut fonts, estimate)?;
         cells = Some(grid);
-        tabs.push(start_tab((grid, None), colors, &theme, focused, links)?);
+        let started = first_tabs(saved.take(), grid, (colors, &theme, focused), links)?;
+        (tabs, active) = started;
         moves.reset(tabs.len(), Instant::now());
     }
     let mut pointer = Pointer::new(desktop.double_click, desktop.primary_paste);
@@ -627,6 +640,12 @@ fn run(
                         pending = true;
                     }
                     bindings.set_map(read.keys.clone());
+                    if !window && read.restore_tabs != settings.restore_tabs {
+                        keeper = match read.restore_tabs {
+                            true => open_store().and_then(|store| Keeper::start(store, None)),
+                            false => None,
+                        };
+                    }
                     let restyled = read.themes != settings.themes || read.font != settings.font;
                     settings = read;
                     if restyled {
@@ -645,6 +664,7 @@ fn run(
                     let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
                     if !closer.ask(Closing::Quit, busy, false) {
                         tracing::info!("rappel quits, as asked");
+                        keep_tabs(&mut keeper, &mut tabs, active);
                         if let Some(reply) = reply {
                             reply.quit();
                         }
@@ -712,6 +732,7 @@ fn run(
                             (_, Some(QuestionKey::Choose)) => {
                                 let response = closer.view.focused().unwrap_or(Response::Cancel);
                                 if answer(&mut closer, response, &tabs, &mut actions) {
+                                    keep_tabs(&mut keeper, &mut tabs, active);
                                     return Ok(());
                                 }
                                 closed_by = Some(event.key);
@@ -879,6 +900,7 @@ fn run(
                                     && over == Some(response)
                                     && answer(&mut closer, response, &tabs, &mut actions)
                                 {
+                                    keep_tabs(&mut keeper, &mut tabs, active);
                                     return Ok(());
                                 }
                             }
@@ -1131,6 +1153,7 @@ fn run(
                                 }
                                 rappel_vt::Event::WorkingDirectory { host, path } => {
                                     if tab::is_local(&host, &hostname) {
+                                        tab.known_directory = Some(path.clone());
                                         tab.directory = Some(path);
                                     }
                                 }
@@ -1213,9 +1236,9 @@ fn run(
             let grid = grid_size(&mut fonts, frame)?;
             if cells.replace(grid) != Some(grid) {
                 if tabs.is_empty() {
-                    tabs.push(start_tab((grid, None), colors, &theme, focused, links)?);
+                    let started = first_tabs(saved.take(), grid, (colors, &theme, focused), links)?;
+                    (tabs, active) = started;
                     moves.reset(tabs.len(), Instant::now());
-                    active = 0;
                 } else {
                     for tab in &tabs {
                         tab.io.resize(grid.cols, grid.rows);
@@ -1365,6 +1388,9 @@ fn run(
         let shown = !toggle.is_hidden();
         if shown != visible {
             visible = shown;
+            if !visible {
+                tabs.iter_mut().for_each(Tab::refresh_directory);
+            }
             bar.reset_widths();
             if let Some(Tab { io, .. }) = tabs.get(active) {
                 io.set_visible(visible);
@@ -1419,6 +1445,9 @@ fn run(
             active = 0;
             respawn = false;
             pending |= shown;
+        }
+        if let Some(keeper) = &mut keeper {
+            keeper.keep(&tabs, active);
         }
         if let (true, Some(drawn), true, None) = (toggle.faded_out(now), frame, pending, awaited) {
             if opaque {
@@ -1569,6 +1598,81 @@ fn start_tab(
 ) -> Result<Tab, Error> {
     let waker = waker.clone();
     Tab::start(start, colors, theme, focused, scopes, move || waker.wake())
+}
+
+fn open_store() -> Option<Store> {
+    let Some(path) = rappel_store::path() else {
+        tracing::warn!("neither XDG_STATE_HOME nor HOME is set, so rappel keeps no tabs");
+        return None;
+    };
+    Store::open(&path)
+        .inspect_err(|error| {
+            tracing::warn!(path = %path.display(), %error, "rappel keeps no tabs");
+        })
+        .ok()
+}
+
+fn read_session(store: &Store) -> Session {
+    store.session().unwrap_or_else(|error| {
+        tracing::warn!(%error, "rappel cannot read the tabs of its last run, so it starts with one");
+        Session::default()
+    })
+}
+
+fn first_tabs(
+    saved: Option<Session>,
+    grid: Size,
+    (colors, theme, focused): (Colors, &Theme, bool),
+    links: (&Waker, &Scopes),
+) -> Result<(Vec<Tab>, usize), Error> {
+    let saved = saved.unwrap_or_default();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut tabs = Vec::new();
+    for kept in saved.tabs {
+        let dir = session::restore_directory(kept.directory, home.clone());
+        let started =
+            start_tab((grid, dir.as_deref()), colors, theme, focused, links).or_else(|error| {
+                tracing::info!(
+                    %error,
+                    "a restored tab cannot start in its directory, so it starts in rappel's"
+                );
+                start_tab((grid, None), colors, theme, focused, links)
+            });
+        match started {
+            Ok(mut tab) => {
+                tab.id = kept.id;
+                tab.name = kept.name;
+                tabs.push(tab);
+            }
+            Err(error) => tracing::warn!(%error, "a restored tab cannot start"),
+        }
+    }
+    if tabs.is_empty() {
+        let tab = start_tab((grid, None), colors, theme, focused, links)?;
+        return Ok((vec![tab], 0));
+    }
+    tracing::info!(
+        count = tabs.len(),
+        "rappel restores the tabs of its last run"
+    );
+    let active = saved
+        .active
+        .and_then(|id| tabs.iter().position(|tab| tab.id == id))
+        .unwrap_or(0);
+    for (index, tab) in tabs.iter_mut().enumerate() {
+        if index != active {
+            tab.hide();
+        }
+    }
+    Ok((tabs, active))
+}
+
+fn keep_tabs(keeper: &mut Option<Keeper>, tabs: &mut [Tab], active: usize) {
+    let Some(keeper) = keeper else {
+        return;
+    };
+    tabs.iter_mut().for_each(Tab::refresh_directory);
+    keeper.keep_now(tabs, active);
 }
 
 fn switch_tab(tabs: &mut [Tab], active: &mut usize, to: usize, shown: (bool, bool)) -> bool {

@@ -12,6 +12,7 @@ use common::{
     rgb, run, session, start_with,
 };
 use rappel_harness::{Client, Frame, Session, TransientUnit};
+use rappel_store::Store;
 
 const KEY_ESC: u32 = 1;
 const KEY_1: u32 = 2;
@@ -454,6 +455,100 @@ fn asks_before_closing_a_busy_tab() {
             Ok(tabs.rappel.has_exited().then_some(()))
         })
         .unwrap();
+}
+
+// Exercises the tabs of the last run, restored on GNOME Shell.
+// Simulates a user who opens a second tab, names it, changes its
+// directory, which /bin/sh does not report, and quits with `rappel quit`,
+// then a start of the user unit, hidden, a show, and another quit.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn restores_the_tabs_after_a_restart() {
+    logs();
+    let mut session = session(1);
+    let ctrl_shift = [KEY_LEFTCTRL, KEY_LEFTSHIFT];
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let first = tabs.ask(&mut session);
+    let parent = first.dir.parent().unwrap().to_owned();
+    // Open a second tab, name it and take its shell one directory up.
+    chord(&session, &ctrl_shift, KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    chord(&session, &ctrl_shift, KEY_R);
+    type_text(&session, "logs\n");
+    type_text(&session, "cd ..\n");
+    assert_eq!(tabs.ask(&mut session).dir, parent);
+    // Quit: no tab is busy, so rappel quits at once, and the store keeps
+    // both tabs, the name, the directory read from /proc and the active
+    // tab.
+    assert!(run(&mut session, "quit", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    let path = session.dir().join("state/rappel/rappel.db");
+    let kept = Store::open(&path).unwrap().session().unwrap();
+    assert_eq!(kept.tabs.len(), 2);
+    assert_eq!(kept.tabs[0].directory.as_deref(), Some(first.dir.as_path()));
+    assert_eq!(kept.tabs[1].name.as_deref(), Some("logs"));
+    assert_eq!(kept.tabs[1].directory.as_deref(), Some(parent.as_path()));
+    assert_eq!(kept.active, Some(kept.tabs[1].id));
+    // A hidden start opens both tabs, and once the band shows, the second
+    // one shows, in its directory.
+    let mut tabs = Tabs::start_hidden(&mut session);
+    tabs.wait_for_shells(&mut session, 2);
+    assert!(logged(
+        session.dir(),
+        "rappel restores the tabs of its last run"
+    ));
+    assert!(busctl(&mut session, &["io.rbk.rappel", "Show", "a{sv}", "0"]).success());
+    session
+        .wait_for("the band to show", |session| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.map(|_| ()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session).dir, parent);
+    // The tabs kept their ids: quitting again keeps the same session.
+    assert!(run(&mut session, "quit-again", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit again", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    assert_eq!(Store::open(&path).unwrap().session().unwrap(), kept);
+}
+
+// Exercises the starts that keep no tabs, on GNOME Shell.
+// Simulates window mode, which ends with its shell, and the band with
+// `restore-tabs #false`, which quits with `rappel quit`.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn keeps_no_tabs_in_window_mode_or_with_restore_tabs_off() {
+    logs();
+    let mut session = session(1);
+    let state = session.dir().join("state/rappel");
+    // Window mode runs and ends without making the store.
+    let mut tabs = Tabs::start_with(&mut session, &["--window"], &[]);
+    tabs.ask(&mut session);
+    type_text(&session, "exit\n");
+    session
+        .wait_for("window mode to end", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    assert!(!state.exists());
+    // So does the band with restore-tabs off.
+    configure(&session, "restore-tabs #false\n");
+    let mut tabs = Tabs::start(&mut session, &[]);
+    tabs.ask(&mut session);
+    assert!(run(&mut session, "quit", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    assert!(!state.exists());
 }
 
 // Exercises the directory of a new tab on GNOME Shell.
