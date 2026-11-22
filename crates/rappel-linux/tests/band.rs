@@ -172,7 +172,8 @@ impl Band {
                         | Event::OpenAbout { .. }
                         | Event::About(_)
                         | Event::Desktop(_)
-                        | Event::FileChanged => {}
+                        | Event::FileChanged
+                        | Event::NoticeClicked(_) => {}
                     }
                 }
             }
