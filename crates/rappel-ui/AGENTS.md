@@ -50,6 +50,18 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The terminal view underlines the cells of the link that the snapshot
   marks hovered, in the color of their text, and once only over a cell
   that has a single underline already.
+- `TooltipView` lays out the tooltip of libadwaita 1.10
+  ([_tooltip.scss](https://github.com/GNOME/libadwaita/blob/1.10.0/src/stylesheet/widgets/_tooltip.scss)):
+  the text in the fonts that the binary gives, white, in lines at most
+  480 px wide, broken anywhere since a URI has no spaces, and at most 12
+  of them, the last of which holds the rest, cut with a fade, with 10 px
+  at the sides and 6 px above and below, on rgb(0, 0, 6) at 80%, with
+  corners of 9 px, an outline of 1 px of white at 10% and no shadow. It
+  hangs below a box of 16 px whose corner lies 4 px above and left of the
+  pointer, centered on it, as GTK places a tooltip under the pointer
+  ([gtktooltip.c](https://github.com/GNOME/gtk/blob/4.24.1/gtk/gtktooltip.c)),
+  above the pointer where there is no room below, and inside the bounds that
+  the binary gives.
 - `SearchView` lays out the search field: the popover of the field of a
   name, 416 px wide, or as wide as the place of the terminal less 6 px at
   each side, with a row of 32 px, 6 px inside the bottom and the right

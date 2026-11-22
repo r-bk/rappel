@@ -684,7 +684,9 @@ classDiagram
   `question.rs`) is a popup too, in two rows and the frame of a
   libadwaita dialog: corners of 18 px, three shadows around it and an
   outline inside its edge. A strip under it dims the band, as libadwaita
-  dims a window under a dialog.
+  dims a window under a dialog. The tooltip of an OSC 8 link
+  (`TooltipView` in `tooltip.rs`) is a popup too, in one row and the
+  frame of a libadwaita tooltip, when no other popup shows.
 
 The scene holds nothing of the GPU, so tests check it without one, and
 `rappel-ui` never depends on the GPU (vision 6.2).
