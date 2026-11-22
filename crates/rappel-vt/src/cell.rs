@@ -54,6 +54,7 @@ pub struct Style {
     pub underline_color: Color,
     pub underline: Underline,
     pub attrs: Attrs,
+    pub(crate) link: u16,
 }
 
 impl Style {
@@ -128,5 +129,13 @@ impl Cell {
 
     pub(crate) fn set_width(&mut self, width: CellWidth) {
         self.width = width;
+    }
+
+    pub(crate) fn link(&self) -> u16 {
+        self.style.link
+    }
+
+    pub(crate) fn set_link(&mut self, link: u16) {
+        self.style.link = link;
     }
 }

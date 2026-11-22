@@ -6,11 +6,12 @@ use crate::{
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
     keys::{self, FlagStack, KeyEvent, KeyModes},
+    links::{self, Links},
     mouse::{Mouse, MouseEvent, Tracking},
     osc, paste,
     reflow::{Point, reflow},
     scrollback::Scrollback,
-    search::{Match, Query, Search, SearchState, Seen},
+    search::{Match, Query, Search, SearchState, Seen, Text},
     selection::{Lines, Pos, Selection, SelectionKind},
     snapshot::{CursorBlink, CursorShape, Marks, Snapshot, SnapshotCursor},
 };
@@ -26,6 +27,18 @@ const ALTERNATE_FIRST_ID: u64 = 1 << 63;
 const OSC_LIMIT: usize = 64 << 10;
 const OSC_PARAMS: usize = 16;
 const ROW_PARTS: i128 = 1 << 16;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub uri: String,
+    pub declared: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Hovered {
+    Declared(u16),
+    Found(Match),
+}
 
 pub struct Terminal {
     parser: Parser<OSC_LIMIT>,
@@ -223,6 +236,16 @@ impl Terminal {
     pub fn end_search(&mut self) {
         self.state.search = None;
     }
+
+    pub fn link_at(&mut self, row: u16, col: u16) -> Option<Link> {
+        self.state.find_link(row, col).map(|(link, _)| link)
+    }
+
+    pub fn hover_link(&mut self, at: Option<(u16, u16)>) -> Option<Link> {
+        self.state.hover = at;
+        let (row, col) = at?;
+        self.link_at(row, col)
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -281,6 +304,11 @@ struct State {
     fraction: u16,
     selection: Option<Selection>,
     search: Option<Search>,
+    links: Links,
+    hover: Option<(u16, u16)>,
+    hovered_lines: Vec<u64>,
+    hovered: Vec<Range<u16>>,
+    text: Text,
     cursor: Cursor,
     saved: [Option<Cursor>; 2],
     top: usize,
@@ -318,6 +346,11 @@ impl State {
             fraction: 0,
             selection: None,
             search: None,
+            links: Links::new(),
+            hover: None,
+            hovered_lines: Vec::new(),
+            hovered: Vec::new(),
+            text: Text::default(),
             cursor: Cursor::default(),
             saved: [None; 2],
             top: 0,
@@ -593,6 +626,123 @@ impl State {
         self.set_view(usize::try_from(view).unwrap_or(usize::MAX));
     }
 
+    fn find_link(&mut self, row: u16, col: u16) -> Option<(Link, Hovered)> {
+        let mut pos = self.view_pos(row, col);
+        let mut text = std::mem::take(&mut self.text);
+        let found = {
+            let lines = self.lines();
+            let cell = lines.cell(pos).copied();
+            if cell.is_some_and(|cell| cell.width() == CellWidth::WideTail) && pos.col > 0 {
+                pos.col -= 1;
+            }
+            match lines.cell(pos).map(Cell::link).filter(|&link| link != 0) {
+                Some(link) => self.links.uri(link).map(|uri| {
+                    let link_found = Link {
+                        uri: uri.to_owned(),
+                        declared: true,
+                    };
+                    (link_found, Hovered::Declared(link))
+                }),
+                None => links::url_at(&lines, &mut text, pos).map(|(place, uri)| {
+                    let link = Link {
+                        uri,
+                        declared: false,
+                    };
+                    (link, Hovered::Found(place))
+                }),
+            }
+        };
+        self.text = text;
+        found
+    }
+
+    fn mark_hovered(&mut self) {
+        self.hovered_lines.clear();
+        self.hovered.clear();
+        let Some((row, col)) = self.hover else {
+            return;
+        };
+        let Some((_, hovered)) = self.find_link(row, col) else {
+            return;
+        };
+        let top = self.view_top();
+        let bottom = top + self.shown_rows() as u64 - 1;
+        let cols = self.cols;
+        let lines = self.lines();
+        let mut marked = Vec::new();
+        match hovered {
+            Hovered::Declared(link) => {
+                for line in top..=bottom {
+                    let Some(row) = lines.row(line) else {
+                        continue;
+                    };
+                    let cells = &row.cells;
+                    let mut col = 0;
+                    while col < cells.len() {
+                        if cells[col].link() != link {
+                            col += 1;
+                            continue;
+                        }
+                        let from = col;
+                        while col < cells.len() && cells[col].link() == link {
+                            col += 1;
+                        }
+                        marked.push((line, to_u16(from)..to_u16(col)));
+                    }
+                }
+            }
+            Hovered::Found(place) => {
+                for line in place.start.line.max(top)..=place.end.line.min(bottom) {
+                    let from = if line == place.start.line {
+                        place.start.col
+                    } else {
+                        0
+                    };
+                    let to = if line == place.end.line {
+                        place.end.col + 1
+                    } else {
+                        cols
+                    };
+                    marked.push((line, to_u16(from)..to_u16(to.min(cols))));
+                }
+            }
+        }
+        for (line, cols) in marked {
+            self.hovered_lines.push(line);
+            self.hovered.push(cols);
+        }
+    }
+
+    fn set_link(&mut self, params: &[u8], uri: &[u8]) {
+        self.cursor.pen.link = match links::parse(params, uri) {
+            None => 0,
+            Some((id, uri)) => match self.links.find(id.as_deref(), &uri) {
+                Some(link) => link,
+                None => {
+                    if self.links.wants_collect() {
+                        self.collect_links();
+                    }
+                    self.links.add(id.as_deref(), &uri)
+                }
+            },
+        };
+    }
+
+    fn collect_links(&mut self) {
+        let rows = self.primary.rows.iter_mut().chain(&mut self.alternate.rows);
+        let len = self.scrollback.len();
+        let rows = rows.chain(self.scrollback.rows_mut(0, len));
+        let saved = self
+            .saved
+            .iter_mut()
+            .flatten()
+            .map(|saved| &mut saved.pen.link);
+        let mut pens: Vec<&mut u16> = std::iter::once(&mut self.cursor.pen.link)
+            .chain(saved)
+            .collect();
+        self.links.collect(rows, &mut pens);
+    }
+
     fn forget_search(&mut self) {
         if let Some(search) = &mut self.search {
             search.forget();
@@ -816,6 +966,7 @@ impl State {
 
     fn snapshot(&mut self, snap: &mut Snapshot) {
         self.mark_found();
+        self.mark_hovered();
         let (cols, rows, view) = (self.cols, self.shown_rows(), self.view);
         let fraction = self.fraction();
         let row = self.cursor.row.saturating_add(view);
@@ -835,10 +986,14 @@ impl State {
         let reverse_video = self.modes.reverse_video;
         let selection = self.selection.as_ref();
         let search = self.search.as_ref();
+        let (hovered_lines, hovered) = (&self.hovered_lines, &self.hovered);
         let columns = |(row, line)| {
+            let start = hovered_lines.partition_point(|&at| at < line);
+            let end = hovered_lines.partition_point(|&at| at <= line);
             let marks = Marks {
                 selected: selection.and_then(|s| columns(s, line, cols)),
                 found: search.map_or(&[][..], |search| search.found(line)),
+                hovered: &hovered[start..end],
             };
             (row, marks)
         };
@@ -1449,6 +1604,7 @@ impl State {
         self.alternate_active = false;
         self.scrollback.clear();
         self.clusters = Clusters::new();
+        self.links = Links::new();
         self.set_view(0);
         self.selection = None;
         self.forget_search();
@@ -1474,7 +1630,12 @@ impl State {
                 continue;
             };
             match code {
-                0 => *pen = Style::default(),
+                0 => {
+                    *pen = Style {
+                        link: pen.link,
+                        ..Style::default()
+                    }
+                }
                 1 => pen.attrs.insert(Attrs::BOLD),
                 2 => pen.attrs.insert(Attrs::FAINT),
                 3 => pen.attrs.insert(Attrs::ITALIC),
@@ -1579,6 +1740,7 @@ impl Perform for State {
                 let row = self.cursor.row;
                 self.grid().rows[row].prompt = true;
             }
+            [b"8", params, uri @ ..] if !uri.is_empty() => self.set_link(params, &uri.join(&b';')),
             [b"7", uri @ ..] if !uri.is_empty() => {
                 if let Some((host, path)) = osc::file_uri(&uri.join(&b';')) {
                     self.push_event(Event::WorkingDirectory { host, path });

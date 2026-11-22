@@ -102,6 +102,21 @@ it.
   a reset drop the current match. A snapshot carries the matches in the
   rows it holds, the current one flagged, and finds them again only when
   the query, the current match, the view or the rows change.
+- A cell keeps the number of its OSC 8 link in its style, in 16 bits that
+  fit the padding of a cell, so that cells do not grow. The links live in
+  one table of the terminal, `Links`, which only appends, and a link given
+  again with the same id and URI keeps its number. Once their text
+  outgrows its limit, or the table holds 65535 links, it walks every row
+  of both screens and the scrollback, keeps the links of their cells and
+  of the pens, and gives them new numbers; while it stays full, a new link
+  gets none. `link_at` gives the OSC 8 link of a cell, or else a link that
+  it finds in the text of the cell's piece, as the search reads it: an
+  http, https, ftp, file or mailto URI, or a bare www host, which opens
+  over http, without the punctuation that ends a sentence or a closing
+  bracket that has no opening one. The terminal keeps the cell that the
+  binary says the pointer hovers, and the snapshot marks the cells of the
+  link there: every cell in view of an OSC 8 link, or the cells of a link
+  found in the text.
 - The scrollback keeps the rows that leave the top of the primary screen
   while the top margin is the first row, changes them only to reflow them
   on a resize, and stays under its limit in bytes. A row loses its

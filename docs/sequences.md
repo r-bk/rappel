@@ -25,7 +25,7 @@ follows where two of them disagree.
 | Contour                              | Synchronized output ([contour][contour-2026]), color scheme reports ([contour][contour-2031]), and grapheme clusters ([terminal-unicode-core][unicode-core])           |                                                        |
 | [Semantic prompts][semantic-prompts] | Prompt marks (OSC 133 A)                                                                                                                                               |                                                        |
 | VTE ([vte.sh][vte-sh])               | The working directory (OSC 7)                                                                                                                                          |                                                        |
-| Hyperlinks                           | Nothing yet                                                                                                                                                            | OSC 8, in M6 (vision 21)                               |
+| [Hyperlinks][hyperlinks]             | Links (OSC 8)                                                                                                                                                          |                                                        |
 | Notifications                        | Nothing yet                                                                                                                                                            | OSC 9, OSC 9;4 progress and OSC 777, in M6 (vision 21) |
 
 ## Notation
@@ -210,7 +210,7 @@ parameters with colons, such as `4:3`, are one parameter.
 
 | Parameter                                                            | What it sets                                                 | Reference                                  |
 | -------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
-| 0                                                                    | Resets the pen                                               | [ECMA-48][ecma-48] 8.3.117                 |
+| 0                                                                    | Resets the pen, but keeps its OSC 8 link                     | [ECMA-48][ecma-48] 8.3.117                 |
 | 1, 2, 3                                                              | Bold, faint, italic                                          | [ECMA-48][ecma-48] 8.3.117                 |
 | 4                                                                    | Single underline                                             | [ECMA-48][ecma-48] 8.3.117                 |
 | 4:0 to 4:5                                                           | No, single, double, curly, dotted and dashed underline       | [kitty][kitty-underlines]                  |
@@ -233,6 +233,7 @@ parameters with colons, such as `4:3`, are one parameter.
 | -------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `OSC 0 ; Pt ST`, `OSC 2 ; Pt ST` | Window title      | Passes the title to the binary as an event, without its controls, with U+FFFD for bytes that are not UTF-8. rappel has no icon name for `OSC 0` to set                                                                                       | [xterm][x2034], [xterm][x2036]                             |
 | `OSC 7 ; file://host/path ST`    | Working directory | Passes the host and the path, percent-decoded, to the binary as an event, which checks that the host is the local one. Drops the query and the fragment, and drops a URI that is not `file`, has no path, or decodes to a NUL                | [RFC 8089][rfc8089], [RFC 3986][rfc3986], [vte.sh][vte-sh] |
+| `OSC 8 ; params ; URI ST`        | Hyperlink         | Links the cells printed after it to the URI, until an empty URI. Parts with the same id and URI are one link. A URI over 2083 bytes or with a control ends the link, an id over 250 bytes counts as none, as in VTE. SGR 0 keeps it          | [hyperlinks][hyperlinks], [VTE][vte-links]                 |
 | `OSC 10 ; ? ST`, `OSC 11 ; ? ST` | Color queries     | Replies `OSC 10 ; rgb:rrrr/gggg/bbbb` with the default foreground, or `OSC 11` with the background, ended as the query was, once the binary has set the colors. Requests to change a color are dropped                                       | [xterm][x2115], [xterm][x2116]                             |
 | `OSC 52 ; Pc ; Pd ST`            | Clipboard write   | Passes the base64 data Pd, decoded, to the binary as an event for each target in Pc: `c` or none the clipboard, `p` or `s` the primary selection. Empty data clears them. Reads (`?`), data that is not base64 and other targets are dropped | [xterm][x2156], [RFC 4648][rfc4648]                        |
 | `OSC 133 ; A ST`                 | Prompt start      | Marks the cursor row as the start of a prompt, so that the view can jump between prompts. Does not start a fresh line first, as the proposal asks. `B`, `C` and `D` are dropped                                                              | [semantic prompts][semantic-prompts]                       |
@@ -423,6 +424,7 @@ The sequences of each standard, by the section that describes them.
 | Contour            | [Reports](#reports)                                         | `CSI ? 996 n`                                                                    |
 |                    | [Modes](#modes)                                             | 2026, 2027, 2031                                                                 |
 | Semantic prompts   | [Operating system commands](#operating-system-commands)     | OSC 133 A                                                                        |
+| Hyperlinks         | [Operating system commands](#operating-system-commands)     | OSC 8                                                                            |
 | VTE                | [Operating system commands](#operating-system-commands)     | OSC 7                                                                            |
 
 IND and LNM are listed under DEC: ECMA-48 defined them until its 5th
@@ -466,6 +468,7 @@ same input different forms, and what rappel does.
 [ghostty-deccolm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Terminal.zig#L4076-L4099
 [ghostty-lnm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/Exec.zig#L403-L469
 [ghostty-saved]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Screen.zig#L198-L219
+[hyperlinks]: https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda
 [iterm2]: https://iterm2.com/documentation-escape-codes.html
 [kitty-all]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L408-L425
 [kitty-alternates]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L394-L404
@@ -550,6 +553,7 @@ same input different forms, and what rappel does.
 [vt510-tbc]: https://vt100.net/docs/vt510-rm/TBC.html
 [vt510-vpa]: https://vt100.net/docs/vt510-rm/VPA.html
 [vt510-vpr]: https://vt100.net/docs/vt510-rm/VPR.html
+[vte-links]: https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L99-L119
 [vte-sh]: https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.sh.in#L58
 [x1022]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1022
 [x1024]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1024
