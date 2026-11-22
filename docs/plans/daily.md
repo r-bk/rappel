@@ -16,7 +16,8 @@ M6 is done when rappel replaces Ptyxis for the maintainer's daily work.
 
 ## What
 
-Sixteen steps, one pull request each, stacked where one builds on another.
+Sixteen steps, one pull request each, two for step 5 and maybe for step
+12, stacked where one builds on another.
 The reload of `config.kdl` and key bindings come first, since every later
 step adds settings that are to apply live and actions that are to get keys.
 
@@ -177,28 +178,45 @@ step adds settings that are to apply live and actions that are to get keys.
      `sleep`, of the decision of the main loop on `Quit`, and snapshot
      tests of the question. A harness test closes a busy tab with the keys,
      after it kept the tab once, and quits with `rappel quit` the same way.
-5. **`rappel`: restore the tabs after a restart.** The band writes its
-   tabs to `$XDG_STATE_HOME/rappel/session.kdl` and opens them again at
-   start, as vision 16 says and as Guake does by default
+5. **`rappel-store` and `rappel`: restore the tabs after a restart.** The
+   band keeps its tabs in a SQLite database,
+   `$XDG_STATE_HOME/rappel/rappel.db`, and opens them again at start, as
+   vision 16 says and as Guake does by default
    ([gschema](https://github.com/Guake/guake/blob/3.10.1/guake/data/org.guake.gschema.xml#L34-L48)).
-   - Each tab keeps its place, the name that the user gave it and its
-     working directory, and the file keeps the active tab. The title that
-     the shell set is not kept, since the shell sets it again.
-   - The file is written whenever a tab opens, closes, moves, is renamed
-     or reports its directory through OSC 7, and when the band hides, since
-     a directory changed without OSC 7 is only seen in `/proc`. A directory
-     that OSC 7 reports writes the file only when it differs from the one
-     before, since shells report it at every prompt, and the tabs that
-     close because rappel quits leave the file as it was. The file is
-     written to a new one that is renamed over the old one, so that a crash
-     never leaves half a file. It holds a few lines, so the main loop
-     writes it.
-   - A tab whose directory is gone opens in the home directory. A file
-     that does not parse is kept as `session.kdl.bak`, and the band starts
-     with one tab, as Guake keeps a broken session
-     ([guake_app.py](https://github.com/Guake/guake/blob/3.10.1/guake/guake_app.py#L1440-L1560)).
-   - `restore-tabs #false` starts with one tab and writes no file. Window
+   The database is to hold the history of the tabs later, encrypted and
+   searchable (ADR 0005). The step takes two pull requests: the store,
+   then the band.
+   - `rappel-store` owns the database through `rusqlite` (Crates), with
+     the SQLite that it bundles. Each tab gets a random UUID when it
+     opens, which it keeps through moves and restarts, and is a row with
+     its place, the name that the user gave it and its directory. The store also keeps the active tab. The title that the
+     shell set is not kept, since the shell sets it again.
+   - The database is the user's alone, mode 0600 in a directory of mode
+     0700, with a WAL journal. Its schema carries a version, and a store
+     of a newer version is left alone, so the band starts without a
+     session. A file that SQLite cannot read, or whose pages fail its
+     quick check at open, moves aside to `rappel.db.bak`, as Guake keeps a broken session
+     ([guake_app.py](https://github.com/Guake/guake/blob/3.10.1/guake/guake_app.py#L1440-L1560)),
+     and the band starts with one tab.
+   - The band writes the session after a tab opens, closes, moves, is
+     renamed or reports its directory through OSC 7, if the session then
+     differs from the one written before, since shells report their
+     directory at every prompt. It writes from a thread of its own, since a write can
+     take longer than a frame, and only the last session waits there.
+   - A directory that the shell did not report through OSC 7 is read from
+     `/proc` when the band hides and when rappel quits. Quitting writes the
+     session once more before the tabs close, and their closing then
+     changes nothing. The end of the session, which stops rappel with
+     SIGTERM, writes nothing.
+   - Every restored tab starts its shell at start, also in the hidden
+     start of the user unit. A tab whose directory is gone opens in the
+     home directory.
+   - `restore-tabs #false` neither reads nor writes the session. Window
      mode keeps no session (vision 16).
+   - Tests: unit tests of the store with a new store, tabs saved and read
+     back, a directory that is not UTF-8, a broken store and a newer one.
+     A harness test renames one tab and changes the directory of another,
+     quits, and finds both after a new start.
 6. **`rappel-vt`, `rappel-ui` and `rappel`: search.** A new action of step
    3, Ctrl+Shift+F by default, opens a search field, as in Ptyxis and
    Ghostty
@@ -387,6 +405,7 @@ step adds settings that are to apply live and actions that are to get keys.
 | regex              | MIT OR Apache-2.0 | 6    | The regular expressions of the search, in `rappel-vt`, which does no IO and depends on no workspace crate. A size limit keeps an expression that the user types small, and the fuzz crate locks it as it locks the others                  |
 | cargo-deb          | MIT               | 14   | A tool that `cargo xtask package` runs and the developer installs, not a dependency of rappel                                                                                                                                              |
 | cargo-generate-rpm | MIT               | 14   | The same, for the `.rpm`                                                                                                                                                                                                                   |
+| rusqlite           | MIT               | 5    | The database of the tabs, and later of their history, which FTS5 searches and SQLCipher encrypts (ADR 0005). It bundles SQLite, in the public domain, through `libsqlite3-sys`, MIT                                                        |
 
 The watch of step 2 takes inotify from rustix's `fs` feature, which
 `rappel-linux` has. The golden tests of step 11 need a small CBDT font
@@ -403,7 +422,7 @@ makes one.
 | A file that does not parse keeps the settings in use                                        | A file saved halfway through an edit would otherwise bring back every default. At start such a file reads as empty, as before, since there are no settings in use to keep                                                                                                                                                                                                                                |
 | New keys scroll the view, with VTE's defaults                                               | Ptyxis gets them from VTE ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5164-L5253)), and until now only the pointer scrolled rappel's view                                                                                                                                                                                                                                     |
 | A busy tab is one whose foreground program is not a shell, and asking is on by default      | Ptyxis's rule and default ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L1861-L1875), [gschema](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/org.gnome.Ptyxis.gschema.xml.in#L241-L245)). Guake asks before it quits but not before it closes a tab ([gschema](https://github.com/Guake/guake/blob/3.10.1/guake/data/org.guake.gschema.xml#L74-L83)) |
-| Restoring tabs is on by default and keeps names and directories                             | Vision 16, and Guake's defaults ([gschema](https://github.com/Guake/guake/blob/3.10.1/guake/data/org.guake.gschema.xml#L34-L48)). The file goes to `$XDG_STATE_HOME`, which the spec gives to state that a program reuses on a restart ([spec](https://specifications.freedesktop.org/basedir-spec/latest/#variables)), where Guake writes to its config directory                                       |
+| Restoring tabs is on by default and keeps names and directories                             | Vision 16, and Guake's defaults ([gschema](https://github.com/Guake/guake/blob/3.10.1/guake/data/org.guake.gschema.xml#L34-L48)). The database goes to `$XDG_STATE_HOME`, which the spec gives to state that a program reuses on a restart ([spec](https://specifications.freedesktop.org/basedir-spec/latest/#variables)), where Guake writes to its config directory                                   |
 | Search ignores case and takes plain text by default, with Ptyxis's options                  | Ptyxis, Ghostty and foot all ignore case by default; Ptyxis alone offers regular expressions, behind an option ([ptyxis-find-bar.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.c#L73-L95))                                                                                                                                                                                 |
 | Links open on Ctrl+click through the OpenURI portal                                         | Ptyxis does both ([ptyxis-tab.c](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-tab.c#L2241-L2300)), and so does GTK 4 outside a sandbox ([gtkurilauncher.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gtk/gtkurilauncher.c#L349-L359)); a plain click stays with selection and with programs that read the mouse                                                                |
 | The bell goes to the compositor through xdg-system-bell                                     | Mutter then follows the user's choice of an audible or a visual bell, as GTK's bell does for VTE ([gdkdisplay-wayland.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gdk/wayland/gdkdisplay-wayland.c#L1207-L1244))                                                                                                                                                                                 |
@@ -416,6 +435,8 @@ makes one.
 | Input methods stay on par with foot in latency                                              | Vision 2 puts latency first, and foot takes the same path through IBus ([ime.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/ime.c#L69-L82))                                                                                                                                                                                                                                                            |
 | Color emoji come in two steps, bitmaps first                                                | Ubuntu, the first target (vision 4), ships bitmaps; COLRv1 needs a painter of gradients and blend modes, a step of its own                                                                                                                                                                                                                                                                               |
 | The maintainer checks M6 on Ubuntu 26.04 by hand                                            | As for M4 and M5                                                                                                                                                                                                                                                                                                                                                                                         |
+| The tabs live in a SQLite database, each with a random id that follows it                   | The history of the tabs to come is to be searched and encrypted (ADR 0005)                                                                                                                                                                                                                                                                                                                               |
+| Quitting writes the session before the tabs close                                           | A directory changed without OSC 7 shows only in `/proc`, and `cd /tmp` followed by `rappel quit` would lose it otherwise                                                                                                                                                                                                                                                                                 |
 
 ## Check on Ubuntu 26.04
 
@@ -477,7 +498,7 @@ rappel installed by `cargo xtask install-dev`:
 - From step 2 a change of `monitor` takes effect at the next show of the
   band, since its toplevel is put on its monitor when it is made.
 - From step 5 the end of the session keeps the directories of the last
-  write of `session.kdl`, since rappel ends on SIGTERM without writing; a
+  write of the session, since rappel ends on SIGTERM without writing; a
   shell that sends OSC 7 keeps them current.
 
 ## Progress

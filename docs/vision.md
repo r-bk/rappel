@@ -258,6 +258,7 @@ starts. The planned set:
 | `rappel` (bin)   | Wires the crates together. CLI, lifecycle, session save and restore                                                                                                                                                                                                                                                                                               |
 | `rappel-vt`      | Terminal state on top of the `vte` parser: dispatch of control sequences, grid, scrollback, modes, the selection. Also encodes keys and mouse events (legacy and kitty) from a neutral `KeyEvent`. No IO                                                                                                                                                          |
 | `rappel-pty`     | PTY and child process, through `pty-process`, which sets up the session and controlling terminal internally. ConPTY later                                                                                                                                                                                                                                         |
+| `rappel-store`   | The store of rappel's state, a SQLite database through `rusqlite`: the open tabs with their ids, places, names and directories (16), and later the history of the tabs (ADR 0005)                                                                                                                                                                                 |
 | `rappel-text`    | Font discovery, shaping, rasterization, glyph cache, procedurally drawn glyphs                                                                                                                                                                                                                                                                                    |
 | `rappel-ui`      | Layout and widgets: tab bar, header bar, system monitor panel, search, scrollbar. Hit testing. Owns the scene (draw list) types. No GPU                                                                                                                                                                                                                           |
 | `rappel-render`  | The wgpu renderer. Consumes the scene. Renders offscreen for tests                                                                                                                                                                                                                                                                                                |
@@ -283,6 +284,7 @@ rappel (bin)
   |                   |               +-- rappel-sysmon   history
   |                   +-- rappel-text   glyph bitmaps
   +-- rappel-pty
+  +-- rappel-store       the tabs of the band
   +-- rappel-ui          scene types
   +-- rappel-config      read by every crate that has options, except rappel-vt
 
@@ -299,8 +301,9 @@ rappel-harness (developer tool)
   together. Tests may use any crate as a dev-dependency, as the harness
   tests of `rappel-linux` draw the band with `rappel-render`.
 - Library crates never depend on a platform backend.
-- `rappel-config` and `rappel-vt` depend on no other workspace crate. The
-  binary hands `rappel-vt` its few options as plain values.
+- `rappel-config`, `rappel-vt` and `rappel-store` depend on no other
+  workspace crate. The binary hands `rappel-vt` its few options as plain
+  values.
 - `rappel-sysmon` and `rappel-pty` depend on no workspace crate other than
   `rappel-config`, and `rappel-text` on none other than `rappel-config` and
   `rappel-unsafe`, which reads the charsets and the yes/no values of
@@ -1220,10 +1223,13 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   (`--hidden`), so the first toggle is instant and the hotkey works. It
   starts rappel again after a crash, and D-Bus activation starts the same
   unit. rappel has no XDG autostart file.
-- **Session.** Tabs, their names and directories are written to
-  `$XDG_STATE_HOME/rappel/session.kdl` whenever they change, so that the
-  file survives a crash, and restored at start. The band's process owns
-  the file; a process in window mode keeps no session.
+- **Session.** The open tabs, each with a random id that it keeps through
+  moves and restarts, its place, the name that the user gave it and its
+  directory, and the active tab are written to a SQLite database,
+  `$XDG_STATE_HOME/rappel/rappel.db`, whenever they change, so that they
+  survive a crash, and restored at start (ADR 0005). The band's process
+  owns the database; a process in window mode keeps no session. The
+  database is to hold the history of the tabs later, encrypted.
 - **CLI:**
   - `rappel` starts rappel, or shows it when it already runs
   - `rappel --hidden` starts it hidden; the user unit uses it
