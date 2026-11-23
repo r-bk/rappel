@@ -691,7 +691,14 @@ which Mutter 50 serves in version 1 and Mutter 51 in version 2
    the tab list, with the purpose `normal`. While the question before
    closing busy tabs or the menu of a tab shows, nothing takes text, and
    rappel disables it (`Platform::set_text_input`,
-   `crates/rappel-linux/src/text_input.rs`).
+   `crates/rappel-linux/src/text_input.rs`). By default, with
+   `input-method "auto"`, rappel enables it only while GNOME's input
+   sources hold an input method, which the desktop portal serves
+   ([settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/settings.c#L444-L455)).
+   For a keyboard layout IBus runs its simple engine, which adds nothing
+   to the dead keys and compose that rappel does itself (part 5)
+   ([ibusenginesimple.c](https://github.com/ibus/ibus/blob/1.5.34/src/ibusenginesimple.c#L208-L210)).
+   `input-method #true` and `#false` decide whatever the sources are.
 2. **GNOME Shell asks IBus about each key.** From then on it gives every
    key to IBus first, and waits for the answer
    ([inputMethod.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/inputMethod.js#L404-L433)).
@@ -754,7 +761,8 @@ sequenceDiagram
 
 The round trip through IBus adds to the latency of every key, also of
 those that IBus does not take; the plan of M6, `docs/plans/daily.md`,
-step 10, records what it costs.
+step 10, records what it costs. A desktop with keyboard layouts alone
+spares it by default.
 
 ## The focus
 

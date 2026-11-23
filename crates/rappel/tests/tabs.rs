@@ -229,13 +229,14 @@ fn wait_text_input_off(session: &mut Session) {
 // Waits until rappel has asked for text input for a field, as GNOME
 // Shell's input method shows, which tells that rappel took the keys that
 // open the field. Until then a click can reach rappel before keys that
-// IBus still holds.
+// IBus still holds. Without text input no key passes through IBus, so
+// there is nothing to wait for.
 fn wait_text_input_field(session: &mut Session) {
     session
         .wait_for("rappel to ask for text input for a field", |session| {
             let field: bool = session.eval(
-                "Main.inputMethod._currentFocus !== null
-                    && Main.inputMethod._purpose === imports.gi.IBus.InputPurpose.FREE_FORM",
+                "Main.inputMethod._currentFocus === null
+                    || Main.inputMethod._purpose === imports.gi.IBus.InputPurpose.FREE_FORM",
             )?;
             Ok(field.then_some(()))
         })

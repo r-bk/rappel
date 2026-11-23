@@ -1007,6 +1007,10 @@ how much contrast and gamma correction changes the text, and keeps it off.
   does in rappel, and where it is documented.
 - **IME.** text-input-v3 preedit text is drawn at the cursor. While
   composing, key events are not encoded for the kitty protocol.
+  `input-method`, by default `"auto"`, takes input methods only while the
+  input sources of the desktop hold one, which spares each key of a
+  desktop with keyboard layouts alone the round trip through the input
+  method (`docs/plans/daily.md`, step 10).
 - **TERM.** `xterm-256color` at first; a terminfo entry for rappel later.
 
 ## 12. PTY and processes
@@ -1300,7 +1304,11 @@ by the median of three runs in the harness, with vtebench at the grid of
 the band. Chosen by the maintainer after the measurements of step 18 of
 the terminal plan. Step 19 of that plan left rappel on par in typing, in
 frame pacing and under 4 of the 12 benchmarks of vtebench, and records
-what is known about the other 8.
+what is known about the other 8. Since step 10 of the daily driver plan
+rappel takes input methods where the desktop's input sources hold one
+(11), and every key then takes a round trip through IBus, with which
+rappel types behind foot. With keyboard layouts alone it stays on par in
+typing (`docs/plans/daily.md`, Measurements).
 
 ## 18. Security
 
