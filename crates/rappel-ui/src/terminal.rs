@@ -162,7 +162,14 @@ impl TerminalView {
                 cells.push_text(drawn.col, text);
                 placed.clear();
                 let at = (f64::from(drawn.x), drawn.baseline);
-                if fonts.place(scale, text, drawn.style, at, placed).is_err() {
+                let span = match cells.cells()[drawn.col].width() {
+                    CellWidth::Wide => 2,
+                    _ => 1,
+                };
+                if fonts
+                    .place_in(scale, text, drawn.style, at, span, placed)
+                    .is_err()
+                {
                     continue;
                 }
                 row.glyphs.extend(placed.drain(..).map(|glyph| Glyph {

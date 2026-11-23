@@ -7,12 +7,14 @@ use std::{
 
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, GlyphCache,
-    GlyphKey, HintStyle, LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant,
-    Strokes, Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, strokes,
+    GlyphKey, HintStyle, LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Room, Shaper,
+    Slant, Strokes, Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, is_emoji, strokes,
 };
 
 const DPI: f64 = 96.0;
 const GLYPH_CACHE_BYTES: usize = 32 << 20;
+const EMOJI_FAMILY: &str = "emoji";
+const EMOJI_CELLS: u32 = 2;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -60,6 +62,7 @@ pub struct Fonts {
     id: u64,
     discovery: Discovery,
     chains: [FontChain; 4],
+    emoji: Option<Option<FontChain>>,
     spec: FontSpec,
     raster: RasterKind,
     size: Option<Size>,
@@ -94,6 +97,7 @@ impl Fonts {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             discovery,
             chains,
+            emoji: None,
             spec: spec.clone(),
             raster,
             size: None,
@@ -134,7 +138,19 @@ impl Fonts {
         scale: f64,
         text: &str,
         style: FontStyle,
+        at: (f64, i32),
+        placed: &mut Vec<Placed>,
+    ) -> Result<f64, Error> {
+        self.place_in(scale, text, style, at, EMOJI_CELLS, placed)
+    }
+
+    pub fn place_in(
+        &mut self,
+        scale: f64,
+        text: &str,
+        style: FontStyle,
         (left, baseline): (f64, i32),
+        cells: u32,
         placed: &mut Vec<Placed>,
     ) -> Result<f64, Error> {
         let Some(first) = text.chars().next() else {
@@ -143,6 +159,7 @@ impl Fonts {
         let Fonts {
             discovery,
             chains,
+            emoji,
             spec,
             raster,
             size,
@@ -167,8 +184,44 @@ impl Fonts {
             });
             return Ok(f64::from(width));
         }
-        let (face, found) = chains[style as usize].font_for(discovery, first);
+        let emoji = match is_emoji(text) {
+            true => emoji
+                .get_or_insert_with(|| emoji_chain(discovery, spec))
+                .as_mut(),
+            false => None,
+        };
+        let (face, found) = match emoji {
+            Some(chain) => chain.font_for(discovery, first),
+            None => chains[style as usize].font_for(discovery, first),
+        };
         let render = found.render_options(spec.antialias, spec.hint_style, size.pixels);
+        if face.has_color() && render.bitmaps {
+            let Some(glyph) = shaper.shape(face, text)?.first().map(|glyph| glyph.glyph) else {
+                return Ok(0.0);
+            };
+            let CellMetrics {
+                width,
+                height,
+                ascent,
+            } = size.cell;
+            let room = Room {
+                width: width * cells,
+                height,
+                ascent,
+            };
+            let key = GlyphKey::color(face, glyph, size.pixels, room);
+            let bitmap = glyphs.glyph(key, || {
+                rasterizer(&mut size.rasterizers, *raster, face, &render)?
+                    .render_within(glyph, 0, room)
+            })?;
+            placed.push(Placed {
+                x: left.round() as i32 + bitmap.left,
+                y: baseline - bitmap.top,
+                key: Some(key),
+                bitmap,
+            });
+            return Ok(f64::from(room.width));
+        }
         let units = size.pixels / f64::from(face.font().units_per_em());
         let mut pen = 0.0;
         for glyph in shaper.shape(face, text)? {
@@ -231,6 +284,16 @@ fn sized(
         },
     };
     Ok(size.insert(current))
+}
+
+fn emoji_chain(discovery: &Discovery, spec: &FontSpec) -> Option<FontChain> {
+    let query = FontQuery {
+        family: EMOJI_FAMILY.to_owned(),
+        ..query(spec, FontStyle::Regular)
+    };
+    let found = discovery.best(&query).ok()?;
+    let face = Face::load(&found.candidate.path, found.candidate.index).ok()?;
+    Some(FontChain::new(query, face, found))
 }
 
 fn query(spec: &FontSpec, style: FontStyle) -> FontQuery {
@@ -307,7 +370,7 @@ fn phase_of(x: f64) -> (i32, u8) {
 mod tests {
     use std::{cell::Cell, path::Path};
 
-    use rappel_text::errors::kind::FREETYPE_FAILED;
+    use rappel_text::{Format, errors::kind::FREETYPE_FAILED};
 
     use super::*;
 
@@ -439,6 +502,68 @@ mod tests {
         let one = advance("a");
         assert!((one - f64::from(cell.width)).abs() < 1.0);
         assert_eq!(advance("ab"), 2.0 * one);
+    }
+
+    // Exercises emoji, drawn from the font that fontconfig gives for the
+    // family emoji and fitted to the cells of their cluster.
+    // Simulates a grinning face in two cells, a heart with VS16, a flag,
+    // and a keycap in one cell, in the machine's monospace font;
+    // skipped when fontconfig or a color font for emoji is missing.
+    #[test]
+    fn draws_emoji_in_color_inside_their_cells() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut fonts =
+            Fonts::new(&FontSpec::new("monospace", 13.0), RasterKind::default()).unwrap();
+        let cell = fonts.cell(1.0).unwrap();
+        let baseline = 20 + cell.ascent as i32;
+        let mut place = |text, cells| {
+            let mut placed = Vec::new();
+            let advance = fonts
+                .place_in(
+                    1.0,
+                    text,
+                    FontStyle::Regular,
+                    (30.0, baseline),
+                    cells,
+                    &mut placed,
+                )
+                .unwrap();
+            (placed, advance)
+        };
+        // The grinning face is one glyph, which tells whether the emoji
+        // font draws in color.
+        let (face, advance) = place("\u{1f600}", 2);
+        assert_eq!(face.len(), 1);
+        if face[0].bitmap.format != Format::Color {
+            eprintln!("skipped: the font for emoji has no color");
+            return;
+        }
+        // It lies inside its two cells, which it advances by.
+        let inside = |placed: &Placed, cells: u32| {
+            placed.x >= 30
+                && placed.x + placed.bitmap.width as i32 <= 30 + (cell.width * cells) as i32
+                && placed.y >= 20
+                && placed.y + placed.bitmap.height as i32 <= 20 + cell.height as i32
+        };
+        assert!(inside(&face[0], 2));
+        assert_eq!(advance, f64::from(2 * cell.width));
+        // A heart, text by default, is an emoji with VS16.
+        let (heart, _) = place("\u{2764}\u{fe0f}", 2);
+        assert_eq!(heart.len(), 1);
+        assert_eq!(heart[0].bitmap.format, Format::Color);
+        // A flag is the one glyph that the font joins from its two
+        // letters, not its first letter alone.
+        let (flag, _) = place("\u{1f1e9}\u{1f1ea}", 2);
+        let (letter, _) = place("\u{1f1e9}", 2);
+        assert_eq!(flag.len(), 1);
+        assert_ne!(flag[0].bitmap.data, letter[0].bitmap.data);
+        // A keycap that keeps one cell shrinks into it.
+        let (keycap, _) = place("1\u{fe0f}\u{20e3}", 1);
+        assert_eq!(keycap.len(), 1);
+        assert!(inside(&keycap[0], 1));
     }
 
     // Exercises the glyphs that rappel-text draws itself.
