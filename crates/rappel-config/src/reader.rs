@@ -268,12 +268,24 @@ impl<'a> Value<'a> {
         let found = choices.iter().find(|(name, _)| Some(*name) == string);
         found.map(|(_, choice)| *choice).or_else(|| {
             let names: Vec<&str> = choices.iter().map(|(name, _)| *name).collect();
-            let names = match names.split_last() {
-                Some((last, [])) => last.to_string(),
-                Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
-                None => "nothing".to_string(),
-            };
-            self.reject(names)
+            self.reject(listed(&names))
+        })
+    }
+
+    pub fn choice_or_boolean<T: Copy>(
+        &self,
+        choices: &[(&str, T)],
+        boolean: impl FnOnce(bool) -> T,
+    ) -> Option<T> {
+        if let Some(value) = self.entry.value().as_bool() {
+            return Some(boolean(value));
+        }
+        let string = self.entry.value().as_string();
+        let found = choices.iter().find(|(name, _)| Some(*name) == string);
+        found.map(|(_, choice)| *choice).or_else(|| {
+            let names = choices.iter().map(|(name, _)| *name);
+            let names: Vec<&str> = ["#true", "#false"].into_iter().chain(names).collect();
+            self.reject(listed(&names))
         })
     }
 
@@ -290,6 +302,14 @@ impl<'a> Value<'a> {
         let message = format!("{} takes {wanted}", self.name);
         self.config.report(self.entry.span().offset(), message);
         None
+    }
+}
+
+fn listed(names: &[&str]) -> String {
+    match names.split_last() {
+        Some((last, [])) => last.to_string(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => "nothing".to_string(),
     }
 }
 
