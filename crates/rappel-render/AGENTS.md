@@ -94,12 +94,17 @@ add to it.
   the scene gives, so a key must always name the same bitmap. A glyph
   without a key, or with a key found for a bitmap of another size, is
   uploaded for its frame only.
+- The atlas and the pipeline of color glyphs are made when the first
+  color glyph comes, with an atlas of 256 by 256 pixels, so that a
+  terminal without emoji pays for neither. A color glyph keeps its own
+  premultiplied colors, which the alpha of the text color scales.
 - When a glyph does not fit, the atlas drops the least recently used
   quarter of the glyphs that the frame does not draw, until it fits. When
-  only the frame's glyphs are left, the atlas doubles, from 1024 up to 4096
-  pixels or the device's limit, and the frame is prepared again. An atlas
-  never shrinks. A frame that does not fit at the largest size, or when the
-  GPU has no memory for a larger atlas, is the `ATLAS_FULL` error.
+  only the frame's glyphs are left, the atlas doubles, from 1024, or 256
+  for color, up to 4096 pixels or the device's limit, and the frame is
+  prepared again. An atlas never shrinks. A frame that does not fit at
+  the largest size, or when the GPU has no memory for a larger atlas, is
+  the `ATLAS_FULL` error.
 - An atlas holds at most 30,000 glyphs: etagere numbers its items, glyphs
   and free gaps alike, with 16 bits
   ([allocator.rs](https://github.com/nical/etagere/blob/2a178998597191e45631ea5f35d712352e15b0ef/src/allocator.rs#L559-L573)),

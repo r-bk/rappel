@@ -712,13 +712,15 @@ rappel uses it). It is the only crate that talks to the GPU.
 
 1. **Put the bitmaps in atlases.** The GPU draws from textures in its own
    memory, so the glyph bitmaps are copied from the glyph cache into
-   atlases: one with a byte per pixel for grayscale glyphs, and one with
-   four bytes per pixel for subpixel glyphs. A glyph stays in its atlas for
-   the frames that follow, which find it by its glyph key, so only new
-   glyphs are copied. A full atlas drops the glyphs that were drawn longest
-   ago. An atlas starts at 1024 by 1024 pixels and doubles, up to 4096,
-   when one frame needs more room than it has. One set of atlases serves
-   every scale, because the key holds the size (`Atlas` in
+   atlases: one with a byte per pixel for grayscale glyphs, one with four
+   bytes per pixel for subpixel glyphs, and one with four bytes per pixel
+   for color glyphs, made when the first one shows. A glyph stays in its
+   atlas for the frames that follow, which find it by its glyph key, so
+   only new glyphs are copied. A full atlas drops the glyphs that were
+   drawn longest ago. An atlas starts at 1024 by 1024 pixels, the one of
+   color glyphs at 256 by 256, and doubles, up to 4096, when one frame
+   needs more room than it has. One set of atlases serves every scale,
+   because the key holds the size (`Atlas` in
    `crates/rappel-render/src/atlas.rs`).
 2. **One rectangle per glyph.** Each glyph becomes an instance: its place
    in its row and its size, its place in the atlas, its color, and the
@@ -728,8 +730,10 @@ rappel uses it). It is the only crate that talks to the GPU.
    each rectangle on the screen, and the fragment
    shader runs for every pixel inside it, reads the coverage from the atlas
    and returns the color times the coverage (`shaders/common.wgsl`,
-   `gray.wgsl`). An optional contrast and gamma correction can change the
-   coverage first; it is off by default (vision 10.3).
+   `gray.wgsl`). For a color glyph it returns the color of the atlas times
+   the alpha of the text (`color.wgsl`). An optional contrast and gamma
+   correction can change the coverage first; it is off by default (vision
+   10.3).
 3. **Draw the rest as rectangles too.** Cell backgrounds, corners,
    decorations and cursor shapes are instances of another shader, which
    needs no atlas and scales its colors the same way: it decides from a
@@ -1060,20 +1064,20 @@ flowchart LR
     images -.->|shared as dma-bufs| shell
 ```
 
-| What             | Type, crate                 | Memory                              | Size and life                                    |
-| ---------------- | --------------------------- | ----------------------------------- | ------------------------------------------------ |
-| terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it                          |
-| snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows copied; rows that left, kept for reuse  |
-| font files       | `Face`, `rappel-text`       | heap                                | read whole; the rasterizer reads the font there  |
-| glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                     |
-| row layouts      | `TerminalView`, `rappel-ui` | heap                                | rows of the last frame by id, and rows that left |
-| scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the row layouts   |
-| instance lists   | `Layer`, `rappel-render`    | heap                                | 44 bytes per glyph or rectangle of a damaged row |
-| staging memory   | wgpu                        | GPU memory the CPU can write        | holds each copy until the GPU takes it           |
-| atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel           |
-| instance buffers | `Layer`, `rappel-render`    | GPU memory                          | kept; room for twice the instances of the band   |
-| row tops         | `Slots`, `rappel-render`    | GPU memory                          | 4 bytes per row, written on each frame           |
-| swapchain images | Mesa, asked by wgpu         | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel                |
+| What             | Type, crate                 | Memory                              | Size and life                                                                     |
+| ---------------- | --------------------------- | ----------------------------------- | --------------------------------------------------------------------------------- |
+| terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it                                                           |
+| snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows copied; rows that left, kept for reuse                                   |
+| font files       | `Face`, `rappel-text`       | heap                                | read whole; the rasterizer reads the font there                                   |
+| glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                                                      |
+| row layouts      | `TerminalView`, `rappel-ui` | heap                                | rows of the last frame by id, and rows that left                                  |
+| scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the row layouts                                    |
+| instance lists   | `Layer`, `rappel-render`    | heap                                | 44 bytes per glyph or rectangle of a damaged row                                  |
+| staging memory   | wgpu                        | GPU memory the CPU can write        | holds each copy until the GPU takes it                                            |
+| atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel, 0.25 to 64 MiB color from the first emoji |
+| instance buffers | `Layer`, `rappel-render`    | GPU memory                          | kept; room for twice the instances of the band                                    |
+| row tops         | `Slots`, `rappel-render`    | GPU memory                          | 4 bytes per row, written on each frame                                            |
+| swapchain images | Mesa, asked by wgpu         | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel                                                 |
 
 - **An upload copies twice.** `write_texture` copies a bitmap from the
   glyph cache into staging memory at once, and the GPU copies it into the
