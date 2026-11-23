@@ -18,8 +18,9 @@ const APPEARANCE: &str = "org.freedesktop.appearance";
 const INTERFACE: &str = "org.gnome.desktop.interface";
 const MOUSE: &str = "org.gnome.desktop.peripherals.mouse";
 const WM: &str = "org.gnome.desktop.wm.preferences";
+const INPUT_SOURCES: &str = "org.gnome.desktop.input-sources";
 
-const KEYS: [(&str, &[&str]); 4] = [
+const KEYS: [(&str, &[&str]); 5] = [
     (
         APPEARANCE,
         &["color-scheme", "accent-color", "contrast", "reduced-motion"],
@@ -50,6 +51,7 @@ const KEYS: [(&str, &[&str]); 4] = [
             "action-right-click-titlebar",
         ],
     ),
+    (INPUT_SOURCES, &["sources"]),
 ];
 
 type All = HashMap<String, HashMap<String, OwnedVariant>>;
@@ -124,6 +126,7 @@ pub struct Desktop {
     pub double_click_titlebar: TitlebarAction,
     pub middle_click_titlebar: TitlebarAction,
     pub right_click_titlebar: TitlebarAction,
+    pub input_methods: bool,
 }
 
 impl Default for Desktop {
@@ -150,6 +153,7 @@ impl Default for Desktop {
             double_click_titlebar: TitlebarAction::ToggleMaximize,
             middle_click_titlebar: TitlebarAction::None,
             right_click_titlebar: TitlebarAction::Menu,
+            input_methods: false,
         }
     }
 }
@@ -332,6 +336,12 @@ impl Desktop {
                 &mut self.right_click_titlebar,
                 nick(value, titlebar_action),
                 |defaults| defaults.right_click_titlebar,
+                key,
+            ),
+            (INPUT_SOURCES, "sources") => assign(
+                &mut self.input_methods,
+                input_methods(value),
+                |defaults| defaults.input_methods,
                 key,
             ),
             _ => return None,
@@ -523,6 +533,23 @@ fn nick<T>(value: &Variant<'_>, parse: impl FnOnce(&str) -> Option<T>) -> Option
     parse(<&str>::try_from(value).ok()?)
 }
 
+fn input_methods(value: &Variant<'_>) -> Option<bool> {
+    let Variant::Array(sources) = value else {
+        return None;
+    };
+    let mut ibus = false;
+    for source in sources.inner() {
+        let Variant::Structure(source) = source else {
+            return None;
+        };
+        let [kind, _] = source.fields() else {
+            return None;
+        };
+        ibus |= <&str>::try_from(kind).ok()? != "xkb";
+    }
+    Some(ibus)
+}
+
 fn positive(value: &Variant<'_>) -> Option<u64> {
     i32::try_from(value)
         .ok()
@@ -546,10 +573,16 @@ fn titlebar_action(nick: &str) -> Option<TitlebarAction> {
 
 #[cfg(test)]
 mod tests {
+    use zbus::Array;
+
     use super::*;
 
     fn variant<'a>(value: impl Into<Variant<'a>>) -> OwnedVariant {
         OwnedVariant::try_from(value.into()).unwrap()
+    }
+
+    fn sources<'a>(sources: Vec<(&'a str, &'a str)>) -> Variant<'a> {
+        Variant::Array(Array::from(sources))
     }
 
     fn gnome() -> All {
@@ -595,11 +628,16 @@ mod tests {
             ("action-middle-click-titlebar".to_owned(), variant("lower")),
             ("action-right-click-titlebar".to_owned(), variant("none")),
         ]);
+        let input_sources = HashMap::from([(
+            "sources".to_owned(),
+            variant(sources(vec![("xkb", "us"), ("ibus", "mozc-jp")])),
+        )]);
         HashMap::from([
             (APPEARANCE.to_owned(), appearance),
             (INTERFACE.to_owned(), interface),
             (MOUSE.to_owned(), mouse),
             (WM.to_owned(), wm),
+            (INPUT_SOURCES.to_owned(), input_sources),
         ])
     }
 
@@ -635,8 +673,36 @@ mod tests {
                 double_click_titlebar: TitlebarAction::Minimize,
                 middle_click_titlebar: TitlebarAction::Lower,
                 right_click_titlebar: TitlebarAction::None,
+                input_methods: true,
             }
         );
+    }
+
+    // Exercises reading the input sources of the desktop: an IBus engine
+    // among them asks for input methods, keyboard layouts alone do not,
+    // and a value of another type takes GNOME's default, which has none.
+    // Simulates GNOME's sources with a US layout alone, with a Japanese
+    // engine added, with no source at all, and a malformed value.
+    #[test]
+    fn tells_whether_an_input_source_is_an_input_method() {
+        let mut desktop = Desktop::default();
+        // A keyboard layout alone needs no input method.
+        let layout = sources(vec![("xkb", "us")]);
+        assert_eq!(desktop.set(INPUT_SOURCES, "sources", &layout), Some(false));
+        assert!(!desktop.input_methods);
+        // An IBus engine among the sources does.
+        let engine = sources(vec![("xkb", "us"), ("ibus", "mozc-jp")]);
+        assert_eq!(desktop.set(INPUT_SOURCES, "sources", &engine), Some(true));
+        assert!(desktop.input_methods);
+        // No source at all, GNOME's default, needs none.
+        let none = sources(Vec::new());
+        assert_eq!(desktop.set(INPUT_SOURCES, "sources", &none), Some(true));
+        assert!(!desktop.input_methods);
+        // A value of another type takes the default.
+        desktop.input_methods = true;
+        let malformed = Variant::from("ibus");
+        desktop.set(INPUT_SOURCES, "sources", &malformed);
+        assert!(!desktop.input_methods);
     }
 
     // Exercises the settings that the portal does not give.
