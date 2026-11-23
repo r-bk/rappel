@@ -16,5 +16,6 @@ module errors {
         error BAD_OUTLINE display="the glyph outline is too large to draw"
         error SCALE_FAILED display="skrifa failed to draw a glyph"
         error NO_OUTLINES display="the font has no outlines for skrifa to draw"
+        error BAD_BITMAP display="a color bitmap of the font cannot be decoded"
     }
 }

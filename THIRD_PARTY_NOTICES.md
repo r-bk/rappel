@@ -112,6 +112,27 @@
   SOFTWARE.
   ```
 
+## Noto Color Emoji
+
+- Project: Noto Emoji, https://github.com/googlefonts/noto-emoji
+- Commit: `f3ae03f5e9b3b8516fa151f7168159ca1a3e7515`, whose font is
+  version 2.051
+- Files: `fonts/NotoColorEmoji.ttf`, SHA-256
+  `72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b`, cut
+  down with fontTools to the grinning face U+1F600 and the heart U+2764,
+  with the sequence of the heart and variation selector 16, as
+  `pyftsubset NotoColorEmoji.ttf --unicodes=U+1F600,U+2764,U+FE0F
+  --layout-features='*'`, and saved as
+  `crates/rappel-text/fixtures/fonts/NotoColorEmoji-Subset.ttf`, where it
+  serves tests only
+- License: SIL Open Font License 1.1, full text, `fonts/LICENSE` of that
+  commit, in `crates/rappel-text/fixtures/fonts/NotoColorEmoji-LICENSE.txt`
+- Copyright, from the name table of the font:
+
+  ```text
+  Copyright 2022 Google Inc.
+  ```
+
 ## Windows Terminal
 
 - Project: Windows Terminal, https://github.com/microsoft/terminal

@@ -38,8 +38,8 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   false turns hinting off and its `embeddedbitmap` false keeps embedded
   bitmaps out, since cairo's `_get_pattern_ft_options` reads these three
   only there.
-  The skrifa rasterizer draws outlines only, so embedded bitmaps change
-  FreeType's glyphs alone.
+  The skrifa rasterizer draws outlines and the color bitmaps of CBDT and
+  sbix, so embedded gray bitmaps change FreeType's glyphs alone.
 - A face index follows fontconfig and FreeType: the low 16 bits pick the face
   in a collection, the high bits the named instance, counted from 1, with 0
   for the default instance.
@@ -59,6 +59,12 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   caches, two loads of one file are two faces. The key of a drawn glyph
   names its character and the size of its cell, and that of an icon the
   icon, with the turn of a descender, and its size.
+- A color bitmap, `Format::Color`, holds RGBA with the color premultiplied
+  by the alpha, as the GPU blends it. skrifa takes the smallest strike at
+  least as large as the text, else the largest, as cairo does, and scales
+  it by the text over the strike. The PNG decoder refuses an image whose
+  header asks for more than 16 MiB or 2048 px on a side before it reads
+  it, and no side of a scaled bitmap passes 1024 px.
 - `GlyphCache` holds no more bytes than its limit when it returns: past the
   limit it drops the least recently used glyphs, down to three quarters of
   it. It keeps a glyph that failed to render too, so that the failure is

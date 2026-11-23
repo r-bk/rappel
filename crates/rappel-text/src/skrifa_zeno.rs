@@ -2,7 +2,7 @@ use skrifa::{DrawMemory, GlyphId, HintOptions, OutlineSource, PathSink, RasterTa
 use zeno::{Command, Mask};
 
 use crate::{
-    Error, Face, HintStyle, LcdFilter,
+    Error, Face, HintStyle, LcdFilter, color,
     errors::kind::*,
     raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions},
 };
@@ -19,6 +19,8 @@ pub struct Skrifa {
     antialias: Antialias,
     weights: [u32; 5],
     extents: Extents,
+    outlines: bool,
+    color: bool,
 }
 
 impl Skrifa {
@@ -40,7 +42,9 @@ impl Skrifa {
             Some(hinting) => ScalerFont::hinted(font, ppem, hinting),
             None => ScalerFont::unhinted(font, Some(ppem)),
         };
-        if scaler.outline_source().is_none() {
+        let outlines = scaler.outline_source().is_some();
+        let color = options.bitmaps && face.has_color();
+        if !outlines && !color {
             tracing::warn!(path = %face.path().display(), "skrifa finds no outlines in a face");
             return NO_OUTLINES.into();
         }
@@ -51,7 +55,19 @@ impl Skrifa {
             antialias: options.antialias,
             weights,
             extents,
+            outlines,
+            color,
         })
+    }
+
+    fn colored(&self, glyph: u32) -> Option<Result<Bitmap, Error>> {
+        if !self.color {
+            return None;
+        }
+        let font = self.face.font();
+        let strikes = font.bitmap_strikes();
+        let bitmap = strikes.select_bitmap(GlyphId::new(glyph), Some(self.pixels as f32))?;
+        color::is_color(&bitmap).then(|| color::render(&bitmap, font.units_per_em(), self.pixels))
     }
 
     fn draw(&self, glyph: u32, scale: [f32; 2], x_shift: f32) -> Result<(Outline, f64), Error> {
@@ -89,10 +105,17 @@ impl Rasterizer for Skrifa {
     }
 
     fn advance(&mut self, glyph: u32) -> Result<f64, Error> {
+        if !self.outlines {
+            let metrics = self.scaler.linear_glyph_metrics();
+            return Ok(f64::from(metrics.h_advance(GlyphId::new(glyph))));
+        }
         Ok(self.draw(glyph, [1.0, 1.0], 0.0)?.1)
     }
 
     fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error> {
+        if let Some(bitmap) = self.colored(glyph) {
+            return bitmap;
+        }
         let shift = f32::from(x_phase.min(PHASES - 1)) / f32::from(PHASES);
         match self.antialias {
             Antialias::None | Antialias::Gray => {
