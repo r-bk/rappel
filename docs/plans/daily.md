@@ -421,17 +421,37 @@ step adds settings that are to apply live and actions that are to get keys.
     which skrifa hands over as they are
     ([bitmap](https://docs.rs/skrifa/0.49.0/skrifa/font/glyph/bitmap/index.html)),
     so rappel decodes them with the `png` crate (Crates).
-    - Fallback asks fontconfig for a color font where the text calls for
-      emoji, as Pango does
-      ([itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L921-L936)).
+    - A cluster calls for an emoji when it holds variation selector 16, a
+      keycap or a skin tone, or when its first character shows as an
+      emoji by default and variation selector 15 does not ask for text
+      ([UTS #51](https://www.unicode.org/reports/tr51/#Presentation_Style)).
+      Such a cluster takes its font from a chain for the family `emoji`,
+      as Pango asks for one
+      ([itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L921-L936)),
+      and which fontconfig's rules start with Noto Color Emoji
+      ([60-generic.conf](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/conf.d/60-generic.conf#L30-L46)).
+    - skrifa draws the PNG and BGRA bitmaps of CBDT and sbix, and the
+      FreeType backend selects the strike of a face without outlines and
+      passes `FT_LOAD_COLOR`. Both take the smallest strike at least as
+      large as the text, else the largest. The decoder refuses a PNG
+      whose header asks for more than 16 MiB before it reads it.
     - The bitmap is scaled by the size of the text over the size of its
       strike, as cairo scales it for VTE
       ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L788-L850)),
-      and kept inside its cells.
-    - The atlas gains color glyphs, which the text color does not tint.
-    - The FreeType backend passes `FT_LOAD_COLOR`.
+      averaging the pixels, and further down when it would not fit the
+      cells of its cluster, inside which it moves. A cluster whose font
+      has color bitmaps draws its first glyph only, whether it calls for
+      an emoji or takes the color font from the fallback list of the text.
+    - `rappel-render` draws color glyphs from an atlas of their own, which
+      the text color does not tint, made with its pipeline when the first
+      color glyph comes.
+    - Golden images of a grinning face from a subset of Noto Color Emoji
+      (Crates), a GPU test against a CPU reference, a test of a flag that
+      the font joins, and a harness test that prints a face and a heart
+      with variation selector 16 and finds their colors inside their
+      cells.
     - `docs/rendering.md` replaces its note that color emoji are not built
-      yet. Golden tests with a small CBDT font (Crates).
+      yet.
 12. **`rappel-text`: color emoji from COLR.** Fedora ships Noto Color Emoji
     as COLRv1
     ([spec](https://src.fedoraproject.org/rpms/google-noto-color-emoji-fonts/blob/9e3bd172a755ebe32c84cdb9219d9de2c8060376/f/google-noto-color-emoji-fonts.spec)),
@@ -488,9 +508,9 @@ step adds settings that are to apply live and actions that are to get keys.
 | rusqlite           | MIT               | 5    | The database of the tabs, and later of their history, which FTS5 searches and SQLCipher encrypts (ADR 0005). It bundles SQLite, in the public domain, through `libsqlite3-sys`, MIT                                                        |
 
 The watch of step 2 takes inotify from rustix's `fs` feature, which
-`rappel-linux` has. The golden tests of step 11 need a small CBDT font
-under the OFL, recorded in `THIRD_PARTY_NOTICES.md`; the step picks or
-makes one.
+`rappel-linux` has. The golden tests of step 11 use Noto Color Emoji,
+under the OFL, cut down with fontTools to two characters and 6 KB,
+recorded in `THIRD_PARTY_NOTICES.md`.
 
 ## Decisions and their reasons
 
@@ -530,6 +550,10 @@ makes one.
 | The preedit is laid over the snapshot, not the grid                                         | Programs never see it, and the next snapshot shows the row as the program left it                                                                                                                                                                                                                                                                                                                        |
 | The cursor rectangle moves only while a preedit shows                                       | GNOME Shell passes each rectangle through IBus to the window of candidates, which shows only while text is composed; a rectangle for every key made every key 0.5 ms slower (Measurements)                                                                                                                                                                                                               |
 | Color emoji come in two steps, bitmaps first                                                | Ubuntu, the first target (vision 4), ships bitmaps; COLRv1 needs a painter of gradients and blend modes, a step of its own                                                                                                                                                                                                                                                                               |
+| Emoji ask for the family `emoji` without asking for color                                   | Pango asks for color after variation selector 16, but the fontconfig crate adds no boolean to a pattern, and fontconfig's rules put the color font first in that family anyway                                                                                                                                                                                                                           |
+| A color glyph shrinks to fit the cells of its cluster, from any chain                       | A glyph wider than its cells would cover the next cell, which belongs to another character; a symbol that only the color font covers reaches it through the fallback list of the text too                                                                                                                                                                                                                |
+| A cluster drawn from a color font draws its first glyph only                                | The other glyphs of a sequence that the font cannot join would lie over the first one in the same cells                                                                                                                                                                                                                                                                                                  |
+| The atlas and the pipeline of color glyphs wait for the first color glyph                   | A terminal without emoji pays for no texture and no pipeline                                                                                                                                                                                                                                                                                                                                             |
 | The maintainer checks M6 on Ubuntu 26.04 by hand                                            | As for M4 and M5                                                                                                                                                                                                                                                                                                                                                                                         |
 | The tabs live in a SQLite database, each with a random id that follows it                   | The history of the tabs to come is to be searched and encrypted (ADR 0005)                                                                                                                                                                                                                                                                                                                               |
 | Quitting writes the session before the tabs close                                           | A directory changed without OSC 7 shows only in `/proc`, and `cd /tmp` followed by `rappel quit` would lose it otherwise                                                                                                                                                                                                                                                                                 |
@@ -603,6 +627,13 @@ rappel installed by `cargo xtask install-dev`:
   key passes through IBus before it reaches rappel, and IBus composes
   dead keys. Until now keys came straight from GNOME Shell and rappel
   composed them, as it still does with keyboard layouts alone.
+- From step 11 a cluster that calls for an emoji takes the font of the
+  family `emoji`, and a glyph of a color font, from that family or from
+  the fallback list of the text, is drawn in its own colors and shrunk to
+  its cells. Until now a cluster took the font that covered its first
+  character for text, in the color of the text, and a font with color
+  bitmaps only drew nothing. The first color glyph makes the frame place
+  every row again, once.
 - From step 13 what shows through a translucent band is blurred where the
   compositor offers it. Until now it showed sharp.
 
@@ -678,7 +709,7 @@ runs, and the reference client measured 3.1 to 3.8 ms.
 - [x] The bell and notifications
 - [x] Marks on tabs
 - [x] Input methods
-- [ ] Color emoji from bitmaps
+- [x] Color emoji from bitmaps
 - [ ] Color emoji from COLR
 - [ ] Blur
 - [ ] Packages
