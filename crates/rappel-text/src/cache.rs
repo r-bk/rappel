@@ -2,7 +2,7 @@ use std::{collections::HashMap, rc::Rc};
 
 use crate::{
     Antialias, Bitmap, Error, Face, FaceId, HintStyle, Icon, LcdFilter, PHASES, RenderOptions,
-    errors::ErrorKind,
+    Room, errors::ErrorKind,
 };
 
 const SLOT_BYTES: usize = size_of::<GlyphKey>() + size_of::<Slot>() + size_of::<Bitmap>();
@@ -22,6 +22,12 @@ enum Key {
         lcd_filter: LcdFilter,
         autohint: bool,
         bitmaps: bool,
+    },
+    Color {
+        face: FaceId,
+        glyph: u32,
+        size: u32,
+        room: Room,
     },
     Drawn {
         ch: char,
@@ -46,6 +52,15 @@ impl GlyphKey {
             lcd_filter: options.lcd_filter,
             autohint: options.autohint,
             bitmaps: options.bitmaps,
+        })
+    }
+
+    pub fn color(face: &Face, glyph: u32, pixels: f64, room: Room) -> Self {
+        GlyphKey(Key::Color {
+            face: face.id(),
+            glyph,
+            size: (pixels * 64.0).round() as u32,
+            room,
         })
     }
 
@@ -188,8 +203,9 @@ mod tests {
 
     // Exercises each part of a glyph key.
     // Simulates the glyph of one cell drawn by another load of its font,
-    // as another glyph, at another size, at another subpixel phase, and with
-    // other render options.
+    // as another glyph, at another size, at another subpixel phase, and
+    // with other render options, and a color glyph fitted to cells of two
+    // sizes.
     #[test]
     fn tells_glyphs_apart_by_each_part_of_the_key() {
         // Make the key of one glyph.
@@ -252,6 +268,18 @@ mod tests {
         for other in changed {
             assert_ne!(other, key);
         }
+        // A color glyph of the same face, number and size has a key of
+        // its own, and two rooms of other sizes make two keys.
+        let wide = Room {
+            width: 20,
+            height: 22,
+            ascent: 17,
+        };
+        let color = GlyphKey::color(&face, 36, 17.0, wide);
+        assert_ne!(color, key);
+        assert_eq!(color, GlyphKey::color(&face, 36, 17.0, wide));
+        let narrow = Room { width: 10, ..wide };
+        assert_ne!(color, GlyphKey::color(&face, 36, 17.0, narrow));
     }
 
     // Exercises the keys of glyphs that rappel-text draws itself.

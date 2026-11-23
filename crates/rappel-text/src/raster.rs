@@ -54,6 +54,13 @@ impl Format {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Room {
+    pub width: u32,
+    pub height: u32,
+    pub ascent: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bitmap {
     pub format: Format,
@@ -95,6 +102,10 @@ pub trait Rasterizer {
     fn advance(&mut self, glyph: u32) -> Result<f64, Error>;
 
     fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error>;
+
+    fn render_within(&mut self, glyph: u32, x_phase: u8, _room: Room) -> Result<Bitmap, Error> {
+        self.render(glyph, x_phase)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -159,6 +170,14 @@ impl Rasterizer for Raster {
             #[cfg(feature = "freetype")]
             Raster::FreeType(raster) => raster.render(glyph, x_phase),
             Raster::Skrifa(raster) => raster.render(glyph, x_phase),
+        }
+    }
+
+    fn render_within(&mut self, glyph: u32, x_phase: u8, room: Room) -> Result<Bitmap, Error> {
+        match self {
+            #[cfg(feature = "freetype")]
+            Raster::FreeType(raster) => raster.render_within(glyph, x_phase, room),
+            Raster::Skrifa(raster) => raster.render_within(glyph, x_phase, room),
         }
     }
 }

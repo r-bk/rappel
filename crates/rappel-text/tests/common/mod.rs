@@ -79,8 +79,15 @@ pub struct Image {
 
 impl Image {
     pub fn encode(&self) -> Vec<u8> {
-        let magic = if self.channels == 1 { "P5" } else { "P6" };
-        let mut out = format!("{magic}\n{} {}\n255\n", self.width, self.height).into_bytes();
+        let mut out = match self.channels {
+            1 => format!("P5\n{} {}\n255\n", self.width, self.height),
+            3 => format!("P6\n{} {}\n255\n", self.width, self.height),
+            _ => format!(
+                "P7\nWIDTH {}\nHEIGHT {}\nDEPTH {}\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",
+                self.width, self.height, self.channels
+            ),
+        }
+        .into_bytes();
         out.extend_from_slice(&self.data);
         out
     }

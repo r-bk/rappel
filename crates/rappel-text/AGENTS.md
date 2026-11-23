@@ -65,6 +65,10 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   it by the text over the strike. The PNG decoder refuses an image whose
   header asks for more than 16 MiB or 2048 px on a side before it reads
   it, and no side of a scaled bitmap passes 1024 px.
+- `render_within` fits a color bitmap to a `Room`, the cells of its
+  cluster: smaller when it would not fit, and moved inside it. A glyph
+  drawn from outlines ignores the room. The key of a fitted bitmap is
+  `GlyphKey::color`, which names the room and no subpixel phase.
 - `GlyphCache` holds no more bytes than its limit when it returns: past the
   limit it drops the least recently used glyphs, down to three quarters of
   it. It keeps a glyph that failed to render too, so that the failure is

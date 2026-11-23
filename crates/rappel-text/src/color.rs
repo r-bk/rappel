@@ -2,7 +2,7 @@ use std::io::Cursor;
 
 use skrifa::font::glyph::bitmap::{BitmapGlyph, Origin, Pixels};
 
-use crate::{Bitmap, Error, Format, errors::kind::*};
+use crate::{Bitmap, Error, Format, errors::kind::*, raster::Room};
 
 const PNG_BYTES: usize = 16 * 1024 * 1024;
 const PNG_SIDE: u32 = 2048;
@@ -19,7 +19,12 @@ pub(crate) fn is_color(glyph: &BitmapGlyph) -> bool {
     matches!(glyph.pixels(), Pixels::Png(_) | Pixels::Bgra(_))
 }
 
-pub(crate) fn render(glyph: &BitmapGlyph, units_per_em: u16, pixels: f64) -> Result<Bitmap, Error> {
+pub(crate) fn render(
+    glyph: &BitmapGlyph,
+    units_per_em: u16,
+    pixels: f64,
+    room: Option<Room>,
+) -> Result<Bitmap, Error> {
     let image = match glyph.pixels() {
         Pixels::Png(bytes) => decode_png(bytes).map_err(|error| {
             let glyph = glyph.glyph().to_u32();
@@ -38,7 +43,7 @@ pub(crate) fn render(glyph: &BitmapGlyph, units_per_em: u16, pixels: f64) -> Res
         glyph.height(),
         units,
     );
-    Ok(fit(&image, strike, pixels / ppem))
+    Ok(fit(&image, strike, pixels / ppem, room))
 }
 
 fn corner(origin: Origin, inner: [i32; 2], outer: [i32; 2], height: u32, units: f64) -> Strike {
@@ -58,18 +63,34 @@ pub(crate) struct Strike {
     pub(crate) top: f64,
 }
 
-pub(crate) fn fit(image: &Image, strike: Strike, scale: f64) -> Bitmap {
-    if image.width == 0 || image.height == 0 || !scale.is_finite() || scale <= 0.0 {
+pub(crate) fn fit(image: &Image, strike: Strike, scale: f64, room: Option<Room>) -> Bitmap {
+    let empty = room.is_some_and(|room| room.width == 0 || room.height == 0);
+    if image.width == 0 || image.height == 0 || empty || !scale.is_finite() || scale <= 0.0 {
         return Bitmap::empty(Format::Color);
     }
+    let scale = room.map_or(scale, |room| {
+        scale
+            .min(f64::from(room.width) / f64::from(image.width))
+            .min(f64::from(room.height) / f64::from(image.height))
+    });
     let size = |pixels: u32| ((f64::from(pixels) * scale).round() as u32).clamp(1, MAX_SIDE);
-    let (width, height) = (size(image.width), size(image.height));
+    let (mut width, mut height) = (size(image.width), size(image.height));
+    let mut left = (strike.left * scale).round() as i64;
+    let mut top = (strike.top * scale).round() as i64;
+    if let Some(room) = room {
+        width = width.min(room.width);
+        height = height.min(room.height);
+        left = left.clamp(0, i64::from(room.width - width));
+        let below = i64::from(room.height) - i64::from(room.ascent);
+        let lowest = i64::from(height) - below;
+        top = top.clamp(lowest, i64::from(room.ascent).max(lowest));
+    }
     Bitmap {
         format: Format::Color,
         width,
         height,
-        left: (strike.left * scale).round() as i32,
-        top: (strike.top * scale).round() as i32,
+        left: left as i32,
+        top: top as i32,
         data: resample(image, width, height),
     }
 }
@@ -180,7 +201,7 @@ mod tests {
     use skrifa::font::glyph::bitmap::Origin;
 
     use super::{Image, Strike, corner, decode_png, fit, from_bgra};
-    use crate::Format;
+    use crate::{Format, raster::Room};
 
     fn image(width: u32, height: u32, pixel: [u8; 4]) -> Image {
         Image {
@@ -302,29 +323,91 @@ mod tests {
         assert_eq!(image.data, [3, 2, 1, 4, 7, 6, 5, 8]);
     }
 
-    // Exercises the scale of a bitmap: it shrinks by the size of the text
-    // over the size of its strike, with its bearings, and each new pixel
-    // is the average of the pixels it covers.
+    // Exercises the fit of a bitmap to the text: it is scaled by the size
+    // of the text over the size of its strike, at most to the room of its
+    // cells, averaged over the pixels it covers, and moved inside the room.
+    // Without a room it keeps that scale and its bearings.
     // Simulates an emoji of a 128 px strike, as Noto Color Emoji holds
-    // them, drawn at 32 px, and two pixels shrunk into one.
+    // them, drawn at 16 px into two cells of 10 px by 20 px.
     #[test]
-    fn scales_a_bitmap_by_its_strike() {
+    fn fits_a_bitmap_to_its_cells() {
+        let room = Room {
+            width: 20,
+            height: 20,
+            ascent: 16,
+        };
         let strike = Strike {
+            left: 0.0,
+            top: 100.0,
+        };
+        // At 16 px the 128 px square shrinks to 16 px and stays on the
+        // baseline where its strike puts it.
+        let drawn = fit(
+            &image(128, 128, [0, 0, 255, 255]),
+            strike,
+            16.0 / 128.0,
+            Some(room),
+        );
+        assert_eq!(drawn.format, Format::Color);
+        assert_eq!((drawn.width, drawn.height), (16, 16));
+        assert_eq!((drawn.left, drawn.top), (0, 13));
+        assert_eq!(drawn.data.len(), 16 * 16 * 4);
+        assert!(
+            drawn
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| *p == [0, 0, 255, 255])
+        );
+        // At 32 px it would pass its cells, so it shrinks to the room, and
+        // its top moves down to the top of the cells.
+        let drawn = fit(
+            &image(128, 128, [0, 0, 255, 255]),
+            strike,
+            32.0 / 128.0,
+            Some(room),
+        );
+        assert_eq!((drawn.width, drawn.height), (20, 20));
+        assert_eq!((drawn.left, drawn.top), (0, 16));
+        // A bearing that would push it past the right edge is cut back.
+        let right = Strike {
             left: 64.0,
             top: 100.0,
         };
-        // At 32 px the 128 px square shrinks to 32 px, its bearings with
-        // it.
-        let drawn = fit(&image(128, 128, [0, 0, 255, 255]), strike, 32.0 / 128.0);
-        assert_eq!(drawn.format, Format::Color);
-        assert_eq!((drawn.width, drawn.height), (32, 32));
-        assert_eq!((drawn.left, drawn.top), (16, 25));
+        let drawn = fit(
+            &image(128, 128, [0, 0, 255, 255]),
+            right,
+            16.0 / 128.0,
+            Some(room),
+        );
+        assert_eq!(drawn.left, 4);
         // Two columns, one transparent and one opaque, average into half
         // coverage when they shrink into one pixel.
         let mut halves = image(2, 1, [0, 0, 0, 0]);
         halves.data[4..].copy_from_slice(&[200, 100, 0, 255]);
-        let drawn = fit(&halves, strike, 0.5);
-        assert_eq!((drawn.width, drawn.height), (1, 1));
+        let flat = Room {
+            width: 1,
+            height: 1,
+            ascent: 1,
+        };
+        let drawn = fit(&halves, strike, 1.0, Some(flat));
         assert_eq!(drawn.data, [100, 50, 0, 128]);
+        // No room draws nothing.
+        let none = Room {
+            width: 0,
+            height: 20,
+            ascent: 16,
+        };
+        assert_eq!(fit(&halves, strike, 1.0, Some(none)).width, 0);
+        // Without a room the bitmap keeps its scale and its bearings.
+        let drawn = fit(
+            &image(128, 128, [0, 0, 255, 255]),
+            right,
+            32.0 / 128.0,
+            None,
+        );
+        assert_eq!((drawn.width, drawn.height), (32, 32));
+        assert_eq!((drawn.left, drawn.top), (16, 25));
     }
 }
