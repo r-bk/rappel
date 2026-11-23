@@ -181,6 +181,15 @@ The binary (vision 6.1): it wires the library crates together. The root
   the release of a bound key, such as the one that opened it, stay with
   the binding. A key bound to a scroll of the view reaches the program on
   the alternate screen, as in VTE, with its repeats and its release.
+- Text that an input method commits goes where the text of a typed key
+  goes: to the search field, the field of a name or the filter of the
+  tab list while one shows, to nothing while the question before closing
+  busy tabs or the menu of a tab shows, and else to the shell as it is,
+  also under the kitty keyboard protocol. The preedit shows at the cursor
+  of the tab while the terminal has the keys (`Snapshot::show_preedit`),
+  and the fields show none. Before each frame the main loop tells the
+  platform what has the keys, with the cell of the cursor, or the popup of
+  the field, as the caret for the window of candidates.
 - Each tab has its own shell, IO thread, terminal, view and snapshot
   (`Tab` in `tab.rs`). Only the active tab has the focus, is visible to
   its thread and is drawn; a tab that shows again lays out every row,
