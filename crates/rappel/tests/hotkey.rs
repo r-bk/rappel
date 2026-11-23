@@ -54,6 +54,11 @@ fn takes_the_focus_on_the_hotkey() {
             focused(session, reference::APP_ID)
         })
         .unwrap();
+    // Give rappel the time to learn that it lost the focus: GNOME Shell
+    // tells it in a configure that can come later than the hotkey, all the
+    // more since rappel takes text input, and a hotkey that rappel takes
+    // while it still holds the focus hides the band.
+    thread::sleep(Duration::from_millis(500));
     // F11 gives rappel the focus back, while the reference client still
     // runs and would keep the focus without the hotkey's token.
     session.press_key(KEY_F11).unwrap();

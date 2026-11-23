@@ -175,6 +175,11 @@ impl Io {
             .unwrap_or(false)
     }
 
+    pub fn send_text(&self, text: &str) -> bool {
+        self.update(|terminal, input| encode_text(terminal, text, input))
+            .unwrap_or(false)
+    }
+
     pub fn paste(&self, text: &str) -> bool {
         self.update(|terminal, input| encode_paste(terminal, text, input))
             .unwrap_or(false)
@@ -277,6 +282,15 @@ fn encode_key(terminal: &mut Terminal, event: &KeyEvent, input: &mut Vec<u8>) ->
     let before = input.len();
     terminal.encode_key(event, input);
     let scrolled = input.len() > before && terminal.view_offset() > 0;
+    if scrolled {
+        terminal.scroll_view_to_bottom();
+    }
+    scrolled
+}
+
+fn encode_text(terminal: &mut Terminal, text: &str, input: &mut Vec<u8>) -> bool {
+    input.extend_from_slice(text.as_bytes());
+    let scrolled = !text.is_empty() && terminal.view_offset() > 0;
     if scrolled {
         terminal.scroll_view_to_bottom();
     }
@@ -1029,5 +1043,44 @@ mod tests {
         );
         // At the bottom, a paste asks for no frame of its own.
         assert!(!encode_paste(&mut terminal, "ls", &mut input));
+    }
+
+    // Exercises the text that an input method commits: it goes to the
+    // shell as it is, also while the kitty keyboard protocol would encode
+    // a key, and it brings the view to the bottom.
+    // Simulates a user who scrolled back in a program that asked for every
+    // key as an escape code, and then composes a letter with an accent.
+    #[test]
+    fn sends_committed_text_as_it_is_and_jumps_to_the_bottom() {
+        let mut terminal = Terminal::new(10, 3);
+        terminal.advance(b"\x1b[>31u");
+        for line in 1..=10 {
+            terminal.advance(format!("{line}\r\n").as_bytes());
+        }
+        terminal.scroll_view_up(4);
+        let mut input = Vec::new();
+        // No text sends nothing and leaves the view where it is.
+        assert!(!encode_text(&mut terminal, "", &mut input));
+        assert_eq!((terminal.view_offset(), input.len()), (4, 0));
+        // The letter goes as its UTF-8 bytes, where the key of the same
+        // letter goes as an escape code, and the view comes to the bottom.
+        assert!(encode_text(&mut terminal, "\u{e9}", &mut input));
+        assert_eq!(
+            (terminal.view_offset(), input.as_slice()),
+            (0, "\u{e9}".as_bytes())
+        );
+        let key = KeyEvent {
+            key: Key::Char('\u{e9}'),
+            action: KeyAction::Press,
+            mods: Mods::default(),
+            consumed: Mods::default(),
+            text: "\u{e9}".to_owned(),
+            base: None,
+        };
+        input.clear();
+        encode_key(&mut terminal, &key, &mut input);
+        assert!(input.starts_with(b"\x1b["));
+        // At the bottom, text asks for no frame of its own.
+        assert!(!encode_text(&mut terminal, "a", &mut input));
     }
 }

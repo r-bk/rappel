@@ -38,8 +38,9 @@ use std::{
 };
 
 use rappel_linux::{
-    Anchor, Claim, Desktop, Event, Forwarded, Name, Platform, PlatformOptions, PointerKind,
-    PointerShape, Request, Requests, Scopes, Selection, Shortcut, TitlebarAction, Waker, Watch,
+    Anchor, Caret, Claim, Desktop, Event, Forwarded, InputPurpose, Name, Platform, PlatformOptions,
+    PointerKind, PointerShape, Preedit, Request, Requests, Scopes, Selection, Shortcut, TextInput,
+    TitlebarAction, Waker, Watch,
 };
 use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
@@ -383,6 +384,7 @@ fn run(
     let mut rung = None;
     let mut dropped = None;
     let mut keyed = false;
+    let mut preedit: Option<Preedit> = None;
     let mut tab_clicks = TabClicks::new(desktop.double_click);
     let mut hovered: Option<TabHit> = None;
     let mut press: Option<Press> = None;
@@ -650,7 +652,27 @@ fn run(
                         }
                     }
                 }
-                Event::Preedit(_) | Event::Committed(_) => {}
+                Event::Preedit(shown) => {
+                    preedit = shown;
+                    pending = true;
+                }
+                Event::Committed(text) => {
+                    blink.key(Instant::now());
+                    keyed = true;
+                    pending = true;
+                    if closer.is_asking() || menu_tab.is_some() {
+                        continue;
+                    }
+                    if finder.is_open() {
+                        finder.type_text(&text, &tabs);
+                    } else if naming.is_some() {
+                        field.push(&text);
+                    } else if listing {
+                        list.push(&text);
+                    } else if let Some(Tab { io, .. }) = tabs.get(active).filter(|_| !respawn) {
+                        io.send_text(&text);
+                    }
+                }
                 Event::NoticeClicked(id) => {
                     if let Some(index) = tabs.iter().position(|tab| tab.id.to_string() == id) {
                         tracing::info!(tab = index, "a click on a notification shows its tab");
@@ -1711,6 +1733,11 @@ fn run(
             pending = false;
             continue;
         }
+        let fields = finder.is_open() || naming.is_some() || listing;
+        let typing = !closer.is_asking() && menu_tab.is_none() && !fields;
+        if let (true, Some(preedit)) = (typing, &preedit) {
+            snapshot.show_preedit(&preedit.text, preedit.caret.clone());
+        }
         blink.set_cursor(blink::Cursor::of(snapshot), now);
         blinked = blink.cursor_shown(now);
         view.set_cursor_shown(blinked);
@@ -1809,6 +1836,29 @@ fn run(
         scene.background.a = alpha;
         scene.opacity = toggle.opacity(now) as f32;
         scene.zoom = toggle.zoom(now) as f32;
+        let input = match (typing, fields, &scene.popup) {
+            (true, _, _) => {
+                let cursor = snapshot.cursor();
+                let cell = fonts.cell(scale)?;
+                let grid = frame.grid();
+                let at = Area {
+                    x: grid.x + i32::from(cursor.col) * cell.width as i32,
+                    y: grid.y + i32::from(cursor.row) * cell.height as i32,
+                    width: cell.width,
+                    height: cell.height,
+                };
+                Some(TextInput {
+                    purpose: InputPurpose::Terminal,
+                    caret: caret(at, scale),
+                })
+            }
+            (false, true, Some(popup)) => Some(TextInput {
+                purpose: InputPurpose::Field,
+                caret: caret(popup.frame.area, scale),
+            }),
+            (false, _, _) => None,
+        };
+        platform.set_text_input(input);
         platform.request_frame();
         pending = renderer.present(&scene)? == Presented::Skipped;
         if !pending {
@@ -2170,6 +2220,19 @@ fn grid_size(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
     })
 }
 
+fn caret(area: Area, scale: f64) -> Caret {
+    let logical = |device: i32| f64::from(device) / scale;
+    let (left, top) = (logical(area.x).floor(), logical(area.y).floor());
+    let right = logical(area.x + area.width as i32).ceil();
+    let bottom = logical(area.y + area.height as i32).ceil();
+    Caret {
+        x: left as i32,
+        y: top as i32,
+        width: (right - left) as i32,
+        height: (bottom - top) as i32,
+    }
+}
+
 fn copy(platform: &mut Platform, focused: bool, target: CopyTarget, text: String) {
     if !focused {
         tracing::info!(
@@ -2443,5 +2506,32 @@ mod tests {
         assert!(lines.contains(&"After=graphical-session.target"));
         assert!(lines.contains(&"AssertEnvironment=WAYLAND_DISPLAY"));
         assert!(lines.contains(&"WantedBy=graphical-session.target"));
+    }
+
+    // Exercises the cursor rectangle that rappel gives the input method:
+    // the device pixels of a cell turn into the logical pixels that cover
+    // it whole, so the window of candidates opens next to the cell.
+    // Simulates a cell of 10 by 21 px at the scales 1, 1.25 and 1.5.
+    #[test]
+    fn covers_the_cell_with_the_caret_in_logical_pixels() {
+        let cell = Area {
+            x: 25,
+            y: 43,
+            width: 10,
+            height: 21,
+        };
+        let caret_at = |x, y, width, height| Caret {
+            x,
+            y,
+            width,
+            height,
+        };
+        // At scale 1 the rectangle is the cell.
+        assert_eq!(caret(cell, 1.0), caret_at(25, 43, 10, 21));
+        // At 1.25 the top edge at 34.4 and the bottom one at 51.2 round
+        // outward, to 34 and 52.
+        assert_eq!(caret(cell, 1.25), caret_at(20, 34, 8, 18));
+        // At 1.5 every edge falls between two pixels and rounds outward.
+        assert_eq!(caret(cell, 1.5), caret_at(16, 28, 8, 15));
     }
 }

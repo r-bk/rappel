@@ -200,13 +200,44 @@ fn wait_busy(session: &mut Session, shell: u32) {
         .unwrap();
 }
 
-// Waits until rappel has asked as many times as given, as its log counts.
+// Waits until rappel has asked as many times as given, as its log counts,
+// and has turned text input off for the question.
 fn wait_asked(session: &mut Session, before: &str, times: usize) {
     let asked = format!("so rappel asks before it {before}");
     session
         .wait_for("rappel to ask", |session| {
             let log = fs::read_to_string(session.dir().join("log/rappel")).unwrap_or_default();
             Ok((log.matches(&asked).count() >= times).then_some(()))
+        })
+        .unwrap();
+    wait_text_input_off(session);
+}
+
+// Waits until rappel has turned text input off, as GNOME Shell's input
+// method shows. Until then keys pass through IBus, and a key that IBus
+// still holds when text input turns off reaches rappel after the keys
+// that follow it, which skip IBus.
+fn wait_text_input_off(session: &mut Session) {
+    session
+        .wait_for("rappel to turn text input off", |session| {
+            let off: bool = session.eval("Main.inputMethod._currentFocus === null")?;
+            Ok(off.then_some(()))
+        })
+        .unwrap();
+}
+
+// Waits until rappel has asked for text input for a field, as GNOME
+// Shell's input method shows, which tells that rappel took the keys that
+// open the field. Until then a click can reach rappel before keys that
+// IBus still holds.
+fn wait_text_input_field(session: &mut Session) {
+    session
+        .wait_for("rappel to ask for text input for a field", |session| {
+            let field: bool = session.eval(
+                "Main.inputMethod._currentFocus !== null
+                    && Main.inputMethod._purpose === imports.gi.IBus.InputPurpose.FREE_FORM",
+            )?;
+            Ok(field.then_some(()))
         })
         .unwrap();
 }
@@ -781,9 +812,11 @@ fn opens_and_closes_tabs_from_the_menu_of_a_tab() {
     let (x, y) = bar.at(32.0);
     let new_tab = (x + 47.0, y - 110.0 + 7.0 + 16.0);
     let close = (new_tab.0, new_tab.1 + 64.0);
-    // A right click on the tab opens its menu, which takes the letters
-    // typed, and a click on New Tab opens a second tab, which shows.
+    // A right click on the tab opens its menu, which turns text input off
+    // and takes the letters typed, and a click on New Tab opens a second
+    // tab, which shows.
     click(&session, (x, y), BTN_RIGHT);
+    wait_text_input_off(&mut session);
     type_text(&session, "xyz");
     click(&session, new_tab, BTN_LEFT);
     tabs.wait_for_shells(&mut session, 2);
@@ -798,6 +831,7 @@ fn opens_and_closes_tabs_from_the_menu_of_a_tab() {
     chord(&session, &[KEY_LEFTALT], KEY_2);
     assert_eq!(tabs.ask(&mut session), second);
     click(&session, (x, y), BTN_RIGHT);
+    wait_text_input_off(&mut session);
     session.press_key(KEY_ESC).unwrap();
     assert_eq!(tabs.ask(&mut session), second);
     // A left click on the first tab beside the menu, which starts at the
@@ -809,6 +843,7 @@ fn opens_and_closes_tabs_from_the_menu_of_a_tab() {
     // Down three times and Enter in the menu of the first tab close it;
     // the second tab still shows.
     click(&session, (x, y), BTN_RIGHT);
+    wait_text_input_off(&mut session);
     for _ in 0..3 {
         session.press_key(KEY_DOWN).unwrap();
     }
@@ -822,6 +857,7 @@ fn opens_and_closes_tabs_from_the_menu_of_a_tab() {
     // Escape closes the menu without choosing, and keys reach the shell
     // again; the pointer over Close only selects it.
     click(&session, (x, y), BTN_RIGHT);
+    wait_text_input_off(&mut session);
     session.move_pointer(close.0, close.1).unwrap();
     session.press_key(KEY_ESC).unwrap();
     assert_eq!(tabs.ask(&mut session), second);
@@ -939,12 +975,13 @@ fn renames_a_tab_over_the_titles_of_its_programs() {
     chord(&session, &[KEY_LEFTALT], KEY_1);
     wait_for_title(&mut session, "from menu");
     let first = tabs.ask(&mut session);
-    // With the second tab shown, Ctrl+Shift+R opens its field, and a
-    // click on the first tab, outside the field, closes the field and goes
-    // nowhere else: the second tab still shows.
+    // With the second tab shown, Ctrl+Shift+R opens its field, which
+    // takes text input, and a click on the first tab, outside the field,
+    // closes the field and goes nowhere else: the second tab still shows.
     chord(&session, &[KEY_LEFTALT], KEY_2);
     assert_eq!(tabs.ask(&mut session), second);
     chord(&session, &ctrl_shift, KEY_R);
+    wait_text_input_field(&mut session);
     click(&session, on_tab, BTN_LEFT);
     assert_eq!(tabs.ask(&mut session), second);
     // The shell of the first tab becomes a script that ends when a file

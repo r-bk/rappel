@@ -21,6 +21,7 @@ flowchart LR
     keyboard["keyboard"]
     kernel["Linux kernel"]
     gnome["GNOME Shell<br/>libinput, xkbcommon"]
+    ibus["IBus<br/>the input method"]
     linux["rappel-linux<br/>xkbcommon"]
     main["rappel main loop"]
     vt["rappel-vt<br/>the encoding"]
@@ -28,6 +29,8 @@ flowchart LR
     keyboard -->|a key goes down| kernel
     kernel -->|key code| gnome
     gnome -->|"keymap, keys, modifiers<br/>over Wayland"| linux
+    gnome <-->|"each key, while<br/>text input is on"| ibus
+    gnome -->|"preedit, text<br/>over Wayland"| linux
     linux -->|KeyEvent| main
     main -->|KeyEvent| vt
     vt -->|bytes| main
@@ -43,6 +46,7 @@ flowchart LR
 | 5. Compose                 | `rappel-linux`                        | one character from a dead key and the key after it |
 | 6. Repeat                  | GNOME Shell, or `rappel-linux`        | the repeats of a held key                          |
 | 7. Encode                  | `rappel-vt`                           | the bytes that the program reads                   |
+| 8. Input methods           | IBus, through GNOME Shell             | a preedit and text, in place of the keys it takes  |
 
 ## Words used here
 
@@ -109,6 +113,9 @@ What GNOME Shell does for rappel:
   and after a key that changes the modifiers, the new modifiers (part 3).
 - **It repeats a held key.** On GNOME 50 and 51 it sends the repeats
   itself (part 6).
+- **It passes each key through the input method**, IBus, while rappel
+  has text input enabled, and sends what IBus composes as a preedit and
+  text (part 8).
 - **It sends the hotkey**, through the GlobalShortcuts portal rather than
   `wl_keyboard`, also while rappel is hidden
   ([The hotkey](#the-hotkey)).
@@ -398,12 +405,11 @@ before the file of the system for that locale
 ([xkbcommon-compose.h](https://github.com/xkbcommon/libxkbcommon/blob/xkbcommon-1.13.2/include/xkbcommon/xkbcommon-compose.h#L180-L218)).
 Without a table, rappel says so in the log, and dead keys do not compose.
 
-rappel composes itself because GNOME Shell passes keys through an input
-method only for a client that enables text-input-v3
-([meta-wayland-text-input.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-text-input.c#L1166-1190)).
-
-> Not built yet: input methods, such as those for Chinese or Japanese,
-> come through text-input-v3 in M6 (vision 1.1, 21).
+While rappel has text input enabled, GNOME Shell passes every key
+through IBus first, and IBus composes dead keys itself (part 8): rappel
+then sees none of the keys of a sequence. rappel composes on a compositor
+without text-input-v3, with no input method running, and while text input
+is off, such as while the question before closing busy tabs shows.
 
 ## 6. Repeats
 
@@ -666,6 +672,90 @@ before the bindings, so that a binding never takes them. The repeats and
 the release of a bound key, such as the one that opened them, stay with
 its binding, so that holding Ctrl+Shift+R types nothing into the field.
 
+## 8. Input methods
+
+An input method turns keys into text that a keyboard cannot type key by
+key, such as Chinese, Japanese or Korean, or a letter with an accent from
+a dead key. On GNOME it is IBus, and even a plain layout is an engine of
+IBus
+([keyboard.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/status/keyboard.js#L510-L524)).
+A program reaches it through the compositor, with text-input-v3
+([text-input-v3](https://wayland.app/protocols/text-input-unstable-v3)),
+which Mutter 50 serves in version 1 and Mutter 51 in version 2
+([meta-wayland-versions.h](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-versions.h#L51)).
+
+1. **rappel enables text input.** When the keyboard focus comes to its
+   toplevel, GNOME Shell sends the `enter` of text input too. rappel then
+   enables it for what has the keys: the terminal, with the purpose
+   `terminal`, or the search field, the field of a name or the filter of
+   the tab list, with the purpose `normal`. While the question before
+   closing busy tabs or the menu of a tab shows, nothing takes text, and
+   rappel disables it (`Platform::set_text_input`,
+   `crates/rappel-linux/src/text_input.rs`).
+2. **GNOME Shell asks IBus about each key.** From then on it gives every
+   key to IBus first, and waits for the answer
+   ([inputMethod.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/inputMethod.js#L404-L433)).
+   A key that IBus takes never reaches rappel as a key. A key that it
+   does not take, such as Enter or Ctrl+C, comes back after that round
+   trip as a key event
+   ([clutter-input-method.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/clutter/clutter/clutter-input-method.c#L384-L408)),
+   and takes parts 1 to 7. A click, or a key after rappel disables text
+   input, skips IBus
+   ([meta-wayland-text-input.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-text-input.c#L1165-L1190)),
+   so it can reach rappel before a key that IBus still holds. Only input
+   faster than the round trip sees that, such as that of the harness
+   tests, which wait for rappel to take a key first.
+3. **IBus answers with a preedit and text.** The preedit is the text
+   being composed; the text is what IBus has composed. The segment that
+   the input method converts comes as a hint on the preedit, of the kind
+   `selection`
+   ([meta-wayland-text-input.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-text-input.c#L195-L221)).
+   All of it applies at a `done` event, the text first (`Ime` in
+   `text_input.rs`).
+4. **rappel types the text and shows the preedit.** The text goes to the
+   shell as it is, also under the kitty keyboard protocol, as foot and
+   Ghostty send it, or to the field that has the keys. The preedit shows
+   over the row of the cursor, underlined, with the cursor as a bar at
+   its caret, and a part that the input method selects shows reversed
+   (`Snapshot::show_preedit` in `crates/rappel-vt/src/snapshot.rs`). The
+   fields show no preedit.
+5. **rappel tells where the caret is.** It sends the cell of the cursor,
+   or the field, as the cursor rectangle, so that the window of
+   candidates opens next to it: when it enables text input, as a preedit
+   starts, and before each frame while the preedit shows. GNOME Shell
+   passes each rectangle through IBus to that window, so a rectangle for
+   every key typed would slow every key.
+
+A dead key on a German layout, then e, while the shell waits for a
+command, as the harness test `types_text_from_the_input_method` in
+`crates/rappel/tests/input_method.rs` types them:
+
+```mermaid
+sequenceDiagram
+    participant Shell as GNOME Shell
+    participant IBus
+    participant Linux as rappel-linux
+    participant Main as rappel main loop
+    Shell->>IBus: dead_acute pressed
+    IBus-->>Shell: taken, preedit: the accent
+    Shell->>Linux: preedit_string, done
+    Linux->>Main: Preedit: the accent
+    Shell->>IBus: e pressed
+    IBus-->>Shell: taken, text: e with an acute
+    Shell->>Linux: preedit_string empty, commit_string, done
+    Linux->>Main: Committed: e with an acute
+    Linux->>Main: Preedit: none
+    Main->>Main: queue the text for the IO thread and the PTY
+    Shell->>IBus: Enter pressed
+    IBus-->>Shell: not taken
+    Shell->>Linux: key 28 pressed
+    Linux->>Main: KeyEvent Enter, Press
+```
+
+The round trip through IBus adds to the latency of every key, also of
+those that IBus does not take; the plan of M6, `docs/plans/daily.md`,
+step 10, records what it costs.
+
 ## The focus
 
 GNOME Shell sends keys only to the window with the keyboard focus. rappel
@@ -679,7 +769,8 @@ part 6).
   forgets the keys it saw pressed and drops the modifiers held, keeping
   the locks (`Keys::leave`). A key held while the focus leaves gets no
   release. The pointer takes its modifiers from the keyboard, so a click
-  on the band after Alt+Tab carries no Alt.
+  on the band after Alt+Tab carries no Alt. Text input leaves with the
+  focus, and a preedit that shows ends (part 8).
 - **The binary learns about the focus from the window**, not from
   `wl_keyboard`: GNOME Shell marks the window activated in its configure
   events, and `rappel-linux` passes the change on as `Event::Focus`
@@ -792,6 +883,8 @@ classDiagram
     class Event {
         <<rappel-linux>>
         Key(KeyEvent)
+        Preedit(preedit)
+        Committed(text)
         Focus(bool)
         Request(request, token)
     }
@@ -821,6 +914,11 @@ classDiagram
         state
         modifiers
     }
+    class Ime {
+        <<rappel-linux>>
+        +update(wanted) bool
+        +done() applied
+    }
     class KeyEvent {
         <<rappel-vt>>
     }
@@ -829,6 +927,7 @@ classDiagram
         +encode_key(event, out)
     }
     Platform ..> Event : gives
+    Ime ..> Event : preedit and text
     KeyboardEvents ..> Keys : feeds
     KeyboardEvents ..> Repeat : passes presses and releases
     Repeat ..> Keys : passes presses and releases
@@ -843,6 +942,10 @@ classDiagram
   `Repeat`.
 - `Keys` holds the xkbcommon context, the compose state, the `Layout` of
   the current keymap, the keys it saw pressed, and the repeat rate.
+- `Ime` holds the text input of the seat in
+  `crates/rappel-linux/src/text_input.rs`: what rappel last enabled, and
+  the preedit and the text that wait for `done`. `TextInputEvents` in
+  `wayland.rs` hands it the events of text input.
 - `Layout` holds the keymap, the state that mirrors GNOME Shell's, and the
   real modifiers under each modifier of the protocol.
 - `Terminal` keeps the modes and the kitty flags that decide the encoding.
@@ -863,3 +966,4 @@ unsafe code outside `rappel-unsafe` and any log of what the user types.
   and the [wl_keyboard](https://wayland.app/protocols/wayland#wl_keyboard)
   interface.
 - `docs/rendering.md` for what happens on screen after a key.
+- `docs/plans/daily.md`, step 10, for input methods.

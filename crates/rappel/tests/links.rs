@@ -128,7 +128,21 @@ fn opens_links_on_ctrl_click() {
     // The file link of another host opens nothing.
     session.move_pointer(file.0, file.1).unwrap();
     click(&session, file);
+    // Back over the OSC 8 link the tooltip shows while Ctrl is held, and
+    // goes when Ctrl is released, which tells that rappel took the release
+    // before the clicks that follow.
+    session.move_pointer(gnome.0, gnome.1).unwrap();
+    session
+        .wait_for("the tooltip", |session| {
+            Ok((tooltip(session) > 50).then_some(()))
+        })
+        .unwrap();
     session.release_key(KEY_LEFTCTRL).unwrap();
+    session
+        .wait_for("no tooltip", |session| {
+            Ok((tooltip(session) == 0).then_some(()))
+        })
+        .unwrap();
     // Without Ctrl a click opens nothing more, also after a while.
     click(&session, gnome);
     click(&session, host);
