@@ -372,7 +372,8 @@ for the script of the text, and asks for emoji in the family `emoji`
 ([pangofc-fontmap.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/pangofc-fontmap.c#L2157-L2158),
 [itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L834-L859),
 [itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L920-L934)).
-rappel does neither.
+rappel adds no language, and asks for emoji in the family `emoji` too
+(Color emoji, below).
 
 Bold, italic and bold italic text have chains of their own, so the font
 for a bold character is asked for in bold. rappel draws TrueType and CFF
@@ -387,15 +388,16 @@ box with a question mark or a cross in it
 
 The font of a cell is the font of its first character, and harfrust shapes
 the whole cluster in it. So a combining accent that this font lacks shows
-as glyph 0, and emoji joined by U+200D that the font cannot draw as one
-glyph show as their parts, one after another.
+as glyph 0. A font with color bitmaps is the exception: it draws only the
+first glyph of the cluster (Color emoji, below).
 
 A glyph from another font is drawn at the size in pixels of the main font,
 from the left edge of its cell, on the baseline of the main font
 (`Fonts::place` in `crates/rappel-ui/src/fonts.rs`). Cells keep the size
 that the main font gives them (part 2). rappel does not shrink, center or
-cut a glyph to fit its cells, so a glyph wider than its cells reaches into
-the next one.
+cut a glyph of outlines to fit its cells, so such a glyph wider than its
+cells reaches into the next one. A color bitmap is fitted to its cells
+(Color emoji, below).
 
 When the rasterizer cannot set a font up at the size of the text, or
 cannot draw a glyph, the cell shows no glyph (`TerminalView::scene`).
@@ -407,16 +409,43 @@ that rappel picks for it, and fails on any other font with bitmaps only
 at a size it has no bitmap for
 ([ttdriver.c](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/src/truetype/ttdriver.c#L349-L413)).
 
-> Not built yet: color emoji, in M6 (vision 1.1, 9 and 21). rappel draws
-> glyphs in the color of the text only, and does not ask fontconfig for
-> color. An emoji that a font with outlines has, such as DejaVu Sans, is
-> drawn like a letter. An emoji that only a color font has can leave its
-> cell empty: Noto Color Emoji, for one, holds its emoji as color bitmaps
-> ([noto-emoji](https://github.com/googlefonts/noto-emoji/blob/07f4da8b2217c125fc7aff00a92dac2ffaf60caf/README.md#L19))
-> and has no outlines. skrifa draws none of them. With FreeType even a
-> bitmap of the right size would come out gray, because FreeType gives
-> color only with `FT_LOAD_COLOR`, which rappel does not pass
-> ([freetype.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/freetype.h#L3419-L3428)).
+### Color emoji
+
+A cell whose cluster calls for an emoji takes its font from a chain of
+its own, for the family `emoji`, as Pango asks for one
+([itemize.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.58.0/pango/itemize.c#L920-L934)).
+A cluster calls for an emoji when its first character shows as an emoji
+by default, such as a face, or when it holds variation selector 16, a
+keycap or a skin tone, unless it holds variation selector 15
+([UTS #51](https://www.unicode.org/reports/tr51/#Presentation_Style))
+(`is_emoji` in `crates/rappel-text/src/emoji.rs`). On Ubuntu fontconfig
+gives Noto Color Emoji for that family, which holds its emoji as PNG
+images in its CBDT table, in one strike of 109 pixels per em
+([noto-emoji](https://github.com/googlefonts/noto-emoji/blob/07f4da8b2217c125fc7aff00a92dac2ffaf60caf/README.md#L19)).
+
+1. **Decode the image.** skrifa hands the PNG over as it is, and rappel
+   decodes it with the `png` crate into RGBA with the color premultiplied
+   by the alpha (`crates/rappel-text/src/color.rs`). FreeType, asked with
+   `FT_LOAD_COLOR`, gives the same pixels in BGRA
+   ([freetype.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/freetype.h#L3419-L3428)).
+2. **Scale it.** The image shrinks by the size of the text over the size
+   of its strike, as cairo shrinks it for VTE
+   ([cairo-ft-font.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-ft-font.c#L788-L850)),
+   and further when it would not fit the cells of its cluster: two cells
+   wide for a wide cluster, one for a narrow one, and one cell high. Each
+   new pixel is the average of the pixels it covers.
+3. **Keep it inside its cells.** The strike places the image on the
+   baseline. rappel moves it only as far as it must to stay inside the
+   cells, so it never reaches into the next cell or row
+   (`Fonts::place_in` in `crates/rappel-ui/src/fonts.rs`).
+
+The same steps hold for a glyph of any font with color bitmaps, such as
+a symbol that only the color font covers, since a cluster that does not
+call for an emoji can take that font from the fallback list too. Only
+the first glyph of the cluster is drawn, so a sequence joined by U+200D
+that the font has no glyph for shows its first emoji. The text color
+does not tint a color glyph; its alpha still fades it. A font of color
+layers, COLR, draws nothing yet (`docs/plans/daily.md`, step 12).
 
 ### Characters rappel draws itself
 

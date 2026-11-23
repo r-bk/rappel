@@ -250,6 +250,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - A cell that holds one character that `rappel-text` draws itself, with
   nothing combined with it, gets that drawing in place of a glyph of the
   font, in bold and italic too.
+- A cluster that calls for an emoji (`is_emoji`) takes its font from a
+  chain of its own for the family `emoji`, which `Fonts` makes when the
+  first such cluster comes, in every style alike. A cluster whose font has
+  color bitmaps, from that chain or from the fallback list of the text,
+  draws its first glyph only, fitted to the cells that `place_in` gives:
+  the terminal view gives two for a wide cell and one for a narrow one,
+  and `place` gives two. Other clusters ignore the cells.
 - A glyph that `Fonts` places carries its `GlyphKey` into the scene, so
   that `rappel-render` finds it in its atlas without reading the bitmap.
   So does a glyph that `rappel-text` drew. A bitmap made elsewhere has no
