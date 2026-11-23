@@ -204,6 +204,41 @@ fn names_the_choices_of_a_wrong_name() {
     assert!(messages.contains(&"1:17: edge takes nothing".to_string()));
 }
 
+// Exercises a setting that takes a boolean or a name: either reads as
+// its choice, and anything else is reported with all of them.
+// Simulates a setting that is on, off or follows the desktop, given each,
+// a name it lacks and a number.
+#[test]
+fn reads_a_boolean_or_a_name() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Mode {
+        Auto,
+        On,
+        Off,
+    }
+    // Read five settings, each as a boolean or the name auto.
+    let config = Config::parse(b"a #true\nb #false\nc \"auto\"\nd \"on\"\ne 1\n");
+    let root = config.root();
+    let mode = |key| {
+        root.setting(key).and_then(|value| {
+            value.choice_or_boolean(&[("auto", Mode::Auto)], |on| match on {
+                true => Mode::On,
+                false => Mode::Off,
+            })
+        })
+    };
+    // The booleans and the name read as their choices.
+    assert_eq!(mode("a"), Some(Mode::On));
+    assert_eq!(mode("b"), Some(Mode::Off));
+    assert_eq!(mode("c"), Some(Mode::Auto));
+    // Another name and a number are reported with every choice.
+    assert_eq!(mode("d"), None);
+    assert_eq!(mode("e"), None);
+    let messages = messages(&config);
+    assert!(messages.contains(&"4:3: d takes #true, #false or auto".to_string()));
+    assert!(messages.contains(&"5:3: e takes #true, #false or auto".to_string()));
+}
+
 // Exercises a value that the caller parses.
 // Simulates a setting whose strings only its crate can check, given a
 // string that the crate accepts, one that it refuses, and a number.
