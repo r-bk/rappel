@@ -453,7 +453,8 @@ drawing.
 canvas the size of the icon: the search icon of the tab list is a ring
 with a handle, and the descender of the tab-list button a tilted plate in
 a figure eight with two holes, which carries its turn in 32nds of a half
-turn. Its glyph key is the icon, with the turn, and its size.
+turn, and the buttons of the search field show chevrons 2 px thick that
+point up and down. Its glyph key is the icon, with the turn, and its size.
 
 ### Grayscale and subpixel text
 

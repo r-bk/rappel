@@ -8,17 +8,23 @@ const TILT: f32 = PI / 6.0;
 const SMALL: ((f32, f32), f32, f32) = ((8.0, 3.5), 3.0, 1.25);
 const LARGE: ((f32, f32), f32, f32) = ((8.0, 10.5), 5.0, 3.0);
 const FILLET: f32 = 2.0;
+const CHEVRON_REACH: f32 = 5.0;
+const CHEVRON_WIDTH: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
     Search,
     Descender(u8),
+    Up,
+    Down,
 }
 
 pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
     match icon {
         Icon::Search => search(canvas),
         Icon::Descender(turn) => descender(canvas, turn),
+        Icon::Up => chevron(canvas, true),
+        Icon::Down => chevron(canvas, false),
     }
 }
 
@@ -35,6 +41,22 @@ fn search(canvas: &mut Canvas) {
         (from - side, from + side),
     ]));
     canvas.fill(&circle_path(to, to, unit));
+}
+
+fn chevron(canvas: &mut Canvas, up: bool) {
+    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
+    let (reach, corner) = (CHEVRON_REACH, CHEVRON_WIDTH * FRAC_1_SQRT_2);
+    let end = corner / 2.0;
+    let apex = (16.0 + corner - reach - end) / 2.0;
+    let place = |(x, y): (f32, f32)| (x * unit, if up { y } else { 16.0 - y } * unit);
+    canvas.fill(&polygon(&[
+        place((8.0, apex - corner)),
+        place((8.0 + reach + end, apex + reach - end)),
+        place((8.0 + reach - end, apex + reach + end)),
+        place((8.0, apex + corner)),
+        place((8.0 - reach + end, apex + reach + end)),
+        place((8.0 - reach - end, apex + reach - end)),
+    ]));
 }
 
 fn descender(canvas: &mut Canvas, turn: u8) {
@@ -280,5 +302,49 @@ mod tests {
         // No pixels, or too many, give an empty bitmap.
         assert_eq!(draw_icon(Icon::Descender(0), 0).width, 0);
         assert_eq!(draw_icon(Icon::Descender(0), 5000).width, 0);
+    }
+
+    // Exercises the up and down chevrons.
+    // Simulates both icons at 16 px, the size of the search field's at
+    // scale 1, and at scale 2.
+    #[test]
+    fn draws_chevrons_that_point_up_and_down() {
+        let (up, down) = (draw_icon(Icon::Up, 16), draw_icon(Icon::Down, 16));
+        // Both icons stay inside their square.
+        for bitmap in [&up, &down] {
+            assert!(bitmap.left >= 0 && bitmap.top <= 0);
+            assert!(bitmap.left + bitmap.width as i32 <= 16);
+            assert!(bitmap.height as i32 - bitmap.top <= 16);
+        }
+        let (up, down) = (grid(&up, 16), grid(&down, 16));
+        // The up chevron is a stroke 2 px thick with its tip at the top
+        // middle and the space under the tip empty, its arms ending low at
+        // both sides, and the corners empty.
+        assert!(up[5][7] > 200 && up[5][8] > 200, "the tip");
+        assert_eq!((up[9][7], up[9][8]), (0, 0));
+        assert!(up[10][3] > 150 && up[10][12] > 150, "the arms");
+        assert_eq!((up[0][0], up[0][15], up[15][0], up[15][15]), (0, 0, 0, 0));
+        // Each chevron is the same at both sides, and the down chevron is
+        // the up one upside down.
+        for y in 0..16 {
+            for x in 0..16 {
+                let (a, b) = (up[y][x], up[y][15 - x]);
+                assert!(
+                    a.abs_diff(b) <= 2,
+                    "{a} at {x},{y} and {b} at {},{y}",
+                    15 - x
+                );
+                let (a, b) = (up[y][x], down[15 - y][x]);
+                assert!(
+                    a.abs_diff(b) <= 2,
+                    "{a} at {x},{y} and {b} at {x},{}",
+                    15 - y
+                );
+            }
+        }
+        // At twice the size the icon is about twice as wide and tall.
+        let (small, large) = (draw_icon(Icon::Up, 16), draw_icon(Icon::Up, 32));
+        assert!(large.width.abs_diff(2 * small.width) <= 2);
+        assert!(large.height.abs_diff(2 * small.height) <= 2);
     }
 }
