@@ -6,7 +6,7 @@ use std::{
     },
 };
 
-use skrifa::{Font, font::glyph::bitmap::BitmapSource};
+use skrifa::{Font, ScalerFont, font::glyph::bitmap::BitmapSource};
 
 use crate::{Error, errors::kind::*};
 
@@ -26,6 +26,7 @@ pub struct Face {
     bytes: Arc<Vec<u8>>,
     font: Font,
     color: bool,
+    outlines: bool,
 }
 
 impl Face {
@@ -55,6 +56,9 @@ impl Face {
             font.bitmap_strikes().source(),
             Some(BitmapSource::Sbix | BitmapSource::Cbdt)
         );
+        let outlines = ScalerFont::unhinted(font.clone(), None)
+            .outline_source()
+            .is_some();
         Ok(Self {
             id: FaceId(NEXT_ID.fetch_add(1, Ordering::Relaxed)),
             path: path.to_owned(),
@@ -62,6 +66,7 @@ impl Face {
             bytes,
             font,
             color,
+            outlines,
         })
     }
 
@@ -91,6 +96,10 @@ impl Face {
 
     pub fn has_color(&self) -> bool {
         self.color
+    }
+
+    pub fn has_outlines(&self) -> bool {
+        self.outlines
     }
 }
 
@@ -123,16 +132,17 @@ mod tests {
         assert!(!face.covers('\u{f0000}'));
     }
 
-    // Exercises whether a face tells that it has color bitmaps.
+    // Exercises what a face tells of its glyphs: outlines, color bitmaps,
+    // or both.
     // Simulates the text font and the emoji font of the fixtures: Adwaita
     // Mono has outlines only, the subset of Noto Color Emoji has color
     // bitmaps only.
     #[test]
-    fn tells_color_bitmaps() {
+    fn tells_outlines_from_color_bitmaps() {
         let text = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
-        assert!(!text.has_color());
+        assert!(text.has_outlines() && !text.has_color());
         let emoji = Face::load(Path::new(NOTO_COLOR_EMOJI), 0).unwrap();
-        assert!(emoji.has_color());
+        assert!(emoji.has_color() && !emoji.has_outlines());
     }
 
     // Exercises the id of a face.
