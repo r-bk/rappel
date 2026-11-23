@@ -1,6 +1,8 @@
 mod common;
 
 use common::{Image, check_snapshot, noto_color_emoji, options, pixels};
+#[cfg(feature = "freetype")]
+use rappel_text::FreeType;
 use rappel_text::{
     Antialias, Bitmap, Face, Format, Rasterizer, RenderOptions, Room, Shaper, Skrifa,
     errors::kind::*,
@@ -107,4 +109,43 @@ fn refuses_a_color_font_without_bitmaps() {
     };
     let error = Skrifa::new(&face, &without).err().unwrap();
     assert_eq!(error.kind(), NO_OUTLINES);
+}
+
+// Exercises the FreeType rasterizer on the same emoji as skrifa: it picks
+// the strike by the same rule, loads it in color, and fits it alike.
+// Simulates the grinning face at 13 pt in two cells; the two decoders of
+// PNG may round the premultiplied colors apart by one.
+#[cfg(feature = "freetype")]
+#[test]
+fn freetype_draws_the_color_emoji_of_skrifa() {
+    let face = noto_color_emoji();
+    let glyph = glyph(&face, GRINNING_FACE);
+    let room = room(20, 22, 17);
+    let options = color_options(13.0, 1.0);
+    let ours = Skrifa::new(&face, &options)
+        .unwrap()
+        .render_within(glyph, 0, room)
+        .unwrap();
+    let theirs = FreeType::new(&face, &options)
+        .unwrap()
+        .render_within(glyph, 0, room)
+        .unwrap();
+    assert_eq!(
+        (
+            theirs.format,
+            theirs.width,
+            theirs.height,
+            theirs.left,
+            theirs.top
+        ),
+        (ours.format, ours.width, ours.height, ours.left, ours.top)
+    );
+    let most = ours
+        .data
+        .iter()
+        .zip(&theirs.data)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    assert!(most <= 1, "{most}");
 }

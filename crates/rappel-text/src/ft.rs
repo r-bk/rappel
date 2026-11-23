@@ -4,8 +4,9 @@ use freetype::{Library, Matrix, RenderMode, Vector, bitmap::PixelMode, face::Loa
 
 use crate::{
     Error, Face, HintStyle, LcdFilter,
+    color::{self, Strike},
     errors::kind::*,
-    raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions},
+    raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions, Room},
 };
 
 const IDENTITY: Matrix = Matrix {
@@ -32,6 +33,7 @@ pub struct FreeType {
     format: Format,
     blue_first: bool,
     extents: Extents,
+    strike_scale: Option<f64>,
 }
 
 impl FreeType {
@@ -44,14 +46,28 @@ impl FreeType {
         let ft_face = library
             .new_memory_face2(FontBytes(face.bytes().clone()), index)
             .map_err(setup_failed)?;
-        let size = (options.pixels * 64.0).round() as isize;
-        ft_face
-            .set_char_size(size, size, 0, 0)
-            .map_err(setup_failed)?;
+        let strike = options
+            .bitmaps
+            .then(|| strike(face, options.pixels))
+            .flatten();
+        let strike_scale = match strike {
+            Some((index, ppem)) => {
+                ft_face.select_size(index).map_err(setup_failed)?;
+                Some(options.pixels / ppem)
+            }
+            None => {
+                let size = (options.pixels * 64.0).round() as isize;
+                ft_face
+                    .set_char_size(size, size, 0, 0)
+                    .map_err(setup_failed)?;
+                None
+            }
+        };
         let metrics = ft_face.size_metrics().ok_or(NO_SIZE)?;
+        let scale = strike_scale.unwrap_or(1.0);
         let extents = Extents {
-            ascent: metrics.ascender as f64 / 64.0,
-            descent: -metrics.descender as f64 / 64.0,
+            ascent: metrics.ascender as f64 / 64.0 * scale,
+            descent: -metrics.descender as f64 / 64.0 * scale,
         };
         let (render_mode, format) = match options.antialias {
             Antialias::None => (RenderMode::Mono, Format::Gray),
@@ -65,12 +81,33 @@ impl FreeType {
             face: face.clone(),
             pixels: options.pixels,
             ft_face,
-            load_flags: load_flags(options),
+            load_flags: match strike_scale {
+                Some(_) => LoadFlag::COLOR,
+                None => load_flags(options),
+            },
             render_mode,
             format,
             blue_first,
             extents,
+            strike_scale,
         })
+    }
+
+    fn colored(&mut self, glyph: u32, room: Option<Room>) -> Option<Result<Bitmap, Error>> {
+        let scale = self.strike_scale?;
+        if let Err(error) = self.load(glyph, 0) {
+            return Some(Err(error));
+        }
+        let slot = self.ft_face.glyph();
+        let bitmap = slot.bitmap();
+        if !matches!(bitmap.pixel_mode(), Ok(PixelMode::Bgra)) {
+            return None;
+        }
+        let strike = Strike {
+            left: f64::from(slot.bitmap_left()),
+            top: f64::from(slot.bitmap_top()),
+        };
+        Some(bgra(&bitmap).map(|image| color::fit(&image, strike, scale, room)))
     }
 
     fn load(&mut self, glyph: u32, x_phase: u8) -> Result<(), Error> {
@@ -102,10 +139,14 @@ impl Rasterizer for FreeType {
 
     fn advance(&mut self, glyph: u32) -> Result<f64, Error> {
         self.load(glyph, 0)?;
-        Ok(self.ft_face.glyph().metrics().horiAdvance as f64 / 64.0)
+        let scale = self.strike_scale.unwrap_or(1.0);
+        Ok(self.ft_face.glyph().metrics().horiAdvance as f64 / 64.0 * scale)
     }
 
     fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error> {
+        if let Some(bitmap) = self.colored(glyph, None) {
+            return bitmap;
+        }
         self.load(glyph, x_phase)?;
         let slot = self.ft_face.glyph();
         slot.render_glyph(self.render_mode)
@@ -119,6 +160,45 @@ impl Rasterizer for FreeType {
             glyph,
         )
     }
+
+    fn render_within(&mut self, glyph: u32, x_phase: u8, room: Room) -> Result<Bitmap, Error> {
+        match self.colored(glyph, Some(room)) {
+            Some(bitmap) => bitmap,
+            None => self.render(glyph, x_phase),
+        }
+    }
+}
+
+fn strike(face: &Face, pixels: f64) -> Option<(i32, f64)> {
+    if !face.has_color() || face.has_outlines() {
+        return None;
+    }
+    let strikes = face.font().bitmap_strikes();
+    let chosen = strikes.select(Some(pixels as f32))?.ppem();
+    let index = strikes.iter().position(|strike| strike.ppem() == chosen)?;
+    Some((i32::try_from(index).ok()?, f64::from(chosen)))
+}
+
+fn bgra(bitmap: &freetype::Bitmap) -> Result<color::Image, Error> {
+    let width = usize::try_from(bitmap.width()).unwrap_or(0);
+    let rows = usize::try_from(bitmap.rows()).unwrap_or(0);
+    let stride = bitmap.pitch().unsigned_abs() as usize;
+    let buffer = bitmap.buffer();
+    let mut data = Vec::with_capacity(width * rows * 4);
+    for y in 0..rows {
+        let line = if bitmap.pitch() >= 0 { y } else { rows - 1 - y };
+        let start = line * stride;
+        data.extend_from_slice(
+            buffer
+                .get(start..start + width * 4)
+                .ok_or(UNSUPPORTED_BITMAP)?,
+        );
+    }
+    Ok(color::from_bgra(
+        &data,
+        u32::try_from(width).unwrap_or(0),
+        u32::try_from(rows).unwrap_or(0),
+    ))
 }
 
 fn setup_failed(error: freetype::Error) -> Error {
