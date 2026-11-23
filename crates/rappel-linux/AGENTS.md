@@ -53,6 +53,33 @@ The root `AGENTS.md` applies; these invariants add to it.
   modifiers held at its time.
 - rappel repeats keys itself only when the compositor gives a rate, and
   repeats the last key pressed that the keymap repeats, as Mutter does.
+- rappel takes text from input methods through text-input-v3, at
+  version 2 where the compositor offers it, with one text input for the
+  keyboard of the seat. The binary says with `set_text_input` what has
+  the keys: the terminal, a field, or nothing, with a caret in logical
+  pixels of the surface it draws into. Text input is enabled only while
+  its focus is on the toplevel, not on the About window, and enabled
+  again for each new purpose, as the protocol asks for each new field.
+  A move of the caret alone sends a new cursor rectangle only while a
+  preedit shows, and as one starts: GNOME Shell passes each rectangle
+  through IBus to the window of candidates, which in the harness made
+  every key 0.5 ms slower. The rectangle takes the place of the band in
+  the toplevel. Mutter 51 applies a cursor rectangle at the next commit
+  of the surface with the focus
+  ([meta-wayland-text-input.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-text-input.c#L920-L943)),
+  so with the band rappel commits the toplevel after it, and in window
+  mode it goes with the next frame. The text and the preedit apply at
+  `done`, the text first, as `Event::Committed` and `Event::Preedit`; a
+  preedit that does not change is not reported again, and the leave of
+  the focus ends it, as does text input disabled or enabled again. A
+  caret that cuts a character is hidden. GNOME Shell sends an empty caret
+  ([inputMethod.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/inputMethod.js#L200-L221)),
+  and Mutter sends the segment that the input method selects as a
+  `preedit_hint` of the kind `selection` from version 2
+  ([meta-wayland-text-input.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-text-input.c#L195-L221)),
+  so the first such hint becomes the caret range when the preedit gives
+  none. The terminal asks for the `preedit_shown`
+  hint at version 2, since rappel draws the preedit.
 - A scroll of a wheel reaches the binary in whole steps, and a scroll of
   any other source, such as a touchpad, as its distance in logical
   pixels. A scroll without a source counts as a wheel when it carries
