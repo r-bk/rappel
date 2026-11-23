@@ -1,5 +1,6 @@
 mod cache;
 mod chain;
+mod color;
 mod description;
 mod discovery;
 mod drawn;

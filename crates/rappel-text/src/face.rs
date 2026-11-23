@@ -6,7 +6,7 @@ use std::{
     },
 };
 
-use skrifa::Font;
+use skrifa::{Font, font::glyph::bitmap::BitmapSource};
 
 use crate::{Error, errors::kind::*};
 
@@ -25,6 +25,7 @@ pub struct Face {
     index: u32,
     bytes: Arc<Vec<u8>>,
     font: Font,
+    color: bool,
 }
 
 impl Face {
@@ -50,12 +51,17 @@ impl Face {
             }
             _ => return no_face().into(),
         };
+        let color = matches!(
+            font.bitmap_strikes().source(),
+            Some(BitmapSource::Sbix | BitmapSource::Cbdt)
+        );
         Ok(Self {
             id: FaceId(NEXT_ID.fetch_add(1, Ordering::Relaxed)),
             path: path.to_owned(),
             index,
             bytes,
             font,
+            color,
         })
     }
 
@@ -82,6 +88,10 @@ impl Face {
     pub fn covers(&self, ch: char) -> bool {
         self.font.charmap().map_unicode(ch).is_some()
     }
+
+    pub fn has_color(&self) -> bool {
+        self.color
+    }
 }
 
 #[cfg(test)]
@@ -91,6 +101,10 @@ mod tests {
     const ADWAITA_MONO: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/fixtures/fonts/AdwaitaMono-Regular.ttf"
+    );
+    const NOTO_COLOR_EMOJI: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/fonts/NotoColorEmoji-Subset.ttf"
     );
 
     // Exercises loading a font file from disk and its coverage check.
@@ -107,6 +121,18 @@ mod tests {
         // Check coverage of a Latin letter and of a private-use code point.
         assert!(face.covers('A'));
         assert!(!face.covers('\u{f0000}'));
+    }
+
+    // Exercises whether a face tells that it has color bitmaps.
+    // Simulates the text font and the emoji font of the fixtures: Adwaita
+    // Mono has outlines only, the subset of Noto Color Emoji has color
+    // bitmaps only.
+    #[test]
+    fn tells_color_bitmaps() {
+        let text = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        assert!(!text.has_color());
+        let emoji = Face::load(Path::new(NOTO_COLOR_EMOJI), 0).unwrap();
+        assert!(emoji.has_color());
     }
 
     // Exercises the id of a face.

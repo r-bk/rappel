@@ -401,8 +401,9 @@ When the rasterizer cannot set a font up at the size of the text, or
 cannot draw a glyph, the cell shows no glyph (`TerminalView::scene`).
 rappel remembers a font that the rasterizer could not set up, and does not
 try it again at that scale (`crates/rappel-ui/AGENTS.md`). skrifa draws
-outlines only, so it refuses a font with bitmaps and no outlines. With
-FreeType such a font fails at any size it has no bitmap for
+outlines and color bitmaps, so it refuses a font that has neither, such
+as one with gray bitmaps only. With FreeType a font with bitmaps only
+fails at any size it has no bitmap for
 ([ttdriver.c](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/src/truetype/ttdriver.c#L349-L413)).
 
 > Not built yet: color emoji, in M6 (vision 1.1, 9 and 21). rappel draws

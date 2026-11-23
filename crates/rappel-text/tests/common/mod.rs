@@ -14,8 +14,17 @@ pub const ADWAITA_MONO: &str = concat!(
 
 pub const DPI: f64 = 96.0;
 
+pub const NOTO_COLOR_EMOJI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/fixtures/fonts/NotoColorEmoji-Subset.ttf"
+);
+
 pub fn adwaita_mono() -> Face {
     Face::load(Path::new(ADWAITA_MONO), 0).unwrap()
+}
+
+pub fn noto_color_emoji() -> Face {
+    Face::load(Path::new(NOTO_COLOR_EMOJI), 0).unwrap()
 }
 
 pub fn pixels(points: f64, scale: f64) -> f64 {

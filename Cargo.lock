@@ -1313,6 +1313,7 @@ dependencies = [
  "fontconfig",
  "freetype-rs",
  "harfrust",
+ "png",
  "rappel-unsafe",
  "skrifa",
  "tighterror",
