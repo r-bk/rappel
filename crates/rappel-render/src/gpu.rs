@@ -22,6 +22,7 @@ use crate::{
 };
 
 const FIRST_ATLAS_SIZE: u32 = 1024;
+const FIRST_COLOR_ATLAS_SIZE: u32 = 256;
 const MAX_ATLAS_SIZE: u32 = 4096;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const INSTANCE_STRIDE: u64 = (INSTANCE_WORDS * 4) as u64;
@@ -37,6 +38,11 @@ const GRAY_SHADER: &str = concat!(
     include_str!("shaders/globals.wgsl"),
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/gray.wgsl")
+);
+const COLOR_SHADER: &str = concat!(
+    include_str!("shaders/globals.wgsl"),
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/color.wgsl")
 );
 const LCD_SHADER: &str = concat!(
     "enable dual_source_blending;\n",
@@ -96,6 +102,7 @@ struct Counts {
     under: usize,
     gray: usize,
     lcd: usize,
+    color: usize,
     over: usize,
 }
 
@@ -124,6 +131,7 @@ pub(crate) struct Gpu {
     layout: wgpu::BindGroupLayout,
     gray: Pass,
     lcd: Option<Pass>,
+    color: Option<Pass>,
     shapes: Shapes,
     frames: FramePass,
     slots: Slots,
@@ -284,6 +292,7 @@ impl Gpu {
             layout,
             gray,
             lcd,
+            color: None,
             shapes,
             frames,
             slots,
@@ -356,8 +365,8 @@ impl Gpu {
         ] {
             layer.upload(&self.queue);
         }
-        if let Some(lcd) = &self.lcd {
-            lcd.layer.upload(&self.queue);
+        for pass in self.lcd.iter().chain(&self.color) {
+            pass.layer.upload(&self.queue);
         }
         if self.slots.upload(&self.device, &self.queue) {
             self.bind_tops();
@@ -382,8 +391,8 @@ impl Gpu {
         self.frame += 1;
         let frame = self.frame;
         self.gray.atlas.begin_frame(full);
-        if let Some(lcd) = self.lcd.as_mut() {
-            lcd.atlas.begin_frame(full);
+        for pass in self.lcd.iter_mut().chain(&mut self.color) {
+            pass.atlas.begin_frame(full);
         }
         for held in self.once.drain(..) {
             self.slots.give(held.slot);
@@ -395,8 +404,8 @@ impl Gpu {
             self.touch(scene);
         }
         self.gray.layer.begin();
-        if let Some(lcd) = self.lcd.as_mut() {
-            lcd.layer.begin();
+        for pass in self.lcd.iter_mut().chain(&mut self.color) {
+            pass.layer.begin();
         }
         self.shapes.under.begin();
         self.shapes.over.begin();
@@ -515,6 +524,10 @@ impl Gpu {
             let (kind, pass) = match bitmap.format {
                 Format::Gray => (Kind::Gray, &mut self.gray),
                 Format::Lcd => (Kind::Lcd, self.lcd.as_mut().ok_or(NO_DUAL_SOURCE)?),
+                Format::Color => match self.color.as_mut() {
+                    Some(pass) => (Kind::Color, pass),
+                    None => continue,
+                },
             };
             let fits = bitmap.width <= self.max_atlas && bitmap.height <= self.max_atlas;
             let at = match pass.place(&self.queue, glyph.key, bitmap) {
@@ -578,6 +591,9 @@ impl Gpu {
         self.shapes.under.has_room(counts.under)
             && self.shapes.over.has_room(counts.over)
             && self.gray.layer.has_room(counts.gray)
+            && self.color.as_ref().map_or(counts.color == 0, |color| {
+                color.layer.has_room(counts.color)
+            })
             && self
                 .lcd
                 .as_ref()
@@ -589,10 +605,16 @@ impl Gpu {
             .and(Counts::of(&scene.strips))
             .and(Counts::of(popup_rows(scene)));
         counts.under += usize::from(scene.body.is_some());
-        let largest = [counts.under, counts.gray, counts.lcd, counts.over]
-            .into_iter()
-            .max()
-            .unwrap_or(0);
+        let largest = [
+            counts.under,
+            counts.gray,
+            counts.lcd,
+            counts.color,
+            counts.over,
+        ]
+        .into_iter()
+        .max()
+        .unwrap_or(0);
         if Layer::bytes_for(largest) > self.max_buffer {
             return TOO_LARGE.into();
         }
@@ -601,6 +623,22 @@ impl Gpu {
         self.gray.layer.clear(&self.device, counts.gray);
         if let Some(lcd) = self.lcd.as_mut() {
             lcd.layer.clear(&self.device, counts.lcd);
+        }
+        if counts.color > 0 && self.color.is_none() {
+            self.color = Some(Pass::new(
+                &self.device,
+                (&self.layout, &self.globals, self.slots.buffer()),
+                COLOR_SHADER,
+                wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+                (
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    FIRST_COLOR_ATLAS_SIZE.min(self.max_atlas),
+                ),
+                self.target_format,
+            ));
+        }
+        if let Some(color) = self.color.as_mut() {
+            color.layer.clear(&self.device, counts.color);
         }
         Ok(())
     }
@@ -622,6 +660,11 @@ impl Gpu {
                         lcd.atlas.touch(key);
                     }
                 }
+                Format::Color => {
+                    if let Some(color) = self.color.as_mut() {
+                        color.atlas.touch(key);
+                    }
+                }
             }
         }
     }
@@ -629,8 +672,8 @@ impl Gpu {
     fn bind_tops(&mut self) {
         let bindings = (&self.layout, &self.globals, self.slots.buffer());
         self.gray.bind(&self.device, bindings);
-        if let Some(lcd) = self.lcd.as_mut() {
-            lcd.bind(&self.device, bindings);
+        for pass in self.lcd.iter_mut().chain(&mut self.color) {
+            pass.bind(&self.device, bindings);
         }
         self.shapes.bind_group = shapes_bind_group(
             &self.device,
@@ -720,6 +763,10 @@ impl Gpu {
                 Kind::Gray => &self.gray,
                 Kind::Lcd => match &self.lcd {
                     Some(lcd) => lcd,
+                    None => continue,
+                },
+                Kind::Color => match &self.color {
+                    Some(color) => color,
                     None => continue,
                 },
             };
@@ -812,6 +859,7 @@ impl Counts {
             under: 0,
             gray: 0,
             lcd: 0,
+            color: 0,
             over: 0,
         };
         for row in rows {
@@ -821,6 +869,7 @@ impl Counts {
                 match glyph.bitmap.format {
                     Format::Gray => counts.gray += 1,
                     Format::Lcd => counts.lcd += 1,
+                    Format::Color => counts.color += 1,
                 }
             }
         }
@@ -832,6 +881,7 @@ impl Counts {
             under: self.under + other.under,
             gray: self.gray + other.gray,
             lcd: self.lcd + other.lcd,
+            color: self.color + other.color,
             over: self.over + other.over,
         }
     }
@@ -956,6 +1006,7 @@ impl Pass {
                     .collect();
                 (expanded.as_slice(), 4)
             }
+            Format::Color => (bitmap.data.as_slice(), 4),
         };
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {

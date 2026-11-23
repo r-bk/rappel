@@ -41,6 +41,7 @@ pub struct RenderOptions {
 pub enum Format {
     Gray,
     Lcd,
+    Color,
 }
 
 impl Format {
@@ -48,6 +49,7 @@ impl Format {
         match self {
             Format::Gray => 1,
             Format::Lcd => 3,
+            Format::Color => 4,
         }
     }
 }

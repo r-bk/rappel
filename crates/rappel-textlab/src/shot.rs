@@ -319,11 +319,17 @@ pub fn composite(
                     continue;
                 }
                 let src = ((y * bitmap.width as i32 + x) as usize) * channels;
-                let coverage: [f64; 3] = match bitmap.format {
-                    Format::Gray => [f64::from(bitmap.data[src]) / 255.0; 3],
-                    Format::Lcd => [0, 1, 2].map(|c| f64::from(bitmap.data[src + c]) / 255.0),
+                let (color, mask) = match bitmap.format {
+                    Format::Gray => (color, [f64::from(bitmap.data[src]) / 255.0; 4]),
+                    Format::Lcd => {
+                        let coverage = [0, 1, 2].map(|c| f64::from(bitmap.data[src + c]) / 255.0);
+                        (color, [coverage[0], coverage[1], coverage[2], coverage[1]])
+                    }
+                    Format::Color => (
+                        std::array::from_fn(|c| f64::from(bitmap.data[src + c]) / 255.0 * color[3]),
+                        [1.0; 4],
+                    ),
                 };
-                let mask = [coverage[0], coverage[1], coverage[2], coverage[1]];
                 let old = image.get(tx as u32, ty as u32);
                 let mut new = [0u8; 4];
                 for c in 0..4 {

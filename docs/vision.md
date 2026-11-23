@@ -801,7 +801,8 @@ rappel keeps that door open:
     moves between them.
   - Glyphs stay from one frame to the next. Space is allocated with
     etagere, and the least recently used glyphs are evicted. An atlas
-    starts at 1024 pixels and doubles, up to 4096, when the glyphs of one
+    starts at 1024 pixels, the one of color glyphs at 256 when the first
+    color glyph comes, and doubles, up to 4096, when the glyphs of one
     frame fill it.
 - **Surface format:**
   - The target is non-sRGB `Bgra8Unorm`, so blending happens on sRGB values,

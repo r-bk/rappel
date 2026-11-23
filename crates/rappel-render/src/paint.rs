@@ -90,9 +90,13 @@ fn paint_row(target: &mut Target<'_>, row: &Row<'_>) {
                 let Some(data) = bitmap.data.get(at..at + channels) else {
                     continue;
                 };
-                let coverage = match bitmap.format {
-                    Format::Gray => [f32::from(data[0]) / 255.0; 3],
-                    Format::Lcd => [0, 1, 2].map(|c| f32::from(data[c]) / 255.0),
+                let (color, coverage) = match bitmap.format {
+                    Format::Gray => (color, [f32::from(data[0]) / 255.0; 3]),
+                    Format::Lcd => (color, [0, 1, 2].map(|c| f32::from(data[c]) / 255.0)),
+                    Format::Color => (
+                        std::array::from_fn(|c| f32::from(data[c]) / 255.0 * color[3]),
+                        [1.0; 3],
+                    ),
                 };
                 let at = (
                     glyph.x.saturating_add_unsigned(x),
@@ -407,8 +411,8 @@ mod tests {
 
     // Exercises the CPU painter of the About window.
     // Simulates a background, a row below the top with a rect that reaches
-    // past the right edge, and glyphs of gray and subpixel coverage, one of
-    // them outside the canvas.
+    // past the right edge, glyphs of gray and subpixel coverage, one of
+    // them outside the canvas, and a color glyph.
     #[test]
     fn paints_rows_into_premultiplied_bgra() {
         let (width, height) = (4, 3);
@@ -424,6 +428,7 @@ mod tests {
             glyph(0, 0, Format::Gray, vec![128], WHITE),
             glyph(1, 1, Format::Lcd, vec![255, 0, 255], WHITE),
             glyph(9, 9, Format::Gray, vec![255], WHITE),
+            glyph(3, 1, Format::Color, vec![100, 50, 0, 128], WHITE),
         ];
         let rows = [Row {
             id: 0,
@@ -445,6 +450,8 @@ mod tests {
         assert_eq!(pixel(&canvas, width, 0, 1), [128, 128, 128, 255]);
         // Subpixel coverage blends each channel by its own coverage.
         assert_eq!(pixel(&canvas, width, 1, 2), [255, 0, 255, 255]);
+        // A color glyph keeps its own premultiplied colors, over black.
+        assert_eq!(pixel(&canvas, width, 3, 2), [0, 50, 100, 255]);
         // A translucent background stays premultiplied.
         let mut clear = vec![0; 4];
         Painter::default().paint(&mut clear, (1, 1), Rgba { a: 128, ..WHITE }, None, &[]);

@@ -201,6 +201,9 @@ fn copy_bitmap(
     blue_first: bool,
     glyph: u32,
 ) -> Result<Bitmap, Error> {
+    if format == Format::Color {
+        return UNSUPPORTED_BITMAP.into();
+    }
     let source = match bitmap
         .pixel_mode()
         .map_err(|error| glyph_failed(error, glyph))?
@@ -246,7 +249,7 @@ fn copy_bitmap(
             match format {
                 Format::Gray => data
                     .push(((u16::from(rgb[0]) + u16::from(rgb[1]) + u16::from(rgb[2])) / 3) as u8),
-                Format::Lcd => data.extend_from_slice(&rgb),
+                Format::Lcd | Format::Color => data.extend_from_slice(&rgb),
             }
         }
     }

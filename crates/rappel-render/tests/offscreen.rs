@@ -213,6 +213,19 @@ fn lcd_square(size: u32, fill: impl Fn(u32, u32) -> u8) -> Rc<Bitmap> {
     })
 }
 
+fn color_square(size: u32, fill: impl Fn(u32, u32) -> [u8; 4]) -> Rc<Bitmap> {
+    Rc::new(Bitmap {
+        format: Format::Color,
+        width: size,
+        height: size,
+        left: 0,
+        top: 0,
+        data: (0..size * size)
+            .flat_map(|i| fill(i % size, i / size))
+            .collect(),
+    })
+}
+
 fn at(x: i32, y: i32, key: Option<GlyphKey>, bitmap: &Rc<Bitmap>) -> Glyph {
     Glyph {
         x,
@@ -253,7 +266,7 @@ fn corrected(coverage: [f64; 3], color: Rgba, format: Format, blend: &Blend) -> 
     let contrast = blend.contrast * (3.0 - 4.0 * lightness).clamp(0.0, 1.0);
     let intensity = match format {
         Format::Gray => [0.25 * straight[0] + 0.5 * straight[1] + 0.25 * straight[2]; 3],
-        Format::Lcd => straight,
+        Format::Lcd | Format::Color => straight,
     };
     let [x, y, z, w] = blend.ratios;
     [0, 1, 2].map(|c| {
@@ -512,11 +525,21 @@ fn paint(pixels: &mut [u8], scene: &Scene, rows: &[Row], shift: i32, blend: &Ble
                 let src = ((y * bitmap.width as i32 + x) as usize) * channels;
                 let raw: [f64; 3] = match bitmap.format {
                     Format::Gray => [f64::from(bitmap.data[src]) / 255.0; 3],
-                    Format::Lcd => [0, 1, 2].map(|c| f64::from(bitmap.data[src + c]) / 255.0),
+                    Format::Lcd | Format::Color => {
+                        [0, 1, 2].map(|c| f64::from(bitmap.data[src + c]) / 255.0)
+                    }
                 };
-                let coverage = corrected(raw, glyph.color, bitmap.format, blend);
+                let (color, mask) = match bitmap.format {
+                    Format::Color => (
+                        std::array::from_fn(|c| f64::from(bitmap.data[src + c]) / 255.0 * color[3]),
+                        [1.0; 4],
+                    ),
+                    Format::Gray | Format::Lcd => {
+                        let coverage = corrected(raw, glyph.color, bitmap.format, blend);
+                        (color, [coverage[0], coverage[1], coverage[2], coverage[1]])
+                    }
+                };
                 let dst = ((ty as u32 * scene.width + tx as u32) * 4) as usize;
-                let mask = [coverage[0], coverage[1], coverage[2], coverage[1]];
                 for c in 0..4 {
                     let old = f64::from(pixels[dst + c]) / 255.0;
                     let new = color[c] * mask[c] + old * (1.0 - color[3] * mask[c]);
@@ -747,6 +770,45 @@ fn keeps_scene_order_across_formats() {
     let scene = drawing.scene();
     // The result matches blending them one after the other.
     assert_close(&renderer().draw(&scene).unwrap(), &scene);
+}
+
+// Exercises color glyphs, as emoji fonts give them: they keep their own
+// premultiplied colors, fade with the alpha of the text, blend in scene
+// order with the text around them, and keep the alpha of a translucent
+// background.
+// Simulates an emoji of 8 by 8 px with soft edges, drawn opaque, at 78
+// percent, under a grayscale glyph, and over a background at 73 percent.
+#[test]
+fn draws_color_glyphs_in_their_own_colors() {
+    // A square of colors whose alpha falls off toward its right edge.
+    let emoji = color_square(8, |x, y| {
+        let alpha = 255 - 30 * x;
+        let premultiply = |value: u32| (value * alpha / 255) as u8;
+        [
+            premultiply(255),
+            premultiply(32 * y),
+            premultiply(40),
+            alpha as u8,
+        ]
+    });
+    let faded = Rgba { a: 200, ..WHITE };
+    let gray = bitmaps("A", Antialias::Gray);
+    for background in [DARK, Rgba { a: 186, ..DARK }] {
+        // Draw it opaque, faded, and under a red letter.
+        let mut glyphs = vec![
+            at(4, 4, None, &emoji),
+            Glyph {
+                color: faded,
+                ..at(20, 4, None, &emoji)
+            },
+            at(36, 4, None, &emoji),
+        ];
+        glyphs.extend(line(&gray, 36, Rgba::opaque(255, 0, 0)));
+        let drawing = drawing(glyphs, background);
+        let scene = drawing.scene();
+        // Every channel is within one step of the reference.
+        assert_close(&renderer().draw(&scene).unwrap(), &scene);
+    }
 }
 
 // Exercises glyphs at the edges of the frame and empty glyphs.

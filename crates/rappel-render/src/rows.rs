@@ -9,6 +9,7 @@ const FIRST_SLOTS: usize = 256;
 pub(crate) enum Kind {
     Gray,
     Lcd,
+    Color,
 }
 
 pub(crate) struct Layer {
