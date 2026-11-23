@@ -74,9 +74,10 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   an empty bitmap for a cell without pixels or one larger than 4096 px on a
   side.
 - `draw_icon` draws the icons of rappel's own controls, such as the search
-  icon of the tab list and the descender of the tab-list button, turned in
-  32nds of a half turn, in gray in a square of the size it is given, placed
-  as a drawn glyph and with the same limits.
+  icon of the tab list, the descender of the tab-list button, turned in
+  32nds of a half turn, and the chevrons of the search field, in gray in a
+  square of the size it is given, placed as a drawn glyph and with the same
+  limits.
 - Golden images under `tests/snapshots/` come from the skrifa rasterizer,
   which is pure Rust and draws the same on every machine. Regenerate them
   with `RAPPEL_BLESS=1 cargo test -p rappel-text`, look at the images, and
