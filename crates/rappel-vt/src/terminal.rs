@@ -1016,6 +1016,7 @@ impl State {
                 .map(columns);
             snap.update(rows, clusters, cols, cursor, reverse_video, fraction);
         }
+        snap.set_cursor_in_view(row < rows);
     }
 
     fn end_text(&mut self) {

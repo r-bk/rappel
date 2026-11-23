@@ -232,6 +232,17 @@ pub(crate) fn joins(
     matches!(cursor.is_boundary(scratch, 0), Ok(false))
 }
 
+pub(crate) fn cluster_width(cluster: &str, scratch: &mut String) -> usize {
+    let mut chars = cluster.chars();
+    let Some(base) = chars.next() else {
+        return 0;
+    };
+    match chars.next() {
+        Some(c) if widens(base, "", c, scratch) => 2,
+        _ => width(base).unwrap_or(1).clamp(1, 2),
+    }
+}
+
 pub(crate) fn widens(base: char, rest: &str, c: char, scratch: &mut String) -> bool {
     if !rest.is_empty() {
         return false;
