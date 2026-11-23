@@ -72,6 +72,11 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
 - FreeType takes the strike as skrifa does, with `FT_LOAD_COLOR`, only for
   a face without outlines, since it sets the size of the whole face to the
   strike.
+- `is_emoji` tells a cluster that calls for an emoji font, as UTS #51 and
+  Pango read it: a variation selector 15 asks for text, a variation
+  selector 16, a keycap or a skin tone for an emoji, and else the first
+  character decides by its `Emoji_Presentation`, from the table of
+  Unicode 17.
 - `GlyphCache` holds no more bytes than its limit when it returns: past the
   limit it drops the least recently used glyphs, down to three quarters of
   it. It keeps a glyph that failed to render too, so that the failure is

@@ -4,6 +4,7 @@ mod color;
 mod description;
 mod discovery;
 mod drawn;
+mod emoji;
 mod face;
 #[cfg(feature = "freetype")]
 mod ft;
@@ -23,6 +24,7 @@ pub use discovery::{
     Candidate, Discovery, FontFlags, FontQuery, HintStyle, LcdFilter, Match, Slant, Weight,
 };
 pub use drawn::{Icon, draw, draw_icon, is_drawn};
+pub use emoji::is_emoji;
 pub use errors::Error;
 pub use face::{Face, FaceId};
 #[cfg(feature = "freetype")]
