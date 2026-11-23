@@ -12,7 +12,8 @@ use std::{
 
 use rappel_harness::{Error, Session, SessionOptions, Window, reference};
 use rappel_linux::{
-    Event, Placement, Platform, PlatformOptions, PointerEvent, PointerKind, Selection, Watch,
+    Caret, Event, InputPurpose, Placement, Platform, PlatformOptions, PointerEvent, PointerKind,
+    Selection, TextInput, Watch,
 };
 use rappel_render::{Correction, Instance, RendererOptions, WindowRenderer};
 use rappel_ui::{Rgba, Scene};
@@ -29,6 +30,8 @@ const TRANSLUCENT: Rgba = Rgba {
 };
 const BAND_HEIGHT: f64 = 0.3;
 const KEY_A: u32 = 30;
+const KEY_EQUAL: u32 = 13;
+const KEY_E: u32 = 18;
 const KEY_LEFTSHIFT: u32 = 42;
 const BTN_LEFT: u32 = 0x110;
 const BTN_SIDE: u32 = 0x113;
@@ -51,6 +54,7 @@ struct Band {
     pointer: Arc<Mutex<Vec<PointerEvent>>>,
     requests: Arc<Mutex<Vec<Request>>>,
     pasted: Arc<Mutex<Vec<String>>>,
+    composed: Arc<Mutex<Vec<String>>>,
     waited: Arc<Mutex<Option<Duration>>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -62,6 +66,7 @@ enum Request {
     Map,
     Unmap,
     Title(&'static str),
+    TextInput(Option<TextInput>),
 }
 
 impl Band {
@@ -90,6 +95,8 @@ impl Band {
         let requested = requests.clone();
         let pasted = Arc::new(Mutex::new(Vec::new()));
         let paste = pasted.clone();
+        let composed = Arc::new(Mutex::new(Vec::new()));
+        let compose = composed.clone();
         let waited = Arc::new(Mutex::new(None));
         let wait = waited.clone();
         let thread = thread::spawn(move || {
@@ -133,6 +140,7 @@ impl Band {
                         Request::Map => platform.map(),
                         Request::Unmap => platform.unmap(),
                         Request::Title(title) => platform.set_title(title),
+                        Request::TextInput(input) => platform.set_text_input(input),
                     }
                 }
                 let start = Instant::now();
@@ -165,6 +173,13 @@ impl Band {
                         Event::Key(event) => read.lock().unwrap().push(event),
                         Event::Pointer(event) => pointed.lock().unwrap().push(event),
                         Event::Paste(text) => paste.lock().unwrap().push(text),
+                        Event::Preedit(preedit) => compose.lock().unwrap().push(match preedit {
+                            Some(preedit) => format!("preedit {}", preedit.text),
+                            None => "no preedit".to_owned(),
+                        }),
+                        Event::Committed(text) => {
+                            compose.lock().unwrap().push(format!("commit {text}"));
+                        }
                         Event::Close
                         | Event::Request { .. }
                         | Event::Quit { .. }
@@ -188,6 +203,7 @@ impl Band {
             pointer,
             requests,
             pasted,
+            composed,
             waited,
             thread: Some(thread),
         }
@@ -211,6 +227,10 @@ impl Band {
 
     fn pasted(&self) -> Vec<String> {
         self.pasted.lock().unwrap().clone()
+    }
+
+    fn composed(&self) -> Vec<String> {
+        self.composed.lock().unwrap().clone()
     }
 
     fn pointer(&self) -> Vec<PointerEvent> {
@@ -1063,4 +1083,79 @@ fn lays_the_band_out_again_for_a_new_placement() {
         half.is_some_and(|half| half.abs_diff(full / 2) <= 1),
         "{half:?} of {full}"
     );
+}
+
+// Exercises text from an input method: once rappel enables text input,
+// GNOME Shell passes its keys through IBus, which composes a dead key into
+// a preedit and then into text, and the keys it takes never reach rappel
+// as keys.
+// Simulates typing e with an acute accent on a German layout, the way a
+// Japanese input method composes text too.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn takes_text_from_the_input_method() {
+    logs();
+    let mut session = Session::start(SessionOptions::default()).unwrap();
+    // Switch the session to a German layout, which IBus serves.
+    let set: bool = session
+        .eval(
+            "(() => {
+                const settings = new Gio.Settings({ schema_id: 'org.gnome.desktop.input-sources' });
+                const set = settings.set_value('sources', new GLib.Variant('a(ss)', [['xkb', 'de']]));
+                Gio.Settings.sync();
+                return set;
+            })()",
+        )
+        .unwrap();
+    assert!(set);
+    // Start rappel and wait until it has the focus.
+    let band = Band::start(session.wayland_socket(), BAND_COLOR, false);
+    session
+        .wait_for("rappel to get the focus", |session| {
+            band.check();
+            focused(session, APP_ID)
+        })
+        .unwrap();
+    // Enable text input for the terminal.
+    band.request(Request::TextInput(Some(TextInput {
+        purpose: InputPurpose::Terminal,
+        caret: Caret {
+            x: 10,
+            y: 10,
+            width: 8,
+            height: 18,
+        },
+    })));
+    // Type the dead acute until IBus shows it as a preedit: the first
+    // presses may come before IBus serves the new layout.
+    session
+        .wait_for("the preedit of the dead key", |session| {
+            band.check();
+            if band
+                .composed()
+                .iter()
+                .any(|line| line.starts_with("preedit"))
+            {
+                return Ok(Some(()));
+            }
+            session.press_key(KEY_EQUAL)?;
+            thread::sleep(Duration::from_millis(200));
+            Ok(None)
+        })
+        .unwrap();
+    // Type e: IBus commits the composed letter and ends the preedit.
+    let pressed = band.keys(KeyAction::Press).len();
+    session.press_key(KEY_E).unwrap();
+    session
+        .wait_for("the composed letter", |_| {
+            band.check();
+            let composed = band.composed();
+            Ok(composed
+                .ends_with(&["commit \u{e9}".to_owned(), "no preedit".to_owned()])
+                .then_some(()))
+        })
+        .unwrap();
+    // Neither key reached rappel as a key.
+    let keys = band.keys(KeyAction::Press);
+    assert!(keys[pressed..].is_empty(), "{keys:?}");
 }

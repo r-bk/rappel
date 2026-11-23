@@ -650,6 +650,7 @@ fn run(
                         }
                     }
                 }
+                Event::Preedit(_) | Event::Committed(_) => {}
                 Event::NoticeClicked(id) => {
                     if let Some(index) = tabs.iter().position(|tab| tab.id.to_string() == id) {
                         tracing::info!(tab = index, "a click on a notification shows its tab");

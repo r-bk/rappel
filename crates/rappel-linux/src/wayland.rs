@@ -84,6 +84,10 @@ use wayland_protocols::{
             zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
         },
         single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
+        text_input::zv3::client::{
+            zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+            zwp_text_input_v3::{self, ZwpTextInputV3},
+        },
         viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
     xdg::{
@@ -110,6 +114,7 @@ use crate::{
     pointer::{self, Edge, PointerEvent, PointerKind, PointerShape, Wheel},
     portal::{self, Shortcut},
     scope::Scopes,
+    text_input::{Applied, Ime, Preedit, TextInput},
     watch::Watch,
 };
 
@@ -162,6 +167,8 @@ pub enum Event {
     Desktop(Desktop),
     FileChanged,
     NoticeClicked(String),
+    Preedit(Option<Preedit>),
+    Committed(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -200,6 +207,8 @@ struct State {
     primary_devices: Option<PrimarySelectionManagerState>,
     clipboard: Option<Owned<CopyPasteSource>>,
     primary: Option<Owned<PrimarySelectionSource>>,
+    text_inputs: Option<ZwpTextInputManagerV3>,
+    text_input: Option<TextInput>,
     serial: Option<u32>,
     compositor: CompositorState,
     subcompositor: WlSubcompositor,
@@ -282,6 +291,7 @@ struct Keyboard {
     repeat: Repeat<State>,
     clipboard: Option<DataDevice>,
     primary: Option<PrimarySelectionDevice>,
+    ime: Option<Ime>,
 }
 
 struct Owned<S> {
@@ -764,6 +774,13 @@ impl Platform {
         }
     }
 
+    pub fn set_text_input(&mut self, input: Option<TextInput>) {
+        if self.state.text_input != input {
+            self.state.text_input = input;
+            self.state.sync_text_input();
+        }
+    }
+
     pub fn request_frame(&self) {
         self.state.surface.frame(
             &self.state.qh,
@@ -835,6 +852,12 @@ impl Platform {
             tracing::info!("the compositor lacks xdg-system-bell, so the bell does not ring");
         }
         let cursor_shapes: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, Ignore).ok();
+        let text_inputs: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=2, Ignore).ok();
+        if text_inputs.is_none() {
+            tracing::info!(
+                "the compositor lacks text-input-v3, so input methods do not reach rappel"
+            );
+        }
         let data_devices = DataDeviceManagerState::bind(&globals, &qh).ok();
         if data_devices.is_none() {
             tracing::info!("the compositor lacks a clipboard, so rappel cannot copy or paste");
@@ -867,6 +890,8 @@ impl Platform {
             primary_devices,
             clipboard: None,
             primary: None,
+            text_inputs,
+            text_input: None,
             serial: None,
             compositor,
             subcompositor,
@@ -1434,6 +1459,10 @@ impl SeatHandler for State {
                     .primary_devices
                     .as_ref()
                     .map(|devices| devices.get_selection_device(qh, &seat));
+                let ime = self
+                    .text_inputs
+                    .as_ref()
+                    .map(|inputs| Ime::new(inputs.get_text_input(&seat, qh, TextInputEvents)));
                 self.keyboard = Some(Keyboard {
                     seat,
                     keyboard,
@@ -1441,6 +1470,7 @@ impl SeatHandler for State {
                     repeat: Repeat::new(self.handle.clone()),
                     clipboard,
                     primary,
+                    ime,
                 });
             }
             Capability::Pointer if self.pointer.is_none() => {
@@ -1502,6 +1532,39 @@ impl State {
                 true
             }
             None => false,
+        }
+    }
+
+    fn sync_text_input(&mut self) {
+        let Some(ime) = self
+            .keyboard
+            .as_mut()
+            .and_then(|keyboard| keyboard.ime.as_mut())
+        else {
+            return;
+        };
+        let toplevel = self
+            .toplevel
+            .as_ref()
+            .filter(|toplevel| ime.focus() == Some(toplevel.window.wl_surface()));
+        let (x, y) = match (&self.band, toplevel) {
+            (Some(_), Some(toplevel)) => toplevel.position.unwrap_or_default(),
+            _ => (0, 0),
+        };
+        let wanted = self
+            .text_input
+            .filter(|_| toplevel.is_some())
+            .map(|mut input| {
+                input.caret.x += x;
+                input.caret.y += y;
+                input
+            });
+        let (moved, ended) = ime.update(wanted);
+        if let Some(Applied::Preedit(preedit)) = ended {
+            self.events.push(Event::Preedit(preedit));
+        }
+        if moved {
+            self.commit_toplevel();
         }
     }
 
@@ -2029,6 +2092,66 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
         };
         if let Some(event) = event {
             state.events.push(state.key(event));
+        }
+    }
+}
+
+struct TextInputEvents;
+
+impl Dispatch2<ZwpTextInputV3, State> for TextInputEvents {
+    fn event(
+        &self,
+        state: &mut State,
+        proxy: &ZwpTextInputV3,
+        event: zwp_text_input_v3::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        let Some(ime) = state
+            .keyboard
+            .as_mut()
+            .and_then(|keyboard| keyboard.ime.as_mut())
+            .filter(|ime| ime.input() == proxy)
+        else {
+            return;
+        };
+        let applied = match event {
+            zwp_text_input_v3::Event::Enter { surface } => {
+                ime.enter(surface);
+                state.sync_text_input();
+                return;
+            }
+            zwp_text_input_v3::Event::Leave { .. } => ime.leave().into_iter().collect(),
+            zwp_text_input_v3::Event::PreeditString {
+                text,
+                cursor_begin,
+                cursor_end,
+            } => {
+                ime.set_preedit(text, cursor_begin, cursor_end);
+                return;
+            }
+            zwp_text_input_v3::Event::PreeditHint { start, end, hint } => {
+                ime.set_hint(start, end, hint);
+                return;
+            }
+            zwp_text_input_v3::Event::CommitString { text } => {
+                ime.set_commit(text);
+                return;
+            }
+            zwp_text_input_v3::Event::Done { .. } => ime.done(),
+            _ => return,
+        };
+        let composed = applied
+            .iter()
+            .any(|applied| matches!(applied, Applied::Preedit(_)));
+        state
+            .events
+            .extend(applied.into_iter().map(|applied| match applied {
+                Applied::Committed(text) => Event::Committed(text),
+                Applied::Preedit(preedit) => Event::Preedit(preedit),
+            }));
+        if composed {
+            state.sync_text_input();
         }
     }
 }

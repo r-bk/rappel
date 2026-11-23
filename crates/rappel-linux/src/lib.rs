@@ -9,6 +9,7 @@ mod placement;
 mod pointer;
 mod portal;
 mod scope;
+mod text_input;
 mod watch;
 mod wayland;
 
@@ -28,5 +29,6 @@ pub use placement::{Align, Anchor, Placement};
 pub use pointer::{Edge, PointerEvent, PointerKind, PointerShape};
 pub use portal::Shortcut;
 pub use scope::Scopes;
+pub use text_input::{Caret, InputPurpose, Preedit, TextInput};
 pub use watch::Watch;
 pub use wayland::{AboutEvent, Event, Platform, PlatformOptions, Waker};
