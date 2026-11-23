@@ -65,6 +65,11 @@ it.
   `Perform`, through `end_text`, and at the end of `Terminal::advance`. So
   the run is empty whenever code outside the parser reads the state, and a
   new callback must start with `end_text`.
+- `Snapshot::show_preedit` lays the preedit of an input method over the
+  row of the cursor in the snapshot, never in the grid, with the rules of
+  clusters and widths of the grid, and marks the row, so that the next
+  snapshot copies it again. It lays nothing while the cursor is out of
+  the view.
 - A row keeps its id while it moves; a row scrolled in or reset gets a new
   one. Every change to the cells of a row goes through `Grid::row_mut` or
   `Grid::row_mut_until`, which mark the row damaged, so that the next

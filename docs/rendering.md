@@ -197,6 +197,12 @@ holds one row more, the row below the view, and the fraction of a row by
 which the rows move up, so that part of that row comes in at the bottom
 (`Terminal::scroll_view_by`).
 
+While an input method composes text, the main loop lays its preedit over
+the row of the cursor in the snapshot, never in the grid
+(`Snapshot::show_preedit`), so the preedit is drawn as cells are, and the
+next snapshot copies the row of the terminal again (`docs/keyboard.md`,
+part 8).
+
 ### From bytes to cells
 
 The shell prints bytes. The `vte` crate decodes them as UTF-8, and a byte
