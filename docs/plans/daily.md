@@ -357,7 +357,7 @@ step adds settings that are to apply live and actions that are to get keys.
    - `docs/sequences.md` gains OSC 9;4.
    - The maintainer judges the marks from screenshots before the step
      lands.
-10. **`rappel-linux`, `rappel-ui` and `rappel`: input methods.** rappel
+10. **`rappel-vt`, `rappel-linux` and `rappel`: input methods.** rappel
     takes text from input methods through text-input-v3, which Mutter 50
     serves in version 1 and Mutter 51 in version 2
     ([meta-wayland-versions.h](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-versions.h#L51)),
@@ -372,13 +372,46 @@ step adds settings that are to apply live and actions that are to get keys.
       foot enables text-input-v3 whenever it has the focus
       ([ime.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/ime.c#L69-L82),
       [terminal.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/terminal.c#L1412)),
-      so it pays the same round trip. The step measures the latency of a
-      key with and without text-input-v3 before it lands: it is to stay on
-      par with foot (vision 17), or a setting turns input methods off. The
-      step also finds out whether IBus then composes dead keys in place of
-      rappel.
-    - The cursor rectangle follows the cursor and the preedit, so that the
-      candidate window opens next to it.
+      so it pays the same round trip.
+    - rappel enables text input while the terminal or a field has the
+      keys, with the purpose `terminal` or `normal`, and disables it while
+      the question before closing busy tabs or the menu of a tab shows. It
+      binds version 2 where Mutter offers it and asks there for the
+      `preedit_shown` hint, since it draws the preedit.
+    - The text that IBus commits goes to the shell as it is, also under
+      the kitty keyboard protocol, as foot and Ghostty send it, or to the
+      search field, the field of a name or the filter of the tab list.
+    - `rappel-vt` lays the preedit over the row of the cursor in the
+      snapshot, never in the grid: underlined, with the cursor as a bar at
+      its caret, the segment that the input method converts reversed,
+      moved left to fit the row as foot moves it
+      ([render.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/render.c#L1730-L1830)).
+      GNOME Shell sends an empty caret, and Mutter marks that segment with
+      a `preedit_hint` of the kind `selection`, from version 2
+      ([meta-wayland-text-input.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-text-input.c#L195-L221)).
+      The fields show no preedit (Known issues).
+    - The cursor rectangle follows the cursor or the field, so that the
+      candidate window opens next to it. A move of the caret goes out only
+      while a preedit shows, and as one starts: GNOME Shell passes each
+      rectangle through IBus to the window of candidates, which made every
+      key 0.5 ms slower (Measurements). Mutter 51 applies a rectangle at
+      the next commit of the surface with the focus
+      ([meta-wayland-text-input.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-text-input.c#L920-L943)),
+      the toplevel, so with the band rappel commits the toplevel after it.
+    - IBus composes dead keys in place of rappel: a harness test types
+      the dead acute and e on a German layout and gets the preedit and
+      then the letter, and neither key reaches rappel as a key. rappel
+      still composes where no input method runs.
+    - The step measured the latency of a key with and without text input
+      (Measurements): with it rappel stays behind foot. So
+      `input-method`, by default `"auto"`, takes input methods only while
+      GNOME's input sources hold an input method, which the desktop portal
+      serves and signals
+      ([settings.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/settings.c#L444-L455)),
+      and `#true` and `#false` decide whatever the sources are. For a
+      keyboard layout IBus runs its simple engine, which adds nothing to
+      the dead keys and compose that rappel does itself
+      ([ibusenginesimple.c](https://github.com/ibus/ibus/blob/1.5.34/src/ibusenginesimple.c#L208-L210)).
     - `docs/keyboard.md` describes the path of a key through the input
       method.
 11. **`rappel-text`, `rappel-render` and `rappel-ui`: color emoji from
@@ -490,7 +523,12 @@ makes one.
 | The busy check reads the foreground group from `/proc`                                      | The IO thread owns the master, and a copy of it would keep the shell from its hangup                                                                                                                                                                                                                                                                                                                     |
 | `Quit` with a busy tab replies before it asks, and keeps the name until the user confirms   | `forward` waits 5 s for the reply, and a rappel that goes on running without its name would let a second one take it                                                                                                                                                                                                                                                                                     |
 | Only `http`, `https`, `ftp`, `mailto` and local `file` links open                           | Vision 18. The portal opens the first four with the default app without asking ([open-uri.c](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/src/open-uri.c#L479-L503)), and a local file through `OpenFile`                                                                                                                                                                                   |
-| Input methods stay on par with foot in latency                                              | Vision 2 puts latency first, and foot takes the same path through IBus ([ime.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/ime.c#L69-L82))                                                                                                                                                                                                                                                            |
+| Input methods stay on par with foot in latency, or a setting turns them off                 | Vision 2 puts latency first, and foot takes the same path through IBus ([ime.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/ime.c#L69-L82)). With them rappel stays behind foot (Measurements), so `input-method #false` turns them off                                                                                                                                                                |
+| Input methods follow the input sources of the desktop by default                            | A user of an input method gets it without a setting, as in foot and GTK apps, and a user of keyboard layouts alone, who gains nothing from IBus, keeps rappel's latency                                                                                                                                                                                                                                  |
+| Text input is enabled again for each new field, and disabled while nothing takes text       | The protocol asks for both ([text-input-v3](https://wayland.app/protocols/text-input-unstable-v3#zwp_text_input_v3:request:enable))                                                                                                                                                                                                                                                                      |
+| Text of an input method goes to the shell as it is, also under the kitty protocol           | foot writes it so ([ime.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/ime.c#L200-L207)), and so does Ghostty ([key_encode.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/input/key_encode.zig#L1518-L1535)). The text is the user's input through an engine the user installs, so its control bytes are kept, where a paste, which can come from anywhere, loses them                    |
+| The preedit is laid over the snapshot, not the grid                                         | Programs never see it, and the next snapshot shows the row as the program left it                                                                                                                                                                                                                                                                                                                        |
+| The cursor rectangle moves only while a preedit shows                                       | GNOME Shell passes each rectangle through IBus to the window of candidates, which shows only while text is composed; a rectangle for every key made every key 0.5 ms slower (Measurements)                                                                                                                                                                                                               |
 | Color emoji come in two steps, bitmaps first                                                | Ubuntu, the first target (vision 4), ships bitmaps; COLRv1 needs a painter of gradients and blend modes, a step of its own                                                                                                                                                                                                                                                                               |
 | The maintainer checks M6 on Ubuntu 26.04 by hand                                            | As for M4 and M5                                                                                                                                                                                                                                                                                                                                                                                         |
 | The tabs live in a SQLite database, each with a random id that follows it                   | The history of the tabs to come is to be searched and encrypted (ADR 0005)                                                                                                                                                                                                                                                                                                                               |
@@ -561,9 +599,43 @@ rappel installed by `cargo xtask install-dev`:
   icon, and a tab that printed while the band was hidden, or rang the
   bell while it did not show, gets a mark. Until now rappel dropped the
   progress and marked no tab.
-- From step 10 every key passes through IBus before it reaches rappel.
+- From step 10, while GNOME's input sources hold an input method, every
+  key passes through IBus before it reaches rappel, and IBus composes
+  dead keys. Until now keys came straight from GNOME Shell and rappel
+  composed them, as it still does with keyboard layouts alone.
 - From step 13 what shows through a translucent band is blurred where the
   compositor offers it. Until now it showed sharp.
+
+## Measurements
+
+Step 10 timed the latency of a key on 2026-11-23, on the maintainer's
+laptop with its Intel Arc GPU (Meteor Lake), in the harness's headless
+GNOME Shell 51 at 1280x800 and 60 Hz, with Mesa 26.2.4, IBus 1.5.34 and
+foot 1.27.0. Each client typed 40 keys into `cat`, through the IBus engine
+of the US layout. The table gives the median latency of each run, three
+runs of each build, and the median of the three. foot ran in the same
+runs, and the reference client measured 3.1 to 3.8 ms.
+
+| Build of rappel                         | rappel                 | foot                   |
+| --------------------------------------- | ---------------------- | ---------------------- |
+| text input off                          | 4.5 ms (4.2, 4.5, 4.7) | 6.3 ms (6.0, 6.3, 6.3) |
+| a cursor rectangle before every frame   | 7.2 ms (7.1, 7.2, 9.3) | 6.4 ms (6.3, 6.4, 6.7) |
+| a cursor rectangle after every frame    | 7.1 ms (6.9, 7.1, 7.3) | 6.4 ms (5.6, 6.4, 6.7) |
+| a cursor rectangle that never moves     | 6.7 ms (6.5, 6.7, 7.0) | 6.1 ms (5.9, 6.1, 6.2) |
+| a cursor rectangle only while composing | 6.9 ms (6.6, 6.9, 7.0) | 6.0 ms (5.8, 6.0, 6.3) |
+
+- The last row is what step 10 lands. A cursor rectangle with every key
+  cost about 0.5 ms a key, and the round trip through IBus over 2 ms.
+- Without text input rappel stays 1.1 ms above the reference client.
+  foot takes text input too, so it pays the round trip as well, and still
+  types faster than rappel with it: rappel is on par only without text
+  input, so it takes text input only where the desktop has an input
+  method (step 10).
+- rappel ran in window mode: `measure` started it with `--window`, in a
+  change that was not committed. A band whose shell exits starts a new
+  shell, so `measure` waits in vain for rappel to end; step 15 has it
+  time the band again. Adding `--window` to the arguments that `measure`
+  gives rappel repeats the runs.
 
 ## Known issues
 
@@ -581,6 +653,18 @@ rappel installed by `cargo xtask install-dev`:
   ([notification.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/notification.c#L98-L146)).
   The window still switches to the tab, on the `ActionInvoked` that the
   portal broadcasts.
+- From step 10 the search field, the field of a name and the filter of
+  the tab list take the text of an input method but show no preedit.
+- From step 10 the hotkey pressed within about 100 ms after another
+  window takes the focus can hide the band rather than give it the focus:
+  GNOME Shell tells rappel that it lost the focus in a configure that
+  can come after the hotkey, and with text input on it ends the input
+  method first, which makes that configure later still.
+- From step 10 a key that IBus still holds reaches rappel after the
+  clicks that follow it, and after the keys that follow it once rappel
+  turns text input off for a menu or the question, since those skip IBus.
+  Only input faster than the round trip through IBus sees it, such as
+  that of the harness, whose tests wait for rappel to take the key first.
 
 ## Progress
 
@@ -593,7 +677,7 @@ rappel installed by `cargo xtask install-dev`:
 - [x] Links
 - [x] The bell and notifications
 - [x] Marks on tabs
-- [ ] Input methods
+- [x] Input methods
 - [ ] Color emoji from bitmaps
 - [ ] Color emoji from COLR
 - [ ] Blur
