@@ -1,8 +1,8 @@
 mod common;
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, thread, time::Duration};
 
-use common::{close, default_band, lavapipe, logs, rgb, session, start_with, theme};
+use common::{close, configure, default_band, lavapipe, logs, rgb, session, start_with, theme};
 use rappel_harness::Session;
 
 const KEY_EQUAL: u32 = 13;
@@ -12,20 +12,34 @@ const KEY_LEFTCTRL: u32 = 29;
 const KEY_LEFTSHIFT: u32 = 42;
 const KEY_F: u32 = 33;
 
+// Sets the input sources of the desktop, given as a JavaScript array of
+// pairs of a type and a name.
+fn set_sources(session: &Session, sources: &str) {
+    let set: bool = session
+        .eval(&format!(
+            "(() => {{
+                const settings = new Gio.Settings({{ schema_id: 'org.gnome.desktop.input-sources' }});
+                const set = settings.set_value('sources', new GLib.Variant('a(ss)', {sources}));
+                Gio.Settings.sync();
+                return set;
+            }})()"
+        ))
+        .unwrap();
+    assert!(set);
+}
+
+// Tells whether rappel has text input enabled, as GNOME Shell's input
+// method shows.
+fn takes_text(session: &Session) -> bool {
+    session
+        .eval("Main.inputMethod._currentFocus !== null")
+        .unwrap()
+}
+
 // Switches the session to a German layout and waits until GNOME Shell
 // passes keys through IBus with it.
 fn use_german_layout(session: &mut Session) {
-    let set: bool = session
-        .eval(
-            "(() => {
-                const settings = new Gio.Settings({ schema_id: 'org.gnome.desktop.input-sources' });
-                const set = settings.set_value('sources', new GLib.Variant('a(ss)', [['xkb', 'de']]));
-                Gio.Settings.sync();
-                return set;
-            })()",
-        )
-        .unwrap();
-    assert!(set);
+    set_sources(session, "[['xkb', 'de']]");
     session
         .wait_for("IBus to serve the German layout", |session| {
             let ready: bool = session.eval(
@@ -81,9 +95,10 @@ fn marked_pixels(session: &Session) -> usize {
 // shell as typed, and while the search field has the keys the text goes
 // to the field.
 // Simulates typing e with an acute accent on a German layout, which IBus
-// composes as it composes the text of any input method: first at the
-// prompt of a program that reads a line, then in the search field, to
-// find the letter in the line the program prints next.
+// composes as it composes the text of any input method, with input
+// methods turned on in config.kdl, since a layout alone leaves them off:
+// first at the prompt of a program that reads a line, then in the search
+// field, to find the letter in the line the program prints next.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn types_text_from_the_input_method() {
@@ -98,6 +113,7 @@ fn types_text_from_the_input_method() {
         .set_setting("org.gnome.desktop.interface", "accent-color", "blue")
         .unwrap();
     use_german_layout(&mut session);
+    configure(&session, "input-method #true\n");
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/typed.sh");
     let typed = session.dir().join("typed");
     let vars = [
@@ -154,6 +170,39 @@ fn types_text_from_the_input_method() {
     session
         .wait_for("the letter found", |session| {
             Ok((marked_pixels(session) > 50).then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises input-method "auto", the default: rappel takes text input only
+// while the input sources of the desktop hold an input method, and follows
+// a change of them while it runs.
+// Simulates a desktop with a US layout alone, then a user who adds a
+// Japanese engine in GNOME's settings, then removes it again.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn follows_the_input_sources_of_the_desktop() {
+    logs();
+    let mut session = session(1);
+    // With a layout alone, rappel shows without text input.
+    set_sources(&session, "[['xkb', 'us']]");
+    let mut rappel = start_with(&mut session, &[], [("VK_DRIVER_FILES", lavapipe())]);
+    thread::sleep(Duration::from_millis(500));
+    assert!(!takes_text(&session));
+    // An input method among the sources turns text input on.
+    set_sources(&session, "[['xkb', 'us'], ['ibus', 'mozc-jp']]");
+    session
+        .wait_for("rappel to take text input", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(takes_text(session).then_some(()))
+        })
+        .unwrap();
+    // A layout alone again turns it off.
+    set_sources(&session, "[['xkb', 'us']]");
+    session
+        .wait_for("rappel to drop text input", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok((!takes_text(session)).then_some(()))
         })
         .unwrap();
 }

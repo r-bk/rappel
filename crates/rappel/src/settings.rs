@@ -12,6 +12,7 @@ const OPACITY: f64 = 1.0;
 const HIDE_ON_FOCUS_LOSS: bool = true;
 const CONFIRM_CLOSE: bool = true;
 const RESTORE_TABS: bool = true;
+const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
 pub const LOG_LEVEL: &str = "warn";
 const LOG_FILTERS: &str = "a level or a filter, such as \"info\" or \"warn,rappel_render=debug\"";
@@ -39,6 +40,7 @@ pub const DEFAULTS: &str = r#"appearance {
 hide-on-focus-loss #true
 confirm-close #true
 restore-tabs #true
+input-method "auto"
 log-level "warn"
 keys {
     bind "Ctrl+Shift+C" { copy }
@@ -154,6 +156,24 @@ impl FontSetting {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputMethod {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl InputMethod {
+    pub fn takes_text(self, desktop: &Desktop) -> bool {
+        match self {
+            InputMethod::Auto => desktop.input_methods,
+            InputMethod::On => true,
+            InputMethod::Off => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub opacity: f64,
@@ -161,6 +181,7 @@ pub struct Settings {
     pub hide_on_focus_loss: bool,
     pub confirm_close: bool,
     pub restore_tabs: bool,
+    pub input_method: InputMethod,
     pub themes: Themes,
     pub font: FontSetting,
     pub log_level: String,
@@ -175,6 +196,7 @@ impl Default for Settings {
             hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
             confirm_close: CONFIRM_CLOSE,
             restore_tabs: RESTORE_TABS,
+            input_method: InputMethod::default(),
             themes: Themes::default(),
             font: FontSetting::default(),
             log_level: LOG_LEVEL.to_owned(),
@@ -266,6 +288,15 @@ impl Settings {
                 .setting("restore-tabs")
                 .and_then(|value| value.boolean())
                 .unwrap_or(RESTORE_TABS),
+            input_method: root
+                .setting("input-method")
+                .and_then(|value| {
+                    value.choice_or_boolean(INPUT_METHODS, |on| match on {
+                        true => InputMethod::On,
+                        false => InputMethod::Off,
+                    })
+                })
+                .unwrap_or_default(),
             themes: Themes::read(&appearance),
             font: FontSetting::read(&appearance),
             log_level: root
@@ -431,6 +462,45 @@ mod tests {
         let (settings, problems) = read("restore-tabs \"no\"");
         assert!(settings.restore_tabs);
         assert_eq!(problems, ["1:14: restore-tabs takes #true or #false"]);
+    }
+
+    // Exercises the setting that takes text from input methods: auto
+    // follows the input sources of the desktop, #true and #false decide
+    // whatever they are.
+    // Simulates a user who leaves the default, one who turns input methods
+    // on, one who turns them off to spare each key the round trip through
+    // the input method, and one who writes a value that rappel lacks, on a
+    // desktop with a keyboard layout alone and on one with an input method.
+    #[test]
+    fn reads_input_method() {
+        let layout = Desktop::default();
+        let engine = Desktop {
+            input_methods: true,
+            ..Desktop::default()
+        };
+        let takes = |text| {
+            let (settings, problems) = read(text);
+            let takes = (
+                settings.input_method.takes_text(&layout),
+                settings.input_method.takes_text(&engine),
+            );
+            (takes, problems)
+        };
+        // By default and with auto, the desktop's input sources decide.
+        assert_eq!(takes(""), ((false, true), vec![]));
+        assert_eq!(takes("input-method \"auto\""), ((false, true), vec![]));
+        // #true and #false decide whatever the sources.
+        assert_eq!(takes("input-method #true"), ((true, true), vec![]));
+        assert_eq!(takes("input-method #false"), ((false, false), vec![]));
+        // A value that rappel lacks keeps auto, and is reported at its
+        // place.
+        assert_eq!(
+            takes("input-method \"on\""),
+            (
+                (false, true),
+                vec!["1:14: input-method takes #true, #false or auto".to_owned()]
+            )
+        );
     }
 
     // Exercises the themes that the file names.

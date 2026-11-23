@@ -137,8 +137,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   leaves every default, and a wrong value leaves the default of its
   setting. The `appearance` group holds the placement, the opacity, the
   themes and the font, and `hide-on-focus-loss`, `confirm-close`,
-  `restore-tabs` and `log-level` stay at the top level (vision 15). The opacity applies in
-  both modes, the placement and `hide-on-focus-loss` to the band alone.
+  `restore-tabs`, `input-method` and `log-level` stay at the top level
+  (vision 15). The opacity applies in both modes, the placement and
+  `hide-on-focus-loss` to the band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
@@ -189,7 +190,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   of the tab while the terminal has the keys (`Snapshot::show_preedit`),
   and the fields show none. Before each frame the main loop tells the
   platform what has the keys, with the cell of the cursor, or the popup of
-  the field, as the caret for the window of candidates.
+  the field, as the caret for the window of candidates. Nothing takes
+  text while `input-method` says no: `"auto"`, the default, follows
+  `Desktop::input_methods`, the input sources of the desktop, and
+  `#true` and `#false` decide whatever they are, so that keys skip the
+  round trip through the input method where none is used.
 - Each tab has its own shell, IO thread, terminal, view and snapshot
   (`Tab` in `tab.rs`). Only the active tab has the focus, is visible to
   its thread and is drawn; a tab that shows again lays out every row,

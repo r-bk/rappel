@@ -570,6 +570,9 @@ fn run(
                     }
                 }
                 Event::Desktop(changed) => {
+                    if changed.input_methods != desktop.input_methods {
+                        pending = true;
+                    }
                     desktop = changed;
                     toggle.set_motion(Motion::of(&desktop));
                     moves.set_motion(Motion::of(&desktop));
@@ -702,6 +705,9 @@ fn run(
                         pending = true;
                     }
                     bindings.set_map(read.keys.clone());
+                    if read.input_method != settings.input_method {
+                        pending = true;
+                    }
                     if !window && read.restore_tabs != settings.restore_tabs {
                         keeper = match read.restore_tabs {
                             true => open_store().and_then(|store| Keeper::start(store, None)),
@@ -1837,6 +1843,7 @@ fn run(
         scene.opacity = toggle.opacity(now) as f32;
         scene.zoom = toggle.zoom(now) as f32;
         let input = match (typing, fields, &scene.popup) {
+            _ if !settings.input_method.takes_text(&desktop) => None,
             (true, _, _) => {
                 let cursor = snapshot.cursor();
                 let cell = fonts.cell(scale)?;
