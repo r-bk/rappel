@@ -1,8 +1,9 @@
 mod common;
 
-use common::{noto_color_emoji, options, pixels};
+use common::{Image, check_snapshot, noto_color_emoji, options, pixels};
 use rappel_text::{
-    Antialias, Face, Format, Rasterizer, RenderOptions, Shaper, Skrifa, errors::kind::*,
+    Antialias, Bitmap, Face, Format, Rasterizer, RenderOptions, Room, Shaper, Skrifa,
+    errors::kind::*,
 };
 
 const GRINNING_FACE: &str = "\u{1f600}";
@@ -14,10 +15,66 @@ fn glyph(face: &Face, text: &str) -> u32 {
     shaped[0].glyph
 }
 
+fn room(width: u32, height: u32, ascent: u32) -> Room {
+    Room {
+        width,
+        height,
+        ascent,
+    }
+}
+
 fn color_options(points: f64, scale: f64) -> RenderOptions {
     RenderOptions {
         bitmaps: true,
         ..options(pixels(points, scale), Antialias::None)
+    }
+}
+
+fn in_room(bitmap: &Bitmap, room: Room) -> Image {
+    assert_eq!(bitmap.format, Format::Color);
+    let (width, height) = (room.width as usize, room.height as usize);
+    let mut data = vec![0u8; width * height * 4];
+    let x0 = bitmap.left as usize;
+    let y0 = (i64::from(room.ascent) - i64::from(bitmap.top)) as usize;
+    for y in 0..bitmap.height as usize {
+        for x in 0..bitmap.width as usize {
+            let src = (y * bitmap.width as usize + x) * 4;
+            let dst = ((y0 + y) * width + x0 + x) * 4;
+            data[dst..dst + 4].copy_from_slice(&bitmap.data[src..src + 4]);
+        }
+    }
+    Image {
+        width,
+        height,
+        channels: 4,
+        data,
+    }
+}
+
+fn inside(bitmap: &Bitmap, room: Room) -> bool {
+    let top = i64::from(room.ascent) - i64::from(bitmap.top);
+    bitmap.left >= 0
+        && bitmap.left as u32 + bitmap.width <= room.width
+        && top >= 0
+        && top + i64::from(bitmap.height) <= i64::from(room.height)
+}
+
+// Exercises a color emoji drawn by skrifa from the PNG bitmaps of CBDT.
+// Simulates a grinning face from Noto Color Emoji in two cells of Adwaita
+// Mono 13 at scales 1 and 2, against stored images.
+#[test]
+fn draws_a_color_emoji_inside_its_cells() {
+    let face = noto_color_emoji();
+    let glyph = glyph(&face, GRINNING_FACE);
+    for (scale, room) in [(1.0, room(20, 22, 17)), (2.0, room(40, 44, 34))] {
+        // The face has bitmaps and no outlines, and skrifa takes it.
+        let mut sk = Skrifa::new(&face, &color_options(13.0, scale)).unwrap();
+        // The emoji comes in color, inside the two cells.
+        let bitmap = sk.render_within(glyph, 0, room).unwrap();
+        assert!(inside(&bitmap, room), "{bitmap:?}");
+        // Compare it with the stored image.
+        let name = format!("skrifa-noto-color-emoji-13-x{}.pam", scale * 100.0);
+        check_snapshot(&name, &in_room(&bitmap, room));
     }
 }
 

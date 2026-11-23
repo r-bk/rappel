@@ -4,7 +4,7 @@ use zeno::{Command, Mask};
 use crate::{
     Error, Face, HintStyle, LcdFilter, color,
     errors::kind::*,
-    raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions},
+    raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions, Room},
 };
 
 const SUBPIXELS: i32 = 3;
@@ -60,14 +60,15 @@ impl Skrifa {
         })
     }
 
-    fn colored(&self, glyph: u32) -> Option<Result<Bitmap, Error>> {
+    fn colored(&self, glyph: u32, room: Option<Room>) -> Option<Result<Bitmap, Error>> {
         if !self.color {
             return None;
         }
         let font = self.face.font();
         let strikes = font.bitmap_strikes();
         let bitmap = strikes.select_bitmap(GlyphId::new(glyph), Some(self.pixels as f32))?;
-        color::is_color(&bitmap).then(|| color::render(&bitmap, font.units_per_em(), self.pixels))
+        color::is_color(&bitmap)
+            .then(|| color::render(&bitmap, font.units_per_em(), self.pixels, room))
     }
 
     fn draw(&self, glyph: u32, scale: [f32; 2], x_shift: f32) -> Result<(Outline, f64), Error> {
@@ -113,7 +114,7 @@ impl Rasterizer for Skrifa {
     }
 
     fn render(&mut self, glyph: u32, x_phase: u8) -> Result<Bitmap, Error> {
-        if let Some(bitmap) = self.colored(glyph) {
+        if let Some(bitmap) = self.colored(glyph, None) {
             return bitmap;
         }
         let shift = f32::from(x_phase.min(PHASES - 1)) / f32::from(PHASES);
@@ -162,6 +163,13 @@ impl Rasterizer for Skrifa {
                 }
                 Ok(bitmap)
             }
+        }
+    }
+
+    fn render_within(&mut self, glyph: u32, x_phase: u8, room: Room) -> Result<Bitmap, Error> {
+        match self.colored(glyph, Some(room)) {
+            Some(bitmap) => bitmap,
+            None => self.render(glyph, x_phase),
         }
     }
 }
