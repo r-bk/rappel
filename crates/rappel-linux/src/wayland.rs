@@ -323,6 +323,31 @@ struct Drawn {
     tiled: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Inner {
+    at: i32,
+    width: i32,
+    height: i32,
+    radius: i32,
+}
+
+impl Inner {
+    fn of(drawn: Drawn, radius: u32) -> Inner {
+        let inside = |size: u32| size.saturating_sub(2 * drawn.margin) as i32;
+        let (width, height) = (inside(drawn.width), inside(drawn.height));
+        let rounded = drawn.margin > 0 && !drawn.tiled;
+        Inner {
+            at: drawn.margin as i32,
+            width,
+            height,
+            radius: match rounded {
+                true => (radius as i32).min(width / 2).min(height / 2),
+                false => 0,
+            },
+        }
+    }
+}
+
 struct Band {
     viewport: WpViewport,
     pixel: WlBuffer,
@@ -1277,14 +1302,12 @@ impl State {
     fn update_opaque_region(&self) {
         let region = match self.drawn {
             Some(drawn) if self.opaque => Region::new(&self.compositor).ok().inspect(|region| {
-                let inside = |size: u32| size.saturating_sub(2 * drawn.margin) as i32;
-                let at = drawn.margin as i32;
-                let (width, height) = (inside(drawn.width), inside(drawn.height));
-                let rounded = drawn.margin > 0 && !drawn.tiled;
-                let r = match rounded {
-                    true => (self.radius as i32).min(width / 2).min(height / 2),
-                    false => 0,
-                };
+                let Inner {
+                    at,
+                    width,
+                    height,
+                    radius: r,
+                } = Inner::of(drawn, self.radius);
                 region.add(at + r, at, width - 2 * r, height);
                 if r > 0 {
                     region.add(at, at + r, r, height - 2 * r);
