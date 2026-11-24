@@ -70,6 +70,10 @@ use wayland_client::{
     },
 };
 use wayland_protocols::{
+    ext::background_effect::v1::client::{
+        ext_background_effect_manager_v1::{self, ExtBackgroundEffectManagerV1},
+        ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
+    },
     wp::{
         cursor_shape::v1::client::{
             wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
@@ -225,6 +229,10 @@ struct State {
     band: Option<Band>,
     activation: Option<XdgActivationV1>,
     bell: Option<XdgSystemBellV1>,
+    effects: Option<ExtBackgroundEffectManagerV1>,
+    effect: Option<ExtBackgroundEffectSurfaceV1>,
+    blurs: bool,
+    blur: bool,
     outbox: Option<Arc<Outbox>>,
     focused: bool,
     maximized: bool,
@@ -448,6 +456,7 @@ impl Platform {
     pub fn set_corner_radius(&mut self, radius: u32) {
         self.state.radius = radius;
         self.state.update_opaque_region();
+        self.state.update_blur_region();
     }
 
     pub fn set_title(&mut self, title: &str) {
@@ -467,6 +476,11 @@ impl Platform {
     pub fn set_opaque(&mut self, opaque: bool) {
         self.state.opaque = opaque;
         self.state.update_opaque_region();
+    }
+
+    pub fn set_blur(&mut self, blur: bool) {
+        self.state.blur = blur;
+        self.state.update_blur_region();
     }
 
     pub fn bind_hotkey(&mut self, shortcut: Shortcut) -> Result<(), Error> {
@@ -876,6 +890,12 @@ impl Platform {
         if bell.is_none() {
             tracing::info!("the compositor lacks xdg-system-bell, so the bell does not ring");
         }
+        let effects: Option<ExtBackgroundEffectManagerV1> = globals.bind(&qh, 1..=1, Effects).ok();
+        if effects.is_none() {
+            tracing::info!(
+                "the compositor lacks ext-background-effect, so what shows through the band stays sharp"
+            );
+        }
         let cursor_shapes: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, Ignore).ok();
         let text_inputs: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=2, Ignore).ok();
         if text_inputs.is_none() {
@@ -933,6 +953,10 @@ impl Platform {
             band,
             activation,
             bell,
+            effects,
+            effect: None,
+            blurs: false,
+            blur: false,
             outbox: None,
             focused: false,
             maximized: false,
@@ -1287,6 +1311,7 @@ impl State {
             band.viewport.set_destination(width as i32, height as i32);
         }
         self.update_opaque_region();
+        self.update_blur_region();
         self.events.push(Event::Configure {
             width,
             height,
@@ -1297,6 +1322,30 @@ impl State {
             fullscreen: drawn.fullscreen,
             tiled: drawn.tiled,
         });
+    }
+
+    fn update_blur_region(&mut self) {
+        let wanted = self.blur && self.blurs;
+        if !wanted && self.effect.is_none() {
+            return;
+        }
+        let effect = match (&self.effect, &self.effects) {
+            (Some(effect), _) => effect,
+            (None, Some(effects)) => {
+                self.effect
+                    .insert(effects.get_background_effect(&self.surface, &self.qh, Ignore))
+            }
+            (None, None) => return,
+        };
+        let region = match self.drawn {
+            Some(drawn) if wanted => Region::new(&self.compositor).ok().inspect(|region| {
+                for [x, y, width, height] in blur_boxes(Inner::of(drawn, self.radius)) {
+                    region.add(x, y, width, height);
+                }
+            }),
+            _ => None,
+        };
+        effect.set_blur_region(region.as_ref().map(Region::wl_region));
     }
 
     fn update_opaque_region(&self) {
@@ -2200,6 +2249,32 @@ impl Dispatch2<XdgActivationTokenV1, State> for Opening {
     }
 }
 
+struct Effects;
+
+impl Dispatch2<ExtBackgroundEffectManagerV1, State> for Effects {
+    fn event(
+        &self,
+        state: &mut State,
+        _: &ExtBackgroundEffectManagerV1,
+        event: ext_background_effect_manager_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        if let ext_background_effect_manager_v1::Event::Capabilities { flags } = event {
+            state.blurs = match flags {
+                WEnum::Value(flags) => {
+                    flags.contains(ext_background_effect_manager_v1::Capability::Blur)
+                }
+                WEnum::Unknown(bits) => {
+                    bits & ext_background_effect_manager_v1::Capability::Blur.bits() != 0
+                }
+            };
+            tracing::info!(blur = state.blurs, "the compositor tells whether it blurs");
+            state.update_blur_region();
+        }
+    }
+}
+
 struct Scale;
 
 impl Dispatch2<WpFractionalScaleV1, State> for Scale {
@@ -2258,6 +2333,34 @@ impl ShmHandler for State {
 
 delegate_registry!(State);
 delegate_dispatch2!(State);
+
+fn blur_boxes(inner: Inner) -> Vec<[i32; 4]> {
+    let Inner {
+        at,
+        width,
+        height,
+        radius,
+    } = inner;
+    let mut boxes = vec![[at, at + radius, width, height - 2 * radius]];
+    for (row, inset) in corner_insets(radius).into_iter().enumerate() {
+        let row = row as i32;
+        let span = width - 2 * inset;
+        boxes.push([at + inset, at + row, span, 1]);
+        boxes.push([at + inset, at + height - 1 - row, span, 1]);
+    }
+    boxes.retain(|&[_, _, width, height]| width > 0 && height > 0);
+    boxes
+}
+
+fn corner_insets(radius: i32) -> Vec<i32> {
+    let r = f64::from(radius.max(0));
+    (0..radius.max(0))
+        .map(|row| {
+            let dy = r - f64::from(row) - 0.5;
+            (r - (r * r - dy * dy).max(0.0).sqrt()).round() as i32
+        })
+        .collect()
+}
 
 fn fits(token: &str) -> bool {
     token.len() <= TOKEN_BYTES
@@ -2334,6 +2437,61 @@ mod tests {
             self.events.extend(arrived);
             Ok(())
         }
+    }
+
+    fn drawn(width: u32, height: u32, margin: u32, tiled: bool) -> Drawn {
+        Drawn {
+            width,
+            height,
+            scale: 1.0,
+            margin,
+            resizable: !tiled,
+            maximized: false,
+            fullscreen: false,
+            tiled,
+        }
+    }
+
+    // Exercises the rows of a rounded corner in the blur region: each row
+    // starts where the circle of the corner crosses its middle, so that
+    // the blur follows the corner rather than filling its square.
+    // Simulates a corner of the radius of rappel's window, and no corner
+    // at all, as in a maximized window or the band.
+    #[test]
+    fn follows_a_rounded_corner_row_by_row() {
+        // The top row starts 11 px in, and the rows move out to the edge.
+        let insets = corner_insets(rappel_ui::WINDOW_RADIUS as i32);
+        assert_eq!(insets, [11, 8, 7, 5, 4, 3, 3, 2, 1, 1, 1, 0, 0, 0, 0]);
+        // No radius gives no rows.
+        assert!(corner_insets(0).is_empty());
+        assert!(corner_insets(-1).is_empty());
+    }
+
+    // Exercises the boxes of the blur region of a window: they cover the
+    // inside of its margin, round its corners, and leave out boxes
+    // without pixels.
+    // Simulates a free window of 150 by 50 px inside a margin of 25 px, the
+    // same window tiled, and a window too low for its radius.
+    #[test]
+    fn blurs_the_inside_of_a_window() {
+        let radius = rappel_ui::WINDOW_RADIUS;
+        // A free window: the band between the corners, then the top and
+        // bottom row of each corner, inset alike.
+        let free = blur_boxes(Inner::of(drawn(200, 100, 25, false), radius));
+        assert_eq!(free[0], [25, 40, 150, 20]);
+        assert_eq!(free[1], [36, 25, 128, 1]);
+        assert_eq!(free[2], [36, 74, 128, 1]);
+        assert_eq!(free.len(), 1 + 2 * radius as usize);
+        let rows: i32 = free.iter().map(|&[_, _, _, height]| height).sum();
+        assert_eq!(rows, 50);
+        // A tiled window keeps its margin and has square corners.
+        let tiled = blur_boxes(Inner::of(drawn(200, 100, 25, true), radius));
+        assert_eq!(tiled, [[25, 25, 150, 50]]);
+        // A window 20 px high rounds by 10 px, and the band between the
+        // corners, which has no rows, is left out.
+        let low = blur_boxes(Inner::of(drawn(200, 70, 25, false), radius));
+        assert_eq!(low.len(), 20);
+        assert_eq!(low[0], [32, 25, 136, 1]);
     }
 
     fn desktop(high_contrast: bool) -> Desktop {
