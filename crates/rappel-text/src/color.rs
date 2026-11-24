@@ -6,7 +6,7 @@ use crate::{Bitmap, Error, Format, errors::kind::*, raster::Room};
 
 const PNG_BYTES: usize = 16 * 1024 * 1024;
 const PNG_SIDE: u32 = 2048;
-const MAX_SIDE: u32 = 1024;
+pub(crate) const MAX_SIDE: u32 = 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Image {
@@ -80,10 +80,7 @@ pub(crate) fn fit(image: &Image, strike: Strike, scale: f64, room: Option<Room>)
     if let Some(room) = room {
         width = width.min(room.width);
         height = height.min(room.height);
-        left = left.clamp(0, i64::from(room.width - width));
-        let below = i64::from(room.height) - i64::from(room.ascent);
-        let lowest = i64::from(height) - below;
-        top = top.clamp(lowest, i64::from(room.ascent).max(lowest));
+        (left, top) = within(width, height, left, top, room);
     }
     Bitmap {
         format: Format::Color,
@@ -93,6 +90,14 @@ pub(crate) fn fit(image: &Image, strike: Strike, scale: f64, room: Option<Room>)
         top: top as i32,
         data: resample(image, width, height),
     }
+}
+
+pub(crate) fn within(width: u32, height: u32, left: i64, top: i64, room: Room) -> (i64, i64) {
+    let left = left.clamp(0, i64::from(room.width.saturating_sub(width)));
+    let below = i64::from(room.height) - i64::from(room.ascent);
+    let lowest = i64::from(height) - below;
+    let top = top.clamp(lowest, i64::from(room.ascent).max(lowest));
+    (left, top)
 }
 
 pub(crate) fn decode_png(bytes: &[u8]) -> Result<Image, String> {
