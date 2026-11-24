@@ -1,9 +1,9 @@
 use skrifa::{
     DrawMemory, GlyphId, PathSink, ScalerFont,
     font::glyph::color::{
-        Brush, Color, ColorGlyph, CompositeMode, PaintSink, Palette, PaletteType,
+        Brush, Color, ColorGlyph, ColorStop, CompositeMode, Extend, PaintSink, Palette, PaletteType,
     },
-    raw::types::{BoundingBox, Matrix},
+    raw::types::{BoundingBox, Matrix, Point},
 };
 use zeno::{Command, Mask, Vector};
 
@@ -19,6 +19,7 @@ const MAX_LAYERS: usize = 16;
 const BUDGET: u64 = 1 << 26;
 const LIMIT: f64 = 8192.0;
 const OPAQUE: u8 = u8::MAX;
+const FLAT: f64 = 1e-9;
 
 type Pixel = [f32; 4];
 
@@ -168,6 +169,24 @@ impl Affine {
             self.xx * x + self.xy * y + self.dx,
             self.yx * x + self.yy * y + self.dy,
         )
+    }
+}
+
+impl Affine {
+    fn invert(self) -> Option<Affine> {
+        let det = self.xx * self.yy - self.xy * self.yx;
+        if !det.is_finite() || det.abs() < FLAT {
+            return None;
+        }
+        let (xx, xy, yx, yy) = (self.yy / det, -self.xy / det, -self.yx / det, self.xx / det);
+        Some(Affine {
+            xx,
+            yx,
+            xy,
+            yy,
+            dx: -(xx * self.dx + xy * self.dy),
+            dy: -(yx * self.dx + yy * self.dy),
+        })
     }
 }
 
@@ -377,14 +396,84 @@ impl<'a> Painter<'a> {
         )
     }
 
-    fn color(&self, palette_index: u16, alpha: f32) -> Pixel {
+    fn straight(&self, palette_index: u16, alpha: f32) -> Pixel {
         let [r, g, b, a] = match self.palette.get(usize::from(palette_index)) {
             Some(color) => [color.red, color.green, color.blue, color.alpha]
                 .map(|channel| f32::from(channel) / 255.0),
             None => self.foreground,
         };
-        let a = (a * alpha).clamp(0.0, 1.0);
-        [r * a, g * a, b * a, a]
+        [r, g, b, (a * alpha).clamp(0.0, 1.0)]
+    }
+
+    fn shader(&self, brush: &Brush<'_>) -> Option<Shader> {
+        let stops = |color_stops: &[ColorStop]| -> Vec<Stop> {
+            color_stops
+                .iter()
+                .map(|stop| Stop {
+                    offset: stop.offset,
+                    color: self.straight(stop.palette_index, stop.alpha),
+                })
+                .collect()
+        };
+        let to_paint = || self.transform().invert();
+        let point = |p: &Point<f32>| [f64::from(p.x), f64::from(p.y)];
+        let kind = match brush {
+            Brush::Solid {
+                palette_index,
+                alpha,
+            } => {
+                return Some(Shader::Solid(premultiply(
+                    self.straight(*palette_index, *alpha),
+                )));
+            }
+            Brush::LinearGradient {
+                p0,
+                p1,
+                color_stops,
+                extend,
+            } => (
+                Kind::linear(point(p0), point(p1))?,
+                stops(color_stops),
+                *extend,
+            ),
+            Brush::RadialGradient {
+                c0,
+                r0,
+                c1,
+                r1,
+                color_stops,
+                extend,
+            } => (
+                Kind::radial(point(c0), f64::from(*r0), point(c1), f64::from(*r1))?,
+                stops(color_stops),
+                *extend,
+            ),
+            Brush::SweepGradient {
+                c0,
+                start_angle,
+                end_angle,
+                color_stops,
+                extend,
+            } => (
+                Kind::Sweep {
+                    center: point(c0),
+                    start: f64::from(*start_angle),
+                    end: f64::from(*end_angle),
+                },
+                stops(color_stops),
+                *extend,
+            ),
+        };
+        let (kind, stops, extend) = kind;
+        if stops.is_empty() {
+            return None;
+        }
+        Some(Shader::Gradient(Gradient {
+            kind,
+            to_paint: to_paint()?,
+            stops,
+            extend,
+        }))
     }
 
     fn push_path(&mut self, path: Path) {
@@ -483,12 +572,8 @@ impl PaintSink for Painter<'_> {
         if area.is_empty() || !self.charge(area.size()) {
             return;
         }
-        let color = match brush {
-            Brush::Solid {
-                palette_index,
-                alpha,
-            } => self.color(palette_index, alpha),
-            _ => return,
+        let Some(shader) = self.shader(&brush) else {
+            return;
         };
         let width = self.width as usize;
         let Painter { clips, layers, .. } = self;
@@ -501,6 +586,9 @@ impl PaintSink for Painter<'_> {
                 if coverage == 0 {
                     continue;
                 }
+                let Some(color) = shader.at(f64::from(x) + 0.5, f64::from(y) + 0.5) else {
+                    continue;
+                };
                 let share = f32::from(coverage) / 255.0;
                 let source = color.map(|channel| channel * share);
                 let pixel = &mut layer[y as usize * width + x as usize];
@@ -551,6 +639,172 @@ impl Painter<'_> {
         }
         data
     }
+}
+
+enum Shader {
+    Solid(Pixel),
+    Gradient(Gradient),
+}
+
+impl Shader {
+    fn at(&self, x: f64, y: f64) -> Option<Pixel> {
+        match self {
+            Shader::Solid(color) => Some(*color),
+            Shader::Gradient(gradient) => gradient.at(x, y),
+        }
+    }
+}
+
+struct Gradient {
+    kind: Kind,
+    to_paint: Affine,
+    stops: Vec<Stop>,
+    extend: Extend,
+}
+
+impl Gradient {
+    fn at(&self, x: f64, y: f64) -> Option<Pixel> {
+        let (x, y) = self.to_paint.apply(x, y);
+        let t = self.kind.offset(x, y)?;
+        Some(premultiply(color_at(&self.stops, extend(t, self.extend))))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Stop {
+    offset: f32,
+    color: Pixel,
+}
+
+#[derive(Debug, PartialEq)]
+enum Kind {
+    Linear {
+        start: [f64; 2],
+        step: [f64; 2],
+    },
+    Radial {
+        c0: [f64; 2],
+        r0: f64,
+        towards: [f64; 2],
+        grows: f64,
+        a: f64,
+    },
+    Sweep {
+        center: [f64; 2],
+        start: f64,
+        end: f64,
+    },
+}
+
+impl Kind {
+    fn linear(p0: [f64; 2], p1: [f64; 2]) -> Option<Kind> {
+        let d = [p1[0] - p0[0], p1[1] - p0[1]];
+        let length = d[0] * d[0] + d[1] * d[1];
+        if !length.is_finite() || length < FLAT {
+            return None;
+        }
+        Some(Kind::Linear {
+            start: p0,
+            step: [d[0] / length, d[1] / length],
+        })
+    }
+
+    fn radial(c0: [f64; 2], r0: f64, c1: [f64; 2], r1: f64) -> Option<Kind> {
+        let towards = [c1[0] - c0[0], c1[1] - c0[1]];
+        let grows = r1 - r0;
+        let a = towards[0] * towards[0] + towards[1] * towards[1] - grows * grows;
+        let same = towards[0].abs() < FLAT && towards[1].abs() < FLAT && grows.abs() < FLAT;
+        if same || ![a, r0, grows].iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        Some(Kind::Radial {
+            c0,
+            r0,
+            towards,
+            grows,
+            a,
+        })
+    }
+
+    fn offset(&self, x: f64, y: f64) -> Option<f32> {
+        let t = match *self {
+            Kind::Linear { start, step } => (x - start[0]) * step[0] + (y - start[1]) * step[1],
+            Kind::Radial {
+                c0,
+                r0,
+                towards,
+                grows,
+                a,
+            } => {
+                let p = [x - c0[0], y - c0[1]];
+                let b = p[0] * towards[0] + p[1] * towards[1] + r0 * grows;
+                let c = p[0] * p[0] + p[1] * p[1] - r0 * r0;
+                let radius = |t: f64| r0 + t * grows >= 0.0;
+                if a.abs() < FLAT {
+                    if b.abs() < FLAT {
+                        return None;
+                    }
+                    let t = c / (2.0 * b);
+                    radius(t).then_some(t)?
+                } else {
+                    let discriminant = b * b - a * c;
+                    if discriminant < 0.0 {
+                        return None;
+                    }
+                    let root = discriminant.sqrt();
+                    let (low, high) = {
+                        let (t1, t2) = ((b + root) / a, (b - root) / a);
+                        (t1.min(t2), t1.max(t2))
+                    };
+                    match (radius(high), radius(low)) {
+                        (true, _) => high,
+                        (false, true) => low,
+                        (false, false) => return None,
+                    }
+                }
+            }
+            Kind::Sweep { center, start, end } => {
+                let angle = (-(y - center[1])).atan2(x - center[0]).to_degrees();
+                let angle = if angle < 0.0 { angle + 360.0 } else { angle };
+                if (end - start).abs() < FLAT {
+                    if angle < start { -1.0 } else { 2.0 }
+                } else {
+                    (angle - start) / (end - start)
+                }
+            }
+        };
+        t.is_finite().then_some(t as f32)
+    }
+}
+
+fn extend(t: f32, extend: Extend) -> f32 {
+    match extend {
+        Extend::Repeat => t - t.floor(),
+        Extend::Reflect => {
+            let t = t.rem_euclid(2.0);
+            if t > 1.0 { 2.0 - t } else { t }
+        }
+        Extend::Pad | Extend::Unknown => t.clamp(0.0, 1.0),
+    }
+}
+
+fn color_at(stops: &[Stop], t: f32) -> Pixel {
+    let Some(last) = stops.last() else {
+        return [0.0; 4];
+    };
+    match stops.iter().position(|stop| stop.offset > t) {
+        None => last.color,
+        Some(0) => stops[0].color,
+        Some(next) => {
+            let (a, b) = (stops[next - 1], stops[next]);
+            let share = (t - a.offset) / (b.offset - a.offset);
+            [0, 1, 2, 3].map(|i| a.color[i] + (b.color[i] - a.color[i]) * share)
+        }
+    }
+}
+
+fn premultiply([r, g, b, a]: Pixel) -> Pixel {
+    [r * a, g * a, b * a, a]
 }
 
 fn to_byte(value: f32) -> u8 {
@@ -797,6 +1051,163 @@ mod tests {
         layers.pop_layer_with_mode(CompositeMode::SrcOver);
         assert!(!layers.failed);
         assert_eq!(alphas(&layers.finish()), [255, 0]);
+    }
+
+    fn stop(offset: f32, palette_index: u16) -> ColorStop {
+        ColorStop {
+            offset,
+            palette_index,
+            alpha: 1.0,
+        }
+    }
+
+    fn reds(data: &[u8]) -> Vec<u8> {
+        data.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0])
+            .collect()
+    }
+
+    // Exercises the color line of a gradient: the colors between two stops
+    // mix on straight values, as pixman mixes them for cairo, two stops at
+    // one offset split the line there, and each extend mode fills the line
+    // past its stops.
+    // Simulates opaque red fading to transparent blue, and a line with a
+    // sharp step from red to blue in its middle.
+    #[test]
+    fn reads_a_color_line_as_cairo_does() {
+        let fade = [
+            Stop {
+                offset: 0.0,
+                color: RED,
+            },
+            Stop {
+                offset: 1.0,
+                color: [0.0, 0.0, 1.0, 0.0],
+            },
+        ];
+        // Halfway the straight colors mix into a half transparent purple.
+        let half = premultiply(color_at(&fade, 0.5));
+        assert!(near(half, [0.25, 0.0, 0.25, 0.5]), "{half:?}");
+        // Below a step the first of its stops counts, at the step the last.
+        let black = [0.0, 0.0, 0.0, 1.0];
+        let blue = [0.0, 0.0, 1.0, 1.0];
+        let step = [
+            Stop {
+                offset: 0.0,
+                color: black,
+            },
+            Stop {
+                offset: 0.5,
+                color: RED,
+            },
+            Stop {
+                offset: 0.5,
+                color: blue,
+            },
+            Stop {
+                offset: 1.0,
+                color: [1.0; 4],
+            },
+        ];
+        assert!(near(color_at(&step, 0.49999), RED));
+        assert_eq!(color_at(&step, 0.5), blue);
+        // Pad holds the end colors, repeat starts the line again, reflect
+        // runs it backward, and an unknown mode pads.
+        for (mode, t, expected) in [
+            (Extend::Pad, 1.25, 1.0),
+            (Extend::Pad, -0.5, 0.0),
+            (Extend::Repeat, 1.25, 0.25),
+            (Extend::Repeat, -0.25, 0.75),
+            (Extend::Reflect, 1.25, 0.75),
+            (Extend::Reflect, -0.25, 0.25),
+            (Extend::Unknown, 2.5, 1.0),
+        ] {
+            assert!((extend(t, mode) - expected).abs() < 1e-6, "{mode:?} {t}");
+        }
+    }
+
+    // Exercises linear and radial gradients in the pixels they color.
+    // Simulates a gradient from black to white across a row of 4 pixels,
+    // circles around the start of a row of 5 pixels, and a strip between
+    // two circles of one radius that leaves the rows above and below it.
+    #[test]
+    fn paints_linear_and_radial_gradients() {
+        let face = face();
+        // Palette colors 0 and 30 of the fixture are black and white.
+        let stops = [stop(0.0, 0), stop(1.0, 30)];
+        // The centers of the pixels sit at an eighth, three eighths, five
+        // eighths and seven eighths of the line.
+        let mut linear = painter(&face, 4, 1);
+        linear.fill(Brush::LinearGradient {
+            p0: Point::new(0.0, 0.0),
+            p1: Point::new(4.0, 0.0),
+            color_stops: &stops,
+            extend: Extend::Pad,
+        });
+        assert_eq!(reds(&linear.finish()), [32, 96, 159, 223]);
+        // Circles from the left edge reach the same shades, and pad white
+        // past the outer circle.
+        let mut radial = painter(&face, 5, 1);
+        radial.fill(Brush::RadialGradient {
+            c0: Point::new(0.0, 0.5),
+            r0: 0.0,
+            c1: Point::new(0.0, 0.5),
+            r1: 4.0,
+            color_stops: &stops,
+            extend: Extend::Pad,
+        });
+        assert_eq!(reds(&radial.finish()), [32, 96, 159, 223, 255]);
+        // Two circles of radius 0.5 far apart paint only the strip
+        // between them, the middle row of 3.
+        let mut strip = painter(&face, 3, 3);
+        strip.fill(Brush::RadialGradient {
+            c0: Point::new(-10.0, 1.5),
+            r0: 0.5,
+            c1: Point::new(10.0, 1.5),
+            r1: 0.5,
+            color_stops: &stops,
+            extend: Extend::Pad,
+        });
+        assert_eq!(alphas(&strip.finish()), [0, 0, 0, 255, 255, 255, 0, 0, 0]);
+    }
+
+    // Exercises a sweep gradient in the angles of the spec: counter
+    // clockwise from the positive x axis of the font, where y grows up.
+    // skrifa hands the angles clockwise and the stops reversed, so a sweep
+    // from black at 0 degrees to white at 90 comes as one from white at
+    // 270 to black at 360.
+    // Simulates that sweep around the middle of a 4 by 4 canvas whose root
+    // turns y up, as the frame of a glyph does.
+    #[test]
+    fn paints_a_sweep_gradient_counter_clockwise() {
+        let face = face();
+        let mut sweep = painter(&face, 4, 4);
+        sweep.transforms = vec![Affine {
+            xx: 1.0,
+            yx: 0.0,
+            xy: 0.0,
+            yy: -1.0,
+            dx: 0.0,
+            dy: 4.0,
+        }];
+        let stops = [stop(0.0, 30), stop(1.0, 0)];
+        sweep.fill(Brush::SweepGradient {
+            c0: Point::new(2.0, 2.0),
+            start_angle: 270.0,
+            end_angle: 360.0,
+            color_stops: &stops,
+            extend: Extend::Pad,
+        });
+        let reds = reds(&sweep.finish());
+        // At 18.4 degrees the line is a fifth of the way to white, at 71.6
+        // degrees four fifths, and past 90 degrees on either side it pads
+        // white.
+        assert_eq!(reds[4 + 3], 52);
+        assert_eq!(reds[2], 203);
+        assert_eq!(reds[0], 255);
+        assert_eq!(reds[12 + 3], 255);
     }
 
     // Exercises the limits that keep a crafted font from taking memory

@@ -73,10 +73,12 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   not turn them off. It takes the colors of palette 0, and for the color
   of the text black, or white where palette 0 is for dark backgrounds, as
   FreeType does. Its layers blend on sRGB values, as cairo blends them,
-  where the spec asks for linear light. A glyph that needs more than 16
-  layers, a point that is not a finite number or lies beyond 8192 px, or
-  more than 2^26 steps of work, counted in pixels and in points, is the
-  `BAD_PAINT` error, and its bitmap holds about 131072 pixels at most.
+  where the spec asks for linear light, and its gradients mix the colors
+  of their stops on straight sRGB values, as pixman mixes them for cairo.
+  A glyph that needs more than 16 layers, a point that is not a finite
+  number or lies beyond 8192 px, or more than 2^26 steps of work, counted
+  in pixels and in points, is the `BAD_PAINT` error, and its bitmap holds
+  about 131072 pixels at most.
 - `render_within` fits a color bitmap to a `Room`, the cells of its
   cluster: smaller when it would not fit, and moved inside it. A glyph
   drawn from outlines ignores the room. The key of a fitted bitmap is
