@@ -1210,6 +1210,7 @@ dependencies = [
  "rappel-ui",
  "rappel-vt",
  "rustix",
+ "serde_json",
  "tighterror",
  "tighterror-build",
  "tracing",
