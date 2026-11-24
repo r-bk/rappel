@@ -35,6 +35,23 @@ desktop portals with GNOME's shortcuts provider:
 `sudo apt install pipewire wireplumber python3-dbusmock xdg-desktop-portal
 xdg-desktop-portal-gnome gnome-control-center`.
 
+The test in `crates/rappel/tests/unicode.rs` runs
+[ucs-detect](https://github.com/jquast/ucs-detect) 2.3.13 in the band, and
+skips when `ucs-detect` is not on the `PATH`. It comes from PyPI only, so
+install it into a virtual environment of Python, which needs
+`python3-venv`, and link it into a directory on the `PATH`:
+
+```sh
+sudo apt install python3-venv
+python3 -m venv ~/.local/share/ucs-detect
+~/.local/share/ucs-detect/bin/pip install ucs-detect==2.3.13
+ln -s ~/.local/share/ucs-detect/bin/ucs-detect ~/.local/bin/
+```
+
+Leave the `bin` directory of the virtual environment off the `PATH`: its
+`python3` would hide the one of the system, with which the harness starts
+python-dbusmock.
+
 ## Measurements
 
 `measure`, a binary of `rappel-harness`, times in the harness session
