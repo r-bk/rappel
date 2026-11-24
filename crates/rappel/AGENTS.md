@@ -136,10 +136,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   the XDG path that cannot be read, and any file that does not parse,
   leaves every default, and a wrong value leaves the default of its
   setting. The `appearance` group holds the placement, the opacity, the
-  themes and the font, and `hide-on-focus-loss`, `confirm-close`,
-  `restore-tabs`, `input-method` and `log-level` stay at the top level
-  (vision 15). The opacity applies in both modes, the placement and
-  `hide-on-focus-loss` to the band alone.
+  blur, the themes and the font, and `hide-on-focus-loss`,
+  `confirm-close`, `restore-tabs`, `input-method` and `log-level` stay at
+  the top level (vision 15). The opacity and the blur apply in both
+  modes, the placement and `hide-on-focus-loss` to the band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
