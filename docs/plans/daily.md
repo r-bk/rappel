@@ -485,21 +485,26 @@ step adds settings that are to apply live and actions that are to get keys.
       and a harness test of the band with the subset as the font for
       emoji.
     - `docs/rendering.md` describes the painter.
-13. **`rappel-linux` and `rappel`: blur.** Where the compositor offers
-    ext-background-effect-v1, rappel asks it to blur what shows through the
-    terminal's translucent background (vision 5.6.1, 8.1). Mutter 51
-    offers it and picks the strength of the blur itself; Mutter 50 lacks
-    it
+13. **`rappel-linux`, `rappel-harness` and `rappel`: blur.** Where the
+    compositor offers ext-background-effect-v1, rappel asks it to blur
+    what shows through the terminal's translucent background (vision
+    5.6.1, 8.1). Mutter 51 offers it and picks the strength of the blur
+    itself; Mutter 50 lacks it
     ([meta-wayland-background-effect.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-background-effect.c#L204-L218),
     [compositor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/compositor.c#L1386-L1398)).
     - The blur region is the part of the band or the window that the
-      background at `opacity` covers, and is empty at opacity 1.
-    - `appearance { blur #false }` turns it off, as a setting of the look
-      (vision 15). A change of the opacity, the placement or `blur` applies
-      live.
+      background covers, with the corners of a window rounded row by row.
+      It is set while the background is translucent and the band shows
+      fully, as the opaque region is, and empty otherwise.
+    - `appearance { blur #true }` turns it on, as a setting of the look
+      (vision 15), and it is off by default. A change of the opacity, the
+      placement or `blur` applies live.
     - `docs/rendering.md` gains the protocol.
-    - A harness test on GNOME 51 checks that a window behind the band shows
-      blurred.
+    - A harness test on GNOME 51 puts a window of narrow black and white
+      stripes, which the reference client of the harness learns to draw,
+      behind a band at 80 percent opacity: the stripes show through sharp,
+      blur into gray once `blur #true` is saved, and come back sharp once
+      it goes.
 14. **`xtask`: `.deb` and `.rpm` packages.** `cargo xtask package` builds
     both with cargo-deb and cargo-generate-rpm, both MIT
     ([cargo-deb](https://github.com/kornelski/cargo-deb/blob/v3.8.0/README.md),
@@ -585,6 +590,9 @@ all recorded in `THIRD_PARTY_NOTICES.md`.
 | The FreeType rasterizer paints COLR glyphs with rappel's painter                            | FreeType renders no COLRv1 glyph and leaves that to a graphics library ([freetype.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/freetype.h#L3438-L3450))                                                                                                                                                                                                        |
 | A COLR glyph stops at 16 layers, 2^26 steps of work and about 131072 pixels                 | A crafted font would otherwise take memory and time; the cache keeps the failure, so a glyph is not tried again on every frame                                                                                                                                                                                                                                                                           |
 | The COLRv1 fixture comes from the release of the CBDT one                                   | Both builds come from the same drawings, so a test checks the painter against the bitmaps                                                                                                                                                                                                                                                                                                                |
+| The blur is off by default                                                                  | The maintainer prefers the desktop sharp behind a translucent band, and `blur #true` turns the blur on                                                                                                                                                                                                                                                                                                   |
+| The blur shows only while the band shows fully                                              | Mutter blurs at full strength whatever rappel's fade, so a blur during the fade would cover the desktop before the band appears and stay after it fades                                                                                                                                                                                                                                                  |
+| The blur region follows the rounded corners of a window row by row                          | A region is made of rectangles: a square corner would blur the desktop outside the window, and a corner left out would leave it sharp inside                                                                                                                                                                                                                                                             |
 | The maintainer checks M6 on Ubuntu 26.04 by hand                                            | As for M4 and M5                                                                                                                                                                                                                                                                                                                                                                                         |
 | The tabs live in a SQLite database, each with a random id that follows it                   | The history of the tabs to come is to be searched and encrypted (ADR 0005)                                                                                                                                                                                                                                                                                                                               |
 | Quitting writes the session before the tabs close                                           | A directory changed without OSC 7 shows only in `/proc`, and `cd /tmp` followed by `rappel quit` would lose it otherwise                                                                                                                                                                                                                                                                                 |
@@ -671,8 +679,6 @@ rappel installed by `cargo xtask install-dev`:
   the text, which for a COLRv1 emoji is empty and for a COLRv0 one is the
   shape that the font gives renderers without color. A COLR glyph past
   the limits of the painter draws nothing.
-- From step 13 what shows through a translucent band is blurred where the
-  compositor offers it. Until now it showed sharp.
 
 ## Measurements
 
@@ -751,7 +757,7 @@ runs, and the reference client measured 3.1 to 3.8 ms.
 - [x] Input methods
 - [x] Color emoji from bitmaps
 - [x] Color emoji from COLR
-- [ ] Blur
+- [x] Blur
 - [ ] Packages
 - [ ] Measure again
 - [ ] Check
