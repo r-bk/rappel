@@ -2,7 +2,7 @@ use skrifa::{DrawMemory, GlyphId, HintOptions, OutlineSource, PathSink, RasterTa
 use zeno::{Command, Mask};
 
 use crate::{
-    Error, Face, HintStyle, LcdFilter, color,
+    Error, Face, HintStyle, LcdFilter, color, colr,
     errors::kind::*,
     raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions, Room},
 };
@@ -61,6 +61,9 @@ impl Skrifa {
     }
 
     fn colored(&self, glyph: u32, room: Option<Room>) -> Option<Result<Bitmap, Error>> {
+        if let Some(painted) = colr::render(&self.face, glyph, self.pixels, room) {
+            return Some(painted);
+        }
         if !self.color {
             return None;
         }

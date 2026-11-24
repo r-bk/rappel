@@ -38,8 +38,9 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   false turns hinting off and its `embeddedbitmap` false keeps embedded
   bitmaps out, since cairo's `_get_pattern_ft_options` reads these three
   only there.
-  The skrifa rasterizer draws outlines and the color bitmaps of CBDT and
-  sbix, so embedded gray bitmaps change FreeType's glyphs alone.
+  The skrifa rasterizer draws outlines, the color bitmaps of CBDT and
+  sbix and the layers of COLR, so embedded gray bitmaps change FreeType's
+  glyphs alone.
 - A face index follows fontconfig and FreeType: the low 16 bits pick the face
   in a collection, the high bits the named instance, counted from 1, with 0
   for the default instance.
@@ -65,6 +66,17 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   it by the text over the strike. The PNG decoder refuses an image whose
   header asks for more than 16 MiB or 2048 px on a side before it reads
   it, and no side of a scaled bitmap passes 1024 px.
+- A COLR glyph, of version 0 or 1, is painted by rappel's own painter
+  into a color bitmap of its ink box, which is its clip box or else the
+  box of what it paints, at the size of the text, and fitted to a `Room`
+  as a color bitmap is. Its layers are outlines, so `bitmaps` false does
+  not turn them off. It takes the colors of palette 0, and for the color
+  of the text black, or white where palette 0 is for dark backgrounds, as
+  FreeType does. Its layers blend on sRGB values, as cairo blends them,
+  where the spec asks for linear light. A glyph that needs more than 16
+  layers, a point that is not a finite number or lies beyond 8192 px, or
+  more than 2^26 steps of work, counted in pixels and in points, is the
+  `BAD_PAINT` error, and its bitmap holds about 131072 pixels at most.
 - `render_within` fits a color bitmap to a `Room`, the cells of its
   cluster: smaller when it would not fit, and moved inside it. A glyph
   drawn from outlines ignores the room. The key of a fitted bitmap is

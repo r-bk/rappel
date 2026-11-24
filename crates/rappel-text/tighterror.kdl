@@ -17,5 +17,6 @@ module errors {
         error SCALE_FAILED display="skrifa failed to draw a glyph"
         error NO_OUTLINES display="the font has no outlines for skrifa to draw"
         error BAD_BITMAP display="a color bitmap of the font cannot be decoded"
+        error BAD_PAINT display="a color glyph of the font cannot be painted"
     }
 }
