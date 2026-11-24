@@ -23,7 +23,8 @@ fn color_emoji_font() -> bool {
         hint_style: HintStyle::Slight,
     };
     discovery.best(&query).is_ok_and(|found| {
-        Face::load(&found.candidate.path, found.candidate.index).is_ok_and(|face| face.has_color())
+        Face::load(&found.candidate.path, found.candidate.index)
+            .is_ok_and(|face| face.has_color_bitmaps())
     })
 }
 

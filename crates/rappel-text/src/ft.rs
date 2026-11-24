@@ -170,7 +170,7 @@ impl Rasterizer for FreeType {
 }
 
 fn strike(face: &Face, pixels: f64) -> Option<(i32, f64)> {
-    if !face.has_color() || face.has_outlines() {
+    if !face.has_color_bitmaps() || face.has_outlines() {
         return None;
     }
     let strikes = face.font().bitmap_strikes();
