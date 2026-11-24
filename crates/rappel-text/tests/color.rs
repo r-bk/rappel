@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Image, check_snapshot, noto_color_emoji, options, pixels};
+use common::{Image, check_snapshot, noto_color_emoji, noto_colrv0, noto_colrv1, options, pixels};
 #[cfg(feature = "freetype")]
 use rappel_text::FreeType;
 use rappel_text::{
@@ -9,6 +9,7 @@ use rappel_text::{
 };
 
 const GRINNING_FACE: &str = "\u{1f600}";
+const HEART: &str = "\u{2764}";
 
 fn glyph(face: &Face, text: &str) -> u32 {
     let mut shaper = Shaper::default();
@@ -148,4 +149,116 @@ fn freetype_draws_the_color_emoji_of_skrifa() {
         .max()
         .unwrap();
     assert!(most <= 1, "{most}");
+}
+
+fn mean_difference(a: &Image, b: &Image) -> f64 {
+    assert_eq!(
+        (a.width, a.height, a.channels),
+        (b.width, b.height, b.channels)
+    );
+    let total: u64 = a
+        .data
+        .iter()
+        .zip(&b.data)
+        .map(|(a, b)| u64::from(a.abs_diff(*b)))
+        .sum();
+    total as f64 / a.data.len() as f64
+}
+
+// Exercises a COLRv0 glyph: layers of solid colors without a clip box, so
+// that its ink box comes from what it paints, the top one in the color of
+// the text.
+// Simulates the heart of the COLRv1 fixture rebuilt as COLRv0, whose
+// highlight takes the color of the text, in two cells at 13 pt, against
+// a stored image.
+#[test]
+fn paints_a_colr_v0_emoji_in_the_color_of_the_text() {
+    let face = noto_colrv0();
+    let room = room(20, 22, 17);
+    let bitmap = Skrifa::new(&face, &color_options(13.0, 1.0))
+        .unwrap()
+        .render_within(glyph(&face, HEART), 0, room)
+        .unwrap();
+    assert!(inside(&bitmap, room), "{bitmap:?}");
+    // The heart is red, and its highlight black, the color of the text
+    // when the palette is not for dark backgrounds.
+    let pixels = bitmap.data.as_chunks::<4>().0;
+    let red = |&[r, g, b, a]: &[u8; 4]| a > 200 && r > 200 && g < 100 && b < 100;
+    let black = |&[r, g, b, a]: &[u8; 4]| a > 200 && r < 60 && g < 60 && b < 60;
+    assert!(pixels.iter().any(red));
+    assert!(pixels.iter().any(black));
+    // Compare it with the stored image.
+    check_snapshot(
+        "skrifa-noto-colrv0-heart-13-x100.pam",
+        &in_room(&bitmap, room),
+    );
+}
+
+// Exercises a color emoji painted by skrifa from the layers of COLRv1,
+// whose shapes are filled with solid colors of the palette.
+// Simulates the red heart of the COLRv1 build of Noto Color Emoji in two
+// cells of Adwaita Mono 13 at scales 1 and 2, against stored images.
+#[test]
+fn paints_a_colr_emoji_of_solid_colors_inside_its_cells() {
+    let face = noto_colrv1();
+    assert!(face.has_color_layers() && !face.has_color_bitmaps());
+    let glyph = glyph(&face, HEART);
+    for (scale, room) in [(1.0, room(20, 22, 17)), (2.0, room(40, 44, 34))] {
+        // The heart comes in color, inside the two cells.
+        let mut sk = Skrifa::new(&face, &color_options(13.0, scale)).unwrap();
+        let bitmap = sk.render_within(glyph, 0, room).unwrap();
+        assert!(inside(&bitmap, room), "{bitmap:?}");
+        // Compare it with the stored image.
+        let name = format!("skrifa-noto-colrv1-heart-13-x{}.pam", scale * 100.0);
+        check_snapshot(&name, &in_room(&bitmap, room));
+    }
+}
+
+// Exercises the layers of a COLR glyph against the bitmap of the same
+// emoji: the two builds of Noto Color Emoji come from the same drawings,
+// so they cover the same pixels in about the same colors.
+// Simulates the red heart in two cells at 13 pt and scale 2, from the
+// COLRv1 build and from the CBDT build of the same release.
+#[test]
+fn paints_the_colr_heart_close_to_its_bitmap() {
+    let room = room(40, 44, 34);
+    let options = color_options(13.0, 2.0);
+    let draw = |face: &Face| {
+        let glyph = glyph(face, HEART);
+        let bitmap = Skrifa::new(face, &options)
+            .unwrap()
+            .render_within(glyph, 0, room)
+            .unwrap();
+        in_room(&bitmap, room)
+    };
+    let painted = draw(&noto_colrv1());
+    let decoded = draw(&noto_color_emoji());
+    let difference = mean_difference(&painted, &decoded);
+    assert!(difference < 6.0, "{difference}");
+}
+
+// Exercises a COLR font when the desktop turns embedded bitmaps off: its
+// layers are outlines, so it still paints in color.
+// Simulates fontconfig's embeddedbitmap false for the COLRv1 build of
+// Noto Color Emoji.
+#[test]
+fn paints_colr_layers_without_bitmaps() {
+    let face = noto_colrv1();
+    let without = RenderOptions {
+        bitmaps: false,
+        ..color_options(13.0, 1.0)
+    };
+    let bitmap = Skrifa::new(&face, &without)
+        .unwrap()
+        .render_within(glyph(&face, HEART), 0, room(20, 22, 17))
+        .unwrap();
+    assert_eq!(bitmap.format, Format::Color);
+    assert!(
+        bitmap
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] == u8::MAX)
+    );
 }

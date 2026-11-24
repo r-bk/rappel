@@ -115,7 +115,7 @@
 ## Noto Color Emoji
 
 - Project: Noto Emoji, https://github.com/googlefonts/noto-emoji
-- Commit: `f3ae03f5e9b3b8516fa151f7168159ca1a3e7515`, whose font is
+- Commit: `f3ae03f5e9b3b8516fa151f7168159ca1a3e7515`, whose fonts are
   version 2.051
 - Files: `fonts/NotoColorEmoji.ttf`, SHA-256
   `72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b`, cut
@@ -125,9 +125,26 @@
   --layout-features='*'`, and saved as
   `crates/rappel-text/fixtures/fonts/NotoColorEmoji-Subset.ttf`, where it
   serves tests only
-- License: SIL Open Font License 1.1, full text, `fonts/LICENSE` of that
-  commit, in `crates/rappel-text/fixtures/fonts/NotoColorEmoji-LICENSE.txt`
-- Copyright, from the name table of the font:
+- Files: `fonts/Noto-COLRv1.ttf`, SHA-256
+  `0ae57fe58645638523ba35f388d93739d292539a9acb84df5700c81b1e1a28d2`, cut
+  down with fontTools to the grinning face U+1F600, the heart U+2764 with
+  the sequence of the heart and variation selector 16, the warning sign
+  U+26A0, and the regional indicators U+1F1EE and U+1F1F1 with the flags
+  of Israel and Liechtenstein that they join into, as
+  `pyftsubset Noto-COLRv1.ttf
+  --unicodes=U+1F600,U+2764,U+FE0F,U+26A0,U+1F1EE,U+1F1F1
+  --layout-features='*'`, and saved as
+  `crates/rappel-text/fixtures/fonts/Noto-COLRv1-Subset.ttf`, where it
+  serves tests only
+- Modified: `crates/rappel-text/fixtures/fonts/Noto-COLRv0-Subset.ttf` is
+  made from that subset with fontTools. The solid layers of the heart
+  become a COLRv0 glyph whose top layer takes the color of the text, and
+  the font is cut down to the heart with `pyftsubset --unicodes=U+2764
+  --layout-features='*'`. It serves tests only
+- License: SIL Open Font License 1.1, for all three files, full text,
+  `fonts/LICENSE` of that commit, in
+  `crates/rappel-text/fixtures/fonts/NotoColorEmoji-LICENSE.txt`
+- Copyright, from the name tables of the fonts:
 
   ```text
   Copyright 2022 Google Inc.

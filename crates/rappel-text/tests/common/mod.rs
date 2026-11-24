@@ -19,12 +19,30 @@ pub const NOTO_COLOR_EMOJI: &str = concat!(
     "/fixtures/fonts/NotoColorEmoji-Subset.ttf"
 );
 
+pub const NOTO_COLRV1: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/fixtures/fonts/Noto-COLRv1-Subset.ttf"
+);
+
+pub const NOTO_COLRV0: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/fixtures/fonts/Noto-COLRv0-Subset.ttf"
+);
+
 pub fn adwaita_mono() -> Face {
     Face::load(Path::new(ADWAITA_MONO), 0).unwrap()
 }
 
 pub fn noto_color_emoji() -> Face {
     Face::load(Path::new(NOTO_COLOR_EMOJI), 0).unwrap()
+}
+
+pub fn noto_colrv1() -> Face {
+    Face::load(Path::new(NOTO_COLRV1), 0).unwrap()
+}
+
+pub fn noto_colrv0() -> Face {
+    Face::load(Path::new(NOTO_COLRV0), 0).unwrap()
 }
 
 pub fn pixels(points: f64, scale: f64) -> f64 {

@@ -26,6 +26,7 @@ pub struct Face {
     bytes: Arc<Vec<u8>>,
     font: Font,
     color_bitmaps: bool,
+    color_layers: bool,
     outlines: bool,
 }
 
@@ -56,6 +57,7 @@ impl Face {
             font.bitmap_strikes().source(),
             Some(BitmapSource::Sbix | BitmapSource::Cbdt)
         );
+        let color_layers = !font.color_glyphs().is_empty();
         let outlines = ScalerFont::unhinted(font.clone(), None)
             .outline_source()
             .is_some();
@@ -66,6 +68,7 @@ impl Face {
             bytes,
             font,
             color_bitmaps,
+            color_layers,
             outlines,
         })
     }
@@ -98,6 +101,10 @@ impl Face {
         self.color_bitmaps
     }
 
+    pub fn has_color_layers(&self) -> bool {
+        self.color_layers
+    }
+
     pub fn has_outlines(&self) -> bool {
         self.outlines
     }
@@ -114,6 +121,10 @@ mod tests {
     const NOTO_COLOR_EMOJI: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/fixtures/fonts/NotoColorEmoji-Subset.ttf"
+    );
+    const NOTO_COLRV1: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/fonts/Noto-COLRv1-Subset.ttf"
     );
 
     // Exercises loading a font file from disk and its coverage check.
@@ -133,16 +144,19 @@ mod tests {
     }
 
     // Exercises what a face tells of its glyphs: outlines, color bitmaps,
-    // or both.
-    // Simulates the text font and the emoji font of the fixtures: Adwaita
-    // Mono has outlines only, the subset of Noto Color Emoji has color
-    // bitmaps only.
+    // color layers, or a mix.
+    // Simulates the text font and the two emoji fonts of the fixtures:
+    // Adwaita Mono has outlines only, the CBDT build of Noto Color Emoji
+    // has color bitmaps only, and its COLRv1 build has color layers made
+    // of outlines.
     #[test]
-    fn tells_outlines_from_color_bitmaps() {
+    fn tells_outlines_from_color_bitmaps_and_layers() {
         let text = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
-        assert!(text.has_outlines() && !text.has_color_bitmaps());
+        assert!(text.has_outlines() && !text.has_color_bitmaps() && !text.has_color_layers());
         let emoji = Face::load(Path::new(NOTO_COLOR_EMOJI), 0).unwrap();
-        assert!(emoji.has_color_bitmaps() && !emoji.has_outlines());
+        assert!(emoji.has_color_bitmaps() && !emoji.has_outlines() && !emoji.has_color_layers());
+        let layers = Face::load(Path::new(NOTO_COLRV1), 0).unwrap();
+        assert!(layers.has_color_layers() && layers.has_outlines() && !layers.has_color_bitmaps());
     }
 
     // Exercises the id of a face.
