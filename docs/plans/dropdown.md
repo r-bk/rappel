@@ -1,6 +1,6 @@
 # M4 drop-down: a resident band
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -15,7 +15,7 @@ transparent frames.
 
 ## What
 
-Thirteen steps, one pull request each, stacked where one builds on another:
+Twelve steps, one pull request each, stacked where one builds on another:
 
 1. **Plan.** This file, and the vision changes:
    - Window mode runs one window per process, which takes neither the bus
@@ -300,8 +300,6 @@ Thirteen steps, one pull request each, stacked where one builds on another:
       the screen and the commit and copyright line that git and `LICENSE`
       give in the lines it logs, and closes it with Escape, its close
       button and a close request.
-13. **Ubuntu 26.04.** The maintainer runs the checklist below on Ubuntu
-    26.04, this plan records the result, and its status becomes done.
 
 ## Crates
 
@@ -385,6 +383,8 @@ Thirteen steps, one pull request each, stacked where one builds on another:
 | After a stop of the portal, rappel does not bind the hotkey again                                                                          | Chosen by the maintainer. GNOME's backend keeps the session of the portal that stopped, with its grab of the key. The harness shows that a new binding then gets no key presses, also from a new rappel, until the backend stops too, and that a new session at the old path crashes the backend ([globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L278-L323)). Freeing the key takes a call straight to the backend, and the backend interfaces serve the portal, not apps ([impl-dbus-interfaces.rst](https://github.com/flatpak/xdg-desktop-portal/blob/1.21.1/doc/impl-dbus-interfaces.rst?plain=1#L4-L6))                                                                                |
 
 ## Check on Ubuntu 26.04
+
+Vision 21 leaves this check for later.
 
 On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
 
@@ -557,4 +557,3 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
 - [x] The hotkey, complete
 - [x] Icons
 - [x] The top-bar icon
-- [ ] Ubuntu 26.04

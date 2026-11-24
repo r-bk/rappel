@@ -509,8 +509,7 @@ step adds settings that are to apply live and actions that are to get keys.
     Alacritty as in step 18 of the terminal plan, with the median of three
     runs, and so is the first frame of a screen of distinct COLRv1 emoji
     (step 12). Vision 17 records the results.
-15. **Check.** The maintainer works in rappel in place of Ptyxis, and
-    checks M6 on Ubuntu 26.04 by hand, as for M4 and M5.
+15. **Check.** The maintainer works in rappel in place of Ptyxis.
 
 ## Crates
 
@@ -587,6 +586,8 @@ all recorded in `THIRD_PARTY_NOTICES.md`.
 | A tab that wants the user gets a line under its title                                       | libadwaita marks a tab that needs attention so, which GNOME users know                                                                                                                                                                                                                                                                                                                                   |
 
 ## Check on Ubuntu 26.04
+
+Vision 21 leaves this check for later.
 
 On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 14, with
 rappel installed by `cargo xtask install-dev`:
