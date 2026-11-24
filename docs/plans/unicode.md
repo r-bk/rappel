@@ -1,0 +1,339 @@
+# M7 Unicode: every script in its cells
+
+Status: in progress.
+
+## Why
+
+M7 checks rappel against the tools and the tests that other terminals are
+measured with, and brings right-to-left text (vision 21). Until M7 no test
+suite of other projects measured rappel's widths, nothing drew CJK
+characters from a fallback font in a golden image, no harness test printed
+anything but ASCII and emoji through the PTY, and rappel showed Hebrew and
+Arabic in the order they arrived, the Arabic letters unjoined.
+
+M7 is done when each failure that ucs-detect reports is fixed or recorded
+here as deliberate, and right-to-left text shows as in Guake.
+
+## What
+
+Thirteen steps, one pull request each, stacked where one builds on another.
+ucs-detect comes first, to record where rappel stands, and the widths
+next, since the tests of the later steps print what they change.
+
+1. **Plan.** This file, and the vision changes:
+   - A cluster takes the sum of the widths of its characters, at most two
+     cells (10.4).
+   - rappel maps a click on a right-to-left row back to the text, and swaps
+     the arrow keys in a right-to-left paragraph (10.4).
+   - Arabic letters join through U+200D, the zero width joiner, without
+     ligatures (10.4).
+   - A GitHub CI that runs the check, ucs-detect and the harness moves to
+     later (21).
+2. **`rappel`: ucs-detect in the harness.** A harness test runs ucs-detect
+   in the band and checks its report against the failures recorded here.
+   - ucs-detect prints test text and reads where the cursor went with a
+     cursor position report, so it measures the widths that rappel-vt
+     gives ([README.rst](https://github.com/jquast/ucs-detect/blob/2.3.13/README.rst)).
+     The test starts it as the shell of the band, through a fixture
+     script, and has it save its report with `--save-yaml`.
+   - The test finds ucs-detect on the `PATH` and skips when it is missing.
+     CONTRIBUTING.md says how to install it, at version 2.3.13, into a
+     virtual environment of Python, since it comes from PyPI only.
+   - It runs ucs-detect with its defaults, which test the code points that
+     some terminal gets wrong. A file under `fixtures/` lists the failures
+     that remain, and the test fails on a failure that the file leaves out
+     and on an entry that passes, so the file stays in step with rappel.
+   - This plan records rappel's results, once with the defaults and once
+     with `--all`, beside the published ones of foot, Ghostty, Alacritty
+     and GNOME Terminal
+     ([data](https://github.com/jquast/ucs-detect/tree/2.3.13/data)), and a
+     reason for every failure that stays.
+3. **`rappel-vt`: widths that match the shell.** A cluster takes the sum of
+   the widths of its characters, at most two cells, so that a letter with a
+   spacing mark, such as Hindi U+0915 U+093E, and a conjunct of Indic
+   letters joined by a virama take two cells.
+   - readline, the line editor of bash, places the cursor by the width that
+     glibc's `wcwidth` gives each character
+     ([rlmbutil.h](https://git.savannah.gnu.org/cgit/readline.git/tree/rlmbutil.h?h=readline-8.3#n143)),
+     and glibc 2.44, measured here, gives U+0915 and U+093E one cell each.
+     Until now the cluster took the width of its first character, one
+     cell, so the shell and rappel put the cursor in different columns.
+   - VS16 right after a character with an emoji look still makes a cluster
+     two cells wide, as the spec of mode 2027 asks, where glibc counts one
+     cell. A cluster that grows from one cell to two moves the cursor one
+     more column and wraps at the right margin, as VS16 does.
+   - The rule gives emoji, flags, Hangul syllables and combining accents
+     the cells they have today: a flag is two regional indicators of one
+     cell each, and an accent has no width. Any other narrow character
+     followed by a character with a width grows to two cells too, such as
+     a skin tone after U+261D, a pointing finger, two narrow emoji joined
+     by U+200D without VS16, and U+0E33, the Thai SARA AM, after a
+     consonant.
+   - An erase or a write that starts on the second cell of a cluster that
+     grew from one cell to two, a flag and VS16 included, leaves in the
+     first cell the characters that fill one cell: the first character and
+     those without width after it, VS16 left out. The shell erased only the
+     characters of the second column, so its letter stays on the screen. A
+     wide character is still blanked whole (`split_wide` in
+     `crates/rappel-vt/src/grid.rs`).
+   - With mode 2027 reset only characters without width join a cell, so
+     nothing changes there.
+   - `docs/rendering.md` and the row of mode 2027 in `docs/sequences.md`
+     say how wide a cluster is.
+   - Tests print the Hindi cluster, a conjunct, a Hangul syllable made of
+     its three jamo, both at the right margin, and the Hindi cluster
+     followed by an erase and a deletion on its second cell (`CSI K`,
+     `CSI P`). The list of step 2 loses the failures that this fixes.
+4. **`rappel-vt`: test the Unicode cases of Ghostty.** The cases of
+   Ghostty's terminal tests on wide characters, grapheme clusters, VS15 and
+   VS16, mode 2027 and zero-width characters become tests of `rappel-vt`
+   ([Terminal.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Terminal.zig),
+   [grapheme.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/unicode/grapheme.zig)).
+   - About 57 cases of `Terminal.zig` and 7 of `grapheme.zig`. Where
+     Ghostty asserts the kinds of its own cells, the tests check what
+     rappel's cells hold.
+   - Some cases expect what this plan decides otherwise: VS15 makes a wide
+     emoji narrow, a lone regional indicator takes two cells, a skin tone
+     after a character that is not an emoji starts a cell of its own, and
+     a prepended mark starts a cluster of its own. The tests expect
+     rappel's result, and say what Ghostty does.
+   - `THIRD_PARTY_NOTICES.md` adds the two files to the entry of Ghostty.
+5. **`rappel-ui`: golden images of fallback fonts.** A row of ASCII, CJK
+   characters and emoji is drawn through `Fonts` into an image on the CPU,
+   at scales 1 and 2, and compared with golden images.
+   - The fonts come from the fixtures alone: the test runs again in a
+     process of its own with `FONTCONFIG_FILE` pointing at a setup that
+     names only the fixtures, as `crates/rappel-text/tests/rules.rs` does,
+     so the fallback is the same on every machine.
+   - The fixtures gain a subset of Noto Sans CJK, under the OFL, cut down
+     with fontTools to the characters of the test and recorded in
+     `THIRD_PARTY_NOTICES.md`.
+6. **`rappel`: a harness test of wide characters through the PTY.** A
+   fixture script prints CJK characters, a family emoji joined by U+200D, a
+   flag, a letter with a combining accent and the Hindi cluster of step 3,
+   then a marker. The test reads the band and checks that each one shows
+   inside the cells it takes, and the marker in the column the shell
+   expects.
+   - The session installs the fixture fonts as fonts of the user, as the
+     test of COLRv1 emoji does, so the result does not depend on the fonts
+     of the machine.
+7. **`rappel-vt`: right-to-left paragraphs.** The grid keeps the text in
+   the order it arrived, and the snapshot that the UI draws gains for each
+   row the order of its cells on the screen.
+   - A paragraph is a run of rows joined by soft wraps, as in VTE
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L3698-L3715)).
+     The Unicode Bidirectional Algorithm runs over the paragraph
+     ([UAX #9](https://www.unicode.org/reports/tr9/)), through
+     unicode-bidi, and its levels reorder each row alone.
+   - A left-to-right paragraph without a character of the classes R, AL
+     and AN, the right-to-left letters and the Arabic digits, keeps its
+     order without running the algorithm, since each of its characters
+     would stay at level 0, so that such text keeps its throughput (vision
+     17). VTE runs the algorithm first and then keeps such a paragraph in
+     its order
+     ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L584-L591)).
+   - A paragraph set right to left is reordered whatever it holds, and each
+     of its rows ends at the right edge, with the cells it does not use on
+     the left, as in VTE
+     ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L653-L661)).
+   - The UI thread runs the algorithm on the rows it copied, after it lets
+     the lock go, so the copy stays short and the IO thread parses as fast
+     as before (vision 7). For a paragraph that starts above the view, the
+     snapshot copies its rows above the view as well, up to the limit
+     below. A paragraph keeps its order until one of its rows changes.
+   - SCP (`CSI Ps SP k`) sets the direction of the paragraphs that start
+     after it, left to right by default, and BDSM (`CSI 8 h` and
+     `CSI 8 l`) turns their reordering on and off, on by default
+     ([escape sequences](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/escape-sequences.html)).
+     Mode 1243 says whether the arrow keys swap, set by default, as in VTE
+     ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1214-L1218)).
+     As in VTE, each row keeps what was set when it started, and a
+     sequence that comes with the cursor at the start of a paragraph
+     applies to that paragraph too
+     ([vteseq.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L185-L194),
+     [vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L3676-L3743)).
+   - RIS and DECSTR bring back left to right, BDSM set and mode 1243 set,
+     as in VTE
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L10735-L10737),
+     [L10810](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L10810),
+     [vteseq.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L5883-L5897)),
+     and `CSI 0 SP k` brings back left to right.
+   - The directional formatting characters of the algorithm, U+061C,
+     U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069
+     ([UAX #9](https://www.unicode.org/reports/tr9/#Directional_Formatting_Characters)),
+     never reach a cell or the algorithm, so that text cannot use them to
+     look like other text (vision 10.4). With mode 2027 set they join no
+     cell already. With it reset they joined the cell before them until
+     now.
+   - A paragraph of more than 500 rows keeps its order, as in VTE
+     ([vtedefines.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L129-L130)),
+     so that one long line cannot make every frame slow.
+   - `docs/sequences.md` gains SCP, BDSM and mode 1243, in its summary of
+     the standards and its index by standard too.
+   - Tests: Hebrew and Arabic text with digits and Latin words, a paragraph
+     over two rows, a right-to-left paragraph of Latin letters, SCP, BDSM
+     reset, RIS, DECSTR, `CSI 0 SP k`, U+202E with mode 2027 set and
+     reset, and a row of ASCII that keeps its order.
+   - vtebench runs in the pull request, beside the numbers of M6, since the
+     step changes what every frame copies.
+8. **`rappel-ui`: draw rows in their screen order.** `Layout::build` places
+   each cell at the column of the screen order, a character with a mirror
+   image, such as a bracket, shows that image in a right-to-left run,
+   through unicode-bidi-mirroring, and a wide character keeps its two
+   cells.
+   - The cursor shows on the cell of its character, and the bar on the
+     right edge of a cell of a right-to-left run, as in VTE
+     ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L9804)).
+   - A change of one row draws its whole paragraph again, since the order
+     of a row depends on the rows it is joined to.
+   - The fixtures gain subsets of Noto Sans Hebrew and Noto Sans Arabic,
+     under the OFL, and the golden images of step 5 gain a row of Hebrew
+     with digits and brackets.
+   - `docs/rendering.md` says how a row is reordered.
+   - vtebench runs in the pull request, as in step 7.
+9. **`rappel-ui`: join Arabic letters.** Each cell is shaped with U+200D on
+   each side where the letter next to it joins it, so that the font picks
+   the initial, medial or final form, and with no ligature, so that each
+   letter keeps its cell, as in VTE
+   ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56)).
+   - The joining type of each letter comes from unicode-joining-type, which
+     holds the data of Unicode's
+     [ArabicShaping.txt](https://www.unicode.org/Public/16.0.0/ucd/ArabicShaping.txt).
+     A mark between two letters lets them join, as its transparent joining
+     type says.
+   - If harfrust ignores the joiner, the step shapes the run of Arabic
+     cells of a row together instead, with ligatures off, and gives each
+     cell the glyph of its letter.
+   - A golden image of an Arabic word.
+   - `docs/rendering.md` says how the letters join.
+10. **`rappel`: clicks and arrow keys in right-to-left text.**
+    - A click, a drag and a mouse report map the cell under the pointer to
+      the cell of the text, so a selection holds the text that the user
+      pointed at, and a selection over a reordered row lights up the cells
+      of its text wherever they show.
+    - While mode 1243 is set, Left and Right swap in a paragraph whose
+      direction is right to left, and Home and End do not, as the proposal
+      says
+      ([arrow keys](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html)).
+    - `docs/keyboard.md` says when the arrow keys swap.
+    - A harness test prints Hebrew and Arabic text, checks that it shows
+      reordered and joined, selects a word with a double click and reads
+      it back from the clipboard, and presses Left in a right-to-left
+      paragraph.
+11. **Fix what ucs-detect still reports.** Each failure left after steps
+    3 and 4 is fixed in a commit of its own, or recorded below with its
+    reason.
+12. **Measure again.** The throughput of ASCII and of text with Hebrew rows,
+    beside the numbers of M6 (vision 17).
+13. **Check.** The maintainer compares Hebrew, Arabic and mixed text in
+    rappel and in Guake, with the checklist below.
+
+Before step 2 the developer installs ucs-detect. CONTRIBUTING.md lists it.
+
+## Crates
+
+| Crate                  | License           | Step | Why                                                                                                                                                                                                                                                                                               |
+| ---------------------- | ----------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| unicode-bidi           | MIT OR Apache-2.0 | 7    | The Unicode Bidirectional Algorithm, with no required dependency ([Cargo.toml](https://github.com/servo/unicode-bidi/blob/v0.3.18/Cargo.toml)). It leaves out mirroring and the order of combining characters ([lib.rs](https://github.com/servo/unicode-bidi/blob/v0.3.18/src/lib.rs#L589-L592)) |
+| unicode-bidi-mirroring | MIT OR Apache-2.0 | 8    | The mirror image of a character, which unicode-bidi leaves out; no dependency, `no_std`                                                                                                                                                                                                           |
+| unicode-joining-type   | Apache-2.0        | 9    | The joining type of a letter, which says on which sides it joins; no dependency, `no_std`                                                                                                                                                                                                         |
+
+The golden images of steps 5, 8 and 9 use subsets of Noto Sans CJK, Noto
+Sans Hebrew and Noto Sans Arabic, under the OFL, cut down with fontTools to
+the characters of the tests and recorded in `THIRD_PARTY_NOTICES.md`.
+ucs-detect, MIT, is a tool that the developer installs, not a dependency.
+
+## Decisions and their reasons
+
+| Decision                                                                    | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A cluster takes the sum of the widths of its characters, at most two cells  | Chosen by the maintainer. readline places the cursor by glibc's `wcwidth` of each character ([rlmbutil.h](https://git.savannah.gnu.org/cgit/readline.git/tree/rlmbutil.h?h=readline-8.3#n143)). VTE does not cluster and so gives each character that width. Ghostty makes a cluster wide when a character that continues it has a width ([grapheme.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/unicode/grapheme.zig#L75-L80)). Until now a cluster took the width of its first character (`docs/plans/terminal.md`) |
+| The cap of two cells and VS16 stay                                          | A cell holds a character at most two cells wide, and the spec of mode 2027 draws emoji two cells wide ([terminal-unicode-core.tex](https://github.com/contour-terminal/terminal-unicode-core/blob/64f53851ceab9a3cf08db4939bcaef75a0899573/spec/terminal-unicode-core.tex#L150-L155)), as Ghostty does. glibc counts a family emoji six columns and U+2764 U+FE0F one, so the shell and rappel differ there (Known issues)                                                                                                           |
+| An erase on the second cell of a cluster that grew keeps its first cell     | The shell counts the characters of the two cells apart and erased only those of the second, so the screen keeps what the shell keeps                                                                                                                                                                                                                                                                                                                                                                                                 |
+| VS15 changes no width, and a lone regional indicator takes one cell         | Chosen by the maintainer. glibc's `wcwidth` and VTE agree, so the shell and rappel put the cursor in the same column, and foot, GNOME Terminal and Alacritty also give a lone regional indicator one cell. ucs-detect and Ghostty want two cells for it, and they and foot narrow on VS15. Those failures are recorded as deliberate                                                                                                                                                                                                 |
+| ucs-detect runs in the harness, from a virtual environment of the developer | Chosen by the maintainer as the easiest way for now. A run that GitHub's CI can repeat comes with that CI (vision 21). ucs-detect reads only the positions of the cursor, so that CI can also run it without GNOME Shell, through rappel-pty and rappel-vt                                                                                                                                                                                                                                                                           |
+| The direction of a paragraph comes from SCP, left to right by default       | VTE's default; it detects the direction from the text only when a program sets mode 2501, reset by default ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1229-L1235)), and the proposal recommends that ([escape sequences](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/escape-sequences.html)). Text without right-to-left characters looks as before                                                                                                                                |
+| Clicks map back to the text, and the arrow keys swap                        | Chosen by the maintainer. VTE does both ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L1510-L1513), [L5443-L5486](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5443-L5486)), and the map of clicks is the map that hit-tests a reordered row anyway                                                                                                                                                                                                                                          |
+| No setting turns the reordering or the swap off                             | Neither changes text without right-to-left characters, a program turns them off with `CSI 8 l` and `CSI ? 1243 l`, and RIS and DECSTR bring back the defaults. The check of step 13 shows whether a setting is needed                                                                                                                                                                                                                                                                                                                |
+| No mirroring of box drawing characters                                      | Mode 2500 is reset by default in VTE ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1220-L1227))                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Arabic letters join through U+200D in each cell, without ligatures          | Chosen by the maintainer. It keeps one glyph per cell and shaping per cell. VTE turns ligatures off, so lam and alef keep a cell each in Guake ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56))                                                                                                                                                                                                                                                                                                     |
+| A paragraph of more than 500 rows keeps its order                           | VTE's limit ([vtedefines.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L129-L130)); the algorithm runs over the whole paragraph on every change of it                                                                                                                                                                                                                                                                                                                                                       |
+| The UI thread runs the algorithm, after the copy                            | The copy under the lock stays short, and the IO thread parses as fast as before (vision 7 and 17)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Directional formatting characters are dropped with mode 2027 reset too      | Vision 10.4 lets them have no effect on the display. With mode 2027 set they were dropped already                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+## Check
+
+The maintainer runs these in rappel and in Guake, side by side, and records
+what differs here.
+
+- [ ] `printf` of a Hebrew sentence with digits, a Latin word and
+      brackets.
+- [ ] The same in Arabic, with lam and alef next to each other.
+- [ ] A Hebrew line longer than the band is wide, so that it wraps.
+- [ ] `printf '\e[2 k'` before the Hebrew line, then Left and Right in
+      bash.
+- [ ] A double click on a Hebrew word, then a paste.
+- [ ] The Hindi word of step 3 typed in bash, then Left, Right and
+      Backspace over it.
+
+## Hidden behaviour changes
+
+- From step 3 a narrow character followed by a character with a width
+  takes two cells, and at the right margin wraps to the next row: a
+  spacing mark, an Indic conjunct, a skin tone, two narrow emoji joined by
+  U+200D, the Thai SARA AM. Until now it took one.
+- From step 3 an erase or a write on the second cell of a cluster that grew
+  from one cell to two, such as a flag or a heart with VS16, keeps its
+  first character in one cell. Until now it blanked both cells.
+- From step 7 a row with right-to-left characters shows them from right
+  to left. Until now it showed them in the order they arrived. `CSI 8 l`
+  brings that order back.
+- From step 7 rappel takes SCP, and DECRQM reports modes 8 and 1243. Until
+  now it ignored SCP and reported both modes as unknown.
+- From step 7, with mode 2027 reset, a directional formatting character no
+  longer joins the cell before it, so a copy of that cell no longer holds
+  it.
+- From step 8 brackets and other characters with a mirror image show it in
+  a right-to-left run.
+- From step 9 Arabic letters show joined. Until now each showed alone.
+- From step 10 a click, a drag and a mouse report on a reordered row go to
+  the cell of the text that shows under the pointer. From step 8 until then
+  they go to the cell of the text in the column of the pointer.
+- From step 10, in a paragraph that a program set right to left with SCP,
+  Left sends what Right sent and the other way round.
+
+## Measurements
+
+Filled in by steps 2 and 12.
+
+## Known issues
+
+- unicode-bidi, unicode-bidi-mirroring and unicode-joining-type hold the
+  data of Unicode 16, while the widths come from Unicode 18
+  ([tables.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/gen/tables.rs#L13-L15))
+  and the clusters from Unicode 17. A right-to-left letter added after
+  Unicode 16 shows from left to right.
+- glibc's `wcwidth` adds a cluster to more than two columns, such as a
+  family emoji to six and Hindi U+0915 U+094D U+0928 U+093F to three, and
+  gives U+2764 U+FE0F one column, where rappel takes two cells for each. So
+  the shell and rappel put the cursor in different columns after them.
+- U+0600 to U+0605, marks that come before the number they belong to, have
+  no width in unicode-width and one cell in glibc's `wcwidth`.
+- U+17D8, a Khmer sign, takes two cells, the cap of three cells that
+  unicode-width gives it, and one cell in glibc's `wcwidth`.
+
+## Progress
+
+- [x] Plan
+- [ ] ucs-detect in the harness
+- [ ] Widths that match the shell
+- [ ] Ghostty's Unicode cases
+- [ ] Golden images of fallback fonts
+- [ ] A harness test of wide characters
+- [ ] Right-to-left paragraphs
+- [ ] Rows in their screen order
+- [ ] Arabic letters joined
+- [ ] Clicks and arrow keys
+- [ ] What ucs-detect still reports
+- [ ] Measure again
+- [ ] Check

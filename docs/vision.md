@@ -931,6 +931,11 @@ how much contrast and gamma correction changes the text, and keeps it off.
 - Character widths follow Unicode 17 or newer. Grapheme clustering follows
   mode 2027
   ([terminal-unicode-core](https://github.com/contour-terminal/terminal-unicode-core)).
+  A cluster takes the sum of the widths of its characters, as the shell
+  adds up the width that glibc's `wcwidth` gives each character
+  ([rlmbutil.h](https://git.savannah.gnu.org/cgit/readline.git/tree/rlmbutil.h?h=readline-8.3#n143)),
+  but at most two cells, and VS16 right after a character with an emoji
+  look makes it two cells wide.
 - Right-to-left text follows the proposal
   [BiDi in Terminal Emulators](https://terminal-wg.pages.freedesktop.org/bidi/),
   which VTE implements, Arabic shaping included
@@ -950,20 +955,29 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - The proposal also maps a click on the display back to the text, and
     swaps the arrow keys in a right-to-left paragraph
     ([arrow keys](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html)).
-    M7 settles which of these rappel takes on.
+    rappel does both, and swaps the keys by default, as VTE does
+    ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1214-L1218)).
+    The direction of a paragraph is left to right unless a program sets
+    it, and box drawing characters are not mirrored, as by default in VTE
+    ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1220-L1235)).
   - Arabic letters join across cells, while rappel shapes the text of each
-    cell alone (`docs/rendering.md`). M7 settles how they join.
-  - VTE marks a row without right-to-left characters as needing no
-    reordering
-    ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L33-L34)).
-    rappel is to do the same, so that such text keeps the throughput of 17.
+    cell alone (`docs/rendering.md`). So a cell is shaped with U+200D, the
+    zero width joiner, on each side where the letter next to it joins it.
+    It has no ligatures, so that each letter keeps its cell, as in VTE
+    ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56)).
+  - VTE keeps a left-to-right paragraph whose characters all stay left to
+    right in its order
+    ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L584-L591)).
+    rappel does not even run the algorithm for a left-to-right paragraph
+    without a right-to-left letter or an Arabic digit, so that such text
+    keeps the throughput of 17.
   - [unicode-bidi](https://github.com/servo/unicode-bidi), MIT OR
     Apache-2.0, implements the Unicode Bidirectional Algorithm
-    ([UAX #9](https://www.unicode.org/reports/tr9/)) and is a candidate
-    for the reordering. It leaves out mirroring and the order of combining
-    characters
+    ([UAX #9](https://www.unicode.org/reports/tr9/)), and rappel reorders
+    with it. It leaves out mirroring and the order of combining characters
     ([lib.rs](https://github.com/servo/unicode-bidi/blob/v0.3.18/src/lib.rs#L589-L592)),
-    which need data of their own.
+    so rappel takes the mirror images from unicode-bidi-mirroring and the
+    joining types of Arabic letters from unicode-joining-type.
 - The default fonts come from `monospace-font-name` (terminal) and
   `font-name` (UI), scaled by `text-scaling-factor`.
 
@@ -1355,7 +1369,7 @@ Fuzzing needs a nightly toolchain.
 | M5 Look         | the desktop's settings followed live (14), themes (14.1), the font settings (10.1), cursor blinking, tabs with drag and motion, widths that fit their titles, a menu and renaming (5.3), the tab bar and the header bar (8.7), a systemd scope per tab (12)                                                                                                                                                                                                                                                                                   | follows a theme or accent change live                                                                                 |
 | M6 Daily driver | search, asking before closing a busy tab, tabs restored after a restart (16), OSC 8, IME, color emoji, notifications, config reload, key bindings, blur, latency and throughput measured again                                                                                                                                                                                                                                                                                                                                                | replaces Ptyxis for daily work                                                                                        |
 | M7 Unicode      | ucs-detect (23) run in the harness and compared with its published results for foot, Ghostty, Alacritty and GNOME Terminal, the Unicode cases of Ghostty's terminal tests adapted, golden images of CJK and emoji drawn from fallback fonts, a harness test that prints wide characters, emoji and combining marks through the PTY, right-to-left text shown as in 10.4, checked by golden images and a harness test                                                                                                                          | each failure that ucs-detect reports is fixed or recorded as deliberate, and right-to-left text shows as in Guake     |
-| Later           | `.deb` and `.rpm` packages, the checks of M4, M5 and M6 on Ubuntu 26.04, accessibility, the system monitor panel (13), layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                                                                                                                            |                                                                                                                       |
+| Later           | `.deb` and `.rpm` packages, the checks of M4, M5 and M6 on Ubuntu 26.04, a GitHub CI that runs the check, ucs-detect and the harness, accessibility, the system monitor panel (13), layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                                                                               |                                                                                                                       |
 
 ## 22. Risks
 
