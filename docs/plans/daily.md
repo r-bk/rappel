@@ -9,14 +9,13 @@ M6 makes rappel a terminal to work in all day, in place of Ptyxis (vision
 the programs of a tab without asking, lost its tabs on a restart, could not
 search its scrollback, dropped hyperlinks, the bell and notifications, took
 no input method, drew no color emoji, blurred nothing behind a translucent
-band, came only through `cargo xtask install-dev`, and was last measured
-in M3.
+band, and was last measured in M3.
 
 M6 is done when rappel replaces Ptyxis for the maintainer's daily work.
 
 ## What
 
-Sixteen steps, one pull request each, two for step 5, stacked where one
+Fifteen steps, one pull request each, two for step 5, stacked where one
 builds on another.
 The reload of `config.kdl` and key bindings come first, since every later
 step adds settings that are to apply live and actions that are to get keys.
@@ -475,7 +474,7 @@ step adds settings that are to apply live and actions that are to get keys.
       has color layers, also when fontconfig turns embedded bitmaps off.
       A glyph of plain outlines in a COLR font is drawn as text.
     - A glyph is painted once for each size and room, and the cache keeps
-      it. Step 15 times the first frame of a screen of distinct COLRv1
+      it. Step 14 times the first frame of a screen of distinct COLRv1
       emoji, the heaviest of which have thousands of paints.
     - Golden images of the heart, the grinning face, the warning sign and
       the flag of Israel from a subset of the COLRv1 build of Noto Color
@@ -505,36 +504,21 @@ step adds settings that are to apply live and actions that are to get keys.
       behind a band at 80 percent opacity: the stripes show through sharp,
       blur into gray once `blur #true` is saved, and come back sharp once
       it goes.
-14. **`xtask`: `.deb` and `.rpm` packages.** `cargo xtask package` builds
-    both with cargo-deb and cargo-generate-rpm, both MIT
-    ([cargo-deb](https://github.com/kornelski/cargo-deb/blob/v3.8.0/README.md),
-    [cargo-generate-rpm](https://github.com/cat-in-136/cargo-generate-rpm/blob/v0.21.1/README.md)).
-    - A package installs the binary, the desktop file, the D-Bus service,
-      the systemd user unit, the icons and an AppStream metainfo file into
-      the system's directories
-      ([systemd.unit](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html),
-      [AppStream](https://www.freedesktop.org/software/appstream/docs/chap-Quickstart.html)),
-      as `install-dev` installs them into the user's.
-    - The step finds out how a package enables a user unit for every user,
-      and how `install-dev` and a package live side by side.
-    - `CONTRIBUTING.md` says how to build the packages.
-15. **`rappel-harness` and `docs`: measure again.** Key latency, frame
+14. **`rappel-harness` and `docs`: measure again.** Key latency, frame
     pacing and vtebench throughput are measured against foot and
     Alacritty as in step 18 of the terminal plan, with the median of three
     runs, and so is the first frame of a screen of distinct COLRv1 emoji
     (step 12). Vision 17 records the results.
-16. **Check.** The maintainer works in rappel in place of Ptyxis, and
+15. **Check.** The maintainer works in rappel in place of Ptyxis, and
     checks M6 on Ubuntu 26.04 by hand, as for M4 and M5.
 
 ## Crates
 
-| Crate or tool      | License           | Step | Why                                                                                                                                                                                                                                        |
-| ------------------ | ----------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| png                | MIT OR Apache-2.0 | 11   | Decodes the PNG bitmaps of CBDT fonts, which skrifa hands over undecoded ([Pixels](https://docs.rs/skrifa/0.49.0/skrifa/font/glyph/bitmap/enum.Pixels.html)). `Cargo.lock` holds it already, for `rappel-textlab`; it reads font data only |
-| regex              | MIT OR Apache-2.0 | 6    | The regular expressions of the search, in `rappel-vt`, which does no IO and depends on no workspace crate. A size limit keeps an expression that the user types small, and the fuzz crate locks it as it locks the others                  |
-| cargo-deb          | MIT               | 14   | A tool that `cargo xtask package` runs and the developer installs, not a dependency of rappel                                                                                                                                              |
-| cargo-generate-rpm | MIT               | 14   | The same, for the `.rpm`                                                                                                                                                                                                                   |
-| rusqlite           | MIT               | 5    | The database of the tabs, and later of their history, which FTS5 searches and SQLCipher encrypts (ADR 0005). It bundles SQLite, in the public domain, through `libsqlite3-sys`, MIT                                                        |
+| Crate    | License           | Step | Why                                                                                                                                                                                                                                        |
+| -------- | ----------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| png      | MIT OR Apache-2.0 | 11   | Decodes the PNG bitmaps of CBDT fonts, which skrifa hands over undecoded ([Pixels](https://docs.rs/skrifa/0.49.0/skrifa/font/glyph/bitmap/enum.Pixels.html)). `Cargo.lock` holds it already, for `rappel-textlab`; it reads font data only |
+| regex    | MIT OR Apache-2.0 | 6    | The regular expressions of the search, in `rappel-vt`, which does no IO and depends on no workspace crate. A size limit keeps an expression that the user types small, and the fuzz crate locks it as it locks the others                  |
+| rusqlite | MIT               | 5    | The database of the tabs, and later of their history, which FTS5 searches and SQLCipher encrypts (ADR 0005). It bundles SQLite, in the public domain, through `libsqlite3-sys`, MIT                                                        |
 
 The watch of step 2 takes inotify from rustix's `fs` feature, which
 `rappel-linux` has. The golden tests of step 11 use Noto Color Emoji,
@@ -604,7 +588,7 @@ all recorded in `THIRD_PARTY_NOTICES.md`.
 
 ## Check on Ubuntu 26.04
 
-On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 15, with
+On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 14, with
 rappel installed by `cargo xtask install-dev`:
 
 1. Change `opacity` and the placement in `config.kdl` while the band
@@ -629,8 +613,6 @@ rappel installed by `cargo xtask install-dev`:
 10. `printf '\U1F600\n'` shows a color emoji across two cells.
 11. With `opacity 0.8` the desktop shows through sharp, since GNOME 50
     offers no blur.
-12. `sudo apt install ./rappel_*.deb` installs rappel, and after a new
-    login the hotkey toggles the band.
 
 ## Hidden behaviour changes
 
@@ -707,7 +689,7 @@ runs, and the reference client measured 3.1 to 3.8 ms.
   method (step 10).
 - rappel ran in window mode: `measure` started it with `--window`, in a
   change that was not committed. A band whose shell exits starts a new
-  shell, so `measure` waits in vain for rappel to end; step 15 has it
+  shell, so `measure` waits in vain for rappel to end; step 14 has it
   time the band again. Adding `--window` to the arguments that `measure`
   gives rappel repeats the runs.
 
@@ -758,6 +740,5 @@ runs, and the reference client measured 3.1 to 3.8 ms.
 - [x] Color emoji from bitmaps
 - [x] Color emoji from COLR
 - [x] Blur
-- [ ] Packages
 - [ ] Measure again
 - [ ] Check
