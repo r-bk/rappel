@@ -1,6 +1,6 @@
 # M5 look: rappel follows the desktop
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -15,7 +15,7 @@ M5 is done when rappel follows a theme or accent change live.
 
 ## What
 
-Twenty-four steps, one pull request each, stacked where one builds on another:
+Twenty-three steps, one pull request each, stacked where one builds on another:
 
 1. **Plan.** This file, and the vision changes:
    - The system monitor panel moves out of M5, to later (21).
@@ -911,8 +911,6 @@ Twenty-four steps, one pull request each, stacked where one builds on another:
       reads its corner, its shadow, its inner line and what the pointer
       reaches in its margin, as the test of step 13 reads those of window
       mode, once the band hides.
-24. **Check.** The maintainer runs the checklist below on Ubuntu 26.04, and
-    this plan records the result.
 
 ## The colors of the themes
 
@@ -1018,6 +1016,8 @@ already uses.
 | The margin of the About window lets clicks through to the window below                                                                                                                           | rappel's own: the About window cannot be resized, and GTK keeps 12 px of the margin for the resize                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Check on Ubuntu 26.04
+
+Vision 21 leaves this check for later.
 
 On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 23, with
 rappel installed by `cargo xtask install-dev` and no `config.kdl`:
@@ -1294,4 +1294,3 @@ rappel installed by `cargo xtask install-dev` and no `config.kdl`:
 - [x] Plain values in the About window
 - [x] Padding around the grid
 - [x] The frame of the About window
-- [ ] Check
