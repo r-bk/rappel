@@ -935,7 +935,10 @@ how much contrast and gamma correction changes the text, and keeps it off.
   adds up the width that glibc's `wcwidth` gives each character
   ([rlmbutil.h](https://git.savannah.gnu.org/cgit/readline.git/tree/rlmbutil.h?h=readline-8.3#n143)),
   but at most two cells, and VS16 right after a character with an emoji
-  look makes it two cells wide.
+  look makes it two cells wide. A character takes the width that
+  unicode-width gives it, except where glibc's `wcwidth` gives one cell
+  and unicode-width another, such as none for a spacing mark that extends
+  a cluster: there it takes one cell.
 - Right-to-left text follows the proposal
   [BiDi in Terminal Emulators](https://terminal-wg.pages.freedesktop.org/bidi/),
   which VTE implements, Arabic shaping included

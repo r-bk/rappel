@@ -66,6 +66,20 @@ next, since the tests of the later steps print what they change.
      and glibc 2.44, measured here, gives U+0915 and U+093E one cell each.
      Until now the cluster took the width of its first character, one
      cell, so the shell and rappel put the cursor in different columns.
+   - A character takes the width that unicode-width gives it, except 80
+     characters, which take the one cell that glibc's `wcwidth` gives
+     them. They are every character to which glibc gives one cell and
+     unicode-width another, as a comparison of all code points with glibc
+     2.44 showed: 57 spacing marks that extend a cluster, such as U+09BE in
+     Bengali, 14 letters and signs that come before the letter they belong
+     to, such as U+0D4E, five marks above the number they belong to, such
+     as U+0605, the soft hyphen U+00AD and U+A8FA, to which unicode-width
+     gives no width
+     ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L99-L114)),
+     and U+17A4 and U+17D8, to which it gives two and three cells
+     ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L96-L98)).
+     A table in `rappel-vt` lists them, since unicode-width does not tell a
+     character's general category.
    - VS16 right after a character with an emoji look still makes a cluster
      two cells wide, as the spec of mode 2027 asks, where glibc counts one
      cell. A cluster that grows from one cell to two moves the cursor one
@@ -85,13 +99,17 @@ next, since the tests of the later steps print what they change.
      wide character is still blanked whole (`split_wide` in
      `crates/rappel-vt/src/grid.rs`).
    - With mode 2027 reset only characters without width join a cell, so
-     nothing changes there.
+     the sum changes nothing there, but the 80 characters change as with
+     mode 2027 set: a spacing mark such as U+09BE takes a cell of its own,
+     as the shell counts it.
    - `docs/rendering.md` and the row of mode 2027 in `docs/sequences.md`
      say how wide a cluster is.
    - Tests print the Hindi cluster, a conjunct, a Hangul syllable made of
      its three jamo, both at the right margin, and the Hindi cluster
      followed by an erase and a deletion on its second cell (`CSI K`,
-     `CSI P`). The list of step 2 loses the failures that this fixes.
+     `CSI P`). Others print Bengali U+0995 U+09BE, the soft hyphen and
+     U+17D8, with mode 2027 set and reset. The list of step 2 loses the
+     failures that this fixes.
 4. **`rappel-vt`: test the Unicode cases of Ghostty.** The cases of
    Ghostty's terminal tests on wide characters, grapheme clusters, VS15 and
    VS16, mode 2027 and zero-width characters become tests of `rappel-vt`
@@ -256,6 +274,7 @@ ucs-detect, MIT, is a tool that the developer installs, not a dependency.
 | Decision                                                                    | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | A cluster takes the sum of the widths of its characters, at most two cells  | Chosen by the maintainer. readline places the cursor by glibc's `wcwidth` of each character ([rlmbutil.h](https://git.savannah.gnu.org/cgit/readline.git/tree/rlmbutil.h?h=readline-8.3#n143)). VTE does not cluster and so gives each character that width. Ghostty makes a cluster wide when a character that continues it has a width ([grapheme.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/unicode/grapheme.zig#L75-L80)). Until now a cluster took the width of its first character (`docs/plans/terminal.md`) |
+| 80 characters take the width of glibc's `wcwidth`, not unicode-width's      | Chosen by the maintainer. glibc gives each one cell, and the shell places the cursor by it. glibc, Ghostty and GNOME Terminal give two cells to the clusters of ucs-detect that hold such a spacing mark, and glibc and Ghostty give one cell to the other 23 characters that ucs-detect tests, as foot and GNOME Terminal do, but for five marks above a number, which they give none (Measurements)                                                                                                                                |
 | The cap of two cells and VS16 stay                                          | A cell holds a character at most two cells wide, and the spec of mode 2027 draws emoji two cells wide ([terminal-unicode-core.tex](https://github.com/contour-terminal/terminal-unicode-core/blob/64f53851ceab9a3cf08db4939bcaef75a0899573/spec/terminal-unicode-core.tex#L150-L155)), as Ghostty does. glibc counts a family emoji six columns and U+2764 U+FE0F one, so the shell and rappel differ there (Known issues)                                                                                                           |
 | An erase on the second cell of a cluster that grew keeps its first cell     | The shell counts the characters of the two cells apart and erased only those of the second, so the screen keeps what the shell keeps                                                                                                                                                                                                                                                                                                                                                                                                 |
 | VS15 changes no width, and a lone regional indicator takes one cell         | Chosen by the maintainer. glibc's `wcwidth` and VTE agree, so the shell and rappel put the cursor in the same column, and foot, GNOME Terminal and Alacritty also give a lone regional indicator one cell. ucs-detect and Ghostty want two cells for it, and they and foot narrow on VS15. Those failures are recorded as deliberate                                                                                                                                                                                                 |
@@ -290,6 +309,11 @@ what differs here.
   takes two cells, and at the right margin wraps to the next row: a
   spacing mark, an Indic conjunct, a skin tone, two narrow emoji joined by
   U+200D, the Thai SARA AM. Until now it took one.
+- From step 3 the 80 characters that take glibc's width take one cell,
+  with mode 2027 reset too. Until now a spacing mark that extends a
+  cluster, such as U+09BE, a letter that comes before the one it belongs
+  to, such as U+0D4E, and the soft hyphen took none, and U+17A4 and U+17D8
+  two.
 - From step 3 an erase or a write on the second cell of a cluster that grew
   from one cell to two, such as a flag or a heart with VS16, keeps its
   first character in one cell. Until now it blanked both cells.
@@ -348,13 +372,14 @@ and why they stay:
   second letter of a conjunct, Thai SARA AM, or a skin tone after an emoji
   without an emoji look, such as U+26F9. Step 3 makes them two cells.
 - 187 graphemes of the languages take one cell where two are expected,
-  and step 3 leaves them so (Known issues).
+  since their vowel sign, such as U+09BE in Bengali, has no width. Step 3
+  gives the sign one cell, as glibc does.
 - 26 lone regional indicators, under wide and again under sri, take one
   cell where ucs-detect expects two, as decided (Decisions).
 - 158 emoji with VS15 keep two cells where ucs-detect expects one, as
   decided (Decisions).
 - 21 characters take no cell where one is expected, and U+17A4 and U+17D8
-  two (Known issues).
+  two. Step 3 gives them one cell, as glibc does.
 
 ## Known issues
 
@@ -367,21 +392,10 @@ and why they stay:
   family emoji to six and Hindi U+0915 U+094D U+0928 U+093F to three, and
   gives U+2764 U+FE0F one column, where rappel takes two cells for each. So
   the shell and rappel put the cursor in different columns after them.
-- A vowel sign that is a spacing mark but extends a cluster, such as
-  U+09BE in Bengali or U+0D3E in Malayalam, has no width in unicode-width,
-  which gives none to a character with the property Grapheme_Extend
-  ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L99-L103)),
-  and one cell in glibc's `wcwidth`. So the letter before it takes one
-  cell, where the shell counts two, even after step 3.
-- The soft hyphen U+00AD, U+A8FA, and 19 characters that come before the
-  character they belong to, such as U+0605 and U+0D4E, have no width in
-  unicode-width
-  ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L99-L114))
-  and one cell in glibc's `wcwidth`.
-- U+17A4 and U+17D8, two Khmer characters, take two cells, of the two and
-  three that unicode-width gives them
-  ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L96-L98)),
-  and one cell in glibc's `wcwidth`.
+- glibc 2.44 and unicode-width differ on 13 more characters, which keep
+  the width of unicode-width: U+3248 to U+324F take one cell, as
+  ucs-detect expects, and two in glibc; U+302E, U+302F, U+16FF0 and
+  U+16FF1 none, and two in glibc; U+2D7F one, and none in glibc.
 
 ## Progress
 
