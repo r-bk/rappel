@@ -295,6 +295,7 @@ fn run(
     let mut alpha = background_alpha(&renderer, settings.opacity);
     let mut opaque = alpha == u8::MAX;
     platform.set_opaque(opaque);
+    let mut blurred = false;
     let subpixel = renderer.draws_subpixel();
     let raster = args::raster(std::env::var_os(RASTER).as_deref());
     tracing::info!(?raster, "the text is drawn by this rasterizer");
@@ -689,6 +690,9 @@ fn run(
                     };
                     if read.opacity != settings.opacity {
                         alpha = background_alpha(&renderer, read.opacity);
+                        pending = true;
+                    }
+                    if read.blur != settings.blur {
                         pending = true;
                     }
                     if !window && read.placement != settings.placement {
@@ -1699,6 +1703,10 @@ fn run(
                 platform.set_opaque(false);
                 opaque = false;
             }
+            if blurred {
+                platform.set_blur(false);
+                blurred = false;
+            }
             platform.request_frame();
             if renderer.present(&cleared(drawn, background))? == Presented::Skipped {
                 tracing::info!(
@@ -1752,6 +1760,11 @@ fn run(
         if wanted != opaque {
             platform.set_opaque(wanted);
             opaque = wanted;
+        }
+        let blur = settings.blur && alpha < u8::MAX && level == 1.0;
+        if blur != blurred {
+            platform.set_blur(blur);
+            blurred = blur;
         }
         let scale = frame.scale;
         let mut scene = view.scene(snapshot, &mut fonts, scale, frame.device(), frame.grid())?;

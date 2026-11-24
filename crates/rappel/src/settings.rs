@@ -9,6 +9,7 @@ use tracing_subscriber::filter::{Directive, LevelFilter};
 use crate::{Error, bindings::KeyMap, errors::kind::*};
 
 const OPACITY: f64 = 1.0;
+const BLUR: bool = false;
 const HIDE_ON_FOCUS_LOSS: bool = true;
 const CONFIRM_CLOSE: bool = true;
 const RESTORE_TABS: bool = true;
@@ -31,6 +32,7 @@ pub const DEFAULTS: &str = r#"appearance {
         gap 0
     }
     opacity 1.0
+    blur #false
     theme light="gnome-light" dark="gnome-dark"
     /-font {
         family "Adwaita Mono"
@@ -177,6 +179,7 @@ impl InputMethod {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub opacity: f64,
+    pub blur: bool,
     pub placement: Placement,
     pub hide_on_focus_loss: bool,
     pub confirm_close: bool,
@@ -192,6 +195,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             opacity: OPACITY,
+            blur: BLUR,
             placement: Placement::default(),
             hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
             confirm_close: CONFIRM_CLOSE,
@@ -275,6 +279,10 @@ impl Settings {
                 .setting("opacity")
                 .and_then(|value| value.number(0.0..=1.0))
                 .unwrap_or(OPACITY),
+            blur: appearance
+                .setting("blur")
+                .and_then(|value| value.boolean())
+                .unwrap_or(BLUR),
             placement: Placement::read(&appearance),
             hide_on_focus_loss: root
                 .setting("hide-on-focus-loss")
@@ -417,6 +425,21 @@ mod tests {
         assert_eq!(settings.placement.edge, Anchor::Bottom);
         assert_eq!(settings.placement.align, Align::Left);
         assert_eq!(problems, Vec::<String>::new());
+    }
+
+    // Exercises the setting that blurs what shows through the band.
+    // Simulates a user who turns it on, and one who writes a value that is
+    // not a boolean.
+    #[test]
+    fn reads_blur() {
+        // #true turns it on, without a problem.
+        let (settings, problems) = read("appearance blur=#true");
+        assert!(settings.blur);
+        assert_eq!(problems, Vec::<String>::new());
+        // A number keeps it off, and is reported at its place.
+        let (settings, problems) = read("appearance blur=1");
+        assert!(!settings.blur);
+        assert_eq!(problems, ["1:12: blur takes #true or #false"]);
     }
 
     // Exercises the setting that hides the band when it loses the focus.

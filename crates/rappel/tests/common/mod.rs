@@ -62,11 +62,22 @@ pub fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error>
 }
 
 pub fn reference_client(session: &mut Session) -> (JoinHandle<Result<(), Error>>, Window) {
+    client(session, reference::run)
+}
+
+pub fn striped_client(session: &mut Session) -> (JoinHandle<Result<(), Error>>, Window) {
+    client(session, reference::stripes)
+}
+
+fn client(
+    session: &mut Session,
+    run: fn(&Connection) -> Result<(), Error>,
+) -> (JoinHandle<Result<(), Error>>, Window) {
     let socket = session.wayland_socket();
     let client = thread::spawn(move || {
         let stream = UnixStream::connect(socket).unwrap();
         let connection = Connection::from_socket(stream).unwrap();
-        reference::run(&connection)
+        run(&connection)
     });
     let window = session
         .wait_for("the reference client to get the focus", |session| {

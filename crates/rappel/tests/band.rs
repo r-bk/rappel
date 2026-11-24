@@ -12,7 +12,7 @@ use std::{
 use common::{
     BAND_LINE, Band, PADDING, PADDING_BOTTOM, changed, click_below_the_band, configure,
     default_band, lavapipe, logged, logs, rappel_window, reference_client, run, sample, session,
-    start, start_with, theme,
+    start, start_with, striped_client, theme,
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::RasterKind;
@@ -341,6 +341,57 @@ fn follows_a_change_of_the_opacity() {
         ((f64::from(color[c]) * 204.0 + f64::from(desktop[c]) * 51.0) / 255.0).round() as u8
     });
     wait_for_band(&mut session, &mut rappel, &points, through);
+}
+
+// Exercises the blur of what shows through a translucent band on GNOME
+// Shell 51, which offers ext-background-effect.
+// Simulates a window of black and white stripes 2 px wide behind a band
+// at 80 percent opacity: the stripes show through sharp, since the blur is
+// off by default; once blur is turned on in config.kdl, while the band
+// shows, they blur into an even gray, and once it is turned off again they
+// come back sharp.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn blurs_what_shows_through_a_translucent_band() {
+    logs();
+    let mut session = session(1);
+    // Start the striped window, which the band will cover below its
+    // sample.
+    let (client, below) = striped_client(&mut session);
+    configure(&session, "appearance opacity=0.8\n");
+    let mut rappel = start(&mut session, &[]);
+    // A stretch of 40 px near the bottom of the striped window, under the
+    // empty background of the band.
+    let y = below.y + below.height - 20;
+    let spread = |frame: &Frame| {
+        let lumas = (below.x + 20..below.x + 60).map(|x| {
+            let [r, g, b] = rgb(frame.pixel(x as u32, y as u32));
+            (u32::from(r) * 3 + u32::from(g) * 6 + u32::from(b)) / 10
+        });
+        let (low, high) = lumas.fold((u32::MAX, 0), |(low, high), luma| {
+            (low.min(luma), high.max(luma))
+        });
+        high - low
+    };
+    let mut wait_for = |session: &mut Session, what, check: &dyn Fn(u32) -> bool| {
+        session
+            .wait_for(what, |session| {
+                assert!(!rappel.has_exited(), "rappel exited");
+                assert!(!client.is_finished(), "the striped client stopped");
+                Ok(check(spread(&session.frame()?)).then_some(()))
+            })
+            .unwrap();
+    };
+    // Through the band a fifth of the contrast of the stripes shows,
+    // sharp. Without the band all of it would show.
+    let sharp = |spread: u32| (32..128).contains(&spread);
+    wait_for(&mut session, "the stripes to show sharp", &sharp);
+    // Turn the blur on: through the band the stripes blur into gray.
+    configure(&session, "appearance opacity=0.8 blur=#true\n");
+    wait_for(&mut session, "the stripes to blur", &|spread| spread < 16);
+    // Turn the blur off again: the stripes show through the band sharp.
+    configure(&session, "appearance opacity=0.8\n");
+    wait_for(&mut session, "the stripes to show sharp again", &sharp);
 }
 
 // Exercises keys typed into the shell of the band on GNOME Shell.
