@@ -5,6 +5,7 @@ use freetype::{Library, Matrix, RenderMode, Vector, bitmap::PixelMode, face::Loa
 use crate::{
     Error, Face, HintStyle, LcdFilter,
     color::{self, Strike},
+    colr,
     errors::kind::*,
     raster::{Antialias, Bitmap, Extents, Format, PHASES, Rasterizer, RenderOptions, Room},
 };
@@ -94,6 +95,9 @@ impl FreeType {
     }
 
     fn colored(&mut self, glyph: u32, room: Option<Room>) -> Option<Result<Bitmap, Error>> {
+        if let Some(painted) = colr::render(&self.face, glyph, self.pixels, room) {
+            return Some(painted);
+        }
         let scale = self.strike_scale?;
         if let Err(error) = self.load(glyph, 0) {
             return Some(Err(error));

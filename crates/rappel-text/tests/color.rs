@@ -318,3 +318,28 @@ fn paints_colr_layers_without_bitmaps() {
             .any(|pixel| pixel[3] == u8::MAX)
     );
 }
+
+// Exercises the FreeType rasterizer on COLR glyphs: FreeType paints no
+// COLRv1 glyph itself, so it hands them to the painter that skrifa uses
+// and draws them alike.
+// Simulates the grinning face and the flag of Israel of the COLRv1 build
+// of Noto Color Emoji in two cells at 13 pt.
+#[cfg(feature = "freetype")]
+#[test]
+fn freetype_paints_the_colr_emoji_of_skrifa() {
+    let face = noto_colrv1();
+    let room = room(20, 22, 17);
+    let options = color_options(13.0, 1.0);
+    for text in [GRINNING_FACE, FLAG_OF_ISRAEL] {
+        let glyph = glyph(&face, text);
+        let ours = Skrifa::new(&face, &options)
+            .unwrap()
+            .render_within(glyph, 0, room)
+            .unwrap();
+        let theirs = FreeType::new(&face, &options)
+            .unwrap()
+            .render_within(glyph, 0, room)
+            .unwrap();
+        assert_eq!(theirs, ours, "{text:?}");
+    }
+}

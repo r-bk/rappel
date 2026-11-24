@@ -85,7 +85,8 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   `GlyphKey::color`, which names the room and no subpixel phase.
 - FreeType takes the strike as skrifa does, with `FT_LOAD_COLOR`, only for
   a face without outlines, since it sets the size of the whole face to the
-  strike.
+  strike. It paints no COLRv1 glyph itself, so the FreeType rasterizer
+  hands COLR glyphs to rappel's painter, as skrifa does.
 - `is_emoji` tells a cluster that calls for an emoji font, as UTS #51 and
   Pango read it: a variation selector 15 asks for text, a variation
   selector 16, a keycap or a skin tone for an emoji, and else the first
