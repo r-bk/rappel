@@ -30,6 +30,8 @@ use crate::{Error, errors::kind::*};
 pub const APP_ID: &str = "io.rbk.rappel.reference";
 const SIZE: (i32, i32) = (320, 240);
 const COLORS: [u32; 2] = [0xff20_60c0, 0xffe0_a020];
+const STRIPES: [u32; 2] = [0xffff_ffff, 0xff00_0000];
+const STRIPE: i32 = 2;
 const KEY_D: u32 = 32;
 
 struct Client {
@@ -38,7 +40,7 @@ struct Client {
     keyboard: Option<WlKeyboard>,
     size: (i32, i32),
     color: usize,
-    animate: bool,
+    mode: Mode,
     waiting: bool,
     closed: bool,
     error: Option<Error>,
@@ -54,9 +56,15 @@ impl Client {
     fn try_draw(&mut self, qh: &QueueHandle<Self>) -> Result<(), Error> {
         let (width, height) = self.size;
         let stride = width * 4;
-        let pixels = COLORS[self.color]
-            .to_le_bytes()
-            .repeat((width * height) as usize);
+        let pixels = match self.mode {
+            Mode::Striped => (0..width)
+                .flat_map(|x| STRIPES[(x / STRIPE % 2) as usize].to_le_bytes())
+                .collect::<Vec<u8>>()
+                .repeat(height as usize),
+            Mode::Still | Mode::Animated => COLORS[self.color]
+                .to_le_bytes()
+                .repeat((width * height) as usize),
+        };
         let fd = memfd_create("rappel-reference", MemfdFlags::CLOEXEC)
             .map_err(|error| buffer_failed(error.into()))?;
         let file = File::from(fd);
@@ -68,7 +76,7 @@ impl Client {
         pool.destroy();
         self.surface.attach(Some(&buffer), 0, 0);
         self.surface.damage_buffer(0, 0, width, height);
-        if self.animate && !self.waiting {
+        if self.mode == Mode::Animated && !self.waiting {
             self.surface.frame(qh, ());
             self.waiting = true;
         }
@@ -230,15 +238,26 @@ delegate_noop!(Client: ignore WlSurface);
 delegate_noop!(Client: ignore WlShm);
 delegate_noop!(Client: ignore WlShmPool);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Still,
+    Animated,
+    Striped,
+}
+
 pub fn run(connection: &Connection) -> Result<(), Error> {
-    serve(connection, false)
+    serve(connection, Mode::Still)
 }
 
 pub fn animate(connection: &Connection) -> Result<(), Error> {
-    serve(connection, true)
+    serve(connection, Mode::Animated)
 }
 
-fn serve(connection: &Connection, animate: bool) -> Result<(), Error> {
+pub fn stripes(connection: &Connection) -> Result<(), Error> {
+    serve(connection, Mode::Striped)
+}
+
+fn serve(connection: &Connection, mode: Mode) -> Result<(), Error> {
     let (globals, mut queue) = registry_queue_init::<Client>(connection).map_err(|error| {
         tracing::warn!(%error, "cannot list the globals");
         NO_COMPOSITOR
@@ -264,7 +283,7 @@ fn serve(connection: &Connection, animate: bool) -> Result<(), Error> {
         keyboard: None,
         size: SIZE,
         color: 0,
-        animate,
+        mode,
         waiting: false,
         closed: false,
         error: None,
