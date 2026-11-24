@@ -10,6 +10,8 @@ use rappel_text::{
 
 const GRINNING_FACE: &str = "\u{1f600}";
 const HEART: &str = "\u{2764}";
+const WARNING_SIGN: &str = "\u{26a0}";
+const FLAG_OF_ISRAEL: &str = "\u{1f1ee}\u{1f1f1}";
 
 fn glyph(face: &Face, text: &str) -> u32 {
     let mut shaper = Shaper::default();
@@ -151,6 +153,29 @@ fn freetype_draws_the_color_emoji_of_skrifa() {
     assert!(most <= 1, "{most}");
 }
 
+fn on_baseline(bitmap: &Bitmap, size: usize, baseline: i64) -> Image {
+    assert_eq!(bitmap.format, Format::Color);
+    let mut data = vec![0u8; size * size * 4];
+    let y0 = baseline - i64::from(bitmap.top);
+    for y in 0..i64::from(bitmap.height) {
+        for x in 0..i64::from(bitmap.width) {
+            let (dx, dy) = (i64::from(bitmap.left) + x, y0 + y);
+            if dx < 0 || dy < 0 || dx >= size as i64 || dy >= size as i64 {
+                continue;
+            }
+            let src = ((y * i64::from(bitmap.width) + x) * 4) as usize;
+            let dst = ((dy as usize) * size + dx as usize) * 4;
+            data[dst..dst + 4].copy_from_slice(&bitmap.data[src..src + 4]);
+        }
+    }
+    Image {
+        width: size,
+        height: size,
+        channels: 4,
+        data,
+    }
+}
+
 fn mean_difference(a: &Image, b: &Image) -> f64 {
     assert_eq!(
         (a.width, a.height, a.channels),
@@ -214,27 +239,58 @@ fn paints_a_colr_emoji_of_solid_colors_inside_its_cells() {
     }
 }
 
-// Exercises the layers of a COLR glyph against the bitmap of the same
+// Exercises the layers of COLR glyphs against the bitmaps of the same
 // emoji: the two builds of Noto Color Emoji come from the same drawings,
-// so they cover the same pixels in about the same colors.
-// Simulates the red heart in two cells at 13 pt and scale 2, from the
-// COLRv1 build and from the CBDT build of the same release.
+// so at the size of the text they cover the same pixels in about the
+// same colors. A bitmap holds margins that a clip box leaves out, so the
+// two are placed by their bearings rather than fitted to cells.
+// Simulates the red heart, of solid colors, and the grinning face, whose
+// face is a radial gradient, at 13 pt and scale 2, from the COLRv1 build
+// and from the CBDT build of the same release.
 #[test]
-fn paints_the_colr_heart_close_to_its_bitmap() {
-    let room = room(40, 44, 34);
+fn paints_colr_emoji_close_to_their_bitmaps() {
     let options = color_options(13.0, 2.0);
-    let draw = |face: &Face| {
-        let glyph = glyph(face, HEART);
-        let bitmap = Skrifa::new(face, &options)
-            .unwrap()
-            .render_within(glyph, 0, room)
-            .unwrap();
-        in_room(&bitmap, room)
-    };
-    let painted = draw(&noto_colrv1());
-    let decoded = draw(&noto_color_emoji());
-    let difference = mean_difference(&painted, &decoded);
-    assert!(difference < 6.0, "{difference}");
+    for text in [HEART, GRINNING_FACE] {
+        let draw = |face: &Face| {
+            let glyph = glyph(face, text);
+            let bitmap = Skrifa::new(face, &options)
+                .unwrap()
+                .render(glyph, 0)
+                .unwrap();
+            on_baseline(&bitmap, 48, 38)
+        };
+        let painted = draw(&noto_colrv1());
+        let decoded = draw(&noto_color_emoji());
+        let difference = mean_difference(&painted, &decoded);
+        assert!(difference < 4.0, "{text:?} {difference}");
+    }
+}
+
+// Exercises COLRv1 emoji whose layers are gradients and blends: a radial
+// gradient, linear gradients cut by src_in, and soft light over linear
+// gradients.
+// Simulates the grinning face, the warning sign and the flag of Israel
+// from the COLRv1 build of Noto Color Emoji in two cells of Adwaita Mono
+// 13 at scales 1 and 2, against stored images.
+#[test]
+fn paints_colr_gradients_and_blends_inside_their_cells() {
+    let face = noto_colrv1();
+    for (name, text) in [
+        ("grinning-face", GRINNING_FACE),
+        ("warning-sign", WARNING_SIGN),
+        ("flag-of-israel", FLAG_OF_ISRAEL),
+    ] {
+        let glyph = glyph(&face, text);
+        for (scale, room) in [(1.0, room(20, 22, 17)), (2.0, room(40, 44, 34))] {
+            // The emoji comes in color, inside the two cells.
+            let mut sk = Skrifa::new(&face, &color_options(13.0, scale)).unwrap();
+            let bitmap = sk.render_within(glyph, 0, room).unwrap();
+            assert!(inside(&bitmap, room), "{name} {bitmap:?}");
+            // Compare it with the stored image.
+            let name = format!("skrifa-noto-colrv1-{name}-13-x{}.pam", scale * 100.0);
+            check_snapshot(&name, &in_room(&bitmap, room));
+        }
+    }
 }
 
 // Exercises a COLR font when the desktop turns embedded bitmaps off: its
