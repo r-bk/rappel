@@ -1,14 +1,15 @@
 mod common;
 
-use std::path::Path;
+use std::{fs, path::Path, process::Command};
 
 use common::{BAND_LINE, PADDING, default_band, lavapipe, logs, rgb, session, start_with};
-use rappel_harness::Frame;
+use rappel_harness::{Frame, Session};
 use rappel_text::{Discovery, Face, FontQuery, HintStyle, RasterKind, Slant, Weight};
 use rappel_ui::{FontSpec, Fonts};
 
 const FAMILY: &str = "Ubuntu Mono";
 const POINTS: f64 = 13.0;
+const COLRV1: &str = "Noto-COLRv1-Subset.ttf";
 
 fn color_emoji_font() -> bool {
     let Ok(discovery) = Discovery::new() else {
@@ -24,7 +25,7 @@ fn color_emoji_font() -> bool {
     };
     discovery.best(&query).is_ok_and(|found| {
         Face::load(&found.candidate.path, found.candidate.index)
-            .is_ok_and(|face| face.has_color_bitmaps())
+            .is_ok_and(|face| face.has_color_bitmaps() || face.has_color_layers())
     })
 }
 
@@ -62,6 +63,58 @@ fn draws_color_emoji_in_their_cells() {
     }
     logs();
     let mut session = session(1);
+    check_emoji_in_their_cells(&mut session);
+}
+
+// Exercises color emoji of a COLRv1 font in the band, which takes the
+// cells of a bitmap emoji.
+// Simulates a desktop whose font for emoji is the COLRv1 build of Noto
+// Color Emoji, as on Fedora: the session installs the subset of the
+// fixtures as a font of the user, and fontconfig rejects every other
+// build of Noto Color Emoji.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn draws_colr_emoji_in_their_cells() {
+    logs();
+    let mut session = session(1);
+    // Install the subset and the rule that leaves it alone in its family.
+    let fonts = session.dir().join("data").join("fonts");
+    fs::create_dir_all(&fonts).unwrap();
+    let subset = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../rappel-text/fixtures/fonts")
+        .join(COLRV1);
+    fs::copy(subset, fonts.join(COLRV1)).unwrap();
+    let config = session.dir().join("config").join("fontconfig");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join("fonts.conf"), only(&fonts.join(COLRV1))).unwrap();
+    // fontconfig, with the directories of the session, gives the subset
+    // for the family emoji.
+    let matched = Command::new("fc-match")
+        .args(["-f", "%{file}", "emoji"])
+        .env("XDG_CONFIG_HOME", session.dir().join("config"))
+        .env("XDG_DATA_HOME", session.dir().join("data"))
+        .env("XDG_CACHE_HOME", session.dir().join("cache"))
+        .output()
+        .unwrap();
+    let file = String::from_utf8_lossy(&matched.stdout).into_owned();
+    assert!(file.ends_with(COLRV1), "{file}");
+    check_emoji_in_their_cells(&mut session);
+}
+
+fn only(subset: &Path) -> String {
+    format!(
+        "<?xml version=\"1.0\"?>\n\
+         <!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n\
+         <fontconfig>\n  <selectfont>\n    <rejectfont>\n      \
+         <pattern><patelt name=\"family\"><string>Noto Color Emoji</string></patelt></pattern>\n    \
+         </rejectfont>\n    <acceptfont>\n      \
+         <pattern><patelt name=\"file\"><string>{}</string></patelt></pattern>\n    \
+         </acceptfont>\n  </selectfont>\n</fontconfig>\n",
+        subset.display()
+    )
+}
+
+fn check_emoji_in_their_cells(session: &mut Session) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/emoji.sh");
     let log = session.dir().join("emoji");
     let vars = [
@@ -69,13 +122,13 @@ fn draws_color_emoji_in_their_cells() {
         ("SHELL", script.into_os_string()),
         ("EMOJI_LOG", log.clone().into_os_string()),
     ];
-    let mut rappel = start_with(&mut session, &[], vars);
+    let mut rappel = start_with(session, &[], vars);
     // Find the cells of the first row.
     let cell = Fonts::new(&FontSpec::new(FAMILY, POINTS), RasterKind::default())
         .unwrap()
         .cell(1.0)
         .unwrap();
-    let [x, y, _, _] = default_band(&session);
+    let [x, y, _, _] = default_band(session);
     let (left, top) = (x + BAND_LINE + PADDING, y + PADDING);
     let (width, height) = (cell.width as i32, cell.height as i32);
     let cells = |first: i32, count: i32| [left + first * width, top, count * width, height];

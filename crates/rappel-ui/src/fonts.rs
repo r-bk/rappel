@@ -195,10 +195,12 @@ impl Fonts {
             None => chains[style as usize].font_for(discovery, first),
         };
         let render = found.render_options(spec.antialias, spec.hint_style, size.pixels);
-        if face.has_color_bitmaps() && render.bitmaps {
-            let Some(glyph) = shaper.shape(face, text)?.first().map(|glyph| glyph.glyph) else {
-                return Ok(0.0);
-            };
+        let shaped = shaper.shape(face, text)?;
+        let color = shaped
+            .first()
+            .map(|glyph| glyph.glyph)
+            .filter(|&glyph| face.draws_in_color(glyph, render.bitmaps));
+        if let Some(glyph) = color {
             let CellMetrics {
                 width,
                 height,
@@ -224,7 +226,7 @@ impl Fonts {
         }
         let units = size.pixels / f64::from(face.font().units_per_em());
         let mut pen = 0.0;
-        for glyph in shaper.shape(face, text)? {
+        for glyph in shaped {
             let (x, phase) = phase_of(left + (pen + f64::from(glyph.x_offset)) * units);
             let key = GlyphKey::new(face, glyph.glyph, &render, phase);
             let bitmap = glyphs.glyph(key, || {

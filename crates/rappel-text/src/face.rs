@@ -6,7 +6,7 @@ use std::{
     },
 };
 
-use skrifa::{Font, ScalerFont, font::glyph::bitmap::BitmapSource};
+use skrifa::{Font, GlyphId, ScalerFont, font::glyph::bitmap::BitmapSource};
 
 use crate::{Error, errors::kind::*};
 
@@ -105,6 +105,11 @@ impl Face {
         self.color_layers
     }
 
+    pub fn draws_in_color(&self, glyph: u32, bitmaps: bool) -> bool {
+        bitmaps && self.color_bitmaps
+            || self.color_layers && self.font.color_glyphs().get(GlyphId::new(glyph)).is_some()
+    }
+
     pub fn has_outlines(&self) -> bool {
         self.outlines
     }
@@ -157,6 +162,30 @@ mod tests {
         assert!(emoji.has_color_bitmaps() && !emoji.has_outlines() && !emoji.has_color_layers());
         let layers = Face::load(Path::new(NOTO_COLRV1), 0).unwrap();
         assert!(layers.has_color_layers() && layers.has_outlines() && !layers.has_color_bitmaps());
+    }
+
+    // Exercises whether a face draws a glyph in color: a glyph with color
+    // layers always does, a face with color bitmaps only while embedded
+    // bitmaps are allowed, and a glyph of a COLR face without layers does
+    // not.
+    // Simulates fontconfig's embeddedbitmap true and false for the text
+    // font and the two emoji fonts of the fixtures, with the grinning face
+    // and with glyph 0, which every font has for a missing character.
+    #[test]
+    fn draws_in_color_by_glyph_unless_bitmaps_are_off() {
+        let text = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
+        assert!(!text.draws_in_color(0, true) && !text.draws_in_color(0, false));
+        let bitmaps = Face::load(Path::new(NOTO_COLOR_EMOJI), 0).unwrap();
+        assert!(bitmaps.draws_in_color(0, true) && !bitmaps.draws_in_color(0, false));
+        let layers = Face::load(Path::new(NOTO_COLRV1), 0).unwrap();
+        let face = layers
+            .font()
+            .charmap()
+            .map_unicode('\u{1f600}')
+            .unwrap()
+            .to_u32();
+        assert!(layers.draws_in_color(face, true) && layers.draws_in_color(face, false));
+        assert!(!layers.draws_in_color(0, true));
     }
 
     // Exercises the id of a face.
