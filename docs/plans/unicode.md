@@ -35,7 +35,10 @@ next, since the tests of the later steps print what they change.
      cursor position report, so it measures the widths that rappel-vt
      gives ([README.rst](https://github.com/jquast/ucs-detect/blob/2.3.13/README.rst)).
      The test starts it as the shell of the band, through a fixture
-     script, and has it save its report with `--save-yaml`.
+     script, and has it save its report with `--save-json`, since the
+     harness already reads JSON and no crate of the workspace reads YAML.
+   - `--no-terminal-test` leaves out the questions about the terminal's
+     name, modes and capabilities, which measure no width.
    - The test finds ucs-detect on the `PATH` and skips when it is missing.
      CONTRIBUTING.md says how to install it, at version 2.3.13, into a
      virtual environment of Python, since it comes from PyPI only.
@@ -43,6 +46,11 @@ next, since the tests of the later steps print what they change.
      some terminal gets wrong. A file under `fixtures/` lists the failures
      that remain, and the test fails on a failure that the file leaves out
      and on an entry that passes, so the file stays in step with rappel.
+   - Each line of the file holds the category of ucs-detect, the text as
+     ucs-detect escapes it, the width measured and the width expected. A
+     grapheme that fails in several languages is listed once. The test
+     writes the failures it found in the same form next to the report, so
+     that a step that fixes some can copy them over the file.
    - This plan records rappel's results, once with the defaults and once
      with `--all`, beside the published ones of foot, Ghostty, Alacritty
      and GNOME Terminal
@@ -304,7 +312,49 @@ what differs here.
 
 ## Measurements
 
-Filled in by steps 2 and 12.
+### ucs-detect at step 2
+
+ucs-detect 2.3.13 ran in the band of the harness, 102 columns by 27 rows,
+with `--no-terminal-test`, once with its defaults and once with `--all`.
+The other columns are the published results, all with the defaults
+([data](https://github.com/jquast/ucs-detect/tree/2.3.13/data)), where
+Alacritty's run stopped at 1000 failures a category and 5000 graphemes a
+language. A cell holds the failures and the tests: of characters for wide
+and narrow, of lone regional indicators for sri, of lone skin tones for
+sfz, of flags for ri, of sequences for zwj, vs16 and vs15, and for
+languages the languages with a failure and the languages tested. The last
+row counts the graphemes of the languages that failed, each once.
+
+| Category  | rappel  | rappel, `--all` | foot    | Ghostty | Alacritty | GNOME Terminal |
+| --------- | ------- | --------------- | ------- | ------- | --------- | -------------- |
+| wide      | 26/1529 | 26/44568        | 71/1529 | 1/1529  | 1000/1517 | 1211/1529      |
+| sri       | 26/26   | 26/26           | 26/26   | 0/26    | 26/26     | 26/26          |
+| sfz       | 0/5     | 0/5             | 5/5     | 0/5     | 0/5       | 0/5            |
+| ri        | 0/262   | 0/262           | 0/262   | 0/262   | 0/262     | 0/262          |
+| zwj       | 40/1445 | 40/1445         | 0/1445  | 0/1445  | 1000/1010 | 1435/1445      |
+| vs16      | 0/426   | 0/426           | 0/426   | 0/426   | 213/426   | 213/426        |
+| vs15      | 158/158 | 158/158         | 0/158   | 0/158   | 158/158   | 158/158        |
+| narrow    | 23/6589 | 23/37193        | 13/6589 | 5/6589  | 25/6589   | 13/6589        |
+| languages | 27/85   | 30/118          | 24/85   | 2/85    | 22/85     | 21/85          |
+| graphemes | 3584    | 3563            | 1806    | 32      | 1031      | 1198           |
+
+The run takes 1.5 s with the defaults and 7 s with `--all`. The failures
+of the defaults, which `crates/rappel/tests/fixtures/ucs-detect.txt` lists,
+and why they stay:
+
+- 3397 graphemes of the languages and the 40 ZWJ sequences take one cell
+  where two are expected, since a cluster takes the width of its first
+  character. A character after the first has a width: a spacing mark, a
+  second letter of a conjunct, Thai SARA AM, or a skin tone after an emoji
+  without an emoji look, such as U+26F9. Step 3 makes them two cells.
+- 187 graphemes of the languages take one cell where two are expected,
+  and step 3 leaves them so (Known issues).
+- 26 lone regional indicators, under wide and again under sri, take one
+  cell where ucs-detect expects two, as decided (Decisions).
+- 158 emoji with VS15 keep two cells where ucs-detect expects one, as
+  decided (Decisions).
+- 21 characters take no cell where one is expected, and U+17A4 and U+17D8
+  two (Known issues).
 
 ## Known issues
 
@@ -317,15 +367,26 @@ Filled in by steps 2 and 12.
   family emoji to six and Hindi U+0915 U+094D U+0928 U+093F to three, and
   gives U+2764 U+FE0F one column, where rappel takes two cells for each. So
   the shell and rappel put the cursor in different columns after them.
-- U+0600 to U+0605, marks that come before the number they belong to, have
-  no width in unicode-width and one cell in glibc's `wcwidth`.
-- U+17D8, a Khmer sign, takes two cells, the cap of three cells that
-  unicode-width gives it, and one cell in glibc's `wcwidth`.
+- A vowel sign that is a spacing mark but extends a cluster, such as
+  U+09BE in Bengali or U+0D3E in Malayalam, has no width in unicode-width,
+  which gives none to a character with the property Grapheme_Extend
+  ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L99-L103)),
+  and one cell in glibc's `wcwidth`. So the letter before it takes one
+  cell, where the shell counts two, even after step 3.
+- The soft hyphen U+00AD, U+A8FA, and 19 characters that come before the
+  character they belong to, such as U+0605 and U+0D4E, have no width in
+  unicode-width
+  ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L99-L114))
+  and one cell in glibc's `wcwidth`.
+- U+17A4 and U+17D8, two Khmer characters, take two cells, of the two and
+  three that unicode-width gives them
+  ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L96-L98)),
+  and one cell in glibc's `wcwidth`.
 
 ## Progress
 
 - [x] Plan
-- [ ] ucs-detect in the harness
+- [x] ucs-detect in the harness
 - [ ] Widths that match the shell
 - [ ] Ghostty's Unicode cases
 - [ ] Golden images of fallback fonts
