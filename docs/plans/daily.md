@@ -16,8 +16,8 @@ M6 is done when rappel replaces Ptyxis for the maintainer's daily work.
 
 ## What
 
-Sixteen steps, one pull request each, two for step 5 and maybe for step
-12, stacked where one builds on another.
+Sixteen steps, one pull request each, two for step 5, stacked where one
+builds on another.
 The reload of `config.kdl` and key bindings come first, since every later
 step adds settings that are to apply live and actions that are to get keys.
 
@@ -452,16 +452,39 @@ step adds settings that are to apply live and actions that are to get keys.
       cells.
     - `docs/rendering.md` replaces its note that color emoji are not built
       yet.
-12. **`rappel-text`: color emoji from COLR.** Fedora ships Noto Color Emoji
-    as COLRv1
+12. **`rappel-text` and `rappel-ui`: color emoji from COLR.** Fedora ships
+    Noto Color Emoji as COLRv1
     ([spec](https://src.fedoraproject.org/rpms/google-noto-color-emoji-fonts/blob/9e3bd172a755ebe32c84cdb9219d9de2c8060376/f/google-noto-color-emoji-fonts.spec)),
     whose layers, gradients and blend modes skrifa hands to a painter that
     the caller writes
     ([color](https://docs.rs/skrifa/0.49.0/skrifa/font/glyph/color/index.html)).
-    rappel paints them into a color bitmap, which then takes the path of
-    step 11. zeno gives the coverage of each layer, and the gradients,
-    transforms, clips and blend modes are rappel's own code, so the step
-    may take two pull requests.
+    - rappel paints a COLR glyph, of version 0 or 1, into a color bitmap
+      of its ink box at the size of the text, which then takes the path of
+      step 11: it is fitted to the cells of its cluster, and a cluster
+      draws its first glyph only. zeno gives the coverage of each clip,
+      and the transforms, the gradients and the 28 blend modes are
+      rappel's own code.
+    - The colors come from palette 0. A layer in the color of the text
+      paints black, or white for a palette meant for dark backgrounds.
+    - A glyph that needs more than 16 layers, a point that is not a
+      finite number or lies beyond 8192 px, or more than 2^26 steps of
+      work, counted in pixels and in points, draws nothing, and a canvas
+      holds about 131072 pixels at most.
+    - The FreeType rasterizer hands COLR glyphs to the same painter.
+    - The path of color glyphs is taken by a cluster whose first glyph
+      has color layers, also when fontconfig turns embedded bitmaps off.
+      A glyph of plain outlines in a COLR font is drawn as text.
+    - A glyph is painted once for each size and room, and the cache keeps
+      it. Step 15 times the first frame of a screen of distinct COLRv1
+      emoji, the heaviest of which have thousands of paints.
+    - Golden images of the heart, the grinning face, the warning sign and
+      the flag of Israel from a subset of the COLRv1 build of Noto Color
+      Emoji (Crates), and of a COLRv0 heart made from it, a test that
+      compares the heart and the face with the CBDT build of the same
+      release, tests of the blend modes, the gradients and the limits,
+      and a harness test of the band with the subset as the font for
+      emoji.
+    - `docs/rendering.md` describes the painter.
 13. **`rappel-linux` and `rappel`: blur.** Where the compositor offers
     ext-background-effect-v1, rappel asks it to blur what shows through the
     terminal's translucent background (vision 5.6.1, 8.1). Mutter 51
@@ -493,7 +516,8 @@ step adds settings that are to apply live and actions that are to get keys.
 15. **`rappel-harness` and `docs`: measure again.** Key latency, frame
     pacing and vtebench throughput are measured against foot and
     Alacritty as in step 18 of the terminal plan, with the median of three
-    runs. Vision 17 records the results.
+    runs, and so is the first frame of a screen of distinct COLRv1 emoji
+    (step 12). Vision 17 records the results.
 16. **Check.** The maintainer works in rappel in place of Ptyxis, and
     checks M6 on Ubuntu 26.04 by hand, as for M4 and M5.
 
@@ -509,8 +533,10 @@ step adds settings that are to apply live and actions that are to get keys.
 
 The watch of step 2 takes inotify from rustix's `fs` feature, which
 `rappel-linux` has. The golden tests of step 11 use Noto Color Emoji,
-under the OFL, cut down with fontTools to two characters and 6 KB,
-recorded in `THIRD_PARTY_NOTICES.md`.
+under the OFL, cut down with fontTools to two characters and 6 KB, and
+those of step 12 its COLRv1 build of the same release, cut down to three
+characters and a flag, 18 KB, and a COLRv0 heart made from it, 1.5 KB,
+all recorded in `THIRD_PARTY_NOTICES.md`.
 
 ## Decisions and their reasons
 
@@ -554,6 +580,11 @@ recorded in `THIRD_PARTY_NOTICES.md`.
 | A color glyph shrinks to fit the cells of its cluster, from any chain                       | A glyph wider than its cells would cover the next cell, which belongs to another character; a symbol that only the color font covers reaches it through the fallback list of the text too                                                                                                                                                                                                                |
 | A cluster drawn from a color font draws its first glyph only                                | The other glyphs of a sequence that the font cannot join would lie over the first one in the same cells                                                                                                                                                                                                                                                                                                  |
 | The atlas and the pipeline of color glyphs wait for the first color glyph                   | A terminal without emoji pays for no texture and no pipeline                                                                                                                                                                                                                                                                                                                                             |
+| COLR glyphs blend and mix gradients on sRGB values, not in the linear light of the spec     | GTK apps show COLRv1 emoji through cairo, which blends layers and mixes gradients on sRGB values ([cairo-colr-glyph-render.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-colr-glyph-render.c#L159-L196), [pixman-gradient-walker.c](https://gitlab.freedesktop.org/pixman/pixman/-/blob/pixman-0.46.4/pixman/pixman-gradient-walker.c#L191-L220))                                |
+| A COLR layer in the color of the text paints black, or white for a dark palette             | A color bitmap carries no color of the text, and FreeType paints so when its caller sets no color ([ftcolor.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/ftcolor.h#L288-L293)). Noto Color Emoji has no such layer                                                                                                                                             |
+| The FreeType rasterizer paints COLR glyphs with rappel's painter                            | FreeType renders no COLRv1 glyph and leaves that to a graphics library ([freetype.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/freetype.h#L3438-L3450))                                                                                                                                                                                                        |
+| A COLR glyph stops at 16 layers, 2^26 steps of work and about 131072 pixels                 | A crafted font would otherwise take memory and time; the cache keeps the failure, so a glyph is not tried again on every frame                                                                                                                                                                                                                                                                           |
+| The COLRv1 fixture comes from the release of the CBDT one                                   | Both builds come from the same drawings, so a test checks the painter against the bitmaps                                                                                                                                                                                                                                                                                                                |
 | The maintainer checks M6 on Ubuntu 26.04 by hand                                            | As for M4 and M5                                                                                                                                                                                                                                                                                                                                                                                         |
 | The tabs live in a SQLite database, each with a random id that follows it                   | The history of the tabs to come is to be searched and encrypted (ADR 0005)                                                                                                                                                                                                                                                                                                                               |
 | Quitting writes the session before the tabs close                                           | A directory changed without OSC 7 shows only in `/proc`, and `cd /tmp` followed by `rappel quit` would lose it otherwise                                                                                                                                                                                                                                                                                 |
@@ -634,6 +665,12 @@ rappel installed by `cargo xtask install-dev`:
   character for text, in the color of the text, and a font with color
   bitmaps only drew nothing. The first color glyph makes the frame place
   every row again, once.
+- From step 12 a color glyph of a COLR font is painted in its colors and
+  fitted to its cells, also when fontconfig turns embedded bitmaps off.
+  Until now such a glyph was drawn from its own outline in the color of
+  the text, which for a COLRv1 emoji is empty and for a COLRv0 one is the
+  shape that the font gives renderers without color. A COLR glyph past
+  the limits of the painter draws nothing.
 - From step 13 what shows through a translucent band is blurred where the
   compositor offers it. Until now it showed sharp.
 
@@ -696,6 +733,9 @@ runs, and the reference client measured 3.1 to 3.8 ms.
   turns text input off for a menu or the question, since those skip IBus.
   Only input faster than the round trip through IBus sees it, such as
   that of the harness, whose tests wait for rappel to take the key first.
+- From step 12 a COLR layer in the color of the text paints black, or
+  white for a palette meant for dark backgrounds, rather than in the
+  color of the text, since a color bitmap carries none.
 
 ## Progress
 
@@ -710,7 +750,7 @@ runs, and the reference client measured 3.1 to 3.8 ms.
 - [x] Marks on tabs
 - [x] Input methods
 - [x] Color emoji from bitmaps
-- [ ] Color emoji from COLR
+- [x] Color emoji from COLR
 - [ ] Blur
 - [ ] Packages
 - [ ] Measure again
