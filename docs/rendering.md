@@ -120,6 +120,15 @@ What GNOME Shell does for rappel:
 - **It gives the focus.** It gives the window the focus when rappel shows
   it with the token of the hotkey, and tells rappel when the focus comes
   and goes (vision 8.4).
+- **It blurs what shows through** a translucent band or window, where
+  rappel asks for it, with a strength of its own. While `blur` is on, the
+  background is translucent and the band shows fully, rappel gives the
+  surface of the band a blur region, the part that the background covers,
+  with the corners of the window rounded row by row. GNOME Shell 51 blurs
+  what lies behind that region before it mixes the band over it; GNOME 50
+  lacks the protocol, and what shows through stays sharp
+  ([ext-background-effect](https://wayland.app/protocols/ext-background-effect-v1),
+  [compositor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/compositor.c#L1386-L1398)).
 - **It rings the bell** when a program in the band rings it, with a sound,
   a flash or nothing, as the desktop's settings say
   ([xdg-system-bell](https://wayland.app/protocols/xdg-system-bell-v1),

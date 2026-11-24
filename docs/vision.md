@@ -234,7 +234,7 @@ Tabs behave like Guake's and look like Google Chrome's:
   status lines and editor themes keep their contrast. A setting makes them
   follow `opacity` as well.
 - Where the compositor offers background blur (8.1), rappel blurs what shows
-  through. `blur` turns it off.
+  through once `blur` turns it on.
 - Subpixel antialiasing stays on over a translucent background, as in Guake
   (10.1).
 - Changes apply live.
@@ -483,7 +483,7 @@ In drop-down mode rappel uses two surfaces:
   (`wp_single_pixel_buffer`), stretched over the whole window with
   viewporter. Its input region is empty.
 - **The band** is a desynchronized `wl_subsurface`, sized to the band. wgpu
-  renders into it, and it carries the input and opaque regions.
+  renders into it, and it carries the input, opaque and blur regions.
 
 Why not let wgpu render the whole window? The window covers the whole work
 area. A full-size transparent swapchain would cost about 33 MB per image at
@@ -1210,9 +1210,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   `serde_yml` is unsound and unmaintained
   ([RUSTSEC-2025-0068](https://rustsec.org/advisories/RUSTSEC-2025-0068.html)).
 - Settings are grouped by what they are about. `appearance` holds those of
-  the look: the placement (8.3), the opacity (5.6.1), the themes (14.1) and
-  the font (10.1). A setting of another kind, such as `hide-on-focus-loss`
-  (5.1) or `log-level` (16.1), stays at the top level.
+  the look: the placement (8.3), the opacity and the blur (5.6.1), the
+  themes (14.1) and the font (10.1). A setting of another kind, such as
+  `hide-on-focus-loss` (5.1) or `log-level` (16.1), stays at the top
+  level.
 - Every setting defaults to following the system; the file only overrides.
 - Changes apply live: rappel watches the file and reads it again whenever
   it changes. A file that does not parse keeps the settings in use, so
