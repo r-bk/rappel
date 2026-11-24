@@ -195,7 +195,7 @@ impl Fonts {
             None => chains[style as usize].font_for(discovery, first),
         };
         let render = found.render_options(spec.antialias, spec.hint_style, size.pixels);
-        if face.has_color() && render.bitmaps {
+        if face.has_color_bitmaps() && render.bitmaps {
             let Some(glyph) = shaper.shape(face, text)?.first().map(|glyph| glyph.glyph) else {
                 return Ok(0.0);
             };

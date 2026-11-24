@@ -43,7 +43,7 @@ impl Skrifa {
             None => ScalerFont::unhinted(font, Some(ppem)),
         };
         let outlines = scaler.outline_source().is_some();
-        let color = options.bitmaps && face.has_color();
+        let color = options.bitmaps && face.has_color_bitmaps();
         if !outlines && !color {
             tracing::warn!(path = %face.path().display(), "skrifa finds no outlines in a face");
             return NO_OUTLINES.into();

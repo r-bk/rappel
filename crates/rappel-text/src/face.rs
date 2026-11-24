@@ -25,7 +25,7 @@ pub struct Face {
     index: u32,
     bytes: Arc<Vec<u8>>,
     font: Font,
-    color: bool,
+    color_bitmaps: bool,
     outlines: bool,
 }
 
@@ -52,7 +52,7 @@ impl Face {
             }
             _ => return no_face().into(),
         };
-        let color = matches!(
+        let color_bitmaps = matches!(
             font.bitmap_strikes().source(),
             Some(BitmapSource::Sbix | BitmapSource::Cbdt)
         );
@@ -65,7 +65,7 @@ impl Face {
             index,
             bytes,
             font,
-            color,
+            color_bitmaps,
             outlines,
         })
     }
@@ -94,8 +94,8 @@ impl Face {
         self.font.charmap().map_unicode(ch).is_some()
     }
 
-    pub fn has_color(&self) -> bool {
-        self.color
+    pub fn has_color_bitmaps(&self) -> bool {
+        self.color_bitmaps
     }
 
     pub fn has_outlines(&self) -> bool {
@@ -140,9 +140,9 @@ mod tests {
     #[test]
     fn tells_outlines_from_color_bitmaps() {
         let text = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
-        assert!(text.has_outlines() && !text.has_color());
+        assert!(text.has_outlines() && !text.has_color_bitmaps());
         let emoji = Face::load(Path::new(NOTO_COLOR_EMOJI), 0).unwrap();
-        assert!(emoji.has_color() && !emoji.has_outlines());
+        assert!(emoji.has_color_bitmaps() && !emoji.has_outlines());
     }
 
     // Exercises the id of a face.
