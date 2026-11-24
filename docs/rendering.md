@@ -388,8 +388,8 @@ box with a question mark or a cross in it
 
 The font of a cell is the font of its first character, and harfrust shapes
 the whole cluster in it. So a combining accent that this font lacks shows
-as glyph 0. A font with color bitmaps is the exception: it draws only the
-first glyph of the cluster (Color emoji, below).
+as glyph 0. A cluster whose first glyph is in color is the exception: it
+draws only that glyph (Color emoji, below).
 
 A glyph from another font is drawn at the size in pixels of the main font,
 from the left edge of its cell, on the baseline of the main font
@@ -403,8 +403,9 @@ When the rasterizer cannot set a font up at the size of the text, or
 cannot draw a glyph, the cell shows no glyph (`TerminalView::scene`).
 rappel remembers a font that the rasterizer could not set up, and does not
 try it again at that scale (`crates/rappel-ui/AGENTS.md`). skrifa draws
-outlines and color bitmaps, so it refuses a font that has neither, such
-as one with gray bitmaps only. FreeType sets a color font to the strike
+outlines, color bitmaps and color layers made of outlines, so it refuses
+a font that has neither outlines nor color bitmaps, such as one with gray
+bitmaps only. FreeType sets a color font to the strike
 that rappel picks for it, and fails on any other font with bitmaps only
 at a size it has no bitmap for
 ([ttdriver.c](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/src/truetype/ttdriver.c#L349-L413)).
@@ -439,13 +440,51 @@ images in its CBDT table, in one strike of 109 pixels per em
    cells, so it never reaches into the next cell or row
    (`Fonts::place_in` in `crates/rappel-ui/src/fonts.rs`).
 
-The same steps hold for a glyph of any font with color bitmaps, such as
-a symbol that only the color font covers, since a cluster that does not
-call for an emoji can take that font from the fallback list too. Only
+A font can hold its emoji as color layers instead, in its COLR table.
+Fedora ships Noto Color Emoji so, in version 1 of the table
+([spec file](https://src.fedoraproject.org/rpms/google-noto-color-emoji-fonts/blob/9e3bd172a755ebe32c84cdb9219d9de2c8060376/f/google-noto-color-emoji-fonts.spec)).
+An emoji is then a graph of paints: the outlines of other glyphs, which
+clip what is painted under them, transforms, fills of one color or of a
+gradient, and layers that blend with one of 28 modes
+([COLR](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#colr-version-1-rendering-algorithm)).
+skrifa walks the graph, and rappel paints it
+(`crates/rappel-text/src/colr.rs`):
+
+1. **Frame the ink.** The canvas is the box of the ink, the clip box of
+   the emoji or else the box of what it paints, at the size of the text,
+   and smaller when it would not fit the cells of its cluster.
+2. **Clip.** zeno gives the coverage of each outline in the pixels of
+   the canvas, and an outline inside another keeps only where both
+   cover.
+3. **Fill.** A fill colors what the clips leave, with a color of the
+   first palette of the font or with a gradient: along a line, between
+   two circles, or around a point. Between two stops a gradient mixes the
+   colors without their alpha multiplied in, as pixman mixes them for
+   cairo
+   ([pixman-gradient-walker.c](https://gitlab.freedesktop.org/pixman/pixman/-/blob/pixman-0.46.4/pixman/pixman-gradient-walker.c#L191-L220)).
+4. **Blend.** A layer blends onto the one below it with its mode, as
+   cairo blends it for GTK apps
+   ([cairo-colr-glyph-render.c](https://gitlab.freedesktop.org/cairo/cairo/-/blob/1.18.4/src/cairo-colr-glyph-render.c#L159-L196)).
+   Blends and gradients work on sRGB values, as in cairo, where the
+   specification asks for linear light
+   ([COLR](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#compositing-and-blending)).
+
+The canvas is then a color bitmap, which is placed and kept inside its
+cells as an image of CBDT is. FreeType renders no COLRv1 glyph itself
+([freetype.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/freetype.h#L3438-L3450)),
+so the FreeType rasterizer hands COLR glyphs to the same painter. A
+layer in the color of the text paints black, or white for a palette
+meant for dark backgrounds, as FreeType paints it when no color is set
+([ftcolor.h](https://gitlab.freedesktop.org/freetype/freetype/-/blob/VER-2-14-3/include/freetype/ftcolor.h#L288-L293)),
+since a color bitmap carries no color of the text.
+
+The same steps hold for a color glyph of any font, such as a symbol that
+only the color font covers, since a cluster that does not call for an
+emoji can take that font from the fallback list too. A glyph of plain
+outlines in a COLR font is drawn as text. Only
 the first glyph of the cluster is drawn, so a sequence joined by U+200D
 that the font has no glyph for shows its first emoji. The text color
-does not tint a color glyph; its alpha still fades it. A font of color
-layers, COLR, draws nothing yet (`docs/plans/daily.md`, step 12).
+does not tint a color glyph; its alpha still fades it.
 
 ### Characters rappel draws itself
 
