@@ -153,16 +153,27 @@ next, since the tests of the later steps print what they change.
      - A cell keeps 32 code points, where Ghostty keeps the first and 64
        more.
    - `THIRD_PARTY_NOTICES.md` adds the two files to the entry of Ghostty.
-5. **`rappel-ui`: golden images of fallback fonts.** A row of ASCII, CJK
-   characters and emoji is drawn through `Fonts` into an image on the CPU,
-   at scales 1 and 2, and compared with golden images.
+5. **`rappel-ui`: golden images of fallback fonts.** A row of ASCII,
+   Chinese, Japanese kana, Korean and emoji is printed into a terminal of
+   `rappel-vt`, laid out by the terminal view through `Fonts`, painted into
+   an image on the CPU at scales 1 and 2, and compared with golden images,
+   in `crates/rappel-ui/tests/fallback.rs`.
    - The fonts come from the fixtures alone: the test runs again in a
      process of its own with `FONTCONFIG_FILE` pointing at a setup that
      names only the fixtures, as `crates/rappel-text/tests/rules.rs` does,
      so the fallback is the same on every machine.
-   - The fixtures gain a subset of Noto Sans CJK, under the OFL, cut down
-     with fontTools to the characters of the test and recorded in
-     `THIRD_PARTY_NOTICES.md`.
+   - The setup leaves out the COLR subsets of Noto Color Emoji, which share
+     its family, and gives the font family `emoji` to the bitmap subset
+     with the binding that fontconfig's own rule uses
+     ([60-generic.conf](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/blob/2.17.1/conf.d/60-generic.conf#L30-L34)).
+     Without that binding fontconfig matched Adwaita Mono for `emoji`, and
+     the heart with VS16 came from its gray heart.
+   - The ASCII comes from Adwaita Mono, each CJK character from the subset
+     of Noto Sans CJK in two cells, and the grinning face and the heart
+     with VS16 from the subset of Noto Color Emoji, in color.
+   - The fixtures gain a subset of Noto Sans CJK SC, under the OFL, cut
+     down with fontTools to the six CJK characters of the test and
+     recorded in `THIRD_PARTY_NOTICES.md`.
 6. **`rappel`: a harness test of wide characters through the PTY.** A
    fixture script prints CJK characters, a family emoji joined by U+200D, a
    flag, a letter with a combining accent and the Hindi cluster of step 3,
@@ -477,7 +488,7 @@ The 104 graphemes are new failures: 71 of Khun in the Tai Tham script,
 - [x] ucs-detect in the harness
 - [x] Widths that match the shell
 - [x] Ghostty's Unicode cases
-- [ ] Golden images of fallback fonts
+- [x] Golden images of fallback fonts
 - [ ] A harness test of wide characters
 - [ ] Right-to-left paragraphs
 - [ ] Rows in their screen order
