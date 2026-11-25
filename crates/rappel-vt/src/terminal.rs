@@ -530,6 +530,15 @@ impl State {
         }
     }
 
+    fn grid_and_clusters(&mut self) -> (&mut Grid, &mut Clusters) {
+        let grid = if self.alternate_active {
+            &mut self.alternate
+        } else {
+            &mut self.primary
+        };
+        (grid, &mut self.clusters)
+    }
+
     fn active(&self) -> &Grid {
         if self.alternate_active {
             &self.alternate
@@ -805,11 +814,13 @@ impl State {
         self.forget_search();
         self.resize_primary(cols, rows);
         if self.alternate_active {
-            let removed = self.alternate.resize(cols, rows, self.cursor.row);
+            let removed = self
+                .alternate
+                .resize(cols, rows, self.cursor.row, &mut self.clusters);
             self.cursor.row = self.cursor.row.saturating_sub(removed);
             self.cursor = clamp(self.cursor, cols, rows);
         } else {
-            self.alternate.resize(cols, rows, 0);
+            self.alternate.resize(cols, rows, 0, &mut self.clusters);
         }
         let old = self.tabs.len();
         self.tabs.resize(cols, false);
@@ -1062,8 +1073,9 @@ impl State {
         let (row, col) = (self.cursor.row, self.cursor.col);
         let (now, rest) = text.split_at(text.len().min(self.cols - col));
         let pen = self.cursor.pen;
-        let cells = &mut self.grid().row_mut_until(row, col + now.len()).cells;
-        split_wide(cells, col, col + now.len());
+        let (grid, clusters) = self.grid_and_clusters();
+        let cells = &mut grid.row_mut_until(row, col + now.len()).cells;
+        split_wide(cells, col, col + now.len(), clusters);
         for (cell, &byte) in cells[col..].iter_mut().zip(now) {
             *cell = Cell::new(char::from(byte), pen, CellWidth::Narrow);
         }
@@ -1134,10 +1146,12 @@ impl State {
         if col + 1 < self.cols {
             if self.modes.insert {
                 let erased = self.erased();
-                self.grid().insert_cells(row, col + 1, 1, erased);
+                let (grid, clusters) = self.grid_and_clusters();
+                grid.insert_cells(row, col + 1, 1, erased, clusters);
             }
-            let cells = &mut self.grid().row_mut_until(row, col + 2).cells;
-            split_wide(cells, col + 1, col + 2);
+            let (grid, clusters) = self.grid_and_clusters();
+            let cells = &mut grid.row_mut_until(row, col + 2).cells;
+            split_wide(cells, col + 1, col + 2, clusters);
             cells[col].set_width(CellWidth::Wide);
             cells[col + 1] = Cell::new(' ', *cells[col].style(), CellWidth::WideTail);
             self.cursor.col = col + 1;
@@ -1149,8 +1163,9 @@ impl State {
             cell.set_width(CellWidth::Wide);
             let style = *cell.style();
             let (row, col) = (self.cursor.row, self.cursor.col);
-            let cells = &mut self.grid().row_mut(row).cells;
-            split_wide(cells, col, col + 2);
+            let (grid, clusters) = self.grid_and_clusters();
+            let cells = &mut grid.row_mut(row).cells;
+            split_wide(cells, col, col + 2, clusters);
             cells[col] = cell;
             cells[col + 1] = Cell::new(' ', style, CellWidth::WideTail);
             self.last_cell = Some((row, col));
@@ -1168,8 +1183,9 @@ impl State {
             }
             let pad = Cell::new(' ', self.erased(), CellWidth::WrapPad);
             let (row, col) = (self.cursor.row, self.cursor.col);
-            let cells = &mut self.grid().row_mut(row).cells;
-            split_wide(cells, col, col + 1);
+            let (grid, clusters) = self.grid_and_clusters();
+            let cells = &mut grid.row_mut(row).cells;
+            split_wide(cells, col, col + 1, clusters);
             cells[col] = pad;
             self.wrap();
         }
@@ -1177,10 +1193,12 @@ impl State {
         let pen = self.cursor.pen;
         if self.modes.insert {
             let erased = self.erased();
-            self.grid().insert_cells(row, col, width, erased);
+            let (grid, clusters) = self.grid_and_clusters();
+            grid.insert_cells(row, col, width, erased, clusters);
         }
-        let cells = &mut self.grid().row_mut_until(row, col + width).cells;
-        split_wide(cells, col, col + width);
+        let (grid, clusters) = self.grid_and_clusters();
+        let cells = &mut grid.row_mut_until(row, col + width).cells;
+        split_wide(cells, col, col + width, clusters);
         if width == 2 {
             cells[col] = Cell::new(c, pen, CellWidth::Wide);
             cells[col + 1] = Cell::new(' ', pen, CellWidth::WideTail);
@@ -1337,18 +1355,18 @@ impl State {
             self.erased(),
         );
         self.cursor.wrap_next = false;
-        let grid = self.grid();
+        let (grid, clusters) = self.grid_and_clusters();
         match mode {
             0 => {
-                grid.erase(row, col, cols, erased);
+                grid.erase(row, col, cols, erased, clusters);
                 grid.set_wrapped(row, false);
-                grid.erase_rows(row + 1, rows, erased);
+                grid.erase_rows(row + 1, rows, erased, clusters);
             }
             1 => {
-                grid.erase_rows(0, row, erased);
-                grid.erase(row, 0, col + 1, erased);
+                grid.erase_rows(0, row, erased, clusters);
+                grid.erase(row, 0, col + 1, erased, clusters);
             }
-            2 => grid.erase_rows(0, rows, erased),
+            2 => grid.erase_rows(0, rows, erased, clusters),
             3 if !self.alternate_active => {
                 self.scrollback.clear();
                 self.collect_clusters();
@@ -1361,15 +1379,15 @@ impl State {
     fn erase_line(&mut self, mode: u16) {
         let (row, col, cols, erased) = (self.cursor.row, self.cursor.col, self.cols, self.erased());
         self.cursor.wrap_next = false;
-        let grid = self.grid();
+        let (grid, clusters) = self.grid_and_clusters();
         match mode {
             0 => {
-                grid.erase(row, col, cols, erased);
+                grid.erase(row, col, cols, erased, clusters);
                 grid.set_wrapped(row, false);
             }
-            1 => grid.erase(row, 0, col + 1, erased),
+            1 => grid.erase(row, 0, col + 1, erased, clusters),
             2 => {
-                grid.erase(row, 0, cols, erased);
+                grid.erase(row, 0, cols, erased, clusters);
                 grid.set_wrapped(row, false);
             }
             _ => {}
@@ -1379,19 +1397,22 @@ impl State {
     fn erase_chars(&mut self, n: usize) {
         let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
         self.cursor.wrap_next = false;
-        self.grid().erase(row, col, col.saturating_add(n), erased);
+        let (grid, clusters) = self.grid_and_clusters();
+        grid.erase(row, col, col.saturating_add(n), erased, clusters);
     }
 
     fn insert_cells(&mut self, n: usize) {
         let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
         self.cursor.wrap_next = false;
-        self.grid().insert_cells(row, col, n, erased);
+        let (grid, clusters) = self.grid_and_clusters();
+        grid.insert_cells(row, col, n, erased, clusters);
     }
 
     fn delete_cells(&mut self, n: usize) {
         let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
         self.cursor.wrap_next = false;
-        self.grid().delete_cells(row, col, n, erased);
+        let (grid, clusters) = self.grid_and_clusters();
+        grid.delete_cells(row, col, n, erased, clusters);
     }
 
     fn insert_lines(&mut self, n: usize) {
@@ -1453,7 +1474,8 @@ impl State {
         self.forget_search();
         if clear {
             let (rows, erased) = (self.rows, self.erased());
-            self.alternate.erase_rows(0, rows, erased);
+            self.alternate
+                .erase_rows(0, rows, erased, &mut self.clusters);
         }
     }
 
@@ -1463,7 +1485,8 @@ impl State {
         }
         if clear {
             let (rows, erased) = (self.rows, self.erased());
-            self.alternate.erase_rows(0, rows, erased);
+            self.alternate
+                .erase_rows(0, rows, erased, &mut self.clusters);
         }
         self.alternate_active = false;
         self.selection = None;

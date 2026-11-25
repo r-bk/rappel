@@ -1,0 +1,8 @@
+---
+source: crates/rappel-vt/tests/edit.rs
+expression: "run(6, 2,\nconcat!(\"\\u{915}\\u{93e}x\\x1b[1;2H\\x1b[@\",\n\"\\x1b[2;1Habcd\\u{915}\\u{93e}\\x1b[2;1H\\x1b[@\",))"
+---
+size 6x2
+cursor 1,0 visible Block
+ 0|क  x  |
+ 1| abcdक|

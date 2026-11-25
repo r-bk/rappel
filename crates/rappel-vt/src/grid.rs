@@ -1,6 +1,6 @@
 use crate::{
     cell::{Cell, CellWidth, Style},
-    cluster::Clusters,
+    cluster::{self, Clusters},
     reflow::Line,
     scrollback::Scrollback,
 };
@@ -113,7 +113,13 @@ impl Grid {
         }
     }
 
-    pub(crate) fn resize(&mut self, cols: usize, rows: usize, keep: usize) -> usize {
+    pub(crate) fn resize(
+        &mut self,
+        cols: usize,
+        rows: usize,
+        keep: usize,
+        clusters: &mut Clusters,
+    ) -> usize {
         let removed = (keep + 1).saturating_sub(rows).min(self.rows.len());
         self.rows.drain(..removed);
         self.rows.truncate(rows);
@@ -121,7 +127,7 @@ impl Grid {
             for row in 0..self.rows.len() {
                 let cells = &mut self.row_mut(row).cells;
                 if cols < cells.len() {
-                    split_wide(cells, cols, cols);
+                    split_wide(cells, cols, cols, clusters);
                 }
                 cells.resize(cols, Cell::default());
             }
@@ -163,47 +169,74 @@ impl Grid {
         }
     }
 
-    pub(crate) fn erase(&mut self, row: usize, start: usize, end: usize, style: Style) {
+    pub(crate) fn erase(
+        &mut self,
+        row: usize,
+        start: usize,
+        end: usize,
+        style: Style,
+        clusters: &mut Clusters,
+    ) {
         let cells = &mut self.row_mut(row).cells;
         let end = end.min(cells.len());
         if start >= end {
             return;
         }
-        split_wide(cells, start, end);
+        split_wide(cells, start, end, clusters);
         cells[start..end].fill(Cell::blank(style));
     }
 
-    pub(crate) fn erase_rows(&mut self, start: usize, end: usize, style: Style) {
+    pub(crate) fn erase_rows(
+        &mut self,
+        start: usize,
+        end: usize,
+        style: Style,
+        clusters: &mut Clusters,
+    ) {
         for row in start..end.min(self.rows.len()) {
-            self.erase(row, 0, self.cols, style);
+            self.erase(row, 0, self.cols, style, clusters);
             self.set_wrapped(row, false);
             self.rows[row].prompt = false;
         }
     }
 
-    pub(crate) fn insert_cells(&mut self, row: usize, col: usize, n: usize, style: Style) {
+    pub(crate) fn insert_cells(
+        &mut self,
+        row: usize,
+        col: usize,
+        n: usize,
+        style: Style,
+        clusters: &mut Clusters,
+    ) {
         let cells = &mut self.row_mut(row).cells;
         let len = cells.len();
         if col >= len {
             return;
         }
         let n = n.min(len - col);
-        split_wide(cells, col, col);
+        split_wide(cells, col, col, clusters);
         cells[col..].rotate_right(n);
         cells[col..col + n].fill(Cell::blank(style));
         if cells[len - 1].width() == CellWidth::Wide {
-            cells[len - 1] = Cell::blank(cells[len - 1].style().erased());
+            lose_tail(&mut cells[len - 1], clusters);
         }
     }
 
-    pub(crate) fn delete_cells(&mut self, row: usize, col: usize, n: usize, style: Style) {
+    pub(crate) fn delete_cells(
+        &mut self,
+        row: usize,
+        col: usize,
+        n: usize,
+        style: Style,
+        clusters: &mut Clusters,
+    ) {
         let cells = &mut self.row_mut(row).cells;
         let len = cells.len();
         if col >= len {
             return;
         }
         let n = n.min(len - col);
-        split_wide(cells, col, col + n);
+        split_wide(cells, col, col + n, clusters);
         cells[col..].rotate_left(n);
         cells[len - n..].fill(Cell::blank(style));
     }
@@ -248,14 +281,23 @@ impl Grid {
 }
 
 #[inline]
-pub(crate) fn split_wide(cells: &mut [Cell], start: usize, end: usize) {
+pub(crate) fn split_wide(cells: &mut [Cell], start: usize, end: usize, clusters: &mut Clusters) {
     if start > 0 && cells.get(start).map(Cell::width) == Some(CellWidth::WideTail) {
-        let style = cells[start - 1].style().erased();
-        cells[start - 1] = Cell::blank(style);
+        lose_tail(&mut cells[start - 1], clusters);
     }
     if cells.get(end).map(Cell::width) == Some(CellWidth::WideTail) {
         let style = cells[end].style().erased();
         cells[end] = Cell::blank(style);
+    }
+}
+
+#[cold]
+fn lose_tail(cell: &mut Cell, clusters: &mut Clusters) {
+    if cluster::width(cell.base()) == Some(1) {
+        clusters.keep_first(cell);
+        cell.set_width(CellWidth::Narrow);
+    } else {
+        *cell = Cell::blank(cell.style().erased());
     }
 }
 

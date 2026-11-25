@@ -152,6 +152,19 @@ fn the_alternate_screen_is_cut_not_reflowed() {
     ));
 }
 
+// Exercises a resize that cuts a cluster that grew from one cell to two on
+// the alternate screen: it keeps its first cell.
+// Simulates a full-screen program with a Hindi word in its last columns
+// when the window narrows.
+#[test]
+fn a_cut_keeps_the_first_cell_of_a_cluster_that_grew() {
+    assert_snapshot!(steps(
+        6,
+        1,
+        &[Print("\x1b[?1049habc\u{915}\u{93e}"), Resize(4, 1),]
+    ));
+}
+
 // Exercises tab stops on a wider screen: the stops of the old columns stay,
 // and the new columns get one every eight.
 // Simulates a custom stop set by a program, then a wider window.

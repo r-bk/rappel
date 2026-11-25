@@ -61,7 +61,11 @@ it.
   selection, keeps their text, not their ids.
 - A `Wide` cell is always followed by its `WideTail`. Code that overwrites
   or moves cells calls `split_wide` first, so no cell keeps half of a wide
-  character.
+  character. A wide cell that loses one of its cells blanks the other,
+  except that a cluster that grew from one cell to two and loses its
+  second cell keeps the first one, narrow, with the characters that fill
+  one cell: the first character and those without a width after it, VS16
+  left out.
 - `print` keeps printable ASCII in a run, which goes into the grid at once
   before any other character, at the start of every other callback of
   `Perform`, through `end_text`, and at the end of `Terminal::advance`. So
