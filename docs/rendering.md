@@ -198,6 +198,9 @@ copies the rows that changed since the last frame, the damage, into a
 snapshot under a short lock (`Terminal::snapshot`, vision 7). The IO thread
 of the binary feeds `rappel-vt` what the shell prints ([Threads](#threads)).
 
+A snapshot also holds the rows above and below the view of a paragraph, a
+run of rows joined by soft wraps, that the view shows part of.
+
 The view shows the screen, or older rows of the scrollback when the wheel,
 the touchpad or a key that scrolls the view (`docs/keyboard.md`) scrolls
 back. The touchpad moves it as far as the fingers move, so it can stop
@@ -1153,20 +1156,20 @@ flowchart LR
     images -.->|shared as dma-bufs| shell
 ```
 
-| What             | Type, crate                 | Memory                              | Size and life                                                                     |
-| ---------------- | --------------------------- | ----------------------------------- | --------------------------------------------------------------------------------- |
-| terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it                                                           |
-| snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows copied; rows that left, kept for reuse                                   |
-| font files       | `Face`, `rappel-text`       | heap                                | read whole; the rasterizer reads the font there                                   |
-| glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                                                      |
-| row layouts      | `TerminalView`, `rappel-ui` | heap                                | rows of the last frame by id, and rows that left                                  |
-| scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the row layouts                                    |
-| instance lists   | `Layer`, `rappel-render`    | heap                                | 44 bytes per glyph or rectangle of a damaged row                                  |
-| staging memory   | wgpu                        | GPU memory the CPU can write        | holds each copy until the GPU takes it                                            |
-| atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel, 0.25 to 64 MiB color from the first emoji |
-| instance buffers | `Layer`, `rappel-render`    | GPU memory                          | kept; room for twice the instances of the band                                    |
-| row tops         | `Slots`, `rappel-render`    | GPU memory                          | 4 bytes per row, written on each frame                                            |
-| swapchain images | Mesa, asked by wgpu         | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel                                                 |
+| What             | Type, crate                 | Memory                              | Size and life                                                                                                                       |
+| ---------------- | --------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it                                                                                                             |
+| snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows copied, with those of their paragraphs around the view, up to 499 rows above and 499 below; rows that left, kept for reuse |
+| font files       | `Face`, `rappel-text`       | heap                                | read whole; the rasterizer reads the font there                                                                                     |
+| glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                                                                                                        |
+| row layouts      | `TerminalView`, `rappel-ui` | heap                                | rows of the last frame by id, and rows that left                                                                                    |
+| scene            | `Scene`, `rappel-ui`        | heap                                | made for each frame; points to the row layouts                                                                                      |
+| instance lists   | `Layer`, `rappel-render`    | heap                                | 44 bytes per glyph or rectangle of a damaged row                                                                                    |
+| staging memory   | wgpu                        | GPU memory the CPU can write        | holds each copy until the GPU takes it                                                                                              |
+| atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel, 0.25 to 64 MiB color from the first emoji                                                   |
+| instance buffers | `Layer`, `rappel-render`    | GPU memory                          | kept; room for twice the instances of the band                                                                                      |
+| row tops         | `Slots`, `rappel-render`    | GPU memory                          | 4 bytes per row, written on each frame                                                                                              |
+| swapchain images | Mesa, asked by wgpu         | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel                                                                                                   |
 
 - **An upload copies twice.** `write_texture` copies a bitmap from the
   glyph cache into staging memory at once, and the GPU copies it into the

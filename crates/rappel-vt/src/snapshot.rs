@@ -1,5 +1,5 @@
 use crate::{
-    bidi,
+    bidi::{self, Bidi, Key, Scratch},
     cell::{Attrs, Cell, CellWidth, Style, Underline},
     cluster::{Clusters, MAX_CLUSTER_CHARS, cluster_width},
     grid::Row,
@@ -37,18 +37,24 @@ pub struct SnapshotCursor {
 
 #[derive(Clone, Debug, Default)]
 pub struct SnapshotRow {
-    id: u64,
-    damaged: bool,
-    wrapped: bool,
-    cells: Vec<Cell>,
-    joined: String,
+    pub(crate) id: u64,
+    pub(crate) damaged: bool,
+    pub(crate) wrapped: bool,
+    pub(crate) bidi: Bidi,
+    pub(crate) cells: Vec<Cell>,
+    pub(crate) joined: String,
     spans: Vec<Range<usize>>,
     selected: Option<Range<u16>>,
     found: Vec<Found>,
     hovered: Vec<Range<u16>>,
     laid_over: bool,
+    pub(crate) order: Vec<u16>,
+    pub(crate) rtl: Vec<bool>,
+    pub(crate) ordered: bool,
+    pub(crate) paragraph: Option<Key>,
 }
 
+#[derive(Default)]
 pub(crate) struct Marks<'a> {
     pub(crate) selected: Option<Range<u16>>,
     pub(crate) found: &'a [Found],
@@ -92,6 +98,14 @@ impl SnapshotRow {
         }
     }
 
+    pub fn order(&self) -> &[u16] {
+        &self.order
+    }
+
+    pub fn right_to_left(&self, col: usize) -> bool {
+        self.rtl.get(col).copied().unwrap_or(false)
+    }
+
     fn take_cells(&mut self) -> SnapshotRow {
         SnapshotRow {
             cells: std::mem::take(&mut self.cells),
@@ -99,11 +113,16 @@ impl SnapshotRow {
             spans: std::mem::take(&mut self.spans),
             found: std::mem::take(&mut self.found),
             hovered: std::mem::take(&mut self.hovered),
+            order: std::mem::take(&mut self.order),
+            rtl: std::mem::take(&mut self.rtl),
+            ordered: self.ordered,
+            paragraph: self.paragraph,
             ..SnapshotRow::default()
         }
     }
 
     fn copy(&mut self, row: &Row, clusters: &Clusters, cols: usize) {
+        self.ordered = false;
         self.cells.clone_from(&row.cells);
         self.cells.resize(cols, Cell::default());
         self.joined.clear();
@@ -132,8 +151,11 @@ impl SnapshotRow {
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     rows: Vec<SnapshotRow>,
+    shown: Range<usize>,
     next: Vec<SnapshotRow>,
     spare: Vec<SnapshotRow>,
+    scratch: Scratch,
+    long: [bool; 2],
     cursor: SnapshotCursor,
     cursor_in_view: bool,
     reverse_video: bool,
@@ -142,7 +164,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn rows(&self) -> &[SnapshotRow] {
-        &self.rows
+        &self.rows[self.shown.clone()]
     }
 
     pub fn cursor(&self) -> SnapshotCursor {
@@ -159,7 +181,7 @@ impl Snapshot {
 
     pub(crate) fn update<'a, 'b>(
         &mut self,
-        grid: impl Iterator<Item = (&'a mut Row, Marks<'b>)>,
+        grid: impl Iterator<Item = (&'a mut Row, Option<Marks<'b>>)>,
         clusters: &Clusters,
         cols: usize,
         cursor: SnapshotCursor,
@@ -169,7 +191,13 @@ impl Snapshot {
         let mut old = std::mem::replace(&mut self.rows, std::mem::take(&mut self.next));
         old.sort_unstable_by_key(|row| row.id);
         self.rows.reserve(grid.size_hint().0);
+        let mut shown: Option<Range<usize>> = None;
         for (row, marks) in grid {
+            if marks.is_some() {
+                let at = self.rows.len();
+                shown = Some(shown.map_or(at, |shown| shown.start)..at + 1);
+            }
+            let marks = marks.unwrap_or_default();
             let at = old.binary_search_by_key(&row.id, |old| old.id).ok();
             let damaged = row.damaged
                 || at.is_none_or(|i| {
@@ -194,6 +222,7 @@ impl Snapshot {
                 id: row.id,
                 damaged,
                 wrapped: row.wrapped,
+                bidi: row.bidi,
                 selected: marks.selected,
                 laid_over: false,
                 ..kept
@@ -203,19 +232,29 @@ impl Snapshot {
         self.spare.extend(left);
         self.spare.truncate(self.rows.len());
         self.next = old;
+        self.shown = shown.unwrap_or_default();
         self.cursor = cursor;
         self.reverse_video = reverse_video;
         self.fraction = fraction;
+    }
+
+    pub(crate) fn set_long(&mut self, long: [bool; 2]) {
+        self.long = long;
     }
 
     pub(crate) fn set_cursor_in_view(&mut self, in_view: bool) {
         self.cursor_in_view = in_view;
     }
 
+    pub fn reorder(&mut self) {
+        let shown = self.shown.clone();
+        bidi::reorder(&mut self.rows, shown, self.long, &mut self.scratch);
+    }
+
     pub fn show_preedit(&mut self, text: &str, caret: Option<Range<usize>>) {
         let Some(row) = self
             .rows
-            .get_mut(usize::from(self.cursor.row))
+            .get_mut(self.shown.start + usize::from(self.cursor.row))
             .filter(|_| self.cursor_in_view)
         else {
             return;
@@ -330,6 +369,7 @@ impl Snapshot {
         }
         row.damaged = true;
         row.laid_over = true;
+        row.ordered = false;
     }
 }
 
@@ -512,6 +552,26 @@ mod tests {
             [CellWidth::Wide, CellWidth::WideTail, CellWidth::Narrow]
         );
         assert_eq!(snap.cursor().col, 3);
+    }
+
+    // Exercises the rows that a snapshot copies around the view: those of
+    // a paragraph that starts above the view, up to 499, and none of a
+    // paragraph of more than 500 rows, which shows as with BDSM reset.
+    // Simulates a long line printed in a narrow terminal.
+    #[test]
+    fn copies_the_rows_above_the_view_of_a_paragraph_it_shows() {
+        let mut term = Terminal::new(4, 1);
+        let mut snap = Snapshot::default();
+        // Print a line of 500 rows: the snapshot holds all of them, and
+        // shows the last one.
+        term.advance("x".repeat(4 * 499 + 1).as_bytes());
+        term.snapshot(&mut snap);
+        assert_eq!((snap.rows.len(), snap.rows().len()), (500, 1));
+        // Make the line 501 rows long: the snapshot holds the row it shows
+        // alone.
+        term.advance(b"xxxx");
+        term.snapshot(&mut snap);
+        assert_eq!((snap.rows.len(), snap.rows().len()), (1, 1));
     }
 
     // Exercises a preedit with directional formatting characters: they
