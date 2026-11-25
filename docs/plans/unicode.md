@@ -206,12 +206,14 @@ next, since the tests of the later steps print what they change.
      its palette by their index, which a larger subset changes.
 7. **`rappel-vt`: right-to-left paragraphs.** The grid keeps the text in
    the order it arrived, and the snapshot that the UI draws gains for each
-   row the order of its cells on the screen.
+   row the order of its cells on the screen, and which of its cells are in
+   a right-to-left run.
    - A paragraph is a run of rows joined by soft wraps, as in VTE
      ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L3698-L3715)).
      The Unicode Bidirectional Algorithm runs over the paragraph
      ([UAX #9](https://www.unicode.org/reports/tr9/)), through
-     unicode-bidi, and its levels reorder each row alone.
+     unicode-bidi, and its levels reorder each row alone. A wide character
+     in a right-to-left run keeps its two cells, the first on the left.
    - A left-to-right paragraph without a character of the classes R, AL
      and AN, the right-to-left letters and the Arabic digits, keeps its
      order without running the algorithm, since each of its characters
@@ -224,10 +226,14 @@ next, since the tests of the later steps print what they change.
      the left, as in VTE
      ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L653-L661)).
    - The UI thread runs the algorithm on the rows it copied, after it lets
-     the lock go, so the copy stays short and the IO thread parses as fast
-     as before (vision 7). For a paragraph that starts above the view, the
-     snapshot copies its rows above the view as well, up to the limit
-     below. A paragraph keeps its order until one of its rows changes.
+     the lock go and lays the preedit over them, so the copy stays short
+     and the IO thread parses as fast as before (vision 7). For a paragraph
+     that the view shows part of, the snapshot copies its rows above and
+     below the view as well, as VTE takes them
+     ([ringview.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/ringview.cc#L204-L278)),
+     since the text after a row changes its levels too. A paragraph keeps
+     its order until one of its rows changes, and a row whose order changes
+     is damaged, so that the UI draws it again.
    - SCP (`CSI Ps SP k`) sets the direction of the paragraphs that start
      after it, left to right by default, and BDSM (`CSI 8 h` and
      `CSI 8 l`) turns their reordering on and off, on by default
@@ -239,6 +245,19 @@ next, since the tests of the later steps print what they change.
      applies to that paragraph too
      ([vteseq.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L185-L194),
      [vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L3676-L3743)).
+   - A row starts when it scrolls in, when ED or EL erases it whole, and
+     when `LF`, `VT`, `FF`, `IND` or `NEL` brings the cursor to its first
+     column and no row wraps into it. VTE leaves `NEL` out
+     ([vteseq.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L7544-L7566),
+     [L1478-L1483](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L1478-L1483)).
+     rappel takes it too, as the proposal asks of every line feed that
+     moves the cursor into a new paragraph
+     ([escape sequences](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/escape-sequences.html)),
+     so that `NEL` stays `IND` and a carriage return.
+   - ED 1 and ED 2 end at the last row of the scrollback a paragraph that
+     runs onto the screen, as the proposal asks, so that the rows they
+     erase start paragraphs of their own. VTE does so for ED 1
+     ([vteseq.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L205-L210)).
    - RIS and DECSTR bring back left to right, BDSM set and mode 1243 set,
      as in VTE
      ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L10735-L10737),
@@ -248,21 +267,35 @@ next, since the tests of the later steps print what they change.
    - The directional formatting characters of the algorithm, U+061C,
      U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069
      ([UAX #9](https://www.unicode.org/reports/tr9/#Directional_Formatting_Characters)),
-     never reach a cell or the algorithm, so that text cannot use them to
-     look like other text (vision 10.4). With mode 2027 set they join no
-     cell already. With it reset they joined the cell before them until
-     now.
-   - A paragraph of more than 500 rows keeps its order, as in VTE
-     ([vtedefines.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L129-L130)),
-     so that one long line cannot make every frame slow.
+     never reach a cell, the algorithm or the preedit of an input method,
+     so that text cannot use them to look like other text (vision 10.4).
+     With mode 2027 set they joined no cell already. With it reset they
+     joined the cell before them until now.
+   - A paragraph of more than 500 rows does not go through the algorithm
+     and shows as with BDSM reset, as in VTE
+     ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L351-L361),
+     [vtedefines.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L129-L130)),
+     so that one long line cannot make every frame slow. The snapshot
+     copies none of its rows around the view, since it would not use them.
    - `docs/sequences.md` gains SCP, BDSM and mode 1243, in its summary of
      the standards and its index by standard too.
    - Tests: Hebrew and Arabic text with digits and Latin words, a paragraph
-     over two rows, a right-to-left paragraph of Latin letters, SCP, BDSM
-     reset, RIS, DECSTR, `CSI 0 SP k`, U+202E with mode 2027 set and
-     reset, and a row of ASCII that keeps its order.
-   - vtebench runs in the pull request, beside the numbers of M6, since the
-     step changes what every frame copies.
+     over two rows, one that starts above the view and one that goes on
+     below it, a right-to-left paragraph of Latin letters, SCP, BDSM
+     reset, RIS, DECSTR, `CSI 0 SP k`, each line feed, ED, ED 1 and ED 2
+     under a paragraph from the scrollback, EL 2, a resize of a
+     right-to-left paragraph, U+202E with mode 2027 set and reset and in a
+     preedit, a preedit of Hebrew, U+202D before Hebrew, a wide character
+     in a right-to-left run, the limit of 500 rows, a row whose order
+     changes with the next row, a row that comes into view after its
+     paragraph changed, DECRQM of modes 8 and 1243, and a row of ASCII that
+     keeps its order. The fuzz target checks that the order kept across
+     snapshots matches one computed from scratch.
+   - vtebench runs in the pull request, since the step changes what every
+     frame copies, and a divan case times the algorithm over a paragraph
+     of 499 rows (Measurements). M6 has not measured vtebench yet (daily
+     plan, step 14), so the build of the commit before the step runs beside
+     it.
 8. **`rappel-ui`: draw rows in their screen order.** `Layout::build` places
    each cell at the column of the screen order, a character with a mirror
    image, such as a bracket, shows that image in a right-to-left run,
@@ -271,8 +304,6 @@ next, since the tests of the later steps print what they change.
    - The cursor shows on the cell of its character, and the bar on the
      right edge of a cell of a right-to-left run, as in VTE
      ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L9804)).
-   - A change of one row draws its whole paragraph again, since the order
-     of a row depends on the rows it is joined to.
    - The fixtures gain subsets of Noto Sans Hebrew and Noto Sans Arabic,
      under the OFL, and the golden images of step 5 gain a row of Hebrew
      with digits and brackets.
@@ -386,14 +417,17 @@ what differs here.
   first character in one cell, and so does an insertion that pushes that
   cell past the right margin, or a resize of the alternate screen that
   cuts it off. Until now they blanked both cells.
-- From step 7 a row with right-to-left characters shows them from right
-  to left. Until now it showed them in the order they arrived. `CSI 8 l`
-  brings that order back.
 - From step 7 rappel takes SCP, and DECRQM reports modes 8 and 1243. Until
   now it ignored SCP and reported both modes as unknown.
 - From step 7, with mode 2027 reset, a directional formatting character no
   longer joins the cell before it, so a copy of that cell no longer holds
   it.
+- From step 7 ED 1 and ED 2 on the primary screen end at the last row of
+  the scrollback a line that runs onto the screen. Until now a copy or a
+  resize still joined that row to the first row of the screen.
+- From step 8 a row with right-to-left characters shows them from right
+  to left. Until now it showed them in the order they arrived. `CSI 8 l`
+  brings that order back.
 - From step 8 brackets and other characters with a mirror image show it in
   a right-to-left run.
 - From step 9 Arabic letters show joined. Until now each showed alone.
@@ -483,6 +517,74 @@ The 104 graphemes are new failures: 71 of Khun in the Tai Tham script,
   four: glibc counts three columns for its first cluster, which rappel
   caps at two cells (Known issues).
 
+### vtebench at step 7
+
+vtebench ran in the harness on 2026-11-26, on the maintainer's laptop, as
+in step 19 of the terminal plan: a release build of step 7 and one of the
+commit before it, run one after the other, three times each. rappel ran
+in window mode, at 80 by 24: `measure` started it with `--window`, in a
+change that was not committed, for the reason the measurements of the
+daily plan give. Each range covers the medians of the three runs.
+
+| Benchmark                     | Before step 7 | Step 7        |
+| ----------------------------- | ------------- | ------------- |
+| cursor_motion                 | 8 to 9 ms     | 9 ms          |
+| dense_cells                   | 7 ms          | 8 ms          |
+| light_cells                   | 4 ms          | 4 ms          |
+| medium_cells                  | 8 ms          | 7 to 8 ms     |
+| scrolling                     | 170 to 177 ms | 167 to 183 ms |
+| scrolling_bottom_region       | 162 to 166 ms | 156 to 164 ms |
+| scrolling_bottom_small_region | 158 to 163 ms | 152 to 165 ms |
+| scrolling_fullscreen          | 8 ms          | 8 ms          |
+| scrolling_top_region          | 159 to 165 ms | 154 to 166 ms |
+| scrolling_top_small_region    | 157 to 165 ms | 155 to 165 ms |
+| sync_medium_cells             | 8 ms          | 8 ms          |
+| unicode                       | 7 ms          | 7 to 8 ms     |
+
+The ranges overlap under every benchmark but `dense_cells`. vtebench
+rounds each sample down to whole milliseconds
+([bench.rs](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/src/bench.rs#L161)),
+and the samples of `dense_cells` lie around 7.5 ms, so a small shift moves
+the median from 7 to 8 ms. Three more runs of each build, of
+`cursor_motion`, `dense_cells` and `unicode` alone, kept the samples, and
+their means overlap under all three. Each range covers the means of the
+three runs.
+
+| Benchmark     | Before step 7   | Step 7          |
+| ------------- | --------------- | --------------- |
+| cursor_motion | 6.78 to 8.42 ms | 8.36 to 8.51 ms |
+| dense_cells   | 7.31 to 7.44 ms | 7.34 to 7.58 ms |
+| unicode       | 7.45 to 7.61 ms | 7.43 to 7.56 ms |
+
+- Under `dense_cells` the IO thread prints through `put_ascii`, which
+  step 7 leaves as it was, and the screen is one paragraph without a
+  right-to-left letter, which the UI thread checks once a frame.
+- No benchmark of vtebench times the algorithm. Its only right-to-left
+  letters are in the long line of `unicode`
+  ([symbols](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/unicode/symbols)),
+  which takes more than 500 rows at 80 columns, and so shows as with
+  BDSM reset.
+
+### The algorithm at step 7
+
+The divan case `reorder` (`crates/rappel-vt/benches/terminal.rs`) times
+the worst case on the UI thread: a paragraph of 499 rows at 80 by 24, with
+the view at its end, whose last row changes before each snapshot, so that
+the whole paragraph is laid out again. It ran on the same day and laptop
+as vtebench, and the times are the medians of 100 samples.
+
+| Text of the paragraph               | Time    |
+| ----------------------------------- | ------- |
+| Latin words and digits              | 35 us   |
+| Hebrew words, digits and Latin ones | 1.29 ms |
+
+- Latin text takes the path that skips the algorithm, after a look at
+  each cell of the paragraph.
+- `reordered_levels` of unicode-bidi copies the levels of the whole
+  paragraph for each row in view
+  ([lib.rs](https://github.com/servo/unicode-bidi/blob/v0.3.18/src/lib.rs#L783-L789)).
+  Without the copy the Hebrew case took 1.19 ms, so the copy stays.
+
 ## Known issues
 
 - unicode-bidi, unicode-bidi-mirroring and unicode-joining-type hold the
@@ -504,6 +606,12 @@ The 104 graphemes are new failures: 71 of Khun in the Tai Tham script,
   selector that comes after one, such as after SS2 or SCS, joins nothing
   and is dropped. Ghostty joins it to the cell before, as its cases show
   (`crates/rappel-vt/tests/ghostty.rs`).
+- A paragraph of more than 500 rows that goes on above the view takes its
+  direction from the first row in view, since the snapshot copies none of
+  its rows above the view, where VTE takes it from the row 500 rows above
+  ([ringview.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/ringview.cc#L220-L226)).
+  Both match the direction of the paragraph's first row unless SCP
+  changed while the line was printed.
 
 ## Progress
 
@@ -513,7 +621,7 @@ The 104 graphemes are new failures: 71 of Khun in the Tai Tham script,
 - [x] Ghostty's Unicode cases
 - [x] Golden images of fallback fonts
 - [x] A harness test of wide characters
-- [ ] Right-to-left paragraphs
+- [x] Right-to-left paragraphs
 - [ ] Rows in their screen order
 - [ ] Arabic letters joined
 - [ ] Clicks and arrow keys
