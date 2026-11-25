@@ -1,0 +1,11 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(10, 1, \"\\u{915}\\u{93e}|\\u{915}\\u{94d}\\u{937}|\\u{1100}\\u{1161}\\u{11a8}|\")"
+---
+size 10x1
+cursor 0,9 visible Block
+ 0|का|क्ष|각| |
+cells
+ 0:0 wide "का"
+ 0:3 wide "क\u{94d}ष"
+ 0:6 wide "각"

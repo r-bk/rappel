@@ -220,6 +220,42 @@ fn vs16_without_room_stays_narrow() {
     assert_snapshot!(run(5, 1, "\x1b[?7labcd\u{2764}\u{fe0f}"));
 }
 
+// Exercises the sum of the widths of a cluster: a Devanagari letter with a
+// spacing vowel sign, a conjunct of two letters joined by a virama, and a
+// Hangul syllable made of its three jamo each take two cells.
+// Simulates Hindi and Korean text as the shell counts its columns.
+#[test]
+fn a_cluster_takes_the_sum_of_its_widths() {
+    assert_snapshot!(run(
+        10,
+        1,
+        "\u{915}\u{93e}|\u{915}\u{94d}\u{937}|\u{1100}\u{1161}\u{11a8}|"
+    ));
+}
+
+// Exercises clusters that grow to two cells in the last column: each moves
+// to the next row and leaves a pad behind, as with VS16.
+// Simulates Hindi text that reaches the right margin: a letter with its
+// vowel sign, and a conjunct.
+#[test]
+fn a_cluster_that_grows_at_the_margin_wraps() {
+    assert_snapshot!(run(5, 4, "abcd\u{915}\u{93e}\r\nabcd\u{915}\u{94d}\u{937}"));
+}
+
+// Exercises narrow characters that a character with a width joins: each
+// cluster grows to two cells, as the widths of its characters add up.
+// Simulates a pointing finger with a skin tone, two symbols joined by
+// U+200D without VS16, Thai SARA AM after a consonant, and an Arabic number
+// sign before a digit.
+#[test]
+fn narrow_clusters_grow_when_a_character_with_a_width_joins() {
+    assert_snapshot!(run(
+        14,
+        1,
+        "\u{261d}\u{1f3fd}|\u{a9}\u{200d}\u{ae}|\u{e01}\u{e33}|\u{600}1|"
+    ));
+}
+
 // Exercises the end of a cluster at a cursor move: a combining mark after a
 // move does not join the cell it lands next to, and is dropped.
 // Simulates a program that moves the cursor between writes.
@@ -296,11 +332,12 @@ fn a_cell_that_joined_a_character_takes_the_next_one() {
     // Print the three characters and take a snapshot.
     term.advance("\u{a9}\u{200d}\u{ae}".as_bytes());
     term.snapshot(&mut snap);
-    // They share the first cell, and the cursor is after it.
+    // They share the first cell, which the registered sign widens, and the
+    // cursor is after it.
     let mut text = String::new();
     snap.rows()[0].push_text(0, &mut text);
     assert_eq!(text, "\u{a9}\u{200d}\u{ae}");
-    assert_eq!(snap.cursor().col, 1);
+    assert_eq!(snap.cursor().col, 2);
 }
 
 // Exercises a zero width character with nothing to join: it is dropped.

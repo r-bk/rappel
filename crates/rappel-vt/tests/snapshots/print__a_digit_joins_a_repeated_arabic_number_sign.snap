@@ -3,7 +3,7 @@ source: crates/rappel-vt/tests/print.rs
 expression: "run(5, 1, \"\\u{600}\\x1b[1b1\")"
 ---
 size 5x1
-cursor 0,2 visible Block
- 0|؀؀1   |
+cursor 0,3 visible Block
+ 0|؀؀1  |
 cells
- 0:1 cluster "\u{600}1"
+ 0:1 wide "\u{600}1"

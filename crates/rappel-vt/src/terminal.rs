@@ -1107,7 +1107,7 @@ impl State {
         };
         let push = joins && 1 + rest.chars().count() < MAX_CLUSTER_CHARS;
         let widens =
-            push && grapheme && narrow && cluster::widens(base, rest, c, &mut self.scratch);
+            push && grapheme && narrow && cluster::widens(base, rest, c, width, &mut self.scratch);
         if push {
             self.last_simple = false;
             let mut cell = self.active().rows[row].cells[col];

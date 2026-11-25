@@ -1,0 +1,12 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(14, 1, \"\\u{261d}\\u{1f3fd}|\\u{a9}\\u{200d}\\u{ae}|\\u{e01}\\u{e33}|\\u{600}1|\")"
+---
+size 14x1
+cursor 0,12 visible Block
+ 0|☝🏽|©‍®|กำ|؀1|  |
+cells
+ 0:0 wide "☝🏽"
+ 0:3 wide "©\u{200d}®"
+ 0:6 wide "กำ"
+ 0:9 wide "\u{600}1"

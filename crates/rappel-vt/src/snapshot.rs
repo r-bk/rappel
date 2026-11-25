@@ -486,6 +486,29 @@ mod tests {
         assert_eq!((cursor.col, cursor.visible), (3, false));
     }
 
+    // Exercises a cluster that grows in a preedit as in the grid: a letter
+    // with a spacing vowel sign takes two cells, and the caret after it
+    // moves past both.
+    // Simulates a Hindi input method composing a letter with its vowel
+    // sign.
+    #[test]
+    fn grows_a_cluster_of_the_preedit_as_the_grid_does() {
+        let mut term = Terminal::new(6, 1);
+        let mut snap = Snapshot::default();
+        term.snapshot(&mut snap);
+        // Lay the Devanagari letter KA with the vowel sign AA, then a
+        // letter, with the caret at the end.
+        let preedit = "\u{915}\u{93e}a";
+        snap.show_preedit(preedit, Some(preedit.len()..preedit.len()));
+        let row = &snap.rows[0];
+        let widths: Vec<CellWidth> = row.cells[..3].iter().map(|cell| cell.width()).collect();
+        assert_eq!(
+            widths,
+            [CellWidth::Wide, CellWidth::WideTail, CellWidth::Narrow]
+        );
+        assert_eq!(snap.cursor().col, 3);
+    }
+
     // Exercises a preedit that does not start on the second half of a wide
     // character, and clears a half that it leaves behind.
     // Simulates the cursor moved onto a wide character by the program.

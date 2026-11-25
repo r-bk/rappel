@@ -252,16 +252,20 @@ many cells it takes and whether it joins a cell already written
   table of the terminal, so that a cell holds no pointer, and copying or
   clearing a row only writes its memory (`Clusters` in
   `crates/rappel-vt/src/cluster.rs`).
-- **The width of a cluster** is the width of its first character, with two
-  exceptions that widen a one-cell cluster to two. One is variation
-  selector 16 (U+FE0F) right after a character that has an emoji look,
-  such as U+2764, a heart. It asks for that look
+- **The width of a cluster** is the sum of the widths of its characters,
+  as the shell adds them up, but at most two cells. So a letter with a
+  vowel sign that has a width, such as Hindi U+0915 U+093E, takes two
+  cells, and so does a flag, two regional indicators of one cell each
+  ([UTS #51](https://www.unicode.org/reports/tr51/#Flags)). A one-cell
+  cluster that such a character joins grows to two cells: the cursor
+  moves one more column, and a cluster in the last column moves to the
+  next row. Variation selector 16 (U+FE0F), which has no width, also makes
+  a cluster two cells wide when it comes right after a character that has
+  an emoji look, such as U+2764, a heart. It asks for that look
   ([UTS #51](https://www.unicode.org/reports/tr51/#Emoji_Variation_Sequences)),
   which unicode-width makes two cells wide
   ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L61)).
-  After a letter it changes nothing. The other is a second regional
-  indicator, which makes a flag of the two
-  ([UTS #51](https://www.unicode.org/reports/tr51/#Flags)).
+  After a letter it changes nothing.
 
 Printable ASCII always takes one cell and never joins a letter before it.
 So once the first letter of a run of it has been checked against the cell
