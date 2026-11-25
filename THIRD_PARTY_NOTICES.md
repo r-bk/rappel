@@ -140,12 +140,22 @@
   --layout-features='*'`, and saved as
   `crates/rappel-text/fixtures/fonts/Noto-COLRv1-Subset.ttf`, where it
   serves tests only
+- Files: the same `fonts/Noto-COLRv1.ttf`, cut down with fontTools to the
+  man U+1F468, the woman U+1F469 and the girl U+1F467 with the family that
+  they join into through the zero width joiner U+200D, and the regional
+  indicators U+1F1EE and U+1F1F1 with the flags of Israel and
+  Liechtenstein, as
+  `pyftsubset Noto-COLRv1.ttf
+  --unicodes=U+1F468,U+1F469,U+1F467,U+200D,U+1F1EE,U+1F1F1
+  --layout-features='*'`, and saved as
+  `crates/rappel-text/fixtures/fonts/Noto-COLRv1-Wide-Subset.ttf`, where it
+  serves tests only
 - Modified: `crates/rappel-text/fixtures/fonts/Noto-COLRv0-Subset.ttf` is
   made from that subset with fontTools. The solid layers of the heart
   become a COLRv0 glyph whose top layer takes the color of the text, and
   the font is cut down to the heart with `pyftsubset --unicodes=U+2764
   --layout-features='*'`. It serves tests only
-- License: SIL Open Font License 1.1, for all three files, full text,
+- License: SIL Open Font License 1.1, for all four files, full text,
   `fonts/LICENSE` of that commit, in
   `crates/rappel-text/fixtures/fonts/NotoColorEmoji-LICENSE.txt`
 - Copyright, from the name tables of the fonts:
@@ -173,6 +183,30 @@
 
   ```text
   © 2014-2021 Adobe (http://www.adobe.com/).
+  ```
+
+## Noto Sans Devanagari
+
+- Project: Noto Devanagari, https://github.com/notofonts/devanagari
+- Release: NotoSansDevanagari-v2.007, commit
+  `e123d230c160ebe949d731cc19017cdb354180d1`,
+  `NotoSansDevanagari-v2.007.zip`, SHA-256
+  `820c7da45b1e63562cb41c0a8cac5d9a4202312043a3a040ed1325857ef469b1`
+- Files: `NotoSansDevanagari/unhinted/ttf/NotoSansDevanagari-Regular.ttf`,
+  SHA-256
+  `9c7d935139ea6a1e6ad9dbac4f6d27ece1e04bca8123c8888d00a0f9df4724cd`, cut
+  down with fontTools to the letter U+0915 and the vowel sign U+093E,
+  as `pyftsubset NotoSansDevanagari-Regular.ttf --unicodes=U+0915,U+093E
+  --layout-features='*'`, and saved as
+  `crates/rappel-text/fixtures/fonts/NotoSansDevanagari-Subset.ttf`, where
+  it serves tests only
+- License: SIL Open Font License 1.1, full text, `OFL.txt` of that
+  release, in
+  `crates/rappel-text/fixtures/fonts/NotoSansDevanagari-LICENSE.txt`
+- Copyright, from the name table of the font:
+
+  ```text
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
   ```
 
 ## Windows Terminal
