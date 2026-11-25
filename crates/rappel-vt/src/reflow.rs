@@ -1,4 +1,5 @@
 use crate::{
+    bidi::Bidi,
     cell::{Cell, CellWidth, Style},
     grid::Row,
 };
@@ -13,6 +14,7 @@ pub(crate) struct Line {
     pub(crate) cells: Vec<Cell>,
     pub(crate) wrapped: bool,
     pub(crate) prompt: bool,
+    pub(crate) bidi: Bidi,
 }
 
 impl Line {
@@ -34,6 +36,7 @@ pub(crate) fn reflow(mut rows: Vec<Row>, cols: usize, points: &mut [Point]) -> V
         }
         let mut cells = Vec::new();
         let mut prompt = false;
+        let bidi = rows[first].bidi;
         marks.clear();
         for (r, row) in rows.iter_mut().enumerate().take(last + 1).skip(first) {
             prompt |= row.prompt;
@@ -59,6 +62,9 @@ pub(crate) fn reflow(mut rows: Vec<Row>, cols: usize, points: &mut [Point]) -> V
         let start = out.len();
         split(cells, cols, &marks, points, &mut out);
         out[start].prompt = prompt;
+        for line in &mut out[start..] {
+            line.bidi = bidi;
+        }
         first = last + 1;
     }
     out
@@ -83,6 +89,7 @@ fn split(
                 cells: std::mem::replace(&mut row, Vec::with_capacity(cols.min(len - at))),
                 wrapped: true,
                 prompt: false,
+                bidi: Bidi::default(),
             });
         }
         for &(p, mark) in marks {
@@ -99,6 +106,7 @@ fn split(
         cells: row,
         wrapped: false,
         prompt: false,
+        bidi: Bidi::default(),
     });
 }
 

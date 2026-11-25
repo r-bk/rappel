@@ -362,6 +362,7 @@ fn emoji_look(base: char, scratch: &mut String) -> bool {
 mod tests {
     use super::{Chars, Class, Clusters, ONE_CELL, cluster_width, joins, widens, width};
     use crate::{
+        bidi::Bidi,
         cell::{Cell, CellWidth, Style},
         grid::Row,
     };
@@ -400,6 +401,7 @@ mod tests {
             cells,
             wrapped: false,
             prompt: false,
+            bidi: Bidi::default(),
             damaged: false,
             changed: 0,
             written: u16::MAX,

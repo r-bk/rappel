@@ -111,6 +111,7 @@ fn bytes(row: &Row, clusters: &Clusters) -> usize {
 mod tests {
     use super::{Scrollback, bytes};
     use crate::{
+        bidi::Bidi,
         cell::{Cell, CellWidth, Color, Style},
         cluster::Clusters,
         grid::Row,
@@ -127,6 +128,7 @@ mod tests {
             cells,
             wrapped,
             prompt: false,
+            bidi: Bidi::default(),
             damaged: false,
             changed: 0,
             written: u16::MAX,

@@ -2,7 +2,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use rappel_vt::{
-    CellWidth, ColorScheme, Colors, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
+    Cell, CellWidth, ColorScheme, Colors, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
     ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, Progress, Query, SearchOptions,
     SelectionKind, Snapshot, Terminal,
 };
@@ -95,8 +95,13 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
         assert_eq!(row.selected(), other.selected());
         assert_eq!(row.found(), other.found());
         assert_eq!(row.hovered(), other.hovered());
+        assert_eq!(row.order(), other.order());
         let cells = row.cells();
         assert_eq!(cells.len(), cols);
+        check_order(row.order(), cells);
+        for col in 0..cols {
+            assert_eq!(row.right_to_left(col), other.right_to_left(col));
+        }
         if let Some(range) = row.selected() {
             assert!(range.start < range.end && usize::from(range.end) <= cols);
         }
@@ -122,6 +127,25 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
             assert!(row.rest(i).chars().count() < 32);
             assert_eq!(row.rest(i), other.rest(i));
             assert_eq!(cell.joined(), !row.rest(i).is_empty());
+        }
+    }
+}
+
+fn check_order(order: &[u16], cells: &[Cell]) {
+    if order.is_empty() {
+        return;
+    }
+    assert_eq!(order.len(), cells.len());
+    let mut seen = vec![false; cells.len()];
+    for (at, &col) in order.iter().enumerate() {
+        let col = usize::from(col);
+        assert!(col < cells.len() && !seen[col]);
+        seen[col] = true;
+        if cells[col].width() == CellWidth::Wide {
+            assert_eq!(
+                order.get(at + 1).map(|&next| usize::from(next)),
+                Some(col + 1)
+            );
         }
     }
 }
@@ -272,10 +296,12 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
 // Exercises the dispatch, the state, resizes, the view, the selection, the
 // replies, the events and the encoding of keys, mouse events and pastes with
 // any bytes: nothing panics, the snapshot kept across reads matches one
-// taken from scratch, every snapshot keeps its invariants: whole rows, one
-// more row and a fraction below one row while the view is scrolled back and
-// no fraction at the bottom, wide cells followed by their tails, the cursor
-// on the screen, clusters under their cap and selections inside the rows,
+// taken from scratch, the order of its rows too, every snapshot keeps its
+// invariants: whole rows, one more row and a fraction below one row while
+// the view is scrolled back and no fraction at the bottom, wide cells
+// followed by their tails, an order that shows each cell once and a wide
+// cell before its tail, the cursor on the screen, clusters under their cap
+// and selections inside the rows,
 // replies are ASCII, titles hold no controls, working directories are
 // absolute and hold no NUL, keys are UTF-8, mouse reports have one of their
 // forms, and pastes hold no ESC nor a control that the TTY acts on.
@@ -303,8 +329,10 @@ fuzz_target!(|data: &[u8]| {
         call(&mut term, chunk);
         check_output(&mut term);
         term.snapshot(&mut kept);
+        kept.reorder();
         let mut fresh = Snapshot::default();
         term.snapshot(&mut fresh);
+        fresh.reorder();
         check(&term, &kept, &fresh);
     }
 });

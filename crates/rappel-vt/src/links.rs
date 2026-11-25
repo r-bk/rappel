@@ -206,6 +206,7 @@ pub(crate) fn parse(params: &[u8], uri: &[u8]) -> Option<(Option<String>, String
 mod tests {
     use super::{Links, MAX_BYTES, MAX_ID, MAX_LINKS, MAX_URI, RETRY, parse, trim};
     use crate::{
+        bidi::Bidi,
         cell::{Cell, CellWidth, Style},
         grid::Row,
     };
@@ -224,6 +225,7 @@ mod tests {
             cells,
             wrapped: false,
             prompt: false,
+            bidi: Bidi::default(),
             damaged: false,
             changed: 0,
             written: u16::MAX,

@@ -14,7 +14,7 @@ follows where two of them disagree.
 
 | Standard                             | What rappel handles                                                                                                                                                    | Planned                                  |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| [ECMA-48][ecma-48], 5th edition      | The controls, the locking and single shifts, cursor movement, editing and erasing, scrolling, tab stops, reports, insert mode, and the attributes and 8 colors of SGR  |                                          |
+| [ECMA-48][ecma-48], 5th edition      | The controls, the shifts, cursor movement, editing and erasing, scrolling, tab stops, reports, insert mode, BDSM, SCP, and the attributes and 8 colors of SGR          |                                          |
 | DEC VT100 to VT520 ([VT510][vt510])  | Saving the cursor, scroll margins, character sets, cursor shapes, the cursor key and keypad modes, resets, reports, and the private modes of the screen and the cursor |                                          |
 | SCO console ([VT510][vt510-scosc])   | Saving and restoring the cursor                                                                                                                                        |                                          |
 | [xterm][ctlseqs]                     | The alternate screen, mouse reports, focus events, bracketed paste, the PC-style function keys, modifyOtherKeys, titles, color queries and clipboard writes            |                                          |
@@ -28,6 +28,7 @@ follows where two of them disagree.
 | [Hyperlinks][hyperlinks]             | Links (OSC 8)                                                                                                                                                          |                                          |
 | Notifications                        | Notifications from iTerm2 (OSC 9, [iTerm2][iterm2]) and urxvt (OSC 777, [foot][foot-777])                                                                              |                                          |
 | [ConEmu][conemu]                     | Progress (OSC 9;4)                                                                                                                                                     |                                          |
+| [Terminal-wg BiDi][bidi]             | The paragraphs that SCP and BDSM apply to, their defaults, and the mode that swaps the arrow keys (1243)                                                               | The swap of the arrow keys, in M7        |
 
 ## Notation
 
@@ -51,7 +52,8 @@ follows where two of them disagree.
 - `DCS`, `SOS`, `PM` and `APC` strings are read and ignored.
 - The directional formatting characters U+061C, U+200E, U+200F, U+202A
   to U+202E and U+2066 to U+2069 are dropped, so they never reach a cell,
-  with mode 2027 set or reset (vision 10.4).
+  with mode 2027 set or reset, and change no order
+  ([Right-to-left text](#right-to-left-text), vision 10.4).
 - An OSC string keeps up to 64 KiB and 16 parameters. A string that
   fills either is dropped, since parts of it may be lost.
 
@@ -63,7 +65,7 @@ follows where two of them disagree.
 | `BEL` 0x07             | Bell                       | Passes a bell to the binary as an event, which rings the system bell at most once in 100 ms, or posts a notification while rappel is hidden. Inside an OSC string it ends the string | [xterm][x251], [ECMA-48][ecma-48] 8.3.3 |
 | `BS` 0x08              | Backspace                  | Moves the cursor one column left, not past the first column                                                                                                                          | [ECMA-48][ecma-48] 8.3.5                |
 | `HT` 0x09              | Character tabulation       | Moves the cursor to the next tab stop, or to the last column                                                                                                                         | [ECMA-48][ecma-48] 8.3.60               |
-| `LF` 0x0a              | Line feed                  | Moves the cursor one row down, and scrolls the region at the bottom margin. With LNM set it also moves to the first column                                                           | [ECMA-48][ecma-48] 8.3.74               |
+| `LF` 0x0a              | Line feed                  | Moves the cursor one row down, and scrolls the region at the bottom margin. With LNM set it also moves to the first column. Sets the direction and BDSM of a new paragraph           | [ECMA-48][ecma-48] 8.3.74               |
 | `VT` 0x0b, `FF` 0x0c   | Line tabulation, form feed | The same as `LF`, as in xterm                                                                                                                                                        | [xterm][x278], [xterm][x261]            |
 | `CR` 0x0d              | Carriage return            | Moves the cursor to the first column                                                                                                                                                 | [ECMA-48][ecma-48] 8.3.15               |
 | `SO` 0x0e              | Shift out (LS1)            | Prints with the G1 character set                                                                                                                                                     | [ECMA-48][ecma-48] 8.3.126              |
@@ -76,13 +78,13 @@ follows where two of them disagree.
 | --------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | `ESC 7`   | DECSC   | Saves the cursor: its position, the pen, origin mode, the character sets and their shifts. Each screen keeps its own                                          | [VT510][vt510-decsc]                      |
 | `ESC 8`   | DECRC   | Restores the cursor that `ESC 7` saved on this screen, or the home position and the default pen                                                               | [VT510][vt510-decrc]                      |
-| `ESC D`   | IND     | Moves the cursor one row down, and scrolls the region at the bottom margin                                                                                    | [VT510][vt510-ind]                        |
-| `ESC E`   | NEL     | `IND`, then moves the cursor to the first column                                                                                                              | [VT510][vt510-nel]                        |
+| `ESC D`   | IND     | Moves the cursor one row down, and scrolls the region at the bottom margin, as `LF` does without LNM                                                          | [VT510][vt510-ind]                        |
+| `ESC E`   | NEL     | The same as `LF` with LNM set                                                                                                                                 | [VT510][vt510-nel]                        |
 | `ESC H`   | HTS     | Sets a tab stop at the cursor column                                                                                                                          | [VT510][vt510-hts]                        |
 | `ESC M`   | RI      | Moves the cursor one row up, and scrolls the region down at the top margin                                                                                    | [VT100][vt100-ri]                         |
 | `ESC =`   | DECKPAM | Sets the keypad to application mode, as mode 66 does; its digits, operators and Enter send SS3 forms while mode 1035 is reset, as described under input below | [xterm][x405]                             |
 | `ESC >`   | DECKPNM | Sets the keypad to numeric mode, as resetting mode 66 does                                                                                                    | [xterm][x407]                             |
-| `ESC c`   | RIS     | Resets the terminal: both screens, the scrollback, the selection, the modes, the kitty keyboard flags, the tab stops and the cursor shape                     | [VT510][vt510-ris]                        |
+| `ESC c`   | RIS     | Resets the terminal: both screens, the scrollback, the selection, the modes, the direction, the kitty keyboard flags, the tab stops and the cursor shape      | [VT510][vt510-ris]                        |
 | `ESC # 8` | DECALN  | Fills the screen with `E`, resets the margins and origin mode, and moves the cursor home                                                                      | [VT510][vt510-decaln]                     |
 | `ESC ( C` | SCS G0  | Selects the G0 character set: `B` ASCII, `A` British, where `#` is the pound sign, `0` DEC Special Graphics, the line drawing set. Other sets are ignored     | [VT510][vt510-scs], [xterm][x316]         |
 | `ESC ) C` | SCS G1  | Selects the G1 character set, from the same sets                                                                                                              | [VT510][vt510-scs], [xterm][x370]         |
@@ -117,18 +119,18 @@ follows where two of them disagree.
 
 ### Editing and erasing
 
-| Sequence     | Name   | What rappel does                                                                                                                                                                                          | Reference                                 |
-| ------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `CSI Ps @`   | ICH    | Inserts Ps blank cells at the cursor; the cells after it move right, and those pushed past the edge are lost                                                                                              | [VT510][vt510-ich]                        |
-| `CSI Ps P`   | DCH    | Deletes Ps cells at the cursor; the cells after it move left, and blank cells fill the end of the row                                                                                                     | [VT510][vt510-dch]                        |
-| `CSI Ps X`   | ECH    | Erases Ps cells from the cursor on, without moving the others                                                                                                                                             | [VT510][vt510-ech]                        |
-| `CSI Ps L`   | IL     | Inserts Ps blank rows at the cursor row, pushing the rows below it toward the bottom margin, and moves the cursor to the first column. Nothing happens outside the scroll region                          | [VT510][vt510-il]                         |
-| `CSI Ps M`   | DL     | Deletes Ps rows at the cursor row, pulling up the rows below it and filling the bottom of the region with blank rows, and moves the cursor to the first column. Nothing happens outside the scroll region | [VT510][vt510-dl]                         |
-| `CSI Ps J`   | ED     | Erases from the cursor to the end of the screen (0), from the start to the cursor (1), the whole screen (2), or the scrollback (3, on the primary screen). A row erased whole loses its prompt mark       | [VT510][vt510-ed]                         |
-| `CSI ? Ps J` | DECSED | The same as `ED`: rappel has no protected cells                                                                                                                                                           | [VT510][vt510-decsed]                     |
-| `CSI Ps K`   | EL     | Erases from the cursor to the end of the row (0), from the start to the cursor (1), or the whole row (2)                                                                                                  | [VT510][vt510-el]                         |
-| `CSI ? Ps K` | DECSEL | The same as `EL`                                                                                                                                                                                          | [VT510][vt510-decsel]                     |
-| `CSI Ps b`   | REP    | Prints the last printed character Ps more times, at most once per cell of the screen                                                                                                                      | [ECMA-48][ecma-48] 8.3.103, [xterm][x767] |
+| Sequence     | Name   | What rappel does                                                                                                                                                                                                                                                                                                             | Reference                                 |
+| ------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `CSI Ps @`   | ICH    | Inserts Ps blank cells at the cursor; the cells after it move right, and those pushed past the edge are lost                                                                                                                                                                                                                 | [VT510][vt510-ich]                        |
+| `CSI Ps P`   | DCH    | Deletes Ps cells at the cursor; the cells after it move left, and blank cells fill the end of the row                                                                                                                                                                                                                        | [VT510][vt510-dch]                        |
+| `CSI Ps X`   | ECH    | Erases Ps cells from the cursor on, without moving the others                                                                                                                                                                                                                                                                | [VT510][vt510-ech]                        |
+| `CSI Ps L`   | IL     | Inserts Ps blank rows at the cursor row, pushing the rows below it toward the bottom margin, and moves the cursor to the first column. Nothing happens outside the scroll region                                                                                                                                             | [VT510][vt510-il]                         |
+| `CSI Ps M`   | DL     | Deletes Ps rows at the cursor row, pulling up the rows below it and filling the bottom of the region with blank rows, and moves the cursor to the first column. Nothing happens outside the scroll region                                                                                                                    | [VT510][vt510-dl]                         |
+| `CSI Ps J`   | ED     | Erases from the cursor to the end of the screen (0), from the start to the cursor (1), the whole screen (2), or the scrollback (3, on the primary screen). A row erased whole loses its prompt mark and takes the current direction and BDSM. 1 and 2 end at the last row of the scrollback a line that runs onto the screen | [VT510][vt510-ed]                         |
+| `CSI ? Ps J` | DECSED | The same as `ED`: rappel has no protected cells                                                                                                                                                                                                                                                                              | [VT510][vt510-decsed]                     |
+| `CSI Ps K`   | EL     | Erases from the cursor to the end of the row (0), from the start to the cursor (1), or the whole row (2), which takes the current direction and BDSM                                                                                                                                                                         | [VT510][vt510-el]                         |
+| `CSI ? Ps K` | DECSEL | The same as `EL`                                                                                                                                                                                                                                                                                                             | [VT510][vt510-decsel]                     |
+| `CSI Ps b`   | REP    | Prints the last printed character Ps more times, at most once per cell of the screen                                                                                                                                                                                                                                         | [ECMA-48][ecma-48] 8.3.103, [xterm][x767] |
 
 ### Scrolling and tab stops
 
@@ -159,17 +161,18 @@ rappel queues each reply, and the binary writes it to the PTY.
 
 ### Resets and modes
 
-| Sequence                   | Name                 | What rappel does                                                                                                                                                                                                 | Reference                            |
-| -------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `CSI ! p`                  | DECSTR               | Soft reset: shows the cursor, resets insert mode, origin mode, cursor key mode, keypad mode, modifyOtherKeys, the pen, the character sets, the margins, the saved cursor and the cursor shape, and sets autowrap | [VT510][vt510-decstr]                |
-| `CSI Pm h`, `CSI Pm l`     | SM, RM               | Set and reset the ANSI modes below                                                                                                                                                                               | [VT510][vt510-sm], [VT510][vt510-rm] |
-| `CSI ? Pm h`, `CSI ? Pm l` | DECSET, DECRST       | Set and reset the DEC modes below                                                                                                                                                                                | [xterm][x917], [xterm][x1068]        |
-| `CSI > Pp ; Pv m`          | XTMODKEYS            | Sets modifyOtherKeys to level 2 for Pp 4 and Pv 2, and back to level 1 for Pp 0, 1, 2 or 4 with any other Pv or none, as in Ghostty; `CSI > m` counts as Pp 0. Other resources, and more parameters, are ignored | [xterm][x1328]                       |
-| `CSI > Ps n`               | XTMODKEYS            | Returns modifyOtherKeys to level 1, whatever Ps, as in Ghostty                                                                                                                                                   | [xterm][x1404]                       |
-| `CSI = Pf ; Pm u`          | Kitty keyboard flags | Sets the flags of the active screen to Pf for Pm 1 or none, adds them for Pm 2, and removes them for Pm 3. Any other Pm, and a Pf past 31, are ignored, as in Ghostty                                            | [kitty][kitty-flags]                 |
-| `CSI > Pf u`               | Kitty keyboard flags | Pushes the flags of the active screen and sets them to Pf, or none. Each screen keeps 8 entries, and a push to a full stack drops the oldest. A Pf past 31 is ignored, as in Ghostty                             | [kitty][kitty-flags]                 |
-| `CSI < Ps u`               | Kitty keyboard flags | Pops Ps entries, or one, and returns to the flags before each push. Popping past the bottom resets the flags                                                                                                     | [kitty][kitty-flags]                 |
-| `CSI Pm m`                 | SGR                  | Sets the pen, as below                                                                                                                                                                                           | [VT510][vt510-sgr]                   |
+| Sequence                   | Name                 | What rappel does                                                                                                                                                                                                                                            | Reference                            |
+| -------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `CSI ! p`                  | DECSTR               | Soft reset: shows the cursor, resets insert mode, origin mode, cursor key mode, keypad mode, modifyOtherKeys, the pen, the character sets, the margins, the saved cursor and the cursor shape, sets autowrap, BDSM and mode 1243, and selects left to right | [VT510][vt510-decstr]                |
+| `CSI Pm h`, `CSI Pm l`     | SM, RM               | Set and reset the ANSI modes below                                                                                                                                                                                                                          | [VT510][vt510-sm], [VT510][vt510-rm] |
+| `CSI ? Pm h`, `CSI ? Pm l` | DECSET, DECRST       | Set and reset the DEC modes below                                                                                                                                                                                                                           | [xterm][x917], [xterm][x1068]        |
+| `CSI Ps ; Ps SP k`         | SCP                  | Selects the direction of the paragraphs that start after it, and of the paragraph at the cursor when the cursor is at its start: right to left for Ps 2, left to right for 1, 0 or none. Other values, and the second parameter, are ignored                | [BiDi][bidi-seq]                     |
+| `CSI > Pp ; Pv m`          | XTMODKEYS            | Sets modifyOtherKeys to level 2 for Pp 4 and Pv 2, and back to level 1 for Pp 0, 1, 2 or 4 with any other Pv or none, as in Ghostty; `CSI > m` counts as Pp 0. Other resources, and more parameters, are ignored                                            | [xterm][x1328]                       |
+| `CSI > Ps n`               | XTMODKEYS            | Returns modifyOtherKeys to level 1, whatever Ps, as in Ghostty                                                                                                                                                                                              | [xterm][x1404]                       |
+| `CSI = Pf ; Pm u`          | Kitty keyboard flags | Sets the flags of the active screen to Pf for Pm 1 or none, adds them for Pm 2, and removes them for Pm 3. Any other Pm, and a Pf past 31, are ignored, as in Ghostty                                                                                       | [kitty][kitty-flags]                 |
+| `CSI > Pf u`               | Kitty keyboard flags | Pushes the flags of the active screen and sets them to Pf, or none. Each screen keeps 8 entries, and a push to a full stack drops the oldest. A Pf past 31 is ignored, as in Ghostty                                                                        | [kitty][kitty-flags]                 |
+| `CSI < Ps u`               | Kitty keyboard flags | Pops Ps entries, or one, and returns to the flags before each push. Popping past the bottom resets the flags                                                                                                                                                | [kitty][kitty-flags]                 |
+| `CSI Pm m`                 | SGR                  | Sets the pen, as below                                                                                                                                                                                                                                      | [VT510][vt510-sgr]                   |
 
 ## Modes
 
@@ -178,6 +181,7 @@ ANSI modes, set with `CSI Pm h` and reset with `CSI Pm l`:
 | Mode | Name | Default | What rappel does                                                                                                           | Reference          |
 | ---- | ---- | ------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------ |
 | 4    | IRM  | reset   | Insert mode: printed characters push the rest of the row right                                                             | [VT510][vt510-irm] |
+| 8    | BDSM | set     | Bidirectional support: orders the cells of each row as the screen shows them ([Right-to-left text](#right-to-left-text))   | [BiDi][bidi-seq]   |
 | 20   | LNM  | reset   | New line mode: `LF`, `VT` and `FF` also move the cursor to the first column, and a key that sends `CR` sends `LF` after it | [VT510][vt510-lnm] |
 
 DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
@@ -202,10 +206,38 @@ DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 | 1004 | Focus events         | reset   | Sends `CSI I` when the terminal gains the focus and `CSI O` when it loses it, and the current focus as soon as the mode is set                                                                                    | [xterm][x979]                         |
 | 1006 | SGR mouse reports    | reset   | Sends mouse reports as decimal numbers after `CSI <`                                                                                                                                                              | [xterm][x981]                         |
 | 1035 | Num Lock keypad      | set     | Keeps the keypad numeric whatever its mode, as Ghostty does by default                                                                                                                                            | [xterm][x998]                         |
+| 1243 | Arrow key swap       | set     | Kept, and reported by DECRQM. The arrow keys do not swap yet (Unicode plan, step 10)                                                                                                                              | [BiDi][bidi-arrows]                   |
 | 2004 | Bracketed paste      | reset   | Wraps each paste in `CSI 200 ~` and `CSI 201 ~`, as described under input below                                                                                                                                   | [xterm][x1043]                        |
 | 2026 | Synchronized output  | reset   | Kept for the binary, which holds back frames while the mode is set (terminal plan, step 13)                                                                                                                       | [contour][contour-2026]               |
 | 2027 | Grapheme clusters    | set     | Joins the characters of a grapheme cluster into one cell, or two when their widths add up to two or more or VS16 asks for an emoji look. Reset, only zero-width characters join the cell before them              | [terminal-unicode-core][unicode-core] |
 | 2031 | Color scheme reports | reset   | Sends `CSI ? 997 ; 1 n` when the color scheme turns dark and `CSI ? 997 ; 2 n` when it turns light                                                                                                                | [contour][contour-2031]               |
+
+## Right-to-left text
+
+`rappel-vt` keeps the text in the order it arrived, and each snapshot
+gives every row the order in which the screen shows its cells, as the
+proposal [BiDi in Terminal Emulators][bidi] describes and VTE implements
+(vision 10.4). The terminal view does not draw in that order yet
+(Unicode plan, step 8).
+
+- A paragraph is a run of rows joined by soft wraps. Its first row holds
+  its direction, which SCP selects, and whether the Unicode
+  Bidirectional Algorithm reorders it, which BDSM sets ([UAX #9][uax9]).
+  With BDSM reset, its rows show in the order of their text, or each one
+  reversed whole when it is right to left. A paragraph of more than 500
+  rows shows as with BDSM reset, as in VTE.
+- A row takes the current direction and BDSM when it scrolls in, when ED
+  or EL erases it whole, and when `LF`, `VT`, `FF`, `IND` or `NEL` brings
+  the cursor to its first column and no row wraps into it. The rows that
+  it wraps into take them too.
+- ED 1 and ED 2 end a paragraph that runs from the scrollback onto the
+  screen at the last row of the scrollback, as the proposal asks
+  ([escape sequences][bidi-seq]), so that the rows they erase start
+  paragraphs of their own.
+- SCP and BDSM change the current direction and BDSM, and with the cursor
+  at the start of a paragraph they also apply to that paragraph.
+- DECSTR and RIS select left to right and set BDSM. The rows keep what
+  they had, until RIS clears them.
 
 ## Graphic rendition
 
@@ -402,8 +434,8 @@ The sequences of each standard, by the section that describes them.
 |                    | [Editing and erasing](#editing-and-erasing)                 | ICH, DCH, ECH, IL, DL, ED, EL, REP                                               |
 |                    | [Scrolling and tab stops](#scrolling-and-tab-stops)         | SU, SD, TBC                                                                      |
 |                    | [Reports](#reports)                                         | DA1, DSR, CPR                                                                    |
-|                    | [Resets and modes](#resets-and-modes)                       | SM, RM, SGR                                                                      |
-|                    | [Modes](#modes)                                             | 4 IRM                                                                            |
+|                    | [Resets and modes](#resets-and-modes)                       | SM, RM, SCP, SGR                                                                 |
+|                    | [Modes](#modes)                                             | 4 IRM, 8 BDSM                                                                    |
 |                    | [Graphic rendition](#graphic-rendition)                     | 0 to 9, 21 to 25, 27 to 29, 30 to 37, 39, 40 to 47, 49, 53, 55                   |
 | DEC VT100 to VT520 | [Escape sequences](#escape-sequences-1)                     | DECSC, DECRC, IND, DECKPAM, DECKPNM, DECALN, SCS                                 |
 |                    | [Cursor](#cursor)                                           | DECSCUSR                                                                         |
@@ -435,6 +467,8 @@ The sequences of each standard, by the section that describes them.
 | VTE                | [Operating system commands](#operating-system-commands)     | OSC 7                                                                            |
 | Notifications      | [Operating system commands](#operating-system-commands)     | OSC 9, OSC 777                                                                   |
 | ConEmu             | [Operating system commands](#operating-system-commands)     | OSC 9;4                                                                          |
+| Terminal-wg BiDi   | [Right-to-left text](#right-to-left-text)                   | How SCP, BDSM and line feeds apply to paragraphs                                 |
+|                    | [Modes](#modes)                                             | 1243                                                                             |
 
 IND and LNM are listed under DEC: ECMA-48 defined them until its 5th
 edition removed them ([ECMA-48][ecma-48] F.5.2 and F.8.2).
@@ -454,6 +488,8 @@ same input different forms, and what rappel does.
 | A paste while LNM is set                           | The VT510 ties LNM to what the Return key sends ([VT510][vt510-lnm]); xterm writes a paste as it is ([xterm][xterm-paste]), and Ghostty adds `LF` after every `CR` that it writes ([Ghostty][ghostty-lnm])                                                                                                                               | Leaves the paste as it is, as xterm                                                                                                                                                                                                |
 | `CSI ? 3 h`, `CSI ? 3 l` DECCOLM                   | The VT510 switches between 80 and 132 columns on every DECCOLM ([VT510][vt510-deccolm]); xterm acts on it only while mode 40 is set ([xterm][x943]), and so does Ghostty ([Ghostty][ghostty-deccolm])                                                                                                                                    | Resets the margins, clears the screen and moves the cursor home while mode 40 is set, and keeps the width                                                                                                                          |
 | Mode 2027, the width of a cluster                  | The specification of mode 2027 moves the cursor while a cluster grows only for VS16 ([terminal-unicode-core][unicode-core-cursor]); readline places the cursor by the sum of the widths that glibc's `wcwidth` gives the characters ([rlmbutil.h][rlmbutil])                                                                             | Adds up the widths, at most two cells, as the shell does, so that a character with a width that joins a one-cell cluster moves the cursor one more column                                                                          |
+| `CSI 8 h`, `CSI 8 l` BDSM                          | ECMA-48 recommends the reset state, explicit, as the initial one, and RIS resets every mode ([ECMA-48][ecma-48] 7.1, 8.3.105); the proposal makes the set state, implicit, the default, which a reset brings back ([BiDi][bidi-seq])                                                                                                     | Starts set, and DECSTR and RIS set it, as the proposal and VTE do ([modes.py][vte-bdsm])                                                                                                                                           |
+| `CSI Ps ; Ps SP k` SCP                             | ECMA-48 gives its parameters no defaults and applies it to the active line and the lines after it at once ([ECMA-48][ecma-48] 8.3.111); the proposal adds 0 for the default direction, makes 0 the default of both parameters, and applies it to paragraphs ([BiDi][bidi-seq])                                                           | As the proposal and VTE                                                                                                                                                                                                            |
 | End of an OSC string                               | ECMA-48 ends it with `ST` only ([ECMA-48][ecma-48] 8.3.89); xterm also with `BEL` ([xterm][x2023])                                                                                                                                                                                                                                       | Takes both, and answers OSC 10 and 11 with the terminator of the query                                                                                                                                                             |
 | `CSI s`                                            | The SCO console saves the cursor ([VT510][vt510-scosc]); the VT420 and later set the left and right margins (DECSLRM) while mode 69 is set ([xterm][x1592])                                                                                                                                                                              | Saves the cursor; mode 69 is not handled                                                                                                                                                                                           |
 | `CSI u`                                            | The SCO console restores the cursor ([VT510][vt510-scorc]); xterm's formatOtherKeys, fixterms and the kitty protocol send keys in the same form, which xterm warns that programs may confuse ([xterm][x2383])                                                                                                                            | Restores the cursor. Keys go the other way, to the program, and the requests of the kitty protocol carry `?`, `=`, `>` or `<`                                                                                                      |
@@ -467,6 +503,9 @@ same input different forms, and what rappel does.
 | Releases of keys that give text, with kitty flag 2 | A note of the specification: such keys have no events without flag 8 ([kitty][kitty-events]); Ghostty and foot report their releases                                                                                                                                                                                                     | Reports them, as Ghostty                                                                                                                                                                                                           |
 | OSC 9                                              | iTerm2 posts `OSC 9 ; text` as a notification and reads `OSC 9 ; 4 ; state ; percent` as progress ([iTerm2][iterm2]); ConEmu reads `OSC 9 ; 1` to `OSC 9 ; 12` as commands, among them a sleep, a message box and the same progress ([ConEmu][conemu]), so a notification whose text starts with one of those numbers is a command there | A notification, unless a number and `;`, or a `;` alone, open the text, as foot reads it ([foot][foot-osc9]), which the daily driver plan chose ([plan][plan-osc9]); `OSC 9 ; 4` with a state is progress                          |
 
+[bidi]: https://terminal-wg.pages.freedesktop.org/bidi/
+[bidi-arrows]: https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html
+[bidi-seq]: https://terminal-wg.pages.freedesktop.org/bidi/recommendation/escape-sequences.html
 [conemu]: https://conemu.github.io/en/AnsiEscapeCodes.html#ConEmu_specific_OSC
 [console-codes]: https://man7.org/linux/man-pages/man4/console_codes.4.html
 [contour-2026]: https://contour-terminal.org/vt-extensions/synchronized-output/
@@ -505,6 +544,7 @@ same input different forms, and what rappel does.
 [rfc8089]: https://www.rfc-editor.org/rfc/rfc8089
 [rlmbutil]: https://git.savannah.gnu.org/cgit/readline.git/tree/rlmbutil.h?h=readline-8.3#n143
 [semantic-prompts]: https://gitlab.freedesktop.org/Per_Bothner/specifications/-/blob/6b555699e41ab47ce210610d1a17cfc1662ec8d7/proposals/semantic-prompts.md#L56-L64
+[uax9]: https://www.unicode.org/reports/tr9/
 [unicode-core]: https://github.com/contour-terminal/terminal-unicode-core/blob/64f53851ceab9a3cf08db4939bcaef75a0899573/spec/terminal-unicode-core.tex
 [unicode-core-cursor]: https://github.com/contour-terminal/terminal-unicode-core/blob/64f53851ceab9a3cf08db4939bcaef75a0899573/spec/terminal-unicode-core.tex#L138-L140
 [vt100-decreqtparm]: https://vt100.net/docs/vt100-ug/chapter3.html#DECREQTPARM
@@ -568,6 +608,7 @@ same input different forms, and what rappel does.
 [vt510-tbc]: https://vt100.net/docs/vt510-rm/TBC.html
 [vt510-vpa]: https://vt100.net/docs/vt510-rm/VPA.html
 [vt510-vpr]: https://vt100.net/docs/vt510-rm/VPR.html
+[vte-bdsm]: https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L175-L186
 [vte-links]: https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L99-L119
 [vte-progress]: https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L2162-L2205
 [vte-sh]: https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.sh.in#L58

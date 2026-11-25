@@ -8,6 +8,9 @@ publish.workspace = true
 
 [dependencies]
 regex = "1.13"
+unicode-bidi = { version = "0.3", default-features = false, features = [
+    "hardcoded-data",
+] }
 unicode-segmentation = "1.13"
 unicode-width = { version = "0.2", default-features = false }
 vte = { version = "0.15", default-features = false }

@@ -167,3 +167,23 @@ fn snapshot(bencher: Bencher, name: &str) {
         term.snapshot(&mut snap);
     });
 }
+
+#[divan::bench(args = ["ascii", "hebrew"])]
+fn reorder(bencher: Bencher, name: &str) {
+    let words = match name {
+        "hebrew" => "\u{5d0}\u{5d1}\u{5d2} 12 ABC ",
+        _ => "abc 12 ABC ",
+    };
+    let len = usize::from(COLS) * 498 + usize::from(COLS) / 2;
+    let text: String = words.chars().cycle().take(len).collect();
+    let mut term = Terminal::new(COLS, ROWS);
+    term.advance(text.as_bytes());
+    let mut snap = Snapshot::default();
+    term.snapshot(&mut snap);
+    snap.reorder();
+    bencher.bench_local(|| {
+        term.advance(b"\x1b[24;1Hx");
+        term.snapshot(&mut snap);
+        snap.reorder();
+    });
+}

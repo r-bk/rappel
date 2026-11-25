@@ -1,5 +1,5 @@
 use crate::{
-    bidi,
+    bidi::{self, Bidi, MAX_PARAGRAPH_ROWS},
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
     cluster::{self, Chars, Class, Clusters, MAX_CLUSTER_CHARS},
@@ -273,6 +273,7 @@ struct Modes {
     bracketed_paste: bool,
     synchronized: bool,
     column_switch: bool,
+    swap_arrows: bool,
 }
 
 impl Default for Modes {
@@ -289,6 +290,7 @@ impl Default for Modes {
             bracketed_paste: false,
             synchronized: false,
             column_switch: false,
+            swap_arrows: true,
         }
     }
 }
@@ -316,6 +318,7 @@ struct State {
     bottom: usize,
     tabs: Vec<bool>,
     modes: Modes,
+    bidi: Bidi,
     shape: CursorShape,
     blink: CursorBlink,
     last_cell: Option<(usize, usize)>,
@@ -358,6 +361,7 @@ impl State {
             bottom: rows - 1,
             tabs: default_tabs(cols),
             modes: Modes::default(),
+            bidi: Bidi::default(),
             shape: CursorShape::default(),
             blink: CursorBlink::default(),
             last_cell: None,
@@ -441,6 +445,7 @@ impl State {
     fn ansi_mode(&self, mode: u16) -> Option<bool> {
         match mode {
             4 => Some(self.modes.insert),
+            8 => Some(self.bidi.implicit),
             20 => Some(self.modes.newline),
             _ => None,
         }
@@ -463,6 +468,7 @@ impl State {
             1004 => self.modes.focus_events,
             1006 => self.mouse.sgr,
             1035 => self.keys.numeric_keypad,
+            1243 => self.modes.swap_arrows,
             2004 => self.modes.bracketed_paste,
             2026 => self.modes.synchronized,
             2027 => self.modes.grapheme,
@@ -999,10 +1005,16 @@ impl State {
             shown: self.modes.cursor_visible,
         };
         let reverse_video = self.modes.reverse_video;
+        let (above, below, long) = self.context();
+        let top = self.view_top();
+        let shown = top..top + rows as u64;
         let selection = self.selection.as_ref();
         let search = self.search.as_ref();
         let (hovered_lines, hovered) = (&self.hovered_lines, &self.hovered);
         let columns = |(row, line)| {
+            if !shown.contains(&line) {
+                return (row, None);
+            }
             let start = hovered_lines.partition_point(|&at| at < line);
             let end = hovered_lines.partition_point(|&at| at <= line);
             let marks = Marks {
@@ -1010,18 +1022,22 @@ impl State {
                 found: search.map_or(&[][..], |search| search.found(line)),
                 hovered: &hovered[start..end],
             };
-            (row, marks)
+            (row, Some(marks))
         };
         let clusters = &self.clusters;
         if self.alternate_active {
             let rows = self.alternate.rows.iter_mut().zip(0..).map(columns);
             snap.update(rows, clusters, cols, cursor, reverse_video, fraction);
         } else {
+            let len = self.scrollback.len();
             let first = self.scrollback.evicted();
-            let start = self.scrollback.len() - view;
-            let end = self.scrollback.len().min(start + rows);
-            let history = self.scrollback.rows_mut(start, end);
-            let screen = self.primary.rows.iter_mut().take(rows - (end - start));
+            let start = len - view - above;
+            let end = len - view + rows + below;
+            let history = self.scrollback.rows_mut(start.min(len), end.min(len));
+            let screen = self.primary.rows.iter_mut();
+            let screen = screen
+                .skip(start.saturating_sub(len))
+                .take(end.saturating_sub(start.max(len)));
             let rows = history
                 .chain(screen)
                 .zip(first + start as u64..)
@@ -1029,6 +1045,35 @@ impl State {
             snap.update(rows, clusters, cols, cursor, reverse_video, fraction);
         }
         snap.set_cursor_in_view(row < rows);
+        snap.set_long(long);
+    }
+
+    fn context(&self) -> (usize, usize, [bool; 2]) {
+        if self.alternate_active {
+            return (0, 0, [false; 2]);
+        }
+        let lines = self.lines();
+        let wrapped = |line: u64| lines.row(line).is_some_and(|row| row.wrapped);
+        let limit = MAX_PARAGRAPH_ROWS as u64;
+        let top = self.view_top();
+        let bottom = top + self.shown_rows() as u64 - 1;
+        let above = (1..=limit)
+            .take_while(|&n| n <= top && wrapped(top - n))
+            .count() as u64;
+        let below = (0..limit)
+            .take_while(|&n| wrapped(bottom + n) && lines.row(bottom + n + 1).is_some())
+            .count() as u64;
+        let end = (top..bottom).find(|&line| !wrapped(line)).unwrap_or(bottom);
+        let start = (top..bottom)
+            .rev()
+            .find(|&line| !wrapped(line))
+            .map_or(top, |line| line + 1);
+        let whole = end == bottom;
+        let first = above + end - top + 1 + if whole { below } else { 0 };
+        let last = below + bottom - start + 1 + if whole { above } else { 0 };
+        let long = [first > limit, last > limit];
+        let kept = |long: bool, rows: u64| if long { 0 } else { rows as usize };
+        (kept(long[0], above), kept(long[1], below), long)
     }
 
     fn end_text(&mut self) {
@@ -1378,6 +1423,12 @@ impl State {
             }
             _ => {}
         }
+        if matches!(mode, 1 | 2) && !self.alternate_active {
+            let len = self.scrollback.len();
+            if let Some(last) = self.scrollback.rows_mut(len.saturating_sub(1), len).next() {
+                last.wrapped = false;
+            }
+        }
     }
 
     fn erase_line(&mut self, mode: u16) {
@@ -1393,6 +1444,7 @@ impl State {
             2 => {
                 grid.erase(row, 0, cols, erased, clusters);
                 grid.set_wrapped(row, false);
+                grid.rows[row].bidi = grid.bidi;
             }
             _ => {}
         }
@@ -1504,6 +1556,13 @@ impl State {
         for param in params.iter() {
             match param.first() {
                 Some(4) => self.modes.insert = on,
+                Some(8) => {
+                    self.set_bidi(Bidi {
+                        implicit: on,
+                        ..self.bidi
+                    });
+                    self.apply_bidi(false, true);
+                }
                 Some(20) => self.modes.newline = on,
                 _ => {}
             }
@@ -1546,6 +1605,7 @@ impl State {
                 }
                 Some(1006) => self.mouse.sgr = on,
                 Some(1035) => self.keys.numeric_keypad = on,
+                Some(1243) => self.modes.swap_arrows = on,
                 Some(2004) => self.modes.bracketed_paste = on,
                 Some(2026) => self.modes.synchronized = on,
                 Some(2027) => self.modes.grapheme = on,
@@ -1627,9 +1687,12 @@ impl State {
         self.saved[usize::from(self.alternate_active)] = None;
         self.shape = CursorShape::default();
         self.blink = CursorBlink::default();
+        self.modes.swap_arrows = true;
+        self.set_bidi(Bidi::default());
     }
 
     fn reset(&mut self) {
+        self.set_bidi(Bidi::default());
         self.primary.reset();
         self.alternate.reset();
         self.alternate_active = false;
@@ -1651,6 +1714,50 @@ impl State {
         self.shape = CursorShape::default();
         self.blink = CursorBlink::default();
         self.last_char = None;
+    }
+
+    fn set_bidi(&mut self, bidi: Bidi) {
+        self.bidi = bidi;
+        self.primary.bidi = bidi;
+        self.alternate.bidi = bidi;
+    }
+
+    fn select_direction(&mut self, path: u16) {
+        let rtl = match path {
+            0 | 1 => false,
+            2 => true,
+            _ => return,
+        };
+        self.set_bidi(Bidi { rtl, ..self.bidi });
+        self.apply_bidi(true, false);
+    }
+
+    fn apply_bidi(&mut self, direction: bool, reordering: bool) {
+        let row = self.cursor.row;
+        let continued = match row.checked_sub(1) {
+            Some(above) => self.active().rows[above].wrapped,
+            None => {
+                let len = self.scrollback.len();
+                let last = len.checked_sub(1).and_then(|i| self.scrollback.get(i));
+                !self.alternate_active && last.is_some_and(|row| row.wrapped)
+            }
+        };
+        if self.cursor.col != 0 || continued {
+            return;
+        }
+        let current = self.bidi;
+        let rows = &mut self.grid().rows;
+        for row in &mut rows[row..] {
+            if direction {
+                row.bidi.rtl = current.rtl;
+            }
+            if reordering {
+                row.bidi.implicit = current.implicit;
+            }
+            if !row.wrapped {
+                break;
+            }
+        }
     }
 
     fn sgr(&mut self, params: &Params) {
@@ -1744,6 +1851,7 @@ impl Perform for State {
                 if self.modes.newline {
                     self.carriage_return();
                 }
+                self.apply_bidi(true, true);
             }
             0x07 => self.push_event(Event::Bell),
             0x0d => self.carriage_return(),
@@ -1881,6 +1989,7 @@ impl Perform for State {
                 self.kitty_mut().pop(n);
             }
             ([b' '], 'q') => self.set_cursor_style(param(params, 0)),
+            ([b' '], 'k') => self.select_direction(param(params, 0)),
             ([b'!'], 'p') => self.soft_reset(),
             ([b'?'], 'W') if param(params, 0) == 5 => self.tabs = default_tabs(self.cols),
             ([], 'x') => self.terminal_parameters(param(params, 0)),
@@ -1896,10 +2005,14 @@ impl Perform for State {
         match (intermediates, byte) {
             ([], b'7') => self.save_cursor(),
             ([], b'8') => self.restore_cursor(),
-            ([], b'D') => self.index(),
+            ([], b'D') => {
+                self.index();
+                self.apply_bidi(true, true);
+            }
             ([], b'E') => {
                 self.index();
                 self.carriage_return();
+                self.apply_bidi(true, true);
             }
             ([], b'H') => self.tabs[self.cursor.col] = true,
             ([], b'M') => self.reverse_index(),

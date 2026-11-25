@@ -1,4 +1,5 @@
 use crate::{
+    bidi::Bidi,
     cell::{Cell, CellWidth, Style},
     cluster::{self, Clusters},
     reflow::Line,
@@ -10,6 +11,7 @@ pub(crate) struct Row {
     pub(crate) cells: Vec<Cell>,
     pub(crate) wrapped: bool,
     pub(crate) prompt: bool,
+    pub(crate) bidi: Bidi,
     pub(crate) damaged: bool,
     pub(crate) changed: u64,
     pub(crate) written: u16,
@@ -23,6 +25,7 @@ impl Row {
 
 pub(crate) struct Grid {
     pub(crate) rows: Vec<Row>,
+    pub(crate) bidi: Bidi,
     cols: usize,
     blanks: Vec<Cell>,
     next_id: u64,
@@ -33,6 +36,7 @@ impl Grid {
     pub(crate) fn new(cols: usize, rows: usize, first_id: u64) -> Grid {
         let mut grid = Grid {
             rows: Vec::with_capacity(rows),
+            bidi: Bidi::default(),
             cols,
             blanks: vec![Cell::default(); cols],
             next_id: first_id,
@@ -77,6 +81,7 @@ impl Grid {
             cells,
             wrapped: false,
             prompt: false,
+            bidi: self.bidi,
         });
         if plain {
             row.written = 0;
@@ -92,6 +97,7 @@ impl Grid {
             cells: line.cells,
             wrapped: line.wrapped,
             prompt: line.prompt,
+            bidi: line.bidi,
             damaged: true,
             changed: self.touch(),
             written: u16::MAX,
@@ -197,6 +203,7 @@ impl Grid {
             self.erase(row, 0, self.cols, style, clusters);
             self.set_wrapped(row, false);
             self.rows[row].prompt = false;
+            self.rows[row].bidi = self.bidi;
         }
     }
 

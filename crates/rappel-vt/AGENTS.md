@@ -80,6 +80,23 @@ it.
   clusters and widths of the grid, and marks the row, so that the next
   snapshot copies it again. It lays nothing while the cursor is out of
   the view.
+- A row keeps the direction and the BDSM of the terminal from when it
+  started (`Bidi`): when it scrolled in, when ED or EL erased it whole, or
+  when a line feed, SCP or BDSM came with the cursor at the start of its
+  paragraph, a run of rows joined by soft wraps. The first row of a
+  paragraph decides for all of it. A reflow gives every row of a line the
+  flags of its first row. ED 1 and ED 2 end at the last row of the
+  scrollback a paragraph that runs onto the screen.
+- A snapshot copies, beside the rows in view, the rows above and below
+  them of the paragraphs that the view shows part of, unless such a
+  paragraph has more than `MAX_PARAGRAPH_ROWS` rows, which shows as with
+  BDSM reset. The binary calls `Snapshot::reorder` after it lets the lock
+  go: it runs the Unicode Bidirectional Algorithm through unicode-bidi and
+  gives each row in view the order in which the screen shows its cells,
+  with the first cell of a wide character before its tail. It skips a
+  left-to-right paragraph without a character of the classes R, AL and AN,
+  keeps the order of a paragraph until one of its rows changes or comes
+  into view, and damages a row whose order changes.
 - A row keeps its id while it moves; a row scrolled in or reset gets a new
   one. Every change to the cells of a row goes through `Grid::row_mut` or
   `Grid::row_mut_until`, which mark the row damaged, so that the next
