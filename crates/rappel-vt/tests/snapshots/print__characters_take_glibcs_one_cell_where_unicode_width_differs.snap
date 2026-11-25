@@ -1,0 +1,10 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(12, 2,\nconcat!(\"\\u{995}\\u{9be}|\\u{ad}|\\u{17d8}|\\r\\n\",\n\"\\x1b[?2027l\\u{995}\\u{9be}|\\u{ad}|\\u{17d8}|\",))"
+---
+size 12x2
+cursor 1,7 visible Block
+ 0|কা|­|៘|      |
+ 1|কা|­|៘|     |
+cells
+ 0:0 cluster "ক\u{9be}"

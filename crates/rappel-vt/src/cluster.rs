@@ -11,6 +11,89 @@ const HANGUL_SYLLABLE: &str = "\u{ac00}";
 const VS16: char = '\u{fe0f}';
 const REGIONAL_INDICATORS: core::ops::RangeInclusive<char> = '\u{1f1e6}'..='\u{1f1ff}';
 
+const ONE_CELL: [char; 80] = [
+    '\u{ad}',
+    '\u{605}',
+    '\u{70f}',
+    '\u{890}',
+    '\u{891}',
+    '\u{8e2}',
+    '\u{9be}',
+    '\u{9d7}',
+    '\u{b3e}',
+    '\u{b57}',
+    '\u{bbe}',
+    '\u{bd7}',
+    '\u{cc0}',
+    '\u{cc2}',
+    '\u{cc7}',
+    '\u{cc8}',
+    '\u{cca}',
+    '\u{ccb}',
+    '\u{cd5}',
+    '\u{cd6}',
+    '\u{d3e}',
+    '\u{d4e}',
+    '\u{d57}',
+    '\u{dcf}',
+    '\u{ddf}',
+    '\u{1715}',
+    '\u{1734}',
+    '\u{17a4}',
+    '\u{17d8}',
+    '\u{1b35}',
+    '\u{1b3b}',
+    '\u{1b3d}',
+    '\u{1b43}',
+    '\u{1b44}',
+    '\u{1baa}',
+    '\u{1bf2}',
+    '\u{1bf3}',
+    '\u{a8fa}',
+    '\u{a953}',
+    '\u{a9c0}',
+    '\u{111c0}',
+    '\u{111c2}',
+    '\u{111c3}',
+    '\u{11235}',
+    '\u{1133e}',
+    '\u{1134d}',
+    '\u{11357}',
+    '\u{113b8}',
+    '\u{113c2}',
+    '\u{113c5}',
+    '\u{113c7}',
+    '\u{113c8}',
+    '\u{113c9}',
+    '\u{113cf}',
+    '\u{113d1}',
+    '\u{114b0}',
+    '\u{114bd}',
+    '\u{115af}',
+    '\u{116b6}',
+    '\u{11930}',
+    '\u{1193d}',
+    '\u{1193f}',
+    '\u{11941}',
+    '\u{11a84}',
+    '\u{11a85}',
+    '\u{11a86}',
+    '\u{11a87}',
+    '\u{11a88}',
+    '\u{11a89}',
+    '\u{11d46}',
+    '\u{11f02}',
+    '\u{11f41}',
+    '\u{1d165}',
+    '\u{1d166}',
+    '\u{1d16d}',
+    '\u{1d16e}',
+    '\u{1d16f}',
+    '\u{1d170}',
+    '\u{1d171}',
+    '\u{1d172}',
+];
+
 pub(crate) struct Clusters {
     text: String,
     spans: Vec<Range<usize>>,
@@ -194,7 +277,7 @@ fn boundary(before: &str, c: char, after: &str, scratch: &mut String) -> bool {
 }
 
 fn width(c: char) -> Option<usize> {
-    if (' '..='~').contains(&c) {
+    if (' '..='~').contains(&c) || ONE_CELL.binary_search(&c).is_ok() {
         return Some(1);
     }
     c.width().map(|w| w.min(2))
@@ -258,13 +341,14 @@ pub(crate) fn widens(base: char, rest: &str, c: char, scratch: &mut String) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{Chars, Class, Clusters, joins, widens, width};
+    use super::{Chars, Class, Clusters, ONE_CELL, joins, widens, width};
     use crate::{
         cell::{Cell, CellWidth, Style},
         grid::Row,
     };
     use std::ops::Range;
     use unicode_segmentation::GraphemeCursor;
+    use unicode_width::UnicodeWidthChar;
 
     fn split(text: &str) -> (char, &str) {
         let mut chars = text.chars();
@@ -303,19 +387,35 @@ mod tests {
         }
     }
 
-    // Widths come from unicode-width per character, capped at two cells, and
-    // controls have none.
+    // Widths come from unicode-width per character, except where glibc's
+    // wcwidth gives one cell and unicode-width another, and controls have
+    // none.
     #[test]
-    fn width_caps_at_two_cells() {
+    fn width_follows_unicode_width_and_glibc() {
         // ASCII and a CJK ideograph.
         assert_eq!(width('a'), Some(1));
         assert_eq!(width('\u{4e00}'), Some(2));
         // A combining acute accent takes no cell of its own.
         assert_eq!(width('\u{301}'), Some(0));
-        // KHMER SIGN BEYYAL is three cells wide in unicode-width.
-        assert_eq!(width('\u{17d8}'), Some(2));
+        // The Bengali vowel sign AA and the soft hyphen, which unicode-width
+        // gives no width, and KHMER SIGN BEYYAL, which it gives three cells,
+        // take the one cell that glibc gives them.
+        assert_eq!(width('\u{9be}'), Some(1));
+        assert_eq!(width('\u{ad}'), Some(1));
+        assert_eq!(width('\u{17d8}'), Some(1));
         // DEL and other controls have no width.
         assert_eq!(width('\u{7f}'), None);
+    }
+
+    // The table of glibc's widths is sorted, so that a binary search finds
+    // each of its characters, and holds only characters to which
+    // unicode-width gives other than one cell.
+    #[test]
+    fn one_cell_holds_only_where_unicode_width_differs() {
+        assert!(ONE_CELL.is_sorted_by(|a, b| a < b));
+        for c in ONE_CELL {
+            assert_ne!(c.width(), Some(1), "{c:?}");
+        }
     }
 
     // A character joins the cell before it when UAX #29 puts no boundary
