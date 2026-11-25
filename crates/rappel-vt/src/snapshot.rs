@@ -1,4 +1,5 @@
 use crate::{
+    bidi,
     cell::{Attrs, Cell, CellWidth, Style, Underline},
     cluster::{Clusters, MAX_CLUSTER_CHARS, cluster_width},
     grid::Row,
@@ -223,7 +224,11 @@ impl Snapshot {
         let mut scratch = String::new();
         let clusters: Vec<(usize, &str, usize)> = text
             .grapheme_indices(true)
-            .filter(|(_, cluster)| !cluster.chars().any(char::is_control))
+            .filter(|(_, cluster)| {
+                !cluster
+                    .chars()
+                    .any(|c| c.is_control() || bidi::directional(c))
+            })
             .map(|(at, cluster)| (at, cluster, cluster_width(cluster, &mut scratch)))
             .collect();
         if clusters.is_empty() || cols == 0 {
@@ -507,6 +512,22 @@ mod tests {
             [CellWidth::Wide, CellWidth::WideTail, CellWidth::Narrow]
         );
         assert_eq!(snap.cursor().col, 3);
+    }
+
+    // Exercises a preedit with directional formatting characters: they
+    // never reach a cell, as in the grid, and take no column.
+    // Simulates an input method that composes text with a right-to-left
+    // override.
+    #[test]
+    fn drops_directional_formatting_characters_from_the_preedit() {
+        let mut term = Terminal::new(6, 1);
+        let mut snap = Snapshot::default();
+        term.snapshot(&mut snap);
+        // Lay two letters around an override, with the caret at the end.
+        let preedit = "a\u{202e}b";
+        snap.show_preedit(preedit, Some(preedit.len()..preedit.len()));
+        assert_eq!(text(&snap.rows[0]), "ab    ");
+        assert_eq!(snap.cursor().col, 2);
     }
 
     // Exercises a preedit that does not start on the second half of a wide

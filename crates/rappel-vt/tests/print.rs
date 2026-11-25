@@ -360,6 +360,26 @@ fn mode_2027_off_joins_only_zero_width_characters() {
     ));
 }
 
+// Exercises the directional formatting characters: they never reach a
+// cell, with mode 2027 set or reset, so they join no cell and take none.
+// Simulates text that carries a right-to-left override, a right-to-left
+// mark and an isolate.
+#[test]
+fn directional_formatting_characters_are_dropped() {
+    let mut term = Terminal::new(6, 2);
+    // Print an override inside a word, then reset mode 2027 and print an
+    // override, a mark and an isolate after a letter.
+    term.advance("AB\u{202e}CD\r\n\x1b[?2027lE\u{202e}\u{200f}\u{2067}F".as_bytes());
+    assert_eq!(texts(&mut term), ["ABCD", "EF"]);
+    let mut snap = Snapshot::default();
+    term.snapshot(&mut snap);
+    let rows = snap.rows();
+    assert!(
+        rows.iter()
+            .all(|row| row.cells().iter().all(|cell| !cell.joined()))
+    );
+}
+
 // Exercises the characters to which glibc's wcwidth gives one cell and
 // unicode-width another: the Bengali vowel sign AA joins its letter, and
 // the soft hyphen and KHMER SIGN BEYYAL take one cell each. With mode 2027
