@@ -199,7 +199,11 @@ snapshot under a short lock (`Terminal::snapshot`, vision 7). The IO thread
 of the binary feeds `rappel-vt` what the shell prints ([Threads](#threads)).
 
 A snapshot also holds the rows above and below the view of a paragraph, a
-run of rows joined by soft wraps, that the view shows part of.
+run of rows joined by soft wraps, that the view shows part of. Once the
+lock is let go, the main loop gives each row the order in which the screen
+shows its cells, which puts Hebrew and Arabic text from right to left
+(`Snapshot::reorder`, vision 10.4). The terminal view does not draw in
+that order yet (Unicode plan, step 8).
 
 The view shows the screen, or older rows of the scrollback when the wheel,
 the touchpad or a key that scrolls the view (`docs/keyboard.md`) scrolls
@@ -1254,7 +1258,8 @@ flowchart LR
 | store    | the binary (`Keeper::start`)      | Writes the tabs of the band, with their ids, places, names and directories, and the active tab, to the SQLite database of `rappel-store`, since a write can take longer than a frame. Takes from the main loop only the last session that it handed over. When rappel quits, the main thread hands it the session once more and waits for it to be written before the thread ends                                                                                                                                                                                                                                                                                                                                                   |
 
 - **The main thread never parses.** It copies the rows that changed under a
-  short lock, so a flood of output cannot freeze the band. The lock is
+  short lock, so a flood of output cannot freeze the band, and orders
+  right-to-left text after it lets the lock go. The lock is
   fair: when one thread lets it go while the other waits, it goes to the
   one that waits, so neither thread can keep it
   ([FairMutex](https://docs.rs/parking_lot/0.12.5/parking_lot/type.FairMutex.html),
@@ -1355,6 +1360,7 @@ classDiagram
         <<rappel-vt>>
         +rows()
         +cursor()
+        +reorder()
     }
     class TerminalView {
         <<rappel-ui>>
