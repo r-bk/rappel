@@ -231,6 +231,12 @@ many cells it takes and whether it joins a cell already written
   A character that Unicode calls ambiguous, wide in East Asian text and
   narrow in other text, takes one cell
   ([lib.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/lib.rs#L207-L209)).
+  The shell places the cursor by the width that glibc's `wcwidth` gives
+  each character
+  ([rlmbutil.h](https://git.savannah.gnu.org/cgit/readline.git/tree/rlmbutil.h?h=readline-8.3#n143)),
+  so where glibc gives one cell and unicode-width another, rappel takes
+  one cell too: 80 characters, most of them signs that extend the letter
+  before them, such as the Bengali vowel sign U+09BE (`ONE_CELL`).
   rappel caps the width at two cells. It drops a character that has no
   width, a control, and a character of width 0 that joins no cell, such as
   a combining accent right after a control or an escape sequence.

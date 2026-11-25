@@ -323,6 +323,27 @@ fn mode_2027_off_joins_only_zero_width_characters() {
     ));
 }
 
+// Exercises the characters to which glibc's wcwidth gives one cell and
+// unicode-width another: the Bengali vowel sign AA joins its letter, and
+// the soft hyphen and KHMER SIGN BEYYAL take one cell each. With mode 2027
+// reset, the vowel sign takes a cell of its own.
+// Simulates Bengali and Khmer text and a hyphenation hint, printed with
+// grapheme clustering on and off.
+#[test]
+fn characters_take_glibcs_one_cell_where_unicode_width_differs() {
+    assert_snapshot!(run(
+        12,
+        2,
+        concat!(
+            // Mode 2027 set: the Bengali letter KA with the vowel sign AA,
+            // the soft hyphen and KHMER SIGN BEYYAL.
+            "\u{995}\u{9be}|\u{ad}|\u{17d8}|\r\n",
+            // The same with mode 2027 reset.
+            "\x1b[?2027l\u{995}\u{9be}|\u{ad}|\u{17d8}|",
+        )
+    ));
+}
+
 // Exercises the cap on the size of a cluster: a cell keeps at most 32 code
 // points and drops the rest.
 // Simulates text stacked with combining marks.
