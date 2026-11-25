@@ -95,8 +95,10 @@ next, since the tests of the later steps print what they change.
      grew from one cell to two, a flag and VS16 included, leaves in the
      first cell the characters that fill one cell: the first character and
      those without width after it, VS16 left out. The shell erased only the
-     characters of the second column, so its letter stays on the screen. A
-     wide character is still blanked whole (`split_wide` in
+     characters of the second column, so its letter stays on the screen.
+     So does an insertion that pushes the second cell past the right
+     margin, and a resize of the alternate screen that cuts it off. A wide
+     character is still blanked whole (`split_wide` in
      `crates/rappel-vt/src/grid.rs`).
    - With mode 2027 reset only characters without width join a cell, so
      the sum changes nothing there, but the 80 characters change as with
@@ -109,7 +111,8 @@ next, since the tests of the later steps print what they change.
      followed by an erase and a deletion on its second cell (`CSI K`,
      `CSI P`). Others print Bengali U+0995 U+09BE, the soft hyphen and
      U+17D8, with mode 2027 set and reset. The list of step 2 loses the
-     failures that this fixes.
+     failures that this fixes, and gains the graphemes to which ucs-detect
+     gives fewer cells than glibc (Measurements).
 4. **`rappel-vt`: test the Unicode cases of Ghostty.** The cases of
    Ghostty's terminal tests on wide characters, grapheme clusters, VS15 and
    VS16, mode 2027 and zero-width characters become tests of `rappel-vt`
@@ -308,7 +311,11 @@ what differs here.
 - From step 3 a narrow character followed by a character with a width
   takes two cells, and at the right margin wraps to the next row: a
   spacing mark, an Indic conjunct, a skin tone, two narrow emoji joined by
-  U+200D, the Thai SARA AM. Until now it took one.
+  U+200D, the Thai SARA AM, an Arabic number sign and its digit. Until now
+  it took one.
+- From step 3 the preedit of an input method takes the same widths: such
+  a cluster takes two cells there too, and the caret moves past both.
+  Until now it took one.
 - From step 3 the 80 characters that take glibc's width take one cell,
   with mode 2027 reset too. Until now a spacing mark that extends a
   cluster, such as U+09BE, a letter that comes before the one it belongs
@@ -316,7 +323,9 @@ what differs here.
   two.
 - From step 3 an erase or a write on the second cell of a cluster that grew
   from one cell to two, such as a flag or a heart with VS16, keeps its
-  first character in one cell. Until now it blanked both cells.
+  first character in one cell, and so does an insertion that pushes that
+  cell past the right margin, or a resize of the alternate screen that
+  cuts it off. Until now they blanked both cells.
 - From step 7 a row with right-to-left characters shows them from right
   to left. Until now it showed them in the order they arrived. `CSI 8 l`
   brings that order back.
@@ -381,6 +390,39 @@ and why they stay:
 - 21 characters take no cell where one is expected, and U+17A4 and U+17D8
   two. Step 3 gives them one cell, as glibc does.
 
+### ucs-detect at step 3
+
+ucs-detect 2.3.13 ran in the band of the harness with its defaults, as at
+step 2. The cells count as in the table of step 2.
+
+| Category  | Step 2  | Step 3  |
+| --------- | ------- | ------- |
+| wide      | 26/1529 | 26/1529 |
+| sri       | 26/26   | 26/26   |
+| sfz       | 0/5     | 0/5     |
+| ri        | 0/262   | 0/262   |
+| zwj       | 40/1445 | 0/1445  |
+| vs16      | 0/426   | 0/426   |
+| vs15      | 158/158 | 158/158 |
+| narrow    | 23/6589 | 0/6589  |
+| languages | 27/85   | 4/85    |
+| graphemes | 3584    | 104     |
+
+Each failure of step 2 that step 3 was to fix passes, and the lone
+regional indicators and the emoji with VS15 fail as decided (Decisions).
+The 104 graphemes are new failures: 71 of Khun in the Tai Tham script,
+22 of Sanskrit in the Grantha script, 10 of Javanese and 1 of Malayalam.
+
+- 103 take the cells that glibc's `wcwidth` adds up, as the shell counts
+  them, where ucs-detect expects fewer. Grantha U+11315 U+1134D, a letter
+  and a virama to which glibc gives a cell each, takes two cells where one
+  is expected, and the Tai Tham syllable U+1A20 U+1A6E U+1A60 U+1A2F
+  U+1A68 three where two are expected.
+- 1, the Tai Tham syllable U+1A23 U+1A55 U+1A6E U+1A60 U+1A26 U+1A68
+  U+1A75, takes three cells where ucs-detect expects two and glibc counts
+  four: glibc counts three columns for its first cluster, which rappel
+  caps at two cells (Known issues).
+
 ## Known issues
 
 - unicode-bidi, unicode-bidi-mirroring and unicode-joining-type hold the
@@ -401,7 +443,7 @@ and why they stay:
 
 - [x] Plan
 - [x] ucs-detect in the harness
-- [ ] Widths that match the shell
+- [x] Widths that match the shell
 - [ ] Ghostty's Unicode cases
 - [ ] Golden images of fallback fonts
 - [ ] A harness test of wide characters
