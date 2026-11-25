@@ -1752,6 +1752,7 @@ fn run(
         if let (true, Some(preedit)) = (typing, &preedit) {
             snapshot.show_preedit(&preedit.text, preedit.caret.clone());
         }
+        snapshot.reorder();
         blink.set_cursor(blink::Cursor::of(snapshot), now);
         blinked = blink.cursor_shown(now);
         view.set_cursor_shown(blinked);
