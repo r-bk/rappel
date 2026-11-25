@@ -49,6 +49,9 @@ follows where two of them disagree.
   character U+009B, does nothing, so it starts no sequence. Bytes that
   are not UTF-8 print as U+FFFD, and `DEL` is ignored.
 - `DCS`, `SOS`, `PM` and `APC` strings are read and ignored.
+- The directional formatting characters U+061C, U+200E, U+200F, U+202A
+  to U+202E and U+2066 to U+2069 are dropped, so they never reach a cell,
+  with mode 2027 set or reset (vision 10.4).
 - An OSC string keeps up to 64 KiB and 16 parameters. A string that
   fills either is dropped, since parts of it may be lost.
 

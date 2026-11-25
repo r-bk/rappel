@@ -59,6 +59,10 @@ it.
   and a new scrollback limit walk the rows at once. Whatever keeps cells
   outside these rows, such as a snapshot row or the copy of the
   selection, keeps their text, not their ids.
+- The directional formatting characters of UAX #9, such as U+202E
+  (`bidi::directional`), never reach a cell: `print_char` and
+  `Snapshot::show_preedit` drop them, so that text cannot use them to look
+  like other text (vision 10.4).
 - A `Wide` cell is always followed by its `WideTail`. Code that overwrites
   or moves cells calls `split_wide` first, so no cell keeps half of a wide
   character. A wide cell that loses one of its cells blanks the other,

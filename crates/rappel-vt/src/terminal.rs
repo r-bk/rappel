@@ -1,4 +1,5 @@
 use crate::{
+    bidi,
     cell::{Attrs, Cell, CellWidth, Color, Style, Underline},
     charset::Charset,
     cluster::{self, Chars, Class, Clusters, MAX_CLUSTER_CHARS},
@@ -1091,6 +1092,9 @@ impl State {
     fn print_char(&mut self, c: char) {
         let set = self.cursor.single.take().unwrap_or(self.cursor.gl);
         let c = self.cursor.charsets[set].map(c);
+        if bidi::directional(c) {
+            return;
+        }
         let (width, simple) = self.chars.width_and_simple(c, &mut self.scratch);
         let Some(width) = width else {
             return;

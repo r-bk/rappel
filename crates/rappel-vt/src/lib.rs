@@ -1,3 +1,4 @@
+mod bidi;
 mod cell;
 mod charset;
 mod cluster;
