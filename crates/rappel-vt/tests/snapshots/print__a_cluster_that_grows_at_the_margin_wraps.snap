@@ -1,0 +1,15 @@
+---
+source: crates/rappel-vt/tests/print.rs
+expression: "run(5, 4, \"abcd\\u{915}\\u{93e}\\r\\nabcd\\u{915}\\u{94d}\\u{937}\")"
+---
+size 5x4
+cursor 3,2 visible Block
+ 0|abcd | wrapped
+ 1|का   |
+ 2|abcd | wrapped
+ 3|क्ष   |
+cells
+ 0:4 pad
+ 1:0 wide "का"
+ 2:4 pad
+ 3:0 wide "क\u{94d}ष"

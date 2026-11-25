@@ -9,7 +9,6 @@ const BMP_CHARS: usize = 0x1_0000;
 const HANGUL_SYLLABLE: &str = "\u{ac00}";
 
 const VS16: char = '\u{fe0f}';
-const REGIONAL_INDICATORS: core::ops::RangeInclusive<char> = '\u{1f1e6}'..='\u{1f1ff}';
 
 const ONE_CELL: [char; 80] = [
     '\u{ad}',
@@ -320,28 +319,26 @@ pub(crate) fn cluster_width(cluster: &str, scratch: &mut String) -> usize {
     let Some(base) = chars.next() else {
         return 0;
     };
-    match chars.next() {
-        Some(c) if widens(base, "", c, scratch) => 2,
-        _ => width(base).unwrap_or(1).clamp(1, 2),
+    if chars.next() == Some(VS16) && emoji_look(base, scratch) {
+        return 2;
     }
+    cluster.chars().filter_map(width).sum::<usize>().clamp(1, 2)
 }
 
-pub(crate) fn widens(base: char, rest: &str, c: char, scratch: &mut String) -> bool {
-    if !rest.is_empty() {
-        return false;
-    }
-    if c == VS16 {
-        scratch.clear();
-        scratch.push(base);
-        scratch.push(VS16);
-        return scratch.width() == 2;
-    }
-    REGIONAL_INDICATORS.contains(&base) && REGIONAL_INDICATORS.contains(&c)
+pub(crate) fn widens(base: char, rest: &str, c: char, width: usize, scratch: &mut String) -> bool {
+    width > 0 || (c == VS16 && rest.is_empty() && emoji_look(base, scratch))
+}
+
+fn emoji_look(base: char, scratch: &mut String) -> bool {
+    scratch.clear();
+    scratch.push(base);
+    scratch.push(VS16);
+    scratch.width() == 2
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Chars, Class, Clusters, ONE_CELL, joins, widens, width};
+    use super::{Chars, Class, Clusters, ONE_CELL, cluster_width, joins, widens, width};
     use crate::{
         cell::{Cell, CellWidth, Style},
         grid::Row,
@@ -372,7 +369,7 @@ mod tests {
 
     fn widens_text(text: &str, c: char) -> bool {
         let (base, rest) = split(text);
-        widens(base, rest, c, &mut String::new())
+        widens(base, rest, c, width(c).unwrap_or(0), &mut String::new())
     }
 
     fn row(cells: Vec<Cell>) -> Row {
@@ -541,10 +538,10 @@ mod tests {
         }
     }
 
-    // VS16 right after a base with an emoji presentation, and a second
-    // regional indicator, make a narrow cell wide.
+    // A character with a width that joins a narrow cell makes it wide, and
+    // so does VS16 right after a base with an emoji presentation.
     #[test]
-    fn widens_on_vs16_and_flags() {
+    fn widens_on_a_width_and_on_vs16() {
         // HEAVY BLACK HEART is narrow alone and wide with VS16.
         assert!(widens_text("\u{2764}", '\u{fe0f}'));
         // A letter has no emoji presentation, so VS16 leaves it narrow.
@@ -555,6 +552,35 @@ mod tests {
         assert!(widens_text("\u{1f1fa}", '\u{1f1f8}'));
         // VS16 after a combining mark is not right after the base.
         assert!(!widens_text("\u{2764}\u{301}", '\u{fe0f}'));
+        // A spacing vowel sign widens the Devanagari letter KA, and a
+        // virama, which has no width, does not.
+        assert!(widens_text("\u{915}", '\u{93e}'));
+        assert!(!widens_text("\u{915}", '\u{94d}'));
+        // The letter after the virama widens the conjunct.
+        assert!(widens_text("\u{915}\u{94d}", '\u{937}'));
+    }
+
+    // A cluster takes the sum of the widths of its characters, at least one
+    // cell and at most two, and two cells when VS16 asks for the emoji look
+    // of its first character.
+    #[test]
+    fn cluster_width_adds_up_the_characters() {
+        let mut scratch = String::new();
+        let mut width_of = |cluster: &str| cluster_width(cluster, &mut scratch);
+        // A letter with an accent, and one with VS16.
+        assert_eq!(width_of("e\u{301}"), 1);
+        assert_eq!(width_of("a\u{fe0f}"), 1);
+        // A heart with VS16, and with VS15.
+        assert_eq!(width_of("\u{2764}\u{fe0f}"), 2);
+        assert_eq!(width_of("\u{2764}\u{fe0e}"), 1);
+        // A Devanagari letter with a vowel sign, a conjunct, a flag, and a
+        // family of three joined by U+200D.
+        assert_eq!(width_of("\u{915}\u{93e}"), 2);
+        assert_eq!(width_of("\u{915}\u{94d}\u{937}"), 2);
+        assert_eq!(width_of("\u{1f1fa}\u{1f1f8}"), 2);
+        assert_eq!(width_of("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"), 2);
+        // A lone combining accent.
+        assert_eq!(width_of("\u{301}"), 1);
     }
 
     // Each join gives a cell the text it had plus the new character, and a
