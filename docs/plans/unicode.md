@@ -177,12 +177,33 @@ next, since the tests of the later steps print what they change.
 6. **`rappel`: a harness test of wide characters through the PTY.** A
    fixture script prints CJK characters, a family emoji joined by U+200D, a
    flag, a letter with a combining accent and the Hindi cluster of step 3,
-   then a marker. The test reads the band and checks that each one shows
-   inside the cells it takes, and the marker in the column the shell
-   expects.
+   each followed by a space, then a full block as a marker. The test reads
+   the band and checks that each one shows inside the cells it takes, and
+   the marker in the column that their cells add up to, in
+   `crates/rappel/tests/wide.rs`.
    - The session installs the fixture fonts as fonts of the user, as the
-     test of COLRv1 emoji does, so the result does not depend on the fonts
-     of the machine.
+     test of COLRv1 emoji does, and a rule of fontconfig rejects every
+     other font, so the result does not depend on the fonts of the
+     machine. The monospace font of the desktop is Adwaita Mono 13.
+   - The marker, which rappel draws to fill its cell, gives the test the
+     size of a cell, so the test does not measure one through `Fonts` in
+     its own process, whose fontconfig sees the fonts of the machine.
+   - The checks tell each one from the hatched box that Adwaita Mono draws
+     for a missing glyph, one cell wide: each CJK character has ink in both
+     of its cells, the headline of the Hindi cluster runs across the line
+     between its cells, the flag shows a blue whose red lies below that of
+     the background, which text in the color of the foreground cannot
+     reach, and the boxes of a missing family reach the space after it. A
+     run with Adwaita Mono alone failed each of these.
+   - The marker lies in column 16, where rappel-vt puts it. glibc counts
+     the family emoji six columns, so the shell would expect it in column
+     20 (Known issues).
+   - The fixtures gain a subset of Noto Sans Devanagari with U+0915 and
+     U+093E, and one of the COLRv1 build of Noto Color Emoji with the
+     family of a man, a woman and a girl and the flags of Israel and
+     Liechtenstein. The COLRv1 subset that the fixtures had stays as it
+     was, since tests of `crates/rappel-text/src/colr.rs` pick colors of
+     its palette by their index, which a larger subset changes.
 7. **`rappel-vt`: right-to-left paragraphs.** The grid keeps the text in
    the order it arrived, and the snapshot that the UI draws gains for each
    row the order of its cells on the screen.
@@ -305,8 +326,10 @@ Before step 2 the developer installs ucs-detect. CONTRIBUTING.md lists it.
 | unicode-joining-type   | Apache-2.0        | 9    | The joining type of a letter, which says on which sides it joins; no dependency, `no_std`                                                                                                                                                                                                         |
 
 The golden images of steps 5, 8 and 9 use subsets of Noto Sans CJK, Noto
-Sans Hebrew and Noto Sans Arabic, under the OFL, cut down with fontTools to
-the characters of the tests and recorded in `THIRD_PARTY_NOTICES.md`.
+Sans Hebrew and Noto Sans Arabic, and the harness test of step 6 subsets of
+Noto Sans Devanagari and Noto Color Emoji, under the OFL, cut down with
+fontTools to the characters of the tests and recorded in
+`THIRD_PARTY_NOTICES.md`.
 ucs-detect, MIT, is a tool that the developer installs, not a dependency.
 
 ## Decisions and their reasons
@@ -489,7 +512,7 @@ The 104 graphemes are new failures: 71 of Khun in the Tai Tham script,
 - [x] Widths that match the shell
 - [x] Ghostty's Unicode cases
 - [x] Golden images of fallback fonts
-- [ ] A harness test of wide characters
+- [x] A harness test of wide characters
 - [ ] Right-to-left paragraphs
 - [ ] Rows in their screen order
 - [ ] Arabic letters joined
