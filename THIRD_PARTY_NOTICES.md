@@ -85,6 +85,10 @@
   - `src/font/sprite/draw/symbols_for_legacy_computing.zig` and
     `src/font/sprite/draw/geometric_shapes.zig`. Their symbols for legacy
     computing are adapted in `crates/rappel-text/src/drawn/legacy.rs`.
+  - `src/terminal/Terminal.zig` and `src/unicode/grapheme.zig`. Their test
+    cases on wide characters, grapheme clusters, VS15 and VS16, mode 2027
+    and zero-width characters are adapted in
+    `crates/rappel-vt/tests/ghostty.rs`.
 - License: MIT
 - Copyright and license:
 
