@@ -95,6 +95,54 @@ fn edits_split_wide_characters() {
     ));
 }
 
+// Exercises edits that start on the second cell of a cluster that grew
+// from one cell to two: its first cell keeps the characters that fill one
+// cell, the first one and those without a width after it, VS16 left out,
+// while a wide character still loses both cells.
+// Simulates a shell that erases, deletes and overwrites the second column
+// of a Hindi letter with its vowel sign, a conjunct, a flag and a heart
+// with VS16, as it counts their columns.
+#[test]
+fn edits_keep_the_first_cell_of_a_cluster_that_grew() {
+    assert_snapshot!(run(
+        6,
+        5,
+        concat!(
+            // Erase to the end of the row from the second cell of a Hindi
+            // letter with its vowel sign.
+            "\u{915}\u{93e}x\x1b[1;2H\x1b[K",
+            // Delete the second cell of a conjunct.
+            "\x1b[2;1H\u{915}\u{94d}\u{937}x\x1b[2;2H\x1b[P",
+            // Write a letter over the second cell of a flag.
+            "\x1b[3;1H\u{1f1fa}\u{1f1f8}x\x1b[3;2Hy",
+            // Erase one character on the second cell of a heart with VS16.
+            "\x1b[4;1H\u{2764}\u{fe0f}x\x1b[4;2H\x1b[X",
+            // Erase one character on the second cell of a CJK character.
+            "\x1b[5;1H\u{4e2d}x\x1b[5;2H\x1b[X",
+        )
+    ));
+}
+
+// Exercises insertions that cost a cluster that grew from one cell to two
+// its second cell: on that cell, and at the right margin, which an
+// insertion before the cluster pushes its second cell past. The first cell
+// stays in both.
+// Simulates a line editor that inserts text before Hindi words.
+#[test]
+fn insertions_keep_the_first_cell_of_a_cluster_that_grew() {
+    assert_snapshot!(run(
+        6,
+        2,
+        concat!(
+            // Insert a blank on the second cell of a letter with its vowel
+            // sign.
+            "\u{915}\u{93e}x\x1b[1;2H\x1b[@",
+            // Insert a blank at the start of a row that ends with one.
+            "\x1b[2;1Habcd\u{915}\u{93e}\x1b[2;1H\x1b[@",
+        )
+    ));
+}
+
 // Exercises IL and DL inside a scroll region: rows shift within the region
 // only, and the cursor goes to the first column.
 // Simulates an editor inserting and deleting lines with a status line below.

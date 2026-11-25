@@ -1,0 +1,14 @@
+---
+source: crates/rappel-vt/tests/resize.rs
+expression: "steps(6, 1, &[Print(\"\\x1b[?1049habc\\u{915}\\u{93e}\"), Resize(4, 1),])"
+---
+after "\u{1b}[?1049habcका"
+size 6x1
+cursor 0,5 visible Block
+ 0|abcका |
+cells
+ 0:3 wide "का"
+after resizing to 4x1
+size 4x1
+cursor 0,3 visible Block
+ 0|abcक|

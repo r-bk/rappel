@@ -125,6 +125,28 @@ impl Clusters {
         }
     }
 
+    pub(crate) fn keep_first(&mut self, cell: &mut Cell) {
+        let Some(span) = self.span(cell) else {
+            return;
+        };
+        let start = self.text.len();
+        let mut at = span.start;
+        while let Some(c) = self.text.get(at..span.end).and_then(|t| t.chars().next())
+            && width(c) == Some(0)
+        {
+            if c != VS16 {
+                self.text.extend_from_within(at..at + c.len_utf8());
+            }
+            at += c.len_utf8();
+        }
+        let cluster = if self.text.len() > start {
+            self.add(start).unwrap_or(0)
+        } else {
+            0
+        };
+        cell.set_cluster(cluster);
+    }
+
     pub(crate) fn full(&self) -> bool {
         self.size() > self.limit
     }
@@ -275,7 +297,7 @@ fn boundary(before: &str, c: char, after: &str, scratch: &mut String) -> bool {
     matches!(cursor.is_boundary(scratch, 0), Ok(true))
 }
 
-fn width(c: char) -> Option<usize> {
+pub(crate) fn width(c: char) -> Option<usize> {
     if (' '..='~').contains(&c) || ONE_CELL.binary_search(&c).is_ok() {
         return Some(1);
     }
@@ -599,6 +621,29 @@ mod tests {
         clusters.join(&mut cell, '\u{307}');
         assert_eq!(clusters.rest(&cell), "\u{301}\u{307}");
         assert!(cell.joined());
+    }
+
+    // Keeping the first cell of a cluster leaves the characters without a
+    // width right after the first one, without VS16, and drops the rest
+    // from the first character with a width on.
+    // Simulates the first cells of a conjunct, a heart with VS16, a keycap
+    // and a flag that lost their second cells.
+    #[test]
+    fn keep_first_keeps_what_fills_one_cell() {
+        let mut clusters = Clusters::new();
+        let mut kept = |text: &str| {
+            // Join the characters after the first one, then keep the first
+            // cell.
+            let (base, rest) = split(text);
+            let mut cell = Cell::new(base, Style::default(), CellWidth::Wide);
+            rest.chars().for_each(|c| clusters.join(&mut cell, c));
+            clusters.keep_first(&mut cell);
+            format!("{base}{}", clusters.rest(&cell))
+        };
+        assert_eq!(kept("\u{915}\u{94d}\u{937}"), "\u{915}\u{94d}");
+        assert_eq!(kept("\u{2764}\u{fe0f}"), "\u{2764}");
+        assert_eq!(kept("#\u{fe0f}\u{20e3}"), "#\u{20e3}");
+        assert_eq!(kept("\u{1f1fa}\u{1f1f8}"), "\u{1f1fa}");
     }
 
     // A collection keeps the text of every cell in the rows it walks, drops
