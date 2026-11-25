@@ -83,7 +83,7 @@ pub(crate) fn spawn(app_id: String, clicks: Sender<String>) -> Arc<Outbox> {
     let outbox = Arc::new(Outbox(Mutex::default()));
     let mail = outbox.clone();
     let spawned = thread::Builder::new()
-        .name("dbus".to_owned())
+        .name("dbus-notify".to_owned())
         .spawn(move || {
             if let Err(error) = zbus::block_on(run(&app_id, &mail, &clicks)) {
                 tracing::warn!(%error, "desktop notifications stopped, so rappel drops them");

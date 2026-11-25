@@ -15,7 +15,7 @@ pub enum Target {
 
 pub(crate) fn spawn(target: Target, token: Option<String>) {
     let spawned = thread::Builder::new()
-        .name("dbus".to_owned())
+        .name("dbus-link-open".to_owned())
         .spawn(move || {
             if let Err(error) = zbus::block_on(open(&target, token)) {
                 tracing::warn!(%error, "the desktop portal cannot open the link");
