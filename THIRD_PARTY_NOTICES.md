@@ -154,6 +154,27 @@
   Copyright 2022 Google Inc.
   ```
 
+## Noto Sans CJK
+
+- Project: Noto CJK, https://github.com/notofonts/noto-cjk
+- Commit: `523d033d6cb47f4a80c58a35753646f5c3608a78`, tag Sans2.004
+- Files: `Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf`, SHA-256
+  `2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b`, cut
+  down with fontTools to the Chinese U+4E2D and U+6587, the Japanese kana
+  U+304B and U+306A, and the Korean U+D55C and U+AE00, as
+  `pyftsubset NotoSansCJKsc-Regular.otf
+  --unicodes=U+4E2D,U+6587,U+304B,U+306A,U+D55C,U+AE00
+  --layout-features='*'`, and saved as
+  `crates/rappel-text/fixtures/fonts/NotoSansCJKsc-Subset.otf`, where it
+  serves tests only
+- License: SIL Open Font License 1.1, full text, `LICENSE` of that commit,
+  in `crates/rappel-text/fixtures/fonts/NotoSansCJK-LICENSE.txt`
+- Copyright, from the name table of the font:
+
+  ```text
+  © 2014-2021 Adobe (http://www.adobe.com/).
+  ```
+
 ## Windows Terminal
 
 - Project: Windows Terminal, https://github.com/microsoft/terminal
