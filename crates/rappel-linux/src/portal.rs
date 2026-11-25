@@ -36,7 +36,7 @@ pub struct Shortcut {
 
 pub(crate) fn spawn(app_id: String, shortcut: Shortcut, sender: Sender<Option<String>>) {
     let spawned = thread::Builder::new()
-        .name("dbus".to_owned())
+        .name("dbus-hotkey".to_owned())
         .spawn(move || {
             if let Err(error) = zbus::block_on(run(&app_id, &shortcut, &sender)) {
                 if error.kind() == HOTKEY_REFUSED {

@@ -353,7 +353,7 @@ impl Desktop {
 pub(crate) fn spawn(changes: Sender<Desktop>, shells: Option<Arc<Queue>>) {
     let fallback = (changes.clone(), shells.clone());
     let spawned = thread::Builder::new()
-        .name("dbus".to_owned())
+        .name("dbus-desktop".to_owned())
         .spawn(move || {
             let mut sent = false;
             let ran = zbus::block_on(run(&changes, shells.as_deref(), &mut sent));
