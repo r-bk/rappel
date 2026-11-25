@@ -117,15 +117,41 @@ next, since the tests of the later steps print what they change.
    Ghostty's terminal tests on wide characters, grapheme clusters, VS15 and
    VS16, mode 2027 and zero-width characters become tests of `rappel-vt`
    ([Terminal.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Terminal.zig),
-   [grapheme.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/unicode/grapheme.zig)).
-   - About 57 cases of `Terminal.zig` and 7 of `grapheme.zig`. Where
-     Ghostty asserts the kinds of its own cells, the tests check what
-     rappel's cells hold.
+   [grapheme.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/unicode/grapheme.zig)),
+   in `crates/rappel-vt/tests/ghostty.rs`.
+   - 58 cases of `Terminal.zig` and 6 of `grapheme.zig`, those of printing.
+     Where Ghostty asserts the kinds of its own cells, the tests check what
+     rappel's cells hold, and where a case is about the rows it marks
+     dirty, which rows of the snapshot are damaged.
+   - Ghostty's 34 cases of edits, line operations and resizes around wide
+     characters and clusters, such as `eraseChars` and `deleteChars`, stay
+     out of this step.
+   - Seven cases of printing are left out. Three, and half of another, set left and
+     right margins, which rappel does not support (`CSI s` in
+     `docs/sequences.md`); two fill a page of Ghostty's memory, one prints
+     a placeholder of kitty's graphics, and one gives code points above
+     U+10FFFF, which UTF-8 cannot carry.
    - Some cases expect what this plan decides otherwise: VS15 makes a wide
      emoji narrow, a lone regional indicator takes two cells, a skin tone
      after a character that is not an emoji starts a cell of its own, and
      a prepended mark starts a cluster of its own. The tests expect
      rappel's result, and say what Ghostty does.
+   - The cases found more differences, and the tests expect rappel's
+     result there too:
+     - Every control character and escape sequence ends a cluster, so a
+       mark or a selector after one joins nothing and is dropped (Known
+       issues).
+     - A selector that does not apply, such as VS16 after `x`, stays in
+       the cell, since UAX #29 joins it. Ghostty drops it.
+     - The pad that a wide character leaves when it moves to the next row
+       has no OSC 8 link. Ghostty links it.
+     - The blank that replaces the tail of a wide character keeps its
+       background, as VTE keeps the style of that cell
+       ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L2752-L2760)).
+       Ghostty drops it.
+     - A terminal asked for one column takes two.
+     - A cell keeps 32 code points, where Ghostty keeps the first and 64
+       more.
    - `THIRD_PARTY_NOTICES.md` adds the two files to the entry of Ghostty.
 5. **`rappel-ui`: golden images of fallback fonts.** A row of ASCII, CJK
    characters and emoji is drawn through `Fonts` into an image on the CPU,
@@ -438,13 +464,19 @@ The 104 graphemes are new failures: 71 of Khun in the Tai Tham script,
   the width of unicode-width: U+3248 to U+324F take one cell, as
   ucs-detect expects, and two in glibc; U+302E, U+302F, U+16FF0 and
   U+16FF1 none, and two in glibc; U+2D7F one, and none in glibc.
+- rappel ends a cluster at every control character and escape sequence,
+  each of which clears the cell that the next character could join
+  (`end_text` in `crates/rappel-vt/src/terminal.rs`). So a mark or a
+  selector that comes after one, such as after SS2 or SCS, joins nothing
+  and is dropped. Ghostty joins it to the cell before, as its cases show
+  (`crates/rappel-vt/tests/ghostty.rs`).
 
 ## Progress
 
 - [x] Plan
 - [x] ucs-detect in the harness
 - [x] Widths that match the shell
-- [ ] Ghostty's Unicode cases
+- [x] Ghostty's Unicode cases
 - [ ] Golden images of fallback fonts
 - [ ] A harness test of wide characters
 - [ ] Right-to-left paragraphs
