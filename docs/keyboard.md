@@ -726,12 +726,13 @@ which Mutter 50 serves in version 1 and Mutter 51 in version 2
    its caret, and a part that the input method selects shows reversed
    (`Snapshot::show_preedit` in `crates/rappel-vt/src/snapshot.rs`). The
    fields show no preedit.
-5. **rappel tells where the caret is.** It sends the cell of the cursor,
-   or the field, as the cursor rectangle, so that the window of
-   candidates opens next to it: when it enables text input, as a preedit
-   starts, and before each frame while the preedit shows. GNOME Shell
-   passes each rectangle through IBus to that window, so a rectangle for
-   every key typed would slow every key.
+5. **rappel tells where the caret is.** It sends the cell where the cursor
+   shows, which on a row with right-to-left text need not be its column
+   in the text, or the field, as the cursor rectangle, so that the window
+   of candidates opens next to it: when it enables text input, as a
+   preedit starts, and before each frame while the preedit shows. GNOME
+   Shell passes each rectangle through IBus to that window, so a rectangle
+   for every key typed would slow every key.
 
 A dead key on a German layout, then e, while the shell waits for a
 command, as the harness test `types_text_from_the_input_method` in
