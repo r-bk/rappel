@@ -118,6 +118,10 @@ impl SnapshotRow {
             .unwrap_or(col)
     }
 
+    pub fn text_col(&self, col: usize) -> usize {
+        self.order.get(col).map_or(col, |&at| usize::from(at))
+    }
+
     fn take_cells(&mut self) -> SnapshotRow {
         SnapshotRow {
             cells: std::mem::take(&mut self.cells),

@@ -103,6 +103,30 @@ fn gives_the_column_of_the_screen_of_each_cell() {
     assert_eq!(snap.rows()[0].screen_col(9), 9);
 }
 
+// Exercises the cell of the text that shows in a column of the screen,
+// which the binary uses to map the pointer back to the text.
+// Simulates a Latin word and three Hebrew letters, then a row of ASCII,
+// whose columns show their own cells.
+#[test]
+fn gives_the_cell_of_the_text_in_each_column_of_the_screen() {
+    let mut term = Terminal::new(8, 2);
+    let mut snap = Snapshot::default();
+    // Print the word and the letters, then the ASCII row.
+    term.advance(hebrew("AB abc\r\nAB").as_bytes());
+    screen(&mut term, &mut snap);
+    // The column of the last letter shows the first one, and each column
+    // gives back the cell whose screen column it is.
+    let row = &snap.rows()[0];
+    let cols: Vec<usize> = (0..8).map(|col| row.text_col(col)).collect();
+    assert_eq!(cols, [0, 1, 2, 5, 4, 3, 6, 7]);
+    assert!((0..8).all(|col| row.screen_col(row.text_col(col)) == col));
+    // A row without right-to-left text keeps every column, as does a
+    // column past the end of a row.
+    let row = &snap.rows()[1];
+    assert!((0..8).all(|col| row.text_col(col) == col));
+    assert_eq!(snap.rows()[0].text_col(9), 9);
+}
+
 // Exercises Arabic letters before digits: Arabic-Indic digits, and
 // European digits that follow an Arabic letter, keep their order after the
 // word, which shows from right to left.
