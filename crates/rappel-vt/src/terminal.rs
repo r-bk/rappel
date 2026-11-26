@@ -1598,48 +1598,52 @@ impl State {
     }
 
     fn set_dec_modes(&mut self, params: &Params, on: bool) {
-        for param in params.iter() {
-            match param.first() {
-                Some(1) => self.keys.cursor = on,
-                Some(3) if self.modes.column_switch => self.switch_columns(),
-                Some(5) => self.modes.reverse_video = on,
-                Some(6) => {
-                    self.cursor.origin = on;
-                    self.goto(0, 0);
-                }
-                Some(7) => {
-                    self.modes.autowrap = on;
-                    self.cursor.wrap_next &= on;
-                }
-                Some(25) => self.modes.cursor_visible = on,
-                Some(40) => self.modes.column_switch = on,
-                Some(66) => self.keys.keypad = on,
-                Some(47) if on => self.enter_alternate(false, false),
-                Some(47) => self.leave_alternate(false, false),
-                Some(1047) if on => self.enter_alternate(false, false),
-                Some(1047) => self.leave_alternate(true, false),
-                Some(1048) if on => self.save_cursor(),
-                Some(1048) => self.restore_cursor(),
-                Some(1049) if on => self.enter_alternate(true, true),
-                Some(1049) => self.leave_alternate(false, true),
-                Some(1000) => self.mouse.set_tracking(Tracking::Click, on),
-                Some(1002) => self.mouse.set_tracking(Tracking::Drag, on),
-                Some(1003) => self.mouse.set_tracking(Tracking::Motion, on),
-                Some(1004) => {
-                    self.modes.focus_events = on;
-                    if on {
-                        self.report_focus();
-                    }
-                }
-                Some(1006) => self.mouse.sgr = on,
-                Some(1035) => self.keys.numeric_keypad = on,
-                Some(1243) => self.modes.swap_arrows = on,
-                Some(2004) => self.modes.bracketed_paste = on,
-                Some(2026) => self.modes.synchronized = on,
-                Some(2027) => self.modes.grapheme = on,
-                Some(2031) => self.modes.report_scheme = on,
-                _ => {}
+        for mode in params.iter().filter_map(|param| param.first().copied()) {
+            self.set_dec_mode(mode, on);
+        }
+    }
+
+    fn set_dec_mode(&mut self, mode: u16, on: bool) {
+        match mode {
+            1 => self.keys.cursor = on,
+            3 if self.modes.column_switch => self.switch_columns(),
+            5 => self.modes.reverse_video = on,
+            6 => {
+                self.cursor.origin = on;
+                self.goto(0, 0);
             }
+            7 => {
+                self.modes.autowrap = on;
+                self.cursor.wrap_next &= on;
+            }
+            25 => self.modes.cursor_visible = on,
+            40 => self.modes.column_switch = on,
+            66 => self.keys.keypad = on,
+            47 if on => self.enter_alternate(false, false),
+            47 => self.leave_alternate(false, false),
+            1047 if on => self.enter_alternate(false, false),
+            1047 => self.leave_alternate(true, false),
+            1048 if on => self.save_cursor(),
+            1048 => self.restore_cursor(),
+            1049 if on => self.enter_alternate(true, true),
+            1049 => self.leave_alternate(false, true),
+            1000 => self.mouse.set_tracking(Tracking::Click, on),
+            1002 => self.mouse.set_tracking(Tracking::Drag, on),
+            1003 => self.mouse.set_tracking(Tracking::Motion, on),
+            1004 => {
+                self.modes.focus_events = on;
+                if on {
+                    self.report_focus();
+                }
+            }
+            1006 => self.mouse.sgr = on,
+            1035 => self.keys.numeric_keypad = on,
+            1243 => self.modes.swap_arrows = on,
+            2004 => self.modes.bracketed_paste = on,
+            2026 => self.modes.synchronized = on,
+            2027 => self.modes.grapheme = on,
+            2031 => self.modes.report_scheme = on,
+            _ => {}
         }
     }
 
