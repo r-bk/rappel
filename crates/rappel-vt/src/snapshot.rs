@@ -106,6 +106,13 @@ impl SnapshotRow {
         self.rtl.get(col).copied().unwrap_or(false)
     }
 
+    pub fn screen_col(&self, col: usize) -> usize {
+        self.order
+            .iter()
+            .position(|&at| usize::from(at) == col)
+            .unwrap_or(col)
+    }
+
     fn take_cells(&mut self) -> SnapshotRow {
         SnapshotRow {
             cells: std::mem::take(&mut self.cells),
