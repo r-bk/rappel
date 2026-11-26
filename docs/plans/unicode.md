@@ -325,20 +325,46 @@ next, since the tests of the later steps print what they change.
      whose golden image is the first to need it.
    - `docs/rendering.md` says how a row is reordered.
    - vtebench runs in the pull request, as in step 7.
-9. **`rappel-ui`: join Arabic letters.** Each cell is shaped with U+200D on
-   each side where the letter next to it joins it, so that the font picks
-   the initial, medial or final form, and with no ligature, so that each
-   letter keeps its cell, as in VTE
+9. **`rappel-vt` and `rappel-ui`: join Arabic letters.** Each cell is
+   shaped as if U+200D stood on each side where the letter next to it
+   joins it, so that the font picks the initial, medial or final form, and
+   with no ligature, so that each letter keeps its cell, as in VTE
    ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56)).
+   - `Snapshot::reorder` gives each cell the sides on which its letter
+     joins (`SnapshotRow::joins`), from the text of its paragraph, across
+     soft wraps, as the proposal shapes a paragraph before it splits it
+     into rows
+     ([basic modes](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/basic-modes.html))
+     and VTE does
+     ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L574-L578)).
+     The plan first had the terminal view join the letters of each row, but
+     only the snapshot holds the rows of a paragraph above and below the
+     view, so the joins come with the order. A row whose joins change is
+     damaged, as one whose order changes.
    - The joining type of each letter comes from unicode-joining-type, which
      holds the data of Unicode's
      [ArabicShaping.txt](https://www.unicode.org/Public/16.0.0/ucd/ArabicShaping.txt).
      A mark between two letters lets them join, as its transparent joining
-     type says.
-   - If harfrust ignores the joiner, the step shapes the run of Arabic
-     cells of a row together instead, with ligatures off, and gives each
-     cell the glyph of its letter.
-   - A golden image of an Arabic word.
+     type says, and so does a cell of transparent characters alone, such as
+     the soft hyphen.
+   - Only a paragraph that goes through the algorithm joins, so nothing
+     joins with BDSM reset or in a paragraph of more than 500 rows, as the
+     proposal leaves the shaping to the program in explicit mode. Only
+     cells at the same right-to-left level join, so Mongolian, which joins
+     from left to right, does not join: since a paragraph without
+     right-to-left letters skips the algorithm, it would otherwise join
+     only where such a letter stood elsewhere in its paragraph.
+   - harfrust reads text given as context before and after the text it
+     shapes, for the joining of Arabic letters, and shapes no glyph for it
+     ([arabic.rs](https://github.com/harfbuzz/harfrust/blob/0.15.0/harfrust/src/ot/shaper/arabic.rs#L307-L391)),
+     so `Shaper::shape_joined` in `rappel-text` gives it U+200D that way,
+     and the run of a row did not need to be shaped together.
+   - `Snapshot::reorder` reads the joining types of the cells in view and
+     of the letters next to them only. Over the whole paragraph they took
+     about 0.15 ms more in a paragraph of 499 rows (Measurements).
+   - The fixtures gain a subset of Noto Sans Arabic, under the OFL, and the
+     golden images of step 5 a row of the word salaam, whose seen, lam and
+     alef join, and whose lam and alef keep a cell each.
    - `docs/rendering.md` says how the letters join.
 10. **`rappel`: clicks and arrow keys in right-to-left text.**
     - A click, a drag and a mouse report map the cell under the pointer to
@@ -369,7 +395,7 @@ Before step 2 the developer installs ucs-detect. CONTRIBUTING.md lists it.
 | Crate                | License           | Step | Why                                                                                                                                                                                                                                                                                               |
 | -------------------- | ----------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | unicode-bidi         | MIT OR Apache-2.0 | 7    | The Unicode Bidirectional Algorithm, with no required dependency ([Cargo.toml](https://github.com/servo/unicode-bidi/blob/v0.3.18/Cargo.toml)). It leaves out mirroring and the order of combining characters ([lib.rs](https://github.com/servo/unicode-bidi/blob/v0.3.18/src/lib.rs#L589-L592)) |
-| unicode-joining-type | Apache-2.0        | 9    | The joining type of a letter, which says on which sides it joins; no dependency, `no_std`                                                                                                                                                                                                         |
+| unicode-joining-type | Apache-2.0        | 9    | The joining type of a letter, which says on which sides it joins, which neither unicode-bidi nor harfrust exposes; no dependency, `no_std`                                                                                                                                                        |
 
 The mirror images of step 8, which unicode-bidi leaves out, come from a
 table of BidiMirroring.txt in `rappel-ui`, not from a crate (step 8).
@@ -397,6 +423,8 @@ ucs-detect, MIT, is a tool that the developer installs, not a dependency.
 | No mirroring of box drawing characters                                      | Mode 2500 is reset by default in VTE ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1220-L1227))                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Mirror images come from a table of `rappel-ui`, not from a crate            | Chosen by the maintainer at step 8. unicode-bidi-mirroring, the crate this plan first named, misses 21 of the 428 mappings of Unicode 16, since it looks up the second character of a pair by binary search in a column that is not sorted ([lib.rs](https://github.com/RazrFalcon/unicode-bidi-mirroring/blob/v0.4.0/src/lib.rs#L375-L386)). The table holds the mappings of Unicode 18, as the widths do, and needs no dependency                                                                                                  |
 | Arabic letters join through U+200D in each cell, without ligatures          | Chosen by the maintainer. It keeps one glyph per cell and shaping per cell. VTE turns ligatures off, so lam and alef keep a cell each in Guake ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56))                                                                                                                                                                                                                                                                                                     |
+| Arabic letters join across soft wraps                                       | Chosen by the maintainer at step 9. The proposal shapes a paragraph before it splits it into rows ([basic modes](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/basic-modes.html)), and VTE does so ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L574-L578)). The plan first joined the letters of each row alone                                                                                                                                                                          |
+| Nothing joins with BDSM reset                                               | The proposal leaves the shaping to the program in explicit mode ([basic modes](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/basic-modes.html)). VTE joins letters there in the order of the screen, from right to left ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L161-L289))                                                                                                                                                                                                          |
 | A paragraph of more than 500 rows keeps its order                           | VTE's limit ([vtedefines.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L129-L130)); the algorithm runs over the whole paragraph on every change of it                                                                                                                                                                                                                                                                                                                                                       |
 | The UI thread runs the algorithm, after the copy                            | The copy under the lock stays short, and the IO thread parses as fast as before (vision 7 and 17)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Directional formatting characters are dropped with mode 2027 reset too      | Vision 10.4 lets them have no effect on the display. With mode 2027 set they were dropped already                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -455,7 +483,9 @@ what differs here.
   light up the cells of their text wherever those show, and the window of
   candidates of an input method opens next to the cell where the cursor
   shows. Until now each went to the column of the text.
-- From step 9 Arabic letters show joined. Until now each showed alone.
+- From step 9 Arabic letters show joined, across soft wraps too, and so
+  do the letters of the other right-to-left scripts that join, such as
+  Syriac and N'Ko. Until now each showed alone.
 - From step 10 a click, a drag and a mouse report on a reordered row go to
   the cell of the text that shows under the pointer. From step 8 until then
   they go to the cell of the text in the column of the pointer.
@@ -666,6 +696,28 @@ the five runs.
   letters of `unicode` lie in its line of more than 500 rows, which keeps
   its order (vtebench at step 7).
 
+### The joins at step 9
+
+The divan case `reorder` of step 7 ran with a third text, Arabic words,
+digits and Latin ones, on a build of step 9 and on one of the commit
+before it with the same case, one after the other, three times each, on
+2026-11-26 on the maintainer's laptop. Each range covers the medians of
+100 samples of the three runs.
+
+| Text of the paragraph               | Before step 9     | Step 9            |
+| ----------------------------------- | ----------------- | ----------------- |
+| Latin words and digits              | 33.9 to 36.9 us   | 35.8 to 38.3 us   |
+| Hebrew words, digits and Latin ones | 1.193 to 1.299 ms | 1.241 to 1.261 ms |
+| Arabic words, digits and Latin ones | 1.244 to 1.277 ms | 1.252 to 1.306 ms |
+
+- A first build read the joining types of every cell of the paragraph,
+  and took 1.399 to 1.415 ms with Hebrew text and 1.415 to 1.422 ms with
+  Arabic. Only the cells in view and the letters next to them need them.
+- vtebench did not run. The step adds work only to paragraphs that go
+  through the algorithm, which no benchmark of vtebench shows (vtebench at
+  step 7), and to each cell that the terminal view lays out, a look into
+  the joins of its row, which a row without them keeps empty.
+
 ## Known issues
 
 - unicode-bidi and unicode-joining-type hold the data of Unicode 16, while
@@ -687,6 +739,13 @@ the five runs.
   selector that comes after one, such as after SS2 or SCS, joins nothing
   and is dropped. Ghostty joins it to the cell before, as its cases show
   (`crates/rappel-vt/tests/ghostty.rs`).
+- A joined letter from a font that is not monospace, such as Noto Sans
+  Arabic, is narrower than its cell and lies at its left, so the strokes
+  between letters do not meet. VTE places such a glyph at the left of its
+  cell too
+  ([drawing-context.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/drawing-context.cc#L174-L177)).
+- Mongolian and Phags-pa, which join from left to right, show each letter
+  alone, since only right-to-left runs join.
 - A paragraph of more than 500 rows that goes on above the view takes its
   direction from the first row in view, since the snapshot copies none of
   its rows above the view, where VTE takes it from the row 500 rows above
@@ -704,7 +763,7 @@ the five runs.
 - [x] A harness test of wide characters
 - [x] Right-to-left paragraphs
 - [x] Rows in their screen order
-- [ ] Arabic letters joined
+- [x] Arabic letters joined
 - [ ] Clicks and arrow keys
 - [ ] What ucs-detect still reports
 - [ ] Measure again
