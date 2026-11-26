@@ -23,6 +23,7 @@ architecture and the roadmap.
 | `.githooks/`         | git hooks, enabled by `cargo xtask hooks`      |
 | `deny.toml`          | dependency policy, checked by cargo-deny       |
 | `.github/CODEOWNERS` | the default owner of every file                |
+| `CHANGELOG.md`       | what each release changes, for users           |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
 in `crates/<name>/`. A crate gets its own `AGENTS.md` with its invariants
@@ -148,6 +149,7 @@ The title is `topic: subject`.
   | `deps`                                                                                                    | dependency updates                                                 |
   | `docs`                                                                                                    | `docs/`, `AGENTS.md`, `CONTRIBUTING.md`                            |
   | `github`                                                                                                  | GitHub settings in `.github/`                                      |
+  | `changelog`                                                                                               | `CHANGELOG.md`                                                     |
 
 - A commit that changes no behaviour adds `coding:` as a second topic:
   `render: coding: extract atlas allocator`. Use it for extracting functions,
@@ -371,4 +373,21 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   today. A change to what it describes, such as the keymap, compose, the
   repeats, the key events, their encoding or the hotkey, updates it in the
   same pull request.
-- `CHANGELOG.md` starts with the first release, together with its rules.
+
+## Changelog
+
+- `CHANGELOG.md` tells the users of rappel what each release changes, in
+  the format of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+- Write for whoever uses rappel, not for whoever builds it: name the
+  setting they write and the behaviour they see, and leave out how the
+  change is made. A new or changed setting comes with an example.
+- An entry goes under `## [Unreleased]`, which the first entry after a
+  release opens again. An entry never names a version.
+- The commit that cuts a release seals its version: it renames
+  `## [Unreleased]` to the version and the day the release lands, and sets
+  the version in `Cargo.toml`. A sealed version is not changed afterwards.
+- Recording entries and sealing a version are two commits, even when they
+  land together: `changelog: record <what changed>` and
+  `changelog: seal <version>`.
+- A release is an annotated git tag named by its version, such as `0.1.0`,
+  on the commit that seals it.
