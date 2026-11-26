@@ -298,15 +298,31 @@ next, since the tests of the later steps print what they change.
      it.
 8. **`rappel-ui`: draw rows in their screen order.** `Layout::build` places
    each cell at the column of the screen order, a character with a mirror
-   image, such as a bracket, shows that image in a right-to-left run,
-   through unicode-bidi-mirroring, and a wide character keeps its two
-   cells.
+   image, such as a bracket, shows that image in a right-to-left run, and
+   a wide character keeps its two cells.
+   - The fills, the glyphs and the lines of a cell go where it shows, and
+     a run of fills joins only cells that lie next to each other on the
+     screen. The selection, the matches of a search and the hovered link
+     still name cells of the text, and light up wherever those show.
+   - The mirror images come from a table of rappel-ui that holds the 438
+     mappings of BidiMirroring.txt of Unicode 18
+     ([BidiMirroring.txt](https://www.unicode.org/Public/18.0.0/ucd/BidiMirroring.txt)),
+     not from unicode-bidi-mirroring, whose lookup misses 21 of the 428
+     mappings of Unicode 16, among them U+2265 and the brackets U+298F
+     and U+2990: it searches by binary search a column that is not sorted
+     ([lib.rs](https://github.com/RazrFalcon/unicode-bidi-mirroring/blob/v0.4.0/src/lib.rs#L375-L386)).
+     `THIRD_PARTY_NOTICES.md` records the data under the Unicode License
+     v3.
    - The cursor shows on the cell of its character, and the bar on the
      right edge of a cell of a right-to-left run, as in VTE
      ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L9804)).
-   - The fixtures gain subsets of Noto Sans Hebrew and Noto Sans Arabic,
-     under the OFL, and the golden images of step 5 gain a row of Hebrew
-     with digits and brackets.
+     The binary gives an input method the cell where the cursor shows,
+     so that its window of candidates opens next to the cursor
+     (`SnapshotRow::screen_col`).
+   - The fixtures gain a subset of Noto Sans Hebrew, under the OFL, and
+     the golden images of step 5 gain a row of two Hebrew words around a
+     number in brackets. The subset of Noto Sans Arabic comes with step 9,
+     whose golden image is the first to need it.
    - `docs/rendering.md` says how a row is reordered.
    - vtebench runs in the pull request, as in step 7.
 9. **`rappel-ui`: join Arabic letters.** Each cell is shaped with U+200D on
@@ -350,11 +366,13 @@ Before step 2 the developer installs ucs-detect. CONTRIBUTING.md lists it.
 
 ## Crates
 
-| Crate                  | License           | Step | Why                                                                                                                                                                                                                                                                                               |
-| ---------------------- | ----------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| unicode-bidi           | MIT OR Apache-2.0 | 7    | The Unicode Bidirectional Algorithm, with no required dependency ([Cargo.toml](https://github.com/servo/unicode-bidi/blob/v0.3.18/Cargo.toml)). It leaves out mirroring and the order of combining characters ([lib.rs](https://github.com/servo/unicode-bidi/blob/v0.3.18/src/lib.rs#L589-L592)) |
-| unicode-bidi-mirroring | MIT OR Apache-2.0 | 8    | The mirror image of a character, which unicode-bidi leaves out; no dependency, `no_std`                                                                                                                                                                                                           |
-| unicode-joining-type   | Apache-2.0        | 9    | The joining type of a letter, which says on which sides it joins; no dependency, `no_std`                                                                                                                                                                                                         |
+| Crate                | License           | Step | Why                                                                                                                                                                                                                                                                                               |
+| -------------------- | ----------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| unicode-bidi         | MIT OR Apache-2.0 | 7    | The Unicode Bidirectional Algorithm, with no required dependency ([Cargo.toml](https://github.com/servo/unicode-bidi/blob/v0.3.18/Cargo.toml)). It leaves out mirroring and the order of combining characters ([lib.rs](https://github.com/servo/unicode-bidi/blob/v0.3.18/src/lib.rs#L589-L592)) |
+| unicode-joining-type | Apache-2.0        | 9    | The joining type of a letter, which says on which sides it joins; no dependency, `no_std`                                                                                                                                                                                                         |
+
+The mirror images of step 8, which unicode-bidi leaves out, come from a
+table of BidiMirroring.txt in `rappel-ui`, not from a crate (step 8).
 
 The golden images of steps 5, 8 and 9 use subsets of Noto Sans CJK, Noto
 Sans Hebrew and Noto Sans Arabic, and the harness test of step 6 subsets of
@@ -377,6 +395,7 @@ ucs-detect, MIT, is a tool that the developer installs, not a dependency.
 | Clicks map back to the text, and the arrow keys swap                        | Chosen by the maintainer. VTE does both ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L1510-L1513), [L5443-L5486](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5443-L5486)), and the map of clicks is the map that hit-tests a reordered row anyway                                                                                                                                                                                                                                          |
 | No setting turns the reordering or the swap off                             | Neither changes text without right-to-left characters, a program turns them off with `CSI 8 l` and `CSI ? 1243 l`, and RIS and DECSTR bring back the defaults. The check of step 13 shows whether a setting is needed                                                                                                                                                                                                                                                                                                                |
 | No mirroring of box drawing characters                                      | Mode 2500 is reset by default in VTE ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1220-L1227))                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Mirror images come from a table of `rappel-ui`, not from a crate            | Chosen by the maintainer at step 8. unicode-bidi-mirroring, the crate this plan first named, misses 21 of the 428 mappings of Unicode 16, since it looks up the second character of a pair by binary search in a column that is not sorted ([lib.rs](https://github.com/RazrFalcon/unicode-bidi-mirroring/blob/v0.4.0/src/lib.rs#L375-L386)). The table holds the mappings of Unicode 18, as the widths do, and needs no dependency                                                                                                  |
 | Arabic letters join through U+200D in each cell, without ligatures          | Chosen by the maintainer. It keeps one glyph per cell and shaping per cell. VTE turns ligatures off, so lam and alef keep a cell each in Guake ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56))                                                                                                                                                                                                                                                                                                     |
 | A paragraph of more than 500 rows keeps its order                           | VTE's limit ([vtedefines.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vtedefines.hh#L129-L130)); the algorithm runs over the whole paragraph on every change of it                                                                                                                                                                                                                                                                                                                                                       |
 | The UI thread runs the algorithm, after the copy                            | The copy under the lock stays short, and the IO thread parses as fast as before (vision 7 and 17)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -430,6 +449,12 @@ what differs here.
   brings that order back.
 - From step 8 brackets and other characters with a mirror image show it in
   a right-to-left run.
+- From step 8 the cursor on a reordered row shows on the cell of its
+  character, wherever that shows, and a bar cursor in a right-to-left run
+  at the right edge of its cell. The selection and the matches of a search
+  light up the cells of their text wherever those show, and the window of
+  candidates of an input method opens next to the cell where the cursor
+  shows. Until now each went to the column of the text.
 - From step 9 Arabic letters show joined. Until now each showed alone.
 - From step 10 a click, a drag and a mouse report on a reordered row go to
   the cell of the text that shows under the pointer. From step 8 until then
@@ -585,10 +610,66 @@ as vtebench, and the times are the medians of 100 samples.
   ([lib.rs](https://github.com/servo/unicode-bidi/blob/v0.3.18/src/lib.rs#L783-L789)).
   Without the copy the Hebrew case took 1.19 ms, so the copy stays.
 
+### vtebench at step 8
+
+vtebench ran in the harness on 2026-11-26, as at step 7: a release build of
+step 8 and one of the commit before it, run one after the other, three
+times each, in window mode at 80 by 24. Each range covers the medians of
+the three runs.
+
+| Benchmark                     | Before step 8 | Step 8        |
+| ----------------------------- | ------------- | ------------- |
+| cursor_motion                 | 9 to 10 ms    | 9 to 10 ms    |
+| dense_cells                   | 8 ms          | 8 ms          |
+| light_cells                   | 4 ms          | 4 ms          |
+| medium_cells                  | 8 to 9 ms     | 8 ms          |
+| scrolling                     | 160 to 179 ms | 171 to 176 ms |
+| scrolling_bottom_region       | 150 to 170 ms | 158 to 165 ms |
+| scrolling_bottom_small_region | 150 to 166 ms | 156 to 167 ms |
+| scrolling_fullscreen          | 8 to 9 ms     | 8 ms          |
+| scrolling_top_region          | 158 to 193 ms | 160 to 182 ms |
+| scrolling_top_small_region    | 154 to 168 ms | 161 to 177 ms |
+| sync_medium_cells             | 8 to 9 ms     | 8 ms          |
+| unicode                       | 8 to 9 ms     | 8 to 13 ms    |
+
+The ranges overlap under every benchmark. The runs kept their samples, so
+their means could be compared too, and those overlap as well. Both builds
+slowed in their third run under `unicode`, the last benchmark of a run:
+the samples of the build before took 9.9 ms on average there, against 7.6
+and 8.7 ms in its other runs, and those of step 8 13.9 ms, against 7.8 and
+8.3 ms. Five more runs of each build of `unicode` alone slowed in both
+toward the end, to about 14 ms in the fifth, and their means overlap:
+
+| Benchmark | Before step 8  | Step 8         |
+| --------- | -------------- | -------------- |
+| unicode   | 8.2 to 14.4 ms | 9.1 to 14.0 ms |
+
+A first set of runs, of the branch before its review, had the medians of
+`scrolling` and `scrolling_bottom_region` apart, 176 to 181 against 184 to
+198 ms and 157 to 166 against 167 to 169 ms. Five more runs of each build
+of the five scrolling benchmarks alone, of the branch as it is, spread
+wider than that, and their means overlap. Each range covers the means of
+the five runs.
+
+| Benchmark                     | Before step 8     | Step 8            |
+| ----------------------------- | ----------------- | ----------------- |
+| scrolling                     | 184.3 to 241.6 ms | 175.4 to 224.4 ms |
+| scrolling_bottom_region       | 156.3 to 205.6 ms | 159.5 to 198.3 ms |
+| scrolling_bottom_small_region | 157.2 to 199.3 ms | 158.4 to 205.8 ms |
+| scrolling_top_region          | 156.1 to 190.8 ms | 163.6 to 205.4 ms |
+| scrolling_top_small_region    | 151.7 to 192.2 ms | 157.3 to 196.7 ms |
+
+- The step changes only how the UI thread lays out a row, after it lets
+  the lock go. A row without right-to-left text has an empty order, and
+  its cells are walked as before, with one look into that order each.
+- No benchmark of vtebench shows a reordered row: the right-to-left
+  letters of `unicode` lie in its line of more than 500 rows, which keeps
+  its order (vtebench at step 7).
+
 ## Known issues
 
-- unicode-bidi, unicode-bidi-mirroring and unicode-joining-type hold the
-  data of Unicode 16, while the widths come from Unicode 18
+- unicode-bidi and unicode-joining-type hold the data of Unicode 16, while
+  the widths and the mirror images come from Unicode 18
   ([tables.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/gen/tables.rs#L13-L15))
   and the clusters from Unicode 17. A right-to-left letter added after
   Unicode 16 shows from left to right.
@@ -622,7 +703,7 @@ as vtebench, and the times are the medians of 100 samples.
 - [x] Golden images of fallback fonts
 - [x] A harness test of wide characters
 - [x] Right-to-left paragraphs
-- [ ] Rows in their screen order
+- [x] Rows in their screen order
 - [ ] Arabic letters joined
 - [ ] Clicks and arrow keys
 - [ ] What ucs-detect still reports
