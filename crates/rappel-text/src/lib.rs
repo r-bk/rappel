@@ -35,5 +35,5 @@ pub use raster::{
     Antialias, Bitmap, Extents, Format, PHASES, Raster, RasterKind, Rasterizer, RenderOptions,
     Room, SubpixelOrder,
 };
-pub use shape::{ShapedGlyph, Shaper};
+pub use shape::{Joins, ShapedGlyph, Shaper};
 pub use skrifa_zeno::Skrifa;

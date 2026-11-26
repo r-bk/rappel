@@ -41,6 +41,10 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   The skrifa rasterizer draws outlines, the color bitmaps of CBDT and
   sbix and the layers of COLR, so embedded gray bitmaps change FreeType's
   glyphs alone.
+- `Shaper::shape_joined` shapes a cluster as if U+200D, the zero width
+  joiner, came before or after it, which harfrust reads as context and
+  shapes no glyph for, so that an Arabic letter shaped alone takes its
+  initial, medial or final form.
 - A face index follows fontconfig and FreeType: the low 16 bits pick the face
   in a collection, the high bits the named instance, counted from 1, with 0
   for the default instance.
