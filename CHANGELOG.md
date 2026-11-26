@@ -1,0 +1,58 @@
+# Changelog
+
+What each release of rappel changes, for those who use it. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+The first release, of a drop-down terminal for GNOME 50 and newer on
+Wayland. Install it from source, with Rust from
+[rustup](https://rustup.rs/), in a clone of rappel:
+
+```sh
+sudo apt install pkg-config libpipewire-0.3-dev libxkbcommon-dev libclang-dev
+cargo xtask install-dev
+```
+
+### Added
+
+- **Drop-down.** rappel starts with the session and waits hidden. A
+  hotkey shows and hides it: on the first start GNOME asks you to confirm
+  the key, F11 unless you pick another. `rappel toggle`, bound to a
+  custom shortcut of GNOME, does the same, and `rappel quit` ends rappel.
+  The band hides when it loses the focus, unless you set
+  `hide-on-focus-loss #false`.
+- **Window mode.** `rappel --window` opens an ordinary window instead.
+- **Tabs.** Open, close, rename and drag them, switch with Alt+1 to
+  Alt+9, and find one by its name in the tab list. They come back after a
+  restart with their names and working directories, unless
+  `restore-tabs #false`. Closing a tab or quitting while a program runs
+  in it asks first, unless `confirm-close #false`.
+- **Look.** rappel follows the desktop live: dark or light, the accent
+  color, high contrast, the fonts and their antialiasing, and reduced
+  motion. `opacity` makes the background translucent, and `blur #true`
+  blurs what shows through where the desktop offers blur.
+- **Text.** Color emoji, wide characters, and right-to-left text such as
+  Hebrew and Arabic.
+- **Terminal.** Scrollback with search and smooth scrolling from the
+  touchpad, the clipboard and the primary selection, links that open on
+  Ctrl+click, input methods, the kitty keyboard protocol, notifications
+  and progress from programs, and the bell.
+- **Top-bar icon.** A menu to show, hide and quit rappel, and an About
+  window with its version, where the desktop shows such icons.
+- **Configuration.** `$XDG_CONFIG_HOME/rappel/config.kdl`, by default
+  `~/.config/rappel/config.kdl`, applies as you save it, key bindings
+  included. `rappel config defaults` prints every setting with its
+  default. For example:
+
+  ```kdl
+  appearance {
+      placement height="50%"
+      opacity 0.9
+  }
+  keys {
+      bind "Ctrl+Shift+N" { new-tab }
+  }
+  ```
+
+[Unreleased]: https://github.com/r-bk/rappel/commits/main/
