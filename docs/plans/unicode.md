@@ -1,6 +1,6 @@
 # M7 Unicode: every script in its cells
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -12,11 +12,11 @@ anything but ASCII and emoji through the PTY, and rappel showed Hebrew and
 Arabic in the order they arrived, the Arabic letters unjoined.
 
 M7 is done when each failure that ucs-detect reports is fixed or recorded
-here as deliberate, and right-to-left text shows as in Guake.
+here as deliberate, and right-to-left text shows as in vision 10.4.
 
 ## What
 
-Fourteen steps, one pull request each, stacked where one builds on another.
+Thirteen steps, one pull request each, stacked where one builds on another.
 ucs-detect comes first, to record where rappel stands, and the widths
 next, since the tests of the later steps print what they change.
 
@@ -468,8 +468,6 @@ next, since the tests of the later steps print what they change.
       Under `dense_cells` it took 6% more, and the difference was gone with
       loops aligned in both builds, an alignment that the shipped build
       leaves to the compiler (terminal plan, Decisions).
-14. **Check.** The maintainer compares Hebrew, Arabic and mixed text in
-    rappel and in Guake, with the checklist below.
 
 Before step 2 the developer installs ucs-detect. CONTRIBUTING.md lists it.
 
@@ -509,7 +507,7 @@ ucs-detect, MIT, is a tool that the developer installs, not a dependency.
 | A mode restored without a save takes its default                            | Chosen by the maintainer at step 11, as in Ghostty ([modes.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/modes.zig#L165)). VTE resets it ([modes.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.hh#L246-L254)), which differs only for the modes that start set, where it would hide the cursor, stop autowrap or turn the swap off                                                                                                                                                                                                                              |
 | RIS forgets the saved modes and DECSTR keeps them                           | Chosen by the maintainer at step 11, as in Ghostty ([Terminal.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Terminal.zig#L5129), [Terminal.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Terminal.zig#L5157-L5170)). DECSTR keeps the modes that the program set, so it keeps their saved values too. VTE forgets them on both ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L10736)), since its DECSTR resets nearly all that RIS does ([vteseq.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L5883-L5898)) |
 | A restore keeps the saved value                                             | xterm restores from a one-level cache, as DECRC does ([ctlseqs](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1573-L1580)), and Ghostty keeps the value too ([modes.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/modes.zig#L57-L79)). VTE drops it ([modes.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.hh#L246-L254))                                                                                                                                                                           |
-| No setting turns the reordering or the swap off                             | Neither changes text without right-to-left characters, a program turns them off with `CSI 8 l` and `CSI ? 1243 l`, and RIS and DECSTR bring back the defaults. The check of step 14 shows whether a setting is needed                                                                                                                                                                                                                                                                                                                                                                                   |
+| No setting turns the reordering or the swap off                             | Neither changes text without right-to-left characters, a program turns them off with `CSI 8 l` and `CSI ? 1243 l`, and RIS and DECSTR bring back the defaults. The check against Guake, which vision 21 leaves for later, shows whether a setting is needed                                                                                                                                                                                                                                                                                                                                             |
 | No mirroring of box drawing characters                                      | Mode 2500 is reset by default in VTE ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1220-L1227))                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Mirror images come from a table of `rappel-ui`, not from a crate            | Chosen by the maintainer at step 8. unicode-bidi-mirroring, the crate this plan first named, misses 21 of the 428 mappings of Unicode 16, since it looks up the second character of a pair by binary search in a column that is not sorted ([lib.rs](https://github.com/RazrFalcon/unicode-bidi-mirroring/blob/v0.4.0/src/lib.rs#L375-L386)). The table holds the mappings of Unicode 18, as the widths do, and needs no dependency                                                                                                                                                                     |
 | Arabic letters join through U+200D in each cell, without ligatures          | Chosen by the maintainer. It keeps one glyph per cell and shaping per cell. VTE turns ligatures off, so lam and alef keep a cell each in Guake ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56))                                                                                                                                                                                                                                                                                                                                                                        |
@@ -520,6 +518,8 @@ ucs-detect, MIT, is a tool that the developer installs, not a dependency.
 | Directional formatting characters are dropped with mode 2027 reset too      | Vision 10.4 lets them have no effect on the display. With mode 2027 set they were dropped already                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## Check
+
+Vision 21 leaves this check for later.
 
 The maintainer runs these in rappel and in Guake, side by side, and records
 what differs here.
@@ -977,4 +977,3 @@ all three:
 - [x] Saving and restoring modes
 - [x] What ucs-detect still reports
 - [x] Measure again
-- [ ] Check
