@@ -1,0 +1,152 @@
+# A parser of rappel's own
+
+Status: in progress.
+
+## Why
+
+Under vtebench `cursor_motion` and `dense_cells` rappel trails foot, and
+vte, which takes each byte of an escape sequence alone through its state
+machine, takes the largest share of its IO thread (vision 17, terminal
+plan, measurements). vte also reads a missing parameter as 0, throws APC
+strings away, splits OSC strings into at most 16 parts and dispatches an
+OSC string even when CAN cancels it. ADR 0006 replaces it with a parser of rappel's
+own, written from the standards rather than after vte, with fast paths
+inside its one state machine.
+
+The plan is done when vte has left the build, each step has been measured,
+and vision 17 says where rappel stands against foot and Alacritty.
+
+## What
+
+Eight steps, one pull request each, stacked where one builds on another.
+Each step that changes the parser or the handlers is measured against the
+step before it, and dropped when no benchmark moves.
+
+1. **Plan.** This file, ADR 0006, and the vision: `rappel-vt` with its own
+   parser (6.1), the parser (11), and the DEC parser description among the
+   references (23).
+2. **`rappel-vt`: benchmarks of escape sequences.** divan cases that the
+   later steps compare with the step before, generated in code:
+   - a cursor move before each letter, as `cursor_motion` writes them
+     ([cursor_motion](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/cursor_motion/benchmark))
+   - an SGR with colors and attributes before each letter, as
+     `dense_cells` writes them
+     ([dense_cells](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/dense_cells/benchmark))
+   - lines of file names, each in an OSC 8 link, as `ls --hyperlink`
+     prints them
+3. **`rappel-vt`: a parser of rappel's own.** vte leaves.
+   - The states and transitions of the DEC parser description, one byte
+     at a time. Text is decoded up to the next ESC and handed over a
+     character at a time, as vte did, so that this step compares the two
+     machines alone.
+   - Parameters in an array of rappel's own, read by index, each with
+     whether it was given. The handlers read a missing one as 0, as
+     before.
+   - An OSC string reaches its handler whole, from a buffer on the heap
+     of at most 64 KiB that is kept between strings, and each handler
+     splits it itself.
+   - DCS payloads in slices, and SOS, PM and APC strings handed over.
+     rappel still ignores both.
+   - An incomplete UTF-8 character at the end of a read waits for the
+     next.
+   - Tests: each transition of the description, a corpus fed to a
+     recorder whole and split at every byte with the same actions, and
+     the fuzz target feeding each input whole to one `Terminal` and in
+     two pieces to another, with the same snapshots and replies.
+   - The parser first keeps vte's behaviour in the places that the hidden
+     behaviour changes list, and a commit of its own then makes each
+     change. Before vte leaves, a program outside the repository feeds the
+     fuzz corpus to vte and to that first parser, and each difference in
+     their actions is a bug of the new parser.
+   - vttest runs again in the harness, as in step 20 of the terminal plan.
+   - In `docs/sequences.md`, `docs/rendering.md`, the root and the crate's
+     `AGENTS.md`, and `deny.toml`, what they say of vte gives way to the
+     new parser and its limits. The `parse` benchmark, which drives vte
+     with a performer that does nothing, drives the new parser.
+4. **`rappel-vt`: text in runs.** A run of printable ASCII is found a word
+   at a time and handed to `put_ascii` as a slice of the read, so the
+   `run` buffer goes. Text other than ASCII is decoded up to the next
+   control. The step measures the scan written by hand against `wide`,
+   and takes the crate only if it is faster.
+5. **`rappel-vt`: whole CSI sequences at once.** A CSI whose final byte is
+   in the read goes through one loop over its private marker, digits, `;`,
+   `:` and final byte, and then to its handler. What the loop does not
+   cover, such as a control inside the sequence or more than 30 numbers,
+   goes through the machine from its ESC.
+6. **`rappel-vt`: strings at once.** The payload of an OSC, DCS or APC
+   string is taken up to the first byte that ends or cancels it, a word
+   at a time. The step also measures `memchr3` of memchr for the payloads
+   that only ESC, CAN and SUB end, and takes the crate only if it is
+   faster.
+7. **`rappel-vt`: handlers on the new parameters.** SGR and the cursor
+   moves read the array of step 3 directly, and the write of the single
+   letter after a cursor move, which cost about 20 cycles in `put_run`
+   (terminal plan, measurements), is trimmed.
+8. **Measure.** rappel against foot, Alacritty and Ptyxis with `measure`
+   in the harness, three runs, and vision 17 updated.
+
+## Crates
+
+| Crate  | License                   | Step | Why                                                                                                                    |
+| ------ | ------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| wide   | Zlib OR Apache-2.0 OR MIT | 4    | Only if it beats the scan written by hand: SIMD with a safe API on the stable toolchain, SSE2 on any x86-64 by default |
+| memchr | Unlicense OR MIT          | 6    | Only if `memchr3` beats the scan written by hand. It is in the build already, through regex                            |
+
+vte leaves in step 3, and arrayvec, which only vte pulled into
+`rappel-vt`, leaves the lock of its fuzz crate.
+
+## Decisions and their reasons
+
+| Decision                                                                                                         | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| rappel parses with a parser of its own                                                                           | Chosen by the maintainer: rappel does not follow vte where it can do better (ADR 0006)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| The parser is a module of `rappel-vt`, not a crate                                                               | `Terminal` is its only user, and the fuzz target and the benchmarks of the crate already drive it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| The parser is generic over a trait of the crate, which the terminal implements                                   | The tests drive the parser with a recorder of actions, and the calls inline into the parser as vte's did ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L109))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| The parser follows the DEC parser description, ECMA-48 and xterm, and xterm where they disagree                  | `TERM` names xterm (vision 11), so programs are written against xterm's parsing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| No code is adapted from vte or another parser                                                                    | The parser comes from the descriptions alone, so `THIRD_PARTY_NOTICES.md` needs no entry. Other parsers are read only to find out how they behave                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| A parameter keeps whether it was given, and the handlers read a missing one as 0                                 | ECMA-48 gives an empty parameter the default of its function ([ECMA-48](https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf) 5.4.2), and xterm keeps it apart from 0 ([charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/charproc.c#L3864-L3870)). No handler of rappel's tells them apart yet: XTMODKEYS returns modifyOtherKeys to level 1 either way (terminal plan, decisions), and rappel answers no XTWINOPS                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| A sequence keeps up to 30 numbers and ignores the rest, and still applies                                        | xterm's limit, which counts subparameters too ([ptyx.h](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ptyx.h#L425-L436)), and xterm still applies the sequence ([charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/charproc.c#L3864-L3870)). It adds the digits of the later numbers to the 30th ([charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/charproc.c#L3852-L3861)), where foot ignores the parameters past its 16 ([vt.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/vt.c#L315-L341)), as rappel does past 30. Ghostty drops a sequence past 24 ([Parser.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Parser.zig#L209), [L373-L375](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Parser.zig#L373-L375)) |
+| A number saturates at 65535                                                                                      | Every value that a handler takes fits, and the crate already promises no panic for any parameter up to 65535 (`crates/rappel-vt/AGENTS.md`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| A sequence keeps up to two intermediate bytes, its private marker included, and more ignore it                   | No sequence that rappel handles has more: DECRQM for DEC modes, `CSI ? Ps $ p`, has the most                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| An OSC string reaches its handler whole, and each handler splits it                                              | Each OSC splits its own way: OSC 7 and 8 take the rest of the string as a URI, `;` included, and OSC 52 takes exactly two fields. The cap of 16 parts goes with vte, and OSC 7 and 8 no longer join their parts again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| An OSC string keeps up to 64 KiB, its `;` included, and a longer one is dropped                                  | The cap bounds OSC 52 at about 48 KiB of text (terminal plan, decisions). The parser knows when it drops a byte, so a string of exactly 64 KiB is kept; vte's buffer left the `;` out and could not tell. On the heap the stack no longer sets the cap, and raising it is a decision of its own                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| CAN and SUB cancel a string without dispatching it                                                               | What `docs/sequences.md` says of them. Ghostty drops the string too ([osc.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/osc.zig#L1092-L1098)); vte dispatched it ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L407-L418))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ESC ends an OSC string and dispatches it, whatever byte follows                                                  | ST is `ESC \`, and the description leaves the string on its exit whatever enters next ([DEC parser](https://vt100.net/emu/dec_ansi_parser)). Ghostty does the same ([Parser.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Parser.zig#L274-L279))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| The bytes from 0x80 to 0xFF are payload inside DCS, OSC and APC strings                                          | UTF-8 text in a payload holds them, and rappel supports no 8-bit controls (`docs/sequences.md`). vte ended a DCS string at 0x9C ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L317-L338)); Ghostty keeps them as payload ([parse_table.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/parse_table.zig#L252-L262))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| SOS, PM and APC strings are handed over, and rappel ignores them                                                 | The kitty graphics protocol travels in APC ([graphics-protocol.rst](https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst#L256-L259)), and comes later (vision 21)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| A byte from 0x80 to 0x9F that is not part of UTF-8 does nothing, and other bytes that are not UTF-8 print U+FFFD | What `docs/sequences.md` says. foot ignores such a byte too ([vt.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/vt.c#L745-L756), [L761-L778](https://codeberg.org/dnkl/foot/src/tag/1.28.0/vt.c#L761-L778))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Fast paths run inside the one machine, on what a read holds whole                                                | A fast path outside the machine would need a second copy of it to know the state (ADR 0006)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Scans read a word at a time in safe Rust, and a SIMD crate comes in only where it is faster                      | `std::simd` is not stable ([lib.rs](https://github.com/rust-lang/rust/blob/1.100.0/library/core/src/lib.rs#L389-L397)), and the intrinsics of `core::arch` that load from memory take pointers, so they stay unsafe ([RELEASES.md](https://github.com/rust-lang/rust/blob/1.100.0/RELEASES.md#L1706)). A CSI holds 4 to 12 bytes of parameters, too few for vectors to pay                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Each step is measured as step 19 of the terminal plan measured its changes                                       | vtebench medians from the builds that ship, cycles with loops aligned on both sides (terminal plan, decisions)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+## Hidden behaviour changes
+
+- From step 3 CAN and SUB inside an OSC string cancel it. Until now the
+  string was dispatched, so `OSC 0 ; title CAN` set the title.
+- From step 3 an OSC string with 16 parts or more reaches its handler,
+  such as an OSC 8 link whose URI holds many `;`. Until now it was
+  dropped.
+- From step 3 the cap of 64 KiB of an OSC string counts its `;` too, and
+  a string of exactly 64 KiB is kept. Until now the cap left the `;` out,
+  and a string that reached it was dropped.
+- From step 3 a CSI with more than 30 numbers applies its first 30. Until
+  now one with 31 or 32 applied whole, and one with more did nothing.
+- From step 3 a DCS string ends only at its terminator. Until now the byte
+  0x9C ended it, as in U+00DC, whose UTF-8 is 0xC3 0x9C, and the rest of
+  its payload printed as text.
+
+## Measurements
+
+Step 2 records the divan cases at main, and each later step its own runs
+against the step before.
+
+## Progress
+
+- [x] Plan
+- [ ] Benchmarks of escape sequences
+- [ ] A parser of rappel's own
+- [ ] Text in runs
+- [ ] Whole CSI sequences at once
+- [ ] Strings at once
+- [ ] Handlers on the new parameters
+- [ ] Measure

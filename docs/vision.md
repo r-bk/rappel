@@ -258,7 +258,7 @@ starts. The planned set:
 | Crate            | Role                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `rappel` (bin)   | Wires the crates together. CLI, lifecycle, session save and restore                                                                                                                                                                                                                                                                                               |
-| `rappel-vt`      | Terminal state on top of the `vte` parser: dispatch of control sequences, grid, scrollback, modes, the selection. Also encodes keys and mouse events (legacy and kitty) from a neutral `KeyEvent`. No IO                                                                                                                                                          |
+| `rappel-vt`      | Terminal state and its parser (ADR 0006): dispatch of control sequences, grid, scrollback, modes, the selection. Also encodes keys and mouse events (legacy and kitty) from a neutral `KeyEvent`. No IO                                                                                                                                                           |
 | `rappel-pty`     | PTY and child process, through `pty-process`, which sets up the session and controlling terminal internally. ConPTY later                                                                                                                                                                                                                                         |
 | `rappel-store`   | The store of rappel's state, a SQLite database through `rusqlite`: the open tabs with their ids, places, names and directories (16), and later the history of the tabs (ADR 0005)                                                                                                                                                                                 |
 | `rappel-text`    | Font discovery, shaping, rasterization, glyph cache, procedurally drawn glyphs                                                                                                                                                                                                                                                                                    |
@@ -997,29 +997,27 @@ how much contrast and gamma correction changes the text, and keeps it off.
 
 ## 11. Terminal core
 
-- **Parser.** The [`vte`](https://crates.io/crates/vte) crate, the DEC-style
-  state machine that Alacritty publishes separately under MIT or Apache-2.0.
-  - It already has a fast path for printable text: a SIMD search for ESC,
-    then bulk UTF-8 decoding. It hands characters to `Perform::print` one at
-    a time, which costs under 4% of the time that `rappel-vt` takes per
-    character (terminal plan, measurements).
-  - Escape sequences get no such path: each of their bytes goes through
-    the state machine alone
-    ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L117-L127)).
-    Under vtebench `cursor_motion` and `dense_cells`, which are nearly all
-    escape sequences, that takes the largest share of the IO thread
-    (terminal plan, measurements).
-  - rappel uses the bare parser, not its optional `ansi` layer, and
-    dispatches control sequences itself. That keeps the kitty keyboard
-    protocol, mode 2027 and the other extensions under its own control.
-  - The dispatch and the terminal state never panic on any input, and are
-    fuzzed.
-  - With its default `std` feature, vte keeps an OSC string in memory
-    without a limit
-    ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L63-L64)).
-    `rappel-vt` builds it without that feature, which bounds the buffer
-    ([lib.rs](https://github.com/alacritty/vte/blob/v0.15.0/src/lib.rs#L50-L91)),
-    and drops a string that fills it.
+- **Parser.** A parser of rappel's own in `rappel-vt` (ADR 0006), written
+  from the DEC parser description
+  ([DEC parser](https://vt100.net/emu/dec_ansi_parser)), ECMA-48 and
+  xterm's control sequences, which it follows where they disagree. It
+  replaces the [`vte`](https://crates.io/crates/vte) crate
+  (`docs/plans/parser.md`).
+  - One state machine, with fast paths inside it for what a read holds
+    whole: runs of printable ASCII go to the grid as slices, other text is
+    decoded up to the next control, a whole CSI is parsed by one loop, and
+    the payload of a string is taken up to its terminator. What a read
+    splits goes through the machine one byte at a time.
+  - A parameter keeps whether it was given. A sequence keeps up to 30
+    numbers, as xterm does, and ignores the rest.
+  - An OSC string reaches its handler whole, up to 64 KiB, and a longer
+    one is dropped. DCS, SOS, PM and APC payloads reach rappel too, so
+    that the kitty graphics protocol can come later.
+  - rappel dispatches control sequences itself, which keeps the kitty
+    keyboard protocol, mode 2027 and the other extensions under its own
+    control.
+  - The parser, the dispatch and the terminal state never panic on any
+    input, and are fuzzed.
   - `alacritty_terminal`, Alacritty's grid and state, is Apache-2.0 only and
     not used (AGENTS.md).
 - **Supported:**
@@ -1416,6 +1414,7 @@ Specifications:
 
 - [ECMA-48](https://ecma-international.org/publications-and-standards/standards/ecma-48/)
 - [DEC terminal manuals](https://vt100.net/docs/)
+- [DEC ANSI parser](https://vt100.net/emu/dec_ansi_parser)
 - [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 - [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)
 - [UAX #9, Unicode Bidirectional Algorithm](https://www.unicode.org/reports/tr9/)
