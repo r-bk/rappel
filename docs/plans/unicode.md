@@ -456,6 +456,18 @@ next, since the tests of the later steps print what they change.
       issue (Measurements).
 13. **Measure again.** The throughput of ASCII and of text with Hebrew rows,
     beside the numbers of M6 (vision 17).
+    - M6 has not measured vtebench yet (daily plan, step 14), so a release
+      build of step 12 ran beside one of be81b8f555, the last commit of M6.
+    - Two benchmarks of the step ran beside the twelve of vtebench: rows of
+      Hebrew words, and as many rows of Greek words, whose letters take
+      two bytes and one cell each, as Hebrew ones do, and are not
+      reordered (Measurements).
+    - Hebrew rows took as long as Greek ones in both builds. Under every
+      benchmark but `dense_cells` the ranges of the two builds overlap,
+      though step 12 took 1.5 to 3.4% more on average under five of them.
+      Under `dense_cells` it took 6% more, and the difference was gone with
+      loops aligned in both builds, an alignment that the shipped build
+      leaves to the compiler (terminal plan, Decisions).
 14. **Check.** The maintainer compares Hebrew, Arabic and mixed text in
     rappel and in Guake, with the checklist below.
 
@@ -831,6 +843,88 @@ none:
   takes three cells, where ucs-detect expects two and glibc counts four,
   since rappel caps its first cluster at two cells (Known issues).
 
+### vtebench at step 13
+
+vtebench ran in the harness on 2026-11-26, as at step 7: a release build
+of step 12 and one of be81b8f555, the last commit of M6, run one after the
+other, three times each, in window mode at 80 by 24.
+
+Two benchmarks joined the twelve of vtebench. After a switch to the
+alternate screen, each prints 2000 rows of up to 79 columns, of words
+separated by spaces. A seeded random generator draws each word: 2 to 7
+letters, or, for about one word in ten, a number from 0 to 999 in
+brackets. `hebrew_rows` draws from the 27 letters U+05D0 to U+05EA, and
+`greek_rows` from the 25 letters U+03B1 to U+03C9, which take as many
+bytes in UTF-8 and as many cells. Each row is a paragraph of its own, so
+at step 12 the UI thread reorders each Hebrew row in view. The two were
+not committed: they compare two builds in one sitting, for which any
+rows of this shape do. Each range covers the medians of the three runs.
+
+| Benchmark                     | M6            | Step 12       |
+| ----------------------------- | ------------- | ------------- |
+| cursor_motion                 | 8 to 9 ms     | 9 ms          |
+| dense_cells                   | 7 ms          | 8 ms          |
+| greek_rows                    | 11 ms         | 11 ms         |
+| hebrew_rows                   | 11 ms         | 11 ms         |
+| light_cells                   | 4 ms          | 4 ms          |
+| medium_cells                  | 7 to 8 ms     | 7 to 8 ms     |
+| scrolling                     | 164 to 174 ms | 163 to 174 ms |
+| scrolling_bottom_region       | 156 to 161 ms | 157 to 163 ms |
+| scrolling_bottom_small_region | 150 to 163 ms | 152 to 164 ms |
+| scrolling_fullscreen          | 8 ms          | 8 ms          |
+| scrolling_top_region          | 150 to 161 ms | 149 to 162 ms |
+| scrolling_top_small_region    | 152 to 159 ms | 146 to 162 ms |
+| sync_medium_cells             | 8 ms          | 8 ms          |
+| unicode                       | 7 ms          | 7 to 8 ms     |
+
+The ranges overlap under every benchmark but `dense_cells`. The runs kept
+their samples, and their means lay apart under `cursor_motion`,
+`dense_cells`, `greek_rows`, `light_cells`, `scrolling_fullscreen` and
+`unicode`. Five more runs of each build, of those benchmarks and
+`hebrew_rows` alone, left them apart under `dense_cells` only. Each range
+covers the means of the five runs.
+
+| Benchmark            | M6                | Step 12           |
+| -------------------- | ----------------- | ----------------- |
+| cursor_motion        | 8.01 to 8.88 ms   | 8.82 to 9.01 ms   |
+| dense_cells          | 7.29 to 7.44 ms   | 7.76 to 7.91 ms   |
+| greek_rows           | 11.16 to 11.50 ms | 11.38 to 11.70 ms |
+| hebrew_rows          | 11.19 to 11.42 ms | 11.38 to 11.44 ms |
+| light_cells          | 4.03 to 4.08 ms   | 4.02 to 4.06 ms   |
+| scrolling_fullscreen | 8.19 to 8.44 ms   | 8.30 to 8.65 ms   |
+| unicode              | 7.40 to 7.70 ms   | 7.58 to 7.88 ms   |
+
+Under `dense_cells` the samples of step 12 took 6% more than those of M6
+on average, over the eight runs of each build, and its median was 8 ms in
+each run, where that of M6 was 7 ms. Builds of both commits with loops
+aligned to 64 bytes (`-C llvm-args=-align-loops=64`), run five times each,
+of `cursor_motion`, `dense_cells` and `unicode` alone, took as long under
+all three:
+
+| Benchmark     | M6, loops aligned | Step 12, loops aligned |
+| ------------- | ----------------- | ---------------------- |
+| cursor_motion | 8.67 to 8.92 ms   | 8.88 to 9.00 ms        |
+| dense_cells   | 7.64 to 7.73 ms   | 7.55 to 7.68 ms        |
+| unicode       | 7.25 to 7.60 ms   | 7.56 to 7.84 ms        |
+
+- So the 6% under `dense_cells` is gone with loops aligned, as were the
+  differences that step 19 of the terminal plan traced to where the
+  compiler placed `Terminal::advance`. That step compared the offset of
+  the function in its line of 64 bytes. This one could not, since the
+  build of step 12 inlines it and keeps no symbol of it.
+- Under `cursor_motion`, `unicode`, `scrolling_fullscreen`, `greek_rows`
+  and `hebrew_rows`, step 12 took 1.5 to 3.3% more than M6 on average in
+  each set of runs, and under `cursor_motion` and `unicode` 2.0 and 3.4%
+  more with loops aligned, while the ranges of the runs overlap. Whether
+  that comes from what steps 2 to 12 add was not measured.
+- The means of vtebench were compared in place of the cycles of the IO
+  thread that the terminal plan compares, since perf refused to count
+  events for the user who ran this step.
+- The ranges of Hebrew rows and Greek ones overlap in every set of runs
+  of both builds, and their means differ by less than 1%. The IO thread
+  does the same work for both, and the UI thread reorders the rows of a
+  frame after it lets the lock go.
+
 ## Known issues
 
 - unicode-bidi and unicode-joining-type hold the data of Unicode 16, while
@@ -882,5 +976,5 @@ none:
 - [x] Clicks and arrow keys
 - [x] Saving and restoring modes
 - [x] What ucs-detect still reports
-- [ ] Measure again
+- [x] Measure again
 - [ ] Check
