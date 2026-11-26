@@ -202,8 +202,8 @@ A snapshot also holds the rows above and below the view of a paragraph, a
 run of rows joined by soft wraps, that the view shows part of. Once the
 lock is let go, the main loop gives each row the order in which the screen
 shows its cells, which puts Hebrew and Arabic text from right to left
-(`Snapshot::reorder`, vision 10.4). The terminal view does not draw in
-that order yet (Unicode plan, step 8).
+(`Snapshot::reorder`, vision 10.4), and the terminal view draws each cell
+where that order puts it ([Right-to-left text](#right-to-left-text)).
 
 The view shows the screen, or older rows of the scrollback when the wheel,
 the touchpad or a key that scrolls the view (`docs/keyboard.md`) scrolls
@@ -278,6 +278,39 @@ Printable ASCII always takes one cell and never joins a letter before it.
 So once the first letter of a run of it has been checked against the cell
 before it, `put_ascii` writes the rest of the run into its row at once,
 rather than one character at a time.
+
+### Right-to-left text
+
+Hebrew and Arabic read from right to left, and a line of them can hold
+Latin words and numbers, which read from left to right. The grid keeps the
+characters in the order that the shell printed them, the order of the
+text, so that the shell and rappel agree on the column of each one. Only
+the drawing changes the order.
+
+`Snapshot::reorder` runs the Unicode Bidirectional Algorithm
+([UAX #9](https://www.unicode.org/reports/tr9/)) over each paragraph,
+through unicode-bidi, and gives each row in view the order of its cells
+on the screen: for each column of the screen, the column of the text that
+shows there. It also marks the cells that lie in a right-to-left run. A
+row whose cells keep their columns and lie in no right-to-left run keeps
+an empty order, which stands for the order of the text. The Hebrew letters alef, bet and gimel (U+05D0,
+U+05D1, U+05D2) printed after `ab ` show like this:
+
+| Column of the screen | 0   | 1   | 2   | 3     | 4   | 5    |
+| -------------------- | --- | --- | --- | ----- | --- | ---- |
+| Column of the text   | 0   | 1   | 2   | 5     | 4   | 3    |
+| Character            | a   | b   |     | gimel | bet | alef |
+
+The terminal view places each cell in its column of the screen
+(`Layout::build` in `crates/rappel-ui/src/terminal.rs`), so its fill, its
+glyph and its lines go where it shows, and a fill runs on only over cells
+that lie next to each other on the screen. A wide character keeps its two
+cells, the first on the left. A selection, the matches of a search and
+the cursor still name cells of the text, and are drawn wherever those
+cells show. The cursor shows on the cell of its character, and a bar
+cursor on the right edge of a cell in a right-to-left run, where the next
+letter of that run goes, as in VTE
+([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L9804)).
 
 ## 2. Sizes: logical pixels, device pixels and the scale
 
