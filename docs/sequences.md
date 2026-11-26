@@ -181,7 +181,7 @@ ANSI modes, set with `CSI Pm h` and reset with `CSI Pm l`:
 | Mode | Name | Default | What rappel does                                                                                                           | Reference          |
 | ---- | ---- | ------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------ |
 | 4    | IRM  | reset   | Insert mode: printed characters push the rest of the row right                                                             | [VT510][vt510-irm] |
-| 8    | BDSM | set     | Bidirectional support: orders the cells of each row as the screen shows them ([Right-to-left text](#right-to-left-text))   | [BiDi][bidi-seq]   |
+| 8    | BDSM | set     | Bidirectional support: reorders the cells of each row and joins Arabic letters ([Right-to-left text](#right-to-left-text)) | [BiDi][bidi-seq]   |
 | 20   | LNM  | reset   | New line mode: `LF`, `VT` and `FF` also move the cursor to the first column, and a key that sends `CR` sends `LF` after it | [VT510][vt510-lnm] |
 
 DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
@@ -215,17 +215,20 @@ DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 ## Right-to-left text
 
 `rappel-vt` keeps the text in the order it arrived, and each snapshot
-gives every row the order in which the screen shows its cells, as the
-proposal [BiDi in Terminal Emulators][bidi] describes and VTE implements
-(vision 10.4), and the terminal view draws each cell where that order
-puts it (`docs/rendering.md`).
+gives every row the order in which the screen shows its cells, and the
+sides on which the letter of each cell joins the letters next to it, as
+the proposal [BiDi in Terminal Emulators][bidi] describes and VTE
+implements (vision 10.4). The terminal view draws each cell where that
+order puts it, and shapes an Arabic letter in the form of its place in a
+word (`docs/rendering.md`).
 
 - A paragraph is a run of rows joined by soft wraps. Its first row holds
   its direction, which SCP selects, and whether the Unicode
   Bidirectional Algorithm reorders it, which BDSM sets ([UAX #9][uax9]).
   With BDSM reset, its rows show in the order of their text, or each one
-  reversed whole when it is right to left. A paragraph of more than 500
-  rows shows as with BDSM reset, as in VTE.
+  reversed whole when it is right to left, and its Arabic letters do not
+  join, since the program shapes its text itself there. A paragraph of
+  more than 500 rows shows as with BDSM reset, as in VTE.
 - A row takes the current direction and BDSM when it scrolls in, when ED
   or EL erases it whole, and when `LF`, `VT`, `FF`, `IND` or `NEL` brings
   the cursor to its first column and no row wraps into it. The rows that

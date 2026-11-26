@@ -963,11 +963,16 @@ how much contrast and gamma correction changes the text, and keeps it off.
     The direction of a paragraph is left to right unless a program sets
     it, and box drawing characters are not mirrored, as by default in VTE
     ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1220-L1235)).
-  - Arabic letters join across cells, while rappel shapes the text of each
-    cell alone (`docs/rendering.md`). So a cell is shaped with U+200D, the
-    zero width joiner, on each side where the letter next to it joins it.
-    It has no ligatures, so that each letter keeps its cell, as in VTE
+  - Arabic letters join across cells, across soft wraps too, since the
+    proposal shapes a paragraph before it splits it into rows
+    ([basic modes](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/basic-modes.html)),
+    while rappel shapes the text of each cell alone (`docs/rendering.md`).
+    So a cell is shaped as if U+200D, the zero width joiner, stood on each
+    side where the letter next to it joins it. It has no ligatures, so
+    that each letter keeps its cell, as in VTE
     ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56)).
+    With `CSI 8 l` nothing joins, since the proposal leaves the shaping to
+    the program there.
   - VTE keeps a left-to-right paragraph whose characters all stay left to
     right in its order
     ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L584-L591)).
