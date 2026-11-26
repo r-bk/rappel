@@ -450,6 +450,10 @@ next, since the tests of the later steps print what they change.
 12. **Fix what ucs-detect still reports.** Each failure left after steps
     3 and 4 is fixed in a commit of its own, or recorded below with its
     reason.
+    - Nothing was left to fix. ucs-detect reports the 314 failures of step
+      3, with its defaults and with `--all` too, so steps 5 to 11 changed
+      no width that it measures, and each one is deliberate or a known
+      issue (Measurements).
 13. **Measure again.** The throughput of ASCII and of text with Hebrew rows,
     beside the numbers of M6 (vision 17).
 14. **Check.** The maintainer compares Hebrew, Arabic and mixed text in
@@ -795,6 +799,38 @@ before it with the same case, one after the other, three times each, on
   step 7), and to each cell that the terminal view lays out, a look into
   the joins of its row, which a row without them keeps empty.
 
+### ucs-detect at step 12
+
+ucs-detect 2.3.13 ran in the band of the harness on 2026-11-26, as at
+step 2: once with its defaults, through the test, and once with `--all`,
+added to the fixture script for that run only. The cells count as in the
+table of step 2.
+
+| Category  | Defaults | `--all`  |
+| --------- | -------- | -------- |
+| wide      | 26/1529  | 26/44568 |
+| sri       | 26/26    | 26/26    |
+| sfz       | 0/5      | 0/5      |
+| ri        | 0/262    | 0/262    |
+| zwj       | 0/1445   | 0/1445   |
+| vs16      | 0/426    | 0/426    |
+| vs15      | 158/158  | 158/158  |
+| narrow    | 0/6589   | 0/37193  |
+| languages | 4/85     | 4/118    |
+| graphemes | 104      | 104      |
+
+Both runs found the failures of step 3 and no other, so `--all` adds
+none:
+
+- 26 lone regional indicators, under wide and again under sri, and 158
+  emoji with VS15, as decided (Decisions).
+- 103 graphemes take the cells that glibc 2.44's `wcwidth` adds up for
+  their characters, as the shell counts them, where ucs-detect expects
+  fewer (Decisions).
+- The Tai Tham syllable U+1A23 U+1A55 U+1A6E U+1A60 U+1A26 U+1A68 U+1A75
+  takes three cells, where ucs-detect expects two and glibc counts four,
+  since rappel caps its first cluster at two cells (Known issues).
+
 ## Known issues
 
 - unicode-bidi and unicode-joining-type hold the data of Unicode 16, while
@@ -845,6 +881,6 @@ before it with the same case, one after the other, three times each, on
 - [x] Arabic letters joined
 - [x] Clicks and arrow keys
 - [x] Saving and restoring modes
-- [ ] What ucs-detect still reports
+- [x] What ucs-detect still reports
 - [ ] Measure again
 - [ ] Check
