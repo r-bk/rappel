@@ -296,24 +296,23 @@ impl Layout {
             out.decorations.clear();
             let selected = row.selected();
             let found = row.found();
-            let mut next = 0;
+            let order = row.order();
             let mut run: Option<Rect> = None;
-            for (c, content) in row.cells().iter().enumerate() {
-                let x = left + c as i32 * width;
+            for at in 0..row.cells().len() {
+                let c = order.get(at).map_or(at, |&col| usize::from(col));
+                let Some(content) = row.cells().get(c) else {
+                    out.backgrounds.extend(run.take());
+                    continue;
+                };
+                let x = left + at as i32 * width;
                 let in_selection = selected
                     .as_ref()
                     .is_some_and(|range| range.contains(&(c as u16)));
                 let in_cursor = block
                     .as_ref()
                     .is_some_and(|(line, cols)| *line == r && cols.contains(&c));
-                while found
-                    .get(next)
-                    .is_some_and(|found| usize::from(found.cols.end) <= c)
-                {
-                    next += 1;
-                }
                 let mark = found
-                    .get(next)
+                    .get(found.partition_point(|found| usize::from(found.cols.end) <= c))
                     .filter(|found| found.cols.contains(&(c as u16)));
                 let style = content.style();
                 let (color, fill) = colors(
@@ -394,7 +393,10 @@ impl Layout {
         }));
         self.spare.truncate(self.rows.len());
         if let Some((row, cols)) = cells {
-            let x = left + cols.start as i32 * width;
+            let shown = snapshot.rows().get(row);
+            let at = shown.map_or(cols.start, |shown| shown.screen_col(cols.start));
+            let rtl = shown.is_some_and(|shown| shown.right_to_left(cols.start));
+            let x = left + at as i32 * width;
             let top = top + row as i32 * height;
             let wide = cols.len() as u32 * cell.width;
             let thickness = strokes.underline.thickness;
@@ -407,7 +409,13 @@ impl Layout {
             };
             match (focused, shape) {
                 (true, CursorShape::Block) => {}
-                (true, CursorShape::Bar) => self.cursor.push(rect(x, top, thickness, cell.height)),
+                (true, CursorShape::Bar) => {
+                    let x = match rtl {
+                        true => x + wide.saturating_sub(thickness) as i32,
+                        false => x,
+                    };
+                    self.cursor.push(rect(x, top, thickness, cell.height));
+                }
                 (true, CursorShape::Underline) => {
                     let y = top + stripes.underline.y as i32;
                     self.cursor.push(rect(x, y, wide, thickness));
@@ -593,6 +601,7 @@ mod tests {
     fn snapshot(term: &mut Terminal) -> Snapshot {
         let mut snap = Snapshot::default();
         term.snapshot(&mut snap);
+        snap.reorder();
         snap
     }
 
@@ -613,6 +622,7 @@ mod tests {
 
         fn build(&mut self, term: &mut Terminal, cell: CellMetrics, focused: bool) -> Vec<bool> {
             term.snapshot(&mut self.snap);
+            self.snap.reorder();
             self.layout.build(
                 &self.snap,
                 (0, cell, STROKES),
@@ -1063,6 +1073,138 @@ mod tests {
         background #1d1d20
         text 0:0 at 0,15 "\u{4e2d}" Regular #ffffff
         text 0:2 at 20,15 "e\u{301}" Regular #ffffff
+        "#);
+    }
+
+    // Exercises a row whose cells show in another order than that of its
+    // text.
+    // Simulates a shell that prints a Latin word and then the Hebrew
+    // letters alef, bet and gimel, which show from right to left after the
+    // word.
+    #[test]
+    fn places_right_to_left_text_in_its_screen_order() {
+        let mut term = terminal(8, 1, &format!("{HIDE_CURSOR}ab \u{5d0}\u{5d1}\u{5d2}"));
+        // Alef, the fourth cell of the text, shows in the sixth column.
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #1d1d20
+        text 0:0 at 0,15 "a" Regular #ffffff
+        text 0:1 at 10,15 "b" Regular #ffffff
+        text 0:5 at 30,15 "\u{5d2}" Regular #ffffff
+        text 0:4 at 40,15 "\u{5d1}" Regular #ffffff
+        text 0:3 at 50,15 "\u{5d0}" Regular #ffffff
+        "#);
+    }
+
+    // Exercises the fills of a reordered row: each lies under the column
+    // where its cell shows, and a run joins cells that lie next to each
+    // other on the screen.
+    // Simulates Hebrew letters on red and green, a selection of the first
+    // two letters of a Hebrew word, and a search for bet in a row that
+    // holds it twice.
+    #[test]
+    fn fills_the_cells_of_a_reordered_row_where_they_show() {
+        // Alef on red shows on the right, and bet and gimel on green join
+        // in one fill on its left.
+        let input = format!("{HIDE_CURSOR}\x1b[41m\u{5d0}\x1b[42m\u{5d1}\u{5d2}");
+        insta::assert_snapshot!(dump(&mut terminal(4, 1, &input), true), @r#"
+        background #1d1d20
+        fill 0,0 20x20 #26a269
+        fill 20,0 10x20 #ed333b
+        text 0:2 at 0,15 "\u{5d2}" Regular #ffffff
+        text 0:1 at 10,15 "\u{5d1}" Regular #ffffff
+        text 0:0 at 20,15 "\u{5d0}" Regular #ffffff
+        "#);
+        // The selection of alef and bet lights up the second and third
+        // columns, where they show.
+        let mut term = terminal(4, 1, &format!("{HIDE_CURSOR}\u{5d0}\u{5d1}\u{5d2}"));
+        term.select(0, 0, SelectionKind::Cells);
+        term.extend_selection(0, 1);
+        let fills = |term: &mut Terminal| -> String {
+            dump(term, true)
+                .lines()
+                .filter(|line| line.starts_with("fill"))
+                .map(|line| format!("{line}\n"))
+                .collect()
+        };
+        insta::assert_snapshot!(fills(&mut term), @"fill 10,0 20x20 #243c5b");
+        // Each match of bet lies where it shows: the newer one, the current
+        // match, in the first column, and the older in the fourth.
+        let mut term = terminal(6, 1, &format!("{HIDE_CURSOR}\u{5d0}\u{5d1} \u{5d0}\u{5d1}"));
+        term.search(Query::new("\u{5d1}", SearchOptions::default()).unwrap());
+        while term.continue_search() == SearchState::Searching {}
+        insta::assert_snapshot!(fills(&mut term), @r"
+        fill 0,0 10x20 #81d0ff
+        fill 30,0 10x20 #243c5b
+        ");
+    }
+
+    // Exercises a wide character in a right-to-left run: it keeps its two
+    // cells, the first on the left, and its underline lies under both.
+    // Simulates an underlined smiling face between two Hebrew letters,
+    // whose direction it takes.
+    #[test]
+    fn keeps_a_wide_character_whole_in_a_right_to_left_run() {
+        let input = format!("{HIDE_CURSOR}\u{5d0}\x1b[4m\u{1f600}\x1b[24m\u{5d1}");
+        insta::assert_snapshot!(dump(&mut terminal(6, 1, &input), true), @r#"
+        background #1d1d20
+        line 10,17 10x1 by 1 Single #ffffff
+        line 20,17 10x1 by 1 Single #ffffff
+        text 0:3 at 0,15 "\u{5d1}" Regular #ffffff
+        text 0:1 at 10,15 "\u{1f600}" Regular #ffffff
+        text 0:0 at 30,15 "\u{5d0}" Regular #ffffff
+        "#);
+    }
+
+    // Exercises the cursor on a reordered row: it shows on the cell of its
+    // character, wherever that shows, and a bar lies at the right edge of
+    // a cell in a right-to-left run.
+    // Simulates the cursor on alef, the first of three Hebrew letters,
+    // which shows in the third column, as a block, a bar, an underline and
+    // the hollow box of a terminal without the focus; then a bar on a
+    // wide character in such a run.
+    #[test]
+    fn draws_the_cursor_on_the_cell_of_its_character() {
+        let shapes = |input: &str, focused| -> String {
+            dump(&mut terminal(4, 1, input), focused)
+                .lines()
+                .filter(|line| line.starts_with("cursor") || line.starts_with("fill"))
+                .map(|line| format!("{line}\n"))
+                .collect()
+        };
+        let hebrew = "\u{5d0}\u{5d1}\u{5d2}\x1b[1G";
+        // The block fills the third column.
+        insta::assert_snapshot!(shapes(hebrew, true), @"fill 20,0 10x20 #81d0ff");
+        // The bar lies at the right edge of that column.
+        let bar = format!("\x1b[6 q{hebrew}");
+        insta::assert_snapshot!(shapes(&bar, true), @"cursor 29,0 1x20 #81d0ff");
+        // The underline and the hollow box lie in that column.
+        let underline = format!("\x1b[4 q{hebrew}");
+        insta::assert_snapshot!(shapes(&underline, true), @"cursor 20,17 10x1 #81d0ff");
+        insta::assert_snapshot!(shapes(hebrew, false), @r"
+        cursor 20,0 10x1 #81d0ff
+        cursor 20,19 10x1 #81d0ff
+        cursor 20,1 1x18 #81d0ff
+        cursor 29,1 1x18 #81d0ff
+        ");
+        // On a smiling face between two Hebrew letters the bar lies at the
+        // right edge of its second cell.
+        let wide = "\x1b[6 q\u{5d0}\u{1f600}\u{5d1}\x1b[2G";
+        insta::assert_snapshot!(shapes(wide, true), @"cursor 29,0 1x20 #81d0ff");
+    }
+
+    // Exercises a paragraph that a program set right to left: its rows end
+    // at the right edge, and a Latin word in it keeps its own order.
+    // Simulates SCP before a Latin word, with a bar cursor after the word.
+    #[test]
+    fn ends_the_rows_of_a_right_to_left_paragraph_at_the_right_edge() {
+        let mut term = terminal(6, 1, "\x1b[2 k\x1b[6 qab");
+        // The word shows in the last two columns, and the cursor in the
+        // column on their left, at its right edge, next to the word.
+        insta::assert_snapshot!(dump(&mut term, true), @r#"
+        background #1d1d20
+        cursor 39,0 1x20 #81d0ff
+        text 0:0 at 40,15 "a" Regular #ffffff
+        text 0:1 at 50,15 "b" Regular #ffffff
         "#);
     }
 

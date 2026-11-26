@@ -47,6 +47,18 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The terminal view lays the matches of a search on `Theme::found` over
   the background of their cells, as the selection, and the current match
   in the colors of the block cursor.
+- The terminal view places each cell in the column of the screen that
+  the order of its row gives (`SnapshotRow::order`), and the binary orders
+  the rows before it builds a scene (`Snapshot::reorder`). So the fills,
+  the glyphs and the decorations of a cell lie where it shows, and a run
+  of fills joins cells that lie next to each other on the screen, while
+  the selection, the matches of a search, the hovered link and the cursor
+  still name cells of the text. A wide character keeps its two cells, the
+  first on the left.
+- The cursor shows on the cell of its character, wherever that cell
+  shows, and a bar lies at the right edge of the character when it is in
+  a right-to-left run, as in VTE
+  ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L9804)).
 - The terminal view underlines the cells of the link that the snapshot
   marks hovered, in the color of their text, and once only over a cell
   that has a single underline already.

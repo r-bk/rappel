@@ -217,8 +217,8 @@ DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 `rappel-vt` keeps the text in the order it arrived, and each snapshot
 gives every row the order in which the screen shows its cells, as the
 proposal [BiDi in Terminal Emulators][bidi] describes and VTE implements
-(vision 10.4). The terminal view does not draw in that order yet
-(Unicode plan, step 8).
+(vision 10.4), and the terminal view draws each cell where that order
+puts it (`docs/rendering.md`).
 
 - A paragraph is a run of rows joined by soft wraps. Its first row holds
   its direction, which SCP selects, and whether the Unicode
