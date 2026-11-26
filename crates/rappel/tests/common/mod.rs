@@ -1,15 +1,16 @@
 #![allow(dead_code)]
 
 use std::{
+    collections::BTreeSet,
     ffi::OsString,
     fs,
     os::unix::net::UnixStream,
     path::Path,
-    process::ExitStatus,
+    process::{Command, ExitStatus},
     thread::{self, JoinHandle},
 };
 
-use rappel_harness::{App, Client, Error, Session, SessionOptions, Window, reference};
+use rappel_harness::{App, Client, Error, Frame, Session, SessionOptions, Window, reference};
 use rappel_ui::Theme;
 use rappel_vt::ColorScheme;
 use wayland_client::Connection;
@@ -204,6 +205,65 @@ pub fn foreground() -> [u8; 3] {
 
 pub fn close(a: [u8; 3], b: [u8; 3]) -> bool {
     (0..3).all(|c| a[c].abs_diff(b[c]) <= 2)
+}
+
+pub struct Cell {
+    pub left: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+pub fn lit(frame: &Frame, x: i32, y: i32) -> bool {
+    close(rgb(frame.pixel(x as u32, y as u32)), foreground())
+}
+
+pub fn block(frame: &Frame, (left, top): (i32, i32), right: i32) -> Option<Cell> {
+    let y = top + 2;
+    let end = (left..right).rev().find(|&x| lit(frame, x, y))?;
+    let start = (left..end).rev().find(|&x| !lit(frame, x, y))? + 1;
+    let height = (top..top + 100).find(|&y| !lit(frame, start, y))? - top;
+    (height > 0).then_some(Cell {
+        left: start,
+        width: end + 1 - start,
+        height,
+    })
+}
+
+pub fn install_fixture_fonts(session: &Session, names: &[&str]) {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rappel-text/fixtures/fonts");
+    let fonts = session.dir().join("data").join("fonts");
+    fs::create_dir_all(&fonts).unwrap();
+    for name in names {
+        fs::copy(fixtures.join(name), fonts.join(name)).unwrap();
+    }
+    let config = session.dir().join("config").join("fontconfig");
+    fs::create_dir_all(&config).unwrap();
+    let rule = format!(
+        "<?xml version=\"1.0\"?>\n\
+         <!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n\
+         <fontconfig>\n  <selectfont>\n    \
+         <rejectfont><glob>*</glob></rejectfont>\n    \
+         <acceptfont><glob>{}/*</glob></acceptfont>\n  \
+         </selectfont>\n</fontconfig>\n",
+        fonts.display()
+    );
+    fs::write(config.join("fonts.conf"), rule).unwrap();
+    // fontconfig, with the directories of the session, lists the fixture
+    // fonts and no other.
+    let listed = Command::new("fc-list")
+        .args(["-f", "%{file}\n"])
+        .env("HOME", session.dir().join("home"))
+        .env("XDG_CONFIG_HOME", session.dir().join("config"))
+        .env("XDG_DATA_HOME", session.dir().join("data"))
+        .env("XDG_CACHE_HOME", session.dir().join("cache"))
+        .output()
+        .unwrap();
+    let listed: BTreeSet<String> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|file| Some(Path::new(file).file_name()?.to_string_lossy().into_owned()))
+        .collect();
+    let wanted: BTreeSet<String> = names.iter().map(|&name| name.to_owned()).collect();
+    assert_eq!(listed, wanted);
 }
 
 pub fn rappel_window(session: &Session) -> Result<Option<Window>, Error> {

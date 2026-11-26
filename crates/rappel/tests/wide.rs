@@ -1,12 +1,12 @@
 mod common;
 
-use std::{collections::BTreeSet, fs, path::Path, process::Command};
+use std::path::Path;
 
 use common::{
-    BAND_LINE, PADDING, close, default_band, foreground, lavapipe, logs, rgb, session, start_with,
-    theme,
+    BAND_LINE, PADDING, block, close, default_band, install_fixture_fonts, lavapipe, logs, rgb,
+    session, start_with, theme,
 };
-use rappel_harness::{Frame, Session};
+use rappel_harness::Frame;
 
 const FONTS: [&str; 4] = [
     "AdwaitaMono-Regular.ttf",
@@ -22,12 +22,6 @@ const SHOWN: [(&str, i32, i32); 5] = [
     ("the Hindi cluster", 13, 2),
 ];
 const BLOCK: i32 = 16;
-
-struct Cell {
-    left: i32,
-    width: i32,
-    height: i32,
-}
 
 fn background() -> [u8; 3] {
     let color = theme().palette.background;
@@ -54,59 +48,6 @@ fn darker(frame: &Frame, [x, y, width, height]: [i32; 4]) -> usize {
         .count()
 }
 
-fn lit(frame: &Frame, x: i32, y: i32) -> bool {
-    close(rgb(frame.pixel(x as u32, y as u32)), foreground())
-}
-
-fn block(frame: &Frame, (left, top): (i32, i32), right: i32) -> Option<Cell> {
-    let y = top + 2;
-    let end = (left..right).rev().find(|&x| lit(frame, x, y))?;
-    let start = (left..end).rev().find(|&x| !lit(frame, x, y))? + 1;
-    let height = (top..top + 100).find(|&y| !lit(frame, start, y))? - top;
-    (height > 0).then_some(Cell {
-        left: start,
-        width: end + 1 - start,
-        height,
-    })
-}
-
-fn install_fixture_fonts(session: &Session) {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rappel-text/fixtures/fonts");
-    let fonts = session.dir().join("data").join("fonts");
-    fs::create_dir_all(&fonts).unwrap();
-    for name in FONTS {
-        fs::copy(fixtures.join(name), fonts.join(name)).unwrap();
-    }
-    let config = session.dir().join("config").join("fontconfig");
-    fs::create_dir_all(&config).unwrap();
-    let rule = format!(
-        "<?xml version=\"1.0\"?>\n\
-         <!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n\
-         <fontconfig>\n  <selectfont>\n    \
-         <rejectfont><glob>*</glob></rejectfont>\n    \
-         <acceptfont><glob>{}/*</glob></acceptfont>\n  \
-         </selectfont>\n</fontconfig>\n",
-        fonts.display()
-    );
-    fs::write(config.join("fonts.conf"), rule).unwrap();
-    // fontconfig, with the directories of the session, lists the fixture
-    // fonts and no other.
-    let listed = Command::new("fc-list")
-        .args(["-f", "%{file}\n"])
-        .env("HOME", session.dir().join("home"))
-        .env("XDG_CONFIG_HOME", session.dir().join("config"))
-        .env("XDG_DATA_HOME", session.dir().join("data"))
-        .env("XDG_CACHE_HOME", session.dir().join("cache"))
-        .output()
-        .unwrap();
-    let listed: BTreeSet<String> = String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .filter_map(|file| Some(Path::new(file).file_name()?.to_string_lossy().into_owned()))
-        .collect();
-    let wanted: BTreeSet<String> = FONTS.iter().map(|&name| name.to_owned()).collect();
-    assert_eq!(listed, wanted);
-}
-
 // Exercises wide characters, emoji sequences and combining marks that a
 // program prints through the PTY: each shows inside the cells that
 // rappel-vt gives it, and what follows them starts in the column that those
@@ -122,7 +63,7 @@ fn install_fixture_fonts(session: &Session) {
 fn draws_wide_characters_in_their_cells() {
     logs();
     let mut session = session(1);
-    install_fixture_fonts(&session);
+    install_fixture_fonts(&session, &FONTS);
     session
         .set_setting(
             "org.gnome.desktop.interface",
