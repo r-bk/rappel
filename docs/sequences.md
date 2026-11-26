@@ -318,6 +318,10 @@ for each cell to the side.
 - A wheel step is a press without a release ([xterm][x3006]).
 - Motion adds 32 to the code, and is reported only when the pointer
   reaches another cell ([xterm][x3091], [xterm][x3116]).
+- A report carries the column of the text that shows under the pointer,
+  which on a row that shows its cells in another order is not the column
+  of the screen, as in VTE
+  ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L1493-L1515)).
 - A cell past the screen is reported as its last row or column.
 - The default encoding is `CSI M Cb Cx Cy`: the code, the column and the
   row, counted from 1, each plus 32 in one byte. A release has the code

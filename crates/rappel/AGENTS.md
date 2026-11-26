@@ -171,6 +171,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   takes the lock only briefly: to encode keys and pastes, handle the
   pointer, take the selected text, set the focus and the visibility,
   resize the grid, read the state of the thread and take snapshots.
+- The pointer finds the cell of the text that shows under it through the
+  order of the snapshot that the tab drew last (`SnapshotRow::text_col`),
+  so that a click, a drag, a mouse report and a hovered link go to that
+  cell rather than to the cell of the text in the column of the pointer.
 - The keys of `KeyMap`, the defaults of `bindings.rs` changed by the
   `keys` group of `config.kdl`, and their repeats and their release,
   never reach the shell (`docs/keyboard.md`). A bound key matches only

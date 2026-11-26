@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 use rappel_linux::{PointerEvent, PointerKind};
 use rappel_ui::row_offset;
 use rappel_vt::{
-    Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, MouseEvent, SelectionKind, Terminal,
+    Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, MouseEvent, SelectionKind, Snapshot,
+    Terminal,
 };
 
 const ROWS_PER_STEP: usize = 3;
@@ -131,10 +132,10 @@ impl Pointer {
         event: &PointerEvent,
         now: Instant,
         terminal: &mut Terminal,
+        shown: &Snapshot,
         input: &mut Vec<u8>,
     ) -> Outcome {
-        let (left, top) = self.origin;
-        let cell = self.cell_at(event.x - left, event.y - top, terminal);
+        let cell = self.cell((event.x, event.y), terminal, shown);
         self.tracking = terminal.mouse_tracking();
         let reports = self.reports(event);
         let outcome = match event.kind {
@@ -315,9 +316,14 @@ impl Pointer {
         }
     }
 
-    pub fn cell(&self, (x, y): (f64, f64), terminal: &Terminal) -> (u16, u16) {
+    pub fn cell(&self, (x, y): (f64, f64), terminal: &Terminal, shown: &Snapshot) -> (u16, u16) {
         let (left, top) = self.origin;
-        self.cell_at(x - left, y - top, terminal)
+        let (row, col) = self.cell_at(x - left, y - top, terminal);
+        let text = shown
+            .rows()
+            .get(usize::from(row))
+            .map_or(usize::from(col), |shown| shown.text_col(usize::from(col)));
+        (row, u16::try_from(text).unwrap_or(col))
     }
 
     fn cell_at(&self, x: f64, y: f64, terminal: &Terminal) -> (u16, u16) {
@@ -429,10 +435,23 @@ mod tests {
         }
     }
 
+    fn handle(
+        pointer: &mut Pointer,
+        event: &PointerEvent,
+        now: Instant,
+        terminal: &mut Terminal,
+        input: &mut Vec<u8>,
+    ) -> Outcome {
+        let mut shown = Snapshot::default();
+        terminal.snapshot(&mut shown);
+        shown.reorder();
+        pointer.handle(event, now, terminal, &shown, input)
+    }
+
     fn sent(pointer: &mut Pointer, terminal: &mut Terminal, events: &[PointerEvent]) -> String {
         let mut input = Vec::new();
         for event in events {
-            pointer.handle(event, Instant::now(), terminal, &mut input);
+            handle(pointer, event, Instant::now(), terminal, &mut input);
         }
         String::from_utf8(input).unwrap()
     }
@@ -476,7 +495,8 @@ mod tests {
             PointerKind::Release(left),
             PointerKind::Press(left),
         ] {
-            pointer.handle(
+            handle(
+                &mut pointer,
                 &below(kind, 5, 0),
                 Instant::now(),
                 &mut terminal,
@@ -488,9 +508,10 @@ mod tests {
         // strip, where it takes the first row, until the release.
         let up = strip(PointerKind::Motion);
         assert!(pointer.holds());
-        pointer.handle(&up, Instant::now(), &mut terminal, &mut input);
+        handle(&mut pointer, &up, Instant::now(), &mut terminal, &mut input);
         assert_eq!(terminal.selection_text().as_deref(), Some("one two"));
-        pointer.handle(
+        handle(
+            &mut pointer,
             &strip(PointerKind::Release(left)),
             Instant::now(),
             &mut terminal,
@@ -568,9 +589,14 @@ mod tests {
             terminal.advance(format!("{line}\r\n").as_bytes());
         }
         let mut turn = |steps, terminal: &mut Terminal| {
-            pointer
-                .handle(&wheel(steps), Instant::now(), terminal, &mut input)
-                .redraw
+            handle(
+                &mut pointer,
+                &wheel(steps),
+                Instant::now(),
+                terminal,
+                &mut input,
+            )
+            .redraw
         };
         // A step up moves the view three rows back, and asks for a frame.
         assert!(turn(-1, &mut terminal));
@@ -615,9 +641,7 @@ mod tests {
             terminal.advance(format!("{line}\r\n").as_bytes());
         }
         let mut scroll = |event: PointerEvent, terminal: &mut Terminal| {
-            pointer
-                .handle(&event, Instant::now(), terminal, &mut input)
-                .redraw
+            handle(&mut pointer, &event, Instant::now(), terminal, &mut input).redraw
         };
         let position = |terminal: &Terminal| (terminal.view_offset(), terminal.view_fraction());
         // Scrolling up 5 px moves the view a quarter of a row back, so it
@@ -701,7 +725,13 @@ mod tests {
         terminal.advance(b"zero\r\none\r\ntwo\r\nthree");
         let mut pointer = pointer();
         let mut input = Vec::new();
-        pointer.handle(&swipe(-10.0), Instant::now(), &mut terminal, &mut input);
+        handle(
+            &mut pointer,
+            &swipe(-10.0),
+            Instant::now(),
+            &mut terminal,
+            &mut input,
+        );
         // Double-click low in the last row.
         let low = |kind| PointerEvent {
             kind,
@@ -737,7 +767,7 @@ mod tests {
         let mut input = Vec::new();
         let mut copy = None;
         for (event, after) in events {
-            let outcome = pointer.handle(event, start + *after, terminal, &mut input);
+            let outcome = handle(pointer, event, start + *after, terminal, &mut input);
             copy = outcome.copy.or(copy);
         }
         assert!(input.is_empty());
@@ -817,6 +847,56 @@ mod tests {
         assert_eq!(copy.as_deref(), Some("hello"));
     }
 
+    // Exercises the pointer over a row whose cells show in another order
+    // than that of its text: a drag, a double click, a report to a program
+    // and the cell under the pointer all go to the cell of the text that
+    // shows where the pointer is.
+    // Simulates a Latin word and two Hebrew words, which show from right to
+    // left after it, a drag over the two letters that show left of the
+    // first letter of the first Hebrew word, a double click on the last
+    // letter of the second word, and a click over a program that sets modes
+    // 1000 and 1006.
+    #[test]
+    fn maps_the_pointer_to_the_cell_of_the_text_under_it() {
+        let mut terminal = Terminal::new(10, 2);
+        terminal.advance("AB \u{5d0}\u{5d1}\u{5d2} \u{5d3}\u{5d4}".as_bytes());
+        let mut pointer = pointer();
+        let start = Instant::now();
+        let none = Mods::default();
+        let left = MouseButton::Left;
+        // Columns 3 to 8 show the text from its column 8 down to 3: the
+        // drag over columns 6 and 7 crosses the second and the third letter
+        // of the first word.
+        let drag = [
+            (at(PointerKind::Press(left), 6, 0, none), Duration::ZERO),
+            (at(PointerKind::Motion, 7, 0, none), Duration::ZERO),
+            (at(PointerKind::Release(left), 7, 0, none), Duration::ZERO),
+        ];
+        let copy = copied(&mut pointer, &mut terminal, start, &drag);
+        assert_eq!(copy.as_deref(), Some("\u{5d1}\u{5d2}"));
+        // A double click on column 3, which shows the last letter of the
+        // text, selects the second word.
+        let double = [click(3, 0, 1000, none), click(3, 0, 1100, none)].concat();
+        let copy = copied(&mut pointer, &mut terminal, start, &double);
+        assert_eq!(copy.as_deref(), Some("\u{5d3}\u{5d4}"));
+        // The cell under the pointer in column 8 is the first letter.
+        let mut shown = Snapshot::default();
+        terminal.snapshot(&mut shown);
+        shown.reorder();
+        let over = at(PointerKind::Motion, 8, 0, none);
+        assert_eq!(pointer.cell((over.x, over.y), &terminal, &shown), (0, 3));
+        // A program gets the column of the text, counted from one.
+        terminal.advance(b"\x1b[?1000h\x1b[?1006h");
+        let click = [
+            at(PointerKind::Press(left), 3, 0, none),
+            at(PointerKind::Release(left), 3, 0, none),
+        ];
+        assert_eq!(
+            sent(&mut pointer, &mut terminal, &click),
+            "\x1b[<0;9;1M\x1b[<0;9;1m"
+        );
+    }
+
     // Exercises the middle button, which pastes the primary selection.
     // Simulates a middle click over a shell, over a program that asks for
     // the pointer, and over that program with Shift held, then the same
@@ -825,9 +905,7 @@ mod tests {
     fn pastes_the_primary_selection_on_a_middle_click() {
         let middle = |mods| at(PointerKind::Press(MouseButton::Middle), 1, 1, mods);
         let press = |pointer: &mut Pointer, mods, terminal: &mut Terminal, input: &mut Vec<u8>| {
-            pointer
-                .handle(&middle(mods), Instant::now(), terminal, input)
-                .paste
+            handle(pointer, &middle(mods), Instant::now(), terminal, input).paste
         };
         let mut terminal = Terminal::new(20, 3);
         let mut pointer = pointer();
