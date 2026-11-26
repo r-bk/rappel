@@ -16,7 +16,7 @@ here as deliberate, and right-to-left text shows as in Guake.
 
 ## What
 
-Thirteen steps, one pull request each, stacked where one builds on another.
+Fourteen steps, one pull request each, stacked where one builds on another.
 ucs-detect comes first, to record where rappel stands, and the widths
 next, since the tests of the later steps print what they change.
 
@@ -395,12 +395,37 @@ next, since the tests of the later steps print what they change.
       the test of step 6 to the module that the harness tests share.
     - The step adds nothing that runs for each byte or each frame, so it
       is not measured.
-11. **Fix what ucs-detect still reports.** Each failure left after steps
+11. **`rappel-vt`: save and restore modes.** XTSAVE (`CSI ? Pm s`) saves
+    the value of each DEC private mode that it names, and XTRESTORE
+    (`CSI ? Pm r`) sets the mode back to it, one saved value for each mode,
+    as in xterm ([ctlseqs](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L1573-L1620)),
+    VTE ([vteseq.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vteseq.cc#L486-L517))
+    and Ghostty ([modes.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/modes.zig#L57-L79)).
+    The proposal asks a program that turns mode 1243 off to save the mode
+    when it starts and restore it when it ends, and terminals to support
+    that ([arrow keys](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html)).
+    Until now rappel ignored both sequences, so such a program would leave
+    the swap of step 10 off.
+    - A restore does what DECSET or DECRST of the mode does, a switch of
+      screens included, as in Ghostty
+      ([stream_handler.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/stream_handler.zig#L283-L290)).
+    - A mode restored without a save takes its default, as in Ghostty,
+      whose saved values start at the defaults
+      ([modes.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/modes.zig#L165)).
+      VTE resets it instead
+      ([modes.hh](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.hh#L246-L254)).
+    - A mode that rappel does not keep is skipped.
+    - `docs/sequences.md` gains both, in its summary of the standards and
+      its index by standard too.
+    - Tests: modes 1243, 1 and 1049 saved, changed and restored, several
+      modes in one sequence, a restore without a save, and a mode that
+      rappel does not keep.
+12. **Fix what ucs-detect still reports.** Each failure left after steps
     3 and 4 is fixed in a commit of its own, or recorded below with its
     reason.
-12. **Measure again.** The throughput of ASCII and of text with Hebrew rows,
+13. **Measure again.** The throughput of ASCII and of text with Hebrew rows,
     beside the numbers of M6 (vision 17).
-13. **Check.** The maintainer compares Hebrew, Arabic and mixed text in
+14. **Check.** The maintainer compares Hebrew, Arabic and mixed text in
     rappel and in Guake, with the checklist below.
 
 Before step 2 the developer installs ucs-detect. CONTRIBUTING.md lists it.
@@ -437,7 +462,7 @@ ucs-detect, MIT, is a tool that the developer installs, not a dependency.
 | The pointer maps through the snapshot that the tab drew last                | It holds what the screen shows under the pointer, in the order that was drawn. The terminal keeps no order, and running the algorithm under its lock for each pointer event would keep the IO thread waiting (vision 7)                                                                                                                                                                                                                                                                                                              |
 | The arrow keys take the direction of the first row of the paragraph         | The display takes it from there. VTE copies the flags of the first row of a paragraph to the rows that it wraps into ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L680-L692)), so the row of the cursor, which it reads, has them too. rappel keeps the flags that each row started with                                                                                                                                                                                                                    |
 | The arrow keys swap with BDSM reset too                                     | The proposal swaps them whenever the cursor is in a right-to-left paragraph ([arrow keys](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html)), and VTE does so with BDSM reset too ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5443-L5486))                                                                                                                                                                                                                           |
-| No setting turns the reordering or the swap off                             | Neither changes text without right-to-left characters, a program turns them off with `CSI 8 l` and `CSI ? 1243 l`, and RIS and DECSTR bring back the defaults. The check of step 13 shows whether a setting is needed                                                                                                                                                                                                                                                                                                                |
+| No setting turns the reordering or the swap off                             | Neither changes text without right-to-left characters, a program turns them off with `CSI 8 l` and `CSI ? 1243 l`, and RIS and DECSTR bring back the defaults. The check of step 14 shows whether a setting is needed                                                                                                                                                                                                                                                                                                                |
 | No mirroring of box drawing characters                                      | Mode 2500 is reset by default in VTE ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1220-L1227))                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Mirror images come from a table of `rappel-ui`, not from a crate            | Chosen by the maintainer at step 8. unicode-bidi-mirroring, the crate this plan first named, misses 21 of the 428 mappings of Unicode 16, since it looks up the second character of a pair by binary search in a column that is not sorted ([lib.rs](https://github.com/RazrFalcon/unicode-bidi-mirroring/blob/v0.4.0/src/lib.rs#L375-L386)). The table holds the mappings of Unicode 18, as the widths do, and needs no dependency                                                                                                  |
 | Arabic letters join through U+200D in each cell, without ligatures          | Chosen by the maintainer. It keeps one glyph per cell and shaping per cell. VTE turns ligatures off, so lam and alef keep a cell each in Guake ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56))                                                                                                                                                                                                                                                                                                     |
@@ -510,6 +535,8 @@ what differs here.
   the pointer.
 - From step 10, in a paragraph that a program set right to left with SCP,
   Left sends what Right sent and the other way round, on the keypad too.
+- From step 11 XTSAVE and XTRESTORE save and restore DEC private modes.
+  Until now rappel ignored both.
 
 ## Measurements
 
@@ -786,6 +813,7 @@ before it with the same case, one after the other, three times each, on
 - [x] Rows in their screen order
 - [x] Arabic letters joined
 - [x] Clicks and arrow keys
+- [ ] Saving and restoring modes
 - [ ] What ucs-detect still reports
 - [ ] Measure again
 - [ ] Check
