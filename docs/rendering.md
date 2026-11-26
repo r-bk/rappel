@@ -319,6 +319,39 @@ as `)`. Unicode lists the pairs of such characters
 and rappel keeps them in a table (`MIRRORS` in
 `crates/rappel-ui/src/mirror.rs`).
 
+Arabic letters join: most of them take another form at the start, in the
+middle and at the end of a word, and a font gives each form glyphs of its
+own. rappel shapes the text of each cell alone, so `Snapshot::reorder`
+also gives each cell the sides on which its letter joins the letters next
+to it in the text of its paragraph, across soft wraps too
+(`SnapshotRow::joins`). It reads them from the joining type that Unicode
+gives each character
+([ArabicShaping.txt](https://www.unicode.org/Public/16.0.0/ucd/ArabicShaping.txt)),
+through unicode-joining-type, and looks past marks, whose joining type is
+transparent. Only a paragraph that goes through the algorithm joins, so
+nothing joins with `CSI 8 l`, where the program shapes its text itself,
+and only letters at the same right-to-left level join, so Mongolian, which
+joins from left to right, does not. The terminal view then shapes the cell
+as if U+200D, the zero width joiner, stood on those sides: harfrust reads
+it as context, picks the form, and adds no glyph for it
+([arabic.rs](https://github.com/harfbuzz/harfrust/blob/0.15.0/harfrust/src/ot/shaper/arabic.rs#L307-L391),
+`Shaper::shape_joined` in `crates/rappel-text/src/shape.rs`).
+Two letters never become one glyph, so lam and alef keep a cell each, as
+in VTE ([bidi.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/bidi.cc#L55-L56)).
+The word salaam, the letters seen, lam, alef and meem, shows like this:
+
+| Column of the screen | 0        | 1     | 2      | 3       |
+| -------------------- | -------- | ----- | ------ | ------- |
+| Column of the text   | 3        | 2     | 1      | 0       |
+| Letter               | meem     | alef  | lam    | seen    |
+| Form                 | isolated | final | medial | initial |
+
+Alef joins only the letter before it, so meem stands alone. A font that is
+not monospace, such as Noto Sans Arabic, draws a letter narrower than its
+cell, and rappel places it at the left of its cell, as VTE does
+([drawing-context.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/drawing-context.cc#L174-L177)),
+so the strokes between joined letters do not meet.
+
 ## 2. Sizes: logical pixels, device pixels and the scale
 
 GNOME tells rappel two things: the size of its window in logical pixels,

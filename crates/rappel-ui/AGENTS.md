@@ -62,6 +62,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   ([BidiMirroring.txt](https://www.unicode.org/Public/18.0.0/ucd/BidiMirroring.txt)),
   sorted by their first character, for a binary search; a new version of
   Unicode replaces the table whole.
+- The terminal view shapes each cell with the sides on which its letter
+  joins the letters next to it (`SnapshotRow::joins`), through
+  `Fonts::place_in` and `Shaper::shape_joined`, so that an Arabic letter
+  takes the form of its place in a word, while each letter keeps the
+  glyphs of its own cell and no ligature joins two cells.
 - The cursor shows on the cell of its character, wherever that cell
   shows, and a bar lies at the right edge of the character when it is in
   a right-to-left run, as in VTE

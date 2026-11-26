@@ -1,6 +1,6 @@
 use std::{collections::HashMap, f64::consts::PI, ops::Range};
 
-use rappel_text::{CellMetrics, Error, Strokes};
+use rappel_text::{CellMetrics, Error, Joins, Strokes};
 use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, SnapshotRow, Style, Underline};
 
 use crate::{
@@ -61,6 +61,7 @@ struct Text {
     style: FontStyle,
     color: Rgba,
     mirror: Option<char>,
+    joins: Joins,
 }
 
 #[derive(Clone, Copy)]
@@ -168,7 +169,7 @@ impl TerminalView {
                     _ => 1,
                 };
                 if fonts
-                    .place_in(scale, text, drawn.style, at, span, placed)
+                    .place_in(scale, (text, drawn.joins), drawn.style, at, span, placed)
                     .is_err()
                 {
                     continue;
@@ -377,6 +378,7 @@ impl Layout {
                     }
                 }
                 if drawn(content) {
+                    let joins = row.joins(c);
                     out.texts.push(Text {
                         col: c,
                         x,
@@ -387,6 +389,10 @@ impl Layout {
                             .right_to_left(c)
                             .then(|| mirror::mirror(content.base()))
                             .flatten(),
+                        joins: Joins {
+                            before: joins.before,
+                            after: joins.after,
+                        },
                     });
                 }
             }
@@ -732,7 +738,13 @@ mod tests {
         for (r, row) in layout.rows.iter().enumerate() {
             for text in &row.texts {
                 let mut content = String::new();
+                if text.joins.before {
+                    content.push('\u{200d}');
+                }
                 push_drawn(&snap.rows()[r], text, &mut content);
+                if text.joins.after {
+                    content.push('\u{200d}');
+                }
                 writeln!(
                     out,
                     "text {}:{} at {},{} \"{}\" {:?} {}",
@@ -1107,6 +1119,26 @@ mod tests {
         text 0:5 at 30,15 "\u{5d2}" Regular #ffffff
         text 0:4 at 40,15 "\u{5d1}" Regular #ffffff
         text 0:3 at 50,15 "\u{5d0}" Regular #ffffff
+        "#);
+    }
+
+    // Exercises the joins of Arabic letters: each cell is shaped with a
+    // joiner on the sides where its letter joins the letters next to it,
+    // which the dump shows around its text.
+    // Simulates a shell that prints the word salaam, seen, lam, alef and
+    // meem, and a beh after a space.
+    #[test]
+    fn shapes_arabic_letters_with_the_joins_of_their_cells() {
+        let input = format!("{HIDE_CURSOR}\u{633}\u{644}\u{627}\u{645} \u{628}");
+        // Seen joins lam after it, lam joins both, alef joins lam before
+        // it only, and meem and beh stand alone.
+        insta::assert_snapshot!(dump(&mut terminal(8, 1, &input), true), @r#"
+        background #1d1d20
+        text 0:5 at 0,15 "\u{628}" Regular #ffffff
+        text 0:3 at 20,15 "\u{645}" Regular #ffffff
+        text 0:2 at 30,15 "\u{200d}\u{627}" Regular #ffffff
+        text 0:1 at 40,15 "\u{200d}\u{644}\u{200d}" Regular #ffffff
+        text 0:0 at 50,15 "\u{633}\u{200d}" Regular #ffffff
         "#);
     }
 

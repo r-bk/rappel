@@ -7,8 +7,9 @@ use std::{
 
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, GlyphCache,
-    GlyphKey, HintStyle, LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Room, Shaper,
-    Slant, Strokes, Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, is_emoji, strokes,
+    GlyphKey, HintStyle, Joins, LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Room,
+    Shaper, Slant, Strokes, Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, is_emoji,
+    strokes,
 };
 
 const DPI: f64 = 96.0;
@@ -141,13 +142,20 @@ impl Fonts {
         at: (f64, i32),
         placed: &mut Vec<Placed>,
     ) -> Result<f64, Error> {
-        self.place_in(scale, text, style, at, EMOJI_CELLS, placed)
+        self.place_in(
+            scale,
+            (text, Joins::default()),
+            style,
+            at,
+            EMOJI_CELLS,
+            placed,
+        )
     }
 
     pub fn place_in(
         &mut self,
         scale: f64,
-        text: &str,
+        (text, joins): (&str, Joins),
         style: FontStyle,
         (left, baseline): (f64, i32),
         cells: u32,
@@ -195,7 +203,7 @@ impl Fonts {
             None => chains[style as usize].font_for(discovery, first),
         };
         let render = found.render_options(spec.antialias, spec.hint_style, size.pixels);
-        let shaped = shaper.shape(face, text)?;
+        let shaped = shaper.shape_joined(face, text, joins)?;
         let color = shaped
             .first()
             .map(|glyph| glyph.glyph)
@@ -526,7 +534,7 @@ mod tests {
             let advance = fonts
                 .place_in(
                     1.0,
-                    text,
+                    (text, Joins::default()),
                     FontStyle::Regular,
                     (30.0, baseline),
                     cells,
