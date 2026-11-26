@@ -164,6 +164,28 @@
   Copyright 2022 Google Inc.
   ```
 
+## Noto Sans Arabic
+
+- Project: Noto Arabic, https://github.com/notofonts/arabic
+- Release: NotoSansArabic-v2.013, commit
+  `1b2b7e5c6ce3ab4d50681c854892325530084c35`,
+  `NotoSansArabic-v2.013.zip`, SHA-256
+  `1301aceaea84c501cf2e6dcfb3182e2328c8eae5725817fcb239672bda7154f1`
+- Files: `NotoSansArabic/unhinted/ttf/NotoSansArabic-Regular.ttf`, SHA-256
+  `bd86ca02f087d7f3c3788ba458fb6b73744c7639ed276b8d870dba6def6c40d0`, cut
+  down with fontTools to the letters alef U+0627, beh U+0628, seen U+0633,
+  lam U+0644 and meem U+0645, as `pyftsubset NotoSansArabic-Regular.ttf
+  --unicodes=U+0627,U+0628,U+0633,U+0644,U+0645 --layout-features='*'`,
+  and saved as `crates/rappel-text/fixtures/fonts/NotoSansArabic-Subset.ttf`,
+  where it serves tests only
+- License: SIL Open Font License 1.1, full text, `OFL.txt` of that
+  release, in `crates/rappel-text/fixtures/fonts/NotoSansArabic-LICENSE.txt`
+- Copyright, from the name table of the font:
+
+  ```text
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+  ```
+
 ## Noto Sans CJK
 
 - Project: Noto CJK, https://github.com/notofonts/noto-cjk

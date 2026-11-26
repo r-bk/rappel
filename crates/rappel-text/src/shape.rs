@@ -4,12 +4,20 @@ use harfrust::{Buffer, Direction, Script, ShapeOptions, ShapePlan, ShaperFont};
 
 use crate::{Error, Face, FaceId, errors::kind::*};
 
+const JOINER: &str = "\u{200d}";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapedGlyph {
     pub glyph: u32,
     pub x_advance: i32,
     pub x_offset: i32,
     pub y_offset: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Joins {
+    pub before: bool,
+    pub after: bool,
 }
 
 #[derive(Default)]
@@ -21,9 +29,24 @@ pub struct Shaper {
 
 impl Shaper {
     pub fn shape(&mut self, face: &Face, text: &str) -> Result<&[ShapedGlyph], Error> {
+        self.shape_joined(face, text, Joins::default())
+    }
+
+    pub fn shape_joined(
+        &mut self,
+        face: &Face,
+        text: &str,
+        joins: Joins,
+    ) -> Result<&[ShapedGlyph], Error> {
         let buffer = &mut self.buffer;
         buffer.clear();
         buffer.push_str(text);
+        if joins.before {
+            buffer.set_pre_context(JOINER);
+        }
+        if joins.after {
+            buffer.set_post_context(JOINER);
+        }
         buffer.guess_segment_properties();
         if buffer.direction() == Direction::Invalid {
             buffer.set_direction(Direction::LeftToRight);
@@ -66,6 +89,11 @@ mod tests {
     const ADWAITA_MONO: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/fixtures/fonts/AdwaitaMono-Regular.ttf"
+    );
+
+    const NOTO_SANS_ARABIC: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/fonts/NotoSansArabic-Subset.ttf"
     );
 
     fn adwaita_mono() -> Face {
@@ -196,5 +224,48 @@ mod tests {
                 .collect();
             assert_eq!(actual, expected, "{text:?}");
         }
+    }
+
+    // Exercises the joins of a cell: a letter shaped alone, with a joiner
+    // before or after it only as context, takes the glyphs that it takes
+    // in a word, and no glyph for the joiner.
+    // Simulates the three cells of a word of three behs, compared with
+    // harfrust shaping the whole word, and a beh standing alone. The font
+    // draws a beh as its body and its dot.
+    #[test]
+    fn shapes_a_letter_in_the_form_that_its_joins_call_for() {
+        let face = Face::load(Path::new(NOTO_SANS_ARABIC), 0).unwrap();
+        // Shape the word whole, and take the glyphs of each letter, which
+        // starts two bytes after the one before it.
+        let mut buffer = Buffer::new();
+        buffer.push_str("\u{628}\u{628}\u{628}");
+        buffer.guess_segment_properties();
+        let font = ShaperFont::new(face.font());
+        harfrust::shape(&font, &mut buffer, ShapeOptions::new()).unwrap();
+        let infos = buffer.glyph_infos();
+        let expected: Vec<Vec<u32>> = [0, 2, 4]
+            .into_iter()
+            .map(|cluster| {
+                let glyphs = infos.iter().filter(|info| info.cluster == cluster);
+                glyphs.map(|info| info.glyph_id).collect()
+            })
+            .collect();
+        // Shape each beh alone with the joins of its place in the word.
+        let mut shaper = Shaper::default();
+        let mut glyphs = |joins| -> Vec<u32> {
+            let shaped = shaper.shape_joined(&face, "\u{628}", joins).unwrap();
+            shaped.iter().map(|glyph| glyph.glyph).collect()
+        };
+        let places = [(false, true), (true, true), (true, false)];
+        let mut forms: Vec<Vec<u32>> = places
+            .into_iter()
+            .map(|(before, after)| glyphs(Joins { before, after }))
+            .collect();
+        assert_eq!(forms, expected);
+        // A beh without joins takes a fourth form, the isolated one.
+        forms.push(glyphs(Joins::default()));
+        forms.sort();
+        forms.dedup();
+        assert_eq!(forms.len(), 4);
     }
 }
