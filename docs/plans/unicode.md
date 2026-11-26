@@ -366,20 +366,35 @@ next, since the tests of the later steps print what they change.
      golden images of step 5 a row of the word salaam, whose seen, lam and
      alef join, and whose lam and alef keep a cell each.
    - `docs/rendering.md` says how the letters join.
-10. **`rappel`: clicks and arrow keys in right-to-left text.**
-    - A click, a drag and a mouse report map the cell under the pointer to
-      the cell of the text, so a selection holds the text that the user
-      pointed at, and a selection over a reordered row lights up the cells
-      of its text wherever they show.
+10. **`rappel-vt` and `rappel`: clicks and arrow keys in right-to-left
+    text.**
+    - A click, a drag, a mouse report and a hovered link map the cell under
+      the pointer to the cell of the text that shows there, through the
+      order of the snapshot that the tab drew last
+      (`SnapshotRow::text_col`), as VTE maps them through the order it
+      draws ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L1493-L1515)). So a selection holds the text that
+      the user pointed at; step 8 already lights up its cells wherever they
+      show.
     - While mode 1243 is set, Left and Right swap in a paragraph whose
-      direction is right to left, and Home and End do not, as the proposal
-      says
+      direction is right to left, those of the keypad too, and Home and End
+      do not, as the proposal says
       ([arrow keys](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html)).
-    - `docs/keyboard.md` says when the arrow keys swap.
-    - A harness test prints Hebrew and Arabic text, checks that it shows
-      reordered and joined, selects a word with a double click and reads
-      it back from the clipboard, and presses Left in a right-to-left
-      paragraph.
+      `Terminal::encode_key` takes the direction from the first row of the
+      paragraph of the cursor, as the display does, and swaps with BDSM
+      reset too, as VTE does
+      ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5443-L5486)).
+    - `docs/keyboard.md` says when the arrow keys swap, and
+      `docs/sequences.md` that a mouse report carries the column of the
+      text.
+    - A harness test prints Hebrew and Arabic text, and the same letters in
+      the order of the screen with BDSM reset, checks that the Hebrew shows
+      as the letters in screen order do and that the Arabic letters show
+      joined, selects a word with a double click and reads it back from the
+      clipboard, and presses Left in a right-to-left paragraph. The helpers
+      that install the fixture fonts and find the size of a cell move from
+      the test of step 6 to the module that the harness tests share.
+    - The step adds nothing that runs for each byte or each frame, so it
+      is not measured.
 11. **Fix what ucs-detect still reports.** Each failure left after steps
     3 and 4 is fixed in a commit of its own, or recorded below with its
     reason.
@@ -419,6 +434,9 @@ ucs-detect, MIT, is a tool that the developer installs, not a dependency.
 | ucs-detect runs in the harness, from a virtual environment of the developer | Chosen by the maintainer as the easiest way for now. A run that GitHub's CI can repeat comes with that CI (vision 21). ucs-detect reads only the positions of the cursor, so that CI can also run it without GNOME Shell, through rappel-pty and rappel-vt                                                                                                                                                                                                                                                                           |
 | The direction of a paragraph comes from SCP, left to right by default       | VTE's default; it detects the direction from the text only when a program sets mode 2501, reset by default ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1229-L1235)), and the proposal recommends that ([escape sequences](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/escape-sequences.html)). Text without right-to-left characters looks as before                                                                                                                                |
 | Clicks map back to the text, and the arrow keys swap                        | Chosen by the maintainer. VTE does both ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L1510-L1513), [L5443-L5486](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5443-L5486)), and the map of clicks is the map that hit-tests a reordered row anyway                                                                                                                                                                                                                                          |
+| The pointer maps through the snapshot that the tab drew last                | It holds what the screen shows under the pointer, in the order that was drawn. The terminal keeps no order, and running the algorithm under its lock for each pointer event would keep the IO thread waiting (vision 7)                                                                                                                                                                                                                                                                                                              |
+| The arrow keys take the direction of the first row of the paragraph         | The display takes it from there. VTE copies the flags of the first row of a paragraph to the rows that it wraps into ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L680-L692)), so the row of the cursor, which it reads, has them too. rappel keeps the flags that each row started with                                                                                                                                                                                                                    |
+| The arrow keys swap with BDSM reset too                                     | The proposal swaps them whenever the cursor is in a right-to-left paragraph ([arrow keys](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html)), and VTE does so with BDSM reset too ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5443-L5486))                                                                                                                                                                                                                           |
 | No setting turns the reordering or the swap off                             | Neither changes text without right-to-left characters, a program turns them off with `CSI 8 l` and `CSI ? 1243 l`, and RIS and DECSTR bring back the defaults. The check of step 13 shows whether a setting is needed                                                                                                                                                                                                                                                                                                                |
 | No mirroring of box drawing characters                                      | Mode 2500 is reset by default in VTE ([modes.py](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/modes.py#L1220-L1227))                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Mirror images come from a table of `rappel-ui`, not from a crate            | Chosen by the maintainer at step 8. unicode-bidi-mirroring, the crate this plan first named, misses 21 of the 428 mappings of Unicode 16, since it looks up the second character of a pair by binary search in a column that is not sorted ([lib.rs](https://github.com/RazrFalcon/unicode-bidi-mirroring/blob/v0.4.0/src/lib.rs#L375-L386)). The table holds the mappings of Unicode 18, as the widths do, and needs no dependency                                                                                                  |
@@ -486,11 +504,12 @@ what differs here.
 - From step 9 Arabic letters show joined, across soft wraps too, and so
   do the letters of the other right-to-left scripts that join, such as
   Syriac and N'Ko. Until now each showed alone.
-- From step 10 a click, a drag and a mouse report on a reordered row go to
-  the cell of the text that shows under the pointer. From step 8 until then
-  they go to the cell of the text in the column of the pointer.
+- From step 10 a click, a drag, a mouse report and a hovered link on a
+  reordered row go to the cell of the text that shows under the pointer.
+  From step 8 until then they go to the cell of the text in the column of
+  the pointer.
 - From step 10, in a paragraph that a program set right to left with SCP,
-  Left sends what Right sent and the other way round.
+  Left sends what Right sent and the other way round, on the keypad too.
 
 ## Measurements
 
@@ -752,6 +771,8 @@ before it with the same case, one after the other, three times each, on
   ([ringview.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/ringview.cc#L220-L226)).
   Both match the direction of the paragraph's first row unless SCP
   changed while the line was printed.
+- With the cursor more than 500 rows below the first row of its paragraph,
+  the arrow keys take the direction of the row 500 rows above the cursor.
 
 ## Progress
 
@@ -764,7 +785,7 @@ before it with the same case, one after the other, three times each, on
 - [x] Right-to-left paragraphs
 - [x] Rows in their screen order
 - [x] Arabic letters joined
-- [ ] Clicks and arrow keys
+- [x] Clicks and arrow keys
 - [ ] What ucs-detect still reports
 - [ ] Measure again
 - [ ] Check
