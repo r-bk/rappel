@@ -101,6 +101,7 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
         check_order(row.order(), cells);
         for col in 0..cols {
             assert_eq!(row.right_to_left(col), other.right_to_left(col));
+            assert_eq!(row.joins(col), other.joins(col));
         }
         if let Some(range) = row.selected() {
             assert!(range.start < range.end && usize::from(range.end) <= cols);
@@ -296,7 +297,7 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
 // Exercises the dispatch, the state, resizes, the view, the selection, the
 // replies, the events and the encoding of keys, mouse events and pastes with
 // any bytes: nothing panics, the snapshot kept across reads matches one
-// taken from scratch, the order of its rows too, every snapshot keeps its
+// taken from scratch, row orders and joins too, every snapshot keeps its
 // invariants: whole rows, one more row and a fraction below one row while
 // the view is scrolled back and no fraction at the bottom, wide cells
 // followed by their tails, an order that shows each cell once and a wide

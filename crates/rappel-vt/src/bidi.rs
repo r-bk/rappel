@@ -4,6 +4,7 @@ use crate::{
 };
 use std::ops::Range;
 use unicode_bidi::{BidiClass, Level, ParagraphBidiInfo, bidi_class};
+use unicode_joining_type::{JoiningType, get_joining_type};
 
 pub(crate) const MAX_PARAGRAPH_ROWS: usize = 500;
 
@@ -24,6 +25,12 @@ impl Default for Bidi {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Joins {
+    pub before: bool,
+    pub after: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Key {
     rows: usize,
@@ -36,6 +43,7 @@ pub(crate) struct Key {
 pub(crate) struct Scratch {
     text: Text,
     layout: Layout,
+    joins: Vec<Joins>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -51,6 +59,7 @@ struct Layout {
     levels: Vec<Level>,
     order: Vec<u16>,
     rtl: Vec<bool>,
+    joins: Vec<Joins>,
 }
 
 pub(crate) fn directional(c: char) -> bool {
@@ -100,7 +109,11 @@ fn paragraph(rows: &mut [SnapshotRow], shown: Range<usize>, long: bool, scratch:
     if fresh {
         return;
     }
-    let Scratch { text, layout } = scratch;
+    let Scratch {
+        text,
+        layout,
+        joins,
+    } = scratch;
     let bidi = key.bidi;
     let explicit = !bidi.implicit || key.long;
     let implicit = !explicit && (bidi.rtl || rows.iter().any(has_rtl));
@@ -110,6 +123,16 @@ fn paragraph(rows: &mut [SnapshotRow], shown: Range<usize>, long: bool, scratch:
     }
     let info = implicit.then(|| ParagraphBidiInfo::new(&text.text, Some(level)));
     let mut first: usize = rows[..shown.start].iter().map(|row| row.cells.len()).sum();
+    let base = first;
+    let end = base
+        + rows[shown.clone()]
+            .iter()
+            .map(|row| row.cells.len())
+            .sum::<usize>();
+    joins.clear();
+    if let Some(info) = &info {
+        text.join(&info.levels, base..end, joins);
+    }
     for r in shown.clone() {
         layout.cols.clear();
         layout.levels.clear();
@@ -132,12 +155,19 @@ fn paragraph(rows: &mut [SnapshotRow], shown: Range<usize>, long: bool, scratch:
             }
             None => {}
         }
-        first += rows[r].cells.len();
+        let cells = first..first + rows[r].cells.len();
+        first = cells.end;
         layout.lay_out(&rows[r].cells);
+        layout.join(
+            joins
+                .get(cells.start - base..cells.end - base)
+                .unwrap_or_default(),
+        );
         let row = &mut rows[r];
-        if row.order != layout.order || row.rtl != layout.rtl {
+        if row.order != layout.order || row.rtl != layout.rtl || row.joins != layout.joins {
             std::mem::swap(&mut row.order, &mut layout.order);
             std::mem::swap(&mut row.rtl, &mut layout.rtl);
+            std::mem::swap(&mut row.joins, &mut layout.joins);
             row.damaged = true;
         }
         row.paragraph = Some(key);
@@ -185,6 +215,71 @@ impl Text {
             self.lines.push(begin..self.text.len());
         }
     }
+
+    fn join(&self, levels: &[Level], cells: Range<usize>, joins: &mut Vec<Joins>) {
+        joins.resize(cells.len(), Joins::default());
+        let start = (0..cells.start)
+            .rev()
+            .find(|&cell| self.kinds(cell).is_some())
+            .unwrap_or(cells.start);
+        let mut open: Option<(usize, Level)> = None;
+        for cell in start..self.starts.len() {
+            let Some((first, last)) = self.kinds(cell) else {
+                continue;
+            };
+            let level = levels
+                .get(self.starts[cell])
+                .copied()
+                .unwrap_or_else(Level::ltr);
+            if let Some((before, at)) = open
+                && at == level
+                && joins_before(first)
+            {
+                let at = |cell: usize| cell.checked_sub(cells.start);
+                if let Some(joins) = at(before).and_then(|at| joins.get_mut(at)) {
+                    joins.after = true;
+                }
+                if let Some(joins) = at(cell).and_then(|at| joins.get_mut(at)) {
+                    joins.before = true;
+                }
+            }
+            if cell >= cells.end {
+                break;
+            }
+            open = (level.is_rtl() && joins_after(last)).then_some((cell, level));
+        }
+    }
+
+    fn kinds(&self, cell: usize) -> Option<(JoiningType, JoiningType)> {
+        let start = *self.starts.get(cell).filter(|start| **start != NO_TEXT)?;
+        let end = self
+            .starts
+            .get(cell + 1..)?
+            .iter()
+            .find(|start| **start != NO_TEXT);
+        let mut kinds = (self
+            .text
+            .get(start..*end.unwrap_or(&self.text.len()))?
+            .chars())
+        .map(get_joining_type)
+        .filter(|kind| *kind != JoiningType::Transparent);
+        let first = kinds.next()?;
+        Some((first, kinds.next_back().unwrap_or(first)))
+    }
+}
+
+fn joins_before(kind: JoiningType) -> bool {
+    matches!(
+        kind,
+        JoiningType::DualJoining | JoiningType::JoinCausing | JoiningType::RightJoining
+    )
+}
+
+fn joins_after(kind: JoiningType) -> bool {
+    matches!(
+        kind,
+        JoiningType::DualJoining | JoiningType::JoinCausing | JoiningType::LeftJoining
+    )
 }
 
 fn used(cells: &[Cell]) -> usize {
@@ -222,6 +317,13 @@ impl Layout {
         if kept && !self.rtl.contains(&true) {
             self.order.clear();
             self.rtl.clear();
+        }
+    }
+
+    fn join(&mut self, joins: &[Joins]) {
+        self.joins.clear();
+        if joins.iter().any(|joins| *joins != Joins::default()) {
+            self.joins.extend_from_slice(joins);
         }
     }
 }

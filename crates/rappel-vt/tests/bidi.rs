@@ -1,4 +1,4 @@
-use rappel_vt::{Snapshot, SnapshotRow, Terminal};
+use rappel_vt::{Joins, Snapshot, SnapshotRow, Terminal};
 
 fn hebrew(text: &str) -> String {
     text.chars()
@@ -24,6 +24,29 @@ fn screen(term: &mut Terminal, snap: &mut Snapshot) -> Vec<String> {
     snap.rows().iter().map(shown).collect()
 }
 
+fn forms(row: &SnapshotRow) -> String {
+    (0..row.cells().len())
+        .map(|col| match row.joins(col) {
+            Joins {
+                before: false,
+                after: false,
+            } => '.',
+            Joins {
+                before: false,
+                after: true,
+            } => 'i',
+            Joins {
+                before: true,
+                after: true,
+            } => 'm',
+            Joins {
+                before: true,
+                after: false,
+            } => 'f',
+        })
+        .collect()
+}
+
 fn replies(term: &mut Terminal, input: &str) -> String {
     term.advance(input.as_bytes());
     let mut out = Vec::new();
@@ -33,7 +56,10 @@ fn replies(term: &mut Terminal, input: &str) -> String {
 
 // The tests write Hebrew letters as lowercase ASCII letters, which
 // `hebrew` turns into the letters from U+05D0 on, and Latin text in
-// uppercase.
+// uppercase. `forms` gives each cell of a row, in the order of the text,
+// the form that its joins call for: `.` for none, `i` for the initial form,
+// which joins the cell after it, `m` for the medial form, which joins both,
+// and `f` for the final form, which joins the cell before it.
 
 // Exercises a left-to-right paragraph with Hebrew words, digits and Latin
 // words: the Hebrew run shows from right to left with the digits inside it
@@ -496,4 +522,208 @@ fn reorders_a_row_with_a_preedit() {
     assert!(snap.rows()[0].right_to_left(1) && snap.rows()[0].right_to_left(2));
     // Without the preedit the row has its own order again.
     assert_eq!(screen(&mut term, &mut snap), ["A     "]);
+}
+
+// Exercises the joins of an Arabic word: each letter joins the letters
+// next to it on the sides where both join, so alef, which joins only the
+// letter before it, ends the joins, and the meem after it stands alone,
+// in a paragraph left to right and in one that SCP set right to left.
+// Simulates `printf` of the word salaam, seen, lam, alef and meem, on two
+// lines, the second after selecting right to left.
+#[test]
+fn joins_the_letters_of_an_arabic_word() {
+    let mut term = Terminal::new(6, 2);
+    let mut snap = Snapshot::default();
+    // Print the word, then again after SCP at the start of the next row.
+    let word = "\u{633}\u{644}\u{627}\u{645}";
+    term.advance(format!("{word}\r\n\x1b[2 k{word}").as_bytes());
+    // Both rows join the same letters, in the order of their text.
+    screen(&mut term, &mut snap);
+    let rows: Vec<String> = snap.rows().iter().map(forms).collect();
+    assert_eq!(rows, ["imf...", "imf..."]);
+}
+
+// Exercises the joins of the letters of other right-to-left scripts that
+// join: Syriac and N'Ko letters join as Arabic ones do.
+// Simulates two Syriac beths and an alaph, and two N'Ko letters ka.
+#[test]
+fn joins_the_letters_of_other_right_to_left_scripts() {
+    let mut term = Terminal::new(8, 1);
+    let mut snap = Snapshot::default();
+    // Print the Syriac word and, after a space, the N'Ko one.
+    term.advance("\u{712}\u{712}\u{710} \u{7de}\u{7de}".as_bytes());
+    screen(&mut term, &mut snap);
+    assert_eq!(forms(&snap.rows()[0]), "imf.if..");
+}
+
+// Exercises what lies between two letters: a mark in the cell of the
+// first and a soft hyphen in a cell of its own let them join, as their
+// joining type is transparent, a tatweel in a cell of its own joins both,
+// and a zero width non-joiner, a digit and a space keep them apart.
+// Simulates Arabic text with a fatha, a soft hyphen, a tatweel, a ZWNJ, a
+// number and two words.
+#[test]
+fn joins_letters_across_transparent_characters_and_tatweels_only() {
+    let mut term = Terminal::new(20, 1);
+    let mut snap = Snapshot::default();
+    // Print beh with a fatha before beh, beh, a soft hyphen and beh, beh, a
+    // tatweel and beh, beh with a ZWNJ before beh, beh, a digit and beh,
+    // and two behs apart.
+    term.advance(
+        concat!(
+            "\u{628}\u{64e}\u{628} \u{628}\u{ad}\u{628} \u{628}\u{640}\u{628} ",
+            "\u{628}\u{200c}\u{628} \u{628}1\u{628} \u{628}"
+        )
+        .as_bytes(),
+    );
+    screen(&mut term, &mut snap);
+    assert_eq!(forms(&snap.rows()[0]), "if.i.f.imf..........");
+}
+
+// Exercises the joins across a soft wrap: the algorithm runs over the
+// whole paragraph, so the last letter of a row joins the first letter of
+// the next one, while letters on either side of a line break do not join.
+// Simulates a line of Arabic letters that wraps, then a second line.
+#[test]
+fn joins_letters_across_a_soft_wrap() {
+    let mut term = Terminal::new(4, 3);
+    let mut snap = Snapshot::default();
+    // Print six behs, which wrap after the fourth, and a beh on a line of
+    // its own.
+    term.advance("\u{628}\u{628}\u{628}\u{628}\u{628}\u{628}\r\n\u{628}".as_bytes());
+    screen(&mut term, &mut snap);
+    let rows: Vec<String> = snap.rows().iter().map(forms).collect();
+    assert_eq!(rows, ["immm", "mf..", "...."]);
+}
+
+// Exercises the joins of a paragraph that goes on around the view: the
+// snapshot copies the rows above and below it, so the first letter in view
+// joins the letter before it, and the last one the letter after it.
+// Simulates a long Arabic line whose start scrolled into the scrollback,
+// and a view scrolled back over that start.
+#[test]
+fn joins_letters_of_a_paragraph_around_the_view() {
+    let mut term = Terminal::new(4, 1);
+    let mut snap = Snapshot::default();
+    // Print a line, then five behs, the fifth on the only row of the
+    // screen, which joins the fourth, above it.
+    term.advance("ABCD\r\n\u{628}\u{628}\u{628}\u{628}\u{628}".as_bytes());
+    screen(&mut term, &mut snap);
+    assert_eq!(forms(&snap.rows()[0]), "f...");
+    // Scroll back so that the fifth beh is below the view: the fourth
+    // joins it.
+    term.scroll_view_up(2);
+    screen(&mut term, &mut snap);
+    assert_eq!(forms(&snap.rows()[1]), "immm");
+}
+
+// Exercises the joins of a row that was only around the view when its
+// paragraph changed: the next snapshot gives the row in view its new
+// joins, and damages it.
+// Simulates a view scrolled back over the start of a long Arabic line,
+// whose end a program rewrites.
+#[test]
+fn damages_a_row_in_view_whose_joins_change_below_it() {
+    let mut term = Terminal::new(4, 1);
+    let mut snap = Snapshot::default();
+    // Print a line, then five behs, the fifth on the only row of the
+    // screen, and scroll back so that it is below the view.
+    term.advance("ABCD\r\n\u{628}\u{628}\u{628}\u{628}\u{628}".as_bytes());
+    term.scroll_view_up(2);
+    assert_eq!(screen(&mut term, &mut snap)[0], "ABCD");
+    assert_eq!(forms(&snap.rows()[1]), "immm");
+    // With nothing changed, no row is damaged.
+    screen(&mut term, &mut snap);
+    assert!(snap.rows().iter().all(|row| !row.damaged()));
+    // Replace the fifth beh with a Latin letter: the fourth no longer
+    // joins, and its row is damaged.
+    term.advance(b"\x1b[1;1HX");
+    assert_eq!(screen(&mut term, &mut snap)[0], "ABCD");
+    assert_eq!(forms(&snap.rows()[1]), "immf");
+    assert!(snap.rows()[1].damaged());
+}
+
+// Exercises the limit on the rows of a paragraph for the joins: the
+// letters of one of 500 rows join, and those of one of 501 rows do not, as
+// with BDSM reset.
+// Simulates a very long line of Arabic letters without a newline.
+#[test]
+fn joins_no_letters_in_paragraphs_of_more_than_500_rows() {
+    let mut term = Terminal::new(4, 1);
+    let mut snap = Snapshot::default();
+    // Fill 499 rows and half of the 500th, the only one in view.
+    term.advance("\u{628}".repeat(4 * 499 + 2).as_bytes());
+    screen(&mut term, &mut snap);
+    assert_eq!(forms(&snap.rows()[0]), "mf..");
+    // Fill the 500th row and half of a 501st.
+    term.advance("\u{628}".repeat(4).as_bytes());
+    screen(&mut term, &mut snap);
+    assert_eq!(forms(&snap.rows()[0]), "....");
+}
+
+// Exercises the joins of a row with a preedit: the letters of the preedit
+// join each other, and the next snapshot drops their joins with the
+// preedit.
+// Simulates an Arabic input method composing two letters after a Latin
+// one.
+#[test]
+fn joins_the_letters_of_a_preedit() {
+    let mut term = Terminal::new(6, 1);
+    let mut snap = Snapshot::default();
+    // Print a Latin letter and lay two behs after it.
+    term.advance(b"A");
+    term.snapshot(&mut snap);
+    snap.show_preedit("\u{628}\u{628}", None);
+    snap.reorder();
+    assert_eq!(forms(&snap.rows()[0]), ".if...");
+    // Without the preedit the row has no joins.
+    screen(&mut term, &mut snap);
+    assert_eq!(forms(&snap.rows()[0]), "......");
+}
+
+// Exercises the joins kept between snapshots: a row whose joins change
+// is damaged, though its cells and its order did not change.
+// Simulates a program that rewrites the start of the second row of a
+// wrapped Arabic line.
+#[test]
+fn damages_a_row_whose_joins_change() {
+    let mut term = Terminal::new(4, 2);
+    let mut snap = Snapshot::default();
+    // Print five behs: the fourth joins the fifth, on the second row.
+    term.advance("\u{628}\u{628}\u{628}\u{628}\u{628}".as_bytes());
+    screen(&mut term, &mut snap);
+    assert_eq!(forms(&snap.rows()[0]), "immm");
+    // With nothing changed, no row is damaged.
+    screen(&mut term, &mut snap);
+    assert!(snap.rows().iter().all(|row| !row.damaged()));
+    // Replace the fifth beh with a Latin letter: the fourth no longer
+    // joins, and the first row is damaged.
+    term.advance(b"\x1b[2;1HX");
+    let order = snap.rows()[0].order().to_vec();
+    screen(&mut term, &mut snap);
+    assert_eq!(forms(&snap.rows()[0]), "immf");
+    assert_eq!(snap.rows()[0].order(), order);
+    assert!(snap.rows()[0].damaged());
+}
+
+// Exercises the paragraphs whose letters do not join: those that show in
+// the order of their text, with BDSM reset or right to left, and a run of
+// a script that joins from left to right, such as Mongolian, which the
+// algorithm leaves left to right.
+// Simulates a program that reorders and shapes its text itself, and
+// Mongolian letters after a Hebrew one.
+#[test]
+fn joins_no_letters_outside_right_to_left_runs() {
+    let mut term = Terminal::new(4, 3);
+    let mut snap = Snapshot::default();
+    // Reset BDSM at the start of the first row and print two behs, then
+    // select right to left at the start of the second and print two more.
+    term.advance("\x1b[8l\u{628}\u{628}\r\n\x1b[2 k\u{628}\u{628}".as_bytes());
+    // Set BDSM and left to right again at the start of the third row, and
+    // print a Hebrew letter, a space and two Mongolian letters.
+    term.advance(b"\r\n\x1b[8h\x1b[0 k");
+    term.advance("\u{5d0} \u{182e}\u{1823}".as_bytes());
+    screen(&mut term, &mut snap);
+    let rows: Vec<String> = snap.rows().iter().map(forms).collect();
+    assert_eq!(rows, ["....", "....", "...."]);
 }

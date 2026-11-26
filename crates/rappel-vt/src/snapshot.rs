@@ -1,5 +1,5 @@
 use crate::{
-    bidi::{self, Bidi, Key, Scratch},
+    bidi::{self, Bidi, Joins, Key, Scratch},
     cell::{Attrs, Cell, CellWidth, Style, Underline},
     cluster::{Clusters, MAX_CLUSTER_CHARS, cluster_width},
     grid::Row,
@@ -50,6 +50,7 @@ pub struct SnapshotRow {
     laid_over: bool,
     pub(crate) order: Vec<u16>,
     pub(crate) rtl: Vec<bool>,
+    pub(crate) joins: Vec<Joins>,
     pub(crate) ordered: bool,
     pub(crate) paragraph: Option<Key>,
 }
@@ -106,6 +107,10 @@ impl SnapshotRow {
         self.rtl.get(col).copied().unwrap_or(false)
     }
 
+    pub fn joins(&self, col: usize) -> Joins {
+        self.joins.get(col).copied().unwrap_or_default()
+    }
+
     pub fn screen_col(&self, col: usize) -> usize {
         self.order
             .iter()
@@ -122,6 +127,7 @@ impl SnapshotRow {
             hovered: std::mem::take(&mut self.hovered),
             order: std::mem::take(&mut self.order),
             rtl: std::mem::take(&mut self.rtl),
+            joins: std::mem::take(&mut self.joins),
             ordered: self.ordered,
             paragraph: self.paragraph,
             ..SnapshotRow::default()

@@ -18,6 +18,7 @@ mod selection;
 mod snapshot;
 mod terminal;
 
+pub use bidi::Joins;
 pub use cell::{Attrs, Cell, CellWidth, Color, Style, Underline};
 pub use colors::{ColorScheme, Colors};
 pub use event::{CopyTarget, Event, Progress};
