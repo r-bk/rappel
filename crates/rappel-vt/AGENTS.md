@@ -23,6 +23,12 @@ it.
   summary, the index and the conflicts in the same commit: a sequence of
   a new standard adds that standard to the summary and the index, and a
   sequence that two definitions disagree on adds a row to the conflicts.
+- A DEC mode is read by `dec_mode` and set by `set_dec_mode`.
+  `dec_default` names the modes that start set, for a restore without a
+  save, so a new mode that starts set goes into it too. XTSAVE and
+  XTRESTORE take every mode that `dec_mode` knows except 3, which keeps
+  no value, and save one value for the three mouse tracking modes
+  together.
 - Replies to the program, such as the answers to device queries, wait in
   a queue until the binary takes them and writes them to the PTY. Events
   for the binary, such as a new title, wait in a queue of their own,

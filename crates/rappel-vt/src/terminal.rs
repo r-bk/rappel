@@ -17,6 +17,7 @@ use crate::{
     snapshot::{CursorBlink, CursorShape, Marks, Snapshot, SnapshotCursor},
 };
 use std::{
+    collections::HashMap,
     fmt::{self, Write},
     ops::Range,
 };
@@ -300,6 +301,12 @@ impl Default for Modes {
     }
 }
 
+#[derive(Default)]
+struct SavedModes {
+    dec: HashMap<u16, bool>,
+    tracking: Tracking,
+}
+
 struct State {
     cols: usize,
     rows: usize,
@@ -323,6 +330,7 @@ struct State {
     bottom: usize,
     tabs: Vec<bool>,
     modes: Modes,
+    saved_modes: SavedModes,
     bidi: Bidi,
     shape: CursorShape,
     blink: CursorBlink,
@@ -366,6 +374,7 @@ impl State {
             bottom: rows - 1,
             tabs: default_tabs(cols),
             modes: Modes::default(),
+            saved_modes: SavedModes::default(),
             bidi: Bidi::default(),
             shape: CursorShape::default(),
             blink: CursorBlink::default(),
@@ -1647,6 +1656,37 @@ impl State {
         }
     }
 
+    fn save_dec_modes(&mut self, params: &Params) {
+        for mode in params.iter().filter_map(|param| param.first().copied()) {
+            match mode {
+                3 => {}
+                1000 | 1002 | 1003 => self.saved_modes.tracking = self.mouse.tracking,
+                _ => {
+                    if let Some(on) = self.dec_mode(mode) {
+                        self.saved_modes.dec.insert(mode, on);
+                    }
+                }
+            }
+        }
+    }
+
+    fn restore_dec_modes(&mut self, params: &Params) {
+        for mode in params.iter().filter_map(|param| param.first().copied()) {
+            match mode {
+                3 => {}
+                1000 | 1002 | 1003 => {
+                    let tracking = self.saved_modes.tracking;
+                    self.mouse.set_tracking(tracking, true);
+                }
+                _ if self.dec_mode(mode).is_some() => {
+                    let saved = self.saved_modes.dec.get(&mode).copied();
+                    self.set_dec_mode(mode, saved.unwrap_or_else(|| dec_default(mode)));
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn set_key_modifiers(&mut self, params: &Params) {
         match param(params, 0) {
             _ if params.len() > 2 => {}
@@ -1740,6 +1780,7 @@ impl State {
         self.bottom = self.rows - 1;
         self.tabs = default_tabs(self.cols);
         self.modes = Modes::default();
+        self.saved_modes = SavedModes::default();
         self.keys = KeyModes::default();
         self.kitty = [FlagStack::default(); 2];
         self.mouse = Mouse::default();
@@ -1978,6 +2019,8 @@ impl Perform for State {
             ([], 'l') => self.set_ansi_modes(params, false),
             ([b'?'], 'h') => self.set_dec_modes(params, true),
             ([b'?'], 'l') => self.set_dec_modes(params, false),
+            ([b'?'], 's') => self.save_dec_modes(params),
+            ([b'?'], 'r') => self.restore_dec_modes(params),
             ([b'$'], 'p') => self.report_mode(false, param(params, 0)),
             ([b'?', b'$'], 'p') => self.report_mode(true, param(params, 0)),
             ([], 'm') => self.sgr(params),
@@ -2085,6 +2128,10 @@ fn default_tabs(cols: usize) -> Vec<bool> {
     (0..cols)
         .map(|col| col > 0 && col.is_multiple_of(TAB_WIDTH))
         .collect()
+}
+
+fn dec_default(mode: u16) -> bool {
+    matches!(mode, 7 | 25 | 1035 | 1243 | 2027)
 }
 
 fn add_line_feeds(out: &mut Vec<u8>, start: usize) {
