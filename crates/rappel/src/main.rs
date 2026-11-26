@@ -52,7 +52,7 @@ use rappel_ui::{
     TabBarView, TabHit, TabListView, TabMenuView, TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS,
     WindowState,
 };
-use rappel_vt::{Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButton};
+use rappel_vt::{Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButton, Snapshot};
 
 use crate::{
     about::About,
@@ -1859,15 +1859,7 @@ fn run(
         let input = match (typing, fields, &scene.popup) {
             _ if !settings.input_method.takes_text(&desktop) => None,
             (true, _, _) => {
-                let cursor = snapshot.cursor();
-                let cell = fonts.cell(scale)?;
-                let grid = frame.grid();
-                let at = Area {
-                    x: grid.x + i32::from(cursor.col) * cell.width as i32,
-                    y: grid.y + i32::from(cursor.row) * cell.height as i32,
-                    width: cell.width,
-                    height: cell.height,
-                };
+                let at = cursor_cell(snapshot, fonts.cell(scale)?, frame.grid());
                 Some(TextInput {
                     purpose: InputPurpose::Terminal,
                     caret: caret(at, scale),
@@ -2241,6 +2233,21 @@ fn grid_size(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
     })
 }
 
+fn cursor_cell(snapshot: &Snapshot, cell: CellMetrics, grid: Area) -> Area {
+    let cursor = snapshot.cursor();
+    let col = usize::from(cursor.col);
+    let col = snapshot
+        .rows()
+        .get(usize::from(cursor.row))
+        .map_or(col, |row| row.screen_col(col));
+    Area {
+        x: grid.x + col as i32 * cell.width as i32,
+        y: grid.y + i32::from(cursor.row) * cell.height as i32,
+        width: cell.width,
+        height: cell.height,
+    }
+}
+
 fn caret(area: Area, scale: f64) -> Caret {
     let logical = |device: i32| f64::from(device) / scale;
     let (left, top) = (logical(area.x).floor(), logical(area.y).floor());
@@ -2527,6 +2534,42 @@ mod tests {
         assert!(lines.contains(&"After=graphical-session.target"));
         assert!(lines.contains(&"AssertEnvironment=WAYLAND_DISPLAY"));
         assert!(lines.contains(&"WantedBy=graphical-session.target"));
+    }
+
+    // Exercises the cell that rappel gives the input method: the cell where
+    // the cursor shows, which on a row with right-to-left text is not the
+    // column of the text.
+    // Simulates the cursor on the second row of a grid placed at 25, 43 in
+    // cells of 10 by 21 px, after a Latin word, then on alef, the first of
+    // three Hebrew letters, which shows in the third column.
+    #[test]
+    fn gives_the_input_method_the_cell_where_the_cursor_shows() {
+        let cell = CellMetrics {
+            width: 10,
+            height: 21,
+            ascent: 16,
+        };
+        let grid = Area {
+            x: 25,
+            y: 43,
+            width: 100,
+            height: 63,
+        };
+        let at = |input: &str| {
+            let mut term = rappel_vt::Terminal::new(10, 3);
+            term.advance(input.as_bytes());
+            let mut snapshot = Snapshot::default();
+            term.snapshot(&mut snapshot);
+            snapshot.reorder();
+            let area = cursor_cell(&snapshot, cell, grid);
+            (area.x, area.y, area.width, area.height)
+        };
+        // After the word the cursor lies in the third column.
+        assert_eq!(at("\r\nab"), (45, 64, 10, 21));
+        // On alef it lies in the third column too, where alef shows.
+        assert_eq!(at("\r\n\u{5d0}\u{5d1}\u{5d2}\x1b[1G"), (45, 64, 10, 21));
+        // On gimel it lies in the first column.
+        assert_eq!(at("\r\n\u{5d0}\u{5d1}\u{5d2}\x1b[3G"), (25, 64, 10, 21));
     }
 
     // Exercises the cursor rectangle that rappel gives the input method:
