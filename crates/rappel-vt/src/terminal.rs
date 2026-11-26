@@ -6,7 +6,7 @@ use crate::{
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
     grid::{Grid, split_wide},
-    keys::{self, FlagStack, KeyEvent, KeyModes},
+    keys::{self, FlagStack, Key, KeyEvent, KeyModes, KeypadKey},
     links::{self, Links},
     mouse::{Mouse, MouseEvent, Tracking},
     osc, paste,
@@ -94,6 +94,11 @@ impl Terminal {
     pub fn encode_key(&self, event: &KeyEvent, out: &mut Vec<u8>) {
         let start = out.len();
         let flags = self.state.kitty().current();
+        let swapped = self.state.swapped(event.key).map(|key| KeyEvent {
+            key,
+            ..event.clone()
+        });
+        let event = swapped.as_ref().unwrap_or(event);
         keys::encode(event, &self.state.keys, flags, out);
         if self.state.modes.newline {
             add_line_feeds(out, start);
@@ -571,6 +576,29 @@ impl State {
         } else {
             self.scrollback.evicted() + self.scrollback.len() as u64
         }
+    }
+
+    fn swapped(&self, key: Key) -> Option<Key> {
+        let swapped = match key {
+            Key::Left => Key::Right,
+            Key::Right => Key::Left,
+            Key::Keypad(KeypadKey::Left) => Key::Keypad(KeypadKey::Right),
+            Key::Keypad(KeypadKey::Right) => Key::Keypad(KeypadKey::Left),
+            _ => return None,
+        };
+        (self.modes.swap_arrows && self.cursor_right_to_left()).then_some(swapped)
+    }
+
+    fn cursor_right_to_left(&self) -> bool {
+        let lines = self.lines();
+        let mut line = self.screen_line() + self.cursor.row as u64;
+        for _ in 0..MAX_PARAGRAPH_ROWS {
+            match line.checked_sub(1).and_then(|above| lines.row(above)) {
+                Some(row) if row.wrapped => line -= 1,
+                _ => break,
+            }
+        }
+        lines.row(line).is_some_and(|row| row.bidi.rtl)
     }
 
     fn view_pos(&self, row: u16, col: u16) -> Pos {

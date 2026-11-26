@@ -28,7 +28,7 @@ follows where two of them disagree.
 | [Hyperlinks][hyperlinks]             | Links (OSC 8)                                                                                                                                                          |                                          |
 | Notifications                        | Notifications from iTerm2 (OSC 9, [iTerm2][iterm2]) and urxvt (OSC 777, [foot][foot-777])                                                                              |                                          |
 | [ConEmu][conemu]                     | Progress (OSC 9;4)                                                                                                                                                     |                                          |
-| [Terminal-wg BiDi][bidi]             | The paragraphs that SCP and BDSM apply to, their defaults, and the mode that swaps the arrow keys (1243)                                                               | The swap of the arrow keys, in M7        |
+| [Terminal-wg BiDi][bidi]             | The paragraphs that SCP and BDSM apply to, their defaults, and the mode that swaps the arrow keys (1243)                                                               |                                          |
 
 ## Notation
 
@@ -206,7 +206,7 @@ DEC modes, set with `CSI ? Pm h` and reset with `CSI ? Pm l`:
 | 1004 | Focus events         | reset   | Sends `CSI I` when the terminal gains the focus and `CSI O` when it loses it, and the current focus as soon as the mode is set                                                                                    | [xterm][x979]                         |
 | 1006 | SGR mouse reports    | reset   | Sends mouse reports as decimal numbers after `CSI <`                                                                                                                                                              | [xterm][x981]                         |
 | 1035 | Num Lock keypad      | set     | Keeps the keypad numeric whatever its mode, as Ghostty does by default                                                                                                                                            | [xterm][x998]                         |
-| 1243 | Arrow key swap       | set     | Kept, and reported by DECRQM. The arrow keys do not swap yet (Unicode plan, step 10)                                                                                                                              | [BiDi][bidi-arrows]                   |
+| 1243 | Arrow key swap       | set     | Swaps Left and Right, those of the keypad too, while the cursor is in a paragraph whose direction is right to left. Home and End do not swap                                                                      | [BiDi][bidi-arrows]                   |
 | 2004 | Bracketed paste      | reset   | Wraps each paste in `CSI 200 ~` and `CSI 201 ~`, as described under input below                                                                                                                                   | [xterm][x1043]                        |
 | 2026 | Synchronized output  | reset   | Kept for the binary, which holds back frames while the mode is set (terminal plan, step 13)                                                                                                                       | [contour][contour-2026]               |
 | 2027 | Grapheme clusters    | set     | Joins the characters of a grapheme cluster into one cell, or two when their widths add up to two or more or VS16 asks for an emoji look. Reset, only zero-width characters join the cell before them              | [terminal-unicode-core][unicode-core] |
@@ -365,7 +365,9 @@ level 2. A release sends nothing.
   the key: 27, 13, 9 or 127 ([xterm][x2360]).
 - The cursor keys and Home and End send `CSI A` to `CSI D`, `CSI H` and
   `CSI F`, or the same after `SS3` while DECCKM is set
-  ([xterm][x2470]). Insert, Delete, Page Up, Page Down and Menu send
+  ([xterm][x2470]). In a paragraph whose direction is right to left, Left
+  and Right swap while mode 1243 is set ([Modes](#modes)). Insert,
+  Delete, Page Up, Page Down and Menu send
   `CSI 2 ~`, `CSI 3 ~`, `CSI 5 ~`, `CSI 6 ~` and `CSI 29 ~`.
 - F1 to F4 send `SS3 P` to `SS3 S`, and F5 to F12 `CSI 15 ~` to
   `CSI 24 ~`, as in xterm ([xterm][x2457]). F13 to F25 send `CSI 25 ~`,

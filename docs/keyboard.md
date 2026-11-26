@@ -526,6 +526,17 @@ Alt 2, Ctrl 4, and so on. `docs/sequences.md` lists every form, under
 While a program sets new line mode (LNM), a key that sends `CR` sends
 `LF` after it, as a VT510 does for its Return key.
 
+In a paragraph whose direction is right to left, which a program sets
+with SCP (`docs/sequences.md`), Left sends what Right would send, and the
+other way round, those of the keypad too, so that Left moves the cursor of
+readline to the left over right-to-left text. Home and End do not swap, as
+the proposal for right-to-left text in terminals asks
+([arrow keys](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html)).
+`encode_key` swaps them while mode 1243 is set, as it is by default, and
+also with BDSM reset, as VTE does
+([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L5443-L5486)).
+The first row of the paragraph that the cursor is in gives the direction.
+
 `encode_key` takes from the `KeyEvent` what each form needs:
 
 - the **text** for the keys that type, and with Alt the text after `ESC`;
