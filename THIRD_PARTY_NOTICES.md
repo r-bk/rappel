@@ -209,6 +209,29 @@
   Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
   ```
 
+## Noto Sans Hebrew
+
+- Project: Noto Hebrew, https://github.com/notofonts/hebrew
+- Release: NotoSansHebrew-v3.001, commit
+  `036f3206f67caac235cf8546a7751d3440771a7e`,
+  `NotoSansHebrew-v3.001.zip`, SHA-256
+  `df0a71814b4e63644cf40fcc4529111b61266b7a2dafbe95068b29a7520cc3cb`
+- Files: `NotoSansHebrew/unhinted/ttf/NotoSansHebrew-Regular.ttf`, SHA-256
+  `04272f5600d0ec816d31d0df73b23aa8d3501ea359ebe820da31c11ffcf00853`, cut
+  down with fontTools to the letters vav U+05D5, lamed U+05DC, final mem
+  U+05DD, ayin U+05E2 and shin U+05E9, as
+  `pyftsubset NotoSansHebrew-Regular.ttf
+  --unicodes=U+05D5,U+05DC,U+05DD,U+05E2,U+05E9 --layout-features='*'`,
+  and saved as `crates/rappel-text/fixtures/fonts/NotoSansHebrew-Subset.ttf`,
+  where it serves tests only
+- License: SIL Open Font License 1.1, full text, `OFL.txt` of that
+  release, in `crates/rappel-text/fixtures/fonts/NotoSansHebrew-LICENSE.txt`
+- Copyright, from the name table of the font:
+
+  ```text
+  Copyright 2024 The Noto Project Authors (https://github.com/notofonts/hebrew)
+  ```
+
 ## Unicode Character Database
 
 - Project: Unicode Character Database, https://www.unicode.org/ucd/

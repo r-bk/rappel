@@ -287,9 +287,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The tests of the terminal view compare inline insta snapshots of its
   layout, which needs no fonts. Update them with `cargo insta` or by hand,
   and read the diff.
-- `tests/fallback.rs` draws a row of the terminal view in the fixture
+- `tests/fallback.rs` draws two rows of the terminal view in the fixture
   fonts of `rappel-text` alone, through skrifa, which draws the same on
-  every machine, and compares it with the golden images under
+  every machine, and compares them with the golden images under
   `tests/snapshots/`. Regenerate them with
   `RAPPEL_BLESS=1 cargo test -p rappel-ui --test fallback`, look at the
   images, and commit them only when the change is understood.

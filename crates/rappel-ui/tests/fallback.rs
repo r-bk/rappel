@@ -5,9 +5,10 @@ use rappel_ui::{Area, FontSpec, Fonts, Glyph, Scene, TerminalView, Theme};
 use rappel_vt::{ColorScheme, Snapshot, Terminal};
 
 const SETUP: &str = "RAPPEL_TEST_FIXTURE_FONTS";
-const TEST: &str = "draws_cjk_and_emoji_from_fallback_fonts";
+const TEST: &str = "draws_cjk_emoji_and_hebrew_from_fallback_fonts";
 const ROW: &str =
     "rappel \u{4e2d}\u{6587} \u{304b}\u{306a} \u{d55c}\u{ae00} \u{1f600}\u{2764}\u{fe0f}";
+const HEBREW: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd} (123) \u{5e2}\u{5d5}\u{5dc}\u{5dd}";
 const COLUMNS: u16 = 26;
 
 // Exercises the fonts that fill in for the characters that the font of the
@@ -15,12 +16,14 @@ const COLUMNS: u16 = 26;
 // Simulates fontconfig set up with the fixture fonts alone, in a process of
 // its own, since fontconfig reads its setup once: Adwaita Mono for the
 // terminal, the subset of Noto Sans CJK, the only font with CJK characters,
-// and the bitmap subset of Noto Color Emoji for the font family `emoji`, as
-// the desktop's rules give it. A row of ASCII, Chinese, Japanese kana,
-// Korean and emoji is drawn at scales 1 and 2, and compared with stored
-// images.
+// the subset of Noto Sans Hebrew, the only one with Hebrew letters, and the
+// bitmap subset of Noto Color Emoji for the font family `emoji`, as the
+// desktop's rules give it. A row of ASCII, Chinese, Japanese kana, Korean
+// and emoji, and a row of two Hebrew words around a number in brackets,
+// which shows from right to left, are drawn at scales 1 and 2, and
+// compared with stored images.
 #[test]
-fn draws_cjk_and_emoji_from_fallback_fonts() {
+fn draws_cjk_emoji_and_hebrew_from_fallback_fonts() {
     if env::var(SETUP).is_ok() {
         check();
         return;
@@ -59,16 +62,18 @@ fn check() {
     }
     let spec = FontSpec::new("Adwaita Mono", 13.0);
     let mut fonts = Fonts::new(&spec, RasterKind::Skrifa).unwrap();
-    // Print the row with the cursor hidden, so that only the text shows.
-    let mut term = Terminal::new(COLUMNS, 1);
+    // Print the rows with the cursor hidden, so that only the text shows,
+    // and order them for the screen as the binary does.
+    let mut term = Terminal::new(COLUMNS, 2);
     term.advance(b"\x1b[?25l");
-    term.advance(ROW.as_bytes());
+    term.advance(format!("{ROW}\r\n{HEBREW}").as_bytes());
     let mut snapshot = Snapshot::default();
     term.snapshot(&mut snapshot);
+    snapshot.reorder();
     for scale in [1.0, 2.0] {
-        // Lay the row out as the band does, in a place that it fills.
+        // Lay the rows out as the band does, in a place that they fill.
         let cell = fonts.cell(scale).unwrap();
-        let size = (cell.width * u32::from(COLUMNS), cell.height);
+        let size = (cell.width * u32::from(COLUMNS), cell.height * 2);
         let place = Area {
             x: 0,
             y: 0,
@@ -85,7 +90,7 @@ fn check() {
             .filter(|glyph| glyph.bitmap.format == Format::Color)
             .count();
         assert_eq!(colored, 2);
-        // Compare the row with the stored image.
+        // Compare the rows with the stored image.
         let name = format!("fallback-adwaita-mono-13-x{}.ppm", scale * 100.0);
         check_image(&name, &paint(&scene));
     }
