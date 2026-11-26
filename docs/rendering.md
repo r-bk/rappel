@@ -312,6 +312,13 @@ cursor on the right edge of a cell in a right-to-left run, where the next
 letter of that run goes, as in VTE
 ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L9804)).
 
+In a right-to-left run a character with a mirror image shows that image,
+so that a bracket still opens toward the text that it encloses: `(` shows
+as `)`. Unicode lists the pairs of such characters
+([BidiMirroring.txt](https://www.unicode.org/Public/18.0.0/ucd/BidiMirroring.txt)),
+and rappel keeps them in a table (`MIRRORS` in
+`crates/rappel-ui/src/mirror.rs`).
+
 ## 2. Sizes: logical pixels, device pixels and the scale
 
 GNOME tells rappel two things: the size of its window in logical pixels,

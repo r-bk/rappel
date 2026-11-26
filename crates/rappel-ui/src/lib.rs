@@ -1,6 +1,7 @@
 mod about;
 mod controls;
 mod fonts;
+mod mirror;
 mod palette;
 mod popover;
 mod question;

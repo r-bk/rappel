@@ -55,6 +55,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   the selection, the matches of a search, the hovered link and the cursor
   still name cells of the text. A wide character keeps its two cells, the
   first on the left.
+- A character in a right-to-left run of its row
+  (`SnapshotRow::right_to_left`) shows its mirror image when it has one,
+  such as `)` for `(`. `MIRRORS` in `src/mirror.rs` holds the mappings of
+  BidiMirroring.txt of Unicode 18
+  ([BidiMirroring.txt](https://www.unicode.org/Public/18.0.0/ucd/BidiMirroring.txt)),
+  sorted by their first character, for a binary search; a new version of
+  Unicode replaces the table whole.
 - The cursor shows on the cell of its character, wherever that cell
   shows, and a bar lies at the right edge of the character when it is in
   a right-to-left run, as in VTE

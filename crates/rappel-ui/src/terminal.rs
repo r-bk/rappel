@@ -1,11 +1,11 @@
 use std::{collections::HashMap, f64::consts::PI, ops::Range};
 
 use rappel_text::{CellMetrics, Error, Strokes};
-use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, Style, Underline};
+use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, SnapshotRow, Style, Underline};
 
 use crate::{
     Area, Decoration, FontStyle, Fonts, Glyph, LineStyle, Palette, Placed, Rect, Rgba, Row, Scene,
-    Theme, theme::over,
+    Theme, mirror, theme::over,
 };
 
 const FAINT_ALPHA: u8 = 128;
@@ -60,6 +60,7 @@ struct Text {
     baseline: i32,
     style: FontStyle,
     color: Rgba,
+    mirror: Option<char>,
 }
 
 #[derive(Clone, Copy)]
@@ -159,7 +160,7 @@ impl TerminalView {
                     continue;
                 }
                 text.clear();
-                cells.push_text(drawn.col, text);
+                push_drawn(cells, drawn, text);
                 placed.clear();
                 let at = (f64::from(drawn.x), drawn.baseline);
                 let span = match cells.cells()[drawn.col].width() {
@@ -382,6 +383,10 @@ impl Layout {
                         baseline: cell.ascent as i32,
                         style: font_style(style.attrs),
                         color,
+                        mirror: row
+                            .right_to_left(c)
+                            .then(|| mirror::mirror(content.base()))
+                            .flatten(),
                     });
                 }
             }
@@ -544,6 +549,16 @@ fn cursor_cells(snapshot: &Snapshot) -> Option<(usize, Range<usize>)> {
         _ => start + 1,
     };
     Some((row, start..end.min(cells.len())))
+}
+
+fn push_drawn(row: &SnapshotRow, drawn: &Text, out: &mut String) {
+    match drawn.mirror {
+        Some(mirror) => {
+            out.push(mirror);
+            out.push_str(row.rest(drawn.col));
+        }
+        None => row.push_text(drawn.col, out),
+    }
 }
 
 fn drawn(cell: &Cell) -> bool {
@@ -717,7 +732,7 @@ mod tests {
         for (r, row) in layout.rows.iter().enumerate() {
             for text in &row.texts {
                 let mut content = String::new();
-                snap.rows()[r].push_text(text.col, &mut content);
+                push_drawn(&snap.rows()[r], text, &mut content);
                 writeln!(
                     out,
                     "text {}:{} at {},{} \"{}\" {:?} {}",
@@ -1092,6 +1107,31 @@ mod tests {
         text 0:5 at 30,15 "\u{5d2}" Regular #ffffff
         text 0:4 at 40,15 "\u{5d1}" Regular #ffffff
         text 0:3 at 50,15 "\u{5d0}" Regular #ffffff
+        "#);
+    }
+
+    // Exercises characters with a mirror image in a right-to-left run, and
+    // outside one.
+    // Simulates two Hebrew letters before a number in brackets, the closing
+    // one with an acute accent, then a call in a Latin row.
+    #[test]
+    fn mirrors_brackets_in_a_right_to_left_run() {
+        let input = format!("{HIDE_CURSOR}\u{5d0}\u{5d1} (12)\u{301}\r\nf(x)");
+        // The brackets after the Hebrew letters take their direction and
+        // show their mirror images, the accent on the image of the closing
+        // one, and those of the Latin row do not.
+        insta::assert_snapshot!(dump(&mut terminal(8, 2, &input), true), @r#"
+        background #1d1d20
+        text 0:6 at 0,15 "(\u{301}" Regular #ffffff
+        text 0:4 at 10,15 "1" Regular #ffffff
+        text 0:5 at 20,15 "2" Regular #ffffff
+        text 0:3 at 30,15 ")" Regular #ffffff
+        text 0:1 at 50,15 "\u{5d1}" Regular #ffffff
+        text 0:0 at 60,15 "\u{5d0}" Regular #ffffff
+        text 1:0 at 0,35 "f" Regular #ffffff
+        text 1:1 at 10,35 "(" Regular #ffffff
+        text 1:2 at 20,35 "x" Regular #ffffff
+        text 1:3 at 30,35 ")" Regular #ffffff
         "#);
     }
 

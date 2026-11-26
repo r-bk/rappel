@@ -979,8 +979,14 @@ how much contrast and gamma correction changes the text, and keeps it off.
     ([UAX #9](https://www.unicode.org/reports/tr9/)), and rappel reorders
     with it. It leaves out mirroring and the order of combining characters
     ([lib.rs](https://github.com/servo/unicode-bidi/blob/v0.3.18/src/lib.rs#L589-L592)),
-    so rappel takes the mirror images from unicode-bidi-mirroring and the
-    joining types of Arabic letters from unicode-joining-type.
+    so rappel takes the joining types of Arabic letters from
+    unicode-joining-type, and the mirror images from a table of its own,
+    the mappings of
+    [BidiMirroring.txt](https://www.unicode.org/Public/18.0.0/ucd/BidiMirroring.txt).
+    unicode-bidi-mirroring misses 21 of the 428 mappings of Unicode 16,
+    since it looks a character up by binary search in a column that is not
+    sorted
+    ([lib.rs](https://github.com/RazrFalcon/unicode-bidi-mirroring/blob/v0.4.0/src/lib.rs#L375-L386)).
 - The default fonts come from `monospace-font-name` (terminal) and
   `font-name` (UI), scaled by `text-scaling-factor`.
 
