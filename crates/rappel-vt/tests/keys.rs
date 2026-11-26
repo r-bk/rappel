@@ -205,6 +205,98 @@ fn cursor_keys_follow_decckm() {
     assert_eq!(encode(&term, &with(Key::Menu, Mods::CTRL)), "\x1b[29;5~");
 }
 
+// Exercises the swap of Left and Right while mode 1243 is set: the keys
+// swap while the cursor is in a paragraph whose direction is right to
+// left, with their modifiers and in every form, and Home, End, Up and Down
+// keep theirs.
+// Simulates readline at a prompt that a program set right to left with
+// SCP, a line typed past the right margin, a prompt set back to left to
+// right, and a program that turns the swap off.
+#[test]
+fn swaps_left_and_right_in_a_right_to_left_paragraph() {
+    let mut term = Terminal::new(10, 4);
+    let none = Mods::default();
+    let left = with(Key::Left, none);
+    // Left to right by default: no swap.
+    assert_eq!(encode(&term, &left), "\x1b[D");
+    // Set the first paragraph right to left: Left and Right swap, as do
+    // the arrows of the keypad, with Ctrl and with DECCKM too.
+    term.advance(b"\x1b[2 k");
+    assert_eq!(encode(&term, &left), "\x1b[C");
+    assert_eq!(encode(&term, &with(Key::Right, none)), "\x1b[D");
+    let keypad = with(Key::Keypad(KeypadKey::Left), none);
+    assert_eq!(encode(&term, &keypad), "\x1b[C");
+    assert_eq!(encode(&term, &with(Key::Left, Mods::CTRL)), "\x1b[1;5C");
+    term.advance(b"\x1b[?1h");
+    assert_eq!(encode(&term, &left), "\x1bOC");
+    term.advance(b"\x1b[?1l");
+    // Home, End, Up and Down keep their sequences.
+    for (k, sent) in [
+        (Key::Home, "\x1b[H"),
+        (Key::End, "\x1b[F"),
+        (Key::Up, "\x1b[A"),
+        (Key::Down, "\x1b[B"),
+    ] {
+        assert_eq!(encode(&term, &with(k, none)), sent, "{k:?}");
+    }
+    // Type past the right margin: on the row that the paragraph wraps
+    // into, the keys still swap, since the paragraph takes the direction
+    // of its first row.
+    term.advance(b"abcdefghijkl");
+    assert_eq!(encode(&term, &left), "\x1b[C");
+    // Under the kitty protocol the keys swap too.
+    term.advance(b"\x1b[>1u");
+    assert_eq!(encode(&term, &left), "\x1b[C");
+    term.advance(b"\x1b[<u");
+    // Reset BDSM: the paragraph keeps its direction, and the keys swap.
+    term.advance(b"\x1b[8l");
+    assert_eq!(encode(&term, &left), "\x1b[C");
+    term.advance(b"\x1b[8h");
+    // Start a paragraph and set it left to right: no swap.
+    term.advance(b"\r\n\x1b[1 k");
+    assert_eq!(encode(&term, &left), "\x1b[D");
+    // Set the paragraph right to left again, then reset mode 1243: no
+    // swap.
+    term.advance(b"\x1b[2 k\x1b[?1243l");
+    assert_eq!(encode(&term, &left), "\x1b[D");
+    term.advance(b"\x1b[?1243h");
+    assert_eq!(encode(&term, &left), "\x1b[C");
+}
+
+// Exercises the row that gives the swap of Left and Right its direction:
+// the first row of the paragraph of the cursor, from the scrollback too,
+// at most 500 rows above the cursor, and on the alternate screen.
+// Simulates a prompt set right to left with SCP, followed by SCP 1 in the
+// middle of its line, so that the rows that scroll in after it start left
+// to right, and a line typed past the screen and on to more than 500
+// rows; then a full-screen program that sets its first row right to left.
+#[test]
+fn swaps_by_the_first_row_of_the_paragraph_of_the_cursor() {
+    let mut term = Terminal::new(10, 3);
+    let left = with(Key::Left, Mods::default());
+    // Set the first row right to left, and the rows that start later left
+    // to right.
+    term.advance(b"\x1b[2 ka\x1b[1 k");
+    // Type until the first row is in the scrollback: the keys swap.
+    term.advance(&[b'a'; 40]);
+    assert_eq!(encode(&term, &left), "\x1b[C");
+    // Type until the cursor is 500 rows below the first row: they swap.
+    term.advance(&[b'a'; 4964]);
+    assert_eq!(encode(&term, &left), "\x1b[C");
+    // One more row: the row 500 rows above the cursor, which started left
+    // to right, gives the direction, and they do not swap.
+    term.advance(&[b'a'; 10]);
+    assert_eq!(encode(&term, &left), "\x1b[D");
+    // On the alternate screen, set the first row right to left: the keys
+    // swap there, and not back on the primary screen, whose row of the
+    // cursor starts left to right.
+    let mut term = Terminal::new(10, 3);
+    term.advance(b"\x1b[?1049h\x1b[H\x1b[2 k");
+    assert_eq!(encode(&term, &left), "\x1b[C");
+    term.advance(b"\x1b[?1049l");
+    assert_eq!(encode(&term, &left), "\x1b[D");
+}
+
 // Exercises the function keys: F1 to F4 in SS3 form, the rest in tilde
 // form up to F25, the modifiers as a parameter, F3 with them in tilde
 // form, and nothing for F26 and up.

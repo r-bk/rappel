@@ -106,6 +106,10 @@ it.
   it only cells of the same right-to-left level, and it reads the joins of
   the cells in view and of the letters next to them alone. A row whose
   joins change is damaged too.
+- `Terminal::encode_key` swaps Left and Right, those of the keypad too,
+  while mode 1243 is set and the paragraph of the cursor is right to left.
+  The first row of the paragraph decides, as it does for the display, and
+  the search for that row stops `MAX_PARAGRAPH_ROWS` rows above the cursor.
 - A row keeps its id while it moves; a row scrolled in or reset gets a new
   one. Every change to the cells of a row goes through `Grid::row_mut` or
   `Grid::row_mut_until`, which mark the row damaged, so that the next
