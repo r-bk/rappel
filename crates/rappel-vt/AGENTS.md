@@ -97,6 +97,15 @@ it.
   left-to-right paragraph without a character of the classes R, AL and AN,
   keeps the order of a paragraph until one of its rows changes or comes
   into view, and damages a row whose order changes.
+- `Snapshot::reorder` also gives each cell the sides on which its letter
+  joins the letters next to it in the text of its paragraph
+  (`SnapshotRow::joins`), across soft wraps, so that the terminal view
+  shapes Arabic letters joined. It reads the joining type of each
+  character from unicode-joining-type and skips the transparent ones, such
+  as marks. Only a paragraph that goes through the algorithm joins, and in
+  it only cells of the same right-to-left level, and it reads the joins of
+  the cells in view and of the letters next to them alone. A row whose
+  joins change is damaged too.
 - A row keeps its id while it moves; a row scrolled in or reset gets a new
   one. Every change to the cells of a row goes through `Grid::row_mut` or
   `Grid::row_mut_until`, which mark the row damaged, so that the next

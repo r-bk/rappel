@@ -102,6 +102,7 @@ version = "0.0.0"
 dependencies = [
  "regex",
  "unicode-bidi",
+ "unicode-joining-type",
  "unicode-segmentation",
  "unicode-width",
  "vte",
@@ -155,6 +156,12 @@ name = "unicode-bidi"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
+
+[[package]]
+name = "unicode-joining-type"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8d00a78170970967fdb83f9d49b92f959ab2bb829186b113e4f4604ad98e180"
 
 [[package]]
 name = "unicode-segmentation"

@@ -168,10 +168,11 @@ fn snapshot(bencher: Bencher, name: &str) {
     });
 }
 
-#[divan::bench(args = ["ascii", "hebrew"])]
+#[divan::bench(args = ["ascii", "hebrew", "arabic"])]
 fn reorder(bencher: Bencher, name: &str) {
     let words = match name {
         "hebrew" => "\u{5d0}\u{5d1}\u{5d2} 12 ABC ",
+        "arabic" => "\u{633}\u{644}\u{627}\u{645} 12 ABC ",
         _ => "abc 12 ABC ",
     };
     let len = usize::from(COLS) * 498 + usize::from(COLS) / 2;
