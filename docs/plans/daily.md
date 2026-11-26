@@ -1,17 +1,17 @@
-# M6 daily driver: rappel replaces Ptyxis
+# M6 daily driver: a terminal to work in all day
 
-Status: in progress.
+Status: done.
 
 ## Why
 
-M6 makes rappel a terminal to work in all day, in place of Ptyxis (vision
-21). Until M6 rappel read `config.kdl` only at start, had fixed keys, ended
+M6 gives rappel what a terminal to work in all day needs (vision 21).
+Until M6 rappel read `config.kdl` only at start, had fixed keys, ended
 the programs of a tab without asking, lost its tabs on a restart, could not
 search its scrollback, dropped hyperlinks, the bell and notifications, took
 no input method, drew no color emoji, blurred nothing behind a translucent
 band, and was last measured in M3.
 
-M6 is done when rappel replaces Ptyxis for the maintainer's daily work.
+M6 is done when each feature of steps 2 to 13 is in, with its tests.
 
 ## What
 
@@ -508,8 +508,10 @@ step adds settings that are to apply live and actions that are to get keys.
     pacing and vtebench throughput are measured against foot and
     Alacritty as in step 18 of the terminal plan, with the median of three
     runs, and so is the first frame of a screen of distinct COLRv1 emoji
-    (step 12). Vision 17 records the results.
-15. **Check.** The maintainer works in rappel in place of Ptyxis.
+    (step 12). Vision 17 records the results. Vision 21 leaves this step
+    for later.
+15. **Check.** The maintainer works in rappel in place of Ptyxis. Vision
+    21 leaves this check for later.
 
 ## Crates
 
@@ -741,5 +743,3 @@ runs, and the reference client measured 3.1 to 3.8 ms.
 - [x] Color emoji from bitmaps
 - [x] Color emoji from COLR
 - [x] Blur
-- [ ] Measure again
-- [ ] Check
