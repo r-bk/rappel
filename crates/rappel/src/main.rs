@@ -1268,9 +1268,10 @@ fn run(
                     if pointer.without_terminal(&event) {
                         continue;
                     }
-                    if let Some(Tab { io, .. }) = tabs.get(active) {
+                    if let Some(Tab { io, snapshot, .. }) = tabs.get(active) {
                         let handled = io.update(|terminal, input| {
-                            let outcome = pointer.handle(&event, Instant::now(), terminal, input);
+                            let outcome =
+                                pointer.handle(&event, Instant::now(), terminal, snapshot, input);
                             (outcome, terminal.mouse_tracking())
                         });
                         let Some((outcome, tracking)) = handled else {
@@ -2299,7 +2300,7 @@ fn hover_link(
         return linker.set_hovered(None, None, None);
     };
     let found = tab.io.update(|terminal, _| {
-        let (row, col) = pointer.cell(at, terminal);
+        let (row, col) = pointer.cell(at, terminal, &tab.snapshot);
         let link = terminal
             .link_at(row, col)
             .filter(|link| links::target(&link.uri, hostname).is_some());
