@@ -54,6 +54,29 @@ fn shows_hebrew_from_right_to_left_among_latin_words() {
     assert_eq!(rtl, [4, 5, 6, 7, 11, 12, 13, 14]);
 }
 
+// Exercises the column of the screen where a cell of the text shows, which
+// the terminal view and the binary use to place the cursor.
+// Simulates a Latin word and three Hebrew letters, then a row of ASCII,
+// whose cells keep their columns.
+#[test]
+fn gives_the_column_of_the_screen_of_each_cell() {
+    let mut term = Terminal::new(8, 2);
+    let mut snap = Snapshot::default();
+    // Print the word and the letters, then the ASCII row.
+    term.advance(hebrew("AB abc\r\nAB").as_bytes());
+    screen(&mut term, &mut snap);
+    // The letters show from right to left after the word and the space,
+    // and the blanks after them keep their columns.
+    let row = &snap.rows()[0];
+    let cols: Vec<usize> = (0..8).map(|col| row.screen_col(col)).collect();
+    assert_eq!(cols, [0, 1, 2, 5, 4, 3, 6, 7]);
+    // A row without right-to-left text keeps every column, as does a
+    // column past the end of a row.
+    let row = &snap.rows()[1];
+    assert!((0..8).all(|col| row.screen_col(col) == col));
+    assert_eq!(snap.rows()[0].screen_col(9), 9);
+}
+
 // Exercises Arabic letters before digits: Arabic-Indic digits, and
 // European digits that follow an Arabic letter, keep their order after the
 // word, which shows from right to left.
