@@ -7,7 +7,15 @@ use rappel_vt::{Actions, Parser, Snapshot, Terminal};
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
 const INPUT_BYTES: usize = 64 * 1024;
-const TEXTS: &[&str] = &["ascii", "latin", "cyrillic", "combining", "cjk", "emoji"];
+const TEXTS: &[&str] = &[
+    "ascii",
+    "accents",
+    "latin",
+    "cyrillic",
+    "combining",
+    "cjk",
+    "emoji",
+];
 const OUTPUTS: &[&str] = &[
     "sgr",
     "truecolor",
@@ -31,6 +39,14 @@ fn line(name: &str, n: usize) -> String {
     let ascii = |i: usize| nth(0x21, 94, n + i);
     match name {
         "ascii" => (0..79).map(ascii).chain("\r\n".chars()).collect(),
+        "accents" => (0..79)
+            .map(|i| match (i % 6, i / 6 % 3) {
+                (5, _) => ' ',
+                (2, 0) => nth(0xe0, 32, n + i),
+                _ => nth(0x61, 26, n + i),
+            })
+            .chain("\r\n".chars())
+            .collect(),
         "latin" => (0..79)
             .map(|i| nth(0xc0, 64, n + i))
             .chain("\r\n".chars())
