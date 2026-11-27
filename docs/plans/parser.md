@@ -104,7 +104,7 @@ step before it, and dropped when no benchmark moves.
 
 | Crate  | License                   | Step | Why                                                                                                                    |
 | ------ | ------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
-| wide   | Zlib OR Apache-2.0 OR MIT | 4    | Only if it beats the scan written by hand: SIMD with a safe API on the stable toolchain, SSE2 on any x86-64 by default |
+| wide   | Zlib OR Apache-2.0 OR MIT | 4    | Left out: it was not faster than the scan written by hand in every case (measurements)                                 |
 | memchr | Unlicense OR MIT          | 6    | Only if `memchr3` beats the scan written by hand. It is in the build already, through regex                            |
 
 vte leaves in step 3, and arrayvec, which only vte pulled into
@@ -325,12 +325,140 @@ into the cycles in the kernel:
   cycles for each extra load. Why the faster parser finds more of the
   buffer in the cache of another core was not traced.
 
+Step 4 ran divan as step 3 did, with the builds of steps 3 and 4 in turn
+in one sitting, and with a case it added to both, `accents`: words of
+ASCII with an accented letter in every third word. The `decode` cases
+moved by at most 2%. Through the terminal no case took longer, and the
+cases with runs of ASCII took 16 to 35% less. The parser alone took 55
+to 85% less on text with runs of ASCII, but 26% longer under
+`combining`, which alternates a letter and a mark, and 10% longer under
+`motion`, where a run holds one letter:
+
+| Case                     | Step 3          | Step 4          | Change |
+| ------------------------ | --------------- | --------------- | ------ |
+| `parse accents`          | 52.5 to 53.4 us | 24.2 to 24.3 us | -55%   |
+| `parse ascii`            | 37.0 to 37.2 us | 5.4 us          | -85%   |
+| `parse cjk`              | 55.7 to 56.3 us | 57.1 to 57.6 us | +3%    |
+| `parse combining`        | 59.6 to 60.1 us | 75.7 to 75.9 us | +26%   |
+| `parse cyrillic`         | 55.8 to 56.0 us | 54.0 to 55.2 us | -3%    |
+| `parse emoji`            | 53.6 to 54.7 us | 53.7 to 53.9 us | -1%    |
+| `parse latin`            | 55.4 to 56.0 us | 53.7 to 55.0 us | -4%    |
+| `print accents`          | 343 to 345 us   | 264 to 269 us   | -23%   |
+| `print ascii`            | 252 us          | 212 to 218 us   | -16%   |
+| `print cjk`              | 338 to 340 us   | 338 to 343 us   | -0%    |
+| `print combining`        | 987 to 990 us   | 985 to 1029 us  | -0%    |
+| `print cyrillic`         | 382 to 387 us   | 374 to 378 us   | -3%    |
+| `print emoji`            | 690 to 695 us   | 690 to 701 us   | -0%    |
+| `print latin`            | 385 to 388 us   | 372 to 377 us   | -2%    |
+| `parse_output dense`     | 79.3 to 80.1 us | 81.1 to 81.4 us | +2%    |
+| `parse_output links`     | 74.5 to 75.3 us | 75.0 to 75.5 us | +0%    |
+| `parse_output motion`    | 120 us          | 131 to 132 us   | +10%   |
+| `parse_output redraw`    | 52.8 to 53.2 us | 22.3 to 22.5 us | -58%   |
+| `parse_output region`    | 48.5 to 48.7 us | 21.0 to 21.4 us | -57%   |
+| `parse_output reverse`   | 46.2 to 46.6 us | 15.3 to 15.6 us | -67%   |
+| `parse_output sgr`       | 87.5 to 88.1 us | 84.6 to 86.9 us | -1%    |
+| `parse_output truecolor` | 79.3 to 79.5 us | 80.4 to 80.9 us | +2%    |
+| `output dense`           | 131 to 132 us   | 127 to 128 us   | -3%    |
+| `output links`           | 338 to 374 us   | 323 us          | -5%    |
+| `output motion`          | 225 to 227 us   | 216 to 220 us   | -3%    |
+| `output redraw`          | 122 to 124 us   | 79.7 to 80.2 us | -35%   |
+| `output region`          | 144 us          | 102 us          | -29%   |
+| `output reverse`         | 146 to 147 us   | 103 to 104 us   | -29%   |
+| `output sgr`             | 345 to 347 us   | 322 to 329 us   | -5%    |
+| `output truecolor`       | 165 to 166 us   | 159 to 160 us   | -3%    |
+
+In the harness `measure` ran vtebench as in step 3, with the builds of
+steps 3 and 4. Step 4 took 24% less under `light_cells`, which fills the
+screen with one letter
+([light_cells](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/light_cells/benchmark)),
+and 10 and 9% less under `medium_cells` and `sync_medium_cells`, which
+replay a vim session
+([medium_cells](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/medium_cells/benchmark)).
+It moved the others by at most 4%:
+
+| Benchmark                       | Step 3        | Step 4        | Change |
+| ------------------------------- | ------------- | ------------- | ------ |
+| `cursor_motion`                 | 6 to 7 ms     | 7 ms          | +3%    |
+| `dense_cells`                   | 6 ms          | 6 ms          | -0%    |
+| `light_cells`                   | 4 ms          | 3 ms          | -24%   |
+| `medium_cells`                  | 7 ms          | 6 ms          | -10%   |
+| `scrolling`                     | 171 to 180 ms | 168 to 175 ms | -1%    |
+| `scrolling_bottom_region`       | 155 to 164 ms | 158 to 164 ms | +0%    |
+| `scrolling_bottom_small_region` | 155 to 160 ms | 156 to 163 ms | +1%    |
+| `scrolling_fullscreen`          | 8 ms          | 8 ms          | -1%    |
+| `scrolling_top_region`          | 158 to 161 ms | 153 to 163 ms | +0%    |
+| `scrolling_top_small_region`    | 153 to 159 ms | 158 ms        | +1%    |
+| `sync_medium_cells`             | 7 ms          | 6 ms          | -9%    |
+| `unicode`                       | 7 to 8 ms     | 7 ms          | -4%    |
+
+perf then counted the cycles of the IO thread per sample as in step 3, in
+two runs of each build under each benchmark. Comparing the lowest run of
+each build, step 4 took 41% fewer cycles in user space under
+`light_cells`, 12% fewer under `medium_cells`, 5% fewer under `unicode`,
+and at most 2% fewer under the others. In user space, in millions:
+
+| Build  | `cursor_motion` | `dense_cells` | `light_cells` | `medium_cells` | `unicode`    | `scrolling` |
+| ------ | --------------- | ------------- | ------------- | -------------- | ------------ | ----------- |
+| Step 3 | 18.2 to 18.6    | 13.7          | 7.4 to 7.5    | 18.2 to 18.3   | 22.4 to 22.7 | 182 to 184  |
+| Step 4 | 17.8 to 17.9    | 13.7          | 4.4 to 4.5    | 16.1 to 16.2   | 21.3 to 22.1 | 180 to 181  |
+
+In the kernel the IO thread took from 1% fewer to 2% more cycles per
+sample than in step 3, but 9% more under `scrolling`. Two more runs of
+each build under `scrolling` overlapped: 215 to 263 million in step 3,
+and 230 to 241 million in step 4. In the kernel, in millions:
+
+| Build  | `cursor_motion` | `dense_cells` | `light_cells` | `medium_cells` | `unicode`  | `scrolling` |
+| ------ | --------------- | ------------- | ------------- | -------------- | ---------- | ----------- |
+| Step 3 | 9.2 to 9.3      | 10.4 to 10.6  | 8.0 to 8.3    | 8.3            | 6.7 to 7.0 | 215 to 218  |
+| Step 4 | 9.1 to 9.4      | 10.3 to 10.6  | 8.1 to 8.3    | 8.4 to 8.6     | 6.9 to 7.0 | 234 to 235  |
+
+wide, which the plan names for the scan, offers vectors of 16 bytes with
+a safe API on the stable toolchain, and SSE2 on any x86-64, through
+three crates. A build that found the runs with its `u8x16` took from 5%
+less to 1% more than the scan written by hand through the terminal, and
+in the parser alone from 6% less under `parse combining` to 28% more
+under `parse accents`. So step 4 leaves wide out. The two builds in
+turn, in one sitting:
+
+| Case                     | Scan by hand    | wide            | Change |
+| ------------------------ | --------------- | --------------- | ------ |
+| `parse accents`          | 24.1 to 24.2 us | 30.0 to 31.0 us | +28%   |
+| `parse ascii`            | 5.4 us          | 5.3 us          | -2%    |
+| `parse cjk`              | 57.1 to 57.3 us | 55.9 to 56.0 us | -2%    |
+| `parse combining`        | 75.7 to 75.8 us | 71.0 to 71.3 us | -6%    |
+| `parse cyrillic`         | 53.5 to 53.7 us | 53.6 to 53.8 us | -0%    |
+| `parse emoji`            | 53.0 to 53.5 us | 52.7 to 53.0 us | -1%    |
+| `parse latin`            | 53.7 to 54.0 us | 53.5 to 53.8 us | -1%    |
+| `print accents`          | 262 to 268 us   | 261 to 268 us   | -1%    |
+| `print ascii`            | 212 to 214 us   | 211 to 213 us   | -0%    |
+| `print cjk`              | 339 to 342 us   | 338 to 340 us   | -0%    |
+| `print combining`        | 991 to 1032 us  | 964 to 997 us   | -5%    |
+| `print cyrillic`         | 375 to 380 us   | 370 to 376 us   | -1%    |
+| `print emoji`            | 692 to 696 us   | 687 to 691 us   | -1%    |
+| `print latin`            | 375 to 378 us   | 371 to 410 us   | -1%    |
+| `parse_output dense`     | 81.2 to 81.3 us | 80.8 to 81.6 us | -0%    |
+| `parse_output links`     | 75.0 to 75.5 us | 72.1 to 75.6 us | -0%    |
+| `parse_output motion`    | 131 us          | 126 to 127 us   | -4%    |
+| `parse_output redraw`    | 22.4 to 22.6 us | 21.6 to 21.8 us | -4%    |
+| `parse_output region`    | 20.4 to 22.2 us | 20.5 to 21.3 us | +0%    |
+| `parse_output reverse`   | 15.2 to 15.7 us | 14.3 to 14.9 us | -4%    |
+| `parse_output sgr`       | 85.4 to 87.3 us | 85.2 to 86.4 us | -2%    |
+| `parse_output truecolor` | 80.6 to 80.8 us | 80.9 to 81.8 us | +1%    |
+| `output dense`           | 127 to 128 us   | 127 to 128 us   | -0%    |
+| `output links`           | 323 to 324 us   | 316 to 323 us   | -2%    |
+| `output motion`          | 217 to 218 us   | 213 to 215 us   | -2%    |
+| `output redraw`          | 79.4 to 79.6 us | 78.0 to 79.8 us | -0%    |
+| `output region`          | 102 to 103 us   | 102 to 106 us   | +1%    |
+| `output reverse`         | 103 to 105 us   | 102 to 106 us   | -1%    |
+| `output sgr`             | 327 to 331 us   | 321 to 340 us   | -1%    |
+| `output truecolor`       | 160 us          | 159 to 172 us   | -0%    |
+
 ## Progress
 
 - [x] Plan
 - [x] Benchmarks of escape sequences
 - [x] A parser of rappel's own
-- [ ] Text in runs
+- [x] Text in runs
 - [ ] Whole CSI sequences at once
 - [ ] Strings at once
 - [ ] Handlers on the new parameters
