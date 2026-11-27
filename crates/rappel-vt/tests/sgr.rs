@@ -18,6 +18,19 @@ fn attributes_set_and_reset() {
     ));
 }
 
+// Exercises a sequence with more than 30 numbers: its first 30 apply and
+// the rest are ignored, as in xterm.
+// Simulates a program that writes 31 SGR parameters, the last of which
+// would reset bold.
+#[test]
+fn a_sequence_applies_its_first_30_numbers() {
+    // Thirty SGR parameters with bold last, and a 31st that would reset
+    // bold, against bold alone.
+    let numbers = format!("{}1;22", "0;".repeat(29));
+    let long = run(4, 1, &format!("\x1b[{numbers}ma"));
+    assert_eq!(long, run(4, 1, "\x1b[1ma"));
+}
+
 // Exercises the 16 colors, the 256 colors and true color, in the semicolon
 // and the colon forms, for the foreground and the background.
 // Simulates programs that pick colors in each of the ways xterm accepts.

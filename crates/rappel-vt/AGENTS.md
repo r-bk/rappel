@@ -14,13 +14,13 @@ it.
   terminal implements. It reads input split at any byte as it reads it
   whole, so an incomplete character or sequence at the end of a read
   waits for the next one.
-- The parser keeps at most 32 numbers in a sequence, subparameters
-  included, and two intermediates, a private marker included, and a
-  sequence with more reaches `Actions` marked to be ignored. An OSC string
-  goes into a buffer on the heap that the parser keeps between strings,
-  and one that passes 64 KiB, its semicolons included, reaches `Actions`
-  marked to be ignored, since part of it is lost. Each handler splits its
-  string itself.
+- The parser keeps the first 30 numbers of a sequence, subparameters
+  included, and ignores the rest. It keeps two intermediates, a private
+  marker included, and a sequence with more reaches `Actions` marked to
+  be ignored. An OSC string goes into a buffer on the heap that the
+  parser keeps between strings, and one that passes 64 KiB, its
+  semicolons included, reaches `Actions` marked to be ignored, since
+  part of it is lost. Each handler splits its string itself.
 - `docs/sequences.md` lists every sequence that the dispatch handles,
   with what it does in rappel and a link to its documentation, sums up
   each standard, indexes the sequences by the standard that defines
