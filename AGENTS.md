@@ -91,6 +91,13 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
 - Never push with `--no-verify`.
 - Run one build at a time. `.cargo/config.toml` caps builds at 8 jobs;
   `CARGO_BUILD_JOBS` overrides it.
+- `.cargo/config.toml` aligns loops to 64 bytes in builds for x86_64
+  (`docs/plans/parser.md`, decisions). A build with `RUSTFLAGS` or
+  `CARGO_ENCODED_RUSTFLAGS` set does not, since either variable replaces
+  the rustflags of the config. On x86_64 its flags in turn take the place
+  of any `build.rustflags`, such as one in `~/.cargo/config.toml`, and of
+  `CARGO_BUILD_RUSTFLAGS`
+  ([config](https://doc.rust-lang.org/cargo/reference/config.html#buildrustflags)).
 - The toolchain is pinned to an exact release in `rust-toolchain.toml`.
   Moving the pin is a commit of its own. Nightly is used only for fuzzing
   and for merging imports.

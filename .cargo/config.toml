@@ -3,3 +3,6 @@ xtask = "run --package xtask --quiet --locked --"
 
 [build]
 jobs = 8
+
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "llvm-args=-align-loops=64"]
