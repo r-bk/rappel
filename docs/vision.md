@@ -1336,7 +1336,12 @@ what is known about the other 8. Since step 10 of the daily driver plan
 rappel takes input methods where the desktop's input sources hold one
 (11), and every key then takes a round trip through IBus, with which
 rappel types behind foot. With keyboard layouts alone it stays on par in
-typing (`docs/plans/daily.md`, Measurements).
+typing (`docs/plans/daily.md`, Measurements). Step 8 of the parser plan,
+with keyboard layouts alone, left rappel on par in typing and under 10 of
+the 12 benchmarks, all but `scrolling` and `scrolling_bottom_region`, and
+behind in frame pacing, where one interval of 41 to 44 ms in each run
+brought it to 59.4 to 59.5 frames a second. The build before the parser
+holds that interval too (`docs/plans/parser.md`, Measurements).
 
 ## 18. Security
 
@@ -1381,7 +1386,7 @@ Fuzzing needs a nightly toolchain.
 | M5 Look         | the desktop's settings followed live (14), themes (14.1), the font settings (10.1), cursor blinking, tabs with drag and motion, widths that fit their titles, a menu and renaming (5.3), the tab bar and the header bar (8.7), a systemd scope per tab (12)                                                                                                                                                                                                                                                                                   | follows a theme or accent change live                                                                                 |
 | M6 Daily driver | search, asking before closing a busy tab, tabs restored after a restart (16), OSC 8, IME, color emoji, notifications, config reload, key bindings, blur                                                                                                                                                                                                                                                                                                                                                                                       | each feature of the scope is in, with its tests                                                                       |
 | M7 Unicode      | ucs-detect (23) run in the harness and compared with its published results for foot, Ghostty, Alacritty and GNOME Terminal, the Unicode cases of Ghostty's terminal tests adapted, golden images of CJK and emoji drawn from fallback fonts, a harness test that prints wide characters, emoji and combining marks through the PTY, right-to-left text shown as in 10.4, checked by golden images and a harness test                                                                                                                          | each failure that ucs-detect reports is fixed or recorded as deliberate, and right-to-left text shows as in 10.4      |
-| Later           | `.deb` and `.rpm` packages, the checks of M4, M5 and M6 on Ubuntu 26.04, the latency and throughput of M6 measured again, the check of M6 in daily work in place of Ptyxis, the check of M7 against Guake, a GitHub CI that runs the check, ucs-detect and the harness, accessibility, the system monitor panel (13), layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                             |                                                                                                                       |
+| Later           | `.deb` and `.rpm` packages, the checks of M4, M5 and M6 on Ubuntu 26.04, the first frame of the COLRv1 emoji of M6 measured, the check of M6 in daily work in place of Ptyxis, the check of M7 against Guake, a GitHub CI that runs the check, ucs-detect and the harness, accessibility, the system monitor panel (13), layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                          |                                                                                                                       |
 
 ## 22. Risks
 

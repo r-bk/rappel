@@ -1,6 +1,6 @@
 # A parser of rappel's own
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -101,7 +101,10 @@ step before it, and dropped when no benchmark moves.
    longer run, where the whole of `put_run` cost about 20 cycles per
    letter (terminal plan, measurements).
 8. **Measure.** rappel against foot, Alacritty and Ptyxis with `measure`
-   in the harness, three runs, and vision 17 updated.
+   in the harness, three runs, and vision 17 updated. `measure` first
+   learns to end rappel: the band starts a new shell when its shell
+   exits, so `measure` waited in vain for rappel to end after an exit,
+   and vtebench ran again in each new shell.
 
 ## Crates
 
@@ -721,6 +724,88 @@ the two runs of step 7 spread by 14%. In the kernel, in millions:
 | Step 6 | 9.6 to 9.9      | 10.7 to 10.8  | 8.3 to 8.5    | 8.4 to 8.8     | 6.9 to 7.0 | 231 to 242  |
 | Step 7 | 9.9 to 10.1     | 10.7 to 10.8  | 8.3 to 8.4    | 8.8 to 8.9     | 7.0        | 217 to 247  |
 
+Step 8 measured rappel with `measure` next to foot 1.27.0, Alacritty
+0.17.0 and Ptyxis 50.1, which draws with VTE 0.84.1, as step 18 of the
+terminal plan did, in a release build on the same laptop, in the
+harness's GNOME Shell 51 at 1280 by 800 and 60 Hz, with Mesa 26.2.4.
+Three runs in one sitting each timed five starts, 40 keys and five exits,
+recorded 3 s of frames while each terminal printed `seq`, and ran
+vtebench. Each range covers the medians of the three runs, and no key
+was missed. rappel's key latency stays below foot's and Alacritty's, and
+after the Ctrl+D that ends its shell the band leaves the screen as fast
+as their windows go:
+
+| Client    | Start-up         | Exit            | Key latency, median | Key latency, p95 |
+| --------- | ---------------- | --------------- | ------------------- | ---------------- |
+| Reference | 22.7 to 23.2 ms  | 17.6 to 17.7 ms | 2.9 to 3.2 ms       | 3.9 to 4.1 ms    |
+| rappel    | 324 to 348 ms    | 17.6 to 17.7 ms | 4.1 to 4.2 ms       | 4.9 to 5.6 ms    |
+| Ptyxis    | 494 to 524 ms    | 34.0 to 34.2 ms | 23.3 to 24.4 ms     | 30.6 to 31.2 ms  |
+| foot      | 38.9 to 40.3 ms  | 17.8 to 17.9 ms | 6.2 to 6.3 ms       | 6.9 to 7.4 ms    |
+| Alacritty | 96.7 to 100.3 ms | 17.6 to 17.7 ms | 5.9 to 6.2 ms       | 6.8 to 7.5 ms    |
+
+In frame pacing rappel fell behind: each run held an interval of 41 to
+44 ms, where step 19 of the terminal plan measured a longest interval of
+17.1 to 17.2 ms and 60.0 frames a second.
+
+| Client    | Frames a second | Interval, p95   | Longest interval |
+| --------- | --------------- | --------------- | ---------------- |
+| Reference | 60.0            | 16.9 to 17.0 ms | 17.3 to 17.4 ms  |
+| rappel    | 59.4 to 59.5    | 16.9 ms         | 40.6 to 43.6 ms  |
+| Ptyxis    | 60.0            | 16.9 ms         | 17.1 to 17.5 ms  |
+| foot      | 60.0            | 16.8 to 17.0 ms | 17.1 to 17.6 ms  |
+| Alacritty | 60.0            | 16.9 to 17.0 ms | 17.2 ms          |
+
+The parser did not bring that interval. rappel alone, built from step 8
+and from 9d65013f70, the last commit before step 2, ran three times each
+in turn with a flood of 3 s. After the 5 starts and 40 keys of the runs
+above both builds held such an interval in every run, and after 1 start
+and 5 keys neither did. What brings it was not traced.
+
+| Build      | Before the flood  | Frames a second | Longest interval |
+| ---------- | ----------------- | --------------- | ---------------- |
+| 9d65013f70 | 1 start, 5 keys   | 60.0            | 17.0 to 17.2 ms  |
+| step 8     | 1 start, 5 keys   | 60.0            | 17.0 to 17.1 ms  |
+| 9d65013f70 | 5 starts, 40 keys | 59.4 to 59.6    | 37.5 to 49.5 ms  |
+| step 8     | 5 starts, 40 keys | 59.4 to 59.5    | 42.0 to 49.0 ms  |
+
+vtebench ran at the grid of the band, now 127 by 31, since the band takes
+80% of the height of the work area (vision 8.3), where step 19 of the
+terminal plan ran at 128 by 18. The last column gives the median of the
+three medians of rappel against that of the faster of foot and
+Alacritty:
+
+| Benchmark                       | rappel        | Ptyxis        | foot          | Alacritty     | Against the faster |
+| ------------------------------- | ------------- | ------------- | ------------- | ------------- | ------------------ |
+| `cursor_motion`                 | 6 to 7 ms     | 4 ms          | 8 ms          | 11 ms         | 6 against 8 ms     |
+| `dense_cells`                   | 8 to 10 ms    | 33 to 34 ms   | 14 ms         | 18 to 19 ms   | 10 against 14 ms   |
+| `light_cells`                   | 3 ms          | 2 ms          | 5 ms          | 8 ms          | 3 against 5 ms     |
+| `medium_cells`                  | 5 ms          | 3 ms          | 7 to 8 ms     | 10 ms         | 5 against 8 ms     |
+| `scrolling`                     | 164 to 174 ms | 191 to 194 ms | 154 to 163 ms | 156 to 160 ms | 172 against 157 ms |
+| `scrolling_bottom_region`       | 155 to 162 ms | 177 to 184 ms | 153 to 167 ms | 145 to 155 ms | 157 against 154 ms |
+| `scrolling_bottom_small_region` | 150 to 161 ms | 184 to 187 ms | 157 to 169 ms | 153 to 160 ms | 155 against 157 ms |
+| `scrolling_fullscreen`          | 6 ms          | 12 to 13 ms   | 6 ms          | 12 to 13 ms   | 6 against 6 ms     |
+| `scrolling_top_region`          | 154 to 161 ms | 188 to 192 ms | 156 to 168 ms | 151 to 164 ms | 154 against 158 ms |
+| `scrolling_top_small_region`    | 154 to 160 ms | 186 to 190 ms | 158 to 168 ms | 159 to 165 ms | 156 against 164 ms |
+| `sync_medium_cells`             | 5 ms          | 3 ms          | 9 ms          | 10 ms         | 5 against 9 ms     |
+| `unicode`                       | 7 to 8 ms     | 2 ms          | 12 ms         | 7 ms          | 7 against 7 ms     |
+
+- So step 8 leaves rappel on par under 10 of the 12 benchmarks of
+  vtebench. Under `cursor_motion` and `dense_cells`, where it trailed
+  foot by 1 ms in step 19 of the terminal plan, it now takes 2 and 4 ms
+  less than foot. The grids differ, and at this one foot took 1 and 6 ms
+  more than in step 19.
+- Under `scrolling` rappel trails by 15 ms, and its runs and those of
+  foot and Alacritty do not overlap. Under `scrolling_bottom_region` it
+  trails by 3 ms, within the spread of the runs. The terminal plan
+  records what is known of the gap under the scroll benchmarks (step
+  19).
+- The first run of rappel took less under `dense_cells`, 8 ms against
+  10 ms in the other two, as first runs did under `cursor_motion` in
+  steps 4 to 7.
+- Ptyxis took 33 to 34 ms under `dense_cells` in every run, where step 18
+  of the terminal plan measured 3 to 4 ms at 128 by 18. That was not
+  traced.
+
 ## Progress
 
 - [x] Plan
@@ -730,4 +815,4 @@ the two runs of step 7 spread by 14%. In the kernel, in millions:
 - [x] Whole CSI sequences at once
 - [x] Strings at once
 - [x] Handlers on the new parameters
-- [ ] Measure
+- [x] Measure

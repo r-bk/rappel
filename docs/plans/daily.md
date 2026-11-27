@@ -509,7 +509,8 @@ step adds settings that are to apply live and actions that are to get keys.
     Alacritty as in step 18 of the terminal plan, with the median of three
     runs, and so is the first frame of a screen of distinct COLRv1 emoji
     (step 12). Vision 17 records the results. Vision 21 leaves this step
-    for later.
+    for later. Step 8 of the parser plan has since measured the first
+    three after M6, so the first frame of the emoji is what waits.
 15. **Check.** The maintainer works in rappel in place of Ptyxis. Vision
     21 leaves this check for later.
 
@@ -692,9 +693,9 @@ runs, and the reference client measured 3.1 to 3.8 ms.
   method (step 10).
 - rappel ran in window mode: `measure` started it with `--window`, in a
   change that was not committed. A band whose shell exits starts a new
-  shell, so `measure` waits in vain for rappel to end; step 14 has it
-  time the band again. Adding `--window` to the arguments that `measure`
-  gives rappel repeats the runs.
+  shell, so `measure` waited in vain for rappel to end, until step 8 of
+  the parser plan had it end the band. Adding `--window` to the
+  arguments that `measure` gives rappel repeats the runs.
 
 ## Known issues
 
