@@ -73,6 +73,20 @@ fn underline_styles_and_colors() {
     ));
 }
 
+// Exercises colors in the semicolon form inside a sequence where another
+// parameter has subparameters: they apply as in a sequence without any.
+// Simulates a prompt theme that sets an underline in the colon form and 256
+// and true colors in one sequence.
+#[test]
+fn semicolon_colors_apply_beside_subparameters() {
+    // Whole colors, then a true color cut short that leaves the colors as
+    // they were, each after an underline with and without a subparameter.
+    for colors in ["38;5;200;48;2;1;2;3", "38;2;1;2"] {
+        let grouped = run(4, 1, &format!("\x1b[31;4:1;{colors}ma"));
+        assert_eq!(grouped, run(4, 1, &format!("\x1b[31;4;{colors}ma")));
+    }
+}
+
 // Exercises color parameters out of range, cut short or of an unknown kind:
 // the color stays, and the parameters after an unknown kind count as SGR
 // codes of their own, as in xterm.

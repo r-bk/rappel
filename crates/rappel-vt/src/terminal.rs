@@ -10,7 +10,7 @@ use crate::{
     links::{self, Links},
     mouse::{Mouse, MouseEvent, Tracking},
     osc,
-    parser::{Actions, Params, ParamsIter, Parser},
+    parser::{Actions, Params, Parser},
     paste,
     reflow::{Point, reflow},
     scrollback::Scrollback,
@@ -1672,10 +1672,10 @@ impl State {
     }
 
     fn set_key_modifiers(&mut self, params: &Params) {
-        match param(params, 0) {
+        match params.get(0) {
             _ if params.len() > 2 => {}
             0..=2 => self.keys.other_keys = false,
-            4 => self.keys.other_keys = params.len() == 2 && param(params, 1) == 2,
+            4 => self.keys.other_keys = params.len() == 2 && params.get(1) == 2,
             _ => {}
         }
     }
@@ -1818,8 +1818,14 @@ impl State {
     }
 
     fn sgr(&mut self, params: &Params) {
+        match params.singles() {
+            Some(values) => self.set_pen(values.chunks(1)),
+            None => self.set_pen(params.iter()),
+        }
+    }
+
+    fn set_pen<'a>(&mut self, mut iter: impl Iterator<Item = &'a [u16]>) {
         let pen = &mut self.cursor.pen;
-        let mut iter = params.iter();
         while let Some(param) = iter.next() {
             let Some(&code) = param.first() else {
                 continue;
@@ -1985,8 +1991,8 @@ impl Actions for State {
             ([], 'G' | '`') => self.set_col(n - 1),
             ([], 'H' | 'f') => self.goto(n - 1, count(params, 1) - 1),
             ([], 'I') => self.tab_forward(n),
-            ([] | [b'?'], 'J') => self.erase_display(param(params, 0)),
-            ([] | [b'?'], 'K') => self.erase_line(param(params, 0)),
+            ([] | [b'?'], 'J') => self.erase_display(params.get(0)),
+            ([] | [b'?'], 'K') => self.erase_line(params.get(0)),
             ([], 'L') => self.insert_lines(n),
             ([], 'M') => self.delete_lines(n),
             ([], 'P') => self.delete_cells(n),
@@ -1996,9 +2002,9 @@ impl Actions for State {
             ([], 'Z') => self.tab_backward(n),
             ([], 'a') => self.set_col(self.cursor.col.saturating_add(n)),
             ([], 'b') => self.repeat(n),
-            ([], 'c') if param(params, 0) == 0 => self.reply(format_args!("\x1b[?62;22;52c")),
-            ([b'>'], 'c') if param(params, 0) == 0 => self.reply(format_args!("\x1b[>1;0;0c")),
-            ([b'='], 'c') if param(params, 0) == 0 => {
+            ([], 'c') if params.get(0) == 0 => self.reply(format_args!("\x1b[?62;22;52c")),
+            ([b'>'], 'c') if params.get(0) == 0 => self.reply(format_args!("\x1b[>1;0;0c")),
+            ([b'='], 'c') if params.get(0) == 0 => {
                 self.reply(format_args!("\x1bP!|00000000\x1b\\"));
             }
             ([], 'd') => self.set_row(n - 1),
@@ -2006,25 +2012,25 @@ impl Actions for State {
                 let (top, _) = self.origin_bounds();
                 self.set_row(self.cursor.row.saturating_sub(top).saturating_add(n));
             }
-            ([], 'g') => self.clear_tabs(param(params, 0)),
+            ([], 'g') => self.clear_tabs(params.get(0)),
             ([], 'h') => self.set_ansi_modes(params, true),
             ([], 'l') => self.set_ansi_modes(params, false),
             ([b'?'], 'h') => self.set_dec_modes(params, true),
             ([b'?'], 'l') => self.set_dec_modes(params, false),
             ([b'?'], 's') => self.save_dec_modes(params),
             ([b'?'], 'r') => self.restore_dec_modes(params),
-            ([b'$'], 'p') => self.report_mode(false, param(params, 0)),
-            ([b'?', b'$'], 'p') => self.report_mode(true, param(params, 0)),
+            ([b'$'], 'p') => self.report_mode(false, params.get(0)),
+            ([b'?', b'$'], 'p') => self.report_mode(true, params.get(0)),
             ([], 'm') => self.sgr(params),
             ([b'>'], 'm') => self.set_key_modifiers(params),
             ([b'>'], 'n') => self.keys.other_keys = false,
-            ([b'?'], 'm') if param(params, 0) == 4 => {
+            ([b'?'], 'm') if params.get(0) == 4 => {
                 let level = if self.keys.other_keys { 2 } else { 1 };
                 self.reply(format_args!("\x1b[>4;{level}m"));
             }
-            ([], 'n') => self.device_status(param(params, 0)),
-            ([b'?'], 'n') if param(params, 0) == 996 => self.report_scheme(),
-            ([], 'r') => self.set_margins(param(params, 0), param(params, 1)),
+            ([], 'n') => self.device_status(params.get(0)),
+            ([b'?'], 'n') if params.get(0) == 996 => self.report_scheme(),
+            ([], 'r') => self.set_margins(params.get(0), params.get(1)),
             ([], 's') => self.save_cursor(),
             ([], 'u') => self.restore_cursor(),
             ([b'?'], 'u') => {
@@ -2032,19 +2038,11 @@ impl Actions for State {
                 self.reply(format_args!("\x1b[?{flags}u"));
             }
             ([b'='], 'u') => {
-                let mode = if params.len() > 1 {
-                    param(params, 1)
-                } else {
-                    1
-                };
-                self.kitty_mut().set(param(params, 0), mode);
+                let mode = if params.len() > 1 { params.get(1) } else { 1 };
+                self.kitty_mut().set(params.get(0), mode);
             }
             ([b'>'], 'u') => {
-                let flags = if params.len() == 1 {
-                    param(params, 0)
-                } else {
-                    0
-                };
+                let flags = if params.len() == 1 { params.get(0) } else { 0 };
                 self.kitty_mut().push(flags);
             }
             ([b'<'], 'u') => {
@@ -2055,11 +2053,11 @@ impl Actions for State {
                 };
                 self.kitty_mut().pop(n);
             }
-            ([b' '], 'q') => self.set_cursor_style(param(params, 0)),
-            ([b' '], 'k') => self.select_direction(param(params, 0)),
+            ([b' '], 'q') => self.set_cursor_style(params.get(0)),
+            ([b' '], 'k') => self.select_direction(params.get(0)),
             ([b'!'], 'p') => self.soft_reset(),
-            ([b'?'], 'W') if param(params, 0) == 5 => self.tabs = default_tabs(self.cols),
-            ([], 'x') => self.terminal_parameters(param(params, 0)),
+            ([b'?'], 'W') if params.get(0) == 5 => self.tabs = default_tabs(self.cols),
+            ([], 'x') => self.terminal_parameters(params.get(0)),
             _ => {}
         }
     }
@@ -2153,16 +2151,8 @@ fn split_part(bytes: &[u8]) -> (&[u8], Option<&[u8]>) {
     }
 }
 
-fn param(params: &Params, i: usize) -> u16 {
-    params
-        .iter()
-        .nth(i)
-        .and_then(|p| p.first().copied())
-        .unwrap_or(0)
-}
-
 fn count(params: &Params, i: usize) -> usize {
-    usize::from(param(params, i).max(1))
+    usize::from(params.get(i).max(1))
 }
 
 fn indexed(index: u16) -> Color {
@@ -2181,7 +2171,8 @@ fn underline(style: Option<u16>) -> Option<Underline> {
     }
 }
 
-fn extended_color(param: &[u16], iter: &mut ParamsIter<'_>) -> Option<Color> {
+#[inline(always)]
+fn extended_color<'a>(param: &[u16], iter: &mut impl Iterator<Item = &'a [u16]>) -> Option<Color> {
     if param.len() > 1 {
         return match param[1] {
             5 => Some(Color::Indexed(u8::try_from(*param.get(2)?).ok()?)),

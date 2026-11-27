@@ -60,11 +60,27 @@ impl Params {
         i < self.len && self.given & (1 << i) != 0
     }
 
+    pub fn get(&self, i: usize) -> u16 {
+        match self.singles() {
+            Some(values) => values.get(i).copied().unwrap_or(0),
+            None => self.get_grouped(i),
+        }
+    }
+
+    pub fn singles(&self) -> Option<&[u16]> {
+        (self.sub == 0).then(|| &self.values[..self.len])
+    }
+
     pub fn iter(&self) -> ParamsIter<'_> {
         ParamsIter {
             params: self,
             at: 0,
         }
+    }
+
+    #[cold]
+    fn get_grouped(&self, i: usize) -> u16 {
+        self.iter().nth(i).map_or(0, |param| param[0])
     }
 
     fn clear(&mut self) {
@@ -808,6 +824,13 @@ mod tests {
             groups.push(values.join(":"));
         }
         assert_eq!(at, params.len());
+        for (i, group) in params.iter().enumerate() {
+            assert_eq!(params.get(i), group[0]);
+        }
+        assert_eq!(params.get(groups.len()), 0);
+        let values: Vec<u16> = params.iter().flatten().copied().collect();
+        let singles = params.iter().all(|group| group.len() == 1);
+        assert_eq!(params.singles(), singles.then_some(values.as_slice()));
         groups.join(";")
     }
 

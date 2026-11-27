@@ -197,6 +197,17 @@ fn scroll_up_and_down() {
     ));
 }
 
+// Exercises DECSTBM with the top margin alone: the bottom margin is the last
+// row.
+// Simulates a program that keeps a header line above a scrolling region.
+#[test]
+fn margins_without_a_bottom_reach_the_last_row() {
+    // Fill four rows, set the margins, and feed a line at the last row.
+    let input = |margins: &str| format!("a\r\nb\r\nc\r\nd\x1b[{margins}r\x1b[4;1H\nx");
+    // The top margin alone scrolls as the top margin and the last row do.
+    assert_eq!(run(3, 4, &input("2")), run(3, 4, &input("2;4")));
+}
+
 // Exercises DECSTBM with a bad region: it is ignored, and a good one moves
 // the cursor home.
 // Simulates a program sending margins for a smaller terminal.

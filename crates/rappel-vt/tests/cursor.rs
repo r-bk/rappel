@@ -32,6 +32,14 @@ fn absolute_and_relative_column_and_row_moves() {
     ));
 }
 
+// Exercises CUP with subparameters: each parameter moves the cursor by its
+// first number.
+// Simulates a program that writes colons where CUP takes semicolons.
+#[test]
+fn cup_reads_the_first_number_of_each_parameter() {
+    assert_eq!(run(5, 4, "\x1b[2:5;3:1HA"), run(5, 4, "\x1b[2;3HA"));
+}
+
 // Exercises the default tab stops every eight columns, HT at the last stop,
 // and CHT and CBT.
 // Simulates `ls` output in columns.
