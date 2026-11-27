@@ -31,9 +31,14 @@ step before it, and dropped when no benchmark moves.
      ([cursor_motion](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/cursor_motion/benchmark))
    - an SGR with colors and attributes before each letter, as
      `dense_cells` writes them
-     ([dense_cells](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/dense_cells/benchmark))
+     ([dense_cells](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/dense_cells/benchmark)),
+     but with backgrounds 100 lower, since most of its own pass 255 and
+     rappel ignores those
    - lines of file names, each in an OSC 8 link, as `ls --hyperlink`
      prints them
+
+   `output` runs them through the terminal, and `parse_output` runs every
+   output through the parser alone, with a performer that does nothing.
 3. **`rappel-vt`: a parser of rappel's own.** vte leaves.
    - The states and transitions of the DEC parser description, one byte
      at a time. Text is decoded up to the next ESC and handed over a
@@ -61,8 +66,9 @@ step before it, and dropped when no benchmark moves.
    - vttest runs again in the harness, as in step 20 of the terminal plan.
    - In `docs/sequences.md`, `docs/rendering.md`, the root and the crate's
      `AGENTS.md`, and `deny.toml`, what they say of vte gives way to the
-     new parser and its limits. The `parse` benchmark, which drives vte
-     with a performer that does nothing, drives the new parser.
+     new parser and its limits. The `parse` and `parse_output`
+     benchmarks, which drive vte with a performer that does nothing, drive
+     the new parser.
 4. **`rappel-vt`: text in runs.** A run of printable ASCII is found a word
    at a time and handed to `put_ascii` as a slice of the read, so the
    `run` buffer goes. Text other than ASCII is decoded up to the next

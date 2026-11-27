@@ -9,7 +9,16 @@ const COLS: u16 = 80;
 const ROWS: u16 = 24;
 const INPUT_BYTES: usize = 64 * 1024;
 const TEXTS: &[&str] = &["ascii", "latin", "cyrillic", "combining", "cjk", "emoji"];
-const OUTPUTS: &[&str] = &["sgr", "truecolor", "redraw", "region", "reverse"];
+const OUTPUTS: &[&str] = &[
+    "sgr",
+    "truecolor",
+    "redraw",
+    "region",
+    "reverse",
+    "motion",
+    "dense",
+    "links",
+];
 
 fn main() {
     divan::main();
@@ -66,8 +75,66 @@ fn line(name: &str, n: usize) -> String {
             (0..79).map(ascii).collect::<String>()
         ),
         "reverse" => format!("\x1b[H\x1bM{}", (0..79).map(ascii).collect::<String>()),
+        "motion" => motion(nth(0x41, 26, n)),
+        "dense" => dense(n),
+        "links" => format!(
+            "{}\r\n",
+            (0..6)
+                .map(|i| link(n * 6 + i))
+                .collect::<Vec<_>>()
+                .join("  ")
+        ),
         _ => String::new(),
     }
+}
+
+fn motion(letter: char) -> String {
+    let mut cells = Vec::new();
+    let (mut left, mut top, mut right, mut bottom) = (1, 1, COLS, ROWS);
+    while left <= right && top <= bottom {
+        let (mut col, mut row) = (left, top);
+        while col < right {
+            cells.push((row, col));
+            col += 1;
+        }
+        while row < bottom {
+            cells.push((row, col));
+            row += 1;
+        }
+        while col > left {
+            cells.push((row, col));
+            col -= 1;
+        }
+        while row > top {
+            cells.push((row, col));
+            row -= 1;
+        }
+        (left, top, right, bottom) = (left + 1, top + 1, right - 1, bottom - 1);
+    }
+    cells
+        .iter()
+        .map(|(row, col)| format!("\x1b[{row};{col}H{letter}"))
+        .collect()
+}
+
+fn dense(n: usize) -> String {
+    let row = n % usize::from(ROWS) + 1;
+    let screen = n / usize::from(ROWS);
+    let letter = nth(0x41, 26, screen);
+    let home = if row == 1 { "\x1b[H" } else { "" };
+    let cells: String = (1..=usize::from(COLS))
+        .map(|col| {
+            let index = row + col + screen;
+            let (fg, bg) = (index % 156 + 100, 255 - index % 156);
+            format!("\x1b[38;5;{fg};48;5;{bg};1;3;4m{letter}")
+        })
+        .collect();
+    format!("{home}{cells}")
+}
+
+fn link(n: usize) -> String {
+    let name = format!("name{n:04}.rs");
+    format!("\x1b]8;;file://host/home/user/src/{name}\x1b\\{name}\x1b]8;;\x1b\\")
 }
 
 fn input(name: &str) -> String {
@@ -110,6 +177,15 @@ fn parse(bencher: Bencher, name: &str) {
     let mut parser = Parser::new();
     bencher
         .counter(CharsCount::of_str(&text))
+        .bench_local(|| parser.advance(&mut Discard, black_box(text.as_bytes())));
+}
+
+#[divan::bench(args = OUTPUTS)]
+fn parse_output(bencher: Bencher, name: &str) {
+    let text = input(name);
+    let mut parser = Parser::new();
+    bencher
+        .counter(BytesCount::of_str(&text))
         .bench_local(|| parser.advance(&mut Discard, black_box(text.as_bytes())));
 }
 
