@@ -1,6 +1,6 @@
 use std::{ops::RangeInclusive, str};
 
-const MAX_PARAMS: usize = 32;
+const MAX_PARAMS: usize = 30;
 const MAX_INTERMEDIATES: usize = 2;
 const OSC_LIMIT: usize = 64 << 10;
 
@@ -433,13 +433,9 @@ impl Parser {
     }
 
     fn param(&mut self, byte: u8) {
-        if self.params.is_full() {
-            self.ignore = true;
-            return;
-        }
         match byte {
             b';' | b':' => {
-                self.params.push(self.value, self.given, self.sub);
+                self.end_param();
                 self.value = 0;
                 self.given = false;
                 self.sub = byte == b':';
@@ -452,10 +448,8 @@ impl Parser {
         }
     }
 
-    fn end_params(&mut self) {
-        if self.params.is_full() {
-            self.ignore = true;
-        } else {
+    fn end_param(&mut self) {
+        if !self.params.is_full() {
             self.params.push(self.value, self.given, self.sub);
         }
     }
@@ -467,14 +461,14 @@ impl Parser {
     }
 
     fn csi_dispatch<A: Actions>(&mut self, actions: &mut A, byte: u8) {
-        self.end_params();
+        self.end_param();
         let intermediates = &self.intermediates[..self.intermediates_len];
         actions.csi_dispatch(&self.params, intermediates, self.ignore, byte);
         self.state = State::Ground;
     }
 
     fn hook<A: Actions>(&mut self, actions: &mut A, byte: u8) {
-        self.end_params();
+        self.end_param();
         let intermediates = &self.intermediates[..self.intermediates_len];
         actions.hook(&self.params, intermediates, self.ignore, byte);
         self.state = State::DcsPassthrough;
@@ -1120,20 +1114,25 @@ mod tests {
         assert_eq!(given.0, [(0, false), (0, true)]);
     }
 
-    // Exercises the limit of 32 numbers in a sequence, subparameters
-    // included: a sequence with 32 applies, and one with more is handed
-    // over marked to be ignored.
+    // Exercises the limit of 30 numbers in a sequence, subparameters
+    // included: a sequence with more keeps its first 30 and still applies.
     // Simulates a program that writes too many SGR parameters.
     #[test]
-    fn keeps_up_to_32_numbers() {
+    fn keeps_the_first_30_numbers() {
         let numbers = |n: usize| (1..=n).map(|i| i.to_string()).collect::<Vec<_>>();
-        let full = numbers(32).join(";");
+        let full = numbers(30).join(";");
+        // Thirty numbers apply whole.
         let input = format!("\x1b[{full}m");
         assert_eq!(parse(input.as_bytes()), [csi(&full, b"", b'm')]);
-        // A 33rd number, and a 33rd missing one, overflow.
-        for input in [format!("\x1b[{};33m", full), format!("\x1b[{full};m")] {
-            let actions = parse(input.as_bytes());
-            assert!(matches!(&actions[..], [Action::Csi(_, _, true, b'm')]));
+        // A 31st number, a 31st missing one, and subparameters past the
+        // 30th, are dropped.
+        let longer = [
+            format!("\x1b[{full};31;32m"),
+            format!("\x1b[{full};m"),
+            format!("\x1b[{full}:1:2m"),
+        ];
+        for input in longer {
+            assert_eq!(parse(input.as_bytes()), [csi(&full, b"", b'm')], "{input}");
         }
     }
 

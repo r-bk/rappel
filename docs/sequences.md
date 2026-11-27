@@ -54,6 +54,8 @@ follows where two of them disagree.
   to U+202E and U+2066 to U+2069 are dropped, so they never reach a cell,
   with mode 2027 set or reset, and change no order
   ([Right-to-left text](#right-to-left-text), vision 10.4).
+- A sequence keeps its first 30 numbers, subparameters included, and
+  ignores the rest ([Conflicts](#conflicts)).
 - An OSC string keeps up to 64 KiB, its semicolons included, and any
   number of parameters. A longer string is dropped, since part of it is
   lost.
@@ -494,6 +496,7 @@ same input different forms, and what rappel does.
 | `VT` 0x0b, `FF` 0x0c                               | ECMA-48 moves `VT` to the next line tab stop and `FF` to the next page ([ECMA-48][ecma-48] 8.3.161, 8.3.51); xterm treats both as `LF` ([xterm][x278], [xterm][x261])                                                                                                                                                                    | Treats both as `LF`, as xterm                                                                                                                                                                                                      |
 | C1 controls, 0x80 to 0x9f                          | ECMA-48 codes the C1 controls as these bytes in an 8-bit code ([ECMA-48][ecma-48] 5.3); in UTF-8 the same bytes continue a character ([RFC 3629][rfc3629])                                                                                                                                                                               | Takes only the 7-bit forms, as [Parsing](#parsing) says                                                                                                                                                                            |
 | `CAN`, `SUB` inside an OSC string                  | The DEC parser ends the string on them as on ST, with the action that lets the handler of OSC finish ([DEC parser][parser]); Ghostty drops the string ([Ghostty][ghostty-osc-can])                                                                                                                                                       | Drops the string, since `CAN` and `SUB` cancel the sequence being parsed ([Controls](#controls))                                                                                                                                   |
+| More than 30 numbers in a sequence                 | xterm keeps 30, subparameters included ([xterm][xterm-nparam]), and adds the digits of later ones to the 30th ([xterm][xterm-digits]); foot ignores the parameters past its 16 ([foot][foot-params]); Ghostty drops the sequence past 24 ([Ghostty][ghostty-params])                                                                     | Applies the first 30 and ignores the rest                                                                                                                                                                                          |
 | `ESC ~` LS1R, `ESC }` LS2R, `ESC \|` LS3R          | ECMA-35 invokes G1, G2 or G3 into GR, the bytes 0xa0 to 0xff of an 8-bit code ([ECMA-35][ecma-35] 8.1, 8.3.2); in UTF-8 the same bytes continue a character ([RFC 3629][rfc3629])                                                                                                                                                        | Ignored, since rappel reads only UTF-8                                                                                                                                                                                             |
 | `ESC 7` DECSC with a pending SS2 or SS3            | The VT510 saves a pending single shift with the cursor ([VT510][vt510-decsc]), and so does Ghostty ([Ghostty][ghostty-saved]); xterm does not ([xterm][xterm-cursor])                                                                                                                                                                    | Saves it, as the VT510                                                                                                                                                                                                             |
 | `ESC D` IND, mode 20 LNM                           | ECMA-48 removed both in its 5th edition ([ECMA-48][ecma-48] F.5.2, F.8.2); the VT510 keeps them ([VT510][vt510-ind], [VT510][vt510-lnm])                                                                                                                                                                                                 | Handles both as the VT510 defines them                                                                                                                                                                                             |
@@ -531,10 +534,12 @@ same input different forms, and what rappel does.
 [fixterms]: https://www.leonerd.org.uk/hacks/fixterms/
 [foot-777]: https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1679-L1699
 [foot-osc9]: https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1383-L1397
+[foot-params]: https://codeberg.org/dnkl/foot/src/tag/1.28.0/vt.c#L315-L341
 [ghostty-deccolm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Terminal.zig#L4076-L4099
 [ghostty-lnm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/Exec.zig#L403-L469
 [ghostty-mouse]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/stream_handler.zig#L776-L802
 [ghostty-osc-can]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/osc.zig#L1092-L1098
+[ghostty-params]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Parser.zig#L373-L375
 [ghostty-progress]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/osc/parsers/osc9.zig#L145-L204
 [ghostty-restore-modes]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/modes.zig#L57-L79
 [ghostty-saved]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Screen.zig#L198-L219
@@ -701,5 +706,7 @@ same input different forms, and what rappel does.
 [x989]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L989
 [x998]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ctlseqs.txt#L998
 [xterm-cursor]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/cursor.c#L398-L440
+[xterm-digits]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/charproc.c#L3852-L3861
+[xterm-nparam]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ptyx.h#L425-L436
 [xterm-paste]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/button.c#L2439-L2554
 [xterm-save-mouse]: https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/charproc.c#L8212-L8220
