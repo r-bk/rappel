@@ -132,6 +132,36 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
     }
 }
 
+fn check_split(cols: u16, rows: u16, input: &[u8], cut: usize) {
+    let mut whole = Terminal::new(cols, rows);
+    let mut split = Terminal::new(cols, rows);
+    whole.advance(input);
+    let (first, second) = input.split_at(cut);
+    split.advance(first);
+    split.advance(second);
+    let (mut kept, mut fresh) = (Snapshot::default(), Snapshot::default());
+    whole.snapshot(&mut kept);
+    split.snapshot(&mut fresh);
+    assert_eq!(kept.cursor(), fresh.cursor());
+    assert_eq!(kept.rows().len(), fresh.rows().len());
+    for (row, other) in kept.rows().iter().zip(fresh.rows()) {
+        assert_eq!(row.id(), other.id());
+        assert_eq!(row.wrapped(), other.wrapped());
+        assert_eq!(row.cells(), other.cells());
+        for col in 0..row.cells().len() {
+            assert_eq!(row.rest(col), other.rest(col));
+        }
+    }
+    let (mut replies, mut other) = (Vec::new(), Vec::new());
+    whole.take_replies(&mut replies);
+    split.take_replies(&mut other);
+    assert_eq!(replies, other);
+    let (mut events, mut other) = (Vec::new(), Vec::new());
+    whole.take_events(&mut events);
+    split.take_events(&mut other);
+    assert_eq!(events, other);
+}
+
 fn check_order(order: &[u16], cells: &[Cell]) {
     if order.is_empty() {
         return;
@@ -305,20 +335,29 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
 // and selections inside the rows,
 // replies are ASCII, titles hold no controls, working directories are
 // absolute and hold no NUL, keys are UTF-8, mouse reports have one of their
-// forms, and pastes hold no ESC nor a control that the TTY acts on.
+// forms, and pastes hold no ESC nor a control that the TTY acts on. The
+// input read in two pieces shows the same screen, and gives the same
+// replies and events, as the input read whole.
 // Simulates a program that writes anything, read from the PTY in chunks of 1
 // to 256 bytes, one length per input, on screens from the smallest rappel
 // allows up to 127 by 63 cells, under a scrollback limit of up to 255 KiB,
 // while the user resizes the window, scrolls back by rows and by fractions
 // of a row, jumps between prompts, selects, moves the focus, switches
-// between dark and light, types, uses the mouse and pastes.
+// between dark and light, types, uses the mouse and pastes. The same
+// program writes again on a terminal of its own, read once whole and once
+// cut anywhere in two.
 fuzz_target!(|data: &[u8]| {
     // The first four bytes pick the screen size, the length of a read and
     // the scrollback limit.
     let [cols, rows, read, limit, input @ ..] = data else {
         return;
     };
-    let mut term = Terminal::new(u16::from(cols % 128), u16::from(rows % 64));
+    let (cols, rows) = (u16::from(cols % 128), u16::from(rows % 64));
+    // The length of a read and the scrollback limit pick where to cut the
+    // input in two.
+    let cut = usize::from(u16::from_le_bytes([*read, *limit])) % (input.len() + 1);
+    check_split(cols, rows, input, cut);
+    let mut term = Terminal::new(cols, rows);
     term.set_scrollback_limit(usize::from(*limit) << 10);
     let mut kept = Snapshot::default();
     for chunk in input.chunks(usize::from(*read) + 1) {
