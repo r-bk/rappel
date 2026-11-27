@@ -31,6 +31,19 @@ fn osc_0_and_2_set_the_title() {
     assert_eq!(events(&mut term, b"\x1b]2;\x07\x1b]2\x07"), [title("")]);
 }
 
+// Exercises CAN and SUB inside an OSC string: they cancel the string, so it
+// sets nothing, and a string after them still does.
+// Simulates a program that starts two titles and cancels them.
+#[test]
+fn can_and_sub_cancel_an_osc_string() {
+    let mut term = Terminal::new(10, 3);
+    // A title cancelled by CAN, then one cancelled by SUB.
+    assert_eq!(events(&mut term, b"\x1b]2;a\x18"), []);
+    assert_eq!(events(&mut term, b"\x1b]2;b\x1a"), []);
+    // A title ended by BEL.
+    assert_eq!(events(&mut term, b"\x1b]2;c\x07"), [title("c")]);
+}
+
 // Exercises the queue of events: a new title replaces one that waits, so
 // only the newest is taken.
 // Simulates a program that changes the title many times between two takes.
