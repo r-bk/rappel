@@ -186,10 +186,13 @@ impl Parser {
                     actions.print_ascii(&bytes[at..at + len]);
                     len
                 }
-                0x1b => {
-                    self.enter(State::Escape);
-                    return at + 1;
-                }
+                0x1b => match self.csi(actions, &bytes[at..]) {
+                    Some(len) => len,
+                    None => {
+                        self.enter(State::Escape);
+                        return at + 1;
+                    }
+                },
                 0x00..=0x1f => {
                     actions.execute(byte);
                     1
@@ -202,6 +205,44 @@ impl Parser {
             };
         }
         at
+    }
+
+    fn csi<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> Option<usize> {
+        let [0x1b, b'[', rest @ ..] = bytes else {
+            return None;
+        };
+        self.params.clear();
+        self.intermediates_len = 0;
+        let mut at = 0;
+        if let Some(&marker @ 0x3c..=0x3f) = rest.first() {
+            self.intermediates[0] = marker;
+            self.intermediates_len = 1;
+            at = 1;
+        }
+        let (mut value, mut given, mut sub) = (0u16, false, false);
+        loop {
+            let &byte = rest.get(at)?;
+            at += 1;
+            match byte {
+                b'0'..=b'9' => {
+                    let digit = u16::from(byte - b'0');
+                    value = value.saturating_mul(10).saturating_add(digit);
+                    given = true;
+                }
+                _ if self.params.is_full() => return None,
+                b';' | b':' => {
+                    self.params.push(value, given, sub);
+                    (value, given, sub) = (0, false, byte == b':');
+                }
+                0x40..=0x7e => {
+                    self.params.push(value, given, sub);
+                    let intermediates = &self.intermediates[..self.intermediates_len];
+                    actions.csi_dispatch(&self.params, intermediates, false, byte);
+                    return Some(2 + at);
+                }
+                _ => return None,
+            }
+        }
     }
 
     #[inline(never)]
@@ -1250,6 +1291,37 @@ mod tests {
         assert_eq!(parse(b"\x1b[:m"), [csi(":", b"", b'm')]);
         // A number past 65535.
         assert_eq!(parse(b"\x1b[99999C"), [csi("65535", b"", b'C')]);
+    }
+
+    // Exercises the loop that reads a CSI whole: with a byte of each class
+    // at each of the first four places after a CSI, the read whole gives
+    // the actions that the machine gives one byte at a time, whether the
+    // loop reads the sequence or leaves it to the machine. A DECSET that
+    // the loop reads before it shows that nothing of one sequence reaches
+    // the next.
+    // Simulates a DECSET, then a CSI holding bytes of every class, then a
+    // letter.
+    #[test]
+    fn reads_a_whole_csi_as_the_machine_does() {
+        let classes = [
+            0x00, 0x0a, 0x18, 0x1a, 0x1b, b' ', b'$', b'0', b'9', b':', b';', b'<', b'?', b'@',
+            b'm', b'~', 0x7f, 0x80, 0x9c, 0xc3, 0xff,
+        ];
+        let mut input = *b"\x1b[?1;2h\x1b[....x";
+        for &a in &classes {
+            for &b in &classes {
+                for &c in &classes {
+                    for &d in &classes {
+                        // Put a byte of each class at each of the four
+                        // places.
+                        input[9..13].copy_from_slice(&[a, b, c, d]);
+                        // Read the input whole, and then a byte at a time.
+                        let bytes: Vec<&[u8]> = input.chunks(1).collect();
+                        assert_eq!(parse(&input), parse_pieces(&bytes), "{input:x?}");
+                    }
+                }
+            }
+        }
     }
 
     // Exercises the reading of a missing parameter: it is 0 and marked as
