@@ -202,7 +202,8 @@ fn vtebench(
         return Ok(None);
     };
     let path = env::var_os("PATH").unwrap_or_default();
-    let text = bench_script(bench, &path, &dat, &size, grid).ok_or_else(|| {
+    let quit = (subject.name == "rappel").then_some(subject.program.as_path());
+    let text = bench_script(bench, &path, &dat, &size, grid, quit).ok_or_else(|| {
         tracing::warn!("a path of vtebench cannot be written into a script");
         SPAWN_FAILED
     })?;
@@ -279,6 +280,7 @@ fn bench_script(
     dat: &Path,
     size: &Path,
     grid: Option<Grid>,
+    quit: Option<&Path>,
 ) -> Option<String> {
     let wait = grid.map_or(String::new(), |grid| {
         format!(
@@ -287,8 +289,12 @@ fn bench_script(
             grid.rows, grid.cols
         )
     });
+    let quit = match quit {
+        Some(program) => format!("{} quit\n", quote(program.as_os_str())?),
+        None => String::new(),
+    };
     Some(format!(
-        "#!/bin/sh\nPATH={}\nexport PATH\n{wait}{} -b {} --dat {}\nstty size > {}\n",
+        "#!/bin/sh\nPATH={}\nexport PATH\n{wait}{} -b {} --dat {}\nstty size > {}\n{quit}",
         quote(path)?,
         quote(bench.vtebench.as_os_str())?,
         quote(bench.benchmarks.as_os_str())?,
@@ -768,20 +774,22 @@ mod tests {
 
     // Exercises the script that runs vtebench.
     // Simulates paths of which one holds a single quote, with a grid to
-    // wait for and without one.
+    // wait for and without one, and with a program to quit and without
+    // one.
     #[test]
     fn writes_the_script_of_vtebench() {
         let bench = Bench {
             vtebench: PathBuf::from("/v/vtebench"),
             benchmarks: PathBuf::from("/v/it's"),
         };
-        let script = |grid| {
+        let script = |grid, quit| {
             bench_script(
                 &bench,
                 OsStr::new("/usr/bin:/bin"),
                 Path::new("/d/x.dat"),
                 Path::new("/d/x.size"),
                 grid,
+                quit,
             )
             .unwrap()
         };
@@ -789,7 +797,7 @@ mod tests {
         // writes the grid of its terminal, every path quoted for the shell.
         let run = "'/v/vtebench' -b '/v/it'\\''s' --dat '/d/x.dat'\nstty size > '/d/x.size'\n";
         assert_eq!(
-            script(None),
+            script(None, None),
             format!("#!/bin/sh\nPATH='/usr/bin:/bin'\nexport PATH\n{run}")
         );
         // With a grid it first waits up to 5 s for the terminal to take it,
@@ -798,11 +806,21 @@ mod tests {
                     while [ \"$(stty size)\" != '18 142' ] && [ $tries -lt 50 ]; do\n    \
                     sleep 0.1\n    tries=$((tries + 1))\ndone\n";
         assert_eq!(
-            script(Some(Grid {
-                cols: 142,
-                rows: 18
-            })),
+            script(
+                Some(Grid {
+                    cols: 142,
+                    rows: 18
+                }),
+                None
+            ),
             format!("#!/bin/sh\nPATH='/usr/bin:/bin'\nexport PATH\n{wait}{run}")
+        );
+        // With a program to quit it ends by quitting it, its path quoted.
+        assert_eq!(
+            script(None, Some(Path::new("/r/it's/rappel"))),
+            format!(
+                "#!/bin/sh\nPATH='/usr/bin:/bin'\nexport PATH\n{run}'/r/it'\\''s/rappel' quit\n"
+            )
         );
     }
 
