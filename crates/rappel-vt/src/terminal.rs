@@ -9,7 +9,9 @@ use crate::{
     keys::{self, FlagStack, Key, KeyEvent, KeyModes, KeypadKey},
     links::{self, Links},
     mouse::{Mouse, MouseEvent, Tracking},
-    osc, paste,
+    osc,
+    parser::{Actions, OSC_PARTS, Params, ParamsIter, Parser},
+    paste,
     reflow::{Point, reflow},
     scrollback::Scrollback,
     search::{Match, Query, Search, SearchState, Seen, Text},
@@ -21,13 +23,10 @@ use std::{
     fmt::{self, Write},
     ops::Range,
 };
-use vte::{Params, ParamsIter, Parser, Perform};
 
 const MIN_COLS: usize = 2;
 const TAB_WIDTH: usize = 8;
 const ALTERNATE_FIRST_ID: u64 = 1 << 63;
-const OSC_LIMIT: usize = 64 << 10;
-const OSC_PARAMS: usize = 16;
 const ROW_PARTS: i128 = 1 << 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,14 +42,14 @@ enum Hovered {
 }
 
 pub struct Terminal {
-    parser: Parser<OSC_LIMIT>,
+    parser: Parser,
     state: State,
 }
 
 impl Terminal {
     pub fn new(cols: u16, rows: u16) -> Terminal {
         Terminal {
-            parser: Parser::new_with_size(),
+            parser: Parser::new(),
             state: State::new(usize::from(cols).max(MIN_COLS), usize::from(rows).max(1)),
         }
     }
@@ -1900,7 +1899,7 @@ impl State {
     }
 }
 
-impl Perform for State {
+impl Actions for State {
     fn print(&mut self, c: char) {
         match u8::try_from(c) {
             Ok(byte @ b' '..=b'~') => self.run.push(byte),
@@ -1934,17 +1933,25 @@ impl Perform for State {
         }
     }
 
-    fn hook(&mut self, _params: &Params, _intermediates: &[u8], _ignore: bool, _action: char) {
+    fn hook(&mut self, _params: &Params, _intermediates: &[u8], _ignore: bool, _byte: u8) {
         self.end_text();
     }
 
-    fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool) {
+    fn osc_dispatch(&mut self, string: &[u8], ignore: bool, bell_terminated: bool) {
         self.end_text();
-        let len: usize = params.iter().map(|param| param.len()).sum();
-        if len >= OSC_LIMIT || params.len() >= OSC_PARAMS {
+        if ignore {
             return;
         }
-        match params {
+        let mut parts = [&string[..0]; OSC_PARTS];
+        let mut len = 0;
+        for part in string.split(|&byte| byte == b';') {
+            let Some(slot) = parts.get_mut(len) else {
+                return;
+            };
+            *slot = part;
+            len += 1;
+        }
+        match &parts[..len] {
             [b"0" | b"2", title @ ..] if !title.is_empty() => self.set_title(title),
             [b"10", b"?"] => self.report_color(10, bell_terminated),
             [b"11", b"?"] => self.report_color(11, bell_terminated),
@@ -1970,11 +1977,12 @@ impl Perform for State {
         }
     }
 
-    fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
+    fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, byte: u8) {
         self.end_text();
         if ignore {
             return;
         }
+        let action = char::from(byte);
         let n = count(params, 0);
         match (intermediates, action) {
             ([], '@') => self.insert_cells(n),

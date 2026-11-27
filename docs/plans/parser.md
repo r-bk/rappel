@@ -41,12 +41,13 @@ step before it, and dropped when no benchmark moves.
    output through the parser alone, with a performer that does nothing.
 3. **`rappel-vt`: a parser of rappel's own.** vte leaves.
    - The states and transitions of the DEC parser description, one byte
-     at a time. Text is decoded up to the next ESC and handed over a
-     character at a time, as vte did, so that this step compares the two
-     machines alone.
-   - Parameters in an array of rappel's own, read by index, each with
-     whether it was given. The handlers read a missing one as 0, as
-     before.
+     at a time. The digits, `;` and `:` of a CSI, and the bytes of an OSC
+     string, go through a loop of their own rather than through the whole
+     machine. Text is decoded up to the next ESC by the standard library
+     and handed over a character at a time, as vte did, so that this step
+     compares the two machines alone.
+   - Parameters in an array of rappel's own, each with whether it was
+     given. The handlers read a missing one as 0, as before.
    - An OSC string reaches its handler whole, from a buffer on the heap
      of at most 64 KiB that is kept between strings, and each handler
      splits it itself.
@@ -132,14 +133,18 @@ vte leaves in step 3, and arrayvec, which only vte pulled into
 - From step 3 an OSC string with 16 parts or more reaches its handler,
   such as an OSC 8 link whose URI holds many `;`. Until now it was
   dropped.
-- From step 3 the cap of 64 KiB of an OSC string counts its `;` too, and
-  a string of exactly 64 KiB is kept. Until now the cap left the `;` out,
-  and a string that reached it was dropped.
+- From step 3 the cap of 64 KiB of an OSC string counts its `;` too.
+  Until now the cap left the `;` out, so a string that passed 64 KiB
+  only with them was kept.
 - From step 3 a CSI with more than 30 numbers applies its first 30. Until
   now one with 31 or 32 applied whole, and one with more did nothing.
 - From step 3 a DCS string ends only at its terminator. Until now the byte
   0x9C ended it, as in U+00DC, whose UTF-8 is 0xC3 0x9C, and the rest of
   its payload printed as text.
+- From step 3 a character from U+0080 to U+009F whose UTF-8 a read splits
+  does nothing, as it did when one read held it. Until now vte printed
+  it, so it used up a single shift of SS2 or SS3, and a mark after it
+  joined the cell before it.
 
 ## Measurements
 

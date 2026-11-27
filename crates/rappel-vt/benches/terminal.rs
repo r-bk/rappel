@@ -2,8 +2,7 @@ use divan::{
     Bencher, black_box,
     counter::{BytesCount, CharsCount},
 };
-use rappel_vt::{Snapshot, Terminal};
-use vte::{Parser, Perform};
+use rappel_vt::{Actions, Parser, Snapshot, Terminal};
 
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
@@ -149,7 +148,7 @@ fn input(name: &str) -> String {
 
 struct Discard;
 
-impl Perform for Discard {
+impl Actions for Discard {
     fn print(&mut self, c: char) {
         black_box(c);
     }

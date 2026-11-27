@@ -315,8 +315,8 @@ fn random_input_keeps_the_invariants() {
     }
 }
 
-// Exercises the largest parameters vte passes: counts and positions are
-// clamped to the screen and nothing overflows.
+// Exercises the largest parameters that the parser passes: counts and
+// positions are clamped to the screen and nothing overflows.
 // Simulates a program that sends 65535 as every parameter.
 #[test]
 fn huge_parameters_are_clamped() {

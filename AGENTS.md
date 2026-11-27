@@ -345,7 +345,8 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   - [kitty](https://github.com/kovidgoyal/kitty/blob/master/LICENSE), GPL-3.0
 - The [`vte`](https://crates.io/crates/vte) crate is the exception on the
   Alacritty side: the project publishes it separately under MIT OR
-  Apache-2.0, and rappel uses it as its parser. It may be used and read.
+  Apache-2.0, and rappel used it as its parser until ADR 0006. It may be
+  used and read.
 - Desktop components such as GTK, VTE, Mutter and GNOME Shell may be read to
   find out how they behave, never to copy or adapt their code.
 - Code adapted from an MIT project is recorded in `THIRD_PARTY_NOTICES.md`:

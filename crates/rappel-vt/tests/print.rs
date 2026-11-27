@@ -157,6 +157,28 @@ fn text_cut_into_reads_prints_as_one_read() {
     assert_eq!(dump(&mut term), whole);
 }
 
+// Exercises a C1 character in UTF-8 that a read cuts: the terminal ignores
+// it as it does when one read holds it, so a single shift before it still
+// applies to the character after it.
+// Simulates the PTY handing over U+0085 in two reads after SS2.
+#[test]
+fn a_c1_character_cut_by_a_read_keeps_a_single_shift() {
+    // Put line drawing in G2, then take `q` through SS2 past U+0085.
+    let input = "\x1b*0\x1bN\u{85}q".as_bytes();
+    // Print the whole input in one read: the shift turns `q` into a line.
+    let whole = screen(4, 1, input);
+    let mut term = Terminal::new(4, 1);
+    term.advance(input);
+    assert_eq!(texts(&mut term)[0], "\u{2500}");
+    // Print it in two reads, cut at every byte.
+    for cut in 0..=input.len() {
+        let mut term = Terminal::new(4, 1);
+        term.advance(&input[..cut]);
+        term.advance(&input[cut..]);
+        assert_eq!(dump(&mut term), whole, "cut at byte {cut}");
+    }
+}
+
 // Exercises grapheme clustering: combining marks join the cell of their base.
 // Simulates decomposed accented letters.
 #[test]

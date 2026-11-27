@@ -1,0 +1,1365 @@
+use std::{ops::RangeInclusive, str};
+
+const MAX_PARAMS: usize = 32;
+const MAX_INTERMEDIATES: usize = 2;
+const OSC_LIMIT: usize = 64 << 10;
+pub(crate) const OSC_PARTS: usize = 16;
+
+pub trait Actions {
+    fn print(&mut self, _c: char) {}
+
+    fn execute(&mut self, _byte: u8) {}
+
+    fn esc_dispatch(&mut self, _intermediates: &[u8], _ignore: bool, _byte: u8) {}
+
+    fn csi_dispatch(&mut self, _params: &Params, _intermediates: &[u8], _ignore: bool, _byte: u8) {}
+
+    fn osc_dispatch(&mut self, _string: &[u8], _ignore: bool, _bell: bool) {}
+
+    fn hook(&mut self, _params: &Params, _intermediates: &[u8], _ignore: bool, _byte: u8) {}
+
+    fn put(&mut self, _bytes: &[u8]) {}
+
+    fn unhook(&mut self) {}
+
+    fn string_start(&mut self, _kind: StringKind) {}
+
+    fn string_put(&mut self, _bytes: &[u8]) {}
+
+    fn string_end(&mut self) {}
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StringKind {
+    Sos,
+    Pm,
+    Apc,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Params {
+    values: [u16; MAX_PARAMS],
+    given: u32,
+    sub: u32,
+    len: usize,
+}
+
+impl Params {
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn given(&self, i: usize) -> bool {
+        i < self.len && self.given & (1 << i) != 0
+    }
+
+    pub fn iter(&self) -> ParamsIter<'_> {
+        ParamsIter {
+            params: self,
+            at: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.given = 0;
+        self.sub = 0;
+        self.len = 0;
+    }
+
+    fn is_full(&self) -> bool {
+        self.len == MAX_PARAMS
+    }
+
+    fn push(&mut self, value: u16, given: bool, sub: bool) {
+        self.values[self.len] = value;
+        self.given |= u32::from(given) << self.len;
+        self.sub |= u32::from(sub) << self.len;
+        self.len += 1;
+    }
+}
+
+pub struct ParamsIter<'a> {
+    params: &'a Params,
+    at: usize,
+}
+
+impl<'a> Iterator for ParamsIter<'a> {
+    type Item = &'a [u16];
+
+    fn next(&mut self) -> Option<&'a [u16]> {
+        let Params {
+            values, sub, len, ..
+        } = self.params;
+        let start = self.at;
+        if start >= *len {
+            return None;
+        }
+        let mut end = start + 1;
+        while end < *len && sub & (1 << end) != 0 {
+            end += 1;
+        }
+        self.at = end;
+        Some(&values[start..end])
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum State {
+    #[default]
+    Ground,
+    Escape,
+    EscapeIntermediate,
+    CsiEntry,
+    CsiParam,
+    CsiIntermediate,
+    CsiIgnore,
+    DcsEntry,
+    DcsParam,
+    DcsIntermediate,
+    DcsIgnore,
+    DcsPassthrough,
+    OscString,
+    String,
+}
+
+enum Decoded {
+    Char(char, usize),
+    Invalid(usize),
+    Incomplete,
+}
+
+#[derive(Default)]
+pub struct Parser {
+    state: State,
+    params: Params,
+    value: u16,
+    given: bool,
+    sub: bool,
+    intermediates: [u8; MAX_INTERMEDIATES],
+    intermediates_len: usize,
+    ignore: bool,
+    osc: Vec<u8>,
+    osc_bytes: usize,
+    osc_separators: usize,
+    partial: [u8; 4],
+    partial_len: usize,
+}
+
+impl Parser {
+    pub fn new() -> Parser {
+        Parser::default()
+    }
+
+    pub fn advance<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) {
+        let mut at = 0;
+        if self.partial_len > 0 {
+            at = self.finish_char(actions, bytes);
+        }
+        while let Some(rest) = bytes.get(at..).filter(|rest| !rest.is_empty()) {
+            at += match self.state {
+                State::Ground => self.ground(actions, rest),
+                State::DcsPassthrough | State::String => self.payload(actions, rest),
+                State::OscString => self.osc_string(actions, rest),
+                State::CsiEntry | State::CsiParam => self.csi_param(actions, rest),
+                _ => {
+                    self.control(actions, rest[0]);
+                    1
+                }
+            };
+        }
+    }
+
+    fn ground<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
+        let mut at = 0;
+        while let Some(&byte) = bytes.get(at) {
+            at += match byte {
+                0x1b => {
+                    self.enter(State::Escape);
+                    return at + 1;
+                }
+                0x00..=0x1f => {
+                    actions.execute(byte);
+                    1
+                }
+                0x20..=0x7f => {
+                    actions.print(char::from(byte));
+                    1
+                }
+                _ => self.text(actions, &bytes[at..]),
+            };
+        }
+        at
+    }
+
+    fn text<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
+        let end = escape(bytes);
+        let kept = if end == bytes.len() {
+            incomplete(bytes)
+        } else {
+            0
+        };
+        let stop = end - kept;
+        let mut run = &bytes[..stop];
+        loop {
+            let error = match str::from_utf8(run) {
+                Ok(text) => {
+                    text.chars().for_each(|c| print(actions, c));
+                    break;
+                }
+                Err(error) => error,
+            };
+            let (valid, rest) = run.split_at(error.valid_up_to());
+            if let Ok(text) = str::from_utf8(valid) {
+                text.chars().for_each(|c| print(actions, c));
+            }
+            let Some(&lead) = rest.first() else {
+                break;
+            };
+            let len = error.error_len().unwrap_or(rest.len());
+            invalid(actions, lead, len);
+            run = &rest[len..];
+        }
+        self.partial[..kept].copy_from_slice(&bytes[stop..end]);
+        self.partial_len = kept;
+        end
+    }
+
+    fn osc_string<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
+        for (at, &byte) in bytes.iter().enumerate() {
+            if byte < 0x20 {
+                self.control(actions, byte);
+                return at + 1;
+            }
+            self.osc_put(byte);
+        }
+        bytes.len()
+    }
+
+    fn csi_param<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
+        for (at, &byte) in bytes.iter().enumerate() {
+            if !matches!(byte, 0x30..=0x3b) {
+                self.control(actions, byte);
+                return at + 1;
+            }
+            self.param(byte);
+            self.state = State::CsiParam;
+        }
+        bytes.len()
+    }
+
+    fn finish_char<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
+        let kept = self.partial_len;
+        let taken = bytes.len().min(self.partial.len() - kept);
+        let mut char_bytes = self.partial;
+        char_bytes[kept..kept + taken].copy_from_slice(&bytes[..taken]);
+        self.partial_len = 0;
+        match decode(&char_bytes[..kept + taken]) {
+            Decoded::Char(c, len) => {
+                print(actions, c);
+                len.saturating_sub(kept)
+            }
+            Decoded::Invalid(len) => {
+                invalid(actions, char_bytes[0], len);
+                len.saturating_sub(kept)
+            }
+            Decoded::Incomplete => {
+                self.partial = char_bytes;
+                self.partial_len = kept + taken;
+                taken
+            }
+        }
+    }
+
+    fn payload<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
+        let dcs = self.state == State::DcsPassthrough;
+        let end = bytes
+            .iter()
+            .position(|&b| matches!(b, 0x18 | 0x1a | 0x1b | 0x7f) || (dcs && b == 0x9c))
+            .unwrap_or(bytes.len());
+        if end > 0 {
+            if dcs {
+                actions.put(&bytes[..end]);
+            } else {
+                actions.string_put(&bytes[..end]);
+            }
+        }
+        match bytes.get(end) {
+            None => return end,
+            Some(0x7f) => {}
+            Some(0x9c) => {
+                actions.unhook();
+                self.state = State::Ground;
+            }
+            Some(&byte) => self.control(actions, byte),
+        }
+        end + 1
+    }
+
+    fn control<A: Actions>(&mut self, actions: &mut A, byte: u8) {
+        match byte {
+            0x18 | 0x1a => {
+                self.leave(actions, byte);
+                actions.execute(byte);
+                self.state = State::Ground;
+                return;
+            }
+            0x1b => {
+                self.leave(actions, byte);
+                self.enter(State::Escape);
+                return;
+            }
+            _ => {}
+        }
+        match self.state {
+            State::Escape => match byte {
+                0x00..=0x1f => actions.execute(byte),
+                0x20..=0x2f => {
+                    self.collect(byte);
+                    self.state = State::EscapeIntermediate;
+                }
+                b'P' => self.enter(State::DcsEntry),
+                b'[' => self.enter(State::CsiEntry),
+                b']' => {
+                    self.osc.clear();
+                    self.osc_bytes = 0;
+                    self.osc_separators = 0;
+                    self.state = State::OscString;
+                }
+                b'X' => self.start_string(actions, StringKind::Sos),
+                b'^' => self.start_string(actions, StringKind::Pm),
+                b'_' => self.start_string(actions, StringKind::Apc),
+                0x30..=0x7e => self.esc_dispatch(actions, byte),
+                _ => {}
+            },
+            State::EscapeIntermediate => match byte {
+                0x00..=0x1f => actions.execute(byte),
+                0x20..=0x2f => self.collect(byte),
+                0x30..=0x7e => self.esc_dispatch(actions, byte),
+                _ => {}
+            },
+            State::CsiEntry | State::CsiParam => match byte {
+                0x00..=0x1f => actions.execute(byte),
+                0x20..=0x2f => {
+                    self.collect(byte);
+                    self.state = State::CsiIntermediate;
+                }
+                0x30..=0x3b => {
+                    self.param(byte);
+                    self.state = State::CsiParam;
+                }
+                0x3c..=0x3f if self.state == State::CsiEntry => {
+                    self.collect(byte);
+                    self.state = State::CsiParam;
+                }
+                0x3c..=0x3f => self.state = State::CsiIgnore,
+                0x40..=0x7e => self.csi_dispatch(actions, byte),
+                _ => {}
+            },
+            State::CsiIntermediate => match byte {
+                0x00..=0x1f => actions.execute(byte),
+                0x20..=0x2f => self.collect(byte),
+                0x30..=0x3f => self.state = State::CsiIgnore,
+                0x40..=0x7e => self.csi_dispatch(actions, byte),
+                _ => {}
+            },
+            State::CsiIgnore => match byte {
+                0x00..=0x1f => actions.execute(byte),
+                0x40..=0x7e => self.state = State::Ground,
+                _ => {}
+            },
+            State::DcsEntry | State::DcsParam => match byte {
+                0x20..=0x2f => {
+                    self.collect(byte);
+                    self.state = State::DcsIntermediate;
+                }
+                0x30..=0x3b => {
+                    self.param(byte);
+                    self.state = State::DcsParam;
+                }
+                0x3c..=0x3f if self.state == State::DcsEntry => {
+                    self.collect(byte);
+                    self.state = State::DcsParam;
+                }
+                0x3c..=0x3f => self.state = State::DcsIgnore,
+                0x40..=0x7e => self.hook(actions, byte),
+                _ => {}
+            },
+            State::DcsIntermediate => match byte {
+                0x20..=0x2f => self.collect(byte),
+                0x30..=0x3f => self.state = State::DcsIgnore,
+                0x40..=0x7e => self.hook(actions, byte),
+                _ => {}
+            },
+            State::OscString => match byte {
+                0x07 => {
+                    self.leave(actions, byte);
+                    self.state = State::Ground;
+                }
+                0x00..=0x1f => {}
+                _ => self.osc_put(byte),
+            },
+            State::Ground | State::DcsIgnore | State::DcsPassthrough | State::String => {}
+        }
+    }
+
+    fn enter(&mut self, state: State) {
+        self.state = state;
+        self.params.clear();
+        self.value = 0;
+        self.given = false;
+        self.sub = false;
+        self.intermediates_len = 0;
+        self.ignore = false;
+    }
+
+    fn leave<A: Actions>(&mut self, actions: &mut A, byte: u8) {
+        match self.state {
+            State::OscString => actions.osc_dispatch(&self.osc, self.ignore, byte == 0x07),
+            State::DcsPassthrough => actions.unhook(),
+            State::String => actions.string_end(),
+            _ => {}
+        }
+    }
+
+    fn collect(&mut self, byte: u8) {
+        match self.intermediates.get_mut(self.intermediates_len) {
+            Some(slot) => {
+                *slot = byte;
+                self.intermediates_len += 1;
+            }
+            None => self.ignore = true,
+        }
+    }
+
+    fn param(&mut self, byte: u8) {
+        if self.params.is_full() {
+            self.ignore = true;
+            return;
+        }
+        match byte {
+            b';' | b':' => {
+                self.params.push(self.value, self.given, self.sub);
+                self.value = 0;
+                self.given = false;
+                self.sub = byte == b':';
+            }
+            _ => {
+                let digit = u16::from(byte - b'0');
+                self.value = self.value.saturating_mul(10).saturating_add(digit);
+                self.given = true;
+            }
+        }
+    }
+
+    fn end_params(&mut self) {
+        if self.params.is_full() {
+            self.ignore = true;
+        } else {
+            self.params.push(self.value, self.given, self.sub);
+        }
+    }
+
+    fn esc_dispatch<A: Actions>(&mut self, actions: &mut A, byte: u8) {
+        let intermediates = &self.intermediates[..self.intermediates_len];
+        actions.esc_dispatch(intermediates, self.ignore, byte);
+        self.state = State::Ground;
+    }
+
+    fn csi_dispatch<A: Actions>(&mut self, actions: &mut A, byte: u8) {
+        self.end_params();
+        let intermediates = &self.intermediates[..self.intermediates_len];
+        actions.csi_dispatch(&self.params, intermediates, self.ignore, byte);
+        self.state = State::Ground;
+    }
+
+    fn hook<A: Actions>(&mut self, actions: &mut A, byte: u8) {
+        self.end_params();
+        let intermediates = &self.intermediates[..self.intermediates_len];
+        actions.hook(&self.params, intermediates, self.ignore, byte);
+        self.state = State::DcsPassthrough;
+    }
+
+    fn start_string<A: Actions>(&mut self, actions: &mut A, kind: StringKind) {
+        actions.string_start(kind);
+        self.state = State::String;
+    }
+
+    fn osc_put(&mut self, byte: u8) {
+        if self.ignore {
+            return;
+        }
+        let count = if byte == b';' {
+            self.osc_separators += 1;
+            self.osc_separators == OSC_PARTS - 1
+        } else {
+            self.osc_bytes += 1;
+            self.osc_bytes == OSC_LIMIT
+        };
+        if count {
+            self.ignore = true;
+        } else {
+            self.osc.push(byte);
+        }
+    }
+}
+
+fn print<A: Actions>(actions: &mut A, c: char) {
+    match c {
+        '\0'..='\x1f' | '\u{80}'..='\u{9f}' => actions.execute(c as u8),
+        _ => actions.print(c),
+    }
+}
+
+fn incomplete(bytes: &[u8]) -> usize {
+    (bytes.len().saturating_sub(3)..bytes.len())
+        .rev()
+        .find(|&at| !matches!(bytes[at], 0x80..=0xbf))
+        .filter(|&at| matches!(decode(&bytes[at..]), Decoded::Incomplete))
+        .map_or(0, |at| bytes.len() - at)
+}
+
+fn escape(bytes: &[u8]) -> usize {
+    let mut at = 0;
+    for chunk in bytes.as_chunks::<16>().0 {
+        if chunk
+            .iter()
+            .fold(false, |found, &byte| found | (byte == 0x1b))
+        {
+            break;
+        }
+        at += chunk.len();
+    }
+    bytes[at..]
+        .iter()
+        .position(|&byte| byte == 0x1b)
+        .map_or(bytes.len(), |end| at + end)
+}
+
+fn invalid<A: Actions>(actions: &mut A, byte: u8, len: usize) {
+    if len == 1 && byte <= 0x9f {
+        actions.execute(byte);
+    } else {
+        actions.print('\u{fffd}');
+    }
+}
+
+fn decode(bytes: &[u8]) -> Decoded {
+    let Some(&lead) = bytes.first() else {
+        return Decoded::Incomplete;
+    };
+    let (len, second): (usize, RangeInclusive<u8>) = match lead {
+        0xc2..=0xdf => (2, 0x80..=0xbf),
+        0xe0 => (3, 0xa0..=0xbf),
+        0xe1..=0xec | 0xee..=0xef => (3, 0x80..=0xbf),
+        0xed => (3, 0x80..=0x9f),
+        0xf0 => (4, 0x90..=0xbf),
+        0xf1..=0xf3 => (4, 0x80..=0xbf),
+        0xf4 => (4, 0x80..=0x8f),
+        _ => return Decoded::Invalid(1),
+    };
+    let mut code = u32::from(lead) & (0x7f >> len);
+    for at in 1..len {
+        let Some(&byte) = bytes.get(at) else {
+            return Decoded::Incomplete;
+        };
+        let range = if at == 1 { &second } else { &(0x80..=0xbf) };
+        if !range.contains(&byte) {
+            return Decoded::Invalid(at);
+        }
+        code = code << 6 | u32::from(byte & 0x3f);
+    }
+    char::from_u32(code).map_or(Decoded::Invalid(len), |c| Decoded::Char(c, len))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Actions, Params, Parser, State, StringKind};
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum Action {
+        Print(char),
+        Execute(u8),
+        Esc(Vec<u8>, bool, u8),
+        Csi(String, Vec<u8>, bool, u8),
+        Osc(Vec<u8>, bool, bool),
+        Hook(String, Vec<u8>, bool, u8),
+        Put(Vec<u8>),
+        Unhook,
+        Start(StringKind),
+        StringPut(Vec<u8>),
+        End,
+    }
+
+    use Action::{End, Execute, Print, Put, Start, StringPut, Unhook};
+
+    #[derive(Default)]
+    struct Recorder(Vec<Action>);
+
+    impl Actions for Recorder {
+        fn print(&mut self, c: char) {
+            self.0.push(Print(c));
+        }
+
+        fn execute(&mut self, byte: u8) {
+            self.0.push(Execute(byte));
+        }
+
+        fn esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
+            self.0
+                .push(Action::Esc(intermediates.to_vec(), ignore, byte));
+        }
+
+        fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, byte: u8) {
+            let params = render(params);
+            self.0
+                .push(Action::Csi(params, intermediates.to_vec(), ignore, byte));
+        }
+
+        fn osc_dispatch(&mut self, string: &[u8], ignore: bool, bell: bool) {
+            self.0.push(Action::Osc(string.to_vec(), ignore, bell));
+        }
+
+        fn hook(&mut self, params: &Params, intermediates: &[u8], ignore: bool, byte: u8) {
+            let params = render(params);
+            self.0
+                .push(Action::Hook(params, intermediates.to_vec(), ignore, byte));
+        }
+
+        fn put(&mut self, bytes: &[u8]) {
+            match self.0.last_mut() {
+                Some(Put(last)) => last.extend_from_slice(bytes),
+                _ => self.0.push(Put(bytes.to_vec())),
+            }
+        }
+
+        fn unhook(&mut self) {
+            self.0.push(Unhook);
+        }
+
+        fn string_start(&mut self, kind: StringKind) {
+            self.0.push(Start(kind));
+        }
+
+        fn string_put(&mut self, bytes: &[u8]) {
+            match self.0.last_mut() {
+                Some(StringPut(last)) => last.extend_from_slice(bytes),
+                _ => self.0.push(StringPut(bytes.to_vec())),
+            }
+        }
+
+        fn string_end(&mut self) {
+            self.0.push(End);
+        }
+    }
+
+    fn render(params: &Params) -> String {
+        let mut at = 0;
+        let mut groups = Vec::new();
+        for group in params.iter() {
+            let mut values = Vec::new();
+            for &value in group {
+                if params.given(at) {
+                    values.push(value.to_string());
+                } else {
+                    assert_eq!(value, 0);
+                    values.push(String::new());
+                }
+                at += 1;
+            }
+            groups.push(values.join(":"));
+        }
+        assert_eq!(at, params.len());
+        groups.join(";")
+    }
+
+    fn parse(input: &[u8]) -> Vec<Action> {
+        parse_pieces(&[input])
+    }
+
+    fn parse_pieces(pieces: &[&[u8]]) -> Vec<Action> {
+        let mut parser = Parser::new();
+        let mut recorder = Recorder::default();
+        for piece in pieces {
+            parser.advance(&mut recorder, piece);
+        }
+        recorder.0
+    }
+
+    fn esc(intermediates: &[u8], byte: u8) -> Action {
+        Action::Esc(intermediates.to_vec(), false, byte)
+    }
+
+    fn csi(params: &str, intermediates: &[u8], byte: u8) -> Action {
+        Action::Csi(params.to_string(), intermediates.to_vec(), false, byte)
+    }
+
+    fn osc(string: &[u8], bell: bool) -> Action {
+        Action::Osc(string.to_vec(), false, bell)
+    }
+
+    fn texts(text: &str) -> Vec<Action> {
+        text.chars().map(Print).collect()
+    }
+
+    fn hook(params: &str, intermediates: &[u8], byte: u8) -> Action {
+        Action::Hook(params.to_string(), intermediates.to_vec(), false, byte)
+    }
+
+    // Exercises each transition of the DEC parser description: from each
+    // state, a byte of each class gives its actions and leaves the parser in
+    // the state that the description names.
+    // Simulates every kind of byte arriving in the middle of every kind of
+    // sequence and string.
+    #[test]
+    fn follows_the_transitions_of_the_description() {
+        use State as S;
+        let prefixes: [(State, &[u8]); 14] = [
+            (S::Ground, b""),
+            (S::Escape, b"\x1b"),
+            (S::EscapeIntermediate, b"\x1b("),
+            (S::CsiEntry, b"\x1b["),
+            (S::CsiParam, b"\x1b[1"),
+            (S::CsiIntermediate, b"\x1b[$"),
+            (S::CsiIgnore, b"\x1b[1?"),
+            (S::DcsEntry, b"\x1bP"),
+            (S::DcsParam, b"\x1bP1"),
+            (S::DcsIntermediate, b"\x1bP$"),
+            (S::DcsIgnore, b"\x1bP1?"),
+            (S::DcsPassthrough, b"\x1bPq"),
+            (S::OscString, b"\x1b]"),
+            (S::String, b"\x1b_"),
+        ];
+        let fffd = Print('\u{fffd}');
+        let put = |byte: u8| Put(vec![byte]);
+        let string_put = |byte: u8| StringPut(vec![byte]);
+        let osc_end = |bell: bool| osc(b"", bell);
+        let rows: Vec<(State, u8, State, Vec<Action>)> = vec![
+            (S::Ground, b'\n', S::Ground, vec![Execute(b'\n')]),
+            (S::Ground, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::Ground, 0x1b, S::Escape, vec![]),
+            (S::Ground, b' ', S::Ground, vec![Print(' ')]),
+            (S::Ground, b'1', S::Ground, vec![Print('1')]),
+            (S::Ground, b';', S::Ground, vec![Print(';')]),
+            (S::Ground, b'?', S::Ground, vec![Print('?')]),
+            (S::Ground, b'm', S::Ground, vec![Print('m')]),
+            (S::Ground, 0x7f, S::Ground, vec![Print('\x7f')]),
+            (S::Ground, 0x9c, S::Ground, vec![Execute(0x9c)]),
+            (S::Ground, 0xa9, S::Ground, vec![fffd.clone()]),
+            (S::Escape, b'\n', S::Escape, vec![Execute(b'\n')]),
+            (S::Escape, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::Escape, 0x1a, S::Ground, vec![Execute(0x1a)]),
+            (S::Escape, 0x1b, S::Escape, vec![]),
+            (S::Escape, b' ', S::EscapeIntermediate, vec![]),
+            (S::Escape, b'1', S::Ground, vec![esc(b"", b'1')]),
+            (S::Escape, b';', S::Ground, vec![esc(b"", b';')]),
+            (S::Escape, b'?', S::Ground, vec![esc(b"", b'?')]),
+            (S::Escape, b'm', S::Ground, vec![esc(b"", b'm')]),
+            (S::Escape, b'\\', S::Ground, vec![esc(b"", b'\\')]),
+            (S::Escape, b'P', S::DcsEntry, vec![]),
+            (S::Escape, b'[', S::CsiEntry, vec![]),
+            (S::Escape, b']', S::OscString, vec![]),
+            (S::Escape, b'X', S::String, vec![Start(StringKind::Sos)]),
+            (S::Escape, b'^', S::String, vec![Start(StringKind::Pm)]),
+            (S::Escape, b'_', S::String, vec![Start(StringKind::Apc)]),
+            (S::Escape, 0x7f, S::Escape, vec![]),
+            (S::Escape, 0x9c, S::Escape, vec![]),
+            (S::Escape, 0xa9, S::Escape, vec![]),
+            (
+                S::EscapeIntermediate,
+                b'\n',
+                S::EscapeIntermediate,
+                vec![Execute(b'\n')],
+            ),
+            (S::EscapeIntermediate, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::EscapeIntermediate, 0x1b, S::Escape, vec![]),
+            (S::EscapeIntermediate, b' ', S::EscapeIntermediate, vec![]),
+            (
+                S::EscapeIntermediate,
+                b'1',
+                S::Ground,
+                vec![esc(b"(", b'1')],
+            ),
+            (
+                S::EscapeIntermediate,
+                b'?',
+                S::Ground,
+                vec![esc(b"(", b'?')],
+            ),
+            (
+                S::EscapeIntermediate,
+                b'm',
+                S::Ground,
+                vec![esc(b"(", b'm')],
+            ),
+            (S::EscapeIntermediate, 0x7f, S::EscapeIntermediate, vec![]),
+            (S::EscapeIntermediate, 0xa9, S::EscapeIntermediate, vec![]),
+            (S::CsiEntry, b'\n', S::CsiEntry, vec![Execute(b'\n')]),
+            (S::CsiEntry, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::CsiEntry, 0x1b, S::Escape, vec![]),
+            (S::CsiEntry, b' ', S::CsiIntermediate, vec![]),
+            (S::CsiEntry, b'1', S::CsiParam, vec![]),
+            (S::CsiEntry, b';', S::CsiParam, vec![]),
+            (S::CsiEntry, b':', S::CsiParam, vec![]),
+            (S::CsiEntry, b'?', S::CsiParam, vec![]),
+            (S::CsiEntry, b'm', S::Ground, vec![csi("", b"", b'm')]),
+            (S::CsiEntry, 0x7f, S::CsiEntry, vec![]),
+            (S::CsiEntry, 0xa9, S::CsiEntry, vec![]),
+            (S::CsiParam, b'\n', S::CsiParam, vec![Execute(b'\n')]),
+            (S::CsiParam, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::CsiParam, 0x1b, S::Escape, vec![]),
+            (S::CsiParam, b' ', S::CsiIntermediate, vec![]),
+            (S::CsiParam, b'1', S::CsiParam, vec![]),
+            (S::CsiParam, b';', S::CsiParam, vec![]),
+            (S::CsiParam, b':', S::CsiParam, vec![]),
+            (S::CsiParam, b'?', S::CsiIgnore, vec![]),
+            (S::CsiParam, b'm', S::Ground, vec![csi("1", b"", b'm')]),
+            (S::CsiParam, 0x7f, S::CsiParam, vec![]),
+            (S::CsiParam, 0xa9, S::CsiParam, vec![]),
+            (
+                S::CsiIntermediate,
+                b'\n',
+                S::CsiIntermediate,
+                vec![Execute(b'\n')],
+            ),
+            (S::CsiIntermediate, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::CsiIntermediate, 0x1b, S::Escape, vec![]),
+            (S::CsiIntermediate, b' ', S::CsiIntermediate, vec![]),
+            (S::CsiIntermediate, b'1', S::CsiIgnore, vec![]),
+            (S::CsiIntermediate, b'?', S::CsiIgnore, vec![]),
+            (
+                S::CsiIntermediate,
+                b'm',
+                S::Ground,
+                vec![csi("", b"$", b'm')],
+            ),
+            (S::CsiIntermediate, 0x7f, S::CsiIntermediate, vec![]),
+            (S::CsiIntermediate, 0xa9, S::CsiIntermediate, vec![]),
+            (S::CsiIgnore, b'\n', S::CsiIgnore, vec![Execute(b'\n')]),
+            (S::CsiIgnore, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::CsiIgnore, 0x1b, S::Escape, vec![]),
+            (S::CsiIgnore, b' ', S::CsiIgnore, vec![]),
+            (S::CsiIgnore, b'1', S::CsiIgnore, vec![]),
+            (S::CsiIgnore, b'?', S::CsiIgnore, vec![]),
+            (S::CsiIgnore, b'm', S::Ground, vec![]),
+            (S::CsiIgnore, 0x7f, S::CsiIgnore, vec![]),
+            (S::CsiIgnore, 0xa9, S::CsiIgnore, vec![]),
+            (S::DcsEntry, b'\n', S::DcsEntry, vec![]),
+            (S::DcsEntry, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::DcsEntry, 0x1b, S::Escape, vec![]),
+            (S::DcsEntry, b' ', S::DcsIntermediate, vec![]),
+            (S::DcsEntry, b'1', S::DcsParam, vec![]),
+            (S::DcsEntry, b';', S::DcsParam, vec![]),
+            (S::DcsEntry, b':', S::DcsParam, vec![]),
+            (S::DcsEntry, b'?', S::DcsParam, vec![]),
+            (
+                S::DcsEntry,
+                b'm',
+                S::DcsPassthrough,
+                vec![hook("", b"", b'm')],
+            ),
+            (S::DcsEntry, 0x7f, S::DcsEntry, vec![]),
+            (S::DcsEntry, 0xa9, S::DcsEntry, vec![]),
+            (S::DcsParam, b'\n', S::DcsParam, vec![]),
+            (S::DcsParam, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::DcsParam, 0x1b, S::Escape, vec![]),
+            (S::DcsParam, b' ', S::DcsIntermediate, vec![]),
+            (S::DcsParam, b'1', S::DcsParam, vec![]),
+            (S::DcsParam, b';', S::DcsParam, vec![]),
+            (S::DcsParam, b'?', S::DcsIgnore, vec![]),
+            (
+                S::DcsParam,
+                b'm',
+                S::DcsPassthrough,
+                vec![hook("1", b"", b'm')],
+            ),
+            (S::DcsParam, 0x7f, S::DcsParam, vec![]),
+            (S::DcsParam, 0xa9, S::DcsParam, vec![]),
+            (S::DcsIntermediate, b'\n', S::DcsIntermediate, vec![]),
+            (S::DcsIntermediate, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::DcsIntermediate, 0x1b, S::Escape, vec![]),
+            (S::DcsIntermediate, b' ', S::DcsIntermediate, vec![]),
+            (S::DcsIntermediate, b'1', S::DcsIgnore, vec![]),
+            (S::DcsIntermediate, b'?', S::DcsIgnore, vec![]),
+            (
+                S::DcsIntermediate,
+                b'm',
+                S::DcsPassthrough,
+                vec![hook("", b"$", b'm')],
+            ),
+            (S::DcsIntermediate, 0x7f, S::DcsIntermediate, vec![]),
+            (S::DcsIntermediate, 0xa9, S::DcsIntermediate, vec![]),
+            (S::DcsIgnore, b'\n', S::DcsIgnore, vec![]),
+            (S::DcsIgnore, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::DcsIgnore, 0x1b, S::Escape, vec![]),
+            (S::DcsIgnore, b'1', S::DcsIgnore, vec![]),
+            (S::DcsIgnore, b'm', S::DcsIgnore, vec![]),
+            (S::DcsIgnore, 0x9c, S::DcsIgnore, vec![]),
+            (S::DcsIgnore, 0xa9, S::DcsIgnore, vec![]),
+            (
+                S::DcsPassthrough,
+                b'\n',
+                S::DcsPassthrough,
+                vec![put(b'\n')],
+            ),
+            (
+                S::DcsPassthrough,
+                0x18,
+                S::Ground,
+                vec![Unhook, Execute(0x18)],
+            ),
+            (S::DcsPassthrough, 0x1b, S::Escape, vec![Unhook]),
+            (S::DcsPassthrough, b' ', S::DcsPassthrough, vec![put(b' ')]),
+            (S::DcsPassthrough, b'1', S::DcsPassthrough, vec![put(b'1')]),
+            (S::DcsPassthrough, b'm', S::DcsPassthrough, vec![put(b'm')]),
+            (S::DcsPassthrough, 0x7f, S::DcsPassthrough, vec![]),
+            (S::DcsPassthrough, 0x9c, S::Ground, vec![Unhook]),
+            (S::DcsPassthrough, 0xa9, S::DcsPassthrough, vec![put(0xa9)]),
+            (S::OscString, b'\n', S::OscString, vec![]),
+            (S::OscString, 0x07, S::Ground, vec![osc_end(true)]),
+            (
+                S::OscString,
+                0x18,
+                S::Ground,
+                vec![osc_end(false), Execute(0x18)],
+            ),
+            (S::OscString, 0x1b, S::Escape, vec![osc_end(false)]),
+            (S::OscString, b' ', S::OscString, vec![]),
+            (S::OscString, b';', S::OscString, vec![]),
+            (S::OscString, 0x7f, S::OscString, vec![]),
+            (S::OscString, 0x9c, S::OscString, vec![]),
+            (S::OscString, 0xa9, S::OscString, vec![]),
+            (S::String, b'\n', S::String, vec![string_put(b'\n')]),
+            (S::String, 0x18, S::Ground, vec![End, Execute(0x18)]),
+            (S::String, 0x1b, S::Escape, vec![End]),
+            (S::String, b'1', S::String, vec![string_put(b'1')]),
+            (S::String, 0x7f, S::String, vec![]),
+            (S::String, 0x9c, S::String, vec![string_put(0x9c)]),
+            (S::String, 0xa9, S::String, vec![string_put(0xa9)]),
+        ];
+        for (from, byte, to, expected) in rows {
+            // Bring a parser to the state with the prefix that enters it.
+            let prefix = prefixes.iter().find(|(state, _)| *state == from);
+            let (_, prefix) = prefix.expect("a prefix for each state");
+            let mut parser = Parser::new();
+            let mut recorder = Recorder::default();
+            parser.advance(&mut recorder, prefix);
+            assert_eq!(parser.state, from);
+            // Read the byte and check its actions and the next state.
+            recorder.0.clear();
+            parser.advance(&mut recorder, &[byte]);
+            assert_eq!(recorder.0, expected, "{from:?} {byte:#04x}");
+            assert_eq!(parser.state, to, "{from:?} {byte:#04x}");
+        }
+    }
+
+    // Exercises the ground state: printable bytes and DEL print, and C0
+    // controls execute.
+    // Simulates a shell that prints a line with a tab, a NUL and a DEL.
+    #[test]
+    fn prints_text_and_executes_controls() {
+        // Read text with a tab, CR LF, NUL and DEL.
+        let actions = parse(b"a\tb\r\n\x00\x7f");
+        let expected = [
+            Print('a'),
+            Execute(0x09),
+            Print('b'),
+            Execute(0x0d),
+            Execute(0x0a),
+            Execute(0x00),
+            Print('\x7f'),
+        ];
+        assert_eq!(actions, expected);
+    }
+
+    // Exercises the decoding of UTF-8 in the ground state: characters of
+    // two, three and four bytes print, U+0080 to U+009F execute as the C1
+    // control of their number, which rappel ignores, and C0 controls and
+    // DEL after them act as they do after ASCII.
+    // Simulates accented Latin, a currency sign, an emoji, a NEL coded in
+    // UTF-8, and an accented line with a tab, CR LF and DEL.
+    #[test]
+    fn decodes_utf8() {
+        // Characters of two, three and four bytes.
+        assert_eq!(
+            parse("\u{e9}\u{20ac}\u{1f600}".as_bytes()),
+            texts("\u{e9}\u{20ac}\u{1f600}")
+        );
+        // NEL coded in UTF-8.
+        assert_eq!(parse("\u{85}".as_bytes()), [Execute(0x85)]);
+        // Controls and DEL between accents, in one read.
+        let expected = [
+            Print('\u{e9}'),
+            Execute(0x09),
+            Print('\u{e8}'),
+            Execute(0x0d),
+            Execute(0x0a),
+            Print('\x7f'),
+            Print('\u{e0}'),
+        ];
+        assert_eq!(parse("\u{e9}\t\u{e8}\r\n\x7f\u{e0}".as_bytes()), expected);
+    }
+
+    // Exercises bytes that are not UTF-8: a lone byte from 0x80 to 0x9F
+    // executes as its C1 control, and any other byte, or a character cut
+    // short, prints one U+FFFD for the longest start of a character that
+    // it holds.
+    // Simulates a program that writes Latin-1, a C1 control, a surrogate
+    // coded in UTF-8, a code point past U+10FFFF and a character cut by
+    // ESC.
+    #[test]
+    fn replaces_bytes_that_are_not_utf8() {
+        let fffd = Print('\u{fffd}');
+        // Each input with its actions: a C1 control alone, a byte that starts
+        // no character, a start of a character cut by a letter, a surrogate, a
+        // code point past U+10FFFF and a start of a character cut by ESC.
+        let cases: [(&[u8], Vec<Action>); 7] = [
+            (b"\x85", vec![Execute(0x85)]),
+            (b"\xa0", vec![fffd.clone()]),
+            (b"\xc0a", vec![fffd.clone(), Print('a')]),
+            (b"\xe2\x82a", vec![fffd.clone(), Print('a')]),
+            (
+                b"\xed\xa0\x80",
+                vec![fffd.clone(), fffd.clone(), Execute(0x80)],
+            ),
+            (
+                b"\xf4\x90\x80\x80",
+                vec![fffd.clone(), Execute(0x90), Execute(0x80), Execute(0x80)],
+            ),
+            (b"\xe2\x82\x1b7", vec![fffd.clone(), esc(b"", b'7')]),
+        ];
+        // Read each input on its own.
+        for (input, expected) in cases {
+            assert_eq!(parse(input), expected, "{input:x?}");
+        }
+    }
+
+    // Exercises a character split between two reads: its start waits for
+    // the rest, a byte that cannot continue it prints U+FFFD before it is
+    // read on its own, and a C1 control coded in UTF-8 executes, as it does
+    // when one read holds it.
+    // Simulates a read of the PTY that ends in the middle of a character.
+    #[test]
+    fn waits_for_the_rest_of_a_character() {
+        // The euro sign split after each of its bytes, and with an empty
+        // read in the middle.
+        let euro = "\u{20ac}".as_bytes();
+        assert_eq!(parse_pieces(&[&euro[..1], &euro[1..]]), texts("\u{20ac}"));
+        assert_eq!(parse_pieces(&[&euro[..2], &euro[2..]]), texts("\u{20ac}"));
+        assert_eq!(
+            parse_pieces(&[&euro[..1], &euro[1..2], b"", &euro[2..]]),
+            texts("\u{20ac}")
+        );
+        // A start of a character followed by a letter, and by ESC.
+        assert_eq!(
+            parse_pieces(&[b"\xe2", b"A"]),
+            [Print('\u{fffd}'), Print('A')]
+        );
+        assert_eq!(
+            parse_pieces(&[b"\xf0\x9f", b"\x1b7"]),
+            [Print('\u{fffd}'), esc(b"", b'7')]
+        );
+        // NEL coded in UTF-8, split after its first byte.
+        assert_eq!(parse_pieces(&[b"\xc2", b"\x85"]), [Execute(0x85)]);
+        // A start of a character cut short by the start of another, which
+        // the next read completes.
+        assert_eq!(
+            parse_pieces(&[b"\xe2\x82\xe2\x82", b"\xac"]),
+            [Print('\u{fffd}'), Print('\u{20ac}')]
+        );
+    }
+
+    // Exercises ESC sequences: with no intermediate, with one or two, and
+    // with more, which the parser hands over marked to be ignored.
+    // Simulates DECSC, the designation of ASCII to G0, DECALN and a
+    // designation with three intermediates.
+    #[test]
+    fn dispatches_esc_sequences() {
+        // No intermediate, one and two.
+        assert_eq!(parse(b"\x1b7"), [esc(b"", b'7')]);
+        assert_eq!(parse(b"\x1b(B"), [esc(b"(", b'B')]);
+        assert_eq!(parse(b"\x1b#8"), [esc(b"#", b'8')]);
+        assert_eq!(parse(b"\x1b(%5"), [esc(b"(%", b'5')]);
+        // Three intermediates.
+        assert_eq!(
+            parse(b"\x1b(((B"),
+            [Action::Esc(b"((".to_vec(), true, b'B')]
+        );
+    }
+
+    // Exercises CSI sequences: missing and given parameters,
+    // subparameters, a private marker, an intermediate and numbers that
+    // saturate at 65535.
+    // Simulates SGR 0, CUP, CUP with a missing row, DECSET, DECRQM, an
+    // RGB color with colons and a cursor move too far.
+    #[test]
+    fn dispatches_csi_sequences() {
+        // Missing and given parameters.
+        assert_eq!(parse(b"\x1b[m"), [csi("", b"", b'm')]);
+        assert_eq!(parse(b"\x1b[0m"), [csi("0", b"", b'm')]);
+        assert_eq!(parse(b"\x1b[1;2H"), [csi("1;2", b"", b'H')]);
+        assert_eq!(parse(b"\x1b[;5H"), [csi(";5", b"", b'H')]);
+        // A private marker and intermediates.
+        assert_eq!(parse(b"\x1b[?25h"), [csi("25", b"?", b'h')]);
+        assert_eq!(parse(b"\x1b[?1$p"), [csi("1", b"?$", b'p')]);
+        assert_eq!(parse(b"\x1b[ q"), [csi("", b" ", b'q')]);
+        // Subparameters, given and missing.
+        assert_eq!(parse(b"\x1b[38:2::1:2:3m"), [csi("38:2::1:2:3", b"", b'm')]);
+        assert_eq!(parse(b"\x1b[:m"), [csi(":", b"", b'm')]);
+        // A number past 65535.
+        assert_eq!(parse(b"\x1b[99999C"), [csi("65535", b"", b'C')]);
+    }
+
+    // Exercises the reading of a missing parameter: it is 0 and marked as
+    // not given, where a given 0 is marked as given.
+    // Simulates CUP with a missing row and an explicit column.
+    #[test]
+    fn tells_missing_parameters_from_given_ones() {
+        struct Given(Vec<(u16, bool)>);
+        impl Actions for Given {
+            fn csi_dispatch(&mut self, params: &Params, _: &[u8], _: bool, _: u8) {
+                let values = params.iter().flatten().copied();
+                self.0 = values
+                    .enumerate()
+                    .map(|(i, v)| (v, params.given(i)))
+                    .collect();
+            }
+        }
+        // Read CUP with a missing row and a given column of 0.
+        let mut given = Given(Vec::new());
+        Parser::new().advance(&mut given, b"\x1b[;0H");
+        assert_eq!(given.0, [(0, false), (0, true)]);
+    }
+
+    // Exercises the limit of 32 numbers in a sequence, subparameters
+    // included: a sequence with 32 applies, and one with more is handed
+    // over marked to be ignored.
+    // Simulates a program that writes too many SGR parameters.
+    #[test]
+    fn keeps_up_to_32_numbers() {
+        let numbers = |n: usize| (1..=n).map(|i| i.to_string()).collect::<Vec<_>>();
+        let full = numbers(32).join(";");
+        let input = format!("\x1b[{full}m");
+        assert_eq!(parse(input.as_bytes()), [csi(&full, b"", b'm')]);
+        // A 33rd number, and a 33rd missing one, overflow.
+        for input in [format!("\x1b[{};33m", full), format!("\x1b[{full};m")] {
+            let actions = parse(input.as_bytes());
+            assert!(matches!(&actions[..], [Action::Csi(_, _, true, b'm')]));
+        }
+    }
+
+    // Exercises C0 controls inside a sequence, which execute where they
+    // stand without breaking it.
+    // Simulates a line feed in the middle of CUP and of an ESC sequence,
+    // as vttest sends them.
+    #[test]
+    fn executes_controls_inside_sequences() {
+        // A line feed inside CUP and inside DECSC, and a VT inside a
+        // designation.
+        assert_eq!(parse(b"\x1b[1\n2H"), [Execute(0x0a), csi("12", b"", b'H')]);
+        assert_eq!(parse(b"\x1b\n7"), [Execute(0x0a), esc(b"", b'7')]);
+        assert_eq!(parse(b"\x1b(\x0bB"), [Execute(0x0b), esc(b"(", b'B')]);
+    }
+
+    // Exercises CSI sequences that the description ignores: a private
+    // marker after a parameter or after an intermediate, and a parameter
+    // after an intermediate. DEL and bytes above 0x7F inside a sequence are
+    // ignored too.
+    // Simulates malformed sequences followed by text, and a sequence with
+    // DEL and a Latin letter inside.
+    #[test]
+    fn ignores_malformed_csi() {
+        // A private marker after a parameter and after an intermediate, and a
+        // parameter after an intermediate.
+        assert_eq!(parse(b"\x1b[1?mx"), [Print('x')]);
+        assert_eq!(parse(b"\x1b[$?mx"), [Print('x')]);
+        assert_eq!(parse(b"\x1b[$1mx"), [Print('x')]);
+        // A control inside an ignored sequence still executes.
+        assert_eq!(parse(b"\x1b[1?\x0amx"), [Execute(0x0a), Print('x')]);
+        // DEL and a Latin letter inside CUP and after ESC.
+        assert_eq!(
+            parse("\x1b[1\x7f;2\u{e9}m".as_bytes()),
+            [csi("1;2", b"", b'm')]
+        );
+        assert_eq!(parse("\x1b\u{e9}x".as_bytes()), [esc(b"", b'x')]);
+    }
+
+    // Exercises CAN and SUB, which cancel the sequence being read and
+    // execute, and ESC, which drops it and starts a new one.
+    // Simulates sequences cut short by CAN, SUB and ESC, then text.
+    #[test]
+    fn cancels_and_restarts_sequences() {
+        // CAN and SUB inside a CSI, an ESC sequence and a DCS.
+        assert_eq!(
+            parse(b"\x1b[1\x18mx"),
+            [Execute(0x18), Print('m'), Print('x')]
+        );
+        assert_eq!(parse(b"\x1b(\x1aB"), [Execute(0x1a), Print('B')]);
+        assert_eq!(parse(b"\x1bP1\x18q"), [Execute(0x18), Print('q')]);
+        // ESC inside a CSI and right after ESC.
+        assert_eq!(parse(b"\x1b[1\x1b[2m"), [csi("2", b"", b'm')]);
+        assert_eq!(parse(b"\x1b\x1b7"), [esc(b"", b'7')]);
+    }
+
+    // Exercises OSC strings: BEL and ST end them, C0 controls inside are
+    // dropped, DEL and bytes above 0x7F are kept, and CAN and SUB
+    // dispatch the string before they execute.
+    // Simulates titles set by a shell, with a newline, an accent and a CAN
+    // inside.
+    #[test]
+    fn reads_osc_strings() {
+        assert_eq!(parse(b"\x1b]0;title\x07"), [osc(b"0;title", true)]);
+        assert_eq!(
+            parse(b"\x1b]2;t\x1b\\"),
+            [osc(b"2;t", false), esc(b"", b'\\')]
+        );
+        assert_eq!(parse(b"\x1b]0;a\nb\x07"), [osc(b"0;ab", true)]);
+        assert_eq!(
+            parse("\x1b]0;\u{e9}\x7f\x07".as_bytes()),
+            [osc("0;\u{e9}\x7f".as_bytes(), true)]
+        );
+        assert_eq!(
+            parse(b"\x1b]0;t\x18x"),
+            [osc(b"0;t", false), Execute(0x18), Print('x')]
+        );
+        assert_eq!(parse(b"\x1b]\x07"), [osc(b"", true)]);
+    }
+
+    // Exercises the limits of an OSC string: 16 parts, and 64 KiB without
+    // its semicolons. A string that reaches either is handed over marked
+    // to be ignored.
+    // Simulates an OSC 8 link with many semicolons and a long OSC 52 copy.
+    #[test]
+    fn ignores_osc_strings_over_their_limits() {
+        let ignored = |actions: Vec<Action>| matches!(&actions[..], [Action::Osc(_, true, true)]);
+        // 15 parts are kept, and 16 are not.
+        let parts = |n: usize| format!("\x1b]8{}\x07", ";".repeat(n - 1));
+        assert!(!ignored(parse(parts(15).as_bytes())));
+        assert!(ignored(parse(parts(16).as_bytes())));
+        // 65535 bytes besides the semicolons are kept, and 65536 are not.
+        let long = |n: usize| format!("\x1b]52;c;{}\x07", "A".repeat(n - 3));
+        assert!(!ignored(parse(long(65535).as_bytes())));
+        assert!(ignored(parse(long(65536).as_bytes())));
+    }
+
+    // Exercises DCS strings: the parameters and the final byte go to hook,
+    // the payload to put in slices, without DEL, and the end to unhook.
+    // Bytes above 0x7F are payload, except 0x9C, which ends the string.
+    // Simulates DECRQSS and XTGETTCAP queries.
+    #[test]
+    fn reads_dcs_strings() {
+        assert_eq!(
+            parse(b"\x1bP1;2$qpay\x00lo\x7fad\x1b\\"),
+            [
+                hook("1;2", b"$", b'q'),
+                Put(b"pay\x00load".to_vec()),
+                Unhook,
+                esc(b"", b'\\'),
+            ]
+        );
+        assert_eq!(
+            parse("\x1bP+q\u{e9}\x1b\\".as_bytes()),
+            [
+                hook("", b"+", b'q'),
+                Put("\u{e9}".as_bytes().to_vec()),
+                Unhook,
+                esc(b"", b'\\'),
+            ]
+        );
+        assert_eq!(
+            parse(b"\x1bPqa\x9cb"),
+            [hook("", b"", b'q'), Put(b"a".to_vec()), Unhook, Print('b')]
+        );
+        assert_eq!(
+            parse(b"\x1bPqa\x18b"),
+            [
+                hook("", b"", b'q'),
+                Put(b"a".to_vec()),
+                Unhook,
+                Execute(0x18),
+                Print('b')
+            ]
+        );
+    }
+
+    // Exercises a DCS string that the description ignores, after a private
+    // marker that follows a parameter: nothing is handed over until ESC.
+    // Simulates a malformed DCS followed by ST.
+    #[test]
+    fn ignores_malformed_dcs() {
+        // A private marker after a parameter, and a parameter after an
+        // intermediate.
+        assert_eq!(parse(b"\x1bP1?qpayload\x1b\\"), [esc(b"", b'\\')]);
+        assert_eq!(parse(b"\x1bP$1qpayload\x1b\\"), [esc(b"", b'\\')]);
+    }
+
+    // Exercises SOS, PM and APC strings: each is handed over with its
+    // kind, its payload, 0x9C included, and its end.
+    // Simulates a kitty graphics command, and strings cut by CAN.
+    #[test]
+    fn hands_over_sos_pm_and_apc_strings() {
+        // An APC ended by ST.
+        assert_eq!(
+            parse(b"\x1b_Gf=1;AAAA\x1b\\"),
+            [
+                Start(StringKind::Apc),
+                StringPut(b"Gf=1;AAAA".to_vec()),
+                End,
+                esc(b"", b'\\'),
+            ]
+        );
+        // An SOS with 0x9C inside, cancelled by CAN.
+        assert_eq!(
+            parse(b"\x1bXa\x9cb\x18"),
+            [
+                Start(StringKind::Sos),
+                StringPut(b"a\x9cb".to_vec()),
+                End,
+                Execute(0x18),
+            ]
+        );
+        // An empty PM.
+        assert_eq!(
+            parse(b"\x1b^\x1b\\"),
+            [Start(StringKind::Pm), End, esc(b"", b'\\')]
+        );
+    }
+
+    // Exercises the state that the parser keeps between reads: every input
+    // gives the same actions read whole, split in two at any byte, and one
+    // byte at a time.
+    // Simulates reads of the PTY that end anywhere in a character or a
+    // sequence.
+    #[test]
+    fn gives_the_same_actions_split_at_every_byte() {
+        let inputs: [&[u8]; 13] = [
+            "a\u{e9}\u{20ac}\u{1f600}\r\n".as_bytes(),
+            "a\u{85}b".as_bytes(),
+            b"\xe2\x82a\xf0\x9f\x1b7\x85\xa0",
+            b"\x1b[38:2::1:2:3;1;4m\x1b[?1049h\x1b[?1$p",
+            b"\x1b[1\n2H\x1b[1?mx\x1b[1\x18m",
+            b"\x1b(B\x1b#8\x1b(((B\x1b\x1b7",
+            b"\x1b]0;title\x07\x1b]8;;http://x\x1b\\",
+            "\x1b]0;\u{e9}\x7f\x18".as_bytes(),
+            b"\x1bP1;2$qpay\x00lo\x7fad\x1b\\",
+            b"\x1bPqa\x9cb\x1bP1?qz\x1b\\",
+            b"\x1b_Gf=1;AAAA\x1b\\\x1bXa\x9cb\x18",
+            b"\x1b[1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16;17;18;19;20;21;22;23;24;25;26;27;28;29;30;31;32;33m",
+            b"\x1b]8;;;;;;;;;;;;;;;;;\x07",
+        ];
+        for input in inputs {
+            let whole = parse(input);
+            // Split in two at every byte.
+            for at in 0..=input.len() {
+                let (first, second) = input.split_at(at);
+                assert_eq!(parse_pieces(&[first, second]), whole, "{input:x?} at {at}");
+            }
+            // Read one byte at a time.
+            let bytes: Vec<&[u8]> = input.chunks(1).collect();
+            assert_eq!(parse_pieces(&bytes), whole, "{input:x?}");
+        }
+    }
+}
