@@ -64,7 +64,11 @@ step before it, and dropped when no benchmark moves.
      change. Before vte leaves, a program outside the repository feeds the
      fuzz corpus to vte and to that first parser, and each difference in
      their actions is a bug of the new parser.
-   - vttest runs again in the harness, as in step 20 of the terminal plan.
+   - A program outside the repository runs the vttest basics of step 20
+     of the terminal plan in a PTY, feeds what vttest writes to the
+     terminal of main and to the new one, and answers with the replies of
+     the new one. Both give the same replies, and the same cells at every
+     screen.
    - In `docs/sequences.md`, `docs/rendering.md`, the root and the crate's
      `AGENTS.md`, and `deny.toml`, what they say of vte gives way to the
      new parser and its limits. The `parse` and `parse_output`
@@ -125,6 +129,7 @@ vte leaves in step 3, and arrayvec, which only vte pulled into
 | Fast paths run inside the one machine, on what a read holds whole                                                | A fast path outside the machine would need a second copy of it to know the state (ADR 0006)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Scans read a word at a time in safe Rust, and a SIMD crate comes in only where it is faster                      | `std::simd` is not stable ([lib.rs](https://github.com/rust-lang/rust/blob/1.100.0/library/core/src/lib.rs#L389-L397)), and the intrinsics of `core::arch` that load from memory take pointers, so they stay unsafe ([RELEASES.md](https://github.com/rust-lang/rust/blob/1.100.0/RELEASES.md#L1706)). A CSI holds 4 to 12 bytes of parameters, too few for vectors to pay                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Each step is measured as step 19 of the terminal plan measured its changes                                       | vtebench medians from the builds that ship, cycles with loops aligned on both sides (terminal plan, decisions)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| vttest of step 3 is compared with main, not run in the harness                                                   | Chosen by the maintainer: the parser does not change what rappel draws, and a comparison of every cell checks more than captures read by eye                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Hidden behaviour changes
 
@@ -197,6 +202,18 @@ range of the medians of the three runs. The table leaves out `resize`,
 | `output reverse`         | 162 to 164 us   |
 | `output sgr`             | 384 to 395 us   |
 | `output truecolor`       | 231 to 233 us   |
+
+Step 3 checked the new parser before it measured it:
+
+- vte and the parser of the first commit of step 3 gave the same actions
+  for the 9969 inputs of the fuzz corpus and for 1 million generated
+  ones, rich in sequences, parameters past the limits and bytes that are
+  not UTF-8.
+- vttest gave the same replies and the same cells, at each of its 133
+  screens, on main and with the new parser.
+- The fuzz target ran 134140 inputs before the hidden behaviour changes
+  and 78075 after them, each read whole and in two pieces, without a
+  failure.
 
 ## Progress
 
