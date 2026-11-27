@@ -146,10 +146,57 @@ vte leaves in step 3, and arrayvec, which only vte pulled into
 Step 2 records the divan cases at main, and each later step its own runs
 against the step before.
 
+Step 2 ran the divan benchmarks of `rappel-vt` three times, in a release
+build with loops aligned to 64 bytes, as cycles are compared (terminal
+plan, decisions). `taskset` pinned each run to one performance core of
+the maintainer's workstation: its CPU has efficiency cores too, and in
+runs left free the `decode` cases, which time the standard library
+alone, took up to twice as long. A sitting in which the `decode` cases
+or `print ascii` moved by more than 5% ran again. Each cell holds the
+range of the medians of the three runs. The table leaves out `resize`,
+`snapshot` and `reorder`, which parse little or nothing:
+
+| Case                     | Step 2          |
+| ------------------------ | --------------- |
+| `decode ascii`           | 14.9 us         |
+| `decode cjk`             | 47.4 to 49.2 us |
+| `decode combining`       | 45.9 to 47.9 us |
+| `decode cyrillic`        | 45.6 to 47.6 us |
+| `decode emoji`           | 48.5 to 49.2 us |
+| `decode latin`           | 45.6 to 47.6 us |
+| `parse ascii`            | 42.7 to 45.1 us |
+| `parse cjk`              | 55.4 to 57.1 us |
+| `parse combining`        | 60.4 to 61.6 us |
+| `parse cyrillic`         | 56.9 to 57.1 us |
+| `parse emoji`            | 53.0 to 54.6 us |
+| `parse latin`            | 57.0 to 57.5 us |
+| `print ascii`            | 267 to 279 us   |
+| `print cjk`              | 346 to 352 us   |
+| `print combining`        | 1023 to 1067 us |
+| `print cyrillic`         | 398 to 404 us   |
+| `print emoji`            | 702 to 720 us   |
+| `print latin`            | 398 to 406 us   |
+| `parse_output dense`     | 169 to 172 us   |
+| `parse_output links`     | 111 to 112 us   |
+| `parse_output motion`    | 212 to 217 us   |
+| `parse_output redraw`    | 64.9 to 65.7 us |
+| `parse_output region`    | 66.9 to 68.2 us |
+| `parse_output reverse`   | 57.1 to 58.3 us |
+| `parse_output sgr`       | 149 to 152 us   |
+| `parse_output truecolor` | 183 to 186 us   |
+| `output dense`           | 198 to 205 us   |
+| `output links`           | 399 to 401 us   |
+| `output motion`          | 284 to 288 us   |
+| `output redraw`          | 142 to 144 us   |
+| `output region`          | 172 to 176 us   |
+| `output reverse`         | 162 to 164 us   |
+| `output sgr`             | 384 to 395 us   |
+| `output truecolor`       | 231 to 233 us   |
+
 ## Progress
 
 - [x] Plan
-- [ ] Benchmarks of escape sequences
+- [x] Benchmarks of escape sequences
 - [ ] A parser of rappel's own
 - [ ] Text in runs
 - [ ] Whole CSI sequences at once
