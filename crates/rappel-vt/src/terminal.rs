@@ -10,7 +10,7 @@ use crate::{
     links::{self, Links},
     mouse::{Mouse, MouseEvent, Tracking},
     osc,
-    parser::{Actions, OSC_PARTS, Params, ParamsIter, Parser},
+    parser::{Actions, Params, ParamsIter, Parser},
     paste,
     reflow::{Point, reflow},
     scrollback::Scrollback,
@@ -490,12 +490,12 @@ impl State {
         })
     }
 
-    fn set_title(&mut self, parts: &[&[u8]]) {
-        self.push_event(Event::Title(printable(&parts.join(&b';'))));
+    fn set_title(&mut self, title: &[u8]) {
+        self.push_event(Event::Title(printable(title)));
     }
 
-    fn notify(&mut self, title: &[u8], body: &[&[u8]]) {
-        let (title, body) = (printable(title), printable(&body.join(&b';')));
+    fn notify(&mut self, title: &[u8], body: &[u8]) {
+        let (title, body) = (printable(title), printable(body));
         if title.is_empty() && body.is_empty() {
             return;
         }
@@ -1942,34 +1942,35 @@ impl Actions for State {
         if ignore {
             return;
         }
-        let mut parts = [&string[..0]; OSC_PARTS];
-        let mut len = 0;
-        for part in string.split(|&byte| byte == b';') {
-            let Some(slot) = parts.get_mut(len) else {
-                return;
-            };
-            *slot = part;
-            len += 1;
-        }
-        match &parts[..len] {
-            [b"0" | b"2", title @ ..] if !title.is_empty() => self.set_title(title),
-            [b"10", b"?"] => self.report_color(10, bell_terminated),
-            [b"11", b"?"] => self.report_color(11, bell_terminated),
-            [b"52", targets, data] => self.copy(targets, data),
-            [b"133", b"A", ..] => {
+        let (command, Some(rest)) = split_part(string) else {
+            return;
+        };
+        match (command, split_part(rest)) {
+            (b"0" | b"2", _) => self.set_title(rest),
+            (b"10", (b"?", None)) => self.report_color(10, bell_terminated),
+            (b"11", (b"?", None)) => self.report_color(11, bell_terminated),
+            (b"52", (targets, Some(data))) if !data.contains(&b';') => self.copy(targets, data),
+            (b"133", (b"A", _)) => {
                 let row = self.cursor.row;
                 self.grid().rows[row].prompt = true;
             }
-            [b"8", params, uri @ ..] if !uri.is_empty() => self.set_link(params, &uri.join(&b';')),
-            [b"9", b"4", state, value @ ..] => {
-                if let Some(progress) = osc::progress(state, value.first().copied()) {
+            (b"8", (params, Some(uri))) => self.set_link(params, uri),
+            (b"9", (b"4", Some(progress))) => {
+                let (state, value) = split_part(progress);
+                let value = value.map(|value| split_part(value).0);
+                if let Some(progress) = osc::progress(state, value) {
                     self.push_event(Event::Progress(progress));
                 }
             }
-            [b"9", text @ ..] if !text.is_empty() && !conemu(text) => self.notify(b"", text),
-            [b"777", b"notify", title, body @ ..] => self.notify(title, body),
-            [b"7", uri @ ..] if !uri.is_empty() => {
-                if let Some((host, path)) = osc::file_uri(&uri.join(&b';')) {
+            (b"9", (first, after)) if after.is_none() || !first.iter().all(u8::is_ascii_digit) => {
+                self.notify(b"", rest);
+            }
+            (b"777", (b"notify", Some(message))) => {
+                let (title, body) = split_part(message);
+                self.notify(title, body.unwrap_or_default());
+            }
+            (b"7", _) => {
+                if let Some((host, path)) = osc::file_uri(rest) {
                     self.push_event(Event::WorkingDirectory { host, path });
                 }
             }
@@ -2162,8 +2163,11 @@ fn printable(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn conemu(text: &[&[u8]]) -> bool {
-    text.len() > 1 && text[0].iter().all(u8::is_ascii_digit)
+fn split_part(bytes: &[u8]) -> (&[u8], Option<&[u8]>) {
+    match bytes.iter().position(|&byte| byte == b';') {
+        Some(at) => (&bytes[..at], Some(&bytes[at + 1..])),
+        None => (bytes, None),
+    }
 }
 
 fn param(params: &Params, i: usize) -> u16 {

@@ -18,8 +18,9 @@ it.
   included, and two intermediates, a private marker included, and a
   sequence with more reaches `Actions` marked to be ignored. An OSC string
   goes into a buffer on the heap that the parser keeps between strings,
-  and one that reaches 16 parts, or passes 64 KiB with its semicolons,
-  reaches `Actions` marked to be ignored, since parts of it are lost.
+  and one that passes 64 KiB, its semicolons included, reaches `Actions`
+  marked to be ignored, since part of it is lost. Each handler splits its
+  string itself.
 - `docs/sequences.md` lists every sequence that the dispatch handles,
   with what it does in rappel and a link to its documentation, sums up
   each standard, indexes the sequences by the standard that defines

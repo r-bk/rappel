@@ -3,7 +3,6 @@ use std::{ops::RangeInclusive, str};
 const MAX_PARAMS: usize = 32;
 const MAX_INTERMEDIATES: usize = 2;
 const OSC_LIMIT: usize = 64 << 10;
-pub(crate) const OSC_PARTS: usize = 16;
 
 pub trait Actions {
     fn print(&mut self, _c: char) {}
@@ -143,7 +142,6 @@ pub struct Parser {
     intermediates_len: usize,
     ignore: bool,
     osc: Vec<u8>,
-    osc_separators: usize,
     partial: [u8; 4],
     partial_len: usize,
 }
@@ -324,7 +322,6 @@ impl Parser {
                 b'[' => self.enter(State::CsiEntry),
                 b']' => {
                     self.osc.clear();
-                    self.osc_separators = 0;
                     self.state = State::OscString;
                 }
                 b'X' => self.start_string(actions, StringKind::Sos),
@@ -492,10 +489,7 @@ impl Parser {
         if self.ignore {
             return;
         }
-        if byte == b';' {
-            self.osc_separators += 1;
-        }
-        if self.osc_separators == OSC_PARTS - 1 || self.osc.len() == OSC_LIMIT {
+        if self.osc.len() == OSC_LIMIT {
             self.ignore = true;
         } else {
             self.osc.push(byte);
@@ -1221,17 +1215,16 @@ mod tests {
         assert_eq!(parse(b"\x1b]\x07"), [osc(b"", true)]);
     }
 
-    // Exercises the limits of an OSC string: 16 parts, and 64 KiB with its
-    // semicolons. A string that reaches 16 parts or passes 64 KiB is handed
-    // over marked to be ignored.
+    // Exercises the limit of an OSC string: 64 KiB with its semicolons, of
+    // any number. A string that passes it is handed over marked to be
+    // ignored.
     // Simulates an OSC 8 link with many semicolons and a long OSC 52 copy.
     #[test]
     fn ignores_osc_strings_over_their_limits() {
         let ignored = |actions: Vec<Action>| matches!(&actions[..], [Action::Osc(_, true, true)]);
-        // 15 parts are kept, and 16 are not.
+        // 100 parts are kept.
         let parts = |n: usize| format!("\x1b]8{}\x07", ";".repeat(n - 1));
-        assert!(!ignored(parse(parts(15).as_bytes())));
-        assert!(ignored(parse(parts(16).as_bytes())));
+        assert!(!ignored(parse(parts(100).as_bytes())));
         // 65536 bytes, the semicolons included, are kept, and 65537 are not.
         let long = |n: usize| format!("\x1b]52;c;{}\x07", "A".repeat(n - 5));
         assert!(!ignored(parse(long(65536).as_bytes())));
