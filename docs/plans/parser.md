@@ -453,13 +453,107 @@ turn, in one sitting:
 | `output sgr`             | 327 to 331 us   | 321 to 340 us   | -1%    |
 | `output truecolor`       | 160 us          | 159 to 172 us   | -0%    |
 
+Step 5 ran divan as step 4 did, with the builds of steps 4 and 5 in turn
+in one sitting. The `decode` cases moved by at most 4%. Through the
+terminal the outputs with CSI sequences took 7 to 31% less, and the
+other cases moved by at most 1%, but for 6% less under `print
+combining`, whose runs spread by up to 4%. The parser alone took 36 to
+58% less on outputs with CSI sequences, but 10% longer under `parse
+ascii`, which holds no ESC, and 3% longer under `parse_output links`,
+which holds OSC strings and no CSI:
+
+| Case                     | Step 4          | Step 5          | Change |
+| ------------------------ | --------------- | --------------- | ------ |
+| `parse accents`          | 24.2 us         | 24.3 us         | +0%    |
+| `parse ascii`            | 5.4 us          | 5.8 to 6.3 us   | +10%   |
+| `parse cjk`              | 57.2 to 57.5 us | 58.1 to 58.3 us | +2%    |
+| `parse combining`        | 75.7 us         | 71.6 to 71.8 us | -5%    |
+| `parse cyrillic`         | 53.7 to 54.0 us | 54.2 to 55.5 us | +2%    |
+| `parse emoji`            | 53.0 to 53.2 us | 53.6 to 54.2 us | +1%    |
+| `parse latin`            | 53.8 to 54.0 us | 54.0 to 54.2 us | +0%    |
+| `print accents`          | 260 to 263 us   | 261 to 263 us   | +1%    |
+| `print ascii`            | 211 to 212 us   | 211 to 212 us   | -0%    |
+| `print cjk`              | 338 to 341 us   | 338 to 341 us   | -0%    |
+| `print combining`        | 991 to 1034 us  | 968 to 1014 us  | -6%    |
+| `print cyrillic`         | 371 to 376 us   | 372 to 373 us   | -1%    |
+| `print emoji`            | 689 to 709 us   | 684 to 686 us   | -1%    |
+| `print latin`            | 373 to 412 us   | 368 to 372 us   | -1%    |
+| `parse_output dense`     | 81.3 to 81.7 us | 50.5 us         | -38%   |
+| `parse_output links`     | 75.4 to 76.0 us | 77.8 to 78.0 us | +3%    |
+| `parse_output motion`    | 131 to 137 us   | 55.2 us         | -58%   |
+| `parse_output redraw`    | 21.8 to 22.6 us | 9.9 to 10.1 us  | -55%   |
+| `parse_output region`    | 20.2 to 21.1 us | 10.3 us         | -51%   |
+| `parse_output reverse`   | 15.3 to 15.7 us | 10.0 us         | -36%   |
+| `parse_output sgr`       | 84.8 to 85.8 us | 40.8 us         | -52%   |
+| `parse_output truecolor` | 80.6 to 81.0 us | 47.7 to 47.8 us | -41%   |
+| `output dense`           | 127 to 135 us   | 89.2 to 89.5 us | -30%   |
+| `output links`           | 322 to 329 us   | 318 to 320 us   | -1%    |
+| `output motion`          | 217 to 292 us   | 150 to 152 us   | -31%   |
+| `output redraw`          | 79.6 to 90.5 us | 67.7 to 68.5 us | -15%   |
+| `output region`          | 103 to 118 us   | 95.8 to 96.5 us | -7%    |
+| `output reverse`         | 104 to 106 us   | 96.7 to 96.8 us | -8%    |
+| `output sgr`             | 324 to 350 us   | 274 to 277 us   | -17%   |
+| `output truecolor`       | 159 to 167 us   | 118 us          | -26%   |
+
+Two other builds ran in sittings of their own beside the build of step
+5, which took 30% less under `output motion` in both. With the loop out
+of line, `parse ascii` did not move, but `output motion` took 25% less.
+With the loop run from the state after ESC, it took 22% less. So the
+loop stays inside the ground state, where the compiler inlines it.
+
+In the harness `measure` ran vtebench as in step 4, with the builds of
+steps 4 and 5. Step 5 took 13% less under `cursor_motion`, 17% less
+under `dense_cells`, and 15 and 14% less under `medium_cells` and
+`sync_medium_cells`. The benchmarks of scrolling took up to 5% longer,
+but the runs of each build overlapped, and the others moved by at most
+1%. These runs come from a second sitting: in the first one, the first
+run of step 4 took less than every other run under every benchmark, and
+130 ms under `scrolling`, where the others took 163 to 182 ms:
+
+| Benchmark                       | Step 4        | Step 5        | Change |
+| ------------------------------- | ------------- | ------------- | ------ |
+| `cursor_motion`                 | 6 to 7 ms     | 6 ms          | -13%   |
+| `dense_cells`                   | 6 ms          | 5 ms          | -17%   |
+| `light_cells`                   | 3 ms          | 3 ms          | +0%    |
+| `medium_cells`                  | 6 ms          | 5 ms          | -15%   |
+| `scrolling`                     | 164 to 171 ms | 164 to 180 ms | +2%    |
+| `scrolling_bottom_region`       | 150 to 162 ms | 150 to 167 ms | +3%    |
+| `scrolling_bottom_small_region` | 147 to 157 ms | 152 to 168 ms | +3%    |
+| `scrolling_fullscreen`          | 7 to 8 ms     | 8 ms          | +0%    |
+| `scrolling_top_region`          | 152 to 161 ms | 156 to 168 ms | +5%    |
+| `scrolling_top_small_region`    | 150 to 156 ms | 152 to 162 ms | +4%    |
+| `sync_medium_cells`             | 6 ms          | 5 to 6 ms     | -14%   |
+| `unicode`                       | 7 ms          | 7 ms          | +1%    |
+
+perf then counted the cycles of the IO thread per sample as in step 4,
+in two runs of each build under each benchmark, in the first sitting.
+Comparing the lowest run of each build, step 5 took 32% fewer cycles in
+user space under `cursor_motion` and `dense_cells`, 22% fewer under
+`medium_cells`, 3% fewer under `light_cells`, and at most 1% more under
+`unicode` and `scrolling`. In user space, in millions:
+
+| Build  | `cursor_motion` | `dense_cells` | `light_cells` | `medium_cells` | `unicode`    | `scrolling` |
+| ------ | --------------- | ------------- | ------------- | -------------- | ------------ | ----------- |
+| Step 4 | 17.7 to 17.8    | 13.6 to 13.7  | 4.5           | 16.1           | 21.5 to 21.6 | 181         |
+| Step 5 | 12.0 to 12.2    | 9.3 to 9.4    | 4.3           | 12.5           | 21.8         | 181 to 186  |
+
+In the kernel the IO thread took 8% more cycles per sample under
+`cursor_motion`, and at most 3% more under the others. Under
+`scrolling` the two runs of step 5 spread by 10%. In the kernel, in
+millions:
+
+| Build  | `cursor_motion` | `dense_cells` | `light_cells` | `medium_cells` | `unicode`  | `scrolling` |
+| ------ | --------------- | ------------- | ------------- | -------------- | ---------- | ----------- |
+| Step 4 | 9.0 to 9.1      | 10.7 to 10.8  | 8.2 to 8.3    | 8.6            | 6.9 to 7.0 | 224 to 233  |
+| Step 5 | 9.8 to 10.0     | 10.8          | 8.4           | 8.6            | 6.8 to 6.9 | 229 to 252  |
+
 ## Progress
 
 - [x] Plan
 - [x] Benchmarks of escape sequences
 - [x] A parser of rappel's own
 - [x] Text in runs
-- [ ] Whole CSI sequences at once
+- [x] Whole CSI sequences at once
 - [ ] Strings at once
 - [ ] Handlers on the new parameters
 - [ ] Measure
