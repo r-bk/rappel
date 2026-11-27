@@ -3,6 +3,15 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Links and tab titles with many semicolons in them are no longer
+  dropped.
+- Text from inside a DCS string no longer shows up on the screen when
+  the string holds a character such as a curly quote.
+
 ## [0.1.0] - 2026-11-26
 
 The first release, of a drop-down terminal for GNOME 50 and newer on
@@ -55,4 +64,5 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.1.0...HEAD
 [0.1.0]: https://github.com/r-bk/rappel/releases/tag/0.1.0
