@@ -1005,8 +1005,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
   (`docs/plans/parser.md`).
   - One state machine, with fast paths inside it for what a read holds
     whole: runs of printable ASCII go to the grid as slices, other text is
-    decoded up to the next control, a whole CSI is parsed by one loop, and
-    the payload of a string is taken up to its terminator. What a read
+    decoded up to the next ASCII byte, a whole CSI is parsed by one loop,
+    and the payload of a string is taken up to its terminator. What a read
     splits goes through the machine one byte at a time.
   - A parameter keeps whether it was given. A sequence keeps up to 30
     numbers, as xterm does, and ignores the rest.

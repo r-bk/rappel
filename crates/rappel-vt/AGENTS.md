@@ -82,11 +82,10 @@ it.
   second cell keeps the first one, narrow, with the characters that fill
   one cell: the first character and those without a width after it, VS16
   left out.
-- `print` keeps printable ASCII in a run, which goes into the grid at once
-  before any other character, at the start of every other callback of
-  `Actions`, through `end_text`, and at the end of `Terminal::advance`. So
-  the run is empty whenever code outside the parser reads the state, and a
-  new callback must start with `end_text`.
+- The parser hands a run of printable ASCII to `print_ascii` as a slice
+  of the read, and `put_run` writes it into the grid at once. Every other
+  callback of `Actions` but `print` starts with `end_text`, so that no
+  character joins a cell written before the callback.
 - `Snapshot::show_preedit` lays the preedit of an input method over the
   row of the cursor in the snapshot, never in the grid, with the rules of
   clusters and widths of the grid, and marks the row, so that the next
