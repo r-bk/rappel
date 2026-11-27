@@ -283,15 +283,17 @@ impl Parser {
         }
     }
 
+    #[inline(never)]
     fn osc_string<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
-        for (at, &byte) in bytes.iter().enumerate() {
-            if byte < 0x20 {
+        let end = next_control(bytes);
+        self.osc_put(&bytes[..end]);
+        match bytes.get(end) {
+            None => end,
+            Some(&byte) => {
                 self.control(actions, byte);
-                return at + 1;
+                end + 1
             }
-            self.osc_put(byte);
         }
-        bytes.len()
     }
 
     fn csi_param<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
@@ -329,25 +331,28 @@ impl Parser {
         }
     }
 
+    #[inline(never)]
     fn payload<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
         let dcs = self.state == State::DcsPassthrough;
-        let end = bytes
-            .iter()
-            .position(|&b| matches!(b, 0x18 | 0x1a | 0x1b | 0x7f))
-            .unwrap_or(bytes.len());
-        if end > 0 {
-            if dcs {
-                actions.put(&bytes[..end]);
-            } else {
-                actions.string_put(&bytes[..end]);
+        let end = memchr::memchr3(0x18, 0x1a, 0x1b, bytes).unwrap_or(bytes.len());
+        let mut from = 0;
+        for del in memchr::memchr_iter(0x7f, &bytes[..end]).chain([end]) {
+            if del > from {
+                if dcs {
+                    actions.put(&bytes[from..del]);
+                } else {
+                    actions.string_put(&bytes[from..del]);
+                }
             }
+            from = del + 1;
         }
         match bytes.get(end) {
-            None => return end,
-            Some(0x7f) => {}
-            Some(&byte) => self.control(actions, byte),
+            None => end,
+            Some(&byte) => {
+                self.control(actions, byte);
+                end + 1
+            }
         }
-        end + 1
     }
 
     fn control<A: Actions>(&mut self, actions: &mut A, byte: u8) {
@@ -449,7 +454,7 @@ impl Parser {
                     self.state = State::Ground;
                 }
                 0x00..=0x1f => {}
-                _ => self.osc_put(byte),
+                _ => self.osc_put(&[byte]),
             },
             State::Ground | State::DcsIgnore | State::DcsPassthrough | State::String => {}
         }
@@ -533,14 +538,16 @@ impl Parser {
         self.state = State::String;
     }
 
-    fn osc_put(&mut self, byte: u8) {
+    fn osc_put(&mut self, bytes: &[u8]) {
         if self.ignore {
             return;
         }
-        if self.osc.len() == OSC_LIMIT {
+        let room = OSC_LIMIT - self.osc.len();
+        if bytes.len() > room {
+            self.osc.extend_from_slice(&bytes[..room]);
             self.ignore = true;
         } else {
-            self.osc.push(byte);
+            self.osc.extend_from_slice(bytes);
         }
     }
 }
@@ -618,6 +625,21 @@ fn next_ascii(bytes: &[u8]) -> usize {
         .unwrap_or(bytes.len() - at)
 }
 
+fn next_control(bytes: &[u8]) -> usize {
+    let mut at = 0;
+    for word in bytes.as_chunks::<8>().0 {
+        let stops = below(u64::from_le_bytes(*word), 0x20) & HIGH;
+        if stops != 0 {
+            return at + stops.trailing_zeros() as usize / 8;
+        }
+        at += 8;
+    }
+    at + bytes[at..]
+        .iter()
+        .position(|&byte| byte < 0x20)
+        .unwrap_or(bytes.len() - at)
+}
+
 fn below(word: u64, limit: u8) -> u64 {
     word.wrapping_sub(ONES * u64::from(limit)) & !word
 }
@@ -660,7 +682,7 @@ fn decode(bytes: &[u8]) -> Decoded {
 
 #[cfg(test)]
 mod tests {
-    use super::{Actions, Params, Parser, State, StringKind, next_ascii, printable};
+    use super::{Actions, Params, Parser, State, StringKind, next_ascii, next_control, printable};
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     enum Action {
@@ -1024,6 +1046,12 @@ mod tests {
                 S::Ground,
                 vec![Unhook, Execute(0x18)],
             ),
+            (
+                S::DcsPassthrough,
+                0x1a,
+                S::Ground,
+                vec![Unhook, Execute(0x1a)],
+            ),
             (S::DcsPassthrough, 0x1b, S::Escape, vec![Unhook]),
             (S::DcsPassthrough, b' ', S::DcsPassthrough, vec![put(b' ')]),
             (S::DcsPassthrough, b'1', S::DcsPassthrough, vec![put(b'1')]),
@@ -1043,6 +1071,7 @@ mod tests {
             (S::OscString, 0xa9, S::OscString, vec![]),
             (S::String, b'\n', S::String, vec![string_put(b'\n')]),
             (S::String, 0x18, S::Ground, vec![End, Execute(0x18)]),
+            (S::String, 0x1a, S::Ground, vec![End, Execute(0x1a)]),
             (S::String, 0x1b, S::Escape, vec![End]),
             (S::String, b'1', S::String, vec![string_put(b'1')]),
             (S::String, 0x7f, S::String, vec![]),
@@ -1118,9 +1147,10 @@ mod tests {
     }
 
     // Exercises the scans that read a word at a time: each byte value, at
-    // each place of two words, ends a run of printable ASCII, and a run of
-    // bytes that are not ASCII, where a scan of one byte at a time ends it,
-    // also with a second byte after it that a carry or a borrow could reach.
+    // each place of two words, ends a run of printable ASCII, a run of
+    // bytes that are not ASCII, and an OSC string, where a scan of one byte
+    // at a time ends it, also with a second byte after it that a carry or a
+    // borrow could reach.
     // Simulates every byte that a read can hold inside a run of each kind.
     #[test]
     fn scans_stop_where_bytes_stop_them() {
@@ -1149,6 +1179,18 @@ mod tests {
                         bytes[after] = second;
                         let other = bytes.iter().position(u8::is_ascii).unwrap_or(bytes.len());
                         assert_eq!(next_ascii(&bytes), other, "{bytes:?}");
+                        // Put both bytes among the bytes of an OSC string,
+                        // the edges of their range included, and compare the
+                        // scan for the next control in the same way.
+                        let mut bytes: Vec<u8> =
+                            (0..18).map(|n| [0x20, 0x7f, 0x80, 0xff][n % 4]).collect();
+                        bytes[at] = first;
+                        bytes[after] = second;
+                        let control = bytes
+                            .iter()
+                            .position(|&byte| byte < 0x20)
+                            .unwrap_or(bytes.len());
+                        assert_eq!(next_control(&bytes), control, "{bytes:?}");
                     }
                 }
             }
@@ -1446,8 +1488,8 @@ mod tests {
     }
 
     // Exercises the limit of an OSC string: 64 KiB with its semicolons, of
-    // any number. A string that passes it is handed over marked to be
-    // ignored.
+    // any number, whether one read holds the string or two. A string that
+    // passes it is handed over marked to be ignored.
     // Simulates an OSC 8 link with many semicolons and a long OSC 52 copy.
     #[test]
     fn ignores_osc_strings_over_their_limits() {
@@ -1459,6 +1501,18 @@ mod tests {
         let long = |n: usize| format!("\x1b]52;c;{}\x07", "A".repeat(n - 5));
         assert!(!ignored(parse(long(65536).as_bytes())));
         assert!(ignored(parse(long(65537).as_bytes())));
+        // Split both strings in two at each byte around the limit.
+        for (len, over) in [(65536, false), (65537, true)] {
+            let input = long(len);
+            for at in 65530..input.len() {
+                let (first, second) = input.as_bytes().split_at(at);
+                assert_eq!(
+                    ignored(parse_pieces(&[first, second])),
+                    over,
+                    "{len} at {at}"
+                );
+            }
+        }
     }
 
     // Exercises DCS strings: the parameters and the final byte go to hook,
@@ -1485,6 +1539,37 @@ mod tests {
                 Put("\u{e9}".as_bytes().to_vec()),
                 Unhook,
                 esc(b"", b'\\'),
+            ]
+        );
+        // A payload with DEL at its start, inside and at its end.
+        assert_eq!(
+            parse(b"\x1bPq\x7fa\x7f\x7fb\x7f\x1b\\"),
+            [
+                hook("", b"", b'q'),
+                Put(b"ab".to_vec()),
+                Unhook,
+                esc(b"", b'\\'),
+            ]
+        );
+        // A DEL after the end of a payload, alone and after CAN.
+        assert_eq!(
+            parse(b"\x1bPqab\x1b\\\x7f"),
+            [
+                hook("", b"", b'q'),
+                Put(b"ab".to_vec()),
+                Unhook,
+                esc(b"", b'\\'),
+                Print('\x7f'),
+            ]
+        );
+        assert_eq!(
+            parse(b"\x1bPqa\x18\x7f"),
+            [
+                hook("", b"", b'q'),
+                Put(b"a".to_vec()),
+                Unhook,
+                Execute(0x18),
+                Print('\x7f'),
             ]
         );
         // A payload with 0x9C inside, ended by ST.
@@ -1551,6 +1636,28 @@ mod tests {
             parse(b"\x1b^\x1b\\"),
             [Start(StringKind::Pm), End, esc(b"", b'\\')]
         );
+    }
+
+    // Exercises the search for the end of a DCS or APC payload: each byte
+    // value, at each place of a payload longer than the vectors of memchr,
+    // gives the actions that it gives in a read of one byte at a time.
+    // Simulates every byte that a read can hold inside a sixel image or a
+    // chunk of a kitty graphics image.
+    #[test]
+    fn ends_payloads_where_bytes_end_them() {
+        for start in [&b"\x1bPq"[..], b"\x1b_G"] {
+            for byte in 0..=255u8 {
+                for at in 0..72 {
+                    // Put the byte among base64 in a string ended by ST.
+                    let mut input = start.to_vec();
+                    input.extend((0..72).map(|n| if n == at { byte } else { b"AZaz09+/"[n % 8] }));
+                    input.extend(b"\x1b\\");
+                    // Read the input whole, and then a byte at a time.
+                    let bytes: Vec<&[u8]> = input.chunks(1).collect();
+                    assert_eq!(parse(&input), parse_pieces(&bytes), "{input:x?}");
+                }
+            }
+        }
     }
 
     // Exercises the state that the parser keeps between reads: every input
