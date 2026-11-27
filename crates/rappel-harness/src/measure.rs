@@ -211,9 +211,7 @@ fn exit(
     gone(session, subject)?;
     thread::sleep(QUIET);
     let frames = recording.stop()?;
-    session.wait_for("the client to end", |_| {
-        Ok(client.has_exited().then_some(()))
-    })?;
+    close(session, client, subject)?;
     left(&frames, sent)
         .map(|frame| frame.pts - sent)
         .ok_or_else(|| {
