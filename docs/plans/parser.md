@@ -102,10 +102,10 @@ step before it, and dropped when no benchmark moves.
 
 ## Crates
 
-| Crate  | License                   | Step | Why                                                                                                                    |
-| ------ | ------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
-| wide   | Zlib OR Apache-2.0 OR MIT | 4    | Left out: it was not faster than the scan written by hand in every case (measurements)                                 |
-| memchr | Unlicense OR MIT          | 6    | Only if `memchr3` beats the scan written by hand. It is in the build already, through regex                            |
+| Crate  | License                   | Step | Why                                                                                                                                                     |
+| ------ | ------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| wide   | Zlib OR Apache-2.0 OR MIT | 4    | Left out: it was not faster than the scan written by hand in every case (measurements)                                                                  |
+| memchr | Unlicense OR MIT          | 6    | Taken: `memchr3` found the end of an APC payload in half the time of the scan written by hand (measurements). It is in the build already, through regex |
 
 vte leaves in step 3, and arrayvec, which only vte pulled into
 `rappel-vt`, leaves the lock of its fuzz crate.
@@ -547,6 +547,68 @@ millions:
 | Step 4 | 9.0 to 9.1      | 10.7 to 10.8  | 8.2 to 8.3    | 8.6            | 6.9 to 7.0 | 224 to 233  |
 | Step 5 | 9.8 to 10.0     | 10.8          | 8.4           | 8.6            | 6.8 to 6.9 | 229 to 252  |
 
+Step 6 ran divan as step 5 did, with the builds of steps 5 and 6 in turn
+in one sitting, and with two cases it added to both: `clipboard`, OSC 52
+copies of 3 KiB of text, and `images`, chunks of 4096 bytes of base64 in
+APC, as the kitty graphics protocol sends an image
+([graphics-protocol.rst](https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst#L473-L486)).
+The `decode` cases moved by at most 2%. The parser alone took 55 to 93%
+less on the outputs with strings, and the terminal 11 to 91% less. The
+other cases moved by at most 2%, but for 4% less under `parse ascii` and
+5% longer under `parse_output reverse`, which hold no string:
+
+| Case                     | Step 5          | Step 6          | Change |
+| ------------------------ | --------------- | --------------- | ------ |
+| `parse accents`          | 24.3 us         | 24.5 to 24.8 us | +2%    |
+| `parse ascii`            | 5.8 to 6.3 us   | 5.7 to 6.1 us   | -4%    |
+| `parse cjk`              | 57.8 to 58.0 us | 58.2 to 58.4 us | +1%    |
+| `parse combining`        | 71.6 us         | 71.6 to 71.7 us | +0%    |
+| `parse cyrillic`         | 53.6 to 54.1 us | 53.9 to 54.0 us | +0%    |
+| `parse emoji`            | 54.0 to 55.4 us | 53.8 to 53.9 us | -2%    |
+| `parse latin`            | 53.8 to 54.2 us | 54.1 us         | +0%    |
+| `print accents`          | 262 to 268 us   | 264 to 267 us   | +1%    |
+| `print ascii`            | 214 to 215 us   | 212 to 214 us   | -0%    |
+| `print cjk`              | 341 to 345 us   | 339 to 347 us   | -1%    |
+| `print combining`        | 969 to 982 us   | 975 to 1008 us  | +1%    |
+| `print cyrillic`         | 378 to 382 us   | 373 to 377 us   | -2%    |
+| `print emoji`            | 687 to 692 us   | 690 to 691 us   | +0%    |
+| `print latin`            | 379 to 384 us   | 373 to 380 us   | -1%    |
+| `parse_output clipboard` | 39.9 us         | 2.8 to 3.6 us   | -93%   |
+| `parse_output dense`     | 50.5 us         | 50.5 us         | -0%    |
+| `parse_output images`    | 20.9 us         | 1.8 to 1.9 us   | -91%   |
+| `parse_output links`     | 78.3 to 79.2 us | 34.6 to 35.0 us | -55%   |
+| `parse_output motion`    | 55.3 to 55.4 us | 55.2 to 55.3 us | -0%    |
+| `parse_output redraw`    | 9.9 to 10.2 us  | 9.8 us          | -1%    |
+| `parse_output region`    | 10.3 us         | 10.2 to 10.4 us | -1%    |
+| `parse_output reverse`   | 10.0 to 10.5 us | 10.6 to 10.8 us | +5%    |
+| `parse_output sgr`       | 40.8 to 40.9 us | 40.7 to 40.8 us | -0%    |
+| `parse_output truecolor` | 47.7 to 47.8 us | 47.7 us         | +0%    |
+| `output clipboard`       | 140 us          | 100 us          | -28%   |
+| `output dense`           | 89.1 to 90.3 us | 88.7 to 89.0 us | -1%    |
+| `output images`          | 20.9 to 21.0 us | 1.8 us          | -91%   |
+| `output links`           | 315 to 317 us   | 278 to 282 us   | -11%   |
+| `output motion`          | 150 to 151 us   | 149 to 150 us   | -1%    |
+| `output redraw`          | 67.8 to 68.0 us | 67.7 to 68.0 us | +0%    |
+| `output region`          | 94.3 to 95.1 us | 96.0 to 96.7 us | +2%    |
+| `output reverse`         | 97.2 to 97.4 us | 97.6 to 98.1 us | +1%    |
+| `output sgr`             | 276 to 308 us   | 272 to 301 us   | -1%    |
+| `output truecolor`       | 118 to 124 us   | 117 to 118 us   | -1%    |
+
+In the same sitting a build that found the end of a DCS or APC payload a
+word at a time, as step 6 finds that of an OSC string, took 3.5 us under
+`parse_output images` and `output images`, and the build with `memchr3`
+1.8 to 1.9 us. So step 6 takes memchr for those payloads. An OSC string
+also ends at BEL and drops the other C0 controls, more bytes than
+`memchr3` looks for, so it keeps the scan written by hand. In sittings of
+their own, the two paths inlined into the loop of `advance` slowed cases
+that hold no string: `parse_output motion`, `parse combining` and
+`output dense` took 6% longer. So both stay out of line.
+
+Neither vtebench nor perf ran for step 6: no benchmark of vtebench holds
+a DCS or APC string, and only `medium_cells` and `sync_medium_cells` hold
+OSC strings, 16 of 3 bytes each in a session of about 180 KB
+([vim_session](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/medium_cells/vim_session)).
+
 ## Progress
 
 - [x] Plan
@@ -554,6 +616,6 @@ millions:
 - [x] A parser of rappel's own
 - [x] Text in runs
 - [x] Whole CSI sequences at once
-- [ ] Strings at once
+- [x] Strings at once
 - [ ] Handlers on the new parameters
 - [ ] Measure
