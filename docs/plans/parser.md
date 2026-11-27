@@ -215,11 +215,116 @@ Step 3 checked the new parser before it measured it:
   and 78075 after them, each read whole and in two pieces, without a
   failure.
 
+A first version of step 3 took every byte through the whole machine and
+decoded text by hand, and took up to 48% longer than vte in the divan
+cases of step 2. Loops of their own for the parameters of a CSI and the
+bytes of an OSC string, and text decoded by the standard library,
+brought it to the times below.
+
+Step 3 ran divan as step 2 did, with the builds of steps 2 and 3 in turn
+in one sitting. The cases of text moved by at most 5%, about as much as
+the `decode` cases, which run the same code in both builds, but
+`parse ascii` took 11% less. The change compares the middle of the three
+medians:
+
+| Case                     | Step 2          | Step 3          | Change |
+| ------------------------ | --------------- | --------------- | ------ |
+| `parse_output dense`     | 169 to 172 us   | 83.0 to 83.5 us | -51%   |
+| `parse_output links`     | 111 to 112 us   | 76.1 to 77.9 us | -31%   |
+| `parse_output motion`    | 212 to 217 us   | 123 to 125 us   | -42%   |
+| `parse_output redraw`    | 64.9 to 65.7 us | 54.8 to 55.2 us | -16%   |
+| `parse_output region`    | 66.9 to 68.2 us | 50.1 to 50.5 us | -26%   |
+| `parse_output reverse`   | 57.1 to 58.3 us | 47.0 to 48.5 us | -19%   |
+| `parse_output sgr`       | 149 to 152 us   | 91.4 to 92.2 us | -39%   |
+| `parse_output truecolor` | 183 to 186 us   | 83.0 to 83.3 us | -55%   |
+| `output dense`           | 198 to 205 us   | 138 to 139 us   | -32%   |
+| `output links`           | 399 to 401 us   | 337 to 342 us   | -15%   |
+| `output motion`          | 284 to 288 us   | 234 to 236 us   | -17%   |
+| `output redraw`          | 142 to 144 us   | 127 to 129 us   | -12%   |
+| `output region`          | 172 to 176 us   | 149 to 151 us   | -14%   |
+| `output reverse`         | 162 to 164 us   | 148 to 154 us   | -8%    |
+| `output sgr`             | 384 to 395 us   | 345 to 348 us   | -10%   |
+| `output truecolor`       | 231 to 233 us   | 170 to 172 us   | -26%   |
+
+In the harness `measure` ran vtebench three times for each build that
+ships, the two builds in turn, in window mode at 80 by 24. Each cell
+holds the range of the medians of the three runs, and the change
+compares the means of all their samples:
+
+| Benchmark                       | Step 2        | Step 3        | Change |
+| ------------------------------- | ------------- | ------------- | ------ |
+| `cursor_motion`                 | 8 ms          | 7 ms          | -16%   |
+| `dense_cells`                   | 8 ms          | 6 ms          | -25%   |
+| `light_cells`                   | 4 ms          | 4 ms          | -1%    |
+| `medium_cells`                  | 7 to 8 ms     | 7 ms          | -11%   |
+| `scrolling`                     | 169 to 178 ms | 164 to 183 ms | -1%    |
+| `scrolling_bottom_region`       | 155 to 168 ms | 152 to 160 ms | -2%    |
+| `scrolling_bottom_small_region` | 150 to 167 ms | 152 to 164 ms | -1%    |
+| `scrolling_fullscreen`          | 8 ms          | 8 ms          | -1%    |
+| `scrolling_top_region`          | 154 to 166 ms | 155 to 166 ms | 0%     |
+| `scrolling_top_small_region`    | 157 to 167 ms | 149 to 160 ms | -5%    |
+| `sync_medium_cells`             | 8 ms          | 7 ms          | -12%   |
+| `unicode`                       | 7 ms          | 7 ms          | +1%    |
+
+perf then counted the cycles of the IO thread per sample, in two runs of
+each build under each benchmark, in the builds that ship and with loops
+aligned to 64 bytes. With loops aligned, step 3 took 22% fewer cycles in
+user space under `cursor_motion`, 33% fewer under `dense_cells`, 17%
+under `medium_cells` and 10% under `light_cells`, and under `unicode` and
+`scrolling` less than 3% fewer, comparing the lowest run of each build.
+In user space, in millions:
+
+| Build                 | `cursor_motion` | `dense_cells` | `light_cells` | `medium_cells` | `unicode`    | `scrolling` |
+| --------------------- | --------------- | ------------- | ------------- | -------------- | ------------ | ----------- |
+| Step 2                | 23.9 to 24.3    | 22.4 to 22.5  | 8.3           | 22.0 to 22.1   | 21.9 to 22.2 | 187 to 189  |
+| Step 3                | 18.2 to 18.7    | 13.4 to 13.6  | 7.4 to 7.5    | 17.7 to 18.0   | 22.4 to 22.6 | 183 to 184  |
+| Step 2, loops aligned | 23.7 to 23.8    | 20.1 to 20.4  | 8.3           | 21.9 to 22.0   | 22.4 to 22.5 | 186 to 189  |
+| Step 3, loops aligned | 18.4 to 18.6    | 13.6          | 7.4 to 7.7    | 18.2           | 22.2 to 22.7 | 182         |
+
+In the kernel the IO thread took more cycles per sample in step 3, with
+loops aligned 4 to 10% more under `cursor_motion`, `dense_cells` and
+`medium_cells`. Under `scrolling` it took 20% more, but the runs of a
+build spread by up to 16%, and two more runs of each build overlapped.
+In the kernel, in millions:
+
+| Build                 | `cursor_motion` | `dense_cells` | `light_cells` | `medium_cells` | `unicode`  | `scrolling` |
+| --------------------- | --------------- | ------------- | ------------- | -------------- | ---------- | ----------- |
+| Step 2                | 8.3 to 8.5      | 9.1 to 9.3    | 8.3           | 7.9            | 6.7 to 7.0 | 212 to 216  |
+| Step 3                | 8.7 to 9.2      | 10.7 to 10.8  | 8.0 to 8.1    | 8.4            | 6.8        | 240         |
+| Step 2, loops aligned | 8.3 to 8.5      | 9.6 to 9.9    | 8.0 to 8.4    | 7.9 to 8.0     | 6.8        | 192 to 223  |
+| Step 3, loops aligned | 8.9 to 9.2      | 10.5 to 10.6  | 7.9 to 8.2    | 8.2            | 6.8 to 6.9 | 231 to 257  |
+
+Further recordings with loops aligned, of two runs of each build, looked
+into the cycles in the kernel:
+
+- The kernel ran 2 to 4% fewer instructions per sample in step 3 under
+  `cursor_motion`, `dense_cells` and `medium_cells`, at a lower IPC:
+  0.84 to 0.88 where it had run 0.93 to 0.99 under `cursor_motion`, and
+  0.75 to 0.76 where 0.83 to 0.84 under `dense_cells`. In both steps the
+  IO thread was switched out once or twice per sample, and nearly all
+  its cycles ran on performance cores.
+- The extra cycles went to `copy_from_read_buf`, which copies from the
+  buffer of 4 KiB that the line discipline of the PTY fills and the
+  reader empties
+  ([n_tty.c](https://github.com/torvalds/linux/blob/v7.3/drivers/tty/n_tty.c#L59),
+  [L105-L106](https://github.com/torvalds/linux/blob/v7.3/drivers/tty/n_tty.c#L105-L106),
+  [L1918-L1967](https://github.com/torvalds/linux/blob/v7.3/drivers/tty/n_tty.c#L1918-L1967)):
+  3.2 million cycles per sample under `dense_cells` where it had taken
+  2.1 million, and 1.8 million under `cursor_motion` where 0.9 million.
+  The rest of the kernel took slightly fewer.
+- In `copy_from_read_buf` the loads whose data came modified from the
+  cache of another core
+  ([MEM_LOAD_L3_HIT_RETIRED.XSNP_FWD](https://github.com/intel/perfmon/blob/8da58930a226ab3eac72f309bd0fb1d5abfc6245/MTL/events/meteorlake_redwoodcove_core.json#L7610-L7634))
+  went from 7.3 to 12.0 thousand per sample under `dense_cells`, and
+  from 2.0 to 6.5 thousand under `cursor_motion`, about 190 to 250
+  cycles for each extra load. Why the faster parser finds more of the
+  buffer in the cache of another core was not traced.
+
 ## Progress
 
 - [x] Plan
 - [x] Benchmarks of escape sequences
-- [ ] A parser of rappel's own
+- [x] A parser of rappel's own
 - [ ] Text in runs
 - [ ] Whole CSI sequences at once
 - [ ] Strings at once
