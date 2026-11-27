@@ -59,9 +59,8 @@ fn tells_whether_events_wait() {
     assert!(!term.has_events());
 }
 
-// Exercises the size of a Terminal, which holds the OSC buffer of 64 KiB:
-// a debug build creates one on a stack of 512 KiB, a quarter of what std
-// gives a new thread.
+// Exercises the size of a Terminal: a debug build creates one on a stack
+// of 512 KiB, a quarter of what std gives a new thread.
 // Simulates a thread of the binary that creates the terminal of a tab.
 #[test]
 fn a_terminal_fits_on_a_small_stack() {
@@ -122,7 +121,7 @@ fn osc_7_gives_the_host_and_the_path() {
         events(&mut term, b"\x1b]7;FILE:///srv?x=1#top\x07"),
         [directory("", b"/srv")]
     );
-    // A semicolon, which vte takes as a separator of parameters.
+    // A semicolon, which separates the parts of an OSC string.
     assert_eq!(
         events(&mut term, b"\x1b]7;file://host/a;b;c\x07"),
         [directory("host", b"/a;b;c")]

@@ -44,8 +44,8 @@ follows where two of them disagree.
 
 ## Parsing
 
-- The [`vte`](https://crates.io/crates/vte) crate parses the input with
-  the state machine of DEC terminals ([DEC parser][parser]).
+- A parser of rappel's own reads the input with the state machine of DEC
+  terminals ([DEC parser][parser]).
 - Only 7-bit controls work. A C1 control, whether the byte 0x9b or the
   character U+009B, does nothing, so it starts no sequence. Bytes that
   are not UTF-8 print as U+FFFD, and `DEL` is ignored.

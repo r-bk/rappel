@@ -1,6 +1,6 @@
 # rappel-vt
 
-Terminal state on top of the `vte` parser: the dispatch of control
+Terminal state and its parser: the parsing and dispatch of control
 sequences, the grids of both screens, the cursor, the modes and row
 snapshots (vision 11). The root `AGENTS.md` applies; these invariants add to
 it.
@@ -9,12 +9,17 @@ it.
   binary feeds bytes in and takes snapshots out.
 - No panic on any input: every byte sequence and every parameter up to
   65535.
-- vte is built without its `std` feature, so its OSC buffer is bounded
-  (vision 11), and only the bare parser is used, never its `ansi` module.
-  The buffer holds 64 KiB, and a string that fills it, or the 16
-  parameters vte keeps, is dropped, since parts of it may be lost. The
-  parser lives inside `Terminal`, so a larger buffer needs more stack
-  wherever a `Terminal` is created.
+- The parser in `parser.rs`, which ADR 0006 brought in, follows the DEC
+  parser description and hands what it reads to `Actions`, which the
+  terminal implements. It reads input split at any byte as it reads it
+  whole, so an incomplete character or sequence at the end of a read
+  waits for the next one.
+- The parser keeps at most 32 numbers in a sequence, subparameters
+  included, and two intermediates, a private marker included, and a
+  sequence with more reaches `Actions` marked to be ignored. An OSC string
+  goes into a buffer on the heap that the parser keeps between strings,
+  and one that reaches 16 parts, or 64 KiB besides its semicolons,
+  reaches `Actions` marked to be ignored, since parts of it may be lost.
 - `docs/sequences.md` lists every sequence that the dispatch handles,
   with what it does in rappel and a link to its documentation, sums up
   each standard, indexes the sequences by the standard that defines
@@ -78,7 +83,7 @@ it.
   left out.
 - `print` keeps printable ASCII in a run, which goes into the grid at once
   before any other character, at the start of every other callback of
-  `Perform`, through `end_text`, and at the end of `Terminal::advance`. So
+  `Actions`, through `end_text`, and at the end of `Terminal::advance`. So
   the run is empty whenever code outside the parser reads the state, and a
   new callback must start with `end_text`.
 - `Snapshot::show_preedit` lays the preedit of an input method over the

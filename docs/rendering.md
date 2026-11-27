@@ -221,8 +221,8 @@ part 8).
 
 ### From bytes to cells
 
-The shell prints bytes. The `vte` crate decodes them as UTF-8, and a byte
-that is not UTF-8 becomes U+FFFD, the replacement character
+The shell prints bytes. The parser of `rappel-vt` decodes them as UTF-8,
+and a byte that is not UTF-8 becomes U+FFFD, the replacement character
 (`docs/sequences.md`). `rappel-vt` then decides, for each character, how
 many cells it takes and whether it joins a cell already written
 (`print_char` in `crates/rappel-vt/src/terminal.rs`, and

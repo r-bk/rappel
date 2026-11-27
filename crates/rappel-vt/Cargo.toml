@@ -14,7 +14,6 @@ unicode-bidi = { version = "0.3", default-features = false, features = [
 unicode-joining-type = "1.0"
 unicode-segmentation = "1.13"
 unicode-width = { version = "0.2", default-features = false }
-vte = { version = "0.15", default-features = false }
 
 [dev-dependencies]
 divan = "0.1"
