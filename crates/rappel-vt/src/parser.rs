@@ -275,7 +275,7 @@ impl Parser {
         let dcs = self.state == State::DcsPassthrough;
         let end = bytes
             .iter()
-            .position(|&b| matches!(b, 0x18 | 0x1a | 0x1b | 0x7f) || (dcs && b == 0x9c))
+            .position(|&b| matches!(b, 0x18 | 0x1a | 0x1b | 0x7f))
             .unwrap_or(bytes.len());
         if end > 0 {
             if dcs {
@@ -287,10 +287,6 @@ impl Parser {
         match bytes.get(end) {
             None => return end,
             Some(0x7f) => {}
-            Some(0x9c) => {
-                actions.unhook();
-                self.state = State::Ground;
-            }
             Some(&byte) => self.control(actions, byte),
         }
         end + 1
@@ -900,7 +896,7 @@ mod tests {
             (S::DcsPassthrough, b'1', S::DcsPassthrough, vec![put(b'1')]),
             (S::DcsPassthrough, b'm', S::DcsPassthrough, vec![put(b'm')]),
             (S::DcsPassthrough, 0x7f, S::DcsPassthrough, vec![]),
-            (S::DcsPassthrough, 0x9c, S::Ground, vec![Unhook]),
+            (S::DcsPassthrough, 0x9c, S::DcsPassthrough, vec![put(0x9c)]),
             (S::DcsPassthrough, 0xa9, S::DcsPassthrough, vec![put(0xa9)]),
             (S::OscString, b'\n', S::OscString, vec![]),
             (S::OscString, 0x07, S::Ground, vec![osc_end(true)]),
@@ -1232,10 +1228,11 @@ mod tests {
 
     // Exercises DCS strings: the parameters and the final byte go to hook,
     // the payload to put in slices, without DEL, and the end to unhook.
-    // Bytes above 0x7F are payload, except 0x9C, which ends the string.
+    // Bytes above 0x7F are payload, 0x9C too.
     // Simulates DECRQSS and XTGETTCAP queries.
     #[test]
     fn reads_dcs_strings() {
+        // DECRQSS with a NUL and a DEL in its payload, ended by ST.
         assert_eq!(
             parse(b"\x1bP1;2$qpay\x00lo\x7fad\x1b\\"),
             [
@@ -1245,6 +1242,7 @@ mod tests {
                 esc(b"", b'\\'),
             ]
         );
+        // XTGETTCAP with an accent in its payload.
         assert_eq!(
             parse("\x1bP+q\u{e9}\x1b\\".as_bytes()),
             [
@@ -1254,10 +1252,17 @@ mod tests {
                 esc(b"", b'\\'),
             ]
         );
+        // A payload with 0x9C inside, ended by ST.
         assert_eq!(
-            parse(b"\x1bPqa\x9cb"),
-            [hook("", b"", b'q'), Put(b"a".to_vec()), Unhook, Print('b')]
+            parse(b"\x1bPqa\x9cb\x1b\\"),
+            [
+                hook("", b"", b'q'),
+                Put(b"a\x9cb".to_vec()),
+                Unhook,
+                esc(b"", b'\\'),
+            ]
         );
+        // A payload cancelled by CAN, then a letter.
         assert_eq!(
             parse(b"\x1bPqa\x18b"),
             [

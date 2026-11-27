@@ -530,3 +530,16 @@ fn invalid_utf8_prints_a_replacement_character() {
 fn insert_mode_shifts_text_right() {
     assert_snapshot!(run(5, 1, "abcd\r\x1b[4hXY"));
 }
+
+// Exercises a DCS string whose payload holds the byte 0x9C, as the UTF-8 of
+// U+00DC does: the string goes on to its terminator, and nothing of it
+// prints.
+// Simulates a program that sends a DCS string with a capital U with
+// diaeresis in it.
+#[test]
+fn a_dcs_string_ends_only_at_its_terminator() {
+    // A DCS string with U+00DC and a letter in its payload, then a letter
+    // after ST, against the letter alone.
+    let dcs = run(10, 1, "\x1bPq\u{dc}x\x1b\\y");
+    assert_eq!(dcs, run(10, 1, "y"));
+}
