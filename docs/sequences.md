@@ -54,8 +54,8 @@ follows where two of them disagree.
   to U+202E and U+2066 to U+2069 are dropped, so they never reach a cell,
   with mode 2027 set or reset, and change no order
   ([Right-to-left text](#right-to-left-text), vision 10.4).
-- An OSC string keeps up to 64 KiB, its semicolons included, and 15
-  parameters. A string with more is dropped, since parts of it may be
+- An OSC string keeps up to 64 KiB, its semicolons included, and any
+  number of parameters. A longer string is dropped, since part of it is
   lost.
 
 ## Controls

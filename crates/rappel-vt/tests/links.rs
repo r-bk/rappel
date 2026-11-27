@@ -55,6 +55,18 @@ fn keeps_the_link_of_each_cell() {
     assert_eq!(term.link_at(0, 1), declared(GNOME));
 }
 
+// Exercises a URI that holds many semicolons: the link keeps all of them.
+// Simulates a link to a page whose query separates its fields with
+// semicolons.
+#[test]
+fn keeps_the_semicolons_of_a_uri() {
+    // Print a letter under a link whose URI holds twenty semicolons, and
+    // read the link of its cell.
+    let uri = format!("{GNOME}/?{}", "a=1;".repeat(20));
+    let mut term = term(20, 2, &format!("\x1b]8;;{uri}\x1b\\x\x1b]8;;\x1b\\"));
+    assert_eq!(term.link_at(0, 0), declared(&uri));
+}
+
 // Exercises the parts of a link with an id: hovering one part marks every
 // part on the screen, and a link without an id marks only its own cells.
 // Simulates a link printed in two parts with the same id on two rows, and

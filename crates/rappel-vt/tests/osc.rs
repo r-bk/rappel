@@ -275,9 +275,9 @@ fn osc_52_drops_reads_and_broken_data() {
 
 // Exercises the cap on OSC strings: a string longer than 64 KiB, its
 // semicolons included, is dropped, since part of it is lost, even when its
-// bytes besides the semicolons fit; a string of 64 KiB is kept. A string
-// with 16 parameters is dropped too.
-// Simulates a program that sends a huge title with semicolons in it, or
+// bytes besides the semicolons fit; a string of 64 KiB is kept, with any
+// number of parameters.
+// Simulates a program that sends a huge title with semicolons in it, and
 // one split by many semicolons.
 #[test]
 fn strings_over_the_cap_are_dropped() {
@@ -290,15 +290,10 @@ fn strings_over_the_cap_are_dropped() {
     // One byte more.
     let input = format!("\x1b]2;{}\x07", text((64 << 10) + 1));
     assert_eq!(events(&mut term, input.as_bytes()), []);
-    // Fifteen semicolons fill the parameters; fourteen do not.
-    assert_eq!(
-        events(&mut term, b"\x1b]2;a;b;c;d;e;f;g;h;i;j;k;l;m;n;o\x07"),
-        []
-    );
-    assert_eq!(
-        events(&mut term, b"\x1b]2;a;b;c;d;e;f;g;h;i;j;k;l;m;n\x07"),
-        [title("a;b;c;d;e;f;g;h;i;j;k;l;m;n")]
-    );
+    // Twenty semicolons.
+    let many = "a;".repeat(20);
+    let input = format!("\x1b]2;{many}\x07");
+    assert_eq!(events(&mut term, input.as_bytes()), [title(&many)]);
 }
 
 fn notify(title: &str, body: &str) -> Event {
