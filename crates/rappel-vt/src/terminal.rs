@@ -1127,10 +1127,30 @@ impl State {
                 self.print_char(char::from(first));
                 text = rest;
             }
+            if let [byte] = *text {
+                self.put_one(byte);
+                return;
+            }
             while !text.is_empty() {
                 text = self.put_ascii(text);
             }
         }
+    }
+
+    fn put_one(&mut self, byte: u8) {
+        if self.cursor.wrap_next {
+            self.wrap();
+        }
+        let (row, col) = (self.cursor.row, self.cursor.col);
+        let pen = self.cursor.pen;
+        let (grid, clusters) = self.grid_and_clusters();
+        let cells = &mut grid.row_mut_until(row, col + 1).cells;
+        split_wide(cells, col, col + 1, clusters);
+        cells[col] = Cell::new(char::from(byte), pen, CellWidth::Narrow);
+        self.last_cell = Some((row, col));
+        self.last_simple = true;
+        self.last_char = Some((char::from(byte), 1));
+        self.advance_cursor(1);
     }
 
     fn put_ascii<'a>(&mut self, text: &'a [u8]) -> &'a [u8] {
