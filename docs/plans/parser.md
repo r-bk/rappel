@@ -93,10 +93,13 @@ step before it, and dropped when no benchmark moves.
    at a time. The step also measures `memchr3` of memchr for the payloads
    that only ESC, CAN and SUB end, and takes the crate only if it is
    faster.
-7. **`rappel-vt`: handlers on the new parameters.** SGR and the cursor
-   moves read the array of step 3 directly, and the write of the single
-   letter after a cursor move, which cost about 20 cycles in `put_run`
-   (terminal plan, measurements), is trimmed.
+7. **`rappel-vt`: handlers on the new parameters.** When no parameter of
+   a sequence has subparameters, the handlers read a parameter by its
+   index, and SGR walks the numbers one by one. Otherwise they walk the
+   parameters as before. A run of a single letter, such as the one after
+   each cursor move of `cursor_motion`, is written without the setup of a
+   longer run, where the whole of `put_run` cost about 20 cycles per
+   letter (terminal plan, measurements).
 8. **Measure.** rappel against foot, Alacritty and Ptyxis with `measure`
    in the harness, three runs, and vision 17 updated.
 
@@ -122,6 +125,7 @@ vte leaves in step 3, and arrayvec, which only vte pulled into
 | A parameter keeps whether it was given, and the handlers read a missing one as 0                                 | ECMA-48 gives an empty parameter the default of its function ([ECMA-48](https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf) 5.4.2), and xterm keeps it apart from 0 ([charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/charproc.c#L3864-L3870)). No handler of rappel's tells them apart yet: XTMODKEYS returns modifyOtherKeys to level 1 either way (terminal plan, decisions), and rappel answers no XTWINOPS                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | A sequence keeps up to 30 numbers and ignores the rest, and still applies                                        | xterm's limit, which counts subparameters too ([ptyx.h](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/ptyx.h#L425-L436)), and xterm still applies the sequence ([charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/charproc.c#L3864-L3870)). It adds the digits of the later numbers to the 30th ([charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/charproc.c#L3852-L3861)), where foot ignores the parameters past its 16 ([vt.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/vt.c#L315-L341)), as rappel does past 30. Ghostty drops a sequence past 24 ([Parser.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Parser.zig#L209), [L373-L375](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Parser.zig#L373-L375)) |
 | A number saturates at 65535                                                                                      | Every value that a handler takes fits, and the crate already promises no panic for any parameter up to 65535 (`crates/rappel-vt/AGENTS.md`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| A parameter is read by its index only while no parameter of the sequence has subparameters                       | A parameter then holds a single number. With subparameters the handlers walk the parameters as before, so that each counts by its first number. xterm ignores every CSI with subparameters but SGR and XTMODKEYS ([charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/5c75ead9a75d4b2e666ca06fa94503b5766ed93f/charproc.c#L3496-L3546)), a change of behaviour that step 7 does not make                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | A sequence keeps up to two intermediate bytes, its private marker included, and more ignore it                   | No sequence that rappel handles has more: DECRQM for DEC modes, `CSI ? Ps $ p`, has the most                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | An OSC string reaches its handler whole, and each handler splits it                                              | Each OSC splits its own way: OSC 7 and 8 take the rest of the string as a URI, `;` included, and OSC 52 takes exactly two fields. The cap of 16 parts goes with vte, and OSC 7 and 8 no longer join their parts again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | An OSC string keeps up to 64 KiB, its `;` included, and a longer one is dropped                                  | The cap bounds OSC 52 at about 48 KiB of text (terminal plan, decisions). The parser knows when it drops a byte, so a string of exactly 64 KiB is kept; vte's buffer left the `;` out and could not tell. On the heap the stack no longer sets the cap, and raising it is a decision of its own                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -609,6 +613,114 @@ a DCS or APC string, and only `medium_cells` and `sync_medium_cells` hold
 OSC strings, 16 of 3 bytes each in a session of about 180 KB
 ([vim_session](https://github.com/alacritty/vtebench/blob/ead80032e57dee2e75f0b51f2ea67528647d9944/benchmarks/medium_cells/vim_session)).
 
+Step 7 ran divan as step 6 did, with the builds of step 6, of its first
+commit, which reads the parameters by index, and of its second, which
+writes a single letter alone, in turn in one sitting. The sitting ran
+twice, since in the first one a run of the build of step 7 took 291 us
+under `print ascii`. The `decode` cases moved by at most 2%, and the
+parser alone by at most 5%. Through the terminal, step 7 took 17% less
+under `output dense`, 9% less under `output motion` and `output
+truecolor`, 6% less under `output region` and 4% less under `output
+sgr`. Reading the parameters by index took 16% off `output dense` and 6%
+off `output region`, and writing a single letter alone 6% off `output
+motion` and 4% off `output truecolor`, but added 2% under `output
+links`, in both sittings:
+
+| Case                     | Step 6          | Step 7          | Change |
+| ------------------------ | --------------- | --------------- | ------ |
+| `parse accents`          | 24.5 us         | 24.5 to 25.6 us | +0%    |
+| `parse ascii`            | 5.7 to 5.9 us   | 5.6 to 6.0 us   | -0%    |
+| `parse cjk`              | 58.2 to 58.4 us | 58.4 to 60.8 us | +0%    |
+| `parse combining`        | 71.6 to 71.8 us | 71.6 to 74.6 us | -0%    |
+| `parse cyrillic`         | 53.8 to 54.0 us | 53.8 to 54.4 us | +0%    |
+| `parse emoji`            | 53.7 to 55.2 us | 53.8 to 54.1 us | -0%    |
+| `parse latin`            | 53.9 to 54.2 us | 54.0 to 54.2 us | +0%    |
+| `print accents`          | 262 to 267 us   | 262 to 268 us   | -1%    |
+| `print ascii`            | 210 to 212 us   | 211 to 229 us   | +0%    |
+| `print cjk`              | 336 to 339 us   | 338 to 343 us   | +1%    |
+| `print combining`        | 968 to 1016 us  | 968 to 986 us   | -2%    |
+| `print cyrillic`         | 373 to 374 us   | 372 to 376 us   | +0%    |
+| `print emoji`            | 690 to 692 us   | 688 to 730 us   | -0%    |
+| `print latin`            | 372 to 375 us   | 372 to 411 us   | +1%    |
+| `parse_output clipboard` | 2.8 us          | 2.8 us          | +0%    |
+| `parse_output dense`     | 50.5 us         | 50.5 us         | +0%    |
+| `parse_output images`    | 1.8 to 1.9 us   | 1.7 to 1.8 us   | -1%    |
+| `parse_output links`     | 34.6 to 35.2 us | 34.6 to 35.2 us | -1%    |
+| `parse_output motion`    | 55.3 to 55.8 us | 55.2 to 55.4 us | -0%    |
+| `parse_output redraw`    | 9.8 to 10.0 us  | 9.8 to 9.9 us   | +0%    |
+| `parse_output region`    | 10.2 us         | 10.2 us         | +0%    |
+| `parse_output reverse`   | 10.5 to 10.8 us | 10.0 to 10.3 us | -5%    |
+| `parse_output sgr`       | 40.8 to 40.9 us | 40.8 us         | +0%    |
+| `parse_output truecolor` | 47.7 to 47.9 us | 47.7 us         | +0%    |
+| `output clipboard`       | 100 us          | 100 us          | +0%    |
+| `output dense`           | 88.6 to 92.8 us | 73.4 to 73.5 us | -17%   |
+| `output images`          | 1.8 us          | 1.8 us          | +0%    |
+| `output links`           | 278 to 282 us   | 284 to 288 us   | +2%    |
+| `output motion`          | 149 to 150 us   | 136 to 137 us   | -9%    |
+| `output redraw`          | 67.5 to 68.2 us | 66.5 to 66.9 us | -1%    |
+| `output region`          | 96.3 to 96.9 us | 91.0 to 91.8 us | -6%    |
+| `output reverse`         | 97.4 to 98.1 us | 97.1 to 97.6 us | -0%    |
+| `output sgr`             | 272 to 279 us   | 263 to 269 us   | -4%    |
+| `output truecolor`       | 116 to 118 us   | 106 to 108 us   | -9%    |
+
+In a sitting of their own beside the build of step 7, three other builds
+took longer on the outputs with SGR. With the colors of SGR read out of
+line, `output dense` took 17% longer and `output truecolor` 7% longer, so
+they are always inlined: out of line, the walk of the parameters stays in
+memory. With SGR walking the parameters in every sequence, as before
+step 7, `output dense` took 15% longer, `output truecolor` 15% and
+`output sgr` 7%. A walk that found the end of each parameter by counting
+bits (`trailing_ones`) took 20% longer under `output dense` and 9% under
+`output truecolor`.
+
+In the harness `measure` ran vtebench as in step 5, with the builds of
+steps 6 and 7, in two sittings. In both, the first run, of step 6, took
+4.5 and 4.6 ms under `cursor_motion`, where its other runs took 5.5 to
+5.7 ms. The first run of a sitting took less under `cursor_motion` in
+steps 4 and 5 too, and their tables keep it. Without the first run of
+each build, step 7 took 5 to 8% less under `cursor_motion` and 5% less
+under `dense_cells`. With all runs it moved every benchmark by at most
+3%, but for 3 to 9% less under the benchmarks of scrolling in the first
+sitting, which the second did not repeat. The table holds the second
+sitting:
+
+| Benchmark                       | Step 6        | Step 7        | Change |
+| ------------------------------- | ------------- | ------------- | ------ |
+| `cursor_motion`                 | 5 to 6 ms     | 5 ms          | +1%    |
+| `dense_cells`                   | 5 ms          | 5 ms          | -3%    |
+| `light_cells`                   | 3 ms          | 3 ms          | +0%    |
+| `medium_cells`                  | 5 ms          | 5 ms          | -1%    |
+| `scrolling`                     | 166 to 172 ms | 166 to 174 ms | +2%    |
+| `scrolling_bottom_region`       | 152 to 157 ms | 153 to 161 ms | +2%    |
+| `scrolling_bottom_small_region` | 149 to 158 ms | 152 to 160 ms | +3%    |
+| `scrolling_fullscreen`          | 7 to 8 ms     | 7 to 8 ms     | +1%    |
+| `scrolling_top_region`          | 153 to 157 ms | 148 to 158 ms | -0%    |
+| `scrolling_top_small_region`    | 148 to 160 ms | 150 to 156 ms | -1%    |
+| `sync_medium_cells`             | 5 ms          | 5 ms          | -2%    |
+| `unicode`                       | 7 ms          | 7 ms          | -1%    |
+
+perf then counted the cycles of the IO thread per sample as in step 5,
+in two runs of each build under each benchmark, in the first sitting.
+Comparing the lowest run of each build, step 7 took 19% fewer cycles in
+user space under `dense_cells`, 10% fewer under `cursor_motion`, 3%
+fewer under `medium_cells` and 2% fewer under `scrolling`, and did not
+move `light_cells` and `unicode`. In user space, in millions:
+
+| Build  | `cursor_motion` | `dense_cells` | `light_cells` | `medium_cells` | `unicode`    | `scrolling` |
+| ------ | --------------- | ------------- | ------------- | -------------- | ------------ | ----------- |
+| Step 6 | 12.4 to 12.5    | 9.6           | 4.4           | 12.5 to 12.7   | 21.5 to 21.6 | 182 to 184  |
+| Step 7 | 11.2 to 11.4    | 7.7           | 4.3 to 4.4    | 12.1           | 21.4         | 178 to 183  |
+
+In the kernel the IO thread took 2% more cycles per sample under
+`cursor_motion`, 4% more under `medium_cells`, where the runs of step 6
+spread by 5%, and at most 1% more under the others. Under `scrolling`
+the two runs of step 7 spread by 14%. In the kernel, in millions:
+
+| Build  | `cursor_motion` | `dense_cells` | `light_cells` | `medium_cells` | `unicode`  | `scrolling` |
+| ------ | --------------- | ------------- | ------------- | -------------- | ---------- | ----------- |
+| Step 6 | 9.6 to 9.9      | 10.7 to 10.8  | 8.3 to 8.5    | 8.4 to 8.8     | 6.9 to 7.0 | 231 to 242  |
+| Step 7 | 9.9 to 10.1     | 10.7 to 10.8  | 8.3 to 8.4    | 8.8 to 8.9     | 7.0        | 217 to 247  |
+
 ## Progress
 
 - [x] Plan
@@ -617,5 +729,5 @@ OSC strings, 16 of 3 bytes each in a session of about 180 KB
 - [x] Text in runs
 - [x] Whole CSI sequences at once
 - [x] Strings at once
-- [ ] Handlers on the new parameters
+- [x] Handlers on the new parameters
 - [ ] Measure
