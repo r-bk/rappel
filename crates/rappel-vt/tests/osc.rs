@@ -273,23 +273,23 @@ fn osc_52_drops_reads_and_broken_data() {
     assert!(replies.is_empty());
 }
 
-// Exercises the cap on OSC strings: a string that fills the 64 KiB buffer
-// of the parser, or its 16 parameters, is dropped, since parts of it may
-// be lost; a shorter one is kept.
-// Simulates a program that sends a huge title, or one split by many
-// semicolons.
+// Exercises the cap on OSC strings: a string longer than 64 KiB, its
+// semicolons included, is dropped, since part of it is lost, even when its
+// bytes besides the semicolons fit; a string of 64 KiB is kept. A string
+// with 16 parameters is dropped too.
+// Simulates a program that sends a huge title with semicolons in it, or
+// one split by many semicolons.
 #[test]
-fn strings_that_fill_the_buffer_are_dropped() {
+fn strings_over_the_cap_are_dropped() {
     let mut term = Terminal::new(10, 3);
-    // Fill the buffer exactly: "2" and the title make 64 KiB.
-    let mut input = b"\x1b]2;".to_vec();
-    input.extend(std::iter::repeat_n(b'a', (64 << 10) - 1));
-    input.push(0x07);
-    assert_eq!(events(&mut term, &input), []);
-    // One byte less fits.
-    input.drain(4..5);
-    let kept = events(&mut term, &input);
-    assert!(matches!(&kept[..], [Event::Title(text)] if text.len() == (64 << 10) - 2));
+    let text = |len: usize| format!("{};;", "a".repeat(len - 4));
+    // A title that makes 64 KiB with "2" and the semicolons.
+    let kept = text(64 << 10);
+    let input = format!("\x1b]2;{kept}\x07");
+    assert_eq!(events(&mut term, input.as_bytes()), [title(&kept)]);
+    // One byte more.
+    let input = format!("\x1b]2;{}\x07", text((64 << 10) + 1));
+    assert_eq!(events(&mut term, input.as_bytes()), []);
     // Fifteen semicolons fill the parameters; fourteen do not.
     assert_eq!(
         events(&mut term, b"\x1b]2;a;b;c;d;e;f;g;h;i;j;k;l;m;n;o\x07"),
