@@ -418,7 +418,9 @@ impl Parser {
 
     fn leave<A: Actions>(&mut self, actions: &mut A, byte: u8) {
         match self.state {
-            State::OscString => actions.osc_dispatch(&self.osc, self.ignore, byte == 0x07),
+            State::OscString if matches!(byte, 0x07 | 0x1b) => {
+                actions.osc_dispatch(&self.osc, self.ignore, byte == 0x07);
+            }
             State::DcsPassthrough => actions.unhook(),
             State::String => actions.string_end(),
             _ => {}
@@ -920,12 +922,8 @@ mod tests {
             (S::DcsPassthrough, 0xa9, S::DcsPassthrough, vec![put(0xa9)]),
             (S::OscString, b'\n', S::OscString, vec![]),
             (S::OscString, 0x07, S::Ground, vec![osc_end(true)]),
-            (
-                S::OscString,
-                0x18,
-                S::Ground,
-                vec![osc_end(false), Execute(0x18)],
-            ),
+            (S::OscString, 0x18, S::Ground, vec![Execute(0x18)]),
+            (S::OscString, 0x1a, S::Ground, vec![Execute(0x1a)]),
             (S::OscString, 0x1b, S::Escape, vec![osc_end(false)]),
             (S::OscString, b' ', S::OscString, vec![]),
             (S::OscString, b';', S::OscString, vec![]),
@@ -1205,26 +1203,27 @@ mod tests {
     }
 
     // Exercises OSC strings: BEL and ST end them, C0 controls inside are
-    // dropped, DEL and bytes above 0x7F are kept, and CAN and SUB
-    // dispatch the string before they execute.
+    // dropped, DEL and bytes above 0x7F are kept, and CAN and SUB cancel
+    // the string.
     // Simulates titles set by a shell, with a newline, an accent and a CAN
     // inside.
     #[test]
     fn reads_osc_strings() {
+        // BEL and ST end a title.
         assert_eq!(parse(b"\x1b]0;title\x07"), [osc(b"0;title", true)]);
         assert_eq!(
             parse(b"\x1b]2;t\x1b\\"),
             [osc(b"2;t", false), esc(b"", b'\\')]
         );
+        // A newline inside is dropped, and an accent and DEL are kept.
         assert_eq!(parse(b"\x1b]0;a\nb\x07"), [osc(b"0;ab", true)]);
         assert_eq!(
             parse("\x1b]0;\u{e9}\x7f\x07".as_bytes()),
             [osc("0;\u{e9}\x7f".as_bytes(), true)]
         );
-        assert_eq!(
-            parse(b"\x1b]0;t\x18x"),
-            [osc(b"0;t", false), Execute(0x18), Print('x')]
-        );
+        // CAN cancels the string, and the letter after it prints.
+        assert_eq!(parse(b"\x1b]0;t\x18x"), [Execute(0x18), Print('x')]);
+        // An empty string.
         assert_eq!(parse(b"\x1b]\x07"), [osc(b"", true)]);
     }
 
