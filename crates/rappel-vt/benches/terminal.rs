@@ -25,7 +25,10 @@ const OUTPUTS: &[&str] = &[
     "motion",
     "dense",
     "links",
+    "clipboard",
+    "images",
 ];
+const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 fn main() {
     divan::main();
@@ -98,6 +101,13 @@ fn line(name: &str, n: usize) -> String {
                 .map(|i| link(n * 6 + i))
                 .collect::<Vec<_>>()
                 .join("  ")
+        ),
+        "clipboard" => format!("\x1b]52;c;{}\x07", "SGVsbG8g".repeat(512)),
+        "images" => format!(
+            "\x1b_Gm=1;{}\x1b\\",
+            (0..4096)
+                .map(|i| char::from(BASE64[(n + i) % 64]))
+                .collect::<String>()
         ),
         _ => String::new(),
     }
