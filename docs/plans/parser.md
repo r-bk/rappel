@@ -78,10 +78,11 @@ step before it, and dropped when no benchmark moves.
      so that the build that ships is the one whose cycles the steps
      compare.
 4. **`rappel-vt`: text in runs.** A run of printable ASCII is found a word
-   at a time and handed to `put_ascii` as a slice of the read, so the
-   `run` buffer goes. Text other than ASCII is decoded up to the next
-   control. The step measures the scan written by hand against `wide`,
-   and takes the crate only if it is faster.
+   at a time and handed to the terminal as a slice of the read, which
+   `put_ascii` writes, so the `run` buffer goes. Characters other than
+   ASCII are decoded up to the next ASCII byte, so that the ASCII between
+   them comes in runs too. The step measures the scan written by hand
+   against `wide`, and takes the crate only if it is faster.
 5. **`rappel-vt`: whole CSI sequences at once.** A CSI whose final byte is
    in the read goes through one loop over its private marker, digits, `;`,
    `:` and final byte, and then to its handler. What the loop does not

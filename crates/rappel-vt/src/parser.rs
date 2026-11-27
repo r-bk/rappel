@@ -7,6 +7,10 @@ const OSC_LIMIT: usize = 64 << 10;
 pub trait Actions {
     fn print(&mut self, _c: char) {}
 
+    fn print_ascii(&mut self, text: &[u8]) {
+        text.iter().for_each(|&byte| self.print(char::from(byte)));
+    }
+
     fn execute(&mut self, _byte: u8) {}
 
     fn esc_dispatch(&mut self, _intermediates: &[u8], _ignore: bool, _byte: u8) {}
@@ -174,6 +178,14 @@ impl Parser {
         let mut at = 0;
         while let Some(&byte) = bytes.get(at) {
             at += match byte {
+                0x20..=0x7e => {
+                    let len = match bytes.get(at + 1) {
+                        Some(0x20..=0x7e) => printable(&bytes[at..]),
+                        _ => 1,
+                    };
+                    actions.print_ascii(&bytes[at..at + len]);
+                    len
+                }
                 0x1b => {
                     self.enter(State::Escape);
                     return at + 1;
@@ -182,8 +194,8 @@ impl Parser {
                     actions.execute(byte);
                     1
                 }
-                0x20..=0x7f => {
-                    actions.print(char::from(byte));
+                0x7f => {
+                    actions.print('\x7f');
                     1
                 }
                 _ => self.text(actions, &bytes[at..]),
@@ -192,37 +204,42 @@ impl Parser {
         at
     }
 
+    #[inline(never)]
     fn text<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
-        let end = escape(bytes);
-        let kept = if end == bytes.len() {
-            incomplete(bytes)
-        } else {
-            0
-        };
-        let stop = end - kept;
-        let mut run = &bytes[..stop];
+        let mut at = 0;
         loop {
-            let error = match str::from_utf8(run) {
-                Ok(text) => {
-                    text.chars().for_each(|c| print(actions, c));
-                    break;
+            let rest = &bytes[at..];
+            at += match decode(rest) {
+                Decoded::Char(c, len) if rest.get(len).is_some_and(u8::is_ascii) => {
+                    print(actions, c);
+                    len
                 }
-                Err(error) => error,
+                _ => {
+                    let end = next_ascii(rest);
+                    if end == rest.len() {
+                        let kept = incomplete(rest);
+                        decode_text(actions, &rest[..end - kept]);
+                        self.partial[..kept].copy_from_slice(&rest[end - kept..]);
+                        self.partial_len = kept;
+                        return bytes.len();
+                    }
+                    decode_text(actions, &rest[..end]);
+                    end
+                }
             };
-            let (valid, rest) = run.split_at(error.valid_up_to());
-            if let Ok(text) = str::from_utf8(valid) {
-                text.chars().for_each(|c| print(actions, c));
+            let len = match &bytes[at..] {
+                [0x20..=0x7e, 0x20..=0x7e, ..] => printable(&bytes[at..]),
+                [0x20..=0x7e, ..] => 1,
+                _ => 0,
+            };
+            if len > 0 {
+                actions.print_ascii(&bytes[at..at + len]);
+                at += len;
             }
-            let Some(&lead) = rest.first() else {
-                break;
-            };
-            let len = error.error_len().unwrap_or(rest.len());
-            invalid(actions, lead, len);
-            run = &rest[len..];
+            if !matches!(bytes.get(at), Some(0x80..)) {
+                return at;
+            }
         }
-        self.partial[..kept].copy_from_slice(&bytes[stop..end]);
-        self.partial_len = kept;
-        end
     }
 
     fn osc_string<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
@@ -489,7 +506,7 @@ impl Parser {
 
 fn print<A: Actions>(actions: &mut A, c: char) {
     match c {
-        '\0'..='\x1f' | '\u{80}'..='\u{9f}' => actions.execute(c as u8),
+        '\u{80}'..='\u{9f}' => actions.execute(c as u8),
         _ => actions.print(c),
     }
 }
@@ -502,21 +519,66 @@ fn incomplete(bytes: &[u8]) -> usize {
         .map_or(0, |at| bytes.len() - at)
 }
 
-fn escape(bytes: &[u8]) -> usize {
-    let mut at = 0;
-    for chunk in bytes.as_chunks::<16>().0 {
-        if chunk
-            .iter()
-            .fold(false, |found, &byte| found | (byte == 0x1b))
-        {
-            break;
+const ONES: u64 = u64::from_ne_bytes([1; 8]);
+
+const HIGH: u64 = ONES << 7;
+
+fn decode_text<A: Actions>(actions: &mut A, bytes: &[u8]) {
+    let mut run = bytes;
+    loop {
+        let error = match str::from_utf8(run) {
+            Ok(text) => {
+                text.chars().for_each(|c| print(actions, c));
+                break;
+            }
+            Err(error) => error,
+        };
+        let (valid, rest) = run.split_at(error.valid_up_to());
+        if let Ok(text) = str::from_utf8(valid) {
+            text.chars().for_each(|c| print(actions, c));
         }
-        at += chunk.len();
+        let Some(&lead) = rest.first() else {
+            break;
+        };
+        let len = error.error_len().unwrap_or(rest.len());
+        invalid(actions, lead, len);
+        run = &rest[len..];
     }
-    bytes[at..]
+}
+
+fn printable(bytes: &[u8]) -> usize {
+    let mut at = 0;
+    for word in bytes.as_chunks::<8>().0 {
+        let word = u64::from_le_bytes(*word);
+        let stops = (below(word, 0x20) | word.wrapping_add(ONES) | word) & HIGH;
+        if stops != 0 {
+            return at + stops.trailing_zeros() as usize / 8;
+        }
+        at += 8;
+    }
+    at + bytes[at..]
         .iter()
-        .position(|&byte| byte == 0x1b)
-        .map_or(bytes.len(), |end| at + end)
+        .take_while(|&&byte| matches!(byte, 0x20..=0x7e))
+        .count()
+}
+
+fn next_ascii(bytes: &[u8]) -> usize {
+    let mut at = 0;
+    for word in bytes.as_chunks::<8>().0 {
+        let stops = !u64::from_le_bytes(*word) & HIGH;
+        if stops != 0 {
+            return at + stops.trailing_zeros() as usize / 8;
+        }
+        at += 8;
+    }
+    at + bytes[at..]
+        .iter()
+        .position(u8::is_ascii)
+        .unwrap_or(bytes.len() - at)
+}
+
+fn below(word: u64, limit: u8) -> u64 {
+    word.wrapping_sub(ONES * u64::from(limit)) & !word
 }
 
 fn invalid<A: Actions>(actions: &mut A, byte: u8, len: usize) {
@@ -557,7 +619,7 @@ fn decode(bytes: &[u8]) -> Decoded {
 
 #[cfg(test)]
 mod tests {
-    use super::{Actions, Params, Parser, State, StringKind};
+    use super::{Actions, Params, Parser, State, StringKind, next_ascii, printable};
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     enum Action {
@@ -582,6 +644,11 @@ mod tests {
     impl Actions for Recorder {
         fn print(&mut self, c: char) {
             self.0.push(Print(c));
+        }
+
+        fn print_ascii(&mut self, text: &[u8]) {
+            self.0
+                .extend(text.iter().map(|&byte| Print(char::from(byte))));
         }
 
         fn execute(&mut self, byte: u8) {
@@ -633,6 +700,31 @@ mod tests {
 
         fn string_end(&mut self) {
             self.0.push(End);
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Text {
+        Run(String),
+        Char(char),
+        Control(u8),
+    }
+
+    #[derive(Default)]
+    struct Runs(Vec<Text>);
+
+    impl Actions for Runs {
+        fn print(&mut self, c: char) {
+            self.0.push(Text::Char(c));
+        }
+
+        fn print_ascii(&mut self, text: &[u8]) {
+            self.0
+                .push(Text::Run(String::from_utf8_lossy(text).into_owned()));
+        }
+
+        fn execute(&mut self, byte: u8) {
+            self.0.push(Text::Control(byte));
         }
     }
 
@@ -949,6 +1041,77 @@ mod tests {
             Print('\x7f'),
         ];
         assert_eq!(actions, expected);
+    }
+
+    // Exercises runs of printable ASCII: the parser hands each one over
+    // whole, as a slice of the read, and ends it at a control, at DEL, at a
+    // character other than ASCII and at ESC. Characters other than ASCII go
+    // over one at a time.
+    // Simulates a shell line with a tab, DEL, accented words, CR LF and an
+    // SGR.
+    #[test]
+    fn hands_printable_ascii_over_in_runs() {
+        use Text::{Char, Control, Run};
+        let run = |text: &str| Run(text.to_string());
+        // Read runs longer and shorter than a word, cut by each kind of byte.
+        let input = "abcdefghij klm\tn\x7fop\u{e9}qr\x7fs\u{e8}\r\nBC\x1b[1mDE";
+        let mut runs = Runs::default();
+        Parser::new().advance(&mut runs, input.as_bytes());
+        let expected = [
+            run("abcdefghij klm"),
+            Control(0x09),
+            run("n"),
+            Char('\x7f'),
+            run("op"),
+            Char('\u{e9}'),
+            run("qr"),
+            Char('\x7f'),
+            run("s"),
+            Char('\u{e8}'),
+            Control(0x0d),
+            Control(0x0a),
+            run("BC"),
+            run("DE"),
+        ];
+        assert_eq!(runs.0, expected);
+    }
+
+    // Exercises the scans that read a word at a time: each byte value, at
+    // each place of two words, ends a run of printable ASCII, and a run of
+    // bytes that are not ASCII, where a scan of one byte at a time ends it,
+    // also with a second byte after it that a carry or a borrow could reach.
+    // Simulates every byte that a read can hold inside a run of each kind.
+    #[test]
+    fn scans_stop_where_bytes_stop_them() {
+        let seconds = [0x00, 0x1b, 0x1f, 0x20, 0x7e, 0x7f, 0x80, 0xbf, 0xc3, 0xff];
+        for first in 0..=255u8 {
+            for at in 0..16 {
+                for &second in &seconds {
+                    for after in at + 1..17 {
+                        // Put both bytes among printable ASCII, the edges of
+                        // its range included, and compare the scan of runs
+                        // of it with one of a byte at a time.
+                        let mut bytes: Vec<u8> = (0..18).map(|n| b" ~a0"[n % 4]).collect();
+                        bytes[at] = first;
+                        bytes[after] = second;
+                        let ascii = bytes
+                            .iter()
+                            .position(|byte| !matches!(byte, 0x20..=0x7e))
+                            .unwrap_or(bytes.len());
+                        assert_eq!(printable(&bytes), ascii, "{bytes:?}");
+                        // Put both bytes among bytes that are not ASCII, the
+                        // edges of their range included, and compare the
+                        // scan for the next ASCII byte in the same way.
+                        let mut bytes: Vec<u8> =
+                            (0..18).map(|n| [0x80, 0xff, 0xc3, 0xa9][n % 4]).collect();
+                        bytes[at] = first;
+                        bytes[after] = second;
+                        let other = bytes.iter().position(u8::is_ascii).unwrap_or(bytes.len());
+                        assert_eq!(next_ascii(&bytes), other, "{bytes:?}");
+                    }
+                }
+            }
+        }
     }
 
     // Exercises the decoding of UTF-8 in the ground state: characters of

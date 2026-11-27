@@ -70,7 +70,6 @@ impl Terminal {
 
     pub fn advance(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.state, bytes);
-        self.state.print_run();
         self.state.check_selection();
     }
 
@@ -336,7 +335,6 @@ struct State {
     last_cell: Option<(usize, usize)>,
     last_simple: bool,
     last_char: Option<(char, usize)>,
-    run: Vec<u8>,
     scratch: String,
     chars: Chars,
     replies: String,
@@ -380,7 +378,6 @@ impl State {
             last_cell: None,
             last_simple: false,
             last_char: None,
-            run: Vec::new(),
             scratch: String::new(),
             chars: Chars::new(),
             replies: String::new(),
@@ -1113,20 +1110,10 @@ impl State {
     }
 
     fn end_text(&mut self) {
-        self.print_run();
         self.last_cell = None;
     }
 
-    #[inline]
-    fn print_run(&mut self) {
-        if !self.run.is_empty() {
-            self.put_run();
-        }
-    }
-
-    fn put_run(&mut self) {
-        let run = std::mem::take(&mut self.run);
-        let mut text = &run[..];
+    fn put_run(&mut self, mut text: &[u8]) {
         let charset = self.cursor.charsets[self.cursor.gl];
         if charset != Charset::Ascii || self.cursor.single.is_some() || self.modes.insert {
             for &byte in text {
@@ -1144,8 +1131,6 @@ impl State {
                 text = self.put_ascii(text);
             }
         }
-        self.run = run;
-        self.run.clear();
     }
 
     fn put_ascii<'a>(&mut self, text: &'a [u8]) -> &'a [u8] {
@@ -1901,13 +1886,11 @@ impl State {
 
 impl Actions for State {
     fn print(&mut self, c: char) {
-        match u8::try_from(c) {
-            Ok(byte @ b' '..=b'~') => self.run.push(byte),
-            _ => {
-                self.print_run();
-                self.print_char(c);
-            }
-        }
+        self.print_char(c);
+    }
+
+    fn print_ascii(&mut self, text: &[u8]) {
+        self.put_run(text);
     }
 
     fn execute(&mut self, byte: u8) {
