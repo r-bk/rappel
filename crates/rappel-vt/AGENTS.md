@@ -13,7 +13,9 @@ it.
   parser description and hands what it reads to `Actions`, which the
   terminal implements. It reads input split at any byte as it reads it
   whole, so an incomplete character or sequence at the end of a read
-  waits for the next one.
+  waits for the next one. A CSI that a read holds whole goes through one
+  loop, `Parser::csi`, which gives the actions that the machine gives
+  and leaves what it does not cover to the machine, from the ESC.
 - The parser keeps the first 30 numbers of a sequence, subparameters
   included, and ignores the rest. It keeps two intermediates, a private
   marker included, and a sequence with more reaches `Actions` marked to
