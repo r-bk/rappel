@@ -267,7 +267,7 @@ starts. The planned set:
 | `rappel-sysmon`  | Sampler trait, the Linux `/proc` sampler, history rings                                                                                                                                                                                                                                                                                                           |
 | `rappel-config`  | Finds and loads `config.kdl`, and offers a small reader API over its nodes that reports errors with their place in the file. Each crate owns its options struct and reads it through this API, so the file format stays inside this crate                                                                                                                         |
 | `rappel-linux`   | The Wayland backend (smithay-client-toolkit, calloop): keyboard through xkbcommon with compose and dead keys, key repeat, clipboard, primary selection, drag and drop, text-input-v3, layer-shell, the watch of `config.kdl` through inotify. The freedesktop side (zbus): portals, the D-Bus single instance, the top-bar icon, and a systemd scope per tab (12) |
-| `rappel-unsafe`  | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its items are a Wayland surface handle for wgpu, and the charset and the yes/no values of a fontconfig font (6.3)                                                                                                                                                                  |
+| `rappel-unsafe`  | The only crate allowed to contain unsafe code. It exports small safe wrappers. Its items are a Wayland surface handle for wgpu, the charset and the yes/no values of a fontconfig font, and a step that marks the descriptors of the shell close-on-exec between fork and exec (6.3)                                                                              |
 | `xtask`          | The local check pipeline and developer commands                                                                                                                                                                                                                                                                                                                   |
 | `rappel-textlab` | A developer tool, not shipped: renders text through `rappel-text` and `rappel-render` to PNG, compares it with screenshots cell by cell, and times rasterization and wgpu start-up (M1)                                                                                                                                                                           |
 | `rappel-harness` | A developer tool, not shipped: runs an isolated headless GNOME Shell for the `rappel-linux` tests, and measures start-up, exit, frame pacing, key-to-photon latency and throughput of rappel, Ptyxis, foot and Alacritty through Mutter's ScreenCast and RemoteDesktop and vtebench (M2, M3)                                                                      |
@@ -337,6 +337,17 @@ charset, so `FontCharset` takes it from a pattern through the sys crate.
 Nor can it read a yes/no value, such as `antialias` or `hinting`, which
 cairo reads for each font, so `pattern_bool` reads them the same way. Safe
 accessors in the fontconfig crate would remove both items.
+
+The shell must not inherit the descriptors that rappel holds without
+close-on-exec, whether rappel inherited them or a library opened them.
+Marking them in rappel's own process would act on descriptors that other
+code there owns, which I/O safety rules out
+([std::io](https://doc.rust-lang.org/1.100.0/std/io/index.html#io-safety)).
+So `inherit_stdio_only` marks them in the child, between fork and exec,
+with one `close_range` call
+([close_range(2)](https://git.kernel.org/pub/scm/docs/man-pages/man-pages.git/tree/man/man2/close_range.2?h=man-pages-6.20#n38)),
+through the `pre_exec` of pty-process, which is unsafe. A safe way in
+pty-process to run that step would remove the item.
 
 Everything else has a safe crate API: `pty-process` for the PTY,
 xkbcommon's `Keymap::new_from_string` for the keymap, read from its fd with

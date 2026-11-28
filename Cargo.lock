@@ -1351,7 +1351,10 @@ name = "rappel-unsafe"
 version = "0.2.0"
 dependencies = [
  "fontconfig",
+ "libc",
+ "pty-process",
  "raw-window-handle",
+ "rustix",
  "tighterror",
  "tighterror-build",
  "tracing",
