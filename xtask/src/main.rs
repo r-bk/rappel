@@ -127,8 +127,8 @@ fn install_dev() -> Result<(), String> {
     run(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
     run(Command::new("systemctl").args(["--user", "enable", &unit]))?;
     eprintln!(
-        "xtask: a rappel that runs keeps its build until `rappel quit` or \
-         `systemctl --user restart {unit}`"
+        "xtask: a rappel that runs keeps its build until `rappel restart`, or \
+         `systemctl --user restart {unit}` for one older than that command"
     );
     if new_services {
         eprintln!(
