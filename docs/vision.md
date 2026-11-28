@@ -1209,6 +1209,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L322-L335)).
 - The config names one theme for each case, `theme light="..." dark="..."`,
   or a single theme that ignores the system.
+- `color-scheme` in the config picks the case: `"system"`, the default,
+  follows the system's preference, and `"light"` or `"dark"` takes that
+  case whatever the preference. The accent and high contrast follow the
+  system in every case.
 - Programs inside the terminal learn about the switch too:
   - they can query the current colors with OSC 10 and OSC 11
   - after enabling mode 2031 (`CSI ? 2031 h`), they get `CSI ? 997 ; 1 n`
@@ -1265,9 +1269,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   ([RUSTSEC-2025-0068](https://rustsec.org/advisories/RUSTSEC-2025-0068.html)).
 - Settings are grouped by what they are about. `appearance` holds those of
   the look: the placement (8.3), the opacity and the blur (5.6.1), the
-  themes (14.1) and the font (10.1). A setting of another kind, such as
-  `hide-on-focus-loss` (5.1) or `log-level` (16.1), stays at the top
-  level.
+  color scheme and the themes (14.1) and the font (10.1). A setting of
+  another kind, such as `hide-on-focus-loss` (5.1) or `log-level` (16.1),
+  stays at the top level.
 - Every setting defaults to following the system; the file only overrides.
 - Changes apply live: rappel watches the file and reads it again whenever
   it changes. A file that does not parse keeps the settings in use, so

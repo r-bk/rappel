@@ -1,6 +1,6 @@
 # Built-in palettes
 
-Status: step 1 in progress.
+Status: step 2 in progress.
 
 ## Why
 
@@ -21,7 +21,9 @@ theme, so that only `system` follows the desktop's style.
    - `theme` in `config.kdl` accepts the new names.
 2. A `color-scheme` setting in `appearance`, `system` by default, or
    `light` or `dark`, which take that slot of `theme light=... dark=...`
-   and ignore the desktop's style.
+   and ignore the desktop's style. The accent and high contrast keep
+   following the desktop. A change of the setting in `config.kdl` applies
+   at once, as a change of `theme` does.
 
 ## The palettes
 
@@ -82,7 +84,12 @@ Tango, where they are Aluminium 1 and 6
   color 0 of `solarized-dark`, `dracula`, `nord` and `tokyo-night`, color
   7 of `solarized-light`, colors 11 and 15 of `tango-light` and color 15
   of `one-light`.
+- From step 2, with `color-scheme "light"` or `"dark"`, a change of the
+  desktop's style no longer changes the palette or the colors around it,
+  nor sends a report of mode 2031. The accent and high contrast still
+  follow the desktop.
 
 ## Progress
 
-- Step 1: draft pull request.
+- Step 1: merged (#246).
+- Step 2: draft pull request.

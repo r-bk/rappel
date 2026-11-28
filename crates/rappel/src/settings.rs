@@ -38,6 +38,11 @@ const THEMES: &[(&str, ThemeName)] = &[
     ("github-dark-default", ThemeName::GithubDarkDefault),
     ("github-light-default", ThemeName::GithubLightDefault),
 ];
+const SCHEMES: &[(&str, Scheme)] = &[
+    ("system", Scheme::System),
+    ("light", Scheme::Light),
+    ("dark", Scheme::Dark),
+];
 
 pub const DEFAULTS: &str = r#"appearance {
     placement {
@@ -50,6 +55,7 @@ pub const DEFAULTS: &str = r#"appearance {
     }
     opacity 1.0
     blur #false
+    color-scheme "system"
     theme light="gnome-light" dark="gnome-dark"
     /-font {
         family "Adwaita Mono"
@@ -93,8 +99,17 @@ keys {
 }
 "#;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scheme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Themes {
+    pub scheme: Scheme,
     pub light: ThemeName,
     pub dark: ThemeName,
 }
@@ -102,6 +117,7 @@ pub struct Themes {
 impl Default for Themes {
     fn default() -> Self {
         Themes {
+            scheme: Scheme::System,
             light: ThemeName::GnomeLight,
             dark: ThemeName::GnomeDark,
         }
@@ -112,17 +128,23 @@ impl Themes {
     fn read(parent: &Group<'_>) -> Themes {
         let name = |value: rappel_config::Value<'_>| value.choice(THEMES);
         let defaults = Themes::default();
+        let scheme = parent
+            .setting("color-scheme")
+            .and_then(|value| value.choice(SCHEMES))
+            .unwrap_or(defaults.scheme);
         if parent.holds_value("theme") {
-            return parent
-                .setting("theme")
-                .and_then(name)
-                .map_or(defaults, |name| Themes {
+            return parent.setting("theme").and_then(name).map_or(
+                Themes { scheme, ..defaults },
+                |name| Themes {
+                    scheme,
                     light: name,
                     dark: name,
-                });
+                },
+            );
         }
         let group = parent.group("theme");
         Themes {
+            scheme,
             light: group
                 .setting("light")
                 .and_then(name)
@@ -135,9 +157,10 @@ impl Themes {
     }
 
     pub fn pick(&self, desktop: &Desktop) -> Theme {
-        let name = match desktop.color_scheme {
-            ColorScheme::Dark => self.dark,
-            ColorScheme::Light | ColorScheme::NoPreference => self.light,
+        let name = match (self.scheme, desktop.color_scheme) {
+            (Scheme::Dark, _) | (Scheme::System, ColorScheme::Dark) => self.dark,
+            (Scheme::Light, _)
+            | (Scheme::System, ColorScheme::Light | ColorScheme::NoPreference) => self.light,
         };
         Theme::named(name, desktop.accent, desktop.high_contrast)
     }
@@ -542,6 +565,7 @@ mod tests {
         let both = |name| Themes {
             light: name,
             dark: name,
+            ..Themes::default()
         };
         // One name stands for both styles, without a problem.
         let (settings, problems) = read("appearance {\n    theme \"gnome-dark\"\n}");
@@ -553,6 +577,7 @@ mod tests {
         let swapped = Themes {
             light: ThemeName::GnomeDark,
             dark: ThemeName::GnomeLight,
+            ..Themes::default()
         };
         assert_eq!(settings.themes, swapped);
         assert_eq!(problems, Vec::<String>::new());
@@ -562,6 +587,7 @@ mod tests {
         let palettes = Themes {
             light: ThemeName::SolarizedLight,
             dark: ThemeName::TokyoNight,
+            ..Themes::default()
         };
         assert_eq!(settings.themes, palettes);
         assert_eq!(problems, Vec::<String>::new());
@@ -574,6 +600,54 @@ mod tests {
         let (settings, problems) = read("appearance {\n    theme \"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
         assert_eq!(problems, [format!("2:11: theme takes {names}")]);
+    }
+
+    // Exercises the color scheme that the file sets.
+    // Simulates a user who pins the dark scheme with a theme for each
+    // style, one who pins the light scheme with one theme for both, one who
+    // pins the dark scheme beside a theme that rappel lacks, one who asks
+    // for the desktop's style, and one who names a scheme that rappel
+    // lacks.
+    #[test]
+    fn reads_the_color_scheme() {
+        // The dark scheme with a theme for each style, without a problem.
+        let (settings, problems) = read(
+            "appearance {\n    color-scheme \"dark\"\n    theme light=\"solarized-light\" dark=\"nord\"\n}",
+        );
+        let dark = Themes {
+            scheme: Scheme::Dark,
+            light: ThemeName::SolarizedLight,
+            dark: ThemeName::Nord,
+        };
+        assert_eq!(settings.themes, dark);
+        assert_eq!(problems, Vec::<String>::new());
+        // The light scheme with one theme for both styles.
+        let (settings, problems) =
+            read("appearance {\n    color-scheme \"light\"\n    theme \"nord\"\n}");
+        let light = Themes {
+            scheme: Scheme::Light,
+            light: ThemeName::Nord,
+            dark: ThemeName::Nord,
+        };
+        assert_eq!(settings.themes, light);
+        assert_eq!(problems, Vec::<String>::new());
+        // A theme that rappel lacks keeps the default themes, and the
+        // scheme beside it still applies.
+        let (settings, _) = read("appearance {\n    color-scheme \"dark\"\n    theme \"tango\"\n}");
+        let pinned = Themes {
+            scheme: Scheme::Dark,
+            ..Themes::default()
+        };
+        assert_eq!(settings.themes, pinned);
+        // The desktop's style is the default.
+        let (settings, problems) = read("appearance {\n    color-scheme \"system\"\n}");
+        assert_eq!(settings.themes, Themes::default());
+        assert_eq!(problems, Vec::<String>::new());
+        // A scheme that rappel lacks keeps the default, and is reported
+        // with the schemes that rappel knows.
+        let (settings, problems) = read("appearance {\n    color-scheme \"auto\"\n}");
+        assert_eq!(settings.themes, Themes::default());
+        assert_eq!(problems, ["2:18: color-scheme takes system, light or dark"]);
     }
 
     // Exercises the table of the theme names.
@@ -712,8 +786,8 @@ mod tests {
 
     // Exercises the theme that the desktop's settings pick.
     // Simulates GNOME's Default, dark and light styles, an accent and high
-    // contrast, with the default themes, with one theme for both and with
-    // palettes of other projects.
+    // contrast, with the default themes, with one theme for both, with
+    // palettes of other projects and with a scheme that the config pins.
     #[test]
     fn picks_the_theme_of_the_desktops_style() {
         let desktop = |color_scheme| Desktop {
@@ -738,6 +812,7 @@ mod tests {
         let fixed = Themes {
             light: ThemeName::GnomeDark,
             dark: ThemeName::GnomeDark,
+            ..Themes::default()
         };
         assert_eq!(fixed.pick(&desktop(ColorScheme::Light)), dark);
         // A built-in palette of another project takes its own theme, with
@@ -745,9 +820,28 @@ mod tests {
         let palettes = Themes {
             light: ThemeName::SolarizedLight,
             dark: ThemeName::Nord,
+            ..Themes::default()
         };
         let nord = Theme::named(ThemeName::Nord, Some([0x21, 0x90, 0xa4]), true);
         assert_eq!(palettes.pick(&desktop(ColorScheme::Dark)), nord);
+        // A scheme that the config pins takes its theme whatever the
+        // desktop's style, and keeps the accent and the contrast.
+        let pinned = |scheme| Themes {
+            scheme,
+            ..Themes::default()
+        };
+        assert_eq!(
+            pinned(Scheme::Dark).pick(&desktop(ColorScheme::Light)),
+            dark
+        );
+        assert_eq!(
+            pinned(Scheme::Dark).pick(&desktop(ColorScheme::NoPreference)),
+            dark
+        );
+        assert_eq!(
+            pinned(Scheme::Light).pick(&desktop(ColorScheme::Dark)),
+            light
+        );
     }
 
     // Exercises wrong and unknown settings.

@@ -258,6 +258,96 @@ fn takes_the_palettes_of_the_config() {
     assert!(!rappel.has_exited(), "rappel exited");
 }
 
+// Exercises the color scheme that the config pins.
+// Simulates a user whose config pins the light scheme while the desktop is
+// dark, who switches the desktop's style to Default and back to dark, then
+// picks the teal accent, then lets the config follow the desktop again,
+// while the band shows a shell that asked for the reports of the color
+// scheme.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn takes_the_color_scheme_of_the_config() {
+    logs();
+    let mut session = session(1);
+    session
+        .set_setting("org.gnome.desktop.interface", "accent-color", "blue")
+        .unwrap();
+    configure(&session, "appearance {\n    color-scheme \"light\"\n}\n");
+    // Start rappel on a script that records every report of the color
+    // scheme in a file.
+    let schemes = session.dir().join("schemes");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scheme.sh");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into()),
+        ("SCHEMES", schemes.clone().into()),
+    ];
+    let [x, y, width, height] = default_band(&session);
+    let places = [
+        ((x + 3) as u32, (y + 3) as u32),
+        ((x + width - 20) as u32, (y + height / 2) as u32),
+    ];
+    let mut rappel = start_with(&mut session, &[], vars);
+    // The light scheme of the config wins over the dark style of the
+    // desktop: the band shows light, with the cursor in the darker blue of
+    // the light style, and the script's query gets the light reply.
+    wait_for_colors(
+        &mut session,
+        "the light theme",
+        places,
+        [[0x04, 0x61, 0xbe], [0xff, 0xff, 0xff]],
+    );
+    session
+        .wait_for("the reply of the light scheme", |_| {
+            Ok(reported(&schemes, b"\x1b[?997;2n").then_some(()))
+        })
+        .unwrap();
+    // Wait until rappel has bound its hotkey, before a setting changes.
+    wait_for_hotkey(&mut session, &mut rappel);
+    // Switch the desktop's style to Default and back to dark, and wait
+    // until rappel has read each switch.
+    for (style, value) in [("default", "uint32 0"), ("prefer-dark", "uint32 1")] {
+        session
+            .set_setting("org.gnome.desktop.interface", "color-scheme", style)
+            .unwrap();
+        session
+            .wait_for("rappel to read the style", |session| {
+                Ok(changed(session.dir(), "color-scheme", value).then_some(()))
+            })
+            .unwrap();
+    }
+    // The teal accent reaches rappel after both switches. It colors the
+    // cursor in the teal of the light style, and the band stays light.
+    session
+        .set_setting("org.gnome.desktop.interface", "accent-color", "teal")
+        .unwrap();
+    wait_for_colors(
+        &mut session,
+        "the teal cursor of the light theme",
+        places,
+        [[0x00, 0x71, 0x84], [0xff, 0xff, 0xff]],
+    );
+    // The system scheme applies at once and follows the dark style of the
+    // desktop: the band turns dark, with the cursor in the teal of the
+    // dark style, and the script gets the report of the dark scheme.
+    configure(&session, "appearance {\n    color-scheme \"system\"\n}\n");
+    wait_for_colors(
+        &mut session,
+        "the dark theme",
+        places,
+        [[0x7b, 0xdf, 0xf4], [0x1d, 0x1d, 0x20]],
+    );
+    session
+        .wait_for("the report of the dark scheme", |_| {
+            Ok(reported(&schemes, b"\x1b[?997;1n").then_some(()))
+        })
+        .unwrap();
+    // The switches of the desktop's style sent no report: the only light
+    // one is the reply to the query.
+    assert_eq!(reports(&schemes, b"\x1b[?997;2n"), 1);
+    assert!(!rappel.has_exited(), "rappel exited");
+}
+
 fn sizes(path: &Path) -> Vec<(u32, u32)> {
     fs::read_to_string(path)
         .unwrap_or_default()
