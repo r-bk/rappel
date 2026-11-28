@@ -26,6 +26,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   }
   ```
 
+- **Terminfo entry.** rappel comes with an entry of its own,
+  `xterm-rappel`, which tells programs what it supports, such as true
+  color and curly underlines. Install it for every user from a clone of
+  rappel:
+
+  ```sh
+  sudo tic -x -o /etc/terminfo crates/rappel/data/xterm-rappel.terminfo
+  ```
+
+  Shells of new tabs then get `TERM=xterm-rappel`, and `xterm-256color`
+  as before while the entry is not installed. A host that you reach with
+  ssh needs the entry too:
+  `infocmp -x xterm-rappel | ssh host -- tic -x -`. The default
+  `~/.bashrc` of Debian and Ubuntu does not color the prompt for
+  `xterm-rappel`, unless you uncomment `force_color_prompt=yes` in it.
+  Set `term` to choose the TERM of new tabs yourself, for example:
+
+  ```kdl
+  term "xterm-256color"
+  ```
+
 ## [0.2.0] - 2026-11-28
 
 ### Changed
