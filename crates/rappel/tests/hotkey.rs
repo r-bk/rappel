@@ -9,7 +9,7 @@ use common::{
 use rappel_harness::{App, Area, Frame, Recording, Session, SessionOptions, reference};
 use wayland_client::Connection;
 
-const KEY_F11: u32 = 87;
+const KEY_F12: u32 = 88;
 const RED: [u8; 3] = [0xff, 0, 0];
 const KEY_ESC: u32 = 1;
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
@@ -19,8 +19,8 @@ const INTERFACE: &str = "org.gnome.desktop.interface";
 const A11Y: &str = "org.gnome.desktop.a11y.interface";
 
 // Exercises the hotkey through the GlobalShortcuts portal on GNOME Shell.
-// Simulates a user who approved rappel's F11 shortcut before, turned
-// hide-on-focus-loss off, moved to another window, and presses F11: the
+// Simulates a user who approved rappel's F12 shortcut before, turned
+// hide-on-focus-loss off, moved to another window, and presses F12: the
 // portal hands rappel an activation token, with which it takes the focus
 // back.
 #[test]
@@ -40,7 +40,7 @@ fn takes_the_focus_on_the_hotkey() {
         })
         .unwrap();
     // The log names the key that GNOME stored for the hotkey.
-    assert!(logged(session.dir(), "Press F11"));
+    assert!(logged(session.dir(), "Press F12"));
     // Start the reference client, which takes the focus.
     let socket = session.wayland_socket();
     let client = thread::spawn(move || {
@@ -59,9 +59,9 @@ fn takes_the_focus_on_the_hotkey() {
     // more since rappel takes text input, and a hotkey that rappel takes
     // while it still holds the focus hides the band.
     thread::sleep(Duration::from_millis(500));
-    // F11 gives rappel the focus back, while the reference client still
+    // F12 gives rappel the focus back, while the reference client still
     // runs and would keep the focus without the hotkey's token.
-    session.press_key(KEY_F11).unwrap();
+    session.press_key(KEY_F12).unwrap();
     session
         .wait_for("rappel to get the focus back", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -73,8 +73,8 @@ fn takes_the_focus_on_the_hotkey() {
 
 // Exercises hiding and showing rappel with the hotkey, which recreates its
 // window on every show.
-// Simulates a user who presses F11 while rappel has the focus, which
-// destroys rappel's window, and F11 again, which shows the band in a new
+// Simulates a user who presses F12 while rappel has the focus, which
+// destroys rappel's window, and F12 again, which shows the band in a new
 // window. That window lets clicks through outside the band, as the first
 // one did, while the band takes its own. The band is half as high as the
 // work area, so that it shows the whole sample and leaves the reference
@@ -104,12 +104,12 @@ fn remaps_the_band_on_the_hotkey() {
         .unwrap();
     // Start rappel and wait until the band is on screen.
     let mut band = Band::start(&mut session);
-    // F11 hides the band and destroys rappel's window.
-    session.press_key(KEY_F11).unwrap();
+    // F12 hides the band and destroys rappel's window.
+    session.press_key(KEY_F12).unwrap();
     band.wait_hidden(&mut session);
-    // F11 again shows the band, with the focus, in a new window with the
+    // F12 again shows the band, with the focus, in a new window with the
     // title of the first.
-    session.press_key(KEY_F11).unwrap();
+    session.press_key(KEY_F12).unwrap();
     band.wait_shown(&mut session);
     let window = rappel_window(&session).unwrap().unwrap();
     assert_ne!(window.id, band.window.id);
@@ -167,8 +167,8 @@ fn shows_no_text_of_the_hide_on_the_next_show() {
     let mut band = Band::start_with(&mut session, vars);
     // Turn the animations on, so that the hide fades.
     turn_animations_on(&mut session);
-    // F11 hides the band.
-    session.press_key(KEY_F11).unwrap();
+    // F12 hides the band.
+    session.press_key(KEY_F12).unwrap();
     band.wait_hidden(&mut session);
     // Create the file, wait until the script has printed the red block,
     // and give rappel time to read it.
@@ -181,7 +181,7 @@ fn shows_no_text_of_the_hide_on_the_next_show() {
         })
         .unwrap();
     thread::sleep(Duration::from_millis(500));
-    // Record the pixels around the block, and show the band with F11
+    // Record the pixels around the block, and show the band with F12
     // until the block shows red, once synchronized output times out.
     let recording = session
         .record(Area {
@@ -191,7 +191,7 @@ fn shows_no_text_of_the_hide_on_the_next_show() {
             height: 4,
         })
         .unwrap();
-    session.press_key(KEY_F11).unwrap();
+    session.press_key(KEY_F12).unwrap();
     recording
         .wait_for("the red block", |frame| close(rgb(frame.pixel(2, 2)), RED))
         .unwrap();
@@ -273,8 +273,8 @@ fn shrinks_the_band_around_its_middle_while_it_hides() {
     turn_animations_on(&mut session);
     // Record the row through the middle of the band, from its left edge.
     let (recording, edge, middle) = record_the_middle_row(&session);
-    // F11 hides the band.
-    session.press_key(KEY_F11).unwrap();
+    // F12 hides the band.
+    session.press_key(KEY_F12).unwrap();
     band.wait_hidden(&mut session);
     let frames = recording.stop().unwrap();
     // The first frame shows the band in its middle, the last one the
@@ -301,8 +301,8 @@ fn hides_the_band_at_once_without_animations() {
     let mut band = Band::start(&mut session);
     // Record the row through the middle of the band, from its left edge.
     let (recording, edge, middle) = record_the_middle_row(&session);
-    // F11 hides the band.
-    session.press_key(KEY_F11).unwrap();
+    // F12 hides the band.
+    session.press_key(KEY_F12).unwrap();
     band.wait_hidden(&mut session);
     let frames = recording.stop().unwrap();
     // The first frame shows the band and the last one the desktop, near
@@ -342,8 +342,8 @@ fn fades_the_band_without_shrinking_it_with_reduced_motion() {
     turn_animations_on(&mut session);
     // Record the row through the middle of the band, from its left edge.
     let (recording, edge, middle) = record_the_middle_row(&session);
-    // F11 hides the band.
-    session.press_key(KEY_F11).unwrap();
+    // F12 hides the band.
+    session.press_key(KEY_F12).unwrap();
     band.wait_hidden(&mut session);
     let frames = recording.stop().unwrap();
     // A frame shows the band fading in its middle, and none shows it
@@ -363,7 +363,7 @@ fn fades_the_band_without_shrinking_it_with_reduced_motion() {
 
 // Exercises a hotkey that the user refuses.
 // Simulates the first start of rappel, for which GNOME asks in a dialog
-// to add the F11 shortcut, and a user who cancels the dialog with Escape:
+// to add the F12 shortcut, and a user who cancels the dialog with Escape:
 // rappel logs a warning that names the fallback, keeps running, and
 // `rappel toggle` still shows the band.
 #[test]
@@ -470,7 +470,7 @@ fn keeps_running_when_the_portal_stops() {
 
 // Exercises a stop of the desktop portal before it answers.
 // Simulates the first start of rappel, for which GNOME asks in a dialog
-// to add the F11 shortcut, and a portal that stops while the dialog
+// to add the F12 shortcut, and a portal that stops while the dialog
 // shows: rappel warns that only `rappel toggle` is left instead of
 // waiting for an answer that never comes, keeps running, and
 // `rappel toggle` still shows the band.

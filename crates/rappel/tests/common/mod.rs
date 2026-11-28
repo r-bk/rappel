@@ -37,7 +37,7 @@ pub fn session(monitors: u32) -> Session {
         apps: vec![App {
             id: APP_ID.to_owned(),
             exec: env!("CARGO_BIN_EXE_rappel").into(),
-            shortcuts: vec![("toggle".to_owned(), "F11".to_owned())],
+            shortcuts: vec![("toggle".to_owned(), "F12".to_owned())],
         }],
         ..SessionOptions::default()
     })
