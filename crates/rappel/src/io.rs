@@ -508,7 +508,6 @@ mod tests {
     use rappel_vt::{ColorScheme, CopyTarget, Key, KeyAction, ModifierKey, Mods};
 
     use super::*;
-    use crate::SPAWN;
 
     const WAIT: Duration = Duration::from_secs(10);
     const QUIET: Duration = Duration::from_millis(300);
@@ -533,10 +532,7 @@ mod tests {
                 ("LANG".into(), "C.UTF-8".into()),
             ];
             let size = Size { cols: 80, rows: 24 };
-            let shell = {
-                let _spawning = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
-                Shell::spawn(env, size, None).unwrap()
-            };
+            let shell = Shell::spawn(env, size, None).unwrap();
             let (sender, woken) = mpsc::channel();
             let panic_next = Arc::new(AtomicBool::new(false));
             let panics = panic_next.clone();

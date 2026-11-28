@@ -396,5 +396,5 @@ The binary (vision 6.1): it wires the library crates together. The root
   `#[ignore]`. They give rappel its shell through `SHELL`, never the
   developer's own: the tests that read the sample run
   `crates/rappel-textlab/fixtures/sample.sh`.
-- Unit tests spawn `/bin/sh` with a small environment, one at a time
-  under a lock, for the reasons `crates/rappel-pty/AGENTS.md` gives.
+- Unit tests spawn `/bin/sh` with a small environment, for the reasons
+  `crates/rappel-pty/AGENTS.md` gives.

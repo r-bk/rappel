@@ -30,7 +30,5 @@ applies; these invariants add to it.
   told for the shell to exit, kills it if it has not, and reaps it. It
   blocks its caller for that long, and then for the reaping, which follows
   a kill at once.
-- Tests spawn shells one at a time under a lock, so that no fork in
-  another test keeps a new master open. They run `/bin/sh` with a small
-  environment, never the user's shell, which reads their startup files and
-  may write their history.
+- Tests run `/bin/sh` with a small environment, never the user's shell,
+  which reads their startup files and may write their history.

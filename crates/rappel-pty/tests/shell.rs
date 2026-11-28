@@ -6,7 +6,6 @@ use std::{
         unix::{fs::MetadataExt, process::ExitStatusExt},
     },
     path::Path,
-    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -17,16 +16,11 @@ use rustix::{
     process::{Pid, PidfdFlags, pidfd_open},
 };
 
-static SPAWN: Mutex<()> = Mutex::new(());
-
 const SIZE: Size = Size { cols: 80, rows: 24 };
 const TIMEOUT: Duration = Duration::from_secs(10);
 const KILL: i32 = 9;
 
-// Starts a program as the shell, with PATH and the given variables only. The
-// lock keeps spawns apart: pty-process sets close-on-exec on a new master
-// only after it opens it, so a fork in another test in between would keep
-// that master open.
+// Starts a program as the shell, with PATH and the given variables only.
 fn try_spawn(program: &str, vars: &[(&str, &str)]) -> Result<Shell, Error> {
     try_spawn_in(program, vars, None)
 }
@@ -38,7 +32,6 @@ fn try_spawn_in(program: &str, vars: &[(&str, &str)], dir: Option<&Path>) -> Res
         vars.iter()
             .map(|&(name, value)| (name.into(), value.into())),
     );
-    let _spawning = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
     Shell::spawn(env, SIZE, dir)
 }
 
