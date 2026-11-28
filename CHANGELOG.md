@@ -62,6 +62,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   F11. A desktop that already confirmed F11 keeps it: pick another key in
   Settings, under Apps, rappel, Global Shortcuts.
 
+### Fixed
+
+- The shells of tabs no longer inherit the files and sockets that rappel
+  holds open.
+
 ## [0.2.0] - 2026-11-28
 
 ### Changed
