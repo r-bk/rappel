@@ -1050,7 +1050,20 @@ how much contrast and gamma correction changes the text, and keeps it off.
   input sources of the desktop hold one, which spares each key of a
   desktop with keyboard layouts alone the round trip through the input
   method (`docs/plans/daily.md`, step 10).
-- **TERM.** `xterm-256color` at first; a terminfo entry for rappel later.
+- **TERM.** rappel ships its own terminfo entry, `xterm-rappel`, in
+  `crates/rappel/data/xterm-rappel.terminfo`. It builds on
+  `xterm-256color`, adds what rappel supports beyond xterm, such as true
+  color, styled and colored underlines, overline and synchronized output,
+  and drops what rappel lacks, such as changes of the palette and left and
+  right margins. `sudo tic -x -o /etc/terminfo
+  crates/rappel/data/xterm-rappel.terminfo` installs it for every user:
+  ncurses on Debian, Ubuntu and Fedora looks in `/etc/terminfo` first
+  ([debian/rules](https://salsa.debian.org/debian/ncurses/-/blob/759ec4a183d0c560c638816787fc048a8f4b92f9/debian/rules#L140-141),
+  [ncurses.spec](https://src.fedoraproject.org/rpms/ncurses/blob/79b4115dcb86231a537095642dafc05c5f8ac2c1/f/ncurses.spec#_135)),
+  and their packages install no entry there. The name starts with `xterm`
+  because Debian's default `~/.bashrc` sets the window title only for
+  such a TERM
+  ([skel.bashrc](https://salsa.debian.org/debian/bash/-/blob/db283bfd177f12da96dcb251e74d8d9a059336da/debian/skel.bashrc#L67-70)).
 
 ## 12. PTY and processes
 
