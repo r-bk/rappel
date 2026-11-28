@@ -56,6 +56,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   release does not know the command, so restart it once with
   `systemctl --user restart app-io.rbk.rappel.service`.
 
+### Changed
+
+- On the first start GNOME now suggests F12 for the hotkey, in place of
+  F11. A desktop that already confirmed F11 keeps it: pick another key in
+  Settings, under Apps, rappel, Global Shortcuts.
+
 ## [0.2.0] - 2026-11-28
 
 ### Changed
