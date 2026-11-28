@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- rappel reads escape sequences faster, such as those that set colors
+  or move the cursor.
+
 ### Fixed
 
 - Links and tab titles with many semicolons in them are no longer
