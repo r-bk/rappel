@@ -17,6 +17,7 @@ const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
 pub const LOG_LEVEL: &str = "warn";
 const LOG_FILTERS: &str = "a level or a filter, such as \"info\" or \"warn,rappel_render=debug\"";
+const TERMS: &str = "\"auto\" or the name of a terminfo entry, such as \"xterm-256color\"";
 const THEMES: &[(&str, ThemeName)] = &[
     ("gnome-light", ThemeName::GnomeLight),
     ("gnome-dark", ThemeName::GnomeDark),
@@ -66,6 +67,7 @@ hide-on-focus-loss #true
 confirm-close #true
 restore-tabs #true
 input-method "auto"
+term "auto"
 log-level "warn"
 keys {
     bind "Ctrl+Shift+C" { copy }
@@ -215,6 +217,7 @@ pub struct Settings {
     pub confirm_close: bool,
     pub restore_tabs: bool,
     pub input_method: InputMethod,
+    pub term: Option<String>,
     pub themes: Themes,
     pub font: FontSetting,
     pub log_level: String,
@@ -231,6 +234,7 @@ impl Default for Settings {
             confirm_close: CONFIRM_CLOSE,
             restore_tabs: RESTORE_TABS,
             input_method: InputMethod::default(),
+            term: None,
             themes: Themes::default(),
             font: FontSetting::default(),
             log_level: LOG_LEVEL.to_owned(),
@@ -335,6 +339,10 @@ impl Settings {
                     })
                 })
                 .unwrap_or_default(),
+            term: root
+                .setting("term")
+                .and_then(|value| value.parsed(TERMS, term))
+                .unwrap_or_default(),
             themes: Themes::read(&appearance),
             font: FontSetting::read(&appearance),
             log_level: root
@@ -343,6 +351,27 @@ impl Settings {
                 .unwrap_or_else(|| LOG_LEVEL.to_owned()),
             keys: KeyMap::read(root),
         }
+    }
+
+    pub fn term(&self) -> &str {
+        match &self.term {
+            Some(term) => term,
+            None => rappel_pty::auto_term(),
+        }
+    }
+}
+
+fn term(text: &str) -> Option<Option<String>> {
+    match text {
+        "auto" => Some(None),
+        _ if !text.is_empty()
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() && byte != b'/') =>
+        {
+            Some(Some(text.to_owned()))
+        }
+        _ => None,
     }
 }
 
@@ -673,6 +702,31 @@ mod tests {
         // No two names show the same palette.
         for (i, palette) in palettes.iter().enumerate() {
             assert!(!palettes[i + 1..].contains(palette), "{}", THEMES[i].0);
+        }
+    }
+
+    // Exercises the TERM of new shells.
+    // Simulates a user who leaves the choice to rappel, one who names the
+    // entry of xterm, and ones who write an empty name, a name with a
+    // space and a path, which no terminfo entry has.
+    #[test]
+    fn reads_the_term() {
+        // auto leaves the choice to rappel, without a problem.
+        let (settings, problems) = read("term \"auto\"");
+        assert_eq!(settings.term, None);
+        assert_eq!(problems, Vec::<String>::new());
+        // A name is taken as it is.
+        let (settings, problems) = read("term \"xterm-256color\"");
+        assert_eq!(settings.term.as_deref(), Some("xterm-256color"));
+        assert_eq!(settings.term(), "xterm-256color");
+        assert_eq!(problems, Vec::<String>::new());
+        // A name no entry can have keeps the default, and is reported.
+        let wanted =
+            "term takes \"auto\" or the name of a terminfo entry, such as \"xterm-256color\"";
+        for text in ["\"\"", "\"xterm rappel\"", "\"../xterm\""] {
+            let (settings, problems) = read(&format!("term {text}"));
+            assert_eq!(settings.term, None, "{text}");
+            assert_eq!(problems, [format!("1:6: {wanted}")], "{text}");
         }
     }
 
