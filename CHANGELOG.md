@@ -47,6 +47,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   term "xterm-256color"
   ```
 
+- **Restart.** `rappel restart` ends rappel and starts it again, hidden,
+  with its tabs back as after a quit, such as to run a new build. It asks
+  first when a program runs in a tab other than the one you type it in,
+  unless `confirm-close #false`. Only a rappel that its systemd unit
+  started comes back, as `cargo xtask install-dev` sets it up, and when
+  none runs, the command starts one, hidden. A rappel from before this
+  release does not know the command, so restart it once with
+  `systemctl --user restart app-io.rbk.rappel.service`.
+
 ## [0.2.0] - 2026-11-28
 
 ### Changed
