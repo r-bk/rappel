@@ -168,6 +168,18 @@ pub fn default_band(session: &Session) -> [i32; 4] {
     [x + (width - band_width) / 2, y, band_width, band_height]
 }
 
+// Waits until rappel has bound its hotkey. GNOME stores the shortcut in
+// the settings file of the session, so a setting that a test changes
+// before then can go back to its old value.
+pub fn wait_for_hotkey(session: &mut Session, rappel: &mut Client) {
+    session
+        .wait_for("the hotkey to be bound", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(logged(session.dir(), "the hotkey is bound").then_some(()))
+        })
+        .unwrap();
+}
+
 pub fn logged(dir: &Path, text: &str) -> bool {
     fs::read_to_string(dir.join("log").join("rappel")).is_ok_and(|log| log.contains(text))
 }
@@ -294,12 +306,7 @@ impl Band {
     ) -> Band {
         let desktop = session.frame().unwrap();
         let mut rappel = start_with(session, &[], vars);
-        session
-            .wait_for("the hotkey to be bound", |session| {
-                assert!(!rappel.has_exited(), "rappel exited");
-                Ok(logged(session.dir(), "the hotkey is bound").then_some(()))
-            })
-            .unwrap();
+        wait_for_hotkey(session, &mut rappel);
         let window = rappel_window(session).unwrap().unwrap();
         let [x, y, ..] = default_band(session);
         let block = ((x + 3) as u32, (y + 3) as u32);

@@ -2,7 +2,10 @@ mod common;
 
 use std::{fs, path::Path, thread, time::Duration};
 
-use common::{close, configure, default_band, lavapipe, logs, rgb, session, start_with, theme};
+use common::{
+    close, configure, default_band, lavapipe, logs, rgb, session, start_with, theme,
+    wait_for_hotkey,
+};
 use rappel_harness::Session;
 
 const KEY_EQUAL: u32 = 13;
@@ -189,6 +192,8 @@ fn follows_the_input_sources_of_the_desktop() {
     let mut rappel = start_with(&mut session, &[], [("VK_DRIVER_FILES", lavapipe())]);
     thread::sleep(Duration::from_millis(500));
     assert!(!takes_text(&session));
+    // Wait until rappel has bound its hotkey, before a setting changes.
+    wait_for_hotkey(&mut session, &mut rappel);
     // An input method among the sources turns text input on.
     set_sources(&session, "[['xkb', 'us'], ['ibus', 'mozc-jp']]");
     session

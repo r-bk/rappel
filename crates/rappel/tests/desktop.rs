@@ -4,6 +4,7 @@ use std::{fs, path::Path};
 
 use common::{
     Band, changed, close, default_band, lavapipe, logged_line, logs, rgb, session, start_with,
+    wait_for_hotkey,
 };
 use rappel_harness::{Area, Session};
 
@@ -135,6 +136,8 @@ fn follows_the_style_and_the_accent() {
             Ok(reported(&schemes, b"\x1b[?997;1n").then_some(()))
         })
         .unwrap();
+    // Wait until rappel has bound its hotkey, before a setting changes.
+    wait_for_hotkey(&mut session, &mut rappel);
     // GNOME's Default style turns the band light, the cursor takes the
     // darker blue of the light style, and the script gets a report.
     session
@@ -199,6 +202,8 @@ fn follows_the_font_and_the_text_size() {
             Ok(sizes(&path).first().copied())
         })
         .unwrap();
+    // Wait until rappel has bound its hotkey, before a setting changes.
+    wait_for_hotkey(&mut session, &mut rappel);
     // The font at twice its size gives the grid fewer than 60% of its rows
     // and columns.
     session

@@ -12,7 +12,7 @@ use std::{
 use common::{
     BAND_LINE, Band, PADDING, PADDING_BOTTOM, changed, click_below_the_band, configure,
     default_band, lavapipe, logged, logs, rappel_window, reference_client, run, sample, session,
-    start, start_with, striped_client, theme,
+    start, start_with, striped_client, theme, wait_for_hotkey,
 };
 use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::RasterKind;
@@ -783,6 +783,8 @@ fn pastes_the_selection_with_a_middle_click() {
         pixels.iter().all(|&pixel| close(pixel, background())),
         "the middle click pasted"
     );
+    // Wait until rappel has bound its hotkey, before a setting changes.
+    wait_for_hotkey(&mut session, &mut rappel);
     // Turn primary paste on, and wait until rappel follows.
     session
         .set_flag(
