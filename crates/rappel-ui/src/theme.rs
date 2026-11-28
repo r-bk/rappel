@@ -1,6 +1,9 @@
 use rappel_vt::ColorScheme;
 
-use crate::{Palette, Rgba};
+use crate::{
+    Palette, Rgba,
+    themes::{Colors, ThemeName, rgb},
+};
 
 const BLUE: [u8; 3] = [0x35, 0x84, 0xe4];
 const TEAL: [u8; 3] = [0x21, 0x90, 0xa4];
@@ -183,6 +186,20 @@ impl Theme {
             colors,
         };
         Theme::build(scheme, accent, high_contrast, text)
+    }
+
+    pub fn named(name: ThemeName, accent: Option<[u8; 3]>, high_contrast: bool) -> Theme {
+        match name.colors() {
+            Colors::Gnome(scheme) => Theme::gnome(scheme, accent, high_contrast),
+            Colors::Palette(palette) => {
+                let text = TextColors {
+                    background: rgb(palette.background),
+                    ink: rgb(palette.foreground),
+                    colors: palette.colors.map(rgb),
+                };
+                Theme::build(palette.scheme, accent, high_contrast, text)
+            }
+        }
     }
 
     fn build(
@@ -664,6 +681,115 @@ mod tests {
             [about.background, about.foreground],
             [theme.palette.background, theme.palette.foreground]
         );
+    }
+
+    // Exercises a theme built on the palette of another project.
+    // Simulates Solarized Dark and Solarized Light with Ubuntu's orange
+    // accent and high contrast, and GNOME's own names.
+    #[test]
+    fn keeps_adwaitas_colors_around_another_palette() {
+        let accent = Some([0xed, 0x5b, 0x00]);
+        for (name, scheme) in [
+            (ThemeName::SolarizedDark, ColorScheme::Dark),
+            (ThemeName::SolarizedLight, ColorScheme::Light),
+        ] {
+            let theme = Theme::named(name, accent, true);
+            let gnome = Theme::gnome(scheme, accent, true);
+            // The theme takes the scheme of its palette.
+            assert_eq!(theme.scheme, scheme);
+            // The header bar, the tab bar, the tab list, the search field,
+            // the About window and the close question keep Adwaita's
+            // colors of that scheme.
+            assert_eq!(theme.strip, gnome.strip);
+            assert_eq!(theme.tab_bar, gnome.tab_bar);
+            assert_eq!(theme.tab_list, gnome.tab_list);
+            assert_eq!(theme.search, gnome.search);
+            assert_eq!(theme.about, gnome.about);
+            assert_eq!(theme.question, gnome.question);
+            // The cursor, the selection and the matches of a search keep
+            // following the accent.
+            assert_eq!(
+                [
+                    theme.cursor,
+                    theme.reverse_cursor,
+                    theme.selection,
+                    theme.found
+                ],
+                [
+                    gnome.cursor,
+                    gnome.reverse_cursor,
+                    gnome.selection,
+                    gnome.found
+                ]
+            );
+        }
+        // The terminal takes the palette's background, foreground and 16
+        // colors.
+        let dark = Theme::named(ThemeName::SolarizedDark, None, false);
+        assert_eq!(hex(dark.palette.background), "#002b36");
+        assert_eq!(hex(dark.palette.foreground), "#839496");
+        assert_eq!(
+            colors(&dark),
+            [
+                "#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198",
+                "#eee8d5", "#002b36", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4",
+                "#93a1a1", "#fdf6e3",
+            ]
+        );
+        // The selection of an unfocused window takes the palette's
+        // foreground at 10%, and in reverse video its background.
+        assert_eq!(hex(dark.unfocused_selection), "#839496/1a");
+        assert_eq!(hex(dark.reverse_unfocused_selection), "#002b36/1a");
+        let light = Theme::named(ThemeName::SolarizedLight, None, false);
+        assert_eq!(hex(light.palette.background), "#fdf6e3");
+        assert_eq!(hex(light.palette.foreground), "#657b83");
+        assert_eq!(colors(&light), colors(&dark));
+        // GNOME's names give GNOME's themes.
+        assert_eq!(
+            Theme::named(ThemeName::GnomeDark, accent, true),
+            Theme::gnome(ColorScheme::Dark, accent, true)
+        );
+        assert_eq!(
+            Theme::named(ThemeName::GnomeLight, accent, true),
+            Theme::gnome(ColorScheme::Light, accent, true)
+        );
+    }
+
+    // Exercises the scheme of every built-in palette.
+    // Simulates a palette given the wrong scheme, which would put a dark
+    // terminal under Adwaita's light tab bar.
+    #[test]
+    fn gives_every_palette_the_scheme_of_its_background() {
+        for name in [
+            ThemeName::SolarizedDark,
+            ThemeName::SolarizedLight,
+            ThemeName::TangoDark,
+            ThemeName::TangoLight,
+            ThemeName::Ubuntu,
+            ThemeName::Dracula,
+            ThemeName::Nord,
+            ThemeName::GruvboxDark,
+            ThemeName::GruvboxLight,
+            ThemeName::CatppuccinMocha,
+            ThemeName::CatppuccinLatte,
+            ThemeName::TokyoNight,
+            ThemeName::TokyoNightDay,
+            ThemeName::OneDark,
+            ThemeName::OneLight,
+            ThemeName::GithubDarkDefault,
+            ThemeName::GithubLightDefault,
+        ] {
+            let theme = Theme::named(name, None, false);
+            let Rgba { r, g, b, .. } = theme.palette.background;
+            // A background darker than the middle of oklab's lightness is
+            // a dark palette.
+            let scheme = if oklab([r, g, b])[0] < 0.5 {
+                ColorScheme::Dark
+            } else {
+                ColorScheme::Light
+            };
+            assert_eq!(theme.scheme, scheme, "{name:?}");
+        }
     }
 
     // Exercises the cursor's standalone color for accents of the desktop.

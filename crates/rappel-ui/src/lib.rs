@@ -15,6 +15,7 @@ mod tab_menu;
 mod tab_name;
 mod terminal;
 mod theme;
+mod themes;
 mod tooltip;
 mod window;
 
@@ -38,5 +39,6 @@ pub use theme::{
     AboutColors, ButtonColors, QuestionColors, SearchColors, StripColors, TabBarColors,
     TabListColors, Theme,
 };
+pub use themes::ThemeName;
 pub use tooltip::TooltipView;
 pub use window::{FrameStyle, WINDOW_MARGIN, WINDOW_RADIUS, WindowState};
