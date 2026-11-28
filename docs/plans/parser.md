@@ -743,9 +743,9 @@ as their windows go:
 | foot      | 38.9 to 40.3 ms  | 17.8 to 17.9 ms | 6.2 to 6.3 ms       | 6.9 to 7.4 ms    |
 | Alacritty | 96.7 to 100.3 ms | 17.6 to 17.7 ms | 5.9 to 6.2 ms       | 6.8 to 7.5 ms    |
 
-In frame pacing rappel fell behind: each run held an interval of 41 to
-44 ms, where step 19 of the terminal plan measured a longest interval of
-17.1 to 17.2 ms and 60.0 frames a second.
+In frame pacing each run of rappel held one interval of 41 to 44 ms,
+where step 19 of the terminal plan measured a longest interval of 17.1
+to 17.2 ms and 60.0 frames a second.
 
 | Client    | Frames a second | Interval, p95   | Longest interval |
 | --------- | --------------- | --------------- | ---------------- |
@@ -759,7 +759,7 @@ The parser did not bring that interval. rappel alone, built from step 8
 and from 9d65013f70, the last commit before step 2, ran three times each
 in turn with a flood of 3 s. After the 5 starts and 40 keys of the runs
 above both builds held such an interval in every run, and after 1 start
-and 5 keys neither did. What brings it was not traced.
+and 5 keys neither did.
 
 | Build      | Before the flood  | Frames a second | Longest interval |
 | ---------- | ----------------- | --------------- | ---------------- |
@@ -767,6 +767,32 @@ and 5 keys neither did. What brings it was not traced.
 | step 8     | 1 start, 5 keys   | 60.0            | 17.0 to 17.1 ms  |
 | 9d65013f70 | 5 starts, 40 keys | 59.4 to 59.6    | 37.5 to 49.5 ms  |
 | step 8     | 5 starts, 40 keys | 59.4 to 59.5    | 42.0 to 49.0 ms  |
+
+GNOME Shell brings it, about 20 s after it starts, in every session of
+the harness that recorded that time. Three more runs in one sitting
+recorded 12 s of frames, with `--flood 12000`, after the same 5 starts
+and 40 keys, with rappel built from 0.2.0, which holds the code of step
+8, and through a build of `measure` that also printed when each
+recording began and where its long intervals fell. Every client whose
+recording covered the time 19.6 to 20.5 s after GNOME Shell logged that
+it started held one interval of 32 to 59 ms there. In each run the
+recording of Ptyxis began after the intervals of the other clients, 20.3
+to 20.8 s after that log line, and held none. Going by when these
+recordings began, the 3 s recordings of rappel above covered that time,
+while those of foot, Alacritty and the reference client ended before it.
+A build of rappel that logged its frame callbacks showed the callback of
+GNOME Shell coming 41 to 45 ms after rappel asked for it. What GNOME
+Shell does then was not traced. Over 12 s, by the median of the three
+runs, rappel shows 59.9 frames a second, foot 59.8 and Alacritty 59.9,
+so rappel is on par:
+
+| Client    | Recording begins | Frames a second | Interval, p95   | Longest interval |
+| --------- | ---------------- | --------------- | --------------- | ---------------- |
+| Reference | 13.2 to 13.3 s   | 59.9            | 16.9 to 17.0 ms | 31.7 to 36.8 ms  |
+| rappel    | 17.9 to 18.5 s   | 59.9            | 16.8 ms         | 43.4 to 46.8 ms  |
+| Ptyxis    | 20.3 to 20.8 s   | 60.0            | 16.9 ms         | 18.9 to 24.4 ms  |
+| foot      | 13.4 s           | 59.8 to 59.9    | 16.9 to 17.0 ms | 34.3 to 52.8 ms  |
+| Alacritty | 14.1 s           | 59.8 to 59.9    | 16.9 ms         | 43.8 to 58.7 ms  |
 
 vtebench ran at the grid of the band, now 127 by 31, since the band takes
 80% of the height of the work area (vision 8.3), where step 19 of the

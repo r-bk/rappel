@@ -1339,9 +1339,11 @@ rappel types behind foot. With keyboard layouts alone it stays on par in
 typing (`docs/plans/daily.md`, Measurements). Step 8 of the parser plan,
 with keyboard layouts alone, left rappel on par in typing and under 10 of
 the 12 benchmarks, all but `scrolling` and `scrolling_bottom_region`, and
-behind in frame pacing, where one interval of 41 to 44 ms in each run
-brought it to 59.4 to 59.5 frames a second. The build before the parser
-holds that interval too (`docs/plans/parser.md`, Measurements).
+on par in frame pacing over 12 s of frames. Over 3 s of frames each run
+of rappel held one interval of 41 to 44 ms, which GNOME Shell brings
+about 20 s after it starts in a session of the harness, a time that the
+3 s recordings of the other terminals did not cover
+(`docs/plans/parser.md`, Measurements).
 
 ## 18. Security
 
