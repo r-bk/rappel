@@ -75,7 +75,6 @@ mod tests {
     use rappel_pty::{Shell, Size};
 
     use super::*;
-    use crate::SPAWN;
 
     const WAIT: Duration = Duration::from_secs(10);
 
@@ -141,10 +140,7 @@ mod tests {
             ("PATH".into(), "/usr/bin:/bin".into()),
             ("LANG".into(), "C.UTF-8".into()),
         ];
-        let shell = {
-            let _spawning = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
-            Shell::spawn(env, Size { cols: 80, rows: 24 }, None).unwrap()
-        };
+        let shell = Shell::spawn(env, Size { cols: 80, rows: 24 }, None).unwrap();
         let pid = shell.pid();
         let wait = |what: &str, done: &dyn Fn(Option<Busy>) -> bool| {
             let deadline = Instant::now() + WAIT;

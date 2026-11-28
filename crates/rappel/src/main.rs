@@ -26,8 +26,6 @@ mod errors {
     tighterror::include_errors!(errors);
 }
 
-#[cfg(test)]
-use std::sync::Mutex;
 use std::{
     collections::VecDeque,
     ffi::OsString,
@@ -99,9 +97,6 @@ const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
        rappel toggle [--config <path>]
        rappel quit
        rappel config defaults";
-
-#[cfg(test)]
-static SPAWN: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sync {
