@@ -249,6 +249,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   style, and an unfocused selection the background at 10%, so that both
   contrast with the swapped background. The About window takes the view
   colors of libadwaita, not those of the terminal.
+- `Theme::named` builds the theme of a built-in palette of another project
+  (`themes.rs`): the terminal takes the palette's colors, and the chrome
+  the colors that `Theme::gnome` gives for the palette's own scheme. The
+  cursor and the selection keep following the accent.
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the
   terminal view adds is opaque: the selection colors of the theme are

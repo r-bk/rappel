@@ -18,6 +18,99 @@
   Copyright (c) 2025, Florian Müllner
   ```
 
+## Atom One Dark Terminal
+
+- Project: Atom One Dark Terminal, https://github.com/nathanbuchar/atom-one-dark-terminal
+- Commit: `5e83e6ea0643ea57b44fedad76fd63bcf00d4aaf`
+- Files: `COLORS`. Its colors of One Dark and One Light are copied to
+  `crates/rappel-ui/src/themes.rs`.
+- License: ISC
+- Copyright and license:
+
+  ```text
+  ISC License
+
+  Copyright (c) 2016, Nathan Buchar
+
+  Permission to use, copy, modify, and/or distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+  ```
+
+## Catppuccin
+
+- Project: Catppuccin palette, https://github.com/catppuccin/palette
+- Commit: `07d02aa110ef9eb7e7427afca5c73ba9cf7f8ebd`, tag v1.8.0
+- Files: `palette.json`. The colors `base` and `text` and the `ansiColors` of
+  its Mocha and Latte flavors are copied to `crates/rappel-ui/src/themes.rs`.
+- License: MIT
+- Copyright and license:
+
+  ```text
+  MIT License
+
+  Copyright (c) 2021 Catppuccin
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
+
+## Dracula
+
+- Project: Dracula for Ghostty, https://github.com/dracula/ghostty
+- Commit: `b0e64590232331d9837c82cc1c5138e11ea39f76`
+- Files: `dracula`. Its background, foreground and 16 colors are copied to
+  `crates/rappel-ui/src/themes.rs`.
+- License: MIT
+- Copyright and license:
+
+  ```text
+  MIT License
+
+  Copyright (c) 2023 Dracula Theme
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
+
 ## foot
 
 - Project: foot, https://codeberg.org/dnkl/foot
@@ -96,6 +189,120 @@
   MIT License
 
   Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
+
+## GitHub VS Code theme
+
+- Project: GitHub VS Code theme, https://github.com/primer/github-vscode-theme
+- Commit: `cd78e5e4e7bcf132a6f428ae0f32264bb1b729cf`
+- Files: `src/theme.js` and `src/colors.js`. The terminal colors, the
+  foreground and the editor background of its GitHub Dark Default and
+  GitHub Light Default themes are copied to `crates/rappel-ui/src/themes.rs`, with the values
+  of Primer Primitives that they name.
+- License: MIT
+- Copyright and license:
+
+  ```text
+  MIT License
+
+  Copyright (c) 2020 Primer
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
+
+## Gruvbox
+
+- Project: gruvbox, https://github.com/gruvbox-community/gruvbox
+- Commit: `180ad85971343df68be3422a5630fa84e45a9ab2`
+- Files: `colors/gruvbox.vim`. Its terminal colors and its `Normal` colors, for
+  the dark and the light background with the medium contrast, are copied
+  to `crates/rappel-ui/src/themes.rs`.
+- Original: gruvbox by Pavel Pertsev, https://github.com/morhetz/gruvbox,
+  which the project above forks. It has no license file. Its `README.md`
+  at commit `ef8864bb42bf244f0295d1c5a403b27e3d139695` ends with:
+
+  ```text
+  License
+  -------
+  [MIT/X11][]
+
+     [MIT/X11]: https://en.wikipedia.org/wiki/MIT_License
+  ```
+
+- License: MIT
+- Copyright and license:
+
+  ```text
+  MIT License
+
+  Copyright (c) 2018 Pavel Pertsev
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
+
+## Nord
+
+- Project: Nord for Alacritty, https://github.com/nordtheme/alacritty
+- Commit: `9949642f3903e8fcb62bfc03f09410e3d78440c2`
+- Files: `src/nord.yaml`. Its background, foreground and 16 colors are copied
+  to `crates/rappel-ui/src/themes.rs`.
+- License: MIT
+- Copyright and license:
+
+  ```text
+  MIT License (MIT)
+
+  Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de)
 
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal
@@ -254,6 +461,85 @@
   Copyright 2024 The Noto Project Authors (https://github.com/notofonts/hebrew)
   ```
 
+## Primer Primitives
+
+- Project: Primer Primitives, https://github.com/primer/primitives
+- Commit: `f82864eb33c37f8624704bd996bc21b97d3c311b`, tag v7.10.0, the version
+  that the GitHub VS Code theme above uses
+- Files: `data/colors/themes/dark.ts`, `data/colors/themes/light.ts`,
+  `data/colors/vars/component_dark.ts` and
+  `data/colors/vars/component_light.ts`. The values of the colors that
+  the GitHub VS Code theme names are copied to `crates/rappel-ui/src/themes.rs`.
+- License: MIT
+- Copyright and license:
+
+  ```text
+  The MIT License (MIT)
+
+  Copyright (c) 2018 GitHub Inc.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
+
+## Solarized
+
+- Project: Solarized, https://github.com/altercation/solarized
+- Commit: `62f656a02f93c5190a8753159e34b385588d5ff3`
+- Files: `README.md`. The 16 terminal colors of its table, and the background
+  and body text of its dark and light modes, are copied to
+  `crates/rappel-ui/src/themes.rs`.
+- License: MIT
+- Copyright and license:
+
+  ```text
+  Copyright (c) 2011 Ethan Schoonover
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  THE SOFTWARE.
+  ```
+
+## Tokyo Night
+
+- Project: Tokyo Night for Neovim, https://github.com/folke/tokyonight.nvim
+- Commit: `cdc07ac78467a233fd62c493de29a17e0cf2b2b6`
+- Files: `extras/iterm/tokyonight_night.itermcolors` and
+  `extras/iterm/tokyonight_day.itermcolors`. Their background, foreground
+  and 16 colors are copied to `crates/rappel-ui/src/themes.rs`.
+- License: Apache License 2.0, full text, `LICENSE` of that commit, in
+  `crates/rappel-ui/licenses/TokyoNight-LICENSE.txt`. The project has no
+  `NOTICE` file, and its license names no copyright holder.
+
 ## Unicode Character Database
 
 - Project: Unicode Character Database, https://www.unicode.org/ucd/
@@ -319,10 +605,11 @@
     and to Rust in the CPU reference of
     `crates/rappel-render/tests/offscreen.rs`. Their table of gamma ratios
     is copied to `crates/rappel-render/src/correction.rs`.
-  - `src/cascadia/TerminalSettingsModel/defaults.json`. The 16 colors and
-    the background of its Tango Dark scheme are copied to
-    `crates/rappel-ui/src/palette.rs`, where colors 1 to 7 are moved a
-    fifth of the way to colors 9 to 15.
+  - `src/cascadia/TerminalSettingsModel/defaults.json`. The background,
+    the foreground and the 16 colors of its Tango Dark and Tango Light
+    schemes are copied to `crates/rappel-ui/src/themes.rs`. The Ubuntu
+    palette there takes the same 16 colors with Tango's `#2e3436` as
+    color 0.
 - License: MIT
 - Copyright and license:
 
