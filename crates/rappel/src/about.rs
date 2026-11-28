@@ -83,7 +83,7 @@ impl About {
             lines: lines.iter().map(version::text).collect(),
             view: AboutView::new(TITLE, lines, theme),
             painter: Painter::default(),
-            background: theme.palette.background,
+            background: theme.about.background,
             focused: false,
             high_contrast,
             strip: Strip::new(double_click),
@@ -124,7 +124,7 @@ impl About {
         high_contrast: bool,
     ) -> Result<(), rappel_text::Error> {
         self.view.set_theme(theme);
-        self.background = theme.palette.background;
+        self.background = theme.about.background;
         self.high_contrast = high_contrast;
         if self.configured && platform.is_about_open() {
             self.draw(platform, fonts)?;

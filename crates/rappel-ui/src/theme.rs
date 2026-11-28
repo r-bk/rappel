@@ -84,6 +84,8 @@ pub struct SearchColors {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AboutColors {
+    pub background: Rgba,
+    pub foreground: Rgba,
     pub hover: Rgba,
     pub active: Rgba,
     pub ring: Rgba,
@@ -127,58 +129,78 @@ pub struct Theme {
     pub question: QuestionColors,
 }
 
+struct TextColors {
+    background: Rgba,
+    ink: Rgba,
+    colors: [Rgba; 16],
+}
+
 impl Theme {
     pub fn gnome(scheme: ColorScheme, accent: Option<[u8; 3]>, high_contrast: bool) -> Theme {
-        let accent = accent.unwrap_or(BLUE);
         let teal = Rgba::opaque(TEAL[0], TEAL[1], TEAL[2]);
-        let (background, ink, headerbar, backdrop, colors) = match scheme {
+        let (background, ink) = view(scheme);
+        let colors = match scheme {
+            ColorScheme::Dark => [
+                DARK_3,
+                RED_2,
+                GREEN_5,
+                YELLOW_5,
+                BLUE_3,
+                PURPLE_2,
+                teal,
+                LIGHT_3,
+                DARK_1,
+                RED_1,
+                GREEN_2,
+                YELLOW_2,
+                BLUE_1,
+                PURPLE_1,
+                standalone(TEAL, scheme),
+                LIGHT_1,
+            ],
+            ColorScheme::Light => [
+                DARK_4,
+                RED_4,
+                GREEN_5,
+                YELLOW_5,
+                BLUE_4,
+                PURPLE_4,
+                standalone(TEAL, scheme),
+                LIGHT_5,
+                DARK_1,
+                RED_2,
+                GREEN_4,
+                YELLOW_4,
+                BLUE_3,
+                PURPLE_2,
+                teal,
+                LIGHT_3,
+            ],
+        };
+        let text = TextColors {
+            background,
+            ink,
+            colors,
+        };
+        Theme::build(scheme, accent, high_contrast, text)
+    }
+
+    fn build(
+        scheme: ColorScheme,
+        accent: Option<[u8; 3]>,
+        high_contrast: bool,
+        text: TextColors,
+    ) -> Theme {
+        let accent = accent.unwrap_or(BLUE);
+        let (background, ink) = view(scheme);
+        let (headerbar, backdrop) = match scheme {
             ColorScheme::Dark => (
-                Rgba::opaque(0x1d, 0x1d, 0x20),
-                Rgba::opaque(0xff, 0xff, 0xff),
                 Rgba::opaque(0x2e, 0x2e, 0x32),
                 Rgba::opaque(0x22, 0x22, 0x26),
-                [
-                    DARK_3,
-                    RED_2,
-                    GREEN_5,
-                    YELLOW_5,
-                    BLUE_3,
-                    PURPLE_2,
-                    teal,
-                    LIGHT_3,
-                    DARK_1,
-                    RED_1,
-                    GREEN_2,
-                    YELLOW_2,
-                    BLUE_1,
-                    PURPLE_1,
-                    standalone(TEAL, scheme),
-                    LIGHT_1,
-                ],
             ),
             ColorScheme::Light => (
                 Rgba::opaque(0xff, 0xff, 0xff),
-                translucent(SHADE, 0.8),
-                Rgba::opaque(0xff, 0xff, 0xff),
                 Rgba::opaque(0xfa, 0xfa, 0xfb),
-                [
-                    DARK_4,
-                    RED_4,
-                    GREEN_5,
-                    YELLOW_5,
-                    BLUE_4,
-                    PURPLE_4,
-                    standalone(TEAL, scheme),
-                    LIGHT_5,
-                    DARK_1,
-                    RED_2,
-                    GREEN_4,
-                    YELLOW_4,
-                    BLUE_3,
-                    PURPLE_2,
-                    teal,
-                    LIGHT_3,
-                ],
             ),
         };
         let opposite = match scheme {
@@ -250,15 +272,15 @@ impl Theme {
         Theme {
             scheme,
             palette: Palette {
-                foreground: over(ink, background),
-                background,
-                colors,
+                foreground: over(text.ink, text.background),
+                background: text.background,
+                colors: text.colors,
             },
             cursor: standalone(accent, scheme),
             reverse_cursor: standalone(accent, opposite),
             selection: translucent(accent, 0.3),
-            unfocused_selection: faded(ink, 0.1),
-            reverse_unfocused_selection: faded(background, 0.1),
+            unfocused_selection: faded(text.ink, 0.1),
+            reverse_unfocused_selection: faded(text.background, 0.1),
             found: translucent(accent, 0.3),
             strip: StripColors {
                 background: headerbar,
@@ -290,6 +312,8 @@ impl Theme {
                 error: destructive,
             },
             about: AboutColors {
+                background,
+                foreground: over(ink, background),
                 hover: faded(ink, 0.07),
                 active: faded(ink, 0.16),
                 ring: if high_contrast {
@@ -329,6 +353,16 @@ impl Theme {
                 destructive_focus: faded(destructive, if high_contrast { 0.8 } else { 0.5 }),
             },
         }
+    }
+}
+
+fn view(scheme: ColorScheme) -> (Rgba, Rgba) {
+    match scheme {
+        ColorScheme::Dark => (
+            Rgba::opaque(0x1d, 0x1d, 0x20),
+            Rgba::opaque(0xff, 0xff, 0xff),
+        ),
+        ColorScheme::Light => (Rgba::opaque(0xff, 0xff, 0xff), translucent(SHADE, 0.8)),
     }
 }
 
@@ -535,6 +569,12 @@ mod tests {
             [about.toast, about.toast_text].map(hex),
             ["#505053", "#ffffff"]
         );
+        // The About window takes the colors of libadwaita's views, which
+        // the GNOME themes give the terminal too.
+        assert_eq!(
+            [about.background, about.foreground],
+            [theme.palette.background, theme.palette.foreground]
+        );
     }
 
     // Exercises the light theme of GNOME.
@@ -619,6 +659,10 @@ mod tests {
         assert_eq!(
             [about.toast, about.toast_text].map(hex),
             ["#505053", "#ffffff"]
+        );
+        assert_eq!(
+            [about.background, about.foreground],
+            [theme.palette.background, theme.palette.foreground]
         );
     }
 

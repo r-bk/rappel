@@ -247,7 +247,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   in oklab as libadwaita does, clamping the channels that leave sRGB. In
   reverse video the cursor takes the standalone color of the opposite
   style, and an unfocused selection the background at 10%, so that both
-  contrast with the swapped background.
+  contrast with the swapped background. The About window takes the view
+  colors of libadwaita, not those of the terminal.
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the
   terminal view adds is opaque: the selection colors of the theme are

@@ -45,8 +45,8 @@ impl AboutView {
     pub fn new(title: &str, lines: Vec<AboutLine>, theme: &Theme) -> Self {
         AboutView {
             lines,
-            color: theme.palette.foreground,
-            background: theme.palette.background,
+            color: theme.about.foreground,
+            background: theme.about.background,
             colors: theme.about,
             strip: StripView::new(title, false, theme.strip),
             hover: None,
@@ -62,8 +62,8 @@ impl AboutView {
     }
 
     pub fn set_theme(&mut self, theme: &Theme) {
-        self.color = theme.palette.foreground;
-        self.background = theme.palette.background;
+        self.color = theme.about.foreground;
+        self.background = theme.about.background;
         self.colors = theme.about;
         self.strip.set_colors(theme.strip);
     }
@@ -382,7 +382,7 @@ mod tests {
         assert!(
             body.glyphs
                 .iter()
-                .all(|glyph| glyph.color == theme.palette.foreground)
+                .all(|glyph| glyph.color == theme.about.foreground)
         );
         assert!(body.backgrounds.is_empty() && body.corners.is_empty());
         assert!(notice.backgrounds.is_empty() && notice.glyphs.is_empty());
@@ -401,7 +401,7 @@ mod tests {
         assert!(
             body.glyphs
                 .iter()
-                .all(|glyph| glyph.color == light.palette.foreground)
+                .all(|glyph| glyph.color == light.about.foreground)
         );
     }
 
@@ -582,7 +582,7 @@ mod tests {
             .step_by(4)
             .map(|corner| corner.color)
             .collect();
-        let fill = theme::over(theme.about.hover, theme.palette.background);
+        let fill = theme::over(theme.about.hover, theme.about.background);
         assert_eq!(colors, [theme::over(theme.about.ring, fill), fill]);
         let ring = body.corners[0];
         let inner = body.corners[4];
