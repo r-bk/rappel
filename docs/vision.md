@@ -1079,6 +1079,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
   `*-256color`
   ([skel.bashrc](https://salsa.debian.org/debian/bash/-/blob/db283bfd177f12da96dcb251e74d8d9a059336da/debian/skel.bashrc#L39-41)),
   and `force_color_prompt=yes` in it brings the color back.
+- `term` in `config.kdl` names the TERM of the shells of new tabs, or
+  takes `"auto"`, the default, for the choice above.
 
 ## 12. PTY and processes
 

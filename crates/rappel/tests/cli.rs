@@ -29,8 +29,8 @@ fn prints_the_defaults() {
     // opacity, the blur, the color scheme, the themes and, commented out,
     // the font group, since the font follows the desktop, in the
     // appearance group, then
-    // hide-on-focus-loss, confirm-close, restore-tabs, input-method, the
-    // log level and the keys group.
+    // hide-on-focus-loss, confirm-close, restore-tabs, input-method, term,
+    // the log level and the keys group.
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
@@ -42,7 +42,7 @@ fn prints_the_defaults() {
         text.contains(
             "    opacity 1.0\n    blur #false\n    color-scheme \"system\"\n    theme light=\"gnome-light\" dark=\"gnome-dark\"\n\
              \x20   /-font {\n        family \"Adwaita Mono\"\n        size 11\n    }\n}\n\
-             hide-on-focus-loss #true\nconfirm-close #true\nrestore-tabs #true\ninput-method \"auto\"\nlog-level \"warn\"\nkeys {\n"
+             hide-on-focus-loss #true\nconfirm-close #true\nrestore-tabs #true\ninput-method \"auto\"\nterm \"auto\"\nlog-level \"warn\"\nkeys {\n"
         ),
         "{text}"
     );
@@ -63,6 +63,7 @@ fn prints_the_defaults() {
     assert!(root.setting("confirm-close").is_some());
     assert!(root.setting("restore-tabs").is_some());
     assert!(root.setting("input-method").is_some());
+    assert!(root.setting("term").is_some());
     assert!(root.setting("log-level").is_some());
     assert!(!root.group("keys").nodes("bind").is_empty());
     let theme = appearance.group("theme");

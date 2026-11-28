@@ -442,7 +442,12 @@ fn run(
         };
         let grid = grid_size(&mut fonts, estimate)?;
         cells = Some(grid);
-        let started = first_tabs(saved.take(), grid, (colors, &theme, focused), links)?;
+        let started = first_tabs(
+            saved.take(),
+            (grid, settings.term()),
+            (colors, &theme, focused),
+            links,
+        )?;
         (tabs, active) = started;
         moves.reset(tabs.len(), Instant::now());
     }
@@ -1461,7 +1466,12 @@ fn run(
             let grid = grid_size(&mut fonts, frame)?;
             if cells.replace(grid) != Some(grid) {
                 if tabs.is_empty() {
-                    let started = first_tabs(saved.take(), grid, (colors, &theme, focused), links)?;
+                    let started = first_tabs(
+                        saved.take(),
+                        (grid, settings.term()),
+                        (colors, &theme, focused),
+                        links,
+                    )?;
                     (tabs, active) = started;
                     moves.reset(tabs.len(), Instant::now());
                 } else {
@@ -1485,13 +1495,19 @@ fn run(
                         continue;
                     };
                     let dir = tabs.get(active).and_then(Tab::working_directory);
-                    let started = start_tab((grid, dir.as_deref()), colors, &theme, focused, links)
+                    let started = start_tab(
+                        (grid, dir.as_deref(), settings.term()),
+                        colors,
+                        &theme,
+                        focused,
+                        links,
+                    )
                         .or_else(|error| {
                             tracing::info!(
                                 %error,
                                 "the new tab cannot start in the directory of the current one, so it starts in rappel's"
                             );
-                            start_tab((grid, None), colors, &theme, focused, links)
+                            start_tab((grid, None, settings.term()), colors, &theme, focused, links)
                         });
                     match started {
                         Ok(started) => {
@@ -1682,7 +1698,13 @@ fn run(
         }
         if let (true, false, Some(grid)) = (respawn, toggle.is_hiding(), cells) {
             let shown = !toggle.is_hidden();
-            let started = start_tab((grid, None), colors, &theme, focused, links)?;
+            let started = start_tab(
+                (grid, None, settings.term()),
+                colors,
+                &theme,
+                focused,
+                links,
+            )?;
             started.io.set_visible(shown);
             tabs.clear();
             tabs.push(started);
@@ -1877,7 +1899,7 @@ fn run(
 }
 
 fn start_tab(
-    start: (Size, Option<&Path>),
+    start: (Size, Option<&Path>, &str),
     colors: Colors,
     theme: &Theme,
     focused: bool,
@@ -1908,7 +1930,7 @@ fn read_session(store: &Store) -> Session {
 
 fn first_tabs(
     saved: Option<Session>,
-    grid: Size,
+    (grid, term): (Size, &str),
     (colors, theme, focused): (Colors, &Theme, bool),
     links: (&Waker, &Scopes),
 ) -> Result<(Vec<Tab>, usize), Error> {
@@ -1917,13 +1939,13 @@ fn first_tabs(
     let mut tabs = Vec::new();
     for kept in saved.tabs {
         let dir = session::restore_directory(kept.directory, home.clone());
-        let started =
-            start_tab((grid, dir.as_deref()), colors, theme, focused, links).or_else(|error| {
+        let started = start_tab((grid, dir.as_deref(), term), colors, theme, focused, links)
+            .or_else(|error| {
                 tracing::info!(
                     %error,
                     "a restored tab cannot start in its directory, so it starts in rappel's"
                 );
-                start_tab((grid, None), colors, theme, focused, links)
+                start_tab((grid, None, term), colors, theme, focused, links)
             });
         match started {
             Ok(mut tab) => {
@@ -1935,7 +1957,7 @@ fn first_tabs(
         }
     }
     if tabs.is_empty() {
-        let tab = start_tab((grid, None), colors, theme, focused, links)?;
+        let tab = start_tab((grid, None, term), colors, theme, focused, links)?;
         return Ok((vec![tab], 0));
     }
     tracing::info!(
