@@ -67,11 +67,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   reading until `DESKTOP_WAIT` after the start of the thread, and takes
   GNOME's defaults when none comes, before it sets up the fonts. The `theme`
   setting names the theme of each style, or one for both; GNOME's Default
-  style counts as light. A built-in palette of another project brings its
-  own scheme, which decides the colors around the terminal and the reports
-  of mode 2031, also when it is named for the other style. A change of the
-  style, the accent or the contrast that changes the theme recolors the
-  terminal, the tab bar, the window buttons, the tab list and the About
+  style counts as light. `color-scheme` takes the desktop's style with
+  `system`, the default, or pins `light` or `dark`, whose theme stays
+  whatever the desktop's style. A built-in palette of another project brings
+  its own scheme, which decides the colors around the terminal and the
+  reports of mode 2031, also when it is named for the other style. A change
+  of the style, the accent or the contrast that changes the theme recolors
+  the terminal, the tab bar, the window buttons, the tab list and the About
   window, and gives the terminal its new colors, so that the replies to OSC
   10 and 11 and the reports of mode 2031 follow. The harness tests start
   their session in the dark style, with Ubuntu Mono 13 in subpixel text.
@@ -138,10 +140,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   the XDG path that cannot be read, and any file that does not parse,
   leaves every default, and a wrong value leaves the default of its
   setting. The `appearance` group holds the placement, the opacity, the
-  blur, the themes and the font, and `hide-on-focus-loss`,
-  `confirm-close`, `restore-tabs`, `input-method` and `log-level` stay at
-  the top level (vision 15). The opacity and the blur apply in both
-  modes, the placement and `hide-on-focus-loss` to the band alone.
+  blur, the color scheme, the themes and the font, and
+  `hide-on-focus-loss`, `confirm-close`, `restore-tabs`, `input-method`
+  and `log-level` stay at the top level (vision 15). The opacity and the
+  blur apply in both modes, the placement and `hide-on-focus-loss` to the
+  band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
