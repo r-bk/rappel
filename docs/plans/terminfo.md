@@ -1,6 +1,6 @@
 # A terminfo entry of rappel's own
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -50,4 +50,4 @@ installs the entry (vision 11).
 
 ## Progress
 
-- Steps 1 to 3: draft pull request.
+- Steps 1 to 3: merged (#248).
