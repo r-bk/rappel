@@ -34,6 +34,16 @@ pub fn foreground(shell: u32) -> Option<Busy> {
     })
 }
 
+pub fn terminal(pid: u32) -> Option<i64> {
+    let stat = fs::read(format!("/proc/{pid}/stat")).ok()?;
+    controlling_terminal(&String::from_utf8_lossy(&stat)).filter(|&terminal| terminal != 0)
+}
+
+fn controlling_terminal(stat: &str) -> Option<i64> {
+    let (_, fields) = stat.rsplit_once(')')?;
+    fields.split_whitespace().nth(4)?.parse().ok()
+}
+
 fn terminal_group(stat: &str) -> Option<i32> {
     let (_, fields) = stat.rsplit_once(')')?;
     fields.split_whitespace().nth(5)?.parse().ok()
@@ -96,6 +106,22 @@ mod tests {
         assert_eq!(terminal_group(stat), Some(-1));
         // A stat that is cut short reads as none.
         assert_eq!(terminal_group("9 (daemon) S 1"), None);
+    }
+
+    // Exercises the controlling terminal read from the stat of a process.
+    // Simulates the stat of a shell on a terminal, of one whose name holds
+    // spaces and a parenthesis, and of a process without a terminal.
+    #[test]
+    fn reads_the_controlling_terminal() {
+        // The seventh field is the device number of the terminal.
+        let stat = "4242 (bash) S 4000 4242 4242 34816 4242 4194560 1 2 3";
+        assert_eq!(controlling_terminal(stat), Some(34816));
+        let stat = "77 (my (odd) prog) R 1 77 77 34817 80 0";
+        assert_eq!(controlling_terminal(stat), Some(34817));
+        // A process without a terminal has 0 there.
+        let stat = "9 (daemon) S 1 9 9 0 -1 0";
+        assert_eq!(controlling_terminal(stat), Some(0));
+        assert_eq!(controlling_terminal("9 (daemon) S 1"), None);
     }
 
     // Exercises which programs count as shells.
@@ -161,5 +187,27 @@ mod tests {
         // An interrupt ends it, and the shell is back in the foreground.
         shell.write(b"\x03").unwrap();
         wait("the prompt again", &|busy| busy.is_none());
+    }
+
+    // Exercises the terminal that tells the tabs apart.
+    // Simulates two tabs, whose shells run on PTYs of their own, and a
+    // process that no longer exists.
+    #[test]
+    fn gives_each_shell_its_own_terminal() {
+        let env = || -> [(OsString, OsString); 2] {
+            [
+                ("SHELL".into(), "/bin/sh".into()),
+                ("PATH".into(), "/usr/bin:/bin".into()),
+            ]
+        };
+        let size = Size { cols: 80, rows: 24 };
+        let first = Shell::spawn(env(), size, None, "xterm-256color").unwrap();
+        let second = Shell::spawn(env(), size, None, "xterm-256color").unwrap();
+        // Each shell has a terminal, and not the same one.
+        let (one, two) = (terminal(first.pid()), terminal(second.pid()));
+        assert!(one.is_some() && two.is_some(), "{one:?} {two:?}");
+        assert_ne!(one, two);
+        // A process that does not exist has none.
+        assert_eq!(terminal(u32::MAX), None);
     }
 }

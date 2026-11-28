@@ -77,7 +77,7 @@ impl Toggle {
             Request::Show | Request::NewTab => false,
             Request::Hide => true,
             Request::Toggle => shown && focused,
-            Request::Quit => return Effect::Nothing,
+            Request::Quit | Request::Restart(_) => return Effect::Nothing,
         };
         let level = self.level(now);
         let (phase, action) = match self.phase {

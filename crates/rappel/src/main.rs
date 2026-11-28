@@ -93,9 +93,11 @@ const WINDOW_COLS: u32 = 80;
 const WINDOW_ROWS: u32 = 24;
 const MIN_COLS: u32 = 2;
 const QUICK_EXIT: Duration = Duration::from_secs(1);
+const RESTART_STATUS: u8 = 75;
 const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
        rappel toggle [--config <path>]
        rappel quit
+       rappel restart
        rappel config defaults";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,6 +149,12 @@ struct Press {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ending {
+    Exit,
+    Restart,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AfterExit {
     Quit,
     GiveUp,
@@ -158,11 +166,19 @@ fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let result = Command::parse(&args).and_then(|command| match command {
         Command::Run(options) => start(&options, &logging),
-        Command::Quit => quit(),
-        Command::Defaults => print_defaults(),
+        Command::Quit => end(Request::Quit).map(|()| Ending::Exit),
+        Command::Restart => end(Request::Restart(None)).map(|()| Ending::Exit),
+        Command::Defaults => print_defaults().map(|()| Ending::Exit),
     });
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(Ending::Exit) => ExitCode::SUCCESS,
+        Ok(Ending::Restart) => {
+            tracing::info!(
+                status = RESTART_STATUS,
+                "rappel exits with the status that has its systemd unit start it again"
+            );
+            ExitCode::from(RESTART_STATUS)
+        }
         Err(e) => {
             eprintln!("rappel: {e}");
             if e.category() == category::ARGS {
@@ -183,7 +199,7 @@ fn print_defaults() -> Result<(), Error> {
     Ok(())
 }
 
-fn start(options: &Options, logging: &Logging) -> Result<(), Error> {
+fn start(options: &Options, logging: &Logging) -> Result<Ending, Error> {
     let config = options.config.as_deref();
     let follow = |level: &str| logging.set_level(level);
     let request = match options.mode {
@@ -200,7 +216,7 @@ fn start(options: &Options, logging: &Logging) -> Result<(), Error> {
     if let Some(request) = request
         && forward(request, token.clone(), config)?
     {
-        return Ok(());
+        return Ok(Ending::Exit);
     }
     let mut retried = false;
     let resident = loop {
@@ -209,10 +225,10 @@ fn start(options: &Options, logging: &Logging) -> Result<(), Error> {
             Claim::Taken => {
                 let Some(request) = request else {
                     tracing::info!("another rappel runs, so this one exits");
-                    return Ok(());
+                    return Ok(Ending::Exit);
                 };
                 if forward(request, token.clone(), config)? {
-                    return Ok(());
+                    return Ok(Ending::Exit);
                 }
                 if std::mem::replace(&mut retried, true) {
                     tracing::warn!(
@@ -243,10 +259,19 @@ fn forward(request: Request, token: Option<String>, config: Option<&Path>) -> Re
     }
 }
 
-fn quit() -> Result<(), Error> {
+fn end(request: Request) -> Result<(), Error> {
     let token = args::token(|name| std::env::var_os(name));
-    if rappel_linux::forward(APP_ID, Request::Quit, token)? == Forwarded::NoResident {
+    if rappel_linux::forward(APP_ID, request, token)? == Forwarded::Done {
+        return Ok(());
+    }
+    if request == Request::Quit {
         tracing::info!("no rappel runs, so there is nothing to quit");
+        return Ok(());
+    }
+    tracing::info!("no rappel runs, so rappel restart starts one, hidden");
+    if rappel_linux::forward(APP_ID, Request::Hide, None)? == Forwarded::NoResident {
+        tracing::warn!("the session bus started no rappel for the call");
+        return NOT_STARTED.into();
     }
     Ok(())
 }
@@ -258,7 +283,7 @@ fn run(
     watch: Option<Watch>,
     resident: Option<(Requests, Name)>,
     token: Option<String>,
-) -> Result<(), Error> {
+) -> Result<Ending, Error> {
     let window = options.mode == Mode::Window;
     let hidden = options.mode == Mode::Hidden;
     let instance = Instance::default();
@@ -458,7 +483,7 @@ fn run(
     let mut shown_before = !toggle.is_hidden();
     let mut pending = false;
     let mut awaited: Option<Instant> = None;
-    let _name = match resident {
+    let name = match resident {
         Some((requests, name)) => {
             platform.serve(requests)?;
             Some(name)
@@ -552,7 +577,7 @@ fn run(
                 Event::Close if window => {
                     let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
                     if !closer.ask(Closing::Window, busy, false) {
-                        return Ok(());
+                        return Ok(Ending::Exit);
                     }
                     tracing::info!("a program runs in a tab, so rappel asks before it closes");
                     pending = true;
@@ -740,9 +765,38 @@ fn run(
                         if let Some(reply) = reply {
                             reply.quit();
                         }
-                        return Ok(());
+                        return Ok(Ending::Exit);
                     }
                     tracing::info!("a program runs in a tab, so rappel asks before it quits");
+                    if let Some(reply) = reply {
+                        reply.stay();
+                    }
+                    events.push_front(Event::Request {
+                        request: Request::Show,
+                        token,
+                    });
+                    pending = true;
+                }
+                Event::Restart {
+                    token,
+                    reply,
+                    caller,
+                } => {
+                    let own = caller.and_then(|caller| own_tab(&tabs, caller));
+                    let asked =
+                        places(&tabs, settings.confirm_close).filter(|&place| Some(place) != own);
+                    let busy = busy_tabs(&tabs, asked);
+                    if !closer.ask(Closing::Restart, busy, false) {
+                        tracing::info!(own = own.is_some(), "rappel restarts, as asked");
+                        keep_tabs(&mut keeper, &mut tabs, active);
+                        if let Some(reply) = reply {
+                            reply.quit();
+                        }
+                        return Ok(finish(Ending::Restart, name));
+                    }
+                    tracing::info!(
+                        "a program runs in another tab, so rappel asks before it restarts"
+                    );
                     if let Some(reply) = reply {
                         reply.stay();
                     }
@@ -811,9 +865,11 @@ fn run(
                             }
                             (_, Some(QuestionKey::Choose)) => {
                                 let response = closer.view.focused().unwrap_or(Response::Cancel);
-                                if answer(&mut closer, response, &tabs, &mut actions) {
+                                if let Some(ending) =
+                                    answer(&mut closer, response, &tabs, &mut actions)
+                                {
                                     keep_tabs(&mut keeper, &mut tabs, active);
-                                    return Ok(());
+                                    return Ok(finish(ending, name));
                                 }
                                 closed_by = Some(event.key);
                             }
@@ -1012,10 +1068,11 @@ fn run(
                                 closer.view.set_pressed(None);
                                 if let (MouseButton::Left, Some(response)) = (button, pressed)
                                     && over == Some(response)
-                                    && answer(&mut closer, response, &tabs, &mut actions)
+                                    && let Some(ending) =
+                                        answer(&mut closer, response, &tabs, &mut actions)
                                 {
                                     keep_tabs(&mut keeper, &mut tabs, active);
-                                    return Ok(());
+                                    return Ok(finish(ending, name));
                                 }
                             }
                             _ => {}
@@ -1186,7 +1243,7 @@ fn run(
                             Some(Action::Click(Control::Close)) => {
                                 let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
                                 if !closer.ask(Closing::Window, busy, false) {
-                                    return Ok(());
+                                    return Ok(Ending::Exit);
                                 }
                                 tracing::info!(
                                     "a program runs in a tab, so rappel asks before it closes"
@@ -1435,7 +1492,7 @@ fn run(
                         match after_exit(window, tabs[index].spawned.elapsed()) {
                             AfterExit::Quit => {
                                 tracing::info!(%status, "the shell exited, so rappel exits");
-                                return Ok(());
+                                return Ok(Ending::Exit);
                             }
                             AfterExit::GiveUp => {
                                 tracing::warn!(
@@ -1543,7 +1600,7 @@ fn run(
                         }
                         None if window => {
                             tracing::info!("the last tab closed, so rappel exits");
-                            return Ok(());
+                            return Ok(Ending::Exit);
                         }
                         None => {
                             tracing::info!(
@@ -2074,17 +2131,34 @@ fn answer(
     response: Response,
     tabs: &[Tab],
     actions: &mut Vec<TabAction>,
-) -> bool {
+) -> Option<Ending> {
     let place = |id: TabId| tabs.iter().position(|tab| tab.id == id);
     match closer.answer(response, place) {
         Answer::Close(index) => actions.push(TabAction::Close { index, asked: true }),
         Answer::Quit => {
             tracing::info!("rappel quits, as the user confirmed");
-            return true;
+            return Some(Ending::Exit);
+        }
+        Answer::Restart => {
+            tracing::info!("rappel restarts, as the user confirmed");
+            return Some(Ending::Restart);
         }
         Answer::Nothing => {}
     }
-    false
+    None
+}
+
+fn finish(ending: Ending, name: Option<Name>) -> Ending {
+    if let (Ending::Restart, Some(name)) = (ending, name) {
+        name.keep();
+    }
+    ending
+}
+
+fn own_tab(tabs: &[Tab], caller: u32) -> Option<usize> {
+    let terminal = busy::terminal(caller)?;
+    tabs.iter()
+        .position(|tab| busy::terminal(tab.pid) == Some(terminal))
 }
 
 fn places(tabs: &[Tab], confirm: bool) -> std::ops::Range<usize> {
@@ -2528,8 +2602,8 @@ mod tests {
     // Exercises the D-Bus service file and the user unit that come with
     // rappel.
     // Simulates the session bus starting rappel for a call to its name,
-    // through systemd where the bus can, and systemd starting rappel with
-    // the session.
+    // through systemd where the bus can, systemd starting rappel with the
+    // session, and rappel restart.
     #[test]
     fn starts_hidden_from_the_bus_and_the_unit() {
         // The service file names the app ID, starts rappel hidden, and
@@ -2552,6 +2626,11 @@ mod tests {
         assert!(lines.contains(&"After=graphical-session.target"));
         assert!(lines.contains(&"AssertEnvironment=WAYLAND_DISPLAY"));
         assert!(lines.contains(&"WantedBy=graphical-session.target"));
+        // The status of rappel restart counts as a success, after which
+        // systemd starts rappel again.
+        let status = RESTART_STATUS.to_string();
+        assert!(lines.contains(&format!("SuccessExitStatus={status}").as_str()));
+        assert!(lines.contains(&format!("RestartForceExitStatus={status}").as_str()));
     }
 
     // Exercises the cell that rappel gives the input method: the cell where

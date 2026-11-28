@@ -9,6 +9,7 @@ const BODY: &str = "Some processes are still running.";
 pub enum Closing {
     Tab(TabId),
     Quit,
+    Restart,
     Window,
 }
 
@@ -17,6 +18,7 @@ pub enum Answer {
     Nothing,
     Close(usize),
     Quit,
+    Restart,
 }
 
 pub struct Closer {
@@ -59,6 +61,7 @@ impl Closer {
                 place(id).map_or(Answer::Nothing, Answer::Close)
             }
             (Response::Confirm, Closing::Quit | Closing::Window) => Answer::Quit,
+            (Response::Confirm, Closing::Restart) => Answer::Restart,
         }
     }
 
@@ -102,6 +105,7 @@ fn question(closing: Closing, busy: &[(TabId, QuestionRow)]) -> Question {
     let heading = match closing {
         Closing::Tab(_) => "Close Tab?",
         Closing::Quit => "Quit rappel?",
+        Closing::Restart => "Restart rappel?",
         Closing::Window => "Close Window?",
     };
     let confirm = match busy.len() {
@@ -136,7 +140,8 @@ mod tests {
 
     // Exercises the words of the question.
     // Simulates closing a tab that runs one program, quitting with two
-    // busy tabs, and closing the window of window mode with one.
+    // busy tabs, restarting with one, and closing the window of window
+    // mode with one.
     #[test]
     fn names_what_closes_and_offers_close_all_for_several() {
         let (first, second) = (TabId::new(), TabId::new());
@@ -155,13 +160,19 @@ mod tests {
             ("Quit rappel?", "Close All")
         );
         assert_eq!(asked.rows.len(), 2);
+        let asked = question(Closing::Restart, &one);
+        assert_eq!(
+            (asked.heading.as_str(), asked.confirm.as_str()),
+            ("Restart rappel?", "Close")
+        );
         let asked = question(Closing::Window, &one);
         assert_eq!(asked.heading, "Close Window?");
     }
 
     // Exercises what an answer does.
     // Simulates no busy tab, Cancel, Close for a tab that is still there
-    // and for one that closed meanwhile, and Close of a quit.
+    // and for one that closed meanwhile, and Close of a quit and of a
+    // restart.
     #[test]
     fn closes_or_quits_only_on_confirm() {
         let tab = TabId::new();
@@ -188,6 +199,9 @@ mod tests {
         closer.ask(Closing::Quit, vec![(tab, row("sleep 9"))], true);
         assert_eq!(closer.answer(Response::Confirm, |_| None), Answer::Quit);
         assert_eq!(closer.answer(Response::Confirm, |_| None), Answer::Nothing);
+        // Close of a restart restarts.
+        closer.ask(Closing::Restart, vec![(tab, row("sleep 9"))], false);
+        assert_eq!(closer.answer(Response::Confirm, |_| None), Answer::Restart);
     }
 
     // Exercises busy tabs that close while the question shows.

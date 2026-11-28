@@ -183,6 +183,7 @@ impl Band {
                         Event::Close
                         | Event::Request { .. }
                         | Event::Quit { .. }
+                        | Event::Restart { .. }
                         | Event::Wake
                         | Event::OpenAbout { .. }
                         | Event::About(_)

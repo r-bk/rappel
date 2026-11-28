@@ -1315,7 +1315,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - **App ID** `io.rbk.rappel`. It is also the D-Bus name and the
   `.desktop` file name.
 - **Single instance.** rappel owns its name on the session bus and offers
-  `Toggle`, `Show`, `Hide`, `NewTab` and `Quit`. Each method takes a
+  `Toggle`, `Show`, `Hide`, `NewTab`, `Quit` and `Restart`. Each method takes a
   `platform-data` dictionary, as `org.freedesktop.Application` does, to
   carry an activation token. A second invocation forwards its command, with
   the token from its environment, and exits. A process in window mode never
@@ -1326,8 +1326,8 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - **Start with the session.** A systemd user unit,
   `app-io.rbk.rappel.service`, starts rappel hidden with the session
   (`--hidden`), so the first toggle is instant and the hotkey works. It
-  starts rappel again after a crash, and D-Bus activation starts the same
-  unit. rappel has no XDG autostart file.
+  starts rappel again after a crash and after `rappel restart`, and D-Bus
+  activation starts the same unit. rappel has no XDG autostart file.
 - **Session.** The open tabs, each with a random id that it keeps through
   moves and restarts, its place, the name that the user gave it and its
   directory, and the active tab are written to a SQLite database,
@@ -1340,6 +1340,11 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel --hidden` starts it hidden; the user unit uses it
   - `rappel toggle` toggles the band
   - `rappel quit` quits the resident rappel
+  - `rappel restart` quits the resident rappel so that its user unit starts
+    it again, hidden, with the tabs restored, for example after
+    `cargo xtask install-dev`. It asks first when a tab other than its own
+    is busy, and starts rappel hidden when none runs, as `systemctl
+    restart` starts a unit that does not run
   - `rappel --window` opens a normal window, in a process of its own
   - `rappel --config <path>` reads its settings from that file
   - `rappel config defaults` prints every setting with its default

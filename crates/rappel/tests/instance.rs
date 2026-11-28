@@ -9,7 +9,8 @@ use std::{
 
 use common::{
     APP_ID, Band, click_below_the_band, configure, default_band, focused, foreground, lavapipe,
-    logged, logs, rappel_window, reference_client, rgb, run, sample, session, start_with,
+    logged, logged_line, logs, rappel_window, reference_client, rgb, run, sample, session,
+    start_with, wait_for_hotkey,
 };
 use rappel_harness::{Session, reference};
 
@@ -343,6 +344,122 @@ fn quits_the_running_rappel() {
     assert!(log.contains("no rappel runs"), "{log}");
     thread::sleep(Duration::from_millis(500));
     assert_eq!(rappel_windows(&session), 0);
+}
+
+fn restart_script() -> std::ffi::OsString {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/restart.sh")
+        .into()
+}
+
+// Exercises rappel restart from a tab of the rappel that it restarts.
+// Simulates a user who installs a new build and restarts rappel from its
+// own tab, whose shell runs the command as a job in the foreground, so
+// that the tab counts as busy.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn restarts_from_its_own_busy_tab() {
+    logs();
+    let mut session = session(1);
+    let log = session.dir().join("restart");
+    let mut rappel = start_with(
+        &mut session,
+        &[],
+        [
+            ("VK_DRIVER_FILES", lavapipe()),
+            ("SHELL", restart_script()),
+            ("RESTART_LOG", log.clone().into()),
+            ("RAPPEL", env!("CARGO_BIN_EXE_rappel").into()),
+        ],
+    );
+    wait_for_hotkey(&mut session, &mut rappel);
+    // Let the tab run rappel restart.
+    fs::write(log.with_extension("go"), "").unwrap();
+    // rappel leaves out the tab that asked, so it asks nothing, keeps the
+    // tabs and exits with the status that has systemd start it again,
+    // with its name kept until then.
+    let status = session
+        .wait_for("rappel to exit", |_| Ok(rappel.exit_status()))
+        .unwrap();
+    assert_eq!(status.code(), Some(75));
+    assert!(logged_line(
+        session.dir(),
+        &["rappel restarts, as asked", "own=true"]
+    ));
+    assert!(logged(
+        session.dir(),
+        "rappel keeps its name until it exits"
+    ));
+    assert!(!logged(session.dir(), "rappel gave up its name"));
+}
+
+// Exercises rappel restart while another tab is busy.
+// Simulates a user who restarts rappel from outside it while its tab
+// runs a program in the foreground: rappel asks first, as it does before
+// it quits.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn asks_before_it_restarts_over_a_busy_tab() {
+    logs();
+    let mut session = session(1);
+    let log = session.dir().join("restart");
+    let mut rappel = start_with(
+        &mut session,
+        &[],
+        [
+            ("VK_DRIVER_FILES", lavapipe()),
+            ("SHELL", restart_script()),
+            ("RESTART_LOG", log.clone().into()),
+        ],
+    );
+    wait_for_hotkey(&mut session, &mut rappel);
+    // Let the tab run sleep in the foreground, and wait until it does.
+    fs::write(log.with_extension("go"), "").unwrap();
+    session
+        .wait_for("the tab to be busy", |_| {
+            Ok(log.with_extension("busy").exists().then_some(()))
+        })
+        .unwrap();
+    // rappel restart from outside rappel finds the tab busy, so rappel asks
+    // and keeps running.
+    assert!(run(&mut session, "restart", &["restart"], None).success());
+    session
+        .wait_for("rappel to ask", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            Ok(logged(session.dir(), "so rappel asks before it restarts").then_some(()))
+        })
+        .unwrap();
+    thread::sleep(Duration::from_millis(500));
+    assert!(!rappel.has_exited(), "rappel exited");
+}
+
+// Exercises rappel restart while no rappel runs.
+// Simulates a session bus that cannot start rappel, then one with a
+// service file for rappel's name, as cargo xtask install-dev installs.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn starts_a_hidden_rappel_on_restart_when_none_runs() {
+    logs();
+    let mut session = session(1);
+    // Without a service file the bus starts no rappel, and rappel restart
+    // fails with a word on why.
+    assert!(!run(&mut session, "unknown", &["restart"], None).success());
+    assert!(log(&session, "unknown").contains("the session bus started none"));
+    // With one, the bus starts rappel hidden for the call.
+    let service = format!(
+        "[D-BUS Service]\nName={APP_ID}\nExec=/usr/bin/env VK_DRIVER_FILES={} RAPPEL_LOG=info {} --hidden\n",
+        lavapipe().to_string_lossy(),
+        env!("CARGO_BIN_EXE_rappel"),
+    );
+    let services = session.dir().join("data/dbus-1/services");
+    fs::write(services.join(format!("{APP_ID}.service")), service).unwrap();
+    assert!(run(&mut session, "restart", &["restart"], None).success());
+    assert!(log(&session, "restart").contains("starts one, hidden"));
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(rappel_windows(&session), 0);
+    // That rappel runs: rappel quit finds it.
+    assert!(run(&mut session, "quit", &["quit"], None).success());
+    assert!(!log(&session, "quit").contains("no rappel runs"));
 }
 
 // Exercises the focus of a band that maps after the user typed into
