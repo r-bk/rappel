@@ -1,6 +1,6 @@
 # Built-in palettes
 
-Status: step 2 in progress.
+Status: done.
 
 ## Why
 
@@ -92,4 +92,4 @@ Tango, where they are Aluminium 1 and 6
 ## Progress
 
 - Step 1: merged (#246).
-- Step 2: draft pull request.
+- Step 2: merged (#247).
