@@ -3,6 +3,29 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Palettes.** `theme` takes 17 built-in palettes beside `gnome-light`
+  and `gnome-dark`: `solarized-dark`, `solarized-light`, `tango-dark`,
+  `tango-light`, `ubuntu`, `dracula`, `nord`, `gruvbox-dark`,
+  `gruvbox-light`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`,
+  `tokyo-night-day`, `one-dark`, `one-light`, `github-dark-default` and
+  `github-light-default`. The parts around the terminal, such as the
+  tabs, take GNOME's dark or light colors to match the palette.
+- **Light or dark.** `color-scheme "light"` or `"dark"` keeps rappel light
+  or dark whatever the style of the desktop, and `"system"`, the default,
+  follows it. The accent and high contrast still follow the desktop. For
+  example:
+
+  ```kdl
+  appearance {
+      color-scheme "dark"
+      theme light="solarized-light" dark="nord"
+  }
+  ```
+
 ## [0.2.0] - 2026-11-28
 
 ### Changed
@@ -69,5 +92,6 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.2.0...HEAD
 [0.2.0]: https://github.com/r-bk/rappel/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/r-bk/rappel/releases/tag/0.1.0
