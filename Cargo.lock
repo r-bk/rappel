@@ -1273,6 +1273,7 @@ version = "0.2.0"
 dependencies = [
  "nix",
  "pty-process",
+ "rappel-unsafe",
  "rustix",
  "tighterror",
  "tighterror-build",

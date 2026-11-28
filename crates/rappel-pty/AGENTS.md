@@ -5,17 +5,19 @@ applies; these invariants add to it.
 
 - The only IO is the PTY, the process of the shell and the lookup of the
   passwd entry. No threads, and no workspace crate other than
-  `rappel-config` (vision 6.2).
+  `rappel-config` and `rappel-unsafe` (vision 6.2).
 - The master is non-blocking: `Shell::read` and `Shell::write` never wait.
   The caller polls `Shell::master` and writes again what the PTY did not
   take.
 - `Shell::spawn` runs on the thread that spawns every child of rappel, and
-  that thread blocks no signal (terminal plan). The shell inherits the
-  signal mask of the spawning thread, and pty-process sets close-on-exec
-  on a new master only after it opens it, so a fork on another thread in
-  between keeps that master open in the child. The descriptors that rappel
-  inherited without close-on-exec stay open in the shell too: no safe call
-  closes them (terminal plan).
+  that thread blocks no signal (terminal plan): the shell inherits the
+  signal mask of the spawning thread.
+- In the child, `rappel_unsafe::inherit_stdio_only` marks every
+  descriptor from 3 up close-on-exec, so the shell inherits none that
+  rappel holds without it (vision 6.3): one that rappel inherited, one
+  that a library opened, or a new master that a spawn on another thread
+  has opened, since pty-process sets close-on-exec on it only after it
+  opens it.
 - `Shell::pidfd` turns readable when the shell exits, and
   `Shell::try_wait` then reaps it. The end of the output on the master is
   no sign of the exit: a job of the shell may keep the terminal open.

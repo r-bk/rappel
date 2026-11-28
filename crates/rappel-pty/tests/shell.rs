@@ -1,8 +1,9 @@
 use std::{
     ffi::OsString,
+    fs::File,
     os::{
         fd::{AsFd, BorrowedFd},
-        unix::process::ExitStatusExt,
+        unix::{fs::MetadataExt, process::ExitStatusExt},
     },
     path::Path,
     sync::{Mutex, PoisonError},
@@ -12,6 +13,7 @@ use std::{
 use rappel_pty::{Error, Output, Shell, Size, errors::kind::SPAWN_FAILED};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
+    pipe::{PipeFlags, pipe_with},
     process::{Pid, PidfdFlags, pidfd_open},
 };
 
@@ -138,6 +140,27 @@ fn the_shell_blocks_no_signal() {
     // Print the blocked signals of a child of the shell.
     type_line(&shell, r#"echo "<$(grep SigBlk /proc/self/status)>""#);
     expect(&shell, "<SigBlk:\t0000000000000000>");
+}
+
+// Exercises the descriptors that the shell inherits. Simulates a descriptor
+// that rappel inherited, or that a library opened, without close-on-exec.
+#[test]
+fn the_shell_inherits_no_descriptor_without_close_on_exec() {
+    // Open a pipe whose ends lack close-on-exec, and read its inode.
+    let (read, write) = pipe_with(PipeFlags::empty()).unwrap();
+    let read = File::from(read);
+    let inode = read.metadata().unwrap().ino();
+    let shell = spawn();
+    // Count the descriptors of the shell that are its standard input, which
+    // shows that ls lists them, and those that point at the pipe.
+    let fd = "ls -l /proc/$$/fd";
+    type_line(
+        &shell,
+        &format!(r#"echo "<$({fd} | grep -c ' 0 ->')|$({fd} | grep -c 'pipe:\[{inode}\]')>""#),
+    );
+    expect(&shell, "<1|0>");
+    // Close the pipe only now, so that it stays open while the shell runs.
+    drop((read, write));
 }
 
 // Exercises the environment of the shell. Simulates rappel started from
