@@ -140,7 +140,7 @@ mod tests {
             ("PATH".into(), "/usr/bin:/bin".into()),
             ("LANG".into(), "C.UTF-8".into()),
         ];
-        let shell = Shell::spawn(env, Size { cols: 80, rows: 24 }, None).unwrap();
+        let shell = Shell::spawn(env, Size { cols: 80, rows: 24 }, None, "xterm-256color").unwrap();
         let pid = shell.pid();
         let wait = |what: &str, done: &dyn Fn(Option<Busy>) -> bool| {
             let deadline = Instant::now() + WAIT;

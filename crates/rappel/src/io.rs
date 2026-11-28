@@ -532,7 +532,7 @@ mod tests {
                 ("LANG".into(), "C.UTF-8".into()),
             ];
             let size = Size { cols: 80, rows: 24 };
-            let shell = Shell::spawn(env, size, None).unwrap();
+            let shell = Shell::spawn(env, size, None, "xterm-256color").unwrap();
             let (sender, woken) = mpsc::channel();
             let panic_next = Arc::new(AtomicBool::new(false));
             let panics = panic_next.clone();

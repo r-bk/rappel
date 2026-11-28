@@ -49,7 +49,7 @@ impl Tab {
             cols: terminal.cols(),
             rows: terminal.rows(),
         };
-        let shell = Shell::spawn(std::env::vars_os(), size, dir)?;
+        let shell = Shell::spawn(std::env::vars_os(), size, dir, rappel_pty::auto_term())?;
         let pid = shell.pid();
         tracing::info!(pid, cols = size.cols, rows = size.rows, "the shell started");
         scopes.add(pid, shell.program());
