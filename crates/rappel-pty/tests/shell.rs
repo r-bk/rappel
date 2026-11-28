@@ -32,7 +32,7 @@ fn try_spawn_in(program: &str, vars: &[(&str, &str)], dir: Option<&Path>) -> Res
         vars.iter()
             .map(|&(name, value)| (name.into(), value.into())),
     );
-    Shell::spawn(env, SIZE, dir)
+    Shell::spawn(env, SIZE, dir, "xterm-256color")
 }
 
 fn spawn_program(program: &str, vars: &[(&str, &str)]) -> Shell {

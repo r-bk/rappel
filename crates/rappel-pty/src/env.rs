@@ -5,7 +5,8 @@ use std::{
 
 use nix::unistd::{Uid, User};
 
-const SET: [(&str, &str); 2] = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")];
+const SET: [(&str, &str); 1] = [("COLORTERM", "truecolor")];
+const SYSTEM_TERMINFO: [&str; 3] = ["/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo"];
 
 const REMOVED: [&str; 32] = [
     "XDG_ACTIVATION_TOKEN",
@@ -42,12 +43,25 @@ const REMOVED: [&str; 32] = [
     "GNOME_TERMINAL_SCREEN",
 ];
 
+pub fn auto_term() -> &'static str {
+    installed(&SYSTEM_TERMINFO.map(Path::new))
+}
+
+fn installed(dirs: &[&Path]) -> &'static str {
+    match dirs.iter().any(|dir| dir.join("x/xterm-rappel").is_file()) {
+        true => "xterm-rappel",
+        false => "xterm-256color",
+    }
+}
+
 pub(crate) fn child_env(
     env: Vec<(OsString, OsString)>,
     program: &Path,
+    term: &str,
 ) -> Vec<(OsString, OsString)> {
     env.into_iter()
         .filter(|(name, _)| kept(name))
+        .chain([("TERM".into(), term.into())])
         .chain(SET.map(|(name, value)| (name.into(), value.into())))
         .chain([("SHELL".into(), program.as_os_str().to_owned())])
         .collect()
@@ -59,7 +73,7 @@ fn kept(name: &OsStr) -> bool {
         .iter()
         .copied()
         .chain(set)
-        .chain(["SHELL"])
+        .chain(["TERM", "SHELL"])
         .any(|other| name == OsStr::new(other))
 }
 
@@ -95,7 +109,7 @@ fn passwd_shell() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
+    use std::{fs, process::Command};
 
     use super::*;
 
@@ -173,12 +187,12 @@ mod tests {
             ("COLORTERM", "24bit"),
             ("SHELL", "/bin/sh"),
         ]);
-        let child = child_env(inherited, Path::new("/bin/sh"));
+        let child = child_env(inherited, Path::new("/bin/sh"), "xterm-rappel");
         // Check that the variables of rappel replace the inherited ones,
         // and that the others stay.
         let expected = env(&[
             ("HOME", "/home/user"),
-            ("TERM", "xterm-256color"),
+            ("TERM", "xterm-rappel"),
             ("COLORTERM", "truecolor"),
             ("SHELL", "/bin/sh"),
         ]);
@@ -198,7 +212,7 @@ mod tests {
             ("VTE_VERSION", "8401"),
             ("LANG", "C.UTF-8"),
         ]);
-        let child = child_env(env(&vars), Path::new("/bin/sh"));
+        let child = child_env(env(&vars), Path::new("/bin/sh"), "xterm-256color");
         // Check that only the kept variable and those of rappel are left.
         let expected = env(&[
             ("LANG", "C.UTF-8"),
@@ -214,7 +228,11 @@ mod tests {
     #[test]
     fn the_shell_gets_the_program_as_its_shell() {
         // Leave SHELL out, and check that the shell gets the program.
-        let child = child_env(env(&[("HOME", "/home/user")]), Path::new("/bin/bash"));
+        let child = child_env(
+            env(&[("HOME", "/home/user")]),
+            Path::new("/bin/bash"),
+            "xterm-256color",
+        );
         let expected = env(&[
             ("HOME", "/home/user"),
             ("TERM", "xterm-256color"),
@@ -223,13 +241,38 @@ mod tests {
         ]);
         assert_eq!(child, expected);
         // Pass an empty SHELL, and check that the program replaces it.
-        let child = child_env(env(&[("SHELL", "")]), Path::new("/bin/bash"));
+        let child = child_env(
+            env(&[("SHELL", "")]),
+            Path::new("/bin/bash"),
+            "xterm-256color",
+        );
         let expected = env(&[
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
             ("SHELL", "/bin/bash"),
         ]);
         assert_eq!(child, expected);
+    }
+
+    // Exercises the TERM that rappel picks by itself. Simulates a system
+    // without rappel's terminfo entry, one with the entry of another
+    // terminal, and one with rappel's in the second directory that ncurses
+    // searches.
+    #[test]
+    fn the_term_is_xterm_rappel_where_its_entry_is_installed() {
+        let root = std::env::temp_dir().join(format!("rappel-pty-terminfo-{}", std::process::id()));
+        let dirs = [root.join("etc"), root.join("share")];
+        let dirs = dirs.each_ref().map(PathBuf::as_path);
+        // Without the entry the shell gets xterm's TERM.
+        assert_eq!(installed(&dirs), "xterm-256color");
+        // The entry of another terminal does not count.
+        fs::create_dir_all(dirs[1].join("x")).unwrap();
+        fs::write(dirs[1].join("x/xterm-kitty"), b"").unwrap();
+        assert_eq!(installed(&dirs), "xterm-256color");
+        // rappel's entry in the second directory gives rappel's TERM.
+        fs::write(dirs[1].join("x/xterm-rappel"), b"").unwrap();
+        assert_eq!(installed(&dirs), "xterm-rappel");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     // Exercises the program of a whole environment. Simulates the

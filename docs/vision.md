@@ -1064,6 +1064,21 @@ how much contrast and gamma correction changes the text, and keeps it off.
   because Debian's default `~/.bashrc` sets the window title only for
   such a TERM
   ([skel.bashrc](https://salsa.debian.org/debian/bash/-/blob/db283bfd177f12da96dcb251e74d8d9a059336da/debian/skel.bashrc#L67-70)).
+- The shell gets `TERM=xterm-rappel` where the entry is installed in
+  `/etc/terminfo`, `/lib/terminfo` or `/usr/share/terminfo`, and
+  `xterm-256color` otherwise, so that no program meets a TERM it cannot
+  look up. An entry in `~/.terminfo` alone does not count: root and
+  `sudo` would not find it. ssh passes TERM on
+  ([RFC 4254, 6.2](https://www.rfc-editor.org/rfc/rfc4254#section-6.2)),
+  so a host without the entry needs a copy of it,
+  `infocmp -x xterm-rappel | ssh host -- tic -x -`, or
+  `SetEnv TERM=xterm-256color` for it in `~/.ssh/config`, which OpenSSH
+  8.7 and newer allow
+  ([release notes](https://www.openssh.com/txt/release-8.7)). Debian's
+  default `~/.bashrc` colors the prompt only for `xterm-color` and
+  `*-256color`
+  ([skel.bashrc](https://salsa.debian.org/debian/bash/-/blob/db283bfd177f12da96dcb251e74d8d9a059336da/debian/skel.bashrc#L39-41)),
+  and `force_color_prompt=yes` in it brings the color back.
 
 ## 12. PTY and processes
 

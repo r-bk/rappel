@@ -3,9 +3,14 @@
 The PTY and the shell that runs on it (vision 12). The root `AGENTS.md`
 applies; these invariants add to it.
 
-- The only IO is the PTY, the process of the shell and the lookup of the
-  passwd entry. No threads, and no workspace crate other than
-  `rappel-config` and `rappel-unsafe` (vision 6.2).
+- The only IO is the PTY, the process of the shell, the lookup of the
+  passwd entry and the look for rappel's terminfo entry. No threads, and
+  no workspace crate other than `rappel-config` and `rappel-unsafe`
+  (vision 6.2).
+- `auto_term` gives `xterm-rappel` only where the entry is in a directory
+  that ncurses searches for every user, `/etc/terminfo`, `/lib/terminfo`
+  or `/usr/share/terminfo`, and `xterm-256color` otherwise. `Shell::spawn`
+  sets the TERM that it is given, whatever the TERM that rappel inherited.
 - The master is non-blocking: `Shell::read` and `Shell::write` never wait.
   The caller polls `Shell::master` and writes again what the PTY did not
   take.
