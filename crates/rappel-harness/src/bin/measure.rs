@@ -446,7 +446,7 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
             vec![App {
                 id: RAPPEL_ID.to_owned(),
                 exec: absolute(rappel),
-                shortcuts: vec![("toggle".to_owned(), "F11".to_owned())],
+                shortcuts: vec![("toggle".to_owned(), "F12".to_owned())],
             }],
         ));
     }

@@ -815,10 +815,10 @@ GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
 8.5):
 
 1. At start, the binary binds a shortcut with the ID `toggle` and the
-   preferred trigger F11 (`HOTKEY` and `HOTKEY_TRIGGER` in
+   preferred trigger F12 (`HOTKEY` and `HOTKEY_TRIGGER` in
    `crates/rappel/src/main.rs`). GNOME asks the user to confirm a
    shortcut whose ID it has not stored yet, and answers with the key the
-   user picked, as a text such as `Press F11`
+   user picked, as a text such as `Press F12`
    ([globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L325-L382)),
    which rappel logs.
    `rappel --window` binds none, since GNOME shows and hides its window

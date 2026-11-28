@@ -3,7 +3,7 @@ mod common;
 use common::{APP_ID, configure, focused, logged, logs, session, start};
 use rappel_harness::{Session, Window};
 
-const KEY_F11: u32 = 87;
+const KEY_F12: u32 = 88;
 const PLACED: &str = "the window is on a monitor";
 const NO_MONITOR: &str = "rappel finds no monitor with this name";
 const ELSEWHERE: &str = "the compositor put the window on another monitor";
@@ -91,7 +91,7 @@ fn places_the_band_as_with_auto_without_the_named_monitor() {
 }
 
 // Exercises the named monitor when rappel recreates its window on a show.
-// Simulates a user who hides and shows the band with F11: the new window
+// Simulates a user who hides and shows the band with F12: the new window
 // goes to the named monitor again, and not to the one under the pointer.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
@@ -112,8 +112,8 @@ fn remaps_the_band_on_the_named_monitor() {
         })
         .unwrap();
     let first = focused(&session, APP_ID).unwrap().unwrap();
-    // F11 hides the band and destroys the window.
-    session.press_key(KEY_F11).unwrap();
+    // F12 hides the band and destroys the window.
+    session.press_key(KEY_F12).unwrap();
     session
         .wait_for("the window to go", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
@@ -121,9 +121,9 @@ fn remaps_the_band_on_the_named_monitor() {
             Ok((!windows.iter().any(|window| window.app_id == APP_ID)).then_some(()))
         })
         .unwrap();
-    // F11 again shows the band in a new window, maximized on the second
+    // F12 again shows the band in a new window, maximized on the second
     // monitor.
-    session.press_key(KEY_F11).unwrap();
+    session.press_key(KEY_F12).unwrap();
     let second = session
         .wait_for("the new window to get the focus", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
