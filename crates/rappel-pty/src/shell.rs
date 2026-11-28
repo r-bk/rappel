@@ -54,10 +54,12 @@ impl Shell {
         if let Some(dir) = dir {
             command = command.current_dir(dir);
         }
-        let mut child = command.spawn(pts).map_err(|error| {
-            tracing::warn!(program = %program.display(), %error, "cannot start the shell");
-            SPAWN_FAILED
-        })?;
+        let mut child = rappel_unsafe::inherit_stdio_only(command)
+            .spawn(pts)
+            .map_err(|error| {
+                tracing::warn!(program = %program.display(), %error, "cannot start the shell");
+                SPAWN_FAILED
+            })?;
         let pidfd = match pidfd_open(Pid::from_child(&child), PidfdFlags::empty()) {
             Ok(pidfd) => pidfd,
             Err(error) => {

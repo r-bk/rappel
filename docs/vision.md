@@ -285,7 +285,7 @@ rappel (bin)
   |                   |               +-- rappel-vt       row snapshots
   |                   |               +-- rappel-sysmon   history
   |                   +-- rappel-text   glyph bitmaps
-  +-- rappel-pty
+  +-- rappel-pty --+-- rappel-unsafe   close-on-exec in the child
   +-- rappel-store       the tabs of the band
   +-- rappel-ui          scene types
   +-- rappel-config      read by every crate that has options, except rappel-vt
@@ -306,10 +306,11 @@ rappel-harness (developer tool)
 - `rappel-config`, `rappel-vt` and `rappel-store` depend on no other
   workspace crate. The binary hands `rappel-vt` its few options as plain
   values.
-- `rappel-sysmon` and `rappel-pty` depend on no workspace crate other than
-  `rappel-config`, and `rappel-text` on none other than `rappel-config` and
-  `rappel-unsafe`, which reads the charsets and the yes/no values of
-  fontconfig fonts for it.
+- `rappel-sysmon` depends on no workspace crate other than `rappel-config`.
+  `rappel-pty` and `rappel-text` depend on none other than `rappel-config`
+  and `rappel-unsafe`, which marks the descriptors of the shell
+  close-on-exec for `rappel-pty`, and reads the charsets and the yes/no
+  values of fontconfig fonts for `rappel-text`.
 - A type that crosses crates lives in the crate that produces it: `KeyEvent`
   and the row snapshot in `rappel-vt`, the history in `rappel-sysmon`. So
   `rappel-linux` builds `KeyEvent`s directly, and `rappel-ui` reads snapshots
