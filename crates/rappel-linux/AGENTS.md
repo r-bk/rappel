@@ -134,20 +134,28 @@ The root `AGENTS.md` applies; these invariants add to it.
 - `claim` opens the stream of incoming calls before it asks for the name
   with `DO_NOT_QUEUE`, so no call to the object is lost. It answers each
   call by hand, without zbus's `ObjectServer`, and only then hands the
-  request to the main loop, except `Quit`: that one it hands over first,
-  as an `Event::Quit` with a `Reply`, and answers once the main loop
-  decides, so the reply still leaves before the process can exit.
-  `Reply::quit` gives up the name before the reply, and every later call
-  gets `ServiceUnknown`, so a rappel started right after `rappel quit` finds
-  none running. `Reply::stay` replies and keeps the name, so that no second
-  rappel takes it while this one runs on. A `Reply` dropped unanswered
-  quits, and so does a `Name` dropped while the thread waits. Dropping the
-  `Name` that `claim` returns gives up the name too, waiting at most 1 s
-  for the bus.
-- `forward` sends `Quit` with `NO_AUTO_START`, so that it starts no rappel,
-  and reads `ServiceUnknown`, `NameHasNoOwner` and `NoReply`, which the bus
-  sends when the callee leaves without a reply, as no rappel running.
-  `claim` and `forward` give up after 5 s without an answer.
+  request to the main loop, except `Quit` and `Restart`: those it hands over
+  first, as an `Event::Quit` or an `Event::Restart` with a `Reply`, and
+  answers once the main loop decides, so the reply still leaves before the
+  process can exit. `Restart` carries the process of its caller, which it
+  asks the bus for (`GetConnectionUnixProcessID`). `Reply::quit` of a `Quit`
+  gives up the name before the reply, and every later call gets
+  `ServiceUnknown`, so a rappel started right after `rappel quit` finds none
+  running. `Reply::quit` of a `Restart` keeps the name, so that systemd
+  stops the `Type=dbus` unit only when the process exits, and every later
+  call gets `ServiceUnknown` too. `Reply::stay` replies and keeps the name,
+  so that no second rappel takes it while this one runs on. A `Reply`
+  dropped unanswered quits, and so does a `Name` dropped while the thread
+  waits. Dropping the `Name` that `claim` returns gives up the name too,
+  waiting at most 1 s for the bus. `Name::keep` keeps it until the process
+  exits, even through a `Quit` still in flight, waits as long for the
+  thread to answer the call in hand, and has every later call answered
+  with `ServiceUnknown`.
+- `forward` sends `Quit` and `Restart` with `NO_AUTO_START`, so that it
+  starts no rappel, and reads `ServiceUnknown`, `NameHasNoOwner` and
+  `NoReply`, which the bus sends when the callee leaves without a reply, as
+  no rappel running. `claim` and `forward` give up after 5 s without an
+  answer.
 - The desktop's settings come from the Settings portal. The thread listens
   to `SettingChanged` and to the portal's owner before it calls `ReadAll`,
   so that no change is lost, and calls `ReadAll` again whenever the portal

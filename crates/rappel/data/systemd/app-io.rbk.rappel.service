@@ -9,6 +9,8 @@ Type=dbus
 BusName=io.rbk.rappel
 ExecStart=/usr/bin/rappel --hidden
 Restart=on-failure
+SuccessExitStatus=75
+RestartForceExitStatus=75
 Slice=app.slice
 
 [Install]

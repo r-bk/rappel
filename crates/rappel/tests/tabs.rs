@@ -551,6 +551,60 @@ fn restores_the_tabs_after_a_restart() {
     assert_eq!(Store::open(&path).unwrap().session().unwrap(), kept);
 }
 
+// Exercises a confirmed rappel restart on GNOME Shell.
+// Simulates a user who takes the shell of the first tab one directory up,
+// which /bin/sh does not report, runs sleep in a second tab, runs `rappel
+// restart` from outside rappel, which asks, and confirms: rappel keeps its
+// name and exits with the status that has systemd start it again, and the
+// store keeps both tabs, the directory read from /proc and the active tab.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn keeps_the_tabs_through_a_confirmed_restart() {
+    logs();
+    let mut session = session(1);
+    let ctrl_shift = [KEY_LEFTCTRL, KEY_LEFTSHIFT];
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let first = tabs.ask(&mut session);
+    let parent = first.dir.parent().unwrap().to_owned();
+    // Take the shell of the first tab one directory up.
+    type_text(&session, "cd ..\n");
+    assert_eq!(tabs.ask(&mut session).dir, parent);
+    // Open a second tab and run sleep in it.
+    chord(&session, &ctrl_shift, KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    type_text(&session, "sleep 100\n");
+    wait_busy(&mut session, second.pid);
+    // rappel restart from outside rappel finds the second tab busy, so
+    // rappel asks and runs on. Tab moves the focus from Cancel to Close,
+    // and Enter restarts rappel.
+    assert!(run(&mut session, "restart", &["restart"], None).success());
+    wait_asked(&mut session, "restarts", 1);
+    assert!(!tabs.rappel.has_exited());
+    session.press_key(KEY_TAB).unwrap();
+    session.press_key(KEY_ENTER).unwrap();
+    let status = session
+        .wait_for("rappel to restart", |_| Ok(tabs.rappel.exit_status()))
+        .unwrap();
+    assert_eq!(status.code(), Some(75));
+    assert!(logged(
+        session.dir(),
+        "rappel keeps its name until it exits"
+    ));
+    assert!(!logged(session.dir(), "rappel gave up its name"));
+    // The store keeps both tabs, the directory of the first one read from
+    // /proc, and the second tab as the active one.
+    let path = session.dir().join("state/rappel/rappel.db");
+    let kept = Store::open(&path).unwrap().session().unwrap();
+    assert_eq!(kept.tabs.len(), 2);
+    assert_eq!(kept.tabs[0].directory.as_deref(), Some(parent.as_path()));
+    assert_eq!(
+        kept.tabs[1].directory.as_deref(),
+        Some(second.dir.as_path())
+    );
+    assert_eq!(kept.active, Some(kept.tabs[1].id));
+}
+
 // Exercises the starts that keep no tabs, on GNOME Shell.
 // Simulates window mode, which ends with its shell, and the band with
 // `restore-tabs #false`, which quits with `rappel quit`.

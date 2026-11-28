@@ -13,6 +13,7 @@ const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
 pub enum Command {
     Run(Options),
     Quit,
+    Restart,
     Defaults,
 }
 
@@ -37,13 +38,8 @@ impl Command {
             [toggle, rest @ ..] if toggle == "toggle" => {
                 Options::parse(rest, Mode::Toggle).map(Command::Run)
             }
-            [quit, rest @ ..] if quit == "quit" => match rest {
-                [] => Ok(Command::Quit),
-                [arg, ..] => {
-                    tracing::warn!(?arg, "rappel quit takes no option");
-                    NO_SUCH_OPTION.into()
-                }
-            },
+            [quit, rest @ ..] if quit == "quit" => alone(Command::Quit, rest),
+            [restart, rest @ ..] if restart == "restart" => alone(Command::Restart, rest),
             _ => Options::parse(args, Mode::Show).map(Command::Run),
         }
     }
@@ -65,6 +61,16 @@ impl Command {
                 tracing::warn!(?command, "rappel config has no such command");
                 NO_SUCH_COMMAND.into()
             }
+        }
+    }
+}
+
+fn alone(command: Command, rest: &[OsString]) -> Result<Command, Error> {
+    match rest {
+        [] => Ok(command),
+        [arg, ..] => {
+            tracing::warn!(?command, ?arg, "the command takes no option");
+            NO_SUCH_OPTION.into()
         }
     }
 }
@@ -228,22 +234,25 @@ mod tests {
             (options.mode, options.config),
             (Mode::Toggle, Some(PathBuf::from("a.kdl")))
         );
-        // quit takes nothing.
+        // quit and restart take nothing.
         assert_eq!(command(&["quit"]).unwrap(), Command::Quit);
+        assert_eq!(command(&["restart"]).unwrap(), Command::Restart);
     }
 
     // Exercises the rejection of options that a command does not take.
     // Simulates the flags of a start given to toggle, an option or an
-    // argument given to quit, and a command after an option.
+    // argument given to quit or restart, and a command after an option.
     #[test]
     fn rejects_options_of_other_commands() {
-        let wrong: [&[&str]; 6] = [
+        let wrong: [&[&str]; 8] = [
             &["toggle", "--window"],
             &["toggle", "--hidden"],
             &["quit", "--config", "a.kdl"],
             &["quit", "now"],
+            &["restart", "now"],
             &["--hidden", "toggle"],
             &["--window", "quit"],
+            &["--window", "restart"],
         ];
         for args in wrong {
             assert_eq!(parse_error(args), NO_SUCH_OPTION, "{args:?}");

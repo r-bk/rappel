@@ -184,17 +184,18 @@ fn rejects_a_config_file_that_cannot_be_read() {
 // Exercises the commands that reach the running rappel over the session
 // bus.
 // Simulates a session without a bus that rappel can reach: rappel, rappel
-// toggle and rappel quit each name the error and exit with failure,
-// without the usage, and without reading the config file that does not
-// exist.
+// toggle, rappel quit and rappel restart each name the error and exit with
+// failure, without the usage, and without reading the config file that
+// does not exist.
 #[test]
 fn needs_the_session_bus() {
     let missing = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/missing.kdl");
-    let commands: [&[&str]; 4] = [
+    let commands: [&[&str]; 5] = [
         &["--config", missing],
         &["--hidden"],
         &["toggle"],
         &["quit"],
+        &["restart"],
     ];
     for args in commands {
         // Run the command with a bus address that leads nowhere.

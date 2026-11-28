@@ -159,6 +159,11 @@ pub enum Event {
         token: Option<String>,
         reply: Option<Reply>,
     },
+    Restart {
+        token: Option<String>,
+        reply: Option<Reply>,
+        caller: Option<u32>,
+    },
     Focus(bool),
     Key(KeyEvent),
     Pointer(PointerEvent),
@@ -581,6 +586,11 @@ impl Platform {
                 if let channel::Event::Msg((request, token, reply)) = event {
                     state.events.push(match request {
                         Request::Quit => Event::Quit { token, reply },
+                        Request::Restart(caller) => Event::Restart {
+                            token,
+                            reply,
+                            caller,
+                        },
                         Request::Show | Request::Hide | Request::Toggle | Request::NewTab => {
                             Event::Request { request, token }
                         }

@@ -17,12 +17,14 @@ use zbus::{
     Connection, Message, MessageStream, OwnedVariant, Variant,
     export::futures_core::Stream,
     fdo::{self, RequestNameFlags, RequestNameReply},
-    message::{Flags, Type},
+    message::{Flags, Header, Type},
 };
 
 use crate::{Error, errors::kind::*};
 
 const APPLICATION: &str = "org.freedesktop.Application";
+const BUS: &str = "org.freedesktop.DBus";
+const BUS_PATH: &str = "/org/freedesktop/DBus";
 const TOKEN: &str = "activation-token";
 const STARTUP_ID: &str = "desktop-startup-id";
 const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
@@ -38,6 +40,7 @@ pub enum Request {
     Toggle,
     NewTab,
     Quit,
+    Restart(Option<u32>),
 }
 
 pub struct Requests(pub(crate) Channel<(Request, Option<String>, Option<Reply>)>);
@@ -78,6 +81,7 @@ struct Stop(Mutex<Stopping>);
 #[derive(Default)]
 struct Stopping {
     asked: bool,
+    kept: bool,
     waker: Option<Waker>,
 }
 
@@ -121,6 +125,7 @@ impl Request {
             Request::Toggle => "Toggle",
             Request::NewTab => "NewTab",
             Request::Quit => "Quit",
+            Request::Restart(_) => "Restart",
         }
     }
 }
@@ -178,6 +183,16 @@ impl Decision {
     }
 }
 
+impl Name {
+    pub fn keep(self) {
+        self.stop.keep();
+        if self.released.recv_timeout(RELEASE_WAIT).is_err() {
+            tracing::info!("the D-Bus thread did not confirm that it keeps the name");
+        }
+        std::mem::forget(self);
+    }
+}
+
 impl Drop for Name {
     fn drop(&mut self) {
         self.stop.ask();
@@ -189,11 +204,24 @@ impl Drop for Name {
 
 impl Stop {
     fn ask(&self) {
+        self.stop(false);
+    }
+
+    fn keep(&self) {
+        self.stop(true);
+    }
+
+    fn stop(&self, keep: bool) {
         let mut stopping = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         stopping.asked = true;
+        stopping.kept = keep;
         if let Some(waker) = stopping.waker.take() {
             waker.wake();
         }
+    }
+
+    fn kept(&self) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).kept
     }
 
     fn asked(&self, waker: &Waker) -> bool {
@@ -214,10 +242,7 @@ pub fn claim(app_id: &str) -> Result<Claim, Error> {
     let stopped = stop.clone();
     thread::Builder::new()
         .name("instance".to_owned())
-        .spawn(move || {
-            zbus::block_on(serve(&names, &sender, &claimed, &stopped));
-            let _ = gone.send(());
-        })
+        .spawn(move || zbus::block_on(serve(&names, &sender, &claimed, &stopped, &gone)))
         .map_err(|error| {
             tracing::warn!(%error, "cannot start the D-Bus thread");
             NO_THREAD
@@ -265,8 +290,9 @@ async fn serve(
     sender: &Sender<(Request, Option<String>, Option<Reply>)>,
     claimed: &mpsc::Sender<Result<bool, Error>>,
     stop: &Stop,
+    gone: &mpsc::Sender<()>,
 ) {
-    let (bus, calls) = match own(names).await {
+    let (bus, mut calls) = match own(names).await {
         Ok(Some(owned)) => owned,
         Ok(None) => {
             let _ = claimed.send(Ok(false));
@@ -281,8 +307,15 @@ async fn serve(
         return;
     }
     tracing::info!(name = names.name, "rappel owns its name on the session bus");
-    answer(&bus, calls, names, sender, stop).await;
+    answer(&bus, &mut calls, names, sender, stop).await;
+    if stop.kept() {
+        tracing::info!(name = names.name, "rappel keeps its name until it exits");
+        let _ = gone.send(());
+        refuse(&bus, &mut calls).await;
+        return;
+    }
     release(&bus, names).await;
+    let _ = gone.send(());
 }
 
 async fn release(bus: &Connection, names: &Names) {
@@ -315,14 +348,14 @@ async fn own(names: &Names) -> Result<Option<(Connection, MessageStream)>, Error
 
 async fn answer(
     bus: &Connection,
-    mut calls: MessageStream,
+    calls: &mut MessageStream,
     names: &Names,
     sender: &Sender<(Request, Option<String>, Option<Reply>)>,
     stop: &Stop,
 ) {
     let mut quitting = false;
     loop {
-        let message = match next_or_stop(&mut calls, stop).await {
+        let message = match next_or_stop(calls, stop).await {
             Next::Stop => return,
             Next::Call(Some(Ok(message))) => message,
             Next::Call(Some(Err(error))) => {
@@ -346,17 +379,26 @@ async fn answer(
             true => Err(fdo::Error::ServiceUnknown("rappel is quitting".to_owned())),
             false => Ok(call),
         });
-        if let Ok((Request::Quit, token)) = &request {
-            tracing::info!(token = token.is_some(), "rappel got the command to quit");
+        let request = match request {
+            Ok((Request::Restart(_), token)) => {
+                Ok((Request::Restart(caller(bus, &header).await), token))
+            }
+            request => request,
+        };
+        if let Ok((ending @ (Request::Quit | Request::Restart(_)), token)) = &request {
+            tracing::info!(
+                ?ending,
+                token = token.is_some(),
+                "rappel got the command to end"
+            );
             let (reply, decision) = Reply::new();
-            if sender
-                .send((Request::Quit, token.clone(), Some(reply)))
-                .is_err()
-            {
+            if sender.send((*ending, token.clone(), Some(reply))).is_err() {
                 return;
             }
             if decide(&decision, stop).await == Leave::Quit {
-                release(bus, names).await;
+                if *ending == Request::Quit && !stop.kept() {
+                    release(bus, names).await;
+                }
                 quitting = true;
             }
         }
@@ -374,7 +416,7 @@ async fn answer(
             tracing::warn!(%error, "cannot answer a call");
         }
         let (request, token) = match request {
-            Ok((Request::Quit, _)) | Err(_) => continue,
+            Ok((Request::Quit | Request::Restart(_), _)) | Err(_) => continue,
             Ok(call) => call,
         };
         tracing::info!(?request, token = token.is_some(), "rappel got a command");
@@ -383,6 +425,41 @@ async fn answer(
         }
     }
     tracing::warn!("the session bus closed the connection, so rappel takes no more commands");
+}
+
+async fn refuse(bus: &Connection, calls: &mut MessageStream) {
+    while let Some(Ok(message)) = next(calls).await {
+        let header = message.header();
+        if message.message_type() != Type::MethodCall
+            || header.primary().flags().contains(Flags::NO_REPLY_EXPECTED)
+        {
+            continue;
+        }
+        let error = fdo::Error::ServiceUnknown("rappel is restarting".to_owned());
+        if let Err(error) = bus.reply_dbus_error(&header, error).await {
+            tracing::warn!(%error, "cannot answer a call");
+        }
+    }
+}
+
+async fn caller(bus: &Connection, header: &Header<'_>) -> Option<u32> {
+    let sender = header.sender()?;
+    let reply = bus
+        .call_method(
+            Some(BUS),
+            BUS_PATH,
+            Some(BUS),
+            "GetConnectionUnixProcessID",
+            &(sender.as_str(),),
+        )
+        .await
+        .inspect_err(|error| tracing::info!(%error, "cannot learn the process of a caller"))
+        .ok()?;
+    reply
+        .body()
+        .deserialize()
+        .inspect_err(|error| tracing::info!(%error, "the session bus sent no process id"))
+        .ok()
 }
 
 async fn decide(decision: &Decision, stop: &Stop) -> Leave {
@@ -428,6 +505,7 @@ fn route(
         "Toggle" if ours => Ok(Method::Request(Request::Toggle)),
         "NewTab" if ours => Ok(Method::Request(Request::NewTab)),
         "Quit" if ours => Ok(Method::Request(Request::Quit)),
+        "Restart" if ours => Ok(Method::Request(Request::Restart(None))),
         "Activate" if application => Ok(Method::Request(Request::Show)),
         "ActivateAction" if application => Ok(Method::Action),
         _ if ours || application => Err(fdo::Error::UnknownMethod(format!(
@@ -483,7 +561,7 @@ async fn call(names: &Names, request: Request, token: Option<String>) -> Result<
     let bus = session().await?;
     let mut replies = MessageStream::from(&bus);
     let flags = match request {
-        Request::Quit => Flags::NO_AUTO_START,
+        Request::Quit | Request::Restart(_) => Flags::NO_AUTO_START,
         Request::Show | Request::Hide | Request::Toggle | Request::NewTab => Flags::empty(),
     };
     let data: HashMap<&str, Variant> = token
@@ -583,6 +661,7 @@ mod tests {
             ("Toggle", Request::Toggle),
             ("NewTab", Request::NewTab),
             ("Quit", Request::Quit),
+            ("Restart", Request::Restart(None)),
         ] {
             let method = Ok(Method::Request(request));
             assert_eq!(route(path, ours, member, &names), method);
@@ -714,6 +793,24 @@ mod tests {
         let (_reply, decision) = Reply::new();
         stop.ask();
         assert_eq!(zbus::block_on(decide(&decision, &stop)), Leave::Quit);
+        assert!(!stop.kept());
+    }
+
+    // Exercises the stop that Name::keep asks for.
+    // Simulates a rappel that restarts while the D-Bus thread waits for a
+    // decision: the wait ends as for a dropped Name, and the thread learns
+    // that it keeps the name.
+    #[test]
+    fn keeps_the_name_when_asked_to_stop_for_a_restart() {
+        let stop = Stop::default();
+        let (_reply, decision) = Reply::new();
+        // Keeping stops the wait, as a quit.
+        stop.keep();
+        assert_eq!(zbus::block_on(decide(&decision, &stop)), Leave::Quit);
+        // It stops the wait for calls too, and tells the thread to keep
+        // the name.
+        assert!(stop.asked(Waker::noop()));
+        assert!(stop.kept());
     }
 
     // Exercises the activation token of a call.
