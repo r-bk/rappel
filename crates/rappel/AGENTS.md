@@ -67,12 +67,14 @@ The binary (vision 6.1): it wires the library crates together. The root
   reading until `DESKTOP_WAIT` after the start of the thread, and takes
   GNOME's defaults when none comes, before it sets up the fonts. The `theme`
   setting names the theme of each style, or one for both; GNOME's Default
-  style counts as light. A change of the style, the accent or the contrast
-  that changes the theme recolors the terminal, the tab bar, the window
-  buttons, the tab list and the About window, and gives the terminal its
-  new colors, so that the replies to OSC 10 and 11 and the reports of mode
-  2031 follow. The harness tests start their session in the dark style,
-  with Ubuntu Mono 13 in subpixel text.
+  style counts as light. A built-in palette of another project brings its
+  own scheme, which decides the colors around the terminal and the reports
+  of mode 2031, also when it is named for the other style. A change of the
+  style, the accent or the contrast that changes the theme recolors the
+  terminal, the tab bar, the window buttons, the tab list and the About
+  window, and gives the terminal its new colors, so that the replies to OSC
+  10 and 11 and the reports of mode 2031 follow. The harness tests start
+  their session in the dark style, with Ubuntu Mono 13 in subpixel text.
 - The terminal draws the desktop's monospace font (`font::terminal`):
   `monospace-font-name`, read as a Pango font description, with the
   `family` of the `font` setting, read the same way, merged over it as VTE
