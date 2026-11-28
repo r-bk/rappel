@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use rappel_config::{Config, Group};
 use rappel_linux::{ColorScheme, Desktop, Placement};
 use rappel_text::FontDescription;
-use rappel_ui::Theme;
+use rappel_ui::{Theme, ThemeName};
 use tracing_subscriber::filter::{Directive, LevelFilter};
 
 use crate::{Error, bindings::KeyMap, errors::kind::*};
@@ -20,6 +20,23 @@ const LOG_FILTERS: &str = "a level or a filter, such as \"info\" or \"warn,rappe
 const THEMES: &[(&str, ThemeName)] = &[
     ("gnome-light", ThemeName::GnomeLight),
     ("gnome-dark", ThemeName::GnomeDark),
+    ("solarized-dark", ThemeName::SolarizedDark),
+    ("solarized-light", ThemeName::SolarizedLight),
+    ("tango-dark", ThemeName::TangoDark),
+    ("tango-light", ThemeName::TangoLight),
+    ("ubuntu", ThemeName::Ubuntu),
+    ("dracula", ThemeName::Dracula),
+    ("nord", ThemeName::Nord),
+    ("gruvbox-dark", ThemeName::GruvboxDark),
+    ("gruvbox-light", ThemeName::GruvboxLight),
+    ("catppuccin-mocha", ThemeName::CatppuccinMocha),
+    ("catppuccin-latte", ThemeName::CatppuccinLatte),
+    ("tokyo-night", ThemeName::TokyoNight),
+    ("tokyo-night-day", ThemeName::TokyoNightDay),
+    ("one-dark", ThemeName::OneDark),
+    ("one-light", ThemeName::OneLight),
+    ("github-dark-default", ThemeName::GithubDarkDefault),
+    ("github-light-default", ThemeName::GithubLightDefault),
 ];
 
 pub const DEFAULTS: &str = r#"appearance {
@@ -77,12 +94,6 @@ keys {
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ThemeName {
-    GnomeLight,
-    GnomeDark,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Themes {
     pub light: ThemeName,
     pub dark: ThemeName,
@@ -128,11 +139,7 @@ impl Themes {
             ColorScheme::Dark => self.dark,
             ColorScheme::Light | ColorScheme::NoPreference => self.light,
         };
-        let scheme = match name {
-            ThemeName::GnomeLight => rappel_vt::ColorScheme::Light,
-            ThemeName::GnomeDark => rappel_vt::ColorScheme::Dark,
-        };
-        Theme::gnome(scheme, desktop.accent, desktop.high_contrast)
+        Theme::named(name, desktop.accent, desktop.high_contrast)
     }
 }
 
@@ -528,8 +535,8 @@ mod tests {
 
     // Exercises the themes that the file names.
     // Simulates a user who keeps the dark theme whatever the desktop's
-    // style, one who swaps the two, and one who names a theme that rappel
-    // lacks.
+    // style, one who swaps the two, one who picks palettes of other
+    // projects, and one who names a theme that rappel lacks.
     #[test]
     fn reads_the_themes() {
         let both = |name| Themes {
@@ -549,13 +556,50 @@ mod tests {
         };
         assert_eq!(settings.themes, swapped);
         assert_eq!(problems, Vec::<String>::new());
-        // A name rappel lacks keeps the default, and is reported.
+        // A built-in palette of another project, for each style.
+        let (settings, problems) =
+            read("appearance {\n    theme light=\"solarized-light\" dark=\"tokyo-night\"\n}");
+        let palettes = Themes {
+            light: ThemeName::SolarizedLight,
+            dark: ThemeName::TokyoNight,
+        };
+        assert_eq!(settings.themes, palettes);
+        assert_eq!(problems, Vec::<String>::new());
+        // A name rappel lacks keeps the default, and is reported with the
+        // names that rappel knows.
+        let names = "gnome-light, gnome-dark, solarized-dark, solarized-light, tango-dark, tango-light, ubuntu, dracula, nord, gruvbox-dark, gruvbox-light, catppuccin-mocha, catppuccin-latte, tokyo-night, tokyo-night-day, one-dark, one-light, github-dark-default or github-light-default";
         let (settings, problems) = read("appearance {\n    theme dark=\"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
-        assert_eq!(problems, ["2:11: dark takes gnome-light or gnome-dark"]);
+        assert_eq!(problems, [format!("2:11: dark takes {names}")]);
         let (settings, problems) = read("appearance {\n    theme \"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
-        assert_eq!(problems, ["2:11: theme takes gnome-light or gnome-dark"]);
+        assert_eq!(problems, [format!("2:11: theme takes {names}")]);
+    }
+
+    // Exercises the table of the theme names.
+    // Simulates a slip in a row of the table that gives a name the palette
+    // of another one.
+    #[test]
+    fn gives_every_theme_name_its_own_palette() {
+        let mut palettes = Vec::new();
+        for (name, _) in THEMES {
+            // Read the name as the theme of both styles, without a problem.
+            let (settings, problems) = read(&format!("appearance {{\n    theme \"{name}\"\n}}"));
+            assert_eq!(problems, Vec::<String>::new());
+            // The name picks the variant of the same words, as
+            // tokyo-night-day picks TokyoNightDay.
+            let variant: String = name
+                .split('-')
+                .map(|word| word[..1].to_uppercase() + &word[1..])
+                .collect();
+            let theme = settings.themes.dark;
+            assert_eq!(format!("{theme:?}"), variant);
+            palettes.push(Theme::named(theme, None, false).palette);
+        }
+        // No two names show the same palette.
+        for (i, palette) in palettes.iter().enumerate() {
+            assert!(!palettes[i + 1..].contains(palette), "{}", THEMES[i].0);
+        }
     }
 
     // Exercises the log level.
@@ -668,7 +712,8 @@ mod tests {
 
     // Exercises the theme that the desktop's settings pick.
     // Simulates GNOME's Default, dark and light styles, an accent and high
-    // contrast, with the default themes and with one theme for both.
+    // contrast, with the default themes, with one theme for both and with
+    // palettes of other projects.
     #[test]
     fn picks_the_theme_of_the_desktops_style() {
         let desktop = |color_scheme| Desktop {
@@ -695,6 +740,14 @@ mod tests {
             dark: ThemeName::GnomeDark,
         };
         assert_eq!(fixed.pick(&desktop(ColorScheme::Light)), dark);
+        // A built-in palette of another project takes its own theme, with
+        // the accent and the contrast of the desktop.
+        let palettes = Themes {
+            light: ThemeName::SolarizedLight,
+            dark: ThemeName::Nord,
+        };
+        let nord = Theme::named(ThemeName::Nord, Some([0x21, 0x90, 0xa4]), true);
+        assert_eq!(palettes.pick(&desktop(ColorScheme::Dark)), nord);
     }
 
     // Exercises wrong and unknown settings.

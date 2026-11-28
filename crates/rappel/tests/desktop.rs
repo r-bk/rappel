@@ -3,8 +3,8 @@ mod common;
 use std::{fs, path::Path};
 
 use common::{
-    Band, changed, close, default_band, lavapipe, logged_line, logs, rgb, session, start_with,
-    wait_for_hotkey,
+    Band, changed, close, configure, default_band, lavapipe, logged_line, logs, rgb, session,
+    start_with, wait_for_hotkey,
 };
 use rappel_harness::{Area, Session};
 
@@ -71,7 +71,16 @@ fn wait_for_colors(
 }
 
 fn reported(path: &Path, report: &[u8]) -> bool {
-    fs::read(path).is_ok_and(|bytes| bytes.windows(report.len()).any(|part| part == report))
+    reports(path, report) > 0
+}
+
+fn reports(path: &Path, report: &[u8]) -> usize {
+    fs::read(path).map_or(0, |bytes| {
+        bytes
+            .windows(report.len())
+            .filter(|part| *part == report)
+            .count()
+    })
 }
 
 // Exercises the colors that follow the desktop's style and accent.
@@ -164,6 +173,88 @@ fn follows_the_style_and_the_accent() {
         places,
         [[0x00, 0x71, 0x84], [0xff, 0xff, 0xff]],
     );
+    assert!(!rappel.has_exited(), "rappel exited");
+}
+
+// Exercises the built-in palettes of other projects.
+// Simulates a user whose config names Tokyo Night for the dark style and
+// Solarized Light for the light one, who switches from the dark style to
+// GNOME's Default style, then names Gruvbox Dark for both, while the band
+// shows a shell that asked for the reports of the color scheme.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn takes_the_palettes_of_the_config() {
+    logs();
+    let mut session = session(1);
+    session
+        .set_setting("org.gnome.desktop.interface", "accent-color", "blue")
+        .unwrap();
+    configure(
+        &session,
+        "appearance {\n    theme light=\"solarized-light\" dark=\"tokyo-night\"\n}\n",
+    );
+    // Start rappel on a script that records every report of the color
+    // scheme in a file.
+    let schemes = session.dir().join("schemes");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scheme.sh");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into()),
+        ("SCHEMES", schemes.clone().into()),
+    ];
+    let [x, y, width, height] = default_band(&session);
+    let places = [
+        ((x + 3) as u32, (y + 3) as u32),
+        ((x + width - 20) as u32, (y + height / 2) as u32),
+    ];
+    let mut rappel = start_with(&mut session, &[], vars);
+    // The dark style takes Tokyo Night's background, with the block
+    // cursor in the standalone blue of the dark style, and the script's
+    // query gets the dark reply.
+    wait_for_colors(
+        &mut session,
+        "Tokyo Night",
+        places,
+        [[0x81, 0xd0, 0xff], [0x1a, 0x1b, 0x26]],
+    );
+    session
+        .wait_for("the reply of the dark scheme", |_| {
+            Ok(reported(&schemes, b"\x1b[?997;1n").then_some(()))
+        })
+        .unwrap();
+    // Wait until rappel has bound its hotkey, before a setting changes.
+    wait_for_hotkey(&mut session, &mut rappel);
+    // GNOME's Default style takes Solarized Light, the cursor takes the
+    // darker blue of the light style, and the script gets a report.
+    session
+        .set_setting("org.gnome.desktop.interface", "color-scheme", "default")
+        .unwrap();
+    wait_for_colors(
+        &mut session,
+        "Solarized Light",
+        places,
+        [[0x04, 0x61, 0xbe], [0xfd, 0xf6, 0xe3]],
+    );
+    session
+        .wait_for("the report of the light scheme", |_| {
+            Ok(reported(&schemes, b"\x1b[?997;2n").then_some(()))
+        })
+        .unwrap();
+    // Gruvbox Dark named for both styles applies at once. It is a dark
+    // palette, so the light style of the desktop gets the dark cursor, and
+    // the script a second report of the dark scheme.
+    configure(&session, "appearance {\n    theme \"gruvbox-dark\"\n}\n");
+    wait_for_colors(
+        &mut session,
+        "Gruvbox Dark",
+        places,
+        [[0x81, 0xd0, 0xff], [0x28, 0x28, 0x28]],
+    );
+    session
+        .wait_for("the second report of the dark scheme", |_| {
+            Ok((reports(&schemes, b"\x1b[?997;1n") == 2).then_some(()))
+        })
+        .unwrap();
     assert!(!rappel.has_exited(), "rappel exited");
 }
 

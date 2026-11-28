@@ -1156,8 +1156,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - A thin line marks the edges of the band, except the one at the side of
   the screen that it touches, so that a translucent band stands out from
   the windows behind it.
-- The palette comes from the desktop's colors, Adwaita's on GNOME and the
-  Plasma color scheme on KDE, plus the accent color.
+- By default the palette comes from the desktop's colors, Adwaita's on
+  GNOME and the Plasma color scheme on KDE, plus the accent color. The
+  config can name a built-in palette of another project instead (14.1).
 - Every change applies live.
 - The pointer cursor comes from the compositor through cursor-shape, so it
   always matches the system theme.
@@ -1178,6 +1179,21 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L32-L149))
   and the 16 colors from GNOME's palette
   ([palette](https://developer.gnome.org/hig/reference/palette.html)).
+- rappel also ships 17 palettes of other projects: `solarized-dark`,
+  `solarized-light`, `tango-dark`, `tango-light`, `ubuntu`, `dracula`,
+  `nord`, `gruvbox-dark`, `gruvbox-light`, `catppuccin-mocha`,
+  `catppuccin-latte`, `tokyo-night`, `tokyo-night-day`, `one-dark`,
+  `one-light`, `github-dark-default` and `github-light-default`. Their
+  values come from sources whose license permits copying, listed in
+  `THIRD_PARTY_NOTICES.md`, and from the public domain Tango palette
+  ([Tango](https://web.archive.org/web/2021/http://tango.freedesktop.org/Tango_Desktop_Project))
+  and Ubuntu's brand colors
+  ([colour palette](https://design.ubuntu.com/brand/colour-palette)).
+- Such a palette colors the terminal only. The tab bar, the header bar,
+  the tab list, the About window and the close question keep Adwaita's
+  colors for the palette's own dark or light scheme, and the cursor and
+  the selection keep the accent. That scheme is the one that mode 2031
+  reports, whichever style of the desktop named the palette.
 - The accent colors the cursor and the selection. The cursor takes the
   standalone accent color of the style
   ([adw-accent-color.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-accent-color.c#L129-L151)).
