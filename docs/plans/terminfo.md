@@ -1,6 +1,6 @@
 # A terminfo entry of rappel's own
 
-Status: done.
+Status: done. `docs/plans/terminfo-command.md` moved the entry into rappel.
 
 ## Why
 
