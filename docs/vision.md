@@ -1050,13 +1050,14 @@ how much contrast and gamma correction changes the text, and keeps it off.
   input sources of the desktop hold one, which spares each key of a
   desktop with keyboard layouts alone the round trip through the input
   method (`docs/plans/daily.md`, step 10).
-- **TERM.** rappel ships its own terminfo entry, `xterm-rappel`, in
-  `crates/rappel/data/xterm-rappel.terminfo`. It builds on
-  `xterm-256color`, adds what rappel supports beyond xterm, such as true
-  color, styled and colored underlines, overline and synchronized output,
-  and drops what rappel lacks, such as changes of the palette and left and
-  right margins. `sudo tic -x -o /etc/terminfo
-  crates/rappel/data/xterm-rappel.terminfo` installs it for every user:
+- **TERM.** rappel has its own terminfo entry, `xterm-rappel`, which
+  `rappel terminfo` prints whole. It is the `xterm-256color` of ncurses
+  with what rappel supports beyond xterm, such as true color, styled and
+  colored underlines, overline and synchronized output, and without what
+  rappel lacks, such as changes of the palette and left and right
+  margins. `rappel terminfo | sudo tic -x -o /etc/terminfo -` installs it
+  for every user, as tic reads `-` as standard input
+  ([tic(1M)](https://invisible-island.net/ncurses/man/tic.1m.html)):
   ncurses on Debian, Ubuntu and Fedora looks in `/etc/terminfo` first
   ([debian/rules](https://salsa.debian.org/debian/ncurses/-/blob/759ec4a183d0c560c638816787fc048a8f4b92f9/debian/rules#L140-141),
   [ncurses.spec](https://src.fedoraproject.org/rpms/ncurses/blob/79b4115dcb86231a537095642dafc05c5f8ac2c1/f/ncurses.spec#_135)),
@@ -1071,7 +1072,7 @@ how much contrast and gamma correction changes the text, and keeps it off.
   `sudo` would not find it. ssh passes TERM on
   ([RFC 4254, 6.2](https://www.rfc-editor.org/rfc/rfc4254#section-6.2)),
   so a host without the entry needs a copy of it,
-  `infocmp -x xterm-rappel | ssh host -- tic -x -`, or
+  `rappel terminfo | ssh host -- tic -x -`, or
   `SetEnv TERM=xterm-256color` for it in `~/.ssh/config`, which OpenSSH
   8.7 and newer allow
   ([release notes](https://www.openssh.com/txt/release-8.7)). Debian's
@@ -1350,6 +1351,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel config defaults` prints every setting with its default
   - `rappel version` prints the lines of About: the version, the commit,
     the build time and the copyright notice of the binary that runs it
+  - `rappel terminfo` prints rappel's terminfo entry
 - **Development.** `cargo xtask install-dev` copies rappel to
   `~/.local/bin`, installs the `.desktop` file, the D-Bus service file, the
   systemd user unit and the icons into the user's data directory, and

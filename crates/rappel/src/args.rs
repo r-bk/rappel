@@ -16,6 +16,7 @@ pub enum Command {
     Restart,
     Defaults,
     Version,
+    Terminfo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +43,7 @@ impl Command {
             [quit, rest @ ..] if quit == "quit" => alone(Command::Quit, rest),
             [restart, rest @ ..] if restart == "restart" => alone(Command::Restart, rest),
             [version, rest @ ..] if version == "version" => alone(Command::Version, rest),
+            [terminfo, rest @ ..] if terminfo == "terminfo" => Command::terminfo(rest),
             _ => Options::parse(args, Mode::Show).map(Command::Run),
         }
     }
@@ -61,6 +63,16 @@ impl Command {
             },
             [command, ..] => {
                 tracing::warn!(?command, "rappel config has no such command");
+                NO_SUCH_COMMAND.into()
+            }
+        }
+    }
+
+    fn terminfo(args: &[OsString]) -> Result<Command, Error> {
+        match args {
+            [] => Ok(Command::Terminfo),
+            [command, ..] => {
+                tracing::warn!(?command, "rappel terminfo has no such command");
                 NO_SUCH_COMMAND.into()
             }
         }
@@ -377,6 +389,24 @@ mod tests {
         for args in extra {
             assert_eq!(command(args).unwrap_err().kind(), NO_SUCH_OPTION);
         }
+    }
+
+    // Exercises the commands of rappel terminfo.
+    // Simulates a user who prints the entry, one who misspells a command,
+    // and terminfo after an option.
+    #[test]
+    fn reads_the_terminfo_commands() {
+        // terminfo alone prints the entry.
+        assert_eq!(command(&["terminfo"]).unwrap(), Command::Terminfo);
+        // A word after it is an unknown command.
+        for wrong in ["--install", "now"] {
+            assert_eq!(
+                command(&["terminfo", wrong]).unwrap_err().kind(),
+                NO_SUCH_COMMAND
+            );
+        }
+        // terminfo after an option is an unknown option.
+        assert_eq!(parse_error(&["--window", "terminfo"]), NO_SUCH_OPTION);
     }
 
     // Exercises the choice of the rasterizer.
