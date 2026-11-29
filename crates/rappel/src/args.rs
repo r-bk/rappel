@@ -8,6 +8,7 @@ use rappel_text::RasterKind;
 use crate::{Error, errors::kind::*};
 
 const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
+const TERMINFO_DIR: &str = "/etc/terminfo";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -17,6 +18,7 @@ pub enum Command {
     Defaults,
     Version,
     Terminfo,
+    InstallTerminfo(PathBuf),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +73,16 @@ impl Command {
     fn terminfo(args: &[OsString]) -> Result<Command, Error> {
         match args {
             [] => Ok(Command::Terminfo),
+            [command, rest @ ..] if command == "install" => match rest {
+                [] => Ok(Command::InstallTerminfo(PathBuf::from(TERMINFO_DIR))),
+                [dir] if !dir.as_encoded_bytes().starts_with(b"-") => {
+                    Ok(Command::InstallTerminfo(PathBuf::from(dir)))
+                }
+                [arg, ..] => {
+                    tracing::warn!(?arg, "rappel terminfo install takes a directory alone");
+                    NO_SUCH_OPTION.into()
+                }
+            },
             [command, ..] => {
                 tracing::warn!(?command, "rappel terminfo has no such command");
                 NO_SUCH_COMMAND.into()
@@ -392,21 +404,46 @@ mod tests {
     }
 
     // Exercises the commands of rappel terminfo.
-    // Simulates a user who prints the entry, one who misspells a command,
-    // and terminfo after an option.
+    // Simulates a user who prints the entry, one who installs it where
+    // ncurses looks first and one who names another directory, a
+    // misspelled command, wrong arguments to install, and terminfo after
+    // an option.
     #[test]
     fn reads_the_terminfo_commands() {
         // terminfo alone prints the entry.
         assert_eq!(command(&["terminfo"]).unwrap(), Command::Terminfo);
-        // A word after it is an unknown command.
+        // install installs it in /etc/terminfo, or in the directory that
+        // follows.
+        assert_eq!(
+            command(&["terminfo", "install"]).unwrap(),
+            Command::InstallTerminfo(PathBuf::from("/etc/terminfo"))
+        );
+        assert_eq!(
+            command(&["terminfo", "install", "/usr/share/terminfo"]).unwrap(),
+            Command::InstallTerminfo(PathBuf::from("/usr/share/terminfo"))
+        );
+        // A misspelled command is unknown.
         for wrong in ["--install", "now"] {
             assert_eq!(
                 command(&["terminfo", wrong]).unwrap_err().kind(),
                 NO_SUCH_COMMAND
             );
         }
-        // terminfo after an option is an unknown option.
-        assert_eq!(parse_error(&["--window", "terminfo"]), NO_SUCH_OPTION);
+        // An option in place of the directory, a second directory, and
+        // terminfo after an option are unknown options.
+        let wrong: [&[&str]; 4] = [
+            &["terminfo", "install", "--dir"],
+            &["terminfo", "install", "-"],
+            &["terminfo", "install", "a", "b"],
+            &["--window", "terminfo"],
+        ];
+        for args in wrong {
+            assert_eq!(
+                command(args).unwrap_err().kind(),
+                NO_SUCH_OPTION,
+                "{args:?}"
+            );
+        }
     }
 
     // Exercises the choice of the rasterizer.

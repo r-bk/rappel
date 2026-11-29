@@ -174,6 +174,10 @@ The binary (vision 6.1): it wires the library crates together. The root
 - `rappel config defaults` prints `DEFAULTS` and reads no file. A test
   reads that text back as the defaults that rappel takes, so the two
   cannot drift apart.
+- `rappel terminfo install` pipes the entry to tic, through `sudo` only
+  when the user cannot write the directory, or the parent of a directory
+  that tic is to make, so that tic alone runs as root and a new
+  `~/.terminfo` is the user's. No test runs `sudo`.
 - `run` makes the GPU instance before it connects to Wayland, so that it
   drops the instance last, after the window has left the screen: closing
   a GPU can take seconds (terminal plan).

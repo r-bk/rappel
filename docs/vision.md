@@ -1055,10 +1055,10 @@ how much contrast and gamma correction changes the text, and keeps it off.
   with what rappel supports beyond xterm, such as true color, styled and
   colored underlines, overline and synchronized output, and without what
   rappel lacks, such as changes of the palette and left and right
-  margins. `rappel terminfo | sudo tic -x -o /etc/terminfo -` installs it
-  for every user, as tic reads `-` as standard input
-  ([tic(1M)](https://invisible-island.net/ncurses/man/tic.1m.html)):
-  ncurses on Debian, Ubuntu and Fedora looks in `/etc/terminfo` first
+  margins. `rappel terminfo install` installs it for every user in
+  `/etc/terminfo`, with tic, which it runs through `sudo` when the user
+  cannot write there, so that nothing else runs as root. ncurses on
+  Debian, Ubuntu and Fedora looks in `/etc/terminfo` first
   ([debian/rules](https://salsa.debian.org/debian/ncurses/-/blob/759ec4a183d0c560c638816787fc048a8f4b92f9/debian/rules#L140-141),
   [ncurses.spec](https://src.fedoraproject.org/rpms/ncurses/blob/79b4115dcb86231a537095642dafc05c5f8ac2c1/f/ncurses.spec#_135)),
   and their packages install no entry there. The name starts with `xterm`
@@ -1072,7 +1072,9 @@ how much contrast and gamma correction changes the text, and keeps it off.
   `sudo` would not find it. ssh passes TERM on
   ([RFC 4254, 6.2](https://www.rfc-editor.org/rfc/rfc4254#section-6.2)),
   so a host without the entry needs a copy of it,
-  `rappel terminfo | ssh host -- tic -x -`, or
+  `rappel terminfo | ssh host -- tic -x -`, as tic reads `-` as standard
+  input ([tic(1M)](https://invisible-island.net/ncurses/man/tic.1m.html)),
+  or
   `SetEnv TERM=xterm-256color` for it in `~/.ssh/config`, which OpenSSH
   8.7 and newer allow
   ([release notes](https://www.openssh.com/txt/release-8.7)). Debian's
@@ -1352,6 +1354,8 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel version` prints the lines of About: the version, the commit,
     the build time and the copyright notice of the binary that runs it
   - `rappel terminfo` prints rappel's terminfo entry
+  - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
+    in the directory given
 - **Development.** `cargo xtask install-dev` copies rappel to
   `~/.local/bin`, installs the `.desktop` file, the D-Bus service file, the
   systemd user unit and the icons into the user's data directory, and

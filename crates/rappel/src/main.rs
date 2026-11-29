@@ -19,6 +19,7 @@ mod session;
 mod settings;
 mod strip;
 mod tab;
+mod terminfo;
 mod toggle;
 mod version;
 
@@ -100,6 +101,7 @@ const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
        rappel restart
        rappel version
        rappel terminfo
+       rappel terminfo install [<dir>]
        rappel config defaults";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,6 +175,7 @@ fn main() -> ExitCode {
         Command::Defaults => print_defaults().map(|()| Ending::Exit),
         Command::Version => print_version().map(|()| Ending::Exit),
         Command::Terminfo => print_terminfo().map(|()| Ending::Exit),
+        Command::InstallTerminfo(dir) => terminfo::install(&dir).map(|()| Ending::Exit),
     });
     match result {
         Ok(Ending::Exit) => ExitCode::SUCCESS,
