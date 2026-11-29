@@ -207,3 +207,7 @@ it.
 - Snapshot tests under `tests/snapshots/` are written by insta. Regenerate
   them with `INSTA_UPDATE=always cargo test -p rappel-vt`, read the diff,
   and commit only what is understood.
+- `terminfo.rs` holds rappel's terminfo entry whole, without `use=`, with
+  its values in terminfo source notation, and `terminfo` renders it. It
+  started as the entry of 0.3.1, merged with the `xterm-256color` of
+  ncurses (`THIRD_PARTY_NOTICES.md`).

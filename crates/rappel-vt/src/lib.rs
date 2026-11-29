@@ -18,6 +18,7 @@ mod search;
 mod selection;
 mod snapshot;
 mod terminal;
+mod terminfo;
 
 pub use bidi::Joins;
 pub use cell::{Attrs, Cell, CellWidth, Color, Style, Underline};
@@ -32,3 +33,4 @@ pub use search::{Found, Query, SearchOptions, SearchState};
 pub use selection::SelectionKind;
 pub use snapshot::{CursorBlink, CursorShape, Snapshot, SnapshotCursor, SnapshotRow};
 pub use terminal::{Link, Terminal};
+pub use terminfo::terminfo;

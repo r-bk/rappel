@@ -290,6 +290,49 @@
   SOFTWARE.
   ```
 
+## ncurses
+
+- Project: ncurses, https://invisible-island.net/ncurses/, whose
+  snapshots are at https://github.com/ThomasDickey/ncurses-snapshots
+- Commit: `ade9fab7697c2a108109af26cbf3ac3e5ce854e8`, tag v6_6_20260608
+- Files: `misc/terminfo.src`. Its entry `xterm-256color`, with the entries
+  that it uses, is copied to `crates/rappel-vt/src/terminfo.rs`, merged
+  with rappel's own capabilities. The file carries no copyright notice of
+  its own: its header puts its changes since 1996 under the ncurses
+  license, and says that parts of its data derive from xterm under a
+  compatible license.
+- License: MIT-style, the ncurses license
+- Copyright and license:
+
+  ```text
+  Copyright 2018-2025,2026 Thomas E. Dickey
+  Copyright 1998-2017,2018 Free Software Foundation, Inc.
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of this software and associated documentation files (the
+  "Software"), to deal in the Software without restriction, including
+  without limitation the rights to use, copy, modify, merge, publish,
+  distribute, distribute with modifications, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included
+  in all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+  OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+  IN NO EVENT SHALL THE ABOVE COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+  DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+  THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+  Except as contained in this notice, the name(s) of the above copyright
+  holders shall not be used in advertising or otherwise to promote the
+  sale, use or other dealings in this Software without prior written
+  authorization.
+  ```
+
 ## Nord
 
 - Project: Nord for Alacritty, https://github.com/nordtheme/alacritty
