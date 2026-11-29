@@ -1348,6 +1348,8 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel --window` opens a normal window, in a process of its own
   - `rappel --config <path>` reads its settings from that file
   - `rappel config defaults` prints every setting with its default
+  - `rappel version` prints the lines of About: the version, the commit,
+    the build time and the copyright notice of the binary that runs it
 - **Development.** `cargo xtask install-dev` copies rappel to
   `~/.local/bin`, installs the `.desktop` file, the D-Bus service file, the
   systemd user unit and the icons into the user's data directory, and

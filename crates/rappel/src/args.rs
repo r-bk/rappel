@@ -15,6 +15,7 @@ pub enum Command {
     Quit,
     Restart,
     Defaults,
+    Version,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +41,7 @@ impl Command {
             }
             [quit, rest @ ..] if quit == "quit" => alone(Command::Quit, rest),
             [restart, rest @ ..] if restart == "restart" => alone(Command::Restart, rest),
+            [version, rest @ ..] if version == "version" => alone(Command::Version, rest),
             _ => Options::parse(args, Mode::Show).map(Command::Run),
         }
     }
@@ -239,20 +241,31 @@ mod tests {
         assert_eq!(command(&["restart"]).unwrap(), Command::Restart);
     }
 
+    // Exercises the command that prints the version.
+    // Simulates a user who asks which build of rappel the command runs.
+    #[test]
+    fn reads_the_version_command() {
+        assert_eq!(command(&["version"]).unwrap(), Command::Version);
+    }
+
     // Exercises the rejection of options that a command does not take.
     // Simulates the flags of a start given to toggle, an option or an
-    // argument given to quit or restart, and a command after an option.
+    // argument given to quit, restart or version, and a command after an
+    // option.
     #[test]
     fn rejects_options_of_other_commands() {
-        let wrong: [&[&str]; 8] = [
+        let wrong: [&[&str]; 11] = [
             &["toggle", "--window"],
             &["toggle", "--hidden"],
             &["quit", "--config", "a.kdl"],
             &["quit", "now"],
             &["restart", "now"],
+            &["version", "--config", "a.kdl"],
+            &["version", "now"],
             &["--hidden", "toggle"],
             &["--window", "quit"],
             &["--window", "restart"],
+            &["--window", "version"],
         ];
         for args in wrong {
             assert_eq!(parse_error(args), NO_SUCH_OPTION, "{args:?}");
