@@ -3,6 +3,16 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The line that marks a tab that printed while rappel was hidden, or rang
+  the bell while it did not show, no longer crowds its title and the edge
+  of the terminal. It sits midway between them, and the titles of all tabs
+  sit a little further from the terminal, in line with the buttons of the
+  tab bar.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
@@ -133,6 +143,7 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.3.0...HEAD
 [0.3.0]: https://github.com/r-bk/rappel/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/r-bk/rappel/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/r-bk/rappel/releases/tag/0.1.0
