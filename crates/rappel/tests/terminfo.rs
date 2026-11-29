@@ -77,3 +77,51 @@ fn describes_what_rappel_supports() {
     assert_eq!(tput(&dir, &["colors"]), Some(b"256\n".to_vec()));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+// Exercises rappel terminfo install as a user runs it.
+// Simulates installs into directories that the user can write, where
+// rappel runs tic without sudo: one that exists, and one that does not
+// yet, such as a first ~/.terminfo, which tic makes. Simulates too a path
+// whose parent is missing and a path to a file, which rappel refuses
+// before it runs tic.
+#[test]
+fn installs_the_entry() {
+    let install = |dir: &Path| {
+        Command::new(RAPPEL)
+            .args(["terminfo", "install"])
+            .arg(dir)
+            .output()
+            .unwrap()
+    };
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("terminfo-install");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    // An existing directory and a new one under it take the entry without
+    // a word, and ncurses finds it in both.
+    let new = root.join("new");
+    for dir in [&root, &new] {
+        let output = install(dir);
+        assert!(
+            output.status.success() && output.stdout.is_empty() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert_eq!(tput(dir, &["Smol"]), Some(b"\x1b[53m".to_vec()));
+    }
+    // A path under a missing directory, and a path to a file, fail with
+    // their reason, and nothing is made.
+    let deeper = root.join("missing/deeper");
+    let file = root.join("file");
+    fs::write(&file, b"").unwrap();
+    for dir in [&deeper, &file] {
+        let output = install(dir);
+        assert!(!output.status.success(), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("rappel: rappel cannot use the directory for the terminfo entry"),
+            "{stderr}"
+        );
+    }
+    assert!(!root.join("missing").exists());
+    assert!(fs::metadata(&file).unwrap().is_file());
+    fs::remove_dir_all(&root).unwrap();
+}

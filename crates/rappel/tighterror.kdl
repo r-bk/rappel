@@ -23,6 +23,11 @@ module errors {
     category Output {
         error WRITE_FAILED display="rappel cannot write to its standard output"
     }
+    category Terminfo {
+        error NO_DIRECTORY display="rappel cannot use the directory for the terminfo entry"
+        error NO_TIC display="rappel cannot start tic"
+        error TIC_FAILED display="tic did not install the terminfo entry"
+    }
     category Io {
         error NO_EVENTFD display="the IO thread cannot be woken"
         error NO_THREAD display="the IO thread cannot be started"

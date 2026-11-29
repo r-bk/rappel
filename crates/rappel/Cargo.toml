@@ -24,6 +24,7 @@ rappel-ui = { path = "../rappel-ui" }
 rappel-vt = { path = "../rappel-vt" }
 rustix = { version = "1", default-features = false, features = [
     "event",
+    "fs",
     "std",
 ] }
 tighterror = "0.0.24"
