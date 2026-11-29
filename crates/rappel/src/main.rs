@@ -99,6 +99,7 @@ const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
        rappel quit
        rappel restart
        rappel version
+       rappel terminfo
        rappel config defaults";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,6 +172,7 @@ fn main() -> ExitCode {
         Command::Restart => end(Request::Restart(None)).map(|()| Ending::Exit),
         Command::Defaults => print_defaults().map(|()| Ending::Exit),
         Command::Version => print_version().map(|()| Ending::Exit),
+        Command::Terminfo => print_terminfo().map(|()| Ending::Exit),
     });
     match result {
         Ok(Ending::Exit) => ExitCode::SUCCESS,
@@ -210,6 +212,16 @@ fn print_version() -> Result<(), Error> {
         .write_all(text.as_bytes())
         .map_err(|error| {
             tracing::warn!(%error, "cannot print the version");
+            WRITE_FAILED
+        })?;
+    Ok(())
+}
+
+fn print_terminfo() -> Result<(), Error> {
+    std::io::stdout()
+        .write_all(rappel_vt::terminfo().as_bytes())
+        .map_err(|error| {
+            tracing::warn!(%error, "cannot print the terminfo entry");
             WRITE_FAILED
         })?;
     Ok(())

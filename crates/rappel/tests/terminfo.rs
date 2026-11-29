@@ -1,4 +1,11 @@
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+};
+
+const RAPPEL: &str = env!("CARGO_BIN_EXE_rappel");
 
 fn tput(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let output = Command::new("tput")
@@ -10,21 +17,33 @@ fn tput(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
     output.status.success().then_some(output.stdout)
 }
 
-// Exercises rappel's terminfo entry. Simulates its installation with tic
-// and programs that read capabilities of it through ncurses, as tput does.
+// Exercises rappel's terminfo entry as rappel terminfo prints it.
+// Simulates its installation with tic, which reads it from a pipe, and
+// programs that read capabilities of it through ncurses, as tput does.
 #[test]
 fn describes_what_rappel_supports() {
-    // Compile the entry into a directory of its own, without a warning.
+    // Print the entry.
+    let entry = Command::new(RAPPEL).arg("terminfo").output().unwrap();
+    assert!(
+        entry.status.success() && entry.stderr.is_empty(),
+        "{entry:?}"
+    );
+    // Compile it from standard input into a directory of its own, without
+    // a warning.
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("terminfo");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/xterm-rappel.terminfo");
-    let tic = Command::new("tic")
+    let mut tic = Command::new("tic")
         .args(["-x", "-o"])
         .arg(&dir)
-        .arg(&source)
-        .output()
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
+    tic.stdin.take().unwrap().write_all(&entry.stdout).unwrap();
+    let tic = tic.wait_with_output().unwrap();
     assert!(tic.status.success() && tic.stderr.is_empty(), "{tic:?}");
     // Styled and colored underlines, overline, synchronized output and
     // true color go beyond xterm-256color.
@@ -41,6 +60,9 @@ fn describes_what_rappel_supports() {
     // position report can be taken for.
     assert_eq!(tput(&dir, &["kf15"]), Some(b"\x1b[13;2~".to_vec()));
     assert_eq!(tput(&dir, &["kf27"]), Some(b"\x1b[13;5~".to_vec()));
+    // Backspace is DEL, as rappel sends it, where the xterm-256color of
+    // upstream ncurses has BS.
+    assert_eq!(tput(&dir, &["kbs"]), Some(b"\x7f".to_vec()));
     // What xterm-256color declares and rappel lacks is gone: changes of
     // the colors and of the cursor color, left and right margins, the
     // printer, memory lock, the meta mode and xterm's version.
@@ -50,7 +72,7 @@ fn describes_what_rappel_supports() {
     ] {
         assert_eq!(tput(&dir, &[cap]), None, "{cap}");
     }
-    // The rest comes from xterm-256color.
+    // The rest is xterm's.
     assert_eq!(tput(&dir, &["cup", "4", "9"]), Some(b"\x1b[5;10H".to_vec()));
     assert_eq!(tput(&dir, &["colors"]), Some(b"256\n".to_vec()));
     fs::remove_dir_all(&dir).unwrap();
