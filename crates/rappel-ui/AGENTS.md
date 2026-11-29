@@ -162,10 +162,12 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   icon of 16 px before its title, 6 px from it, and is wider by both: in
   the ink while running, in the color of errors on an error, full when
   the error brings no share, dimmed while paused, and a ring when the
-  share is unknown. A tab that wants the user has a line under its title,
-  2 px tall and 4 px above the base, 60% as wide as the tab less 20 px
-  on each side, from 20 to 180 px, in the accent at half strength, whole with
-  high contrast, as libadwaita marks a tab that needs attention
+  share is unknown. The titles and the icons sit in the middle of the
+  28 px under the top of the tabs, as the buttons do. A tab that wants the
+  user has a line under its title, 2 px tall, midway between the cell of
+  the title and the line along the terminal, 60% as wide as the tab less
+  20 px on each side, from 20 to 180 px, in the accent at half strength,
+  whole with high contrast, as libadwaita marks a tab that needs attention
   ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L170-L179),
   [adw-tab.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab.c#L24-L27)).
   When more than half of such a tab lies past an end of the tabs in

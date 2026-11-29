@@ -34,7 +34,6 @@ const TURNS: f64 = 32.0;
 const MARK: f64 = 16.0;
 const MARK_GAP: f64 = 6.0;
 const ATTENTION: f64 = 2.0;
-const ATTENTION_BELOW: f64 = 4.0;
 const ATTENTION_SHARE: f64 = 0.6;
 const ATTENTION_MIN: f64 = 20.0;
 const ATTENTION_MAX: f64 = 180.0;
@@ -338,7 +337,13 @@ impl Layout {
         let over = &mut self.over;
         let body = base - pad;
         let inset = device(INSET, scale);
-        let baseline = pad + (body - cell.height as i32) / 2 + cell.ascent as i32;
+        let hover_height = device(HOVER_HEIGHT, scale);
+        let title_top = pad + (hover_height - cell.height as i32) / 2;
+        let baseline = title_top + cell.ascent as i32;
+        let attention = device(ATTENTION, scale).max(1);
+        let title_bottom = title_top + cell.height as i32;
+        let attention_y =
+            (title_bottom + (base - title_bottom - attention) / 2).min(base - attention);
         let under = |x: i32, width: i32| {
             geometry.dragged.is_some() && x < hole_right && x + width > hole_left
         };
@@ -359,12 +364,7 @@ impl Layout {
                 let x = left + rb;
                 let width = place.width - 2 * rb;
                 if width > 0 && x >= 0 && x + width <= geometry.end && !under(x, width) {
-                    over.rounded(
-                        (x, pad),
-                        (width, device(HOVER_HEIGHT, scale)),
-                        rt,
-                        colors.hover,
-                    );
+                    over.rounded((x, pad), (width, hover_height), rt, colors.hover);
                 }
             }
             let next_to = |other: Option<usize>| other.is_some_and(|o| o == active || hovered(o));
@@ -380,9 +380,8 @@ impl Layout {
                 let content = f64::from(place.width - 2 * inset).max(0.0) / scale;
                 let width = (content * ATTENTION_SHARE).clamp(ATTENTION_MIN, ATTENTION_MAX);
                 let width = device(width, scale).max(1);
-                let size = (width, device(ATTENTION, scale).max(1));
+                let size = (width, attention);
                 let x = left + (place.width - width) / 2;
-                let y = base - device(ATTENTION_BELOW, scale) - size.1;
                 let (mut from, mut to) = (x.max(0), (x + width).min(geometry.end));
                 if index != active && left < hole_left {
                     to = to.min(hole_left);
@@ -391,7 +390,7 @@ impl Layout {
                 }
                 if to - from >= size.1 && !under(from, to - from) {
                     let size = (to - from, size.1);
-                    over.rounded((from, y), size, size.1 / 2, colors.attention);
+                    over.rounded((from, attention_y), size, size.1 / 2, colors.attention);
                 }
             }
             let mut x = left + inset;
@@ -410,7 +409,7 @@ impl Layout {
                     self.icons.push(Icon {
                         shape: Shape::Icon(icon),
                         x,
-                        y: pad + (body - size) / 2,
+                        y: pad + (hover_height - size) / 2,
                         size: size as u32,
                         color,
                     });
@@ -435,10 +434,7 @@ impl Layout {
                 past_right |= middle >= geometry.end;
             }
         }
-        let size = (
-            device(ATTENTION, scale).max(1),
-            (body - 2 * device(EDGE_INSET, scale)).max(1),
-        );
+        let size = (attention, (body - 2 * device(EDGE_INSET, scale)).max(1));
         let y = pad + device(EDGE_INSET, scale);
         let margin = device(EDGE_MARGIN, scale);
         for (beyond, x) in [
@@ -475,9 +471,9 @@ impl Layout {
             for icon in &mut self.icons {
                 icon.y = height - icon.y - icon.size as i32;
             }
-            let shift = line - pad;
+            let (ascent, cell_height) = (cell.ascent as i32, cell.height as i32);
             for title in &mut self.titles {
-                title.baseline += shift;
+                title.baseline = height - title.baseline + 2 * ascent - cell_height;
             }
         }
     }
@@ -1070,27 +1066,28 @@ mod tests {
         view.set_marks(marks);
         // Each icon takes 16 px and a gap of 6 px from the start of its
         // title, and the lines of attention run under the first and the
-        // last title, 2 px tall and 4 px above the base.
+        // last title, 2 px tall, 4 px below its cell and 5 px above the
+        // base.
         insta::assert_snapshot!(dump_over(&mut view, 1.0, 1200), @r"
-        over fill 64,34 128x2 #81d0ff/80
+        over fill 64,33 128x2 #81d0ff/80
         over fill 722,12 2x16 #ffffff/26
-        over fill 778,34 128x2 #81d0ff/80
-        over corner 63,34 r1 BottomRight inside #81d0ff/80
-        over corner 192,34 r1 BottomLeft inside #81d0ff/80
-        over corner 63,35 r1 TopRight inside #81d0ff/80
-        over corner 192,35 r1 TopLeft inside #81d0ff/80
-        over corner 777,34 r1 BottomRight inside #81d0ff/80
-        over corner 906,34 r1 BottomLeft inside #81d0ff/80
-        over corner 777,35 r1 TopRight inside #81d0ff/80
-        over corner 906,35 r1 TopLeft inside #81d0ff/80
-        title 0 at 42,28 until 236 #ffffff
-        title 1 at 280,28 until 474 #ffffff
-        title 2 at 518,28 until 712 #ffffff
-        title 3 at 756,28 until 950 #ffffff
-        icon Progress(40) at 20,15 size 16 #ffffff
-        icon Progress(100) at 258,15 size 16 #ff938c
-        icon Progress(30) at 496,15 size 16 #ffffff/80
-        icon Ring at 734,15 size 16 #ffffff
+        over fill 778,33 128x2 #81d0ff/80
+        over corner 63,33 r1 BottomRight inside #81d0ff/80
+        over corner 192,33 r1 BottomLeft inside #81d0ff/80
+        over corner 63,34 r1 TopRight inside #81d0ff/80
+        over corner 192,34 r1 TopLeft inside #81d0ff/80
+        over corner 777,33 r1 BottomRight inside #81d0ff/80
+        over corner 906,33 r1 BottomLeft inside #81d0ff/80
+        over corner 777,34 r1 TopRight inside #81d0ff/80
+        over corner 906,34 r1 TopLeft inside #81d0ff/80
+        title 0 at 42,25 until 236 #ffffff
+        title 1 at 280,25 until 474 #ffffff
+        title 2 at 518,25 until 712 #ffffff
+        title 3 at 756,25 until 950 #ffffff
+        icon Progress(40) at 20,12 size 16 #ffffff
+        icon Progress(100) at 258,12 size 16 #ff938c
+        icon Progress(30) at 496,12 size 16 #ffffff/80
+        icon Ring at 734,12 size 16 #ffffff
         icon \u{253c} at 978,14 size 12 #ffffff
         icon Descender(0) at 1172,12 size 16 #ffffff
         ");
@@ -1154,9 +1151,9 @@ mod tests {
         bar corner 250,6 r10 BottomRight outside #2e2e32
         bar corner 472,7 r9 BottomLeft outside #4d4d51
         bar corner 472,6 r10 BottomLeft outside #2e2e32
-        title 0 at 20,28 until 236 #ffffff
-        title 1 at 258,28 until 474 #ffffff
-        title 2 at 496,28 until 712 #ffffff
+        title 0 at 20,25 until 236 #ffffff
+        title 1 at 258,25 until 474 #ffffff
+        title 2 at 496,25 until 712 #ffffff
         icon \u{253c} at 740,14 size 12 #ffffff
         icon Descender(0) at 772,12 size 16 #ffffff
         "#);
@@ -1200,13 +1197,60 @@ mod tests {
                 Quadrant::TopLeft,
             ]
         );
-        // The titles sit in the middle of the tabs, now 1 px from the top,
-        // and the descender of the tab-list button is not mirrored, so it
-        // keeps its smaller ring at the upper right.
-        assert!(down.titles.iter().all(|title| title.baseline == 23));
+        // The cells of the titles lie mirrored too, 12 px from the top as
+        // they are 12 px from the bottom above the terminal, and the
+        // descender of the tab-list button is not mirrored, so it keeps its
+        // smaller ring at the upper right.
+        assert!(up.titles.iter().all(|title| title.baseline == 25));
+        assert!(down.titles.iter().all(|title| title.baseline == 26));
         let descender = down.icons.last().unwrap();
         let rest = Shape::Icon(rappel_text::Icon::Descender(0));
         assert_eq!((descender.shape, descender.y), (rest, 13));
+    }
+
+    // Exercises the place of the line of a tab that wants the user: it
+    // lies on the terminal's side of the title, midway between the title's
+    // cell and the line along the terminal, at least 4 px from each.
+    // Simulates two tabs, the first marked and the second active, in a bar
+    // above the terminal and under it, at scale 1 and 2.
+    #[test]
+    fn puts_the_mark_midway_between_the_title_and_the_line() {
+        for below in [false, true] {
+            for scale in [1.0, 2.0] {
+                let mut view = view(&["one", "two"], 1, below);
+                let marked = Mark {
+                    progress: None,
+                    attention: true,
+                };
+                view.set_marks([marked, Mark::default()]);
+                let layout = lay_out(&mut view, scale, 800);
+                // Find the mark, the cell of the first title and the line
+                // along the terminal.
+                let mark = layout
+                    .over
+                    .fills
+                    .iter()
+                    .find(|fill| fill.color == colors().attention)
+                    .unwrap();
+                let (mark_top, mark_bottom) = (mark.y, mark.y + mark.height as i32);
+                let cell_top = layout.titles[0].baseline - CELL.ascent as i32;
+                let cell_bottom = cell_top + CELL.height as i32;
+                let line = device(LINE, scale).max(1);
+                let height = TabBarView::height(scale) as i32;
+                // Measure the gaps on both sides of the mark.
+                let (to_line, to_title) = match below {
+                    true => (mark_top - line, cell_top - mark_bottom),
+                    false => (height - line - mark_bottom, mark_top - cell_bottom),
+                };
+                let at = format!("below {below} at scale {scale}");
+                assert!(
+                    (to_line - to_title).abs() <= 1,
+                    "{at}: {to_line} {to_title}"
+                );
+                assert!(to_title >= device(4.0, scale), "{at}: {to_title}");
+                assert!(to_line >= device(4.0, scale), "{at}: {to_line}");
+            }
+        }
     }
 
     // Exercises the turn of the descender.
@@ -1247,9 +1291,9 @@ mod tests {
         over corner 710,6 r10 BottomLeft inside #ffffff/12
         over corner 488,24 r10 TopRight inside #ffffff/12
         over corner 710,24 r10 TopLeft inside #ffffff/12
-        title 0 at 20,28 until 236 #ffffff
-        title 1 at 258,28 until 474 #ffffff
-        title 2 at 496,28 until 712 #ffffff
+        title 0 at 20,25 until 236 #ffffff
+        title 1 at 258,25 until 474 #ffffff
+        title 2 at 496,25 until 712 #ffffff
         icon \u{253c} at 740,14 size 12 #ffffff
         icon Descender(0) at 772,12 size 16 #ffffff
         "#);
@@ -1272,9 +1316,9 @@ mod tests {
         over corner 472,6 r10 BottomLeft inside #ffffff/12
         over corner 250,24 r10 TopRight inside #ffffff/12
         over corner 472,24 r10 TopLeft inside #ffffff/12
-        title 0 at 20,28 until 236 #ffffff
-        title 1 at 258,28 until 474 #ffffff
-        title 2 at 496,28 until 712 #ffffff
+        title 0 at 20,25 until 236 #ffffff
+        title 1 at 258,25 until 474 #ffffff
+        title 2 at 496,25 until 712 #ffffff
         icon \u{253c} at 740,14 size 12 #ffffff
         icon Descender(0) at 772,12 size 16 #ffffff
         "#);
