@@ -98,6 +98,7 @@ const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
        rappel toggle [--config <path>]
        rappel quit
        rappel restart
+       rappel version
        rappel config defaults";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +170,7 @@ fn main() -> ExitCode {
         Command::Quit => end(Request::Quit).map(|()| Ending::Exit),
         Command::Restart => end(Request::Restart(None)).map(|()| Ending::Exit),
         Command::Defaults => print_defaults().map(|()| Ending::Exit),
+        Command::Version => print_version().map(|()| Ending::Exit),
     });
     match result {
         Ok(Ending::Exit) => ExitCode::SUCCESS,
@@ -194,6 +196,20 @@ fn print_defaults() -> Result<(), Error> {
         .write_all(DEFAULTS.as_bytes())
         .map_err(|error| {
             tracing::warn!(%error, "cannot print the default settings");
+            WRITE_FAILED
+        })?;
+    Ok(())
+}
+
+fn print_version() -> Result<(), Error> {
+    let text: String = version::about(TITLE)
+        .iter()
+        .map(|line| version::text(line) + "\n")
+        .collect();
+    std::io::stdout()
+        .write_all(text.as_bytes())
+        .map_err(|error| {
+            tracing::warn!(%error, "cannot print the version");
             WRITE_FAILED
         })?;
     Ok(())

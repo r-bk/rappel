@@ -1,4 +1,4 @@
-use std::process::Command;
+use std::{path::Path, process::Command};
 
 use rappel_config::Config;
 
@@ -71,6 +71,40 @@ fn prints_the_defaults() {
         assert!(theme.setting(key).is_some(), "{key}");
     }
     assert_eq!(config.problems(), vec![]);
+}
+
+// Exercises `rappel version` as a user runs it.
+// Simulates a user who asks which build of rappel is installed: rappel
+// prints the lines of its About window and exits with success, without a
+// compositor and without a running rappel.
+#[test]
+fn prints_the_version() {
+    // Run the command without a Wayland display and without a bus.
+    let output = rappel().arg("version").output().unwrap();
+    // It succeeds and prints nothing on stderr.
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.ends_with('\n'), "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    // The version comes first.
+    assert_eq!(lines[0], format!("rappel {}", env!("CARGO_PKG_VERSION")));
+    // The commit follows in rappel's git tree.
+    let git = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.git");
+    let rest = match git.exists() {
+        true => {
+            assert!(lines[1].starts_with("commit "), "{text}");
+            &lines[2..]
+        }
+        false => &lines[1..],
+    };
+    // The build time and the copyright notice end the text.
+    let [built, notice] = rest else {
+        panic!("{text}");
+    };
+    let built = built.strip_prefix("built ").unwrap_or_default();
+    assert!(built.parse::<u64>().is_ok(), "{text}");
+    assert!(notice.starts_with("(c) "), "{text}");
 }
 
 // Exercises the log level of config.kdl.
