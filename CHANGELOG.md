@@ -3,7 +3,7 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.4.0] - 2026-11-30
 
 ### Added
 
@@ -190,7 +190,7 @@ cargo xtask install-dev
   }
   ```
 
-[Unreleased]: https://github.com/r-bk/rappel/compare/0.3.1...HEAD
+[0.4.0]: https://github.com/r-bk/rappel/compare/0.3.1...0.4.0
 [0.3.1]: https://github.com/r-bk/rappel/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/r-bk/rappel/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/r-bk/rappel/compare/0.1.0...0.2.0
