@@ -25,14 +25,20 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `~/.terminfo` they keep `xterm-256color`, unless `term` says otherwise.
   A host that you reach with ssh gets the entry with
   `rappel terminfo | ssh host -- tic -x -`.
+- **Terminal queries.** rappel answers programs that ask the terminal
+  for its name and version (XTVERSION), with `rappel` and its version,
+  and for the capabilities of its terminfo entry (XTGETTCAP), which works
+  where the entry is not installed. Neovim over ssh, where `COLORTERM`
+  is not passed on, now turns on true color.
 
 ### Changed
 
 - The terminfo entry is no longer a file in the clone, so the install
   command of 0.3.0 fails on a newer clone: run `rappel terminfo install`
   instead. The entry gives Backspace as DEL, which rappel sends, also
-  where ncurses gives BS in `xterm-256color`. An entry installed before
-  keeps its old values until you run `rappel terminfo install` again.
+  where ncurses gives BS in `xterm-256color`, and tells programs how to
+  ask rappel for its version. An entry installed before keeps its old
+  values until you run `rappel terminfo install` again.
 
 ## [0.3.1] - 2026-11-29
 
