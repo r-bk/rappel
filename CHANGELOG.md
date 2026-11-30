@@ -10,6 +10,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **About.** `rappel about` prints the version of rappel, the commit it
   was built from, when it was built and its copyright, as
   `rappel version` did in 0.4.0.
+- **Help.** `rappel -h` or `rappel --help` prints the usage, wherever the
+  option stands, such as `rappel toggle --help`.
 
 ### Changed
 
