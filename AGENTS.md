@@ -316,6 +316,12 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   LGPL, AGPL or MPL.
 - Crates come from crates.io only.
 - Prefer the standard library, then small and maintained crates.
+- A crates.io dependency of more than one crate is declared once, under
+  `[workspace.dependencies]` in the root `Cargo.toml`, with the features
+  that every crate needs. A crate takes it with `workspace = true` and
+  adds the features that only it needs. A dependency of one crate stays in
+  that crate's manifest, and so does a path dependency on another rappel
+  crate, which carries no version.
 
 ## Reading other code
 

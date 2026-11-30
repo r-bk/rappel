@@ -10,18 +10,18 @@ publish.workspace = true
 freetype = ["dep:freetype-rs"]
 
 [dependencies]
-fontconfig = { version = "0.11", features = ["dlopen"] }
+fontconfig.workspace = true
 freetype-rs = { version = "0.38", optional = true }
 harfrust = "0.15"
-png = "0.18"
+png.workspace = true
 rappel-unsafe = { path = "../rappel-unsafe", features = ["fontconfig"] }
 skrifa = "0.49"
-tighterror = "0.0.24"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+tighterror.workspace = true
+tracing.workspace = true
 zeno = "0.3"
 
 [build-dependencies]
-tighterror-build = "0.0.24"
+tighterror-build.workspace = true
 
 [lints]
 workspace = true

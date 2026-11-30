@@ -8,27 +8,17 @@ publish.workspace = true
 
 [dependencies]
 nix = { version = "0.31", features = ["user"] }
-pty-process = "0.5"
+pty-process.workspace = true
 rappel-unsafe = { path = "../rappel-unsafe", features = ["pty"] }
-rustix = { version = "1", default-features = false, features = [
-    "event",
-    "process",
-    "std",
-    "termios",
-] }
-tighterror = "0.0.24"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+rustix = { workspace = true, features = ["event", "process", "termios"] }
+tighterror.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
-rustix = { version = "1", default-features = false, features = [
-    "event",
-    "pipe",
-    "process",
-    "std",
-] }
+rustix = { workspace = true, features = ["event", "pipe", "process"] }
 
 [build-dependencies]
-tighterror-build = "0.0.24"
+tighterror-build.workspace = true
 
 [lints]
 workspace = true

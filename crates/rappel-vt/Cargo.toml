@@ -18,7 +18,7 @@ unicode-width = { version = "0.2", default-features = false }
 
 [dev-dependencies]
 divan = "0.1"
-insta = { version = "1", default-features = false }
+insta.workspace = true
 
 [[bench]]
 name = "terminal"

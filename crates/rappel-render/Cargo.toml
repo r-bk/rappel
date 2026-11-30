@@ -10,9 +10,9 @@ publish.workspace = true
 etagere = "0.3"
 rappel-text = { path = "../rappel-text" }
 rappel-ui = { path = "../rappel-ui" }
-raw-window-handle = "0.6"
-tighterror = "0.0.24"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+raw-window-handle.workspace = true
+tighterror.workspace = true
+tracing.workspace = true
 wgpu = { version = "30", default-features = false, features = [
     "std",
     "parking_lot",
@@ -22,11 +22,11 @@ wgpu = { version = "30", default-features = false, features = [
 
 [dev-dependencies]
 rappel-unsafe = { path = "../rappel-unsafe", features = ["wayland"] }
-wayland-client = "0.31"
-wayland-server = "0.31"
+wayland-client.workspace = true
+wayland-server.workspace = true
 
 [build-dependencies]
-tighterror-build = "0.0.24"
+tighterror-build.workspace = true
 
 [lints]
 workspace = true

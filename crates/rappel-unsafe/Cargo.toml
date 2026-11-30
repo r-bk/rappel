@@ -13,28 +13,28 @@ pty = ["dep:libc", "dep:pty-process"]
 wayland = ["dep:raw-window-handle", "dep:wayland-backend", "dep:wayland-client"]
 
 [dependencies]
-fontconfig = { version = "0.11", optional = true, features = ["dlopen"] }
+fontconfig = { workspace = true, optional = true }
 fontconfig-sys = { package = "yeslogic-fontconfig-sys", version = "6", optional = true, features = [
     "dlopen",
 ] }
 libc = { version = "0.2", optional = true }
-pty-process = { version = "0.5", optional = true }
-raw-window-handle = { version = "0.6", optional = true }
-tighterror = "0.0.24"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+pty-process = { workspace = true, optional = true }
+raw-window-handle = { workspace = true, optional = true }
+tighterror.workspace = true
+tracing.workspace = true
 wayland-backend = { version = "0.3", optional = true, features = [
     "client_system",
     "dlopen",
     "rwh_06",
 ] }
-wayland-client = { version = "0.31", optional = true }
+wayland-client = { workspace = true, optional = true }
 
 [dev-dependencies]
-rustix = { version = "1", default-features = false, features = ["pipe", "std"] }
-wayland-server = "0.31"
+rustix = { workspace = true, features = ["pipe"] }
+wayland-server.workspace = true
 
 [build-dependencies]
-tighterror-build = "0.0.24"
+tighterror-build.workspace = true
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
