@@ -1,6 +1,6 @@
 # rappel terminfo, XTGETTCAP and XTVERSION
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -30,29 +30,39 @@ the XTGETTCAP replies, which cannot drift apart.
    `DCS 1 + r name=value ST` for a string or a number, `DCS 1 + r name ST`
    for a flag, `DCS 0 + r name ST` for an unknown name, names and values
    in hex. `TN` and `name` answer `xterm-rappel`, and `Co` answers 256.
-   The payload is capped, and a longer one is dropped.
+   A string with parameters or a delay goes out in source form. A query
+   keeps up to 4 KiB, and a longer one, or one that `CAN` or `SUB`
+   cancels, gets no answer.
 5. **`rappel-vt`: XTVERSION**, `CSI > q` and `CSI > 0 q`, answered with
-   `DCS > | rappel X.Y.Z ST`.
+   `DCS > | rappel X.Y.Z ST`. The entry gets `XR`, the query, and an `xr`
+   that matches the answer.
 
 Steps 1 to 3 are one pull request, steps 4 and 5 the next.
 
 ## Decisions and their reasons
 
-| Decision                                                        | Reason                                                                                                                                                                                                                                                                             |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keep the entry as a table in `rappel-vt`                        | XTGETTCAP is answered there, from the same table. Ghostty keeps its entry as a table in code and builds its terminfo source and its XTGETTCAP replies from it ([Source.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminfo/Source.zig#L75-L120))                  |
-| Keep the values in terminfo source notation                     | `rappel terminfo` prints them as they are, and only XTGETTCAP decodes them                                                                                                                                                                                                         |
-| Take `xterm-256color` from ncurses snapshot 20260608            | The version of the maintainer's tic. Against it, the old entry and the table differ only in `kbs`, which Debian and Ubuntu build as the table has it ([debian/rules](https://salsa.debian.org/debian/ncurses/-/blob/759ec4a183d0c560c638816787fc048a8f4b92f9/debian/rules#L149))   |
-| Change no capability in the move but `kbs`                      | `kbs` is `^?`, the DEL that rappel sends for Backspace (`crates/rappel-vt/tests/keys.rs`), where upstream has `^H`. A check of each capability against what rappel handles, such as `flash` and the title stack in `smcup`, is a step of its own, as the maintainer chose          |
-| Record ncurses in `THIRD_PARTY_NOTICES.md`                      | The header of `terminfo.src` puts its changes since 1996 under the ncurses license, and parts of its data derive from xterm ([terminfo.src](https://github.com/ThomasDickey/ncurses-snapshots/blob/v6_6_20260608/misc/terminfo.src))                                               |
-| Install with tic rather than write the compiled format          | tic writes what the system's ncurses reads, and it comes with ncurses-bin, which Debian marks essential ([debian/control](https://salsa.debian.org/debian/ncurses/-/blob/759ec4a183d0c560c638816787fc048a8f4b92f9/debian/control#L273-276))                                        |
-| Install in `/etc/terminfo` unless told otherwise                | ncurses looks there first and packages install nothing there (`docs/plans/terminfo.md`). Debian's ncurses-base creates the directory ([ncurses-base.install](https://salsa.debian.org/debian/ncurses/-/blob/759ec4a183d0c560c638816787fc048a8f4b92f9/debian/ncurses-base.install)) |
-| Run tic through `sudo` when the user cannot write the directory | Chosen by the maintainer. Only tic runs as root, and `sudo rappel` would not find rappel in `~/.local/bin` ([sudoers](https://salsa.debian.org/sudo-team/sudo/-/blob/5d5c5fcc76e9901815bc7e0400fabb862cad3a1c/debian/etc/sudoers#L58))                                             |
-| Judge a directory that does not exist yet by its parent         | tic makes the directory but not its parent, and a missing `~/.terminfo` judged by itself would go through `sudo` and belong to root                                                                                                                                                |
-| Answer every capability of the table to XTGETTCAP               | As foot and Ghostty do. xterm answers key names and `Co`, `TN` and `RGB` alone ([ctlseqs](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)), so this goes to the conflicts of `docs/sequences.md`                                                                          |
-| Answer a string with parameters in source form                  | As Ghostty does, for programs written against kitty (Source.zig, lines 95-102)                                                                                                                                                                                                     |
-| Answer an unknown name with `DCS 0 + r name ST`                 | As foot does ([dcs.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/dcs.c#L112-L176))                                                                                                                                                                                              |
-| Answer XTVERSION with `rappel X.Y.Z`                            | Chosen by the maintainer: the first line of `rappel version`, as Ghostty answers `ghostty X.Y.Z`                                                                                                                                                                                   |
+| Decision                                                        | Reason                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keep the entry as a table in `rappel-vt`                        | XTGETTCAP is answered there, from the same table. Ghostty keeps its entry as a table in code and builds its terminfo source and its XTGETTCAP replies from it ([Source.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminfo/Source.zig#L75-L120))                                                                                                                       |
+| Keep the values in terminfo source notation                     | `rappel terminfo` prints them as they are, and only XTGETTCAP decodes them                                                                                                                                                                                                                                                                                                              |
+| Take `xterm-256color` from ncurses snapshot 20260608            | The version of the maintainer's tic. Against it, the old entry and the table differ only in `kbs`, which Debian and Ubuntu build as the table has it ([debian/rules](https://salsa.debian.org/debian/ncurses/-/blob/759ec4a183d0c560c638816787fc048a8f4b92f9/debian/rules#L149))                                                                                                        |
+| Change no capability in the move but `kbs`                      | `kbs` is `^?`, the DEL that rappel sends for Backspace (`crates/rappel-vt/tests/keys.rs`), where upstream has `^H`. A check of each capability against what rappel handles, such as `flash` and the title stack in `smcup`, is a step of its own, as the maintainer chose                                                                                                               |
+| Record ncurses in `THIRD_PARTY_NOTICES.md`                      | The header of `terminfo.src` puts its changes since 1996 under the ncurses license, and parts of its data derive from xterm ([terminfo.src](https://github.com/ThomasDickey/ncurses-snapshots/blob/v6_6_20260608/misc/terminfo.src))                                                                                                                                                    |
+| Install with tic rather than write the compiled format          | tic writes what the system's ncurses reads, and it comes with ncurses-bin, which Debian marks essential ([debian/control](https://salsa.debian.org/debian/ncurses/-/blob/759ec4a183d0c560c638816787fc048a8f4b92f9/debian/control#L273-276))                                                                                                                                             |
+| Install in `/etc/terminfo` unless told otherwise                | ncurses looks there first and packages install nothing there (`docs/plans/terminfo.md`). Debian's ncurses-base creates the directory ([ncurses-base.install](https://salsa.debian.org/debian/ncurses/-/blob/759ec4a183d0c560c638816787fc048a8f4b92f9/debian/ncurses-base.install))                                                                                                      |
+| Run tic through `sudo` when the user cannot write the directory | Chosen by the maintainer. Only tic runs as root, and `sudo rappel` would not find rappel in `~/.local/bin` ([sudoers](https://salsa.debian.org/sudo-team/sudo/-/blob/5d5c5fcc76e9901815bc7e0400fabb862cad3a1c/debian/etc/sudoers#L58))                                                                                                                                                  |
+| Judge a directory that does not exist yet by its parent         | tic makes the directory but not its parent, and a missing `~/.terminfo` judged by itself would go through `sudo` and belong to root                                                                                                                                                                                                                                                     |
+| Answer every capability of the table to XTGETTCAP               | As foot and Ghostty do. xterm answers key names and `Co`, `TN` and `RGB` alone ([ctlseqs](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)), so this goes to the conflicts of `docs/sequences.md`                                                                                                                                                                               |
+| Answer `TN` and `name` with `xterm-rappel` whatever TERM is     | `rappel-vt` does not know the TERM that the `term` setting gives the shell. Ghostty answers its own name too ([Source.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminfo/Source.zig#L84))                                                                                                                                                                             |
+| Answer a string with parameters or a delay in source form       | As Ghostty does with parameters, for programs written against kitty (Source.zig, lines 95-102). A delay needs tputs as parameters need tparm, so neither string decoded is what a program would send                                                                                                                                                                                    |
+| Answer an unknown name with `DCS 0 + r name ST`                 | As foot does ([dcs.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/dcs.c#L112-L176))                                                                                                                                                                                                                                                                                                   |
+| Reply to each name of a query on its own                        | As foot does ([dcs.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/dcs.c#L196-L227)). xterm puts all names in one reply and stops at the first unknown one ([ctlseqs](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)). Neovim reads both forms ([tty.lua](https://github.com/neovim/neovim/blob/ca379703e51ce2f4386c142bdded84657bc45ee8/runtime/lua/vim/tty.lua#L130-L161)) |
+| Give no reply to a name that is not hex                         | As foot does (dcs.c, lines 114-118): a reply could not repeat a name that cannot be read                                                                                                                                                                                                                                                                                                |
+| Keep up to 4 KiB of a query                                     | A query of every name of the entry takes about 2.4 KiB, and `crates/rappel-vt/tests/replies.rs` asks it                                                                                                                                                                                                                                                                                 |
+| Answer no more names while 32 KiB of replies wait               | A name of a few bytes can answer two hundred, such as `sgr`, so a flood of queries would build megabytes under the lock of the terminal. A query of every name answers about 8.5 KB                                                                                                                                                                                                     |
+| Give no answer to a query that `CAN` or `SUB` cancels           | They cancel the sequence being parsed, and rappel already drops an OSC string that they end (`docs/sequences.md`, conflicts)                                                                                                                                                                                                                                                            |
+| Answer XTVERSION with `rappel X.Y.Z`                            | Chosen by the maintainer: the first line of `rappel version`, as Ghostty answers `ghostty X.Y.Z`. `rappel-vt` takes its version from the workspace, as every crate does                                                                                                                                                                                                                 |
+| Add `XR` and an `xr` for rappel to the entry                    | Asked by the maintainer once rappel answers XTVERSION: 0.3.1 cancelled both, since it did not. ncurses gives `XR` as the query of the version and `xr` as a regular expression for the answer ([terminfo.src](https://github.com/ThomasDickey/ncurses-snapshots/blob/v6_6_20260608/misc/terminfo.src#L25915-L25916))                                                                    |
 
 ## Hidden behaviour changes
 
@@ -64,13 +74,19 @@ Steps 1 to 3 are one pull request, steps 4 and 5 the next.
   file, so it fails on a newer clone.
 - Step 3: `rappel terminfo install` asks for a password through `sudo` for
   `/etc/terminfo`.
+- Step 5: the entry gets back `XR`, which 0.3.1 cancelled, and an `xr`
+  that names rappel where the one of `xterm-256color` names XTerm.
 - Steps 4 and 5: a program that asks gets an answer where it waited
   before. Neovim asks XTGETTCAP only when `COLORTERM` is empty
-  ([defaults.lua](https://github.com/neovim/neovim/blob/ca379703e51ce2f4386c142bdded84657bc45ee8/runtime/lua/vim/_core/defaults.lua#L1007-L1036)),
-  and enables OSC 52 from the 52 in DA1 before it tries XTGETTCAP
+  ([defaults.lua](https://github.com/neovim/neovim/blob/ca379703e51ce2f4386c142bdded84657bc45ee8/runtime/lua/vim/_core/defaults.lua#L1007-L1036)).
+  In the shells that rappel starts, which get `COLORTERM=truecolor`, it
+  does not change. Where the variable does not reach it, such as on
+  another host over ssh, it now finds `Tc` and turns on `termguicolors`.
+  It enables OSC 52 from the 52 in DA1 before it tries XTGETTCAP
   ([osc52.lua](https://github.com/neovim/neovim/blob/ca379703e51ce2f4386c142bdded84657bc45ee8/runtime/plugin/osc52.lua#L35-L60)),
-  so it does not change in rappel.
+  so that does not change.
 
 ## Progress
 
-- Steps 1 to 3: draft pull request.
+- Steps 1 to 3: #255.
+- Steps 4 and 5: #256, stacked on #255.
