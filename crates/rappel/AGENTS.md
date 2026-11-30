@@ -12,10 +12,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   ends rappel with an error instead. Window mode exits with its shell. A
   close request hides the band, and window mode exits on one, after it
   asks when a tab is busy.
-- Every command but `--window`, `config defaults`, `version` and `terminfo`
-  goes through the session bus. `rappel` and `rappel toggle` forward their
-  command first, and only a process that finds no rappel running claims
-  the name, before it
+- Every command but `--window`, `config defaults`, `about`, `version` and
+  `terminfo` goes through the session bus. `rappel` and `rappel toggle`
+  forward their command first, and only a process that finds no rappel
+  running claims the name, before it
   reads `config.kdl` and connects to Wayland. A forwarded command reads no
   file, and warns that it ignores `--config`. `rappel --hidden` exits when
   another rappel owns the name, and `rappel quit` succeeds when none runs.

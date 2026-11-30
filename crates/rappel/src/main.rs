@@ -98,6 +98,7 @@ const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
        rappel toggle [--config <path>]
        rappel quit
        rappel restart
+       rappel about
        rappel version
        rappel terminfo
        rappel terminfo install [<dir>]
@@ -176,6 +177,7 @@ fn main() -> ExitCode {
         Command::Quit => end(Request::Quit).map(|()| Ending::Exit),
         Command::Restart => end(Request::Restart(None)).map(|()| Ending::Exit),
         Command::Defaults => print_defaults().map(|()| Ending::Exit),
+        Command::About => print_about().map(|()| Ending::Exit),
         Command::Version => print_version().map(|()| Ending::Exit),
         Command::Terminfo => print_terminfo().map(|()| Ending::Exit),
         Command::InstallTerminfo(dir) => terminfo::install(dir).map(|()| Ending::Exit),
@@ -219,13 +221,23 @@ fn print_defaults() -> Result<(), Error> {
     Ok(())
 }
 
-fn print_version() -> Result<(), Error> {
+fn print_about() -> Result<(), Error> {
     let text: String = version::about(TITLE)
         .iter()
         .map(|line| version::text(line) + "\n")
         .collect();
     std::io::stdout()
         .write_all(text.as_bytes())
+        .map_err(|error| {
+            tracing::warn!(%error, "cannot print the lines of About");
+            WRITE_FAILED
+        })?;
+    Ok(())
+}
+
+fn print_version() -> Result<(), Error> {
+    std::io::stdout()
+        .write_all(format!("{}\n", version::VERSION).as_bytes())
         .map_err(|error| {
             tracing::warn!(%error, "cannot print the version");
             WRITE_FAILED

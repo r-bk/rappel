@@ -1,6 +1,6 @@
 # Mistakes, version and help on the command line
 
-Status: step 1 in review.
+Status: steps 1 and 2 in review.
 
 ## Why
 

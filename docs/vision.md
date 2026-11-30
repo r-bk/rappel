@@ -1354,8 +1354,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel --window` opens a normal window, in a process of its own
   - `rappel --config <path>` reads its settings from that file
   - `rappel config defaults` prints every setting with its default
-  - `rappel version` prints the lines of About: the version, the commit,
+  - `rappel about` prints the lines of About: the version, the commit,
     the build time and the copyright notice of the binary that runs it
+  - `rappel version` prints the version alone, such as `0.4.0`
   - `rappel terminfo` prints rappel's terminfo entry
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given
