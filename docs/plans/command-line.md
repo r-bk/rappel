@@ -1,6 +1,6 @@
 # Mistakes, version and help on the command line
 
-Status: steps 1 and 2 in review.
+Status: done.
 
 ## Why
 
@@ -64,7 +64,8 @@ records them with the next release, as it did for 0.4.0.
 - Step 2: `rappel version` prints one line where it printed four, so a
   script that reads the commit from it has to call `rappel about`.
 - Step 3: `rappel --help` succeeds and prints to stdout, where it failed
-  with "no such option".
+  with "no such option". `--config -h` asks for the usage rather than
+  naming a file `-h`.
 
 ## Steps
 

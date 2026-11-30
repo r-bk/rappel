@@ -1360,6 +1360,8 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel terminfo` prints rappel's terminfo entry
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given
+  - `rappel -h` or `rappel --help` prints the usage on stdout, wherever
+    the option stands on the command line
   - a mistake on the command line prints one line that names it, such as
     `rappel: no such option: "--tabs"`, and the usage, on stderr, and
     rappel exits with status 1

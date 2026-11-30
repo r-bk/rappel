@@ -8,6 +8,7 @@ use rappel_text::RasterKind;
 use crate::errors::ArgsError;
 
 const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
+const HELP: [&str; 2] = ["-h", "--help"];
 const TERMINFO_DIR: &str = "/etc/terminfo";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -16,6 +17,7 @@ pub enum Command {
     Quit,
     Restart,
     Defaults,
+    Help,
     About,
     Version,
     Terminfo,
@@ -38,6 +40,9 @@ pub struct Options {
 
 impl Command {
     pub fn parse(args: &[OsString]) -> Result<Command, ArgsError<'_>> {
+        if args.iter().any(|arg| HELP.iter().any(|help| arg == help)) {
+            return Ok(Command::Help);
+        }
         match args {
             [config, rest @ ..] if config == "config" => Command::config(rest),
             [toggle, rest @ ..] if toggle == "toggle" => {
@@ -285,6 +290,27 @@ mod tests {
         // quit and restart take nothing.
         assert_eq!(command(&["quit"]).unwrap(), Command::Quit);
         assert_eq!(command(&["restart"]).unwrap(), Command::Restart);
+    }
+
+    // Exercises the option that asks for the usage.
+    // Simulates a user who asks for it alone, after a command, after a
+    // mistake, and in place of the path of --config.
+    #[test]
+    fn reads_the_help_option() {
+        // Either form asks for the usage, wherever it stands.
+        let asks: [&[&str]; 6] = [
+            &["-h"],
+            &["--help"],
+            &["toggle", "--help"],
+            &["terminfo", "install", "-h"],
+            &["--tabs", "--help"],
+            &["--config", "-h"],
+        ];
+        for args in asks {
+            assert_eq!(command(args).unwrap(), Command::Help, "{args:?}");
+        }
+        // Another word that starts like it is a mistake.
+        assert_eq!(parse_error(&["--helps"]), NO_SUCH_OPTION);
     }
 
     // Exercises the commands that print the version and the lines of

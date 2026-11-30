@@ -187,6 +187,24 @@ fn rejects_config_without_a_command() {
     assert!(text.contains("usage: rappel"), "{text}");
 }
 
+// Exercises `rappel --help` as a user types it.
+// Simulates a user who asks how to call rappel: rappel prints the usage on
+// stdout and exits with success, without a compositor and without a
+// running rappel.
+#[test]
+fn prints_the_usage() {
+    for help in ["-h", "--help"] {
+        // Run rappel with the option alone.
+        let output = rappel().arg(help).output().unwrap();
+        // It succeeds, prints nothing on stderr, and prints the usage.
+        assert!(output.status.success(), "{help} {output:?}");
+        assert!(output.stderr.is_empty(), "{help} {output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.starts_with("usage: rappel "), "{text}");
+        assert!(text.ends_with("rappel -h | --help\n"), "{text}");
+    }
+}
+
 // Exercises a misspelled option as a user types it.
 // Simulates rappel --tabs: rappel prints one line that names the option and
 // then the usage, without a log line, and exits with status 1.
