@@ -12,6 +12,7 @@ const OPACITY: f64 = 1.0;
 const BLUR: bool = false;
 const HIDE_ON_FOCUS_LOSS: bool = true;
 const CONFIRM_CLOSE: bool = true;
+const NOTIFY_ON_BELL: bool = true;
 const RESTORE_TABS: bool = true;
 const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
@@ -65,6 +66,7 @@ pub const DEFAULTS: &str = r#"appearance {
 }
 hide-on-focus-loss #true
 confirm-close #true
+notify-on-bell #true
 restore-tabs #true
 input-method "auto"
 term "auto"
@@ -215,6 +217,7 @@ pub struct Settings {
     pub placement: Placement,
     pub hide_on_focus_loss: bool,
     pub confirm_close: bool,
+    pub notify_on_bell: bool,
     pub restore_tabs: bool,
     pub input_method: InputMethod,
     pub term: Option<String>,
@@ -232,6 +235,7 @@ impl Default for Settings {
             placement: Placement::default(),
             hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
             confirm_close: CONFIRM_CLOSE,
+            notify_on_bell: NOTIFY_ON_BELL,
             restore_tabs: RESTORE_TABS,
             input_method: InputMethod::default(),
             term: None,
@@ -326,6 +330,10 @@ impl Settings {
                 .setting("confirm-close")
                 .and_then(|value| value.boolean())
                 .unwrap_or(CONFIRM_CLOSE),
+            notify_on_bell: root
+                .setting("notify-on-bell")
+                .and_then(|value| value.boolean())
+                .unwrap_or(NOTIFY_ON_BELL),
             restore_tabs: root
                 .setting("restore-tabs")
                 .and_then(|value| value.boolean())
@@ -529,6 +537,22 @@ mod tests {
         let (settings, problems) = read("confirm-close 0");
         assert!(settings.confirm_close);
         assert_eq!(problems, ["1:15: confirm-close takes #true or #false"]);
+    }
+
+    // Exercises the setting that posts a notification when a tab rings the
+    // bell while rappel is hidden.
+    // Simulates a user who turns it off, and one who writes a value that is
+    // not a boolean.
+    #[test]
+    fn reads_notify_on_bell() {
+        // #false turns it off, without a problem.
+        let (settings, problems) = read("notify-on-bell #false");
+        assert!(!settings.notify_on_bell);
+        assert_eq!(problems, Vec::<String>::new());
+        // A string keeps it on, and is reported at its place.
+        let (settings, problems) = read("notify-on-bell \"off\"");
+        assert!(settings.notify_on_bell);
+        assert_eq!(problems, ["1:16: notify-on-bell takes #true or #false"]);
     }
 
     // Exercises the setting that restores the tabs after a restart.

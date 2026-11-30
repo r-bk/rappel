@@ -1435,12 +1435,14 @@ fn run(
                                 }
                                 rappel_vt::Event::Bell => {
                                     tab.marks.call();
-                                    let ringer = tab.ringer();
-                                    let body = notices::bell_body(ringer.as_ref());
-                                    let text = (tab.label(), body.as_str());
-                                    if let Some(notice) = notices.post(tab.id, text, Instant::now())
-                                    {
-                                        platform.notify(notice);
+                                    if settings.notify_on_bell {
+                                        let ringer = tab.ringer();
+                                        let body = notices::bell_body(ringer.as_ref());
+                                        let text = (tab.label(), body.as_str());
+                                        let now = Instant::now();
+                                        if let Some(notice) = notices.post(tab.id, text, now) {
+                                            platform.notify(notice);
+                                        }
                                     }
                                 }
                                 rappel_vt::Event::Notify { .. } if shown && focused && visible => {
