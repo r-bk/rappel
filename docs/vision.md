@@ -1359,6 +1359,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel terminfo` prints rappel's terminfo entry
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given
+  - a mistake on the command line prints one line that names it, such as
+    `rappel: no such option: "--tabs"`, and the usage, on stderr, and
+    rappel exits with status 1
 - **Development.** `cargo xtask install-dev` copies rappel to
   `~/.local/bin`, installs the `.desktop` file, the D-Bus service file, the
   systemd user unit and the icons into the user's data directory, and

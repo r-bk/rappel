@@ -5,7 +5,7 @@ use std::{
 
 use rappel_text::RasterKind;
 
-use crate::{Error, errors::kind::*};
+use crate::errors::ArgsError;
 
 const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
 const TERMINFO_DIR: &str = "/etc/terminfo";
@@ -36,7 +36,7 @@ pub struct Options {
 }
 
 impl Command {
-    pub fn parse(args: &[OsString]) -> Result<Command, Error> {
+    pub fn parse(args: &[OsString]) -> Result<Command, ArgsError<'_>> {
         match args {
             [config, rest @ ..] if config == "config" => Command::config(rest),
             [toggle, rest @ ..] if toggle == "toggle" => {
@@ -50,59 +50,42 @@ impl Command {
         }
     }
 
-    fn config(args: &[OsString]) -> Result<Command, Error> {
+    fn config(args: &[OsString]) -> Result<Command, ArgsError<'_>> {
         match args {
-            [] => {
-                tracing::warn!("rappel config needs a command, such as defaults");
-                NO_COMMAND.into()
-            }
+            [] => ArgsError::NoCommand.into(),
             [command, extra @ ..] if command == "defaults" => match extra {
                 [] => Ok(Command::Defaults),
-                [arg, ..] => {
-                    tracing::warn!(?arg, "rappel config defaults takes no option");
-                    NO_SUCH_OPTION.into()
-                }
+                [arg, ..] => ArgsError::NoSuchOption { arg }.into(),
             },
-            [command, ..] => {
-                tracing::warn!(?command, "rappel config has no such command");
-                NO_SUCH_COMMAND.into()
-            }
+            [command, ..] => ArgsError::NoSuchCommand { command }.into(),
         }
     }
 
-    fn terminfo(args: &[OsString]) -> Result<Command, Error> {
+    fn terminfo(args: &[OsString]) -> Result<Command, ArgsError<'_>> {
         match args {
             [] => Ok(Command::Terminfo),
             [command, rest @ ..] if command == "install" => match rest {
                 [] => Ok(Command::InstallTerminfo(PathBuf::from(TERMINFO_DIR))),
-                [dir] if !dir.as_encoded_bytes().starts_with(b"-") => {
-                    Ok(Command::InstallTerminfo(PathBuf::from(dir)))
-                }
-                [arg, ..] => {
-                    tracing::warn!(?arg, "rappel terminfo install takes a directory alone");
-                    NO_SUCH_OPTION.into()
-                }
+                [dir, extra @ ..] if !dir.as_encoded_bytes().starts_with(b"-") => match extra {
+                    [] => Ok(Command::InstallTerminfo(PathBuf::from(dir))),
+                    [arg, ..] => ArgsError::NoSuchOption { arg }.into(),
+                },
+                [arg, ..] => ArgsError::NoSuchOption { arg }.into(),
             },
-            [command, ..] => {
-                tracing::warn!(?command, "rappel terminfo has no such command");
-                NO_SUCH_COMMAND.into()
-            }
+            [command, ..] => ArgsError::NoSuchCommand { command }.into(),
         }
     }
 }
 
-fn alone(command: Command, rest: &[OsString]) -> Result<Command, Error> {
+fn alone(command: Command, rest: &[OsString]) -> Result<Command, ArgsError<'_>> {
     match rest {
         [] => Ok(command),
-        [arg, ..] => {
-            tracing::warn!(?command, ?arg, "the command takes no option");
-            NO_SUCH_OPTION.into()
-        }
+        [arg, ..] => ArgsError::NoSuchOption { arg }.into(),
     }
 }
 
 impl Options {
-    fn parse(args: &[OsString], command: Mode) -> Result<Options, Error> {
+    fn parse(args: &[OsString], command: Mode) -> Result<Options, ArgsError<'_>> {
         let mut options = Options {
             mode: command,
             config: None,
@@ -116,21 +99,18 @@ impl Options {
             };
             if let (Some(mode), true) = (mode, command == Mode::Show) {
                 if options.mode != Mode::Show && options.mode != mode {
-                    tracing::warn!("--hidden and --window do not go together");
-                    return CONFLICTING_OPTIONS.into();
+                    return ArgsError::ConflictingOptions.into();
                 }
                 options.mode = mode;
                 continue;
             }
             if arg != "--config" {
-                tracing::warn!(?arg, "rappel has no such option");
-                return NO_SUCH_OPTION.into();
+                return ArgsError::NoSuchOption { arg }.into();
             }
             let value = args.next();
             let Some(path) = value.filter(|path| !path.as_encoded_bytes().starts_with(b"--"))
             else {
-                tracing::warn!("--config needs the path of a file");
-                return NO_VALUE.into();
+                return ArgsError::NoValue.into();
             };
             options.config = Some(PathBuf::from(path));
         }
@@ -180,18 +160,23 @@ mod tests {
     use std::os::unix::ffi::OsStringExt;
 
     use super::*;
-    use crate::errors::ErrorKind;
+    use crate::errors::{ErrorKind, kind::*};
 
-    fn command(args: &[&str]) -> Result<Command, Error> {
+    fn command(args: &[&str]) -> Result<Command, ErrorKind> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        Command::parse(&args)
+        Command::parse(&args).map_err(|e| e.kind())
     }
 
     fn parse_error(args: &[&str]) -> ErrorKind {
-        command(args).unwrap_err().kind()
+        command(args).unwrap_err()
     }
 
-    fn parse(args: &[&str]) -> Result<Options, Error> {
+    fn text(args: &[&str]) -> String {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        Command::parse(&args).unwrap_err().to_string()
+    }
+
+    fn parse(args: &[&str]) -> Result<Options, ErrorKind> {
         match command(args)? {
             Command::Run(options) => Ok(options),
             command => panic!("{command:?} is not a run"),
@@ -205,10 +190,10 @@ mod tests {
     #[test]
     fn rejects_wrong_options() {
         for arg in ["--tabs", "--opacity", "--monitor", "--remap", "0.8"] {
-            assert_eq!(parse(&[arg]).unwrap_err().kind(), NO_SUCH_OPTION);
+            assert_eq!(parse(&[arg]).unwrap_err(), NO_SUCH_OPTION);
         }
         assert_eq!(
-            parse(&["--window", "--opacity", "0.8"]).unwrap_err().kind(),
+            parse(&["--window", "--opacity", "0.8"]).unwrap_err(),
             NO_SUCH_OPTION
         );
     }
@@ -220,7 +205,42 @@ mod tests {
     fn rejects_an_argument_that_is_not_utf8() {
         // The argument is an option that rappel does not have.
         let args = [OsString::from_vec(b"--\xff".to_vec())];
-        assert_eq!(Command::parse(&args).unwrap_err().kind(), NO_SUCH_OPTION);
+        let error = Command::parse(&args).unwrap_err();
+        assert_eq!(error.kind(), NO_SUCH_OPTION);
+        // The text names it with an escape for the byte.
+        assert_eq!(error.to_string(), r#"no such option: "--\xFF""#);
+    }
+
+    // Exercises the text of each mistake, which rappel prints after
+    // `rappel: `.
+    // Simulates a misspelled option and command, a second directory for
+    // terminfo install, config without its command, --config without its
+    // path, and both flags of a start.
+    #[test]
+    fn names_the_wrong_argument() {
+        // An argument that rappel does not know is quoted.
+        assert_eq!(text(&["--tabs"]), r#"no such option: "--tabs""#);
+        assert_eq!(
+            text(&["config", "default"]),
+            r#"no such command: "default""#
+        );
+        assert_eq!(text(&["terminfo", "now"]), r#"no such command: "now""#);
+        assert_eq!(text(&["quit", "now"]), r#"no such option: "now""#);
+        // Of two directories, the second is the wrong one.
+        let two = ["terminfo", "install", "a", "b"];
+        assert_eq!(text(&two), r#"no such option: "b""#);
+        // The other mistakes have a text of their own.
+        let other = [
+            (&["config"][..], "config needs a command, such as defaults"),
+            (&["--config"], "--config needs the path of a file"),
+            (
+                &["--hidden", "--window"],
+                "--hidden and --window do not go together",
+            ),
+        ];
+        for (args, expected) in other {
+            assert_eq!(text(args), expected, "{args:?}");
+        }
     }
 
     // Exercises the choice of window mode and of a hidden start.
@@ -384,13 +404,10 @@ mod tests {
     #[test]
     fn rejects_wrong_config_commands() {
         // config alone lacks its command.
-        assert_eq!(command(&["config"]).unwrap_err().kind(), NO_COMMAND);
+        assert_eq!(command(&["config"]).unwrap_err(), NO_COMMAND);
         // The option form and a misspelled command are unknown commands.
         for wrong in ["--defaults", "default"] {
-            assert_eq!(
-                command(&["config", wrong]).unwrap_err().kind(),
-                NO_SUCH_COMMAND
-            );
+            assert_eq!(command(&["config", wrong]).unwrap_err(), NO_SUCH_COMMAND);
         }
         // An argument after the command, or config after an option, is an
         // unknown option.
@@ -399,7 +416,7 @@ mod tests {
             &["--window", "config", "defaults"],
         ];
         for args in extra {
-            assert_eq!(command(args).unwrap_err().kind(), NO_SUCH_OPTION);
+            assert_eq!(command(args).unwrap_err(), NO_SUCH_OPTION);
         }
     }
 
@@ -424,10 +441,7 @@ mod tests {
         );
         // A misspelled command is unknown.
         for wrong in ["--install", "now"] {
-            assert_eq!(
-                command(&["terminfo", wrong]).unwrap_err().kind(),
-                NO_SUCH_COMMAND
-            );
+            assert_eq!(command(&["terminfo", wrong]).unwrap_err(), NO_SUCH_COMMAND);
         }
         // An option in place of the directory, a second directory, and
         // terminfo after an option are unknown options.
@@ -438,11 +452,7 @@ mod tests {
             &["--window", "terminfo"],
         ];
         for args in wrong {
-            assert_eq!(
-                command(args).unwrap_err().kind(),
-                NO_SUCH_OPTION,
-                "{args:?}"
-            );
+            assert_eq!(command(args).unwrap_err(), NO_SUCH_OPTION, "{args:?}");
         }
     }
 

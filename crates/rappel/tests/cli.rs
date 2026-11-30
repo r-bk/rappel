@@ -166,10 +166,26 @@ fn rejects_config_without_a_command() {
     assert!(!output.status.success(), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
     assert!(
-        text.contains("rappel: the command line lacks a command"),
+        text.contains("rappel: config needs a command, such as defaults"),
         "{text}"
     );
     assert!(text.contains("usage: rappel"), "{text}");
+}
+
+// Exercises a misspelled option as a user types it.
+// Simulates rappel --tabs: rappel prints one line that names the option and
+// then the usage, without a log line, and exits with status 1.
+#[test]
+fn names_a_wrong_option() {
+    // Run rappel with an option that it does not have.
+    let output = rappel().arg("--tabs").output().unwrap();
+    // It fails, and its first line names the option.
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        text.starts_with("rappel: no such option: \"--tabs\"\nusage: rappel "),
+        "{text}"
+    );
 }
 
 // Exercises --config naming a file that does not exist.
@@ -184,15 +200,11 @@ fn rejects_a_missing_config_file() {
         .args(["--window", "--config", missing])
         .output()
         .unwrap();
-    // It fails, names the error with the path, and prints the usage.
+    // It fails, names the path in its first line, and prints the usage.
     assert!(!output.status.success(), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        text.contains("rappel: the file that --config names does not exist"),
-        "{text}"
-    );
-    assert!(text.contains(missing), "{text}");
-    assert!(text.contains("usage: rappel"), "{text}");
+    let line = format!("rappel: no such file: \"{missing}\"\nusage: rappel ");
+    assert!(text.starts_with(&line), "{text}");
 }
 
 // Exercises --config naming a file that exists but cannot be read.

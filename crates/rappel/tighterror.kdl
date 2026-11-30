@@ -1,11 +1,21 @@
 module errors {
     category Args {
-        error NO_SUCH_OPTION display="the command line has an unknown option"
-        error NO_SUCH_COMMAND display="the command line has an unknown command"
-        error NO_COMMAND display="the command line lacks a command"
-        error NO_VALUE display="an option has no value"
-        error NO_SUCH_FILE display="the file that --config names does not exist"
-        error CONFLICTING_OPTIONS display="the command line has options that do not go together"
+        spec { category-type #true }
+        error NO_SUCH_OPTION display="the command line has an unknown option" {
+            spec { format "no such option: {arg:?}" }
+            field arg type="&'a std::ffi::OsStr"
+        }
+        error NO_SUCH_COMMAND display="the command line has an unknown command" {
+            spec { format "no such command: {command:?}" }
+            field command type="&'a std::ffi::OsStr"
+        }
+        error NO_COMMAND display="config needs a command, such as defaults"
+        error NO_VALUE display="--config needs the path of a file"
+        error NO_SUCH_FILE display="the file that --config names does not exist" {
+            spec { format "no such file: {path:?}" }
+            field path type="&'a std::path::Path"
+        }
+        error CONFLICTING_OPTIONS display="--hidden and --window do not go together"
     }
     category Instance {
         error RESIDENT_GONE display="the running rappel quit before it took the command"
