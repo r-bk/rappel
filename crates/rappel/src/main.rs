@@ -102,7 +102,8 @@ const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
        rappel version
        rappel terminfo
        rappel terminfo install [<dir>]
-       rappel config defaults";
+       rappel config defaults
+       rappel -h | --help";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sync {
@@ -177,6 +178,7 @@ fn main() -> ExitCode {
         Command::Quit => end(Request::Quit).map(|()| Ending::Exit),
         Command::Restart => end(Request::Restart(None)).map(|()| Ending::Exit),
         Command::Defaults => print_defaults().map(|()| Ending::Exit),
+        Command::Help => print_usage().map(|()| Ending::Exit),
         Command::About => print_about().map(|()| Ending::Exit),
         Command::Version => print_version().map(|()| Ending::Exit),
         Command::Terminfo => print_terminfo().map(|()| Ending::Exit),
@@ -216,6 +218,16 @@ fn print_defaults() -> Result<(), Error> {
         .write_all(DEFAULTS.as_bytes())
         .map_err(|error| {
             tracing::warn!(%error, "cannot print the default settings");
+            WRITE_FAILED
+        })?;
+    Ok(())
+}
+
+fn print_usage() -> Result<(), Error> {
+    std::io::stdout()
+        .write_all(format!("{USAGE}\n").as_bytes())
+        .map_err(|error| {
+            tracing::warn!(%error, "cannot print the usage");
             WRITE_FAILED
         })?;
     Ok(())
