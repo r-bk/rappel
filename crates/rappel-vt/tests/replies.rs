@@ -224,3 +224,146 @@ fn replies_wait_until_taken() {
     term.take_replies(&mut out);
     assert!(out.is_empty());
 }
+
+fn hex(text: &[u8]) -> String {
+    text.iter().map(|byte| format!("{byte:02X}")).collect()
+}
+
+fn query(names: &[&str]) -> String {
+    let names: Vec<String> = names.iter().map(|name| hex(name.as_bytes())).collect();
+    format!("\x1bP+q{}\x1b\\", names.join(";"))
+}
+
+fn found(name: &str, value: &[u8]) -> String {
+    format!("\x1bP1+r{}={}\x1b\\", hex(name.as_bytes()), hex(value))
+}
+
+// Exercises XTGETTCAP: each name of a query, in hex, gets a reply of its
+// own with its value from rappel's terminfo entry in hex, a flag a reply
+// without a value, and a name the entry lacks a reply with 0.
+// Simulates a program on a host without rappel's entry, which asks the
+// terminal for its name, its colors and its keys.
+#[test]
+fn capability_queries_answer_from_the_terminfo_entry() {
+    let mut term = Terminal::new(10, 3);
+    // The name of the entry, under its termcap and its terminfo name.
+    assert_eq!(
+        replies(&mut term, "\x1bP+q544E\x1b\\"),
+        "\x1bP1+r544E=787465726D2D72617070656C\x1b\\"
+    );
+    assert_eq!(
+        replies(&mut term, &query(&["name"])),
+        found("name", b"xterm-rappel")
+    );
+    // The colors, under both names, as a decimal number.
+    assert_eq!(
+        replies(&mut term, &query(&["Co", "colors"])),
+        found("Co", b"256") + &found("colors", b"256")
+    );
+    // A flag has no value, and a name the entry lacks answers 0.
+    assert_eq!(
+        replies(&mut term, &query(&["am", "RGB"])),
+        format!("\x1bP1+r{}\x1b\\\x1bP0+r{}\x1b\\", hex(b"am"), hex(b"RGB"))
+    );
+    // A string without parameters goes out as the bytes it stands for.
+    assert_eq!(
+        replies(&mut term, &query(&["kbs", "cuu1"])),
+        found("kbs", b"\x7f") + &found("cuu1", b"\x1b[A")
+    );
+    // A string with parameters or a delay goes out in source form.
+    assert_eq!(
+        replies(&mut term, &query(&["cup", "flash"])),
+        found("cup", br"\E[%i%p1%d;%p2%dH") + &found("flash", br"\E[?5h$<100/>\E[?5l")
+    );
+    // Hex in lower case is read, and the reply repeats the name as sent.
+    assert_eq!(
+        replies(&mut term, "\x1bP+q616d\x1b\\"),
+        "\x1bP1+r616d\x1b\\"
+    );
+    // A name that is not hex gets no reply, and the names after it do.
+    assert_eq!(
+        replies(&mut term, "\x1bP+q6;zz;616D\x1b\\"),
+        "\x1bP1+r616D\x1b\\"
+    );
+    // An empty query answers 0 without a name.
+    assert_eq!(replies(&mut term, "\x1bP+q\x1b\\"), "\x1bP0+r\x1b\\");
+}
+
+// Exercises XTGETTCAP over the whole entry at once.
+// Simulates a program that asks for every capability that
+// `rappel terminfo` prints in a single query: the query fits the limit,
+// and every name is found, in the order asked.
+#[test]
+fn capability_queries_find_every_capability_of_the_entry() {
+    let mut term = Terminal::new(10, 3);
+    // Take the names from the source of the entry, one per line after the
+    // line of its names.
+    let source = rappel_vt::terminfo();
+    let names: Vec<&str> = source
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.trim_start().split(['#', '=', ',']).next())
+        .collect();
+    assert!(names.len() > 250, "{}", names.len());
+    // Ask for all of them: each gets a reply with 1, in order.
+    let answer = replies(&mut term, &query(&names));
+    let answered: Vec<&str> = answer
+        .split("\x1bP1+r")
+        .skip(1)
+        .map(|reply| reply.split(['=', '\x1b']).next().unwrap_or_default())
+        .collect();
+    let asked: Vec<String> = names.iter().map(|name| hex(name.as_bytes())).collect();
+    assert_eq!(answered, asked);
+    assert!(!answer.contains("\x1bP0+r"));
+}
+
+// Exercises the bound on the replies of XTGETTCAP: once 32 KiB of
+// replies wait to be taken, the names after it get none, and taking the
+// replies lets queries be answered again.
+// Simulates a program that floods the terminal with queries for a long
+// capability, each name a few bytes that answer two hundred.
+#[test]
+fn capability_queries_stop_while_replies_wait() {
+    let mut term = Terminal::new(10, 3);
+    // Take the reply to sgr alone, then ask for it 100 times in each of
+    // 10 queries, in one read.
+    let one = replies(&mut term, &query(&["sgr"]));
+    assert!(one.len() > 200, "{one:?}");
+    let answer = replies(&mut term, &query(&["sgr"; 100]).repeat(10));
+    // The replies stop at the first name past 32 KiB, each one whole.
+    assert!(answer.len() >= 32 << 10, "{}", answer.len());
+    assert!(answer.len() < (32 << 10) + one.len(), "{}", answer.len());
+    assert_eq!(answer, one.repeat(answer.len() / one.len()));
+    // Once they are taken, a query is answered again.
+    assert_eq!(
+        replies(&mut term, &query(&["am"])),
+        format!("\x1bP1+r{}\x1b\\", hex(b"am"))
+    );
+}
+
+// Exercises the DCS strings that get no XTGETTCAP reply: a query that CAN
+// or SUB cancels, one over 4 KiB, and strings with a parameter or another
+// intermediate, while a query split across reads is answered at its end.
+// Simulates a program that gives up on a query, a flood of names, DECRQSS,
+// and a query that arrives in two reads of the PTY.
+#[test]
+fn capability_queries_cancelled_or_too_long_get_no_reply() {
+    let mut term = Terminal::new(10, 3);
+    // CAN and SUB cancel the query.
+    assert_eq!(replies(&mut term, "\x1bP+q616D\x18\x1bP+q616D\x1a"), "");
+    // A query of 4 KiB is answered, and a longer one is dropped whole.
+    let limit = format!("\x1bP+q{}616D61\x1b\\", "616D;".repeat(818));
+    assert_eq!(limit.len(), 4 + 4096 + 2);
+    let answer = replies(&mut term, &limit);
+    assert_eq!(answer.matches("\x1bP1+r616D\x1b\\").count(), 818);
+    assert!(answer.ends_with("\x1bP0+r616D61\x1b\\"));
+    assert_eq!(replies(&mut term, &query(&["am"; 820])), "");
+    // A parameter, or the intermediate of DECRQSS, asks for nothing.
+    assert_eq!(
+        replies(&mut term, "\x1bP1+q616D\x1b\\\x1bP$q616D\x1b\\"),
+        ""
+    );
+    // A query split across two reads is answered once it ends.
+    assert_eq!(replies(&mut term, "\x1bP+q61"), "");
+    assert_eq!(replies(&mut term, "6D\x1b\\"), "\x1bP1+r616D\x1b\\");
+}

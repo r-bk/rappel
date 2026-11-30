@@ -17,6 +17,7 @@ use crate::{
     search::{Match, Query, Search, SearchState, Seen, Text},
     selection::{Lines, Pos, Selection, SelectionKind},
     snapshot::{CursorBlink, CursorShape, Marks, Snapshot, SnapshotCursor},
+    terminfo,
 };
 use std::{
     collections::HashMap,
@@ -338,6 +339,7 @@ struct State {
     scratch: String,
     chars: Chars,
     replies: String,
+    capability_query: Option<Vec<u8>>,
     events: Vec<Event>,
     colors: Option<Colors>,
     focused: bool,
@@ -381,6 +383,7 @@ impl State {
             scratch: String::new(),
             chars: Chars::new(),
             replies: String::new(),
+            capability_query: None,
             events: Vec::new(),
             colors: None,
             focused: true,
@@ -1942,8 +1945,35 @@ impl Actions for State {
         }
     }
 
-    fn hook(&mut self, _params: &Params, _intermediates: &[u8], _ignore: bool, _byte: u8) {
+    fn hook(&mut self, params: &Params, intermediates: &[u8], ignore: bool, byte: u8) {
         self.end_text();
+        let query = !ignore
+            && intermediates == b"+"
+            && byte == b'q'
+            && params.len() == 1
+            && !params.given(0);
+        self.capability_query = query.then(Vec::new);
+    }
+
+    fn put(&mut self, bytes: &[u8]) {
+        self.end_text();
+        let Some(query) = &mut self.capability_query else {
+            return;
+        };
+        if query.len() + bytes.len() > terminfo::MAX_QUERY {
+            self.capability_query = None;
+        } else {
+            query.extend_from_slice(bytes);
+        }
+    }
+
+    fn unhook(&mut self, cancelled: bool) {
+        self.end_text();
+        if let Some(query) = self.capability_query.take()
+            && !cancelled
+        {
+            terminfo::answer(&query, &mut self.replies);
+        }
     }
 
     fn osc_dispatch(&mut self, string: &[u8], ignore: bool, bell_terminated: bool) {

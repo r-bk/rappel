@@ -1,6 +1,13 @@
-use std::fmt::Write;
+use std::{borrow::Cow, fmt::Write};
 
-const NAMES: &str = "xterm-rappel|rappel drop-down terminal";
+const NAME: &str = "xterm-rappel";
+const DESCRIPTION: &str = "rappel drop-down terminal";
+
+pub(crate) const MAX_QUERY: usize = 4 << 10;
+
+const MAX_REPLIES: usize = 32 << 10;
+
+const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Value {
@@ -334,7 +341,7 @@ const CAPABILITIES: &[Capability] = &[
 ];
 
 pub fn terminfo() -> String {
-    let mut source = format!("{NAMES},\n");
+    let mut source = format!("{NAME}|{DESCRIPTION},\n");
     for Capability { name, value } in CAPABILITIES {
         let _ = match value {
             Value::Flag => writeln!(source, "\t{name},"),
@@ -343,6 +350,126 @@ pub fn terminfo() -> String {
         };
     }
     source
+}
+
+pub(crate) fn answer(query: &[u8], out: &mut String) {
+    for hex in query.split(|&byte| byte == b';') {
+        if out.len() >= MAX_REPLIES {
+            return;
+        }
+        let Some(name) = unhex(hex) else {
+            continue;
+        };
+        let hex = str::from_utf8(hex).unwrap_or_default();
+        let Some(value) = find(&name) else {
+            let _ = write!(out, "\x1bP0+r{hex}\x1b\\");
+            continue;
+        };
+        let _ = write!(out, "\x1bP1+r{hex}");
+        match value {
+            Value::Flag => {}
+            Value::Number(number) => {
+                out.push('=');
+                push_hex(out, number.to_string().as_bytes());
+            }
+            Value::Text(text) => {
+                out.push('=');
+                push_hex(out, &bytes(text));
+            }
+        }
+        out.push_str("\x1b\\");
+    }
+}
+
+fn find(name: &[u8]) -> Option<Value> {
+    match name {
+        b"TN" | b"name" => Some(Value::Text(NAME)),
+        b"Co" => find(b"colors"),
+        _ => CAPABILITIES
+            .iter()
+            .find(|capability| capability.name.as_bytes() == name)
+            .map(|capability| capability.value),
+    }
+}
+
+fn bytes(text: &str) -> Cow<'_, [u8]> {
+    if text.contains('%') || text.contains("$<") {
+        return Cow::Borrowed(text.as_bytes());
+    }
+    decode(text).map_or(Cow::Borrowed(text.as_bytes()), Cow::Owned)
+}
+
+fn decode(text: &str) -> Option<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        rest = after;
+        let decoded = match byte {
+            b'\\' => {
+                let (&escape, after) = rest.split_first()?;
+                rest = after;
+                match escape {
+                    b'E' | b'e' => 0x1b,
+                    b'n' | b'l' => b'\n',
+                    b'r' => b'\r',
+                    b't' => b'\t',
+                    b'b' => 0x08,
+                    b'f' => 0x0c,
+                    b's' => b' ',
+                    b'^' | b'\\' | b',' | b':' => escape,
+                    b'0'..=b'3' => {
+                        let (digits, after) = rest.split_first_chunk::<2>()?;
+                        rest = after;
+                        let [high, low] = digits.map(|digit| digit.wrapping_sub(b'0'));
+                        if high > 7 || low > 7 {
+                            return None;
+                        }
+                        let value = ((escape - b'0') << 6) | (high << 3) | low;
+                        if value == 0 {
+                            return None;
+                        }
+                        value
+                    }
+                    _ => return None,
+                }
+            }
+            b'^' => {
+                let (&control, after) = rest.split_first()?;
+                rest = after;
+                match control {
+                    b'?' => 0x7f,
+                    0x21..=0x7e => control & 0x1f,
+                    _ => return None,
+                }
+            }
+            _ => byte,
+        };
+        bytes.push(decoded);
+    }
+    Some(bytes)
+}
+
+fn unhex(hex: &[u8]) -> Option<Vec<u8>> {
+    let (pairs, []) = hex.as_chunks::<2>() else {
+        return None;
+    };
+    pairs
+        .iter()
+        .map(|&[high, low]| Some((nibble(high)? << 4) | nibble(low)?))
+        .collect()
+}
+
+fn nibble(digit: u8) -> Option<u8> {
+    char::from(digit)
+        .to_digit(16)
+        .and_then(|value| u8::try_from(value).ok())
+}
+
+fn push_hex(out: &mut String, bytes: &[u8]) {
+    for &byte in bytes {
+        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        out.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
 }
 
 #[cfg(test)]
@@ -371,6 +498,53 @@ mod tests {
         assert!(lines.contains(&"\tcup=\\E[%i%p1%d;%p2%dH,"));
         // Backspace is DEL, as rappel sends it.
         assert!(lines.contains(&"\tkbs=^?,"));
+    }
+
+    // Exercises the decoding of terminfo source notation into the bytes
+    // that a string stands for, as XTGETTCAP answers it.
+    // Simulates the escapes of terminfo(5): \E, the letters, the escaped
+    // punctuation, three octal digits and ^X, and escapes it does not
+    // define, which leave the string in source form.
+    #[test]
+    fn decodes_source_notation() {
+        // ESC, the letters and the escaped punctuation.
+        assert_eq!(decode(r"\E[A\e"), Some(b"\x1b[A\x1b".to_vec()));
+        assert_eq!(
+            decode(r"\n\l\r\t\b\f\s"),
+            Some(b"\n\n\r\t\x08\x0c ".to_vec())
+        );
+        assert_eq!(decode(r"\^\\\,\:"), Some(b"^\\,:".to_vec()));
+        // Three octal digits, and a control letter or DEL after a caret.
+        assert_eq!(decode(r"\E]104\007"), Some(b"\x1b]104\x07".to_vec()));
+        assert_eq!(decode(r"\200\377"), Some(vec![0x80, 0xff]));
+        assert_eq!(decode("^G^h^?"), Some(vec![0x07, 0x08, 0x7f]));
+        // An unknown escape, a null, a short octal number and a string
+        // cut after a backslash or a caret are not decoded.
+        assert_eq!(decode(r"\q"), None);
+        assert_eq!(decode(r"\000"), None);
+        assert_eq!(decode(r"\07"), None);
+        assert_eq!(decode(r"\08a"), None);
+        assert_eq!(decode("a\\"), None);
+        assert_eq!(decode("a^"), None);
+        assert_eq!(decode("^ "), None);
+    }
+
+    // Exercises the strings of the table that XTGETTCAP decodes.
+    // Simulates a query for each of them: every string without parameters
+    // and without a delay decodes, so none goes out in source form by
+    // accident.
+    #[test]
+    fn decodes_every_plain_string() {
+        for Capability { name, value } in CAPABILITIES {
+            let Value::Text(text) = value else {
+                continue;
+            };
+            if text.contains('%') || text.contains("$<") {
+                assert_eq!(bytes(text), text.as_bytes(), "{name}");
+            } else {
+                assert!(decode(text).is_some(), "{name}");
+            }
+        }
     }
 
     // Exercises the table that the entry is rendered from.
