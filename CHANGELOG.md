@@ -3,6 +3,17 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- A mistake on the command line, such as an unknown option or a file
+  that `--config` names and that does not exist, prints one line that
+  names it, such as `rappel: no such option: "--tabs"`, and then the
+  usage. Until now the line gave only the kind of mistake, such as
+  `rappel: the command line has an unknown option`, and the wrong
+  argument went to a log line.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added
@@ -190,6 +201,7 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.4.0...HEAD
 [0.4.0]: https://github.com/r-bk/rappel/compare/0.3.1...0.4.0
 [0.3.1]: https://github.com/r-bk/rappel/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/r-bk/rappel/compare/0.2.0...0.3.0
