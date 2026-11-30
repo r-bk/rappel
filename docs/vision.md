@@ -208,7 +208,8 @@ Tabs behave like Guake's and look like Google Chrome's:
   ([bell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/bell.c#L229-L254)),
   or, when rappel is hidden, a desktop notification through the portal
   that names the program in the foreground of the tab, looking through
-  sudo to the program it runs.
+  sudo to the program it runs, unless `notify-on-bell #false` turns it
+  off.
 - OSC 9 and OSC 777 notifications.
 - OSC 9;4 progress, shown on the tab.
 - A tab that printed while rappel was hidden, or rang the bell while it

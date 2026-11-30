@@ -2,7 +2,7 @@ mod common;
 
 use std::{fs, path::Path};
 
-use common::{Band, lavapipe, logged, logs, run, session};
+use common::{Band, configure, lavapipe, logged, logs, run, session};
 use rappel_harness::Session;
 
 const KEY_T: u32 = 20;
@@ -113,4 +113,48 @@ fn posts_notifications_through_the_portal() {
         })
         .unwrap();
     assert!(common::logged_line(session.dir(), &[SHOWS, "tab=0"]));
+}
+
+// Exercises notify-on-bell #false on GNOME Shell: the bell of a tab while
+// the band is hidden posts no notification, and the notifications of
+// programs still go out.
+// Simulates a user who turns the notification of the bell off, and a
+// program that rings the bell and then posts through OSC 777 while a
+// second tab shows and the band is hidden.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn posts_nothing_for_the_bell_when_told() {
+    logs();
+    let mut session = session(1);
+    configure(&session, "notify-on-bell #false\n");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/notify.sh");
+    let marker = session.dir().join("notify");
+    let file = |suffix: &str| session.dir().join(format!("notify.{suffix}"));
+    let (ready, second, bell, post) = (file("ready"), file("second"), file("bell"), file("post"));
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into_os_string()),
+        ("NOTIFY_LOG", marker.into_os_string()),
+    ];
+    let mut band = Band::start_with(&mut session, vars);
+    session
+        .wait_for("the program to start", |_| Ok(ready.exists().then_some(())))
+        .unwrap();
+    // A second tab opens and shows, then the band hides.
+    session.hold_key(KEY_LEFTCTRL).unwrap();
+    session.hold_key(KEY_LEFTSHIFT).unwrap();
+    session.press_key(KEY_T).unwrap();
+    session.release_key(KEY_LEFTSHIFT).unwrap();
+    session.release_key(KEY_LEFTCTRL).unwrap();
+    session
+        .wait_for("the second tab", |_| Ok(second.exists().then_some(())))
+        .unwrap();
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    band.wait_hidden(&mut session);
+    // The first tab rings the bell, then posts: only the notification it
+    // posts goes out, while the bell would have gone out first.
+    fs::write(&bell, "").unwrap();
+    fs::write(&post, "").unwrap();
+    wait_notifications(&mut session, &[("Build", "done; all green")]);
+    assert_eq!(count(&session, POSTED), 1);
 }

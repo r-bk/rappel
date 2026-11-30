@@ -150,11 +150,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   leaves every default, and a wrong value leaves the default of its
   setting. The `appearance` group holds the placement, the opacity, the
   blur, the color scheme, the themes and the font, and
-  `hide-on-focus-loss`, `confirm-close`, `restore-tabs`, `input-method`,
-  `term` and `log-level` stay at the top level (vision 15). `term` reaches
-  the shells of the tabs opened after it changes, and `auto` leaves the
-  TERM to `rappel_pty::auto_term`. The opacity and the blur apply in both
-  modes, the placement and `hide-on-focus-loss` to the band alone.
+  `hide-on-focus-loss`, `confirm-close`, `notify-on-bell`,
+  `restore-tabs`, `input-method`, `term` and `log-level` stay at the top
+  level (vision 15). `term` reaches the shells of the tabs opened after
+  it changes, and `auto` leaves the TERM to `rappel_pty::auto_term`. The
+  opacity and the blur apply in both modes, the placement and
+  `hide-on-focus-loss` to the band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
@@ -362,11 +363,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   once in 100 ms for all the tabs, as VTE rings it
   ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L11061-L11065)),
   and posts a notification titled after the tab while the band is
-  hidden. Its body names the leader of the foreground group of the tab,
-  the shell at its prompt, as the program that rang, by the name that
-  the kernel gives it (`/proc/<pid>/comm`). It looks through sudo to its
-  only child, and names run0, or a sudo whose program it cannot find, as
-  what runs, not as what rang.
+  hidden, unless `notify-on-bell #false`. Its body names the leader of
+  the foreground group of the tab, the shell at its prompt, as the
+  program that rang, by the name that the kernel gives it
+  (`/proc/<pid>/comm`). It looks through sudo to its only child, and
+  names run0, or a sudo whose program it cannot find, as what runs, not
+  as what rang.
 - A notification of OSC 9 or OSC 777 from the tab that shows, while
   rappel has the focus, is dropped, as foot drops one while it has the
   focus
