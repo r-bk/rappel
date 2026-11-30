@@ -1,6 +1,6 @@
 use rappel_ui::AboutLine;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: Option<&str> = option_env!("RAPPEL_COMMIT");
 const BUILT: &str = env!("RAPPEL_BUILT");
 const COPYRIGHT: &str = env!("RAPPEL_COPYRIGHT");

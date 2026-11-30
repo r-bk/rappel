@@ -76,13 +76,28 @@ fn prints_the_defaults() {
 }
 
 // Exercises `rappel version` as a user runs it.
-// Simulates a user who asks which build of rappel is installed: rappel
-// prints the lines of its About window and exits with success, without a
+// Simulates a script that compares the installed version with another:
+// rappel prints the version alone and exits with success, without a
 // compositor and without a running rappel.
 #[test]
 fn prints_the_version() {
     // Run the command without a Wayland display and without a bus.
     let output = rappel().arg("version").output().unwrap();
+    // It succeeds, prints nothing on stderr, and prints one line.
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(text, format!("{}\n", env!("CARGO_PKG_VERSION")));
+}
+
+// Exercises `rappel about` as a user runs it.
+// Simulates a user who asks which build of rappel is installed: rappel
+// prints the lines of its About window and exits with success, without a
+// compositor and without a running rappel.
+#[test]
+fn prints_the_lines_of_about() {
+    // Run the command without a Wayland display and without a bus.
+    let output = rappel().arg("about").output().unwrap();
     // It succeeds and prints nothing on stderr.
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");

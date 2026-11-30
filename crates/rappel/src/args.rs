@@ -16,6 +16,7 @@ pub enum Command {
     Quit,
     Restart,
     Defaults,
+    About,
     Version,
     Terminfo,
     InstallTerminfo(PathBuf),
@@ -44,6 +45,7 @@ impl Command {
             }
             [quit, rest @ ..] if quit == "quit" => alone(Command::Quit, rest),
             [restart, rest @ ..] if restart == "restart" => alone(Command::Restart, rest),
+            [about, rest @ ..] if about == "about" => alone(Command::About, rest),
             [version, rest @ ..] if version == "version" => alone(Command::Version, rest),
             [terminfo, rest @ ..] if terminfo == "terminfo" => Command::terminfo(rest),
             _ => Options::parse(args, Mode::Show).map(Command::Run),
@@ -285,30 +287,35 @@ mod tests {
         assert_eq!(command(&["restart"]).unwrap(), Command::Restart);
     }
 
-    // Exercises the command that prints the version.
-    // Simulates a user who asks which build of rappel the command runs.
+    // Exercises the commands that print the version and the lines of
+    // About.
+    // Simulates a script that compares versions, and a user who asks which
+    // build of rappel the command runs.
     #[test]
-    fn reads_the_version_command() {
+    fn reads_the_version_and_about_commands() {
         assert_eq!(command(&["version"]).unwrap(), Command::Version);
+        assert_eq!(command(&["about"]).unwrap(), Command::About);
     }
 
     // Exercises the rejection of options that a command does not take.
     // Simulates the flags of a start given to toggle, an option or an
-    // argument given to quit, restart or version, and a command after an
-    // option.
+    // argument given to quit, restart, about or version, and a command
+    // after an option.
     #[test]
     fn rejects_options_of_other_commands() {
-        let wrong: [&[&str]; 11] = [
+        let wrong: [&[&str]; 13] = [
             &["toggle", "--window"],
             &["toggle", "--hidden"],
             &["quit", "--config", "a.kdl"],
             &["quit", "now"],
             &["restart", "now"],
+            &["about", "now"],
             &["version", "--config", "a.kdl"],
             &["version", "now"],
             &["--hidden", "toggle"],
             &["--window", "quit"],
             &["--window", "restart"],
+            &["--window", "about"],
             &["--window", "version"],
         ];
         for args in wrong {
