@@ -30,6 +30,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and for the capabilities of its terminfo entry (XTGETTCAP), which works
   where the entry is not installed. Neovim over ssh, where `COLORTERM`
   is not passed on, now turns on true color.
+- **Quiet bell.** `notify-on-bell #false` stops the desktop notification
+  that a tab posts when it rings the bell while rappel is hidden. The tab
+  is still marked:
+
+  ```kdl
+  notify-on-bell #false
+  ```
 
 ### Changed
 
@@ -39,6 +46,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   where ncurses gives BS in `xterm-256color`, and tells programs how to
   ask rappel for its version. An entry installed before keeps its old
   values until you run `rappel terminfo install` again.
+- The notification that a bell posts while rappel is hidden names the
+  program that rang, such as "claude rang the bell", and the program
+  that sudo runs rather than sudo.
 
 ## [0.3.1] - 2026-11-29
 
