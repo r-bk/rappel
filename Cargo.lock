@@ -254,7 +254,7 @@ version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
- "unicode-width 0.1.14",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -1800,15 +1800,15 @@ dependencies = [
 
 [[package]]
 name = "tighterror"
-version = "0.0.24"
+version = "0.0.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0072b6113f2fa645399f393ea4e1f4623e08e16af9cedb6bdb01da0eb7f9897"
+checksum = "c702682bebc373e51d3dd4ccf4629f626cd75a2c33d9acb49720e38fa0d90c57"
 
 [[package]]
 name = "tighterror-build"
-version = "0.0.24"
+version = "0.0.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aebdfe3ccfd6243dc94f17bf6cc725b22d6ba4bb4d0d48c57bfd8f4c0d8a70b5"
+checksum = "5795b6f8d0565b9e6bba863545ca2b08e9535e0f07cee182fafe5157fe15c000"
 dependencies = [
  "convert_case",
  "kdl",
