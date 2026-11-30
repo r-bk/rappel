@@ -23,7 +23,7 @@ pub trait Actions {
 
     fn put(&mut self, _bytes: &[u8]) {}
 
-    fn unhook(&mut self) {}
+    fn unhook(&mut self, _cancelled: bool) {}
 
     fn string_start(&mut self, _kind: StringKind) {}
 
@@ -491,7 +491,7 @@ impl Parser {
             State::OscString if matches!(byte, 0x07 | 0x1b) => {
                 actions.osc_dispatch(&self.osc, self.ignore, byte == 0x07);
             }
-            State::DcsPassthrough => actions.unhook(),
+            State::DcsPassthrough => actions.unhook(matches!(byte, 0x18 | 0x1a)),
             State::String => actions.string_end(),
             _ => {}
         }
@@ -709,7 +709,7 @@ mod tests {
         Osc(Vec<u8>, bool, bool),
         Hook(String, Vec<u8>, bool, u8),
         Put(Vec<u8>),
-        Unhook,
+        Unhook(bool),
         Start(StringKind),
         StringPut(Vec<u8>),
         End,
@@ -762,8 +762,8 @@ mod tests {
             }
         }
 
-        fn unhook(&mut self) {
-            self.0.push(Unhook);
+        fn unhook(&mut self, cancelled: bool) {
+            self.0.push(Unhook(cancelled));
         }
 
         fn string_start(&mut self, kind: StringKind) {
@@ -1067,15 +1067,15 @@ mod tests {
                 S::DcsPassthrough,
                 0x18,
                 S::Ground,
-                vec![Unhook, Execute(0x18)],
+                vec![Unhook(true), Execute(0x18)],
             ),
             (
                 S::DcsPassthrough,
                 0x1a,
                 S::Ground,
-                vec![Unhook, Execute(0x1a)],
+                vec![Unhook(true), Execute(0x1a)],
             ),
-            (S::DcsPassthrough, 0x1b, S::Escape, vec![Unhook]),
+            (S::DcsPassthrough, 0x1b, S::Escape, vec![Unhook(false)]),
             (S::DcsPassthrough, b' ', S::DcsPassthrough, vec![put(b' ')]),
             (S::DcsPassthrough, b'1', S::DcsPassthrough, vec![put(b'1')]),
             (S::DcsPassthrough, b'm', S::DcsPassthrough, vec![put(b'm')]),
@@ -1539,7 +1539,8 @@ mod tests {
     }
 
     // Exercises DCS strings: the parameters and the final byte go to hook,
-    // the payload to put in slices, without DEL, and the end to unhook.
+    // the payload to put in slices, without DEL, and the end to unhook,
+    // marked cancelled when CAN or SUB ends the string.
     // Bytes above 0x7F are payload, 0x9C too.
     // Simulates DECRQSS and XTGETTCAP queries.
     #[test]
@@ -1550,7 +1551,7 @@ mod tests {
             [
                 hook("1;2", b"$", b'q'),
                 Put(b"pay\x00load".to_vec()),
-                Unhook,
+                Unhook(false),
                 esc(b"", b'\\'),
             ]
         );
@@ -1560,7 +1561,7 @@ mod tests {
             [
                 hook("", b"+", b'q'),
                 Put("\u{e9}".as_bytes().to_vec()),
-                Unhook,
+                Unhook(false),
                 esc(b"", b'\\'),
             ]
         );
@@ -1570,7 +1571,7 @@ mod tests {
             [
                 hook("", b"", b'q'),
                 Put(b"ab".to_vec()),
-                Unhook,
+                Unhook(false),
                 esc(b"", b'\\'),
             ]
         );
@@ -1580,7 +1581,7 @@ mod tests {
             [
                 hook("", b"", b'q'),
                 Put(b"ab".to_vec()),
-                Unhook,
+                Unhook(false),
                 esc(b"", b'\\'),
                 Print('\x7f'),
             ]
@@ -1590,7 +1591,7 @@ mod tests {
             [
                 hook("", b"", b'q'),
                 Put(b"a".to_vec()),
-                Unhook,
+                Unhook(true),
                 Execute(0x18),
                 Print('\x7f'),
             ]
@@ -1601,7 +1602,7 @@ mod tests {
             [
                 hook("", b"", b'q'),
                 Put(b"a\x9cb".to_vec()),
-                Unhook,
+                Unhook(false),
                 esc(b"", b'\\'),
             ]
         );
@@ -1611,7 +1612,7 @@ mod tests {
             [
                 hook("", b"", b'q'),
                 Put(b"a".to_vec()),
-                Unhook,
+                Unhook(true),
                 Execute(0x18),
                 Print('b')
             ]
