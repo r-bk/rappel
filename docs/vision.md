@@ -206,7 +206,9 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Bell: the system bell through xdg-system-bell, so that the compositor
   plays a sound or flashes the screen as the desktop's settings say
   ([bell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/bell.c#L229-L254)),
-  or a desktop notification through the portal when rappel is hidden.
+  or, when rappel is hidden, a desktop notification through the portal
+  that names the program in the foreground of the tab, looking through
+  sudo to the program it runs.
 - OSC 9 and OSC 777 notifications.
 - OSC 9;4 progress, shown on the tab.
 - A tab that printed while rappel was hidden, or rang the bell while it

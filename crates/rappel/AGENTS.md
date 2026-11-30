@@ -361,7 +361,12 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The bell of a tab rings the system bell while the band shows, at most
   once in 100 ms for all the tabs, as VTE rings it
   ([vte.cc](https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc#L11061-L11065)),
-  and posts a notification titled after the tab while the band is hidden.
+  and posts a notification titled after the tab while the band is
+  hidden. Its body names the leader of the foreground group of the tab,
+  the shell at its prompt, as the program that rang, by the name that
+  the kernel gives it (`/proc/<pid>/comm`). It looks through sudo to its
+  only child, and names run0, or a sudo whose program it cannot find, as
+  what runs, not as what rang.
 - A notification of OSC 9 or OSC 777 from the tab that shows, while
   rappel has the focus, is dropped, as foot drops one while it has the
   focus

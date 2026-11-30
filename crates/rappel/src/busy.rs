@@ -3,6 +3,8 @@ use std::{ffi::OsStr, fs, io::ErrorKind, os::unix::ffi::OsStrExt, path::Path};
 const SHELLS: [&str; 8] = ["bash", "csh", "dash", "fish", "sh", "tcsh", "tmux", "zsh"];
 const ETC_SHELLS: &str = "/etc/shells";
 const COMMAND_LIMIT: usize = 1024;
+const WRAPPERS: [&str; 2] = ["sudo", "run0"];
+const MAX_WRAPPERS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Busy {
@@ -65,6 +67,59 @@ fn is_shell(program: &[u8], shells: &str) -> bool {
     named || shells.lines().any(|line| Path::new(line.trim()) == path)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ringer {
+    Program(String),
+    Wrapper(String),
+}
+
+pub fn ringer(shell: u32) -> Option<Ringer> {
+    look_through(leader(shell).unwrap_or(shell), program_of, only_child)
+}
+
+fn leader(shell: u32) -> Option<u32> {
+    let stat = fs::read(format!("/proc/{shell}/stat")).ok()?;
+    let group = terminal_group(&String::from_utf8_lossy(&stat))?;
+    u32::try_from(group).ok().filter(|&group| group > 0)
+}
+
+fn program_of(pid: u32) -> Option<String> {
+    let comm = fs::read(format!("/proc/{pid}/comm")).ok()?;
+    let name = command_line(&comm);
+    (!name.is_empty()).then_some(name)
+}
+
+fn only_child(pid: u32) -> Option<u32> {
+    single(&fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).ok()?)
+}
+
+fn single(children: &str) -> Option<u32> {
+    let mut children = children.split_whitespace().map(str::parse);
+    let child = children.next()?.ok()?;
+    children.next().is_none().then_some(child)
+}
+
+fn look_through(
+    leader: u32,
+    name_of: impl Fn(u32) -> Option<String>,
+    child_of: impl Fn(u32) -> Option<u32>,
+) -> Option<Ringer> {
+    let first = name_of(leader)?;
+    let (mut pid, mut name) = (leader, first.clone());
+    for _ in 0..MAX_WRAPPERS {
+        if !WRAPPERS.contains(&name.as_str()) {
+            return Some(Ringer::Program(name));
+        }
+        let Some((child, child_name)) =
+            child_of(pid).and_then(|child| Some((child, name_of(child)?)))
+        else {
+            break;
+        };
+        (pid, name) = (child, child_name);
+    }
+    Some(Ringer::Wrapper(first))
+}
+
 fn command_line(cmdline: &[u8]) -> String {
     let kept = &cmdline[..cmdline.len().min(COMMAND_LIMIT)];
     let spaced: Vec<u8> = kept
@@ -77,6 +132,7 @@ fn command_line(cmdline: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::HashMap,
         ffi::OsString,
         thread,
         time::{Duration, Instant},
@@ -156,6 +212,54 @@ mod tests {
         assert_eq!(command_line(&long).len(), COMMAND_LIMIT);
     }
 
+    // Exercises the program that a bell is put down to, through the
+    // wrappers that run a program as their child.
+    // Simulates a tree of processes: a program that runs alone, sudo that
+    // runs vim through a second sudo as with use_pty, sudo whose child
+    // cannot be found, run0, whose command the service manager runs, and
+    // wrappers that run each other without end.
+    #[test]
+    fn looks_through_wrappers_to_their_program() {
+        let names = HashMap::from([
+            (1, "claude"),
+            (10, "sudo"),
+            (11, "sudo"),
+            (12, "vim"),
+            (20, "sudo"),
+            (30, "run0"),
+            (40, "sudo"),
+            (41, "run0"),
+        ]);
+        let children = HashMap::from([(10, 11), (11, 12), (40, 41), (41, 40)]);
+        let name_of = |pid| names.get(&pid).map(|name: &&str| name.to_string());
+        let ringer = |pid| look_through(pid, name_of, |pid| children.get(&pid).copied());
+        // A program that is no wrapper is the one.
+        assert_eq!(ringer(1), Some(Ringer::Program("claude".into())));
+        // sudo runs vim through a second sudo.
+        assert_eq!(ringer(10), Some(Ringer::Program("vim".into())));
+        // sudo without a child that is found, run0, and wrappers in a loop
+        // stay the wrapper that leads.
+        assert_eq!(ringer(20), Some(Ringer::Wrapper("sudo".into())));
+        assert_eq!(ringer(30), Some(Ringer::Wrapper("run0".into())));
+        assert_eq!(ringer(40), Some(Ringer::Wrapper("sudo".into())));
+        // A process without a name has none.
+        assert_eq!(ringer(99), None);
+    }
+
+    // Exercises the list of children that the kernel gives a process.
+    // Simulates a process with one child, with none, with two, and a list
+    // that does not read as numbers.
+    #[test]
+    fn finds_an_only_child() {
+        // One child, as the kernel writes it, with a space after it.
+        assert_eq!(single("4242 "), Some(4242));
+        // No child, or two, give none.
+        assert_eq!(single(""), None);
+        assert_eq!(single("4242 4243 "), None);
+        // A list that is not numbers gives none.
+        assert_eq!(single("x "), None);
+    }
+
     // Exercises the busy check against a real shell.
     // Simulates /bin/sh in a PTY at its prompt, then running sleep in the
     // foreground, then back at its prompt after an interrupt.
@@ -176,14 +280,29 @@ mod tests {
                 thread::sleep(Duration::from_millis(20));
             }
         };
-        // At its prompt the shell leads the foreground group.
+        // At its prompt the shell leads the foreground group, so it is the
+        // program that rang, which the kernel names after the file that
+        // runs.
         wait("the prompt", &|busy| busy.is_none());
+        assert_eq!(leader(pid), Some(pid));
+        assert_eq!(ringer(pid), Some(Ringer::Program("sh".into())));
         // A program that it runs in the foreground makes it busy, with the
-        // command line and the group of that program.
+        // command line and the group of that program, whose leader the
+        // kernel names too.
         shell.write(b"sleep 30\n").unwrap();
         wait("sleep", &|busy| {
-            busy.is_some_and(|busy| busy.command == "sleep 30" && busy.pid > 0)
+            busy.is_some_and(|busy| {
+                busy.command == "sleep 30"
+                    && busy.pid > 0
+                    && program_of(busy.pid.unsigned_abs()).as_deref() == Some("sleep")
+            })
         });
+        // The kernel lists sleep as the only child of the shell, and sleep
+        // leads the foreground group, so it is the program that rang.
+        let sleep = foreground(pid).unwrap().pid.unsigned_abs();
+        assert_eq!(only_child(pid), Some(sleep));
+        assert_eq!(leader(pid), Some(sleep));
+        assert_eq!(ringer(pid), Some(Ringer::Program("sleep".into())));
         // An interrupt ends it, and the shell is back in the foreground.
         shell.write(b"\x03").unwrap();
         wait("the prompt again", &|busy| busy.is_none());
@@ -207,7 +326,8 @@ mod tests {
         let (one, two) = (terminal(first.pid()), terminal(second.pid()));
         assert!(one.is_some() && two.is_some(), "{one:?} {two:?}");
         assert_ne!(one, two);
-        // A process that does not exist has none.
+        // A process that does not exist has none, and no name.
         assert_eq!(terminal(u32::MAX), None);
+        assert_eq!(program_of(u32::MAX), None);
     }
 }

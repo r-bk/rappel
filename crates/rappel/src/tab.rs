@@ -11,7 +11,7 @@ use rappel_vt::{Colors, Snapshot, Terminal};
 
 use crate::{
     Error,
-    busy::{self, Busy},
+    busy::{self, Busy, Ringer},
     io::Io,
     marks::Marks,
 };
@@ -83,6 +83,10 @@ impl Tab {
 
     pub fn busy(&self) -> Option<Busy> {
         busy::foreground(self.pid)
+    }
+
+    pub fn ringer(&self) -> Option<Ringer> {
+        busy::ringer(self.pid)
     }
 
     pub fn working_directory(&self) -> Option<PathBuf> {

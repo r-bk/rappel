@@ -80,7 +80,6 @@ use crate::{
 const APP_ID: &str = "io.rbk.rappel";
 const BELL_GAP: Duration = Duration::from_millis(100);
 const DROP_LOG_GAP: Duration = Duration::from_secs(1);
-const BELL: &str = "The bell rang";
 const FAILED: &str = "rappel closed this tab after an error in it";
 const TITLE: &str = "rappel";
 const RETRY: Duration = Duration::from_millis(16);
@@ -1436,7 +1435,9 @@ fn run(
                                 }
                                 rappel_vt::Event::Bell => {
                                     tab.marks.call();
-                                    let text = (tab.label(), BELL);
+                                    let ringer = tab.ringer();
+                                    let body = notices::bell_body(ringer.as_ref());
+                                    let text = (tab.label(), body.as_str());
                                     if let Some(notice) = notices.post(tab.id, text, Instant::now())
                                     {
                                         platform.notify(notice);
