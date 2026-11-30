@@ -5,8 +5,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **About.** `rappel about` prints the version of rappel, the commit it
+  was built from, when it was built and its copyright, as
+  `rappel version` did in 0.4.0.
+
 ### Changed
 
+- `rappel version` prints the version alone, for scripts that compare
+  versions. A script that read the commit from it reads it from
+  `rappel about` instead.
 - A mistake on the command line, such as an unknown option or a file
   that `--config` names and that does not exist, prints one line that
   names it, such as `rappel: no such option: "--tabs"`, and then the
