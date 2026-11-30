@@ -10,20 +10,16 @@ publish.workspace = true
 freetype = ["rappel-text/freetype"]
 
 [dependencies]
-png = "0.18"
+png.workspace = true
 rappel-render = { path = "../rappel-render" }
 rappel-text = { path = "../rappel-text" }
 rappel-ui = { path = "../rappel-ui" }
-tighterror = "0.0.24"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "0.3", default-features = false, features = [
-    "env-filter",
-    "fmt",
-    "std",
-] }
+tighterror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 [build-dependencies]
-tighterror-build = "0.0.24"
+tighterror-build.workspace = true
 
 [lints]
 workspace = true

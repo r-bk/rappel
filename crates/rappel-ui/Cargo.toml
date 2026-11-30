@@ -14,7 +14,7 @@ rappel-text = { path = "../rappel-text" }
 rappel-vt = { path = "../rappel-vt" }
 
 [dev-dependencies]
-insta = { version = "1", default-features = false }
+insta.workspace = true
 
 [lints]
 workspace = true

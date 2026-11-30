@@ -10,12 +10,12 @@ publish.workspace = true
 rusqlite = { version = "0.43", default-features = false, features = [
     "bundled",
 ] }
-rustix = { version = "1", default-features = false, features = ["rand", "std"] }
-tighterror = "0.0.24"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+rustix = { workspace = true, features = ["rand"] }
+tighterror.workspace = true
+tracing.workspace = true
 
 [build-dependencies]
-tighterror-build = "0.0.24"
+tighterror-build.workspace = true
 
 [lints]
 workspace = true

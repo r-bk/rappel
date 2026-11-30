@@ -8,11 +8,11 @@ publish.workspace = true
 
 [dependencies]
 kdl = { version = "6.7", default-features = false, features = ["span"] }
-tighterror = "0.0.24"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+tighterror.workspace = true
+tracing.workspace = true
 
 [build-dependencies]
-tighterror-build = "0.0.24"
+tighterror-build.workspace = true
 
 [lints]
 workspace = true

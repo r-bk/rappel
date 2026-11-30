@@ -10,33 +10,25 @@ publish.workspace = true
 rappel-config = { path = "../rappel-config" }
 rappel-unsafe = { path = "../rappel-unsafe", features = ["wayland"] }
 rappel-vt = { path = "../rappel-vt" }
-rustix = { version = "1", default-features = false, features = ["fs", "std"] }
+rustix = { workspace = true, features = ["fs"] }
 smithay-client-toolkit = { version = "0.21", default-features = false, features = [
     "calloop",
 ] }
-tighterror = "0.0.24"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
-wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = [
-    "client",
-    "staging",
-    "unstable",
-] }
+tighterror.workspace = true
+tracing.workspace = true
+wayland-client.workspace = true
+wayland-protocols = { workspace = true, features = ["staging", "unstable"] }
 xkbcommon = { version = "0.8", default-features = false }
-zbus = { version = "6", default-features = false, features = ["default-rt"] }
+zbus.workspace = true
 
 [dev-dependencies]
 rappel-harness = { path = "../rappel-harness" }
 rappel-render = { path = "../rappel-render" }
 rappel-ui = { path = "../rappel-ui" }
-tracing-subscriber = { version = "0.3", default-features = false, features = [
-    "env-filter",
-    "fmt",
-    "std",
-] }
+tracing-subscriber.workspace = true
 
 [build-dependencies]
-tighterror-build = "0.0.24"
+tighterror-build.workspace = true
 
 [lints]
 workspace = true

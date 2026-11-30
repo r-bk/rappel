@@ -8,27 +8,18 @@ publish.workspace = true
 
 [dependencies]
 pipewire = "0.10"
-rustix = { version = "1", default-features = false, features = [
-    "fs",
-    "process",
-    "std",
-    "time",
-] }
+rustix = { workspace = true, features = ["fs", "process", "time"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tighterror = "0.0.24"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "0.3", default-features = false, features = [
-    "env-filter",
-    "fmt",
-    "std",
-] }
-wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client"] }
-zbus = { version = "6", default-features = false, features = ["default-rt"] }
+serde_json.workspace = true
+tighterror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+zbus.workspace = true
 
 [build-dependencies]
-tighterror-build = "0.0.24"
+tighterror-build.workspace = true
 
 [lints]
 workspace = true
