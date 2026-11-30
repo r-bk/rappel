@@ -10,6 +10,29 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Version.** `rappel version` prints the version of rappel, the commit
   it was built from, when it was built, in seconds since 1970, and its
   copyright.
+- **Terminfo commands.** `rappel terminfo` prints rappel's terminfo
+  entry, and `rappel terminfo install` installs it in `/etc/terminfo`,
+  through `sudo` when you cannot write there. No clone of rappel is
+  needed any more:
+
+  ```sh
+  rappel terminfo install
+  ```
+
+  Give a directory to install the entry elsewhere, such as
+  `rappel terminfo install ~/.terminfo`. New tabs get `TERM=xterm-rappel`
+  only from an entry in the directories of the system, so with one in
+  `~/.terminfo` they keep `xterm-256color`, unless `term` says otherwise.
+  A host that you reach with ssh gets the entry with
+  `rappel terminfo | ssh host -- tic -x -`.
+
+### Changed
+
+- The terminfo entry is no longer a file in the clone, so the install
+  command of 0.3.0 fails on a newer clone: run `rappel terminfo install`
+  instead. The entry gives Backspace as DEL, which rappel sends, also
+  where ncurses gives BS in `xterm-256color`. An entry installed before
+  keeps its old values until you run `rappel terminfo install` again.
 
 ## [0.3.1] - 2026-11-29
 
