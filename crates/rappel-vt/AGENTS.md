@@ -210,4 +210,8 @@ it.
 - `terminfo.rs` holds rappel's terminfo entry whole, without `use=`, with
   its values in terminfo source notation, and `terminfo` renders it. It
   started as the entry of 0.3.1, merged with the `xterm-256color` of
-  ncurses (`THIRD_PARTY_NOTICES.md`).
+  ncurses (`THIRD_PARTY_NOTICES.md`). XTGETTCAP is answered from the same
+  table, so the two cannot differ. The terminal keeps the payload of an
+  XTGETTCAP query up to `MAX_QUERY` bytes, and answers it at its end,
+  unless it grew longer or `CAN` or `SUB` cancelled it. It answers no
+  more names while `MAX_REPLIES` bytes of replies wait to be taken.
