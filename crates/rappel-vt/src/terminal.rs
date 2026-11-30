@@ -2104,6 +2104,12 @@ impl Actions for State {
                 self.kitty_mut().pop(n);
             }
             ([b' '], 'q') => self.set_cursor_style(params.get(0)),
+            ([b'>'], 'q') if params.get(0) == 0 => {
+                self.reply(format_args!(
+                    "\x1bP>|rappel {}\x1b\\",
+                    env!("CARGO_PKG_VERSION")
+                ));
+            }
             ([b' '], 'k') => self.select_direction(params.get(0)),
             ([b'!'], 'p') => self.soft_reset(),
             ([b'?'], 'W') if params.get(0) == 5 => self.tabs = default_tabs(self.cols),

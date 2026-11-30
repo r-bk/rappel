@@ -81,6 +81,7 @@ const FRAGMENTS: &[&str] = &[
     "616D",
     "544E",
     "\x1b\\",
+    "\x1b[>q",
     "a",
     "Z",
     "\u{4e2d}",

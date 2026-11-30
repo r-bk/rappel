@@ -367,3 +367,41 @@ fn capability_queries_cancelled_or_too_long_get_no_reply() {
     assert_eq!(replies(&mut term, "\x1bP+q61"), "");
     assert_eq!(replies(&mut term, "6D\x1b\\"), "\x1bP1+r616D\x1b\\");
 }
+
+fn unhex(hex: &str) -> Vec<u8> {
+    hex.as_bytes()
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+// Exercises XTVERSION: rappel answers with its name and version, and
+// ignores a query with a parameter other than 0. The XR and xr of its
+// terminfo entry give the query and a pattern that matches the answer.
+// Simulates tmux, which asks for the name of the terminal at start, and a
+// program that takes the query and the pattern from terminfo.
+#[test]
+fn version_query_names_rappel() {
+    let mut term = Terminal::new(10, 3);
+    // Ask without and with the 0 parameter.
+    let reply = format!("\x1bP>|rappel {}\x1b\\", env!("CARGO_PKG_VERSION"));
+    assert_eq!(replies(&mut term, "\x1b[>q\x1b[>0q"), reply.repeat(2));
+    // A parameter other than 0 asks for nothing.
+    assert_eq!(replies(&mut term, "\x1b[>1q"), "");
+    // Read XR and xr from the entry through XTGETTCAP.
+    let answer = replies(&mut term, &query(&["XR", "xr"]));
+    let values: Vec<Vec<u8>> = answer
+        .split("\x1b\\")
+        .filter_map(|reply| reply.split_once('=').map(|(_, value)| unhex(value)))
+        .collect();
+    let [ask, pattern] = values.as_slice() else {
+        panic!("{answer:?}");
+    };
+    // Send XR, and match the answer against xr, whole: the version is its
+    // first group.
+    let answer = replies(&mut term, std::str::from_utf8(ask).unwrap());
+    let pattern = format!("^{}$", std::str::from_utf8(pattern).unwrap());
+    let pattern = regex::Regex::new(&pattern).unwrap();
+    let groups = pattern.captures(&answer).expect(&answer);
+    assert_eq!(&groups[1], env!("CARGO_PKG_VERSION"));
+}

@@ -63,12 +63,20 @@ fn describes_what_rappel_supports() {
     // Backspace is DEL, as rappel sends it, where the xterm-256color of
     // upstream ncurses has BS.
     assert_eq!(tput(&dir, &["kbs"]), Some(b"\x7f".to_vec()));
+    // The version is asked as xterm asks it, and the pattern of the
+    // answer names rappel.
+    assert_eq!(tput(&dir, &["XR"]), Some(b"\x1b[>0q".to_vec()));
+    assert_eq!(
+        tput(&dir, &["xr"]),
+        Some(b"\x1bP>\\|rappel ([0-9]+\\.[0-9]+\\.[0-9]+)\x1b\\\\".to_vec())
+    );
     // What xterm-256color declares and rappel lacks is gone: changes of
     // the colors and of the cursor color, left and right margins, the
-    // printer, memory lock, the meta mode and xterm's version.
+    // printer, memory lock, the meta mode and xterm's secondary
+    // attributes.
     for cap in [
         "ccc", "initc", "oc", "Cs", "Cr", "smglp", "smglr", "smgrp", "mgc", "mc0", "mc4", "mc5",
-        "mc5i", "meml", "memu", "km", "smm", "rmm", "XR", "xr", "RV", "rv",
+        "mc5i", "meml", "memu", "km", "smm", "rmm", "RV", "rv",
     ] {
         assert_eq!(tput(&dir, &[cap]), None, "{cap}");
     }
