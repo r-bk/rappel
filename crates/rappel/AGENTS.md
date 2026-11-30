@@ -140,9 +140,14 @@ The binary (vision 6.1): it wires the library crates together. The root
   the rest lets the pointer through to the window below. On a GPU without
   premultiplied alpha the window has no margin, a line in the border color
   inside its edges, and a resize starts 5 px inside them.
+- `Command::parse` returns an `ArgsError`, whose text names the wrong
+  argument, such as `no such option: "--tabs"`. `main` prints it after
+  `rappel: `, then the usage, on stderr, logs nothing, and exits with
+  status 1.
 - rappel reads `config.kdl`, or the file that `--config` names, at start,
   before it connects to Wayland. A named file that does not exist
-  stops rappel with `NO_SUCH_FILE` and the usage, and one that cannot be
+  stops rappel with `NO_SUCH_FILE`, which `main` prints as
+  `rappel: no such file: "<path>"` with the usage, and one that cannot be
   read with the error of `rappel-config`. It logs each problem in the file
   as a warning, as `path:line:column: message`, once every setting is
   read, since a name that no setting has is a problem only then. A file at

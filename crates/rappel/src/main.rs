@@ -62,7 +62,7 @@ use crate::{
     blink::Blink,
     clicks::TabClicks,
     closing::{Answer, Closer, Closing, busy_tabs},
-    errors::{Error, category, kind::*},
+    errors::{ArgsError, Error, kind::*},
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, REACH, padded},
     links::Linker,
@@ -167,15 +167,23 @@ enum AfterExit {
 fn main() -> ExitCode {
     let logging = Logging::start();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let result = Command::parse(&args).and_then(|command| match command {
-        Command::Run(options) => start(&options, &logging),
+    let command = match Command::parse(&args) {
+        Ok(command) => command,
+        Err(e) => return mistake(&e),
+    };
+    let result = match &command {
+        Command::Run(options) => start(options, &logging),
         Command::Quit => end(Request::Quit).map(|()| Ending::Exit),
         Command::Restart => end(Request::Restart(None)).map(|()| Ending::Exit),
         Command::Defaults => print_defaults().map(|()| Ending::Exit),
         Command::Version => print_version().map(|()| Ending::Exit),
         Command::Terminfo => print_terminfo().map(|()| Ending::Exit),
-        Command::InstallTerminfo(dir) => terminfo::install(&dir).map(|()| Ending::Exit),
-    });
+        Command::InstallTerminfo(dir) => terminfo::install(dir).map(|()| Ending::Exit),
+    };
+    let config = match &command {
+        Command::Run(options) => options.config.as_deref(),
+        _ => None,
+    };
     match result {
         Ok(Ending::Exit) => ExitCode::SUCCESS,
         Ok(Ending::Restart) => {
@@ -185,14 +193,20 @@ fn main() -> ExitCode {
             );
             ExitCode::from(RESTART_STATUS)
         }
-        Err(e) => {
-            eprintln!("rappel: {e}");
-            if e.category() == category::ARGS {
-                eprintln!("{USAGE}");
+        Err(e) => match config {
+            Some(path) if e.kind() == NO_SUCH_FILE => mistake(&ArgsError::NoSuchFile { path }),
+            _ => {
+                eprintln!("rappel: {e}");
+                ExitCode::FAILURE
             }
-            ExitCode::FAILURE
-        }
+        },
     }
+}
+
+fn mistake(e: &ArgsError<'_>) -> ExitCode {
+    eprintln!("rappel: {e}");
+    eprintln!("{USAGE}");
+    ExitCode::FAILURE
 }
 
 fn print_defaults() -> Result<(), Error> {

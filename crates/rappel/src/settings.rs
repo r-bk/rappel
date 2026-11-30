@@ -264,7 +264,7 @@ impl Settings {
         };
         let Some(config) = loaded else {
             if named.is_some() {
-                tracing::warn!(path = %path.display(), "the file that --config names does not exist");
+                tracing::info!(path = %path.display(), "the file that --config names does not exist");
                 return NO_SUCH_FILE.into();
             }
             tracing::info!(path = %path.display(), "rappel reads its settings from this file, if it exists");

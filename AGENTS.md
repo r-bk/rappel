@@ -298,6 +298,12 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   detail the kind drops, such as the inner error of another crate, a path
   or a size, at `info` or above, which release builds keep (vision 16.1).
   The cap on per-byte, per-glyph and per-frame code still applies.
+- A category whose errors name, in the line that rappel prints, a value
+  that the user gave, such as a wrong argument on the command line, gets
+  a category type (`category-type`). Its variants carry the value as
+  fields and show it in their text, so code that creates one, such as
+  `ArgsError::NoSuchOption { arg }.into()`, logs nothing more. It is
+  handled before `?` turns it into an `Error`, which drops the fields.
 - An outcome that callers expect, such as no font covering a character, is
   a value, for example `None`, not an error. Errors then mean failures
   only, and their logs stay rare.
