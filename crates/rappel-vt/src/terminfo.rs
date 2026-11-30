@@ -258,6 +258,7 @@ const CAPABILITIES: &[Capability] = &[
     text("Ss", r"\E[%p1%d q"),
     text("Sync", r"\E[?2026%?%p1%{1}%-%tl%eh%;"),
     text("XM", r"\E[?1006;1000%?%p1%{1}%=%th%el%;"),
+    text("XR", r"\E[>0q"),
     text("fd", r"\E[?1004l"),
     text("fe", r"\E[?1004h"),
     text("kDC3", r"\E[3;3~"),
@@ -338,6 +339,7 @@ const CAPABILITIES: &[Capability] = &[
     text("rmxx", r"\E[29m"),
     text("smxx", r"\E[9m"),
     text("xm", r"\E[<%i%p3%d;%p1%d;%p2%d;%?%p4%tM%em%;"),
+    text("xr", r"\EP>\\|rappel ([0-9]+\\.[0-9]+\\.[0-9]+)\E\\\\"),
 ];
 
 pub fn terminfo() -> String {
