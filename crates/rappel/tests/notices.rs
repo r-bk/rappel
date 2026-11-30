@@ -87,9 +87,10 @@ fn posts_notifications_through_the_portal() {
         .unwrap();
     assert!(run(&mut session, "toggle", &["toggle"], None).success());
     band.wait_hidden(&mut session);
-    // The bell of the first tab posts a notification titled after the tab.
+    // The bell of the first tab posts a notification titled after the tab,
+    // which names its program: the script that stands in for the shell.
     fs::write(&bell, "").unwrap();
-    wait_notifications(&mut session, &[("Terminal", "The bell rang")]);
+    wait_notifications(&mut session, &[("Terminal", "notify.sh rang the bell")]);
     // A notification right after it replaces it once the second ends.
     fs::write(&post, "").unwrap();
     wait_notifications(&mut session, &[("Build", "done; all green")]);

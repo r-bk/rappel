@@ -6,6 +6,8 @@ use std::{
 use rappel_linux::Notice;
 use rappel_store::TabId;
 
+use crate::busy::Ringer;
+
 const GAP: Duration = Duration::from_secs(1);
 const TITLE_CHARS: usize = 256;
 const BODY_CHARS: usize = 1024;
@@ -78,6 +80,14 @@ pub fn take_turn(last: &mut Option<Instant>, now: Instant, gap: Duration) -> boo
     true
 }
 
+pub fn bell_body(ringer: Option<&Ringer>) -> String {
+    match ringer {
+        Some(Ringer::Program(program)) => format!("{program} rang the bell"),
+        Some(Ringer::Wrapper(wrapper)) => format!("The bell rang while {wrapper} runs"),
+        None => "The bell rang".to_owned(),
+    }
+}
+
 fn cut(text: &str, chars: usize) -> String {
     text.chars().take(chars).collect()
 }
@@ -132,6 +142,22 @@ mod tests {
             .unwrap();
         assert_eq!(cut.title.chars().count(), TITLE_CHARS);
         assert_eq!(cut.body.chars().count(), BODY_CHARS);
+    }
+
+    // Exercises the body of the bell notification.
+    // Simulates a bell in a tab where a program runs, in one where sudo
+    // runs a program that rappel cannot find, and in one where rappel cannot
+    // read the program.
+    #[test]
+    fn names_the_program_of_the_tab() {
+        // A program is named as the one that rang.
+        let program = Ringer::Program("claude".into());
+        assert_eq!(bell_body(Some(&program)), "claude rang the bell");
+        // A wrapper is named as what runs, not as the one that rang.
+        let wrapper = Ringer::Wrapper("sudo".into());
+        assert_eq!(bell_body(Some(&wrapper)), "The bell rang while sudo runs");
+        // Without either, the body says only that the bell rang.
+        assert_eq!(bell_body(None), "The bell rang");
     }
 
     // Exercises the pace of the bell: it rings at once, then not again
