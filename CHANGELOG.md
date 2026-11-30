@@ -3,6 +3,14 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Version.** `rappel version` prints the version of rappel, the commit
+  it was built from, when it was built, in seconds since 1970, and its
+  copyright.
+
 ## [0.3.1] - 2026-11-29
 
 ### Changed
@@ -143,6 +151,7 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.3.1...HEAD
 [0.3.1]: https://github.com/r-bk/rappel/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/r-bk/rappel/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/r-bk/rappel/compare/0.1.0...0.2.0
