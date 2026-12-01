@@ -535,13 +535,16 @@ fn run(
             links,
         )?;
         (tabs, active) = started;
+        if let Some(tab) = tabs.get(active) {
+            tab.io.set_visible(false);
+        }
         moves.reset(tabs.len(), Instant::now());
     }
     let mut pointer = Pointer::new(desktop.double_click, desktop.primary_paste);
     let mut bindings = Bindings::new(settings.keys.clone());
     let mut sync = Sync::Off;
-    let mut visible = true;
-    let mut shown_before = !toggle.is_hidden();
+    let mut visible = !toggle.is_hidden();
+    let mut shown_before = visible;
     let mut pending = false;
     let mut awaited: Option<Instant> = None;
     let name = match resident {
