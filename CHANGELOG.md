@@ -50,6 +50,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with a single `-`, such as `--config -a.kdl`. `--config=<path>` works
   too. On a terminal the help and the errors are colored.
 
+### Fixed
+
+- A rappel that started for a show, such as from `rappel toggle` or a
+  launch from the app grid, when none ran, offered Show in the menu of
+  its top-bar icon while the band showed, and its first show after a
+  hide did not mark the tabs that printed while it was hidden. It now
+  behaves as after any other start.
+
 ## [0.5.0] - 2026-11-30
 
 ### Added
