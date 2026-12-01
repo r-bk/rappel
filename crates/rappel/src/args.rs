@@ -1,27 +1,79 @@
 use std::{
     ffi::{OsStr, OsString},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
+use clap::{Args, Parser, Subcommand};
 use rappel_text::RasterKind;
 
-use crate::errors::ArgsError;
-
 const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
-const HELP: [&str; 2] = ["-h", "--help"];
 const TERMINFO_DIR: &str = "/etc/terminfo";
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Parser)]
+#[command(
+    name = "rappel",
+    version,
+    about,
+    args_conflicts_with_subcommands = true
+)]
+pub struct Cli {
+    #[arg(long, conflicts_with = "window", help = "Start with the band hidden")]
+    hidden: bool,
+    #[arg(long, help = "Open a normal window instead of the band")]
+    window: bool,
+    #[command(flatten)]
+    file: ConfigFile,
+    #[command(subcommand)]
+    pub command: Option<Command>,
+}
+
+#[derive(Clone, Debug, PartialEq, Subcommand)]
 pub enum Command {
-    Run(Options),
+    #[command(about = "Show or hide the band of the running rappel")]
+    Toggle(ConfigFile),
+    #[command(about = "Quit the running rappel")]
     Quit,
+    #[command(about = "Restart the running rappel")]
     Restart,
-    Defaults,
-    Help,
+    #[command(about = "Print information about rappel")]
     About,
+    #[command(about = "Print the version alone")]
     Version,
-    Terminfo,
-    InstallTerminfo(PathBuf),
+    #[command(about = "Print the terminfo entry of rappel")]
+    Terminfo {
+        #[command(subcommand)]
+        command: Option<TerminfoCommand>,
+    },
+    #[command(about = "Commands for the config file")]
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Subcommand)]
+pub enum TerminfoCommand {
+    #[command(about = "Install the terminfo entry of rappel")]
+    Install {
+        #[arg(
+            value_name = "DIR",
+            default_value = TERMINFO_DIR,
+            help = "The directory to install the entry in"
+        )]
+        dir: PathBuf,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Subcommand)]
+pub enum ConfigCommand {
+    #[command(about = "Print every setting with its default")]
+    Defaults,
+}
+
+#[derive(Args, Clone, Debug, Default, PartialEq)]
+pub struct ConfigFile {
+    #[arg(long, value_name = "PATH", help = "Read the settings from this file")]
+    config: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,90 +90,24 @@ pub struct Options {
     pub config: Option<PathBuf>,
 }
 
-impl Command {
-    pub fn parse(args: &[OsString]) -> Result<Command, ArgsError<'_>> {
-        if args.iter().any(|arg| HELP.iter().any(|help| arg == help)) {
-            return Ok(Command::Help);
-        }
-        match args {
-            [config, rest @ ..] if config == "config" => Command::config(rest),
-            [toggle, rest @ ..] if toggle == "toggle" => {
-                Options::parse(rest, Mode::Toggle).map(Command::Run)
-            }
-            [quit, rest @ ..] if quit == "quit" => alone(Command::Quit, rest),
-            [restart, rest @ ..] if restart == "restart" => alone(Command::Restart, rest),
-            [about, rest @ ..] if about == "about" => alone(Command::About, rest),
-            [version, rest @ ..] if version == "version" => alone(Command::Version, rest),
-            [terminfo, rest @ ..] if terminfo == "terminfo" => Command::terminfo(rest),
-            _ => Options::parse(args, Mode::Show).map(Command::Run),
-        }
-    }
-
-    fn config(args: &[OsString]) -> Result<Command, ArgsError<'_>> {
-        match args {
-            [] => ArgsError::NoCommand.into(),
-            [command, extra @ ..] if command == "defaults" => match extra {
-                [] => Ok(Command::Defaults),
-                [arg, ..] => ArgsError::NoSuchOption { arg }.into(),
-            },
-            [command, ..] => ArgsError::NoSuchCommand { command }.into(),
-        }
-    }
-
-    fn terminfo(args: &[OsString]) -> Result<Command, ArgsError<'_>> {
-        match args {
-            [] => Ok(Command::Terminfo),
-            [command, rest @ ..] if command == "install" => match rest {
-                [] => Ok(Command::InstallTerminfo(PathBuf::from(TERMINFO_DIR))),
-                [dir, extra @ ..] if !dir.as_encoded_bytes().starts_with(b"-") => match extra {
-                    [] => Ok(Command::InstallTerminfo(PathBuf::from(dir))),
-                    [arg, ..] => ArgsError::NoSuchOption { arg }.into(),
-                },
-                [arg, ..] => ArgsError::NoSuchOption { arg }.into(),
-            },
-            [command, ..] => ArgsError::NoSuchCommand { command }.into(),
-        }
-    }
-}
-
-fn alone(command: Command, rest: &[OsString]) -> Result<Command, ArgsError<'_>> {
-    match rest {
-        [] => Ok(command),
-        [arg, ..] => ArgsError::NoSuchOption { arg }.into(),
-    }
-}
-
-impl Options {
-    fn parse(args: &[OsString], command: Mode) -> Result<Options, ArgsError<'_>> {
-        let mut options = Options {
-            mode: command,
-            config: None,
+impl Cli {
+    pub fn options(&self) -> Options {
+        let mode = match (&self.command, self.hidden, self.window) {
+            (Some(Command::Toggle(_)), ..) => Mode::Toggle,
+            (_, true, _) => Mode::Hidden,
+            (_, _, true) => Mode::Window,
+            _ => Mode::Show,
         };
-        let mut args = args.iter();
-        while let Some(arg) = args.next() {
-            let mode = match arg.to_str() {
-                Some("--hidden") => Some(Mode::Hidden),
-                Some("--window") => Some(Mode::Window),
-                _ => None,
-            };
-            if let (Some(mode), true) = (mode, command == Mode::Show) {
-                if options.mode != Mode::Show && options.mode != mode {
-                    return ArgsError::ConflictingOptions.into();
-                }
-                options.mode = mode;
-                continue;
-            }
-            if arg != "--config" {
-                return ArgsError::NoSuchOption { arg }.into();
-            }
-            let value = args.next();
-            let Some(path) = value.filter(|path| !path.as_encoded_bytes().starts_with(b"--"))
-            else {
-                return ArgsError::NoValue.into();
-            };
-            options.config = Some(PathBuf::from(path));
+        let config = self.config().map(Path::to_path_buf);
+        Options { mode, config }
+    }
+
+    pub fn config(&self) -> Option<&Path> {
+        match &self.command {
+            Some(Command::Toggle(file)) => file.config.as_deref(),
+            Some(_) => None,
+            None => self.file.config.as_deref(),
         }
-        Ok(options)
     }
 }
 
@@ -166,43 +152,67 @@ pub fn raster(value: Option<&OsStr>) -> RasterKind {
 mod tests {
     use std::os::unix::ffi::OsStringExt;
 
+    use clap::{
+        CommandFactory,
+        error::{ContextKind, ContextValue, ErrorKind},
+    };
+
     use super::*;
-    use crate::errors::{ErrorKind, kind::*};
 
-    fn command(args: &[&str]) -> Result<Command, ErrorKind> {
-        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        Command::parse(&args).map_err(|e| e.kind())
+    fn cli(args: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("rappel").chain(args.iter().copied()))
     }
 
-    fn parse_error(args: &[&str]) -> ErrorKind {
-        command(args).unwrap_err()
+    fn kind(args: &[&str]) -> ErrorKind {
+        cli(args).unwrap_err().kind()
     }
 
-    fn text(args: &[&str]) -> String {
-        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        Command::parse(&args).unwrap_err().to_string()
+    fn options(args: &[&str]) -> Options {
+        cli(args).unwrap().options()
     }
 
-    fn parse(args: &[&str]) -> Result<Options, ErrorKind> {
-        match command(args)? {
-            Command::Run(options) => Ok(options),
-            command => panic!("{command:?} is not a run"),
+    fn command(args: &[&str]) -> Option<Command> {
+        cli(args).unwrap().command
+    }
+
+    fn invalid(args: &[&str]) -> String {
+        let error = cli(args).unwrap_err();
+        let value = error
+            .get(ContextKind::InvalidArg)
+            .or_else(|| error.get(ContextKind::InvalidSubcommand));
+        match value {
+            Some(ContextValue::String(value)) => value.clone(),
+            value => panic!("{args:?} names no argument: {value:?}"),
         }
+    }
+
+    // Exercises the definition of the command line, which clap checks
+    // only when it builds it.
+    // Simulates what a call of rappel builds: every command, option and
+    // argument with its names, values and conflicts.
+    #[test]
+    fn defines_a_valid_command_line() {
+        Cli::command().debug_assert();
     }
 
     // Exercises the rejection of a wrong command line.
     // Simulates unknown options, among them --opacity and --monitor, whose
     // settings moved to config.kdl, and --remap, which rappel no longer
-    // has.
+    // has, and a word that is no command.
     #[test]
     fn rejects_wrong_options() {
-        for arg in ["--tabs", "--opacity", "--monitor", "--remap", "0.8"] {
-            assert_eq!(parse(&[arg]).unwrap_err(), NO_SUCH_OPTION);
+        // An option that rappel does not have is unknown.
+        for arg in ["--tabs", "--opacity", "--monitor", "--remap"] {
+            assert_eq!(kind(&[arg]), ErrorKind::UnknownArgument, "{arg}");
+            assert_eq!(invalid(&[arg]), arg);
         }
-        assert_eq!(
-            parse(&["--window", "--opacity", "0.8"]).unwrap_err(),
-            NO_SUCH_OPTION
-        );
+        let args = ["--window", "--opacity", "0.8"];
+        assert_eq!(kind(&args), ErrorKind::UnknownArgument);
+        // A word that is no command is an unknown command.
+        for arg in ["0.8", "tabs"] {
+            assert_eq!(kind(&[arg]), ErrorKind::InvalidSubcommand, "{arg}");
+            assert_eq!(invalid(&[arg]), arg);
+        }
     }
 
     // Exercises an argument that is not UTF-8.
@@ -211,43 +221,26 @@ mod tests {
     #[test]
     fn rejects_an_argument_that_is_not_utf8() {
         // The argument is an option that rappel does not have.
-        let args = [OsString::from_vec(b"--\xff".to_vec())];
-        let error = Command::parse(&args).unwrap_err();
-        assert_eq!(error.kind(), NO_SUCH_OPTION);
-        // The text names it with an escape for the byte.
-        assert_eq!(error.to_string(), r#"no such option: "--\xFF""#);
+        let args = [
+            OsString::from("rappel"),
+            OsString::from_vec(b"--\xff".to_vec()),
+        ];
+        let error = Cli::try_parse_from(args).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::UnknownArgument);
+        // The error names it with the replacement character for the byte.
+        assert!(error.to_string().contains("'--\u{fffd}'"), "{error}");
     }
 
-    // Exercises the text of each mistake, which rappel prints after
-    // `rappel: `.
-    // Simulates a misspelled option and command, a second directory for
-    // terminfo install, config without its command, --config without its
-    // path, and both flags of a start.
+    // Exercises the argument that each mistake names.
+    // Simulates a misspelled command of config and of terminfo, an
+    // argument given to quit, and a second directory for terminfo install.
     #[test]
     fn names_the_wrong_argument() {
-        // An argument that rappel does not know is quoted.
-        assert_eq!(text(&["--tabs"]), r#"no such option: "--tabs""#);
-        assert_eq!(
-            text(&["config", "default"]),
-            r#"no such command: "default""#
-        );
-        assert_eq!(text(&["terminfo", "now"]), r#"no such command: "now""#);
-        assert_eq!(text(&["quit", "now"]), r#"no such option: "now""#);
+        assert_eq!(invalid(&["config", "default"]), "default");
+        assert_eq!(invalid(&["terminfo", "now"]), "now");
+        assert_eq!(invalid(&["quit", "now"]), "now");
         // Of two directories, the second is the wrong one.
-        let two = ["terminfo", "install", "a", "b"];
-        assert_eq!(text(&two), r#"no such option: "b""#);
-        // The other mistakes have a text of their own.
-        let other = [
-            (&["config"][..], "config needs a command, such as defaults"),
-            (&["--config"], "--config needs the path of a file"),
-            (
-                &["--hidden", "--window"],
-                "--hidden and --window do not go together",
-            ),
-        ];
-        for (args, expected) in other {
-            assert_eq!(text(args), expected, "{args:?}");
-        }
+        assert_eq!(invalid(&["terminfo", "install", "a", "b"]), "b");
     }
 
     // Exercises the choice of window mode and of a hidden start.
@@ -257,60 +250,73 @@ mod tests {
     #[test]
     fn reads_the_window_and_hidden_flags() {
         // Without a flag rappel shows the band.
-        assert_eq!(parse(&[]).unwrap().mode, Mode::Show);
-        // Each flag picks its mode, also when given twice.
-        assert_eq!(parse(&["--window"]).unwrap().mode, Mode::Window);
-        assert_eq!(parse(&["--hidden"]).unwrap().mode, Mode::Hidden);
-        assert_eq!(parse(&["--hidden", "--hidden"]).unwrap().mode, Mode::Hidden);
+        assert_eq!(options(&[]).mode, Mode::Show);
+        // Each flag picks its mode.
+        assert_eq!(options(&["--window"]).mode, Mode::Window);
+        assert_eq!(options(&["--hidden"]).mode, Mode::Hidden);
+        // A flag given twice is a mistake.
+        assert_eq!(kind(&["--hidden", "--hidden"]), ErrorKind::ArgumentConflict);
         // A window cannot start hidden, in either order.
         for args in [["--window", "--hidden"], ["--hidden", "--window"]] {
-            assert_eq!(parse_error(&args), CONFLICTING_OPTIONS);
+            assert_eq!(kind(&args), ErrorKind::ArgumentConflict, "{args:?}");
         }
     }
 
     // Exercises the commands that rappel forwards to the running rappel.
     // Simulates rappel toggle, as a custom shortcut runs it, with and
-    // without a config file, and rappel quit.
+    // without a config file, and rappel quit and restart.
     #[test]
     fn reads_toggle_and_quit() {
         // toggle is a run that toggles the band.
         assert_eq!(
-            command(&["toggle"]).unwrap(),
-            Command::Run(Options {
+            options(&["toggle"]),
+            Options {
                 mode: Mode::Toggle,
                 config: None,
-            })
+            }
         );
         // It takes the file that a rappel that it starts reads.
-        let options = parse(&["toggle", "--config", "a.kdl"]).unwrap();
         assert_eq!(
-            (options.mode, options.config),
-            (Mode::Toggle, Some(PathBuf::from("a.kdl")))
+            options(&["toggle", "--config", "a.kdl"]),
+            Options {
+                mode: Mode::Toggle,
+                config: Some(PathBuf::from("a.kdl")),
+            }
         );
         // quit and restart take nothing.
-        assert_eq!(command(&["quit"]).unwrap(), Command::Quit);
-        assert_eq!(command(&["restart"]).unwrap(), Command::Restart);
+        assert_eq!(command(&["quit"]), Some(Command::Quit));
+        assert_eq!(command(&["restart"]), Some(Command::Restart));
     }
 
-    // Exercises the option that asks for the usage.
-    // Simulates a user who asks for it alone, after a command, after a
-    // mistake, and in place of the path of --config.
+    // Exercises the options that ask for the help and the version.
+    // Simulates a user who asks for the help alone, after a command, after
+    // a mistake, and for the help of a command, one who asks for the
+    // version, and the help option in place of the path of --config.
     #[test]
-    fn reads_the_help_option() {
-        // Either form asks for the usage, wherever it stands.
+    fn reads_the_help_and_version_options() {
+        // Either form asks for the help, also of a command.
         let asks: [&[&str]; 6] = [
             &["-h"],
             &["--help"],
             &["toggle", "--help"],
             &["terminfo", "install", "-h"],
-            &["--tabs", "--help"],
-            &["--config", "-h"],
+            &["help"],
+            &["help", "toggle"],
         ];
         for args in asks {
-            assert_eq!(command(args).unwrap(), Command::Help, "{args:?}");
+            assert_eq!(kind(args), ErrorKind::DisplayHelp, "{args:?}");
         }
-        // Another word that starts like it is a mistake.
-        assert_eq!(parse_error(&["--helps"]), NO_SUCH_OPTION);
+        // Either form asks for the version.
+        for args in [["-V"], ["--version"]] {
+            assert_eq!(kind(&args), ErrorKind::DisplayVersion, "{args:?}");
+        }
+        // Another word that starts like the help option is a mistake, and
+        // a mistake before the help option comes first.
+        assert_eq!(kind(&["--helps"]), ErrorKind::UnknownArgument);
+        assert_eq!(kind(&["--tabs", "--help"]), ErrorKind::UnknownArgument);
+        // In place of the path of --config, the help option leaves it
+        // without a path.
+        assert_eq!(kind(&["--config", "-h"]), ErrorKind::InvalidValue);
     }
 
     // Exercises the commands that print the version and the lines of
@@ -319,8 +325,8 @@ mod tests {
     // build of rappel the command runs.
     #[test]
     fn reads_the_version_and_about_commands() {
-        assert_eq!(command(&["version"]).unwrap(), Command::Version);
-        assert_eq!(command(&["about"]).unwrap(), Command::About);
+        assert_eq!(command(&["version"]), Some(Command::Version));
+        assert_eq!(command(&["about"]), Some(Command::About));
     }
 
     // Exercises the rejection of options that a command does not take.
@@ -345,7 +351,7 @@ mod tests {
             &["--window", "version"],
         ];
         for args in wrong {
-            assert_eq!(parse_error(args), NO_SUCH_OPTION, "{args:?}");
+            assert!(cli(args).is_err(), "{args:?}");
         }
     }
 
@@ -379,28 +385,36 @@ mod tests {
     }
 
     // Exercises the option that names the config file.
-    // Simulates a file named in either mode, named twice, and named by a
-    // path that is not UTF-8, which reaches the file system as it is.
+    // Simulates a file named in either mode, in either form of the option,
+    // named twice, and named by a path that is not UTF-8, which reaches
+    // the file system as it is.
     #[test]
     fn reads_the_config_option() {
-        // The option names the file, before or after --window.
-        let options = parse(&["--config", "/a/b.kdl"]).unwrap();
-        assert_eq!(options.config, Some(PathBuf::from("/a/b.kdl")));
-        let options = parse(&["--window", "--config", "b.kdl"]).unwrap();
+        // The option names the file, before or after --window, with the
+        // path as the next argument or after `=`.
         assert_eq!(
-            (options.mode, options.config),
-            (Mode::Window, Some(PathBuf::from("b.kdl")))
+            options(&["--config", "/a/b.kdl"]).config,
+            Some(PathBuf::from("/a/b.kdl"))
         );
-        // The later of two names wins.
-        let options = parse(&["--config", "a.kdl", "--config", "b.kdl"]).unwrap();
-        assert_eq!(options.config, Some(PathBuf::from("b.kdl")));
+        assert_eq!(
+            options(&["--window", "--config=b.kdl"]),
+            Options {
+                mode: Mode::Window,
+                config: Some(PathBuf::from("b.kdl")),
+            }
+        );
+        // A file named twice is a mistake.
+        let twice = ["--config", "a.kdl", "--config", "b.kdl"];
+        assert_eq!(kind(&twice), ErrorKind::ArgumentConflict);
         // A path with a byte that is not UTF-8 is kept as it is.
         let path = OsString::from_vec(b"/tmp/\xff.kdl".to_vec());
-        let args = [OsString::from("--config"), path.clone()];
-        let Command::Run(options) = Command::parse(&args).unwrap() else {
-            panic!("--config is not a run");
-        };
-        assert_eq!(options.config, Some(PathBuf::from(path)));
+        let args = [
+            OsString::from("rappel"),
+            OsString::from("--config"),
+            path.clone(),
+        ];
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert_eq!(cli.config(), Some(Path::new(&path)));
     }
 
     // Exercises the option without its path.
@@ -408,9 +422,9 @@ mod tests {
     #[test]
     fn rejects_the_config_option_without_a_path() {
         // The option at the end has no path.
-        assert_eq!(parse_error(&["--config"]), NO_VALUE);
+        assert_eq!(kind(&["--config"]), ErrorKind::InvalidValue);
         // An option where the path should be is not one.
-        assert_eq!(parse_error(&["--config", "--window"]), NO_VALUE);
+        assert_eq!(kind(&["--config", "--window"]), ErrorKind::InvalidValue);
     }
 
     // Exercises the commands of rappel config.
@@ -419,15 +433,14 @@ mod tests {
     #[test]
     fn reads_the_config_commands() {
         // config defaults asks for the defaults.
-        assert_eq!(command(&["config", "defaults"]).unwrap(), Command::Defaults);
-        // No command runs rappel.
         assert_eq!(
-            command(&[]).unwrap(),
-            Command::Run(Options {
-                mode: Mode::Show,
-                config: None,
+            command(&["config", "defaults"]),
+            Some(Command::Config {
+                command: ConfigCommand::Defaults,
             })
         );
+        // No command runs rappel.
+        assert_eq!(command(&[]), None);
     }
 
     // Exercises the rejection of a wrong config command.
@@ -436,56 +449,66 @@ mod tests {
     // command or before config.
     #[test]
     fn rejects_wrong_config_commands() {
-        // config alone lacks its command.
-        assert_eq!(command(&["config"]).unwrap_err(), NO_COMMAND);
-        // The option form and a misspelled command are unknown commands.
-        for wrong in ["--defaults", "default"] {
-            assert_eq!(command(&["config", wrong]).unwrap_err(), NO_SUCH_COMMAND);
-        }
-        // An argument after the command, or config after an option, is an
-        // unknown option.
+        // config alone asks for its command with the help of config.
+        assert_eq!(
+            kind(&["config"]),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        // The option form is an unknown option, and a misspelled command an
+        // unknown command.
+        assert_eq!(kind(&["config", "--defaults"]), ErrorKind::UnknownArgument);
+        assert_eq!(kind(&["config", "default"]), ErrorKind::InvalidSubcommand);
+        // An argument after the command, or config after an option, is a
+        // mistake.
         let extra: [&[&str]; 2] = [
             &["config", "defaults", "--window"],
             &["--window", "config", "defaults"],
         ];
         for args in extra {
-            assert_eq!(command(args).unwrap_err(), NO_SUCH_OPTION);
+            assert!(cli(args).is_err(), "{args:?}");
         }
     }
 
     // Exercises the commands of rappel terminfo.
     // Simulates a user who prints the entry, one who installs it where
-    // ncurses looks first and one who names another directory, a
+    // ncurses looks first and one who names another directory, even -, a
     // misspelled command, wrong arguments to install, and terminfo after
     // an option.
     #[test]
     fn reads_the_terminfo_commands() {
         // terminfo alone prints the entry.
-        assert_eq!(command(&["terminfo"]).unwrap(), Command::Terminfo);
+        assert_eq!(
+            command(&["terminfo"]),
+            Some(Command::Terminfo { command: None })
+        );
         // install installs it in /etc/terminfo, or in the directory that
         // follows.
+        let install = |dir: &str| {
+            Some(Command::Terminfo {
+                command: Some(TerminfoCommand::Install {
+                    dir: PathBuf::from(dir),
+                }),
+            })
+        };
+        assert_eq!(command(&["terminfo", "install"]), install("/etc/terminfo"));
         assert_eq!(
-            command(&["terminfo", "install"]).unwrap(),
-            Command::InstallTerminfo(PathBuf::from("/etc/terminfo"))
+            command(&["terminfo", "install", "/usr/share/terminfo"]),
+            install("/usr/share/terminfo")
         );
-        assert_eq!(
-            command(&["terminfo", "install", "/usr/share/terminfo"]).unwrap(),
-            Command::InstallTerminfo(PathBuf::from("/usr/share/terminfo"))
-        );
+        // A lone - names a directory, as clap takes it for a value.
+        assert_eq!(command(&["terminfo", "install", "-"]), install("-"));
         // A misspelled command is unknown.
-        for wrong in ["--install", "now"] {
-            assert_eq!(command(&["terminfo", wrong]).unwrap_err(), NO_SUCH_COMMAND);
-        }
+        assert_eq!(kind(&["terminfo", "now"]), ErrorKind::InvalidSubcommand);
+        assert_eq!(kind(&["terminfo", "--install"]), ErrorKind::UnknownArgument);
         // An option in place of the directory, a second directory, and
-        // terminfo after an option are unknown options.
-        let wrong: [&[&str]; 4] = [
+        // terminfo after an option are mistakes.
+        let wrong: [&[&str]; 3] = [
             &["terminfo", "install", "--dir"],
-            &["terminfo", "install", "-"],
             &["terminfo", "install", "a", "b"],
             &["--window", "terminfo"],
         ];
         for args in wrong {
-            assert_eq!(command(args).unwrap_err(), NO_SUCH_OPTION, "{args:?}");
+            assert!(cli(args).is_err(), "{args:?}");
         }
     }
 

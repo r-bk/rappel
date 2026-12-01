@@ -13,6 +13,8 @@ fn rappel() -> Command {
     let mut command = Command::new(RAPPEL);
     command
         .env_remove("WAYLAND_DISPLAY")
+        .env_remove("CLICOLOR_FORCE")
+        .env("NO_COLOR", "1")
         .env("DBUS_SESSION_BUS_ADDRESS", NO_BUS);
     command
 }
@@ -88,6 +90,46 @@ fn prints_the_version() {
     assert!(output.stderr.is_empty(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
     assert_eq!(text, format!("{}\n", env!("CARGO_PKG_VERSION")));
+}
+
+// Exercises the options that print the version, as a user types them.
+// Simulates a user who asks for the version as other programs take it:
+// rappel prints its name and version and exits with success.
+#[test]
+fn prints_the_name_and_version() {
+    for version in ["-V", "--version"] {
+        // Run rappel with the option alone.
+        let output = rappel().arg(version).output().unwrap();
+        // It succeeds, prints nothing on stderr, and prints one line.
+        assert!(output.status.success(), "{version} {output:?}");
+        assert!(output.stderr.is_empty(), "{version} {output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(text, format!("rappel {}\n", env!("CARGO_PKG_VERSION")));
+    }
+}
+
+// Exercises the help and the version that clap prints, to an output that
+// takes nothing.
+// Simulates rappel --help and rappel --version with stdout on /dev/full:
+// rappel names the failed write and exits with failure, as its own
+// commands do.
+#[test]
+fn fails_when_it_cannot_print_the_help() {
+    for arg in ["--help", "--version"] {
+        // Run rappel with stdout on a device whose writes all fail.
+        let full = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap();
+        let output = rappel().arg(arg).stdout(full).output().unwrap();
+        // It fails and names the write.
+        assert_eq!(output.status.code(), Some(1), "{arg} {output:?}");
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            text.contains("rappel: rappel cannot write to its standard output"),
+            "{arg} {text}"
+        );
+    }
 }
 
 // Exercises `rappel about` as a user runs it.
@@ -171,60 +213,62 @@ fn follows_the_log_level_of_the_config_file() {
 }
 
 // Exercises `rappel config` without its command.
-// Simulates a user who leaves out defaults: rappel prints the error and the
-// usage, and exits with failure.
+// Simulates a user who leaves out defaults: rappel prints the help of
+// config, which lists defaults, on stderr, and exits with the status of a
+// mistake.
 #[test]
 fn rejects_config_without_a_command() {
     // Run the command without its subcommand.
     let output = rappel().arg("config").output().unwrap();
-    // It fails, names the error and prints the usage.
-    assert!(!output.status.success(), "{output:?}");
+    // It fails with status 2 and prints the help of config.
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        text.contains("rappel: config needs a command, such as defaults"),
-        "{text}"
-    );
-    assert!(text.contains("usage: rappel"), "{text}");
+    assert!(text.contains("Usage: rappel config <COMMAND>"), "{text}");
+    assert!(text.contains("defaults"), "{text}");
 }
 
 // Exercises `rappel --help` as a user types it.
-// Simulates a user who asks how to call rappel: rappel prints the usage on
-// stdout and exits with success, without a compositor and without a
-// running rappel.
+// Simulates a user who asks how to call rappel: rappel prints the help on
+// stdout, with a line for each command, and exits with success, without a
+// compositor and without a running rappel.
 #[test]
-fn prints_the_usage() {
+fn prints_the_help() {
     for help in ["-h", "--help"] {
         // Run rappel with the option alone.
         let output = rappel().arg(help).output().unwrap();
-        // It succeeds, prints nothing on stderr, and prints the usage.
+        // It succeeds, prints nothing on stderr, and prints the help.
         assert!(output.status.success(), "{help} {output:?}");
         assert!(output.stderr.is_empty(), "{help} {output:?}");
         let text = String::from_utf8(output.stdout).unwrap();
-        assert!(text.starts_with("usage: rappel "), "{text}");
-        assert!(text.ends_with("rappel -h | --help\n"), "{text}");
+        assert!(
+            text.contains("Usage: rappel [OPTIONS]\n       rappel <COMMAND>\n"),
+            "{text}"
+        );
+        assert!(text.contains("\n  toggle "), "{text}");
     }
 }
 
 // Exercises a misspelled option as a user types it.
-// Simulates rappel --tabs: rappel prints one line that names the option and
-// then the usage, without a log line, and exits with status 1.
+// Simulates rappel --tabs: rappel prints clap's error, which names the
+// option, and the usage, without a log line, and exits with status 2.
 #[test]
 fn names_a_wrong_option() {
     // Run rappel with an option that it does not have.
     let output = rappel().arg("--tabs").output().unwrap();
     // It fails, and its first line names the option.
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
     assert!(
-        text.starts_with("rappel: no such option: \"--tabs\"\nusage: rappel "),
+        text.starts_with("error: unexpected argument '--tabs' found\n"),
         "{text}"
     );
+    assert!(text.contains("Usage: rappel "), "{text}");
 }
 
 // Exercises --config naming a file that does not exist.
 // Simulates a mistyped path in window mode, which reads its settings at
-// once: rappel names the error, prints the usage and exits with failure,
-// before it connects to a compositor.
+// once: rappel names the path as clap names a wrong value, prints the
+// usage and exits with status 2, before it connects to a compositor.
 #[test]
 fn rejects_a_missing_config_file() {
     // Name a file that the fixtures do not have.
@@ -234,10 +278,11 @@ fn rejects_a_missing_config_file() {
         .output()
         .unwrap();
     // It fails, names the path in its first line, and prints the usage.
-    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
-    let line = format!("rappel: no such file: \"{missing}\"\nusage: rappel ");
+    let line = format!("error: invalid value '{missing}' for '--config <PATH>': no such file\n");
     assert!(text.starts_with(&line), "{text}");
+    assert!(text.contains("Usage: rappel "), "{text}");
 }
 
 // Exercises --config naming a file that exists but cannot be read.
@@ -259,7 +304,7 @@ fn rejects_a_config_file_that_cannot_be_read() {
         text.contains("rappel: the config file cannot be read"),
         "{text}"
     );
-    assert!(!text.contains("usage:"), "{text}");
+    assert!(!text.contains("Usage:"), "{text}");
 }
 
 // Exercises the commands that reach the running rappel over the session
@@ -288,6 +333,6 @@ fn needs_the_session_bus() {
             text.contains("rappel: rappel cannot connect to the session bus"),
             "{args:?} {text}"
         );
-        assert!(!text.contains("usage:"), "{args:?} {text}");
+        assert!(!text.contains("Usage:"), "{args:?} {text}");
     }
 }
