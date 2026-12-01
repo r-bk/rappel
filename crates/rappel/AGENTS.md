@@ -110,10 +110,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   own weight, with bold at 700 for the title of About, in the desktop's
   antialiasing and hinting, as the terminal font. A change lays them out
   again and gives an open About window its new size.
-- With `hide-on-focus-loss`, on by default, a band whose window loses the
-  focus hides as on a toggle. Only a loss while the band has a configured
-  window counts, since `unmap` also reports one for the window that rappel
-  destroys.
+- With `hide-on-focus-loss #true`, a band whose window loses the focus
+  hides as on a toggle. It is off by default. Only a loss while the band
+  has a configured window counts, since `unmap` also reports one for the
+  window that rappel destroys.
 - `run --window` opens a window of 80 by 24 cells of scale 1 and their
   padding, under a header bar, and draws the terminal into it, rather than into the band. It binds
   no hotkey, never calls or claims the name on the session bus, and leaves

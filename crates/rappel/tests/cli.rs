@@ -45,7 +45,7 @@ fn prints_the_defaults() {
         text.contains(
             "    opacity 1.0\n    blur #false\n    color-scheme \"system\"\n    theme light=\"gnome-light\" dark=\"gnome-dark\"\n\
              \x20   /-font {\n        family \"Adwaita Mono\"\n        size 11\n    }\n}\n\
-             hide-on-focus-loss #true\nconfirm-close #true\nnotify-on-bell #true\nrestore-tabs #true\ninput-method \"auto\"\nterm \"auto\"\nlog-level \"warn\"\nkeys {\n"
+             hide-on-focus-loss #false\nconfirm-close #true\nnotify-on-bell #true\nrestore-tabs #true\ninput-method \"auto\"\nterm \"auto\"\nlog-level \"warn\"\nkeys {\n"
         ),
         "{text}"
     );
