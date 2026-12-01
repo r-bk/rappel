@@ -3,6 +3,18 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The band no longer hides when another window takes the focus, as in
+  Guake by default, since a band shown before the screen locked hid a
+  moment after the unlock. To hide it as before, set:
+
+  ```kdl
+  hide-on-focus-loss #true
+  ```
+
 ## [0.6.0] - 2026-12-02
 
 ### Added
@@ -271,6 +283,7 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.6.0...HEAD
 [0.6.0]: https://github.com/r-bk/rappel/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/r-bk/rappel/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/r-bk/rappel/compare/0.3.1...0.4.0
