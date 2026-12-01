@@ -194,7 +194,7 @@ Twelve steps, one pull request each, stacked where one builds on another:
      a row across the band through a hide and finds a frame with the
      desktop at the band's edge and the band in its middle, which a fade
      alone never shows.
-9. **Hide on focus loss.** The setting `hide-on-focus-loss`, `#true` by
+9. **Hide on focus loss.** The setting `hide-on-focus-loss`, off by
    default, hides the band when its window loses the focus, as Guake's
    `window-losefocus` does
    ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L507-L542)).
@@ -204,12 +204,12 @@ Twelve steps, one pull request each, stacked where one builds on another:
      window: rappel-linux also reports the loss for a window that rappel
      destroys itself, as on a hide or a remap.
    - Window mode ignores the setting, as it ignores the placement.
-   - Tests: the setting reads `#false` and reports a value that is not a
-     boolean; a harness test clicks a window below the band, checks that
-     the band hides, and that `rappel toggle` shows it again with the
-     focus; another opens a window over part of a `--window` rappel and
-     checks that rappel still draws its window. The harness tests of a band
-     left behind another window turn the setting off.
+   - Tests: the setting reads `#true` and reports a value that is not a
+     boolean; a harness test turns it on, clicks a window below the band,
+     checks that the band hides, and that `rappel toggle` shows it again
+     with the focus; another opens a window over part of a `--window`
+     rappel and checks that rappel still draws its window. The harness
+     tests of a band left behind another window rely on the default.
 10. **The hotkey, complete.**
     - When the desktop portal stops, also before it answers, rappel logs a
       warning that names the fallback and keeps running without the
@@ -361,7 +361,7 @@ Twelve steps, one pull request each, stacked where one builds on another:
 | A hide shrinks the band to 80% around its middle while it fades, as GNOME Shell closes a window                                            | Chosen by the maintainer, who found Guake's hide nicer. Guake draws none: it hides its window ([guake_app.py](https://github.com/Guake/guake/blob/3.10.1/guake/guake_app.py#L771-L779)), Mutter unmanages it ([events.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/x11/events.c#L1388-L1396), [window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L1555-L1559)), and GNOME Shell animates that. rappel draws it, since its window is maximized, so GNOME Shell would shrink the whole work area, and the band leaves the window first ([meta-wayland-subsurface.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-subsurface.c#L427-L456))                                              |
 | A hide still commits a transparent frame, and destroys the window once its frame callback comes                                            | The band's surface outlives the window and keeps its last buffer, so without the frame the next window would map with the band as it was at the hide. GNOME Shell fades out a window that goes with what it shows at that moment ([windowManager.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowManager.js#L1594-L1610)), and Mutter takes a frame only once the GPU has drawn it ([meta-wayland-transaction.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-transaction.c#L470-L475)), so the wait keeps the band out of that fade                                                                                                                                                                  |
 | rappel reads no animation setting                                                                                                          | GNOME Shell's animations follow `enable-animations` themselves ([environment.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/ui/environment.js#L210-L211), [animationUtils.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/misc/animationUtils.js#L23-L33)), so M4 needs no Settings portal                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Hide on focus loss is on by default                                                                                                        | Chosen by the maintainer. rappel cannot keep its window above other windows on GNOME (vision 8.4), so a click on another window would leave the band behind it, where Guake keeps its window above others ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L189)). The first version of step 9 left it off, as Guake's `window-losefocus` ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L114-L115))                                                                                                                                                                                                |
+| Hide on focus loss is off by default                                                                                                       | Chosen by the maintainer after 0.5.0, as Guake's `window-losefocus` ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L114-L115)): with it on, a band shown before the screen locks loses the focus a moment after the unlock and hides. Until then it was on, since rappel cannot keep its window above other windows on GNOME (vision 8.4), so a click on another window leaves the band behind it, where Guake keeps its window above others ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L189))                                                                                                |
 | Both a top-bar icon and dock actions                                                                                                       | Chosen by the maintainer. The top-bar icon shows while rappel is hidden, on Ubuntu, whose session turns on the AppIndicator extension ([ubuntu.json](https://git.launchpad.net/ubuntu/+source/gnome-shell/plain/debian/ubuntu-session-mods/ubuntu.json?h=ubuntu/resolute)), and on KDE Plasma, and its menu can follow the band. The dock actions work on every GNOME and reach rappel through `ActivateAction` ([appMenu.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/js/ui/appMenu.js#L230-L239), [appIcons.js](https://github.com/micheleg/dash-to-dock/blob/2dfae3474d6984b566ef0c3dab1524a675bbba48/appIcons.js#L1157-L1194), [gdesktopappinfo.c](https://gitlab.gnome.org/GNOME/glib/-/blob/2.86.0/gio/gdesktopappinfo.c#L5200-L5216)) |
 | rappel serves the StatusNotifierItem and its menu on its own zbus 6 thread                                                                 | `ksni` depends on zbus 5, its Unlicense license is not on the allowlist of `deny.toml`, and it uses tokio by default ([ksni 0.3.7](https://crates.io/crates/ksni/0.3.7))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | A double click and a middle click on the top-bar icon toggle the band, and a single click opens the menu                                   | The AppIndicator extension opens the menu on a single click, after the double-click time, and calls `Activate` on a double click and `SecondaryActivate` on a middle click ([indicatorStatusIcon.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/indicatorStatusIcon.js#L389-L456)) The extension does so by design ([#280](https://github.com/ubuntu/gnome-shell-extension-appindicator/issues/280#issuecomment-826388973)), and a single click does nothing only when the menu is empty, which also empties the menu of a right click. The maintainer chose to keep the menu                                                                                                              |
@@ -416,9 +416,9 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
     pinned, lists the actions to show or hide and to quit, and both work.
 12. rappel's icons look right in the app grid, the dock and the top bar, in
     the light and dark styles.
-13. A click on another window hides the band. With
-    `hide-on-focus-loss #false` in the file and rappel started again, the
-    band stays, behind that window.
+13. A click on another window leaves the band behind that window. With
+    `hide-on-focus-loss #true` in the file and rappel started again, the
+    click hides the band.
 14. In Settings, Apps, rappel, remove the shortcut, then add a custom
     shortcut for `rappel toggle` in Settings, Keyboard. It shows the band
     with the focus, and hides it.
@@ -480,10 +480,10 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
   fades out, and the fade starts fast and slows down. Until then the band
   faded in place at an even pace. Where the GPU cannot draw translucent,
   the band keeps its size.
-- From step 9 the band hides when its window loses the focus, such as on
-  a click on another window, unless `hide-on-focus-loss #false` keeps it.
-  Until then the window clicked covered the band. `rappel config defaults`
-  prints `hide-on-focus-loss #true` too.
+- From step 9 `hide-on-focus-loss #true` hides the band when its window
+  loses the focus, such as on a click on another window, and it was on by
+  default up to 0.5.0. Otherwise the window clicked covers the band.
+  `rappel config defaults` prints `hide-on-focus-loss #false` too.
 - From step 10 a refused binding logs a warning that names `rappel toggle`,
   in place of "the hotkey is not available", and so does a stop of the
   desktop portal. A stop before the portal answers no longer leaves the

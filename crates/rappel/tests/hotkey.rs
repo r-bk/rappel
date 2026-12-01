@@ -19,7 +19,7 @@ const INTERFACE: &str = "org.gnome.desktop.interface";
 const A11Y: &str = "org.gnome.desktop.a11y.interface";
 
 // Exercises the hotkey through the GlobalShortcuts portal on GNOME Shell.
-// Simulates a user who approved rappel's F12 shortcut before, turned
+// Simulates a user who approved rappel's F12 shortcut before, keeps
 // hide-on-focus-loss off, moved to another window, and presses F12: the
 // portal hands rappel an activation token, with which it takes the focus
 // back.
@@ -30,7 +30,6 @@ fn takes_the_focus_on_the_hotkey() {
     // Install rappel's desktop file in the session, with its shortcut
     // already approved, so that no dialog asks for it.
     let mut session = session(1);
-    configure(&session, "hide-on-focus-loss #false\n");
     // Start rappel and wait until its hotkey is bound.
     let mut rappel = start(&mut session, &[]);
     session
@@ -85,10 +84,7 @@ fn takes_the_focus_on_the_hotkey() {
 fn remaps_the_band_on_the_hotkey() {
     logs();
     let mut session = session(1);
-    configure(
-        &session,
-        "appearance {\n    placement height=\"50%\"\n}\nhide-on-focus-loss #false\n",
-    );
+    configure(&session, "appearance {\n    placement height=\"50%\"\n}\n");
     // Start the reference client, which the band will cover in part.
     let socket = session.wayland_socket();
     let client = thread::spawn(move || {

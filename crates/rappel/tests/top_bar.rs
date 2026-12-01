@@ -7,7 +7,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use common::{APP_ID, Band, close, close_to, logged, logs, rgb, run, session, shadow, theme};
+use common::{
+    APP_ID, Band, close, close_to, configure, logged, logs, rgb, run, session, shadow, theme,
+};
 use rappel_harness::{Session, StatusItem, Watcher, Window};
 use rappel_ui::{Rgba, StripView};
 
@@ -218,16 +220,17 @@ fn registers_its_icon_when_a_watcher_starts() {
 
 // Exercises the About window.
 // Simulates a click on About in the extension's menu, with the token that
-// the extension provides, the window over the desktop once the band hides,
-// a larger interface font while the window shows,
-// the pointer over the close button, off it and back with the button held,
-// and the three ways to close the window: Escape, its close button, and
-// the close request that Alt+F4 or the dock send.
+// the extension provides, the window over the desktop once the band hides
+// with hide-on-focus-loss on, a larger interface font while the window
+// shows, the pointer over the close button, off it and back with the
+// button held, and the three ways to close the window: Escape, its close
+// button, and the close request that Alt+F4 or the dock send.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_about_in_a_window_of_its_own() {
     logs();
     let mut session = session(1);
+    configure(&session, "hide-on-focus-loss #true\n");
     let desktop = session.frame().unwrap();
     let watcher = session.start_watcher().unwrap();
     let mut band = Band::start(&mut session);

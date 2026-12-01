@@ -159,10 +159,7 @@ fn ends_the_launch_that_started_it() {
 fn toggles_the_band_with_and_without_a_token() {
     logs();
     let mut session = session(1);
-    configure(
-        &session,
-        "appearance {\n    placement height=\"50%\"\n}\nhide-on-focus-loss #false\n",
-    );
+    configure(&session, "appearance {\n    placement height=\"50%\"\n}\n");
     // Start the reference client, which the band covers in part, then
     // rappel.
     let (client, below) = reference_client(&mut session);
@@ -533,10 +530,7 @@ fn takes_the_focus_after_a_key_in_another_window() {
 fn keeps_the_focus_away_from_a_shown_band_with_a_stale_token() {
     logs();
     let mut session = session(1);
-    configure(
-        &session,
-        "appearance {\n    placement height=\"50%\"\n}\nhide-on-focus-loss #false\n",
-    );
+    configure(&session, "appearance {\n    placement height=\"50%\"\n}\n");
     let (client, below) = reference_client(&mut session);
     let band = Band::start(&mut session);
     // Leave the band shown behind the reference client, make a token, and

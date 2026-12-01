@@ -10,7 +10,7 @@ use crate::{Error, bindings::KeyMap, errors::kind::*};
 
 const OPACITY: f64 = 1.0;
 const BLUR: bool = false;
-const HIDE_ON_FOCUS_LOSS: bool = true;
+const HIDE_ON_FOCUS_LOSS: bool = false;
 const CONFIRM_CLOSE: bool = true;
 const NOTIFY_ON_BELL: bool = true;
 const RESTORE_TABS: bool = true;
@@ -64,7 +64,7 @@ pub const DEFAULTS: &str = r#"appearance {
         size 11
     }
 }
-hide-on-focus-loss #true
+hide-on-focus-loss #false
 confirm-close #true
 notify-on-bell #true
 restore-tabs #true
@@ -510,17 +510,17 @@ mod tests {
     }
 
     // Exercises the setting that hides the band when it loses the focus.
-    // Simulates a user who turns it off, and one who writes a value that is
+    // Simulates a user who turns it on, and one who writes a value that is
     // not a boolean.
     #[test]
     fn reads_hide_on_focus_loss() {
-        // #false turns it off, without a problem.
-        let (settings, problems) = read("hide-on-focus-loss #false");
-        assert!(!settings.hide_on_focus_loss);
-        assert_eq!(problems, Vec::<String>::new());
-        // A string keeps it on, and is reported at its place.
-        let (settings, problems) = read("hide-on-focus-loss \"no\"");
+        // #true turns it on, without a problem.
+        let (settings, problems) = read("hide-on-focus-loss #true");
         assert!(settings.hide_on_focus_loss);
+        assert_eq!(problems, Vec::<String>::new());
+        // A string keeps it off, and is reported at its place.
+        let (settings, problems) = read("hide-on-focus-loss \"yes\"");
+        assert!(!settings.hide_on_focus_loss);
         assert_eq!(problems, ["1:20: hide-on-focus-loss takes #true or #false"]);
     }
 
@@ -795,7 +795,7 @@ mod tests {
     fn reads_the_look_only_in_the_appearance_group() {
         // An opacity, a placement and hide-on-focus-loss at the top level.
         let (settings, problems) =
-            read("opacity 0.8\nplacement height=\"50%\"\nhide-on-focus-loss #false");
+            read("opacity 0.8\nplacement height=\"50%\"\nhide-on-focus-loss #true");
         // The look keeps its defaults, and each name is reported.
         assert_eq!(
             (settings.opacity, settings.placement),
@@ -809,7 +809,7 @@ mod tests {
             ]
         );
         // hide-on-focus-loss is read at the top level.
-        assert!(!settings.hide_on_focus_loss);
+        assert!(settings.hide_on_focus_loss);
     }
 
     // Exercises the font group.

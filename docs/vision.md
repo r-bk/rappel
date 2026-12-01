@@ -97,11 +97,14 @@ Ubuntu 26.04 LTS ships GNOME 50
   150 ms, as GNOME Shell animates a window that goes (8.4). With the
   desktop's animations off it hides at once, and with reduced motion it
   only fades.
-- The band hides when its window loses the focus, as Guake's
-  `window-losefocus` does
+- With `hide-on-focus-loss #true`, the band hides when its window loses
+  the focus, as Guake's `window-losefocus` does
   ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L507-L542)),
-  since rappel cannot keep it above other windows (8.4).
-  `hide-on-focus-loss #false` turns this off.
+  since rappel cannot keep it above other windows (8.4). It is off by
+  default, as in Guake
+  ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L114-L115)),
+  since with it on a band shown before the screen locks loses the focus a
+  moment after the unlock and hides.
 - A close request on the band's window hides the band, as in Guake
   ([guake_app.py](https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/guake_app.py#L241-L250)).
   GNOME's Quit item in the dock menu, the close button in the overview and
@@ -680,7 +683,7 @@ Known limits on GNOME:
 - It is not kept above other windows, and its window menu never offers
   "Always on Top", which GNOME Shell disables for maximized windows
   ([windowMenu.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/ui/windowMenu.js#L84-L112)).
-  Hide on focus loss, on by default, covers most of that.
+  `hide-on-focus-loss #true` (5.1) covers most of that.
 - On the primary monitor it does not follow workspace switches while
   shown.
 - Ubuntu Dock shrinks the work area, so `width = 100%` is narrower than the
