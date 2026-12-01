@@ -299,7 +299,7 @@ fn start(options: &Options, logging: &Logging) -> Result<Ending, Error> {
 
 fn ask(request: Request) -> Result<(), Error> {
     let token = args::token(|name| std::env::var_os(name));
-    if rappel_linux::forward(APP_ID, request, token)? == Forwarded::Done {
+    if forward(request, token)? == Forwarded::Done {
         return Ok(());
     }
     tracing::info!(
@@ -311,7 +311,7 @@ fn ask(request: Request) -> Result<(), Error> {
 
 fn end(request: Request) -> Result<(), Error> {
     let token = args::token(|name| std::env::var_os(name));
-    if rappel_linux::forward(APP_ID, request, token)? == Forwarded::Done {
+    if forward(request, token)? == Forwarded::Done {
         return Ok(());
     }
     if request == Request::Quit {
@@ -319,11 +319,18 @@ fn end(request: Request) -> Result<(), Error> {
         return Ok(());
     }
     tracing::info!("no rappel runs, so rappel restart starts one, hidden");
-    if rappel_linux::forward(APP_ID, Request::Hide, None)? == Forwarded::NoResident {
+    if forward(Request::Hide, None)? == Forwarded::NoResident {
         tracing::warn!("the session bus started no rappel for the call");
         return NOT_STARTED.into();
     }
     Ok(())
+}
+
+fn forward(request: Request, token: Option<String>) -> Result<Forwarded, rappel_linux::Error> {
+    rappel_linux::forward(APP_ID, request, token).map_err(|e| {
+        tracing::warn!("{e}");
+        e.into()
+    })
 }
 
 fn run(

@@ -6,11 +6,22 @@ module errors {
         error DISCONNECTED display="the connection to the compositor failed"
     }
     category Bus {
-        error NO_SESSION_BUS display="rappel cannot connect to the session bus"
-        error NO_THREAD display="the D-Bus thread cannot be started"
+        spec { category-type #true }
+        error NO_SESSION_BUS display="rappel cannot connect to the session bus" {
+            spec { format "rappel cannot connect to the session bus: {error}" }
+            field error type="zbus::Error"
+        }
+        error NO_THREAD display="the D-Bus thread cannot be started" {
+            spec { format "the D-Bus thread cannot be started: {error}" }
+            field error type="std::io::Error"
+        }
         error NO_REPLY display="the session bus or the running rappel did not answer in time"
         error NAME_FAILED display="rappel cannot ask for its name on the session bus"
-        error CALL_FAILED display="the command cannot reach the running rappel"
+        error CALL_FAILED display="the command cannot reach the running rappel" {
+            spec { format "the command cannot reach the running rappel: {error}" }
+            field error type="zbus::Error"
+        }
+        error CALL_CUT display="the session bus closed the connection before the answer"
         error ICON_FAILED display="the top-bar icon cannot be served on the session bus"
         error SCOPE_REFUSED display="systemd made no scope for the shell of a tab"
     }
