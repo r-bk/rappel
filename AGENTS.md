@@ -299,7 +299,8 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   or a size, at `info` or above, which release builds keep (vision 16.1).
   The cap on per-byte, per-glyph and per-frame code still applies.
 - A category whose errors name, in the line that rappel prints, a value
-  that the user gave, such as a path, gets a category type
+  that the user gave, such as a path, or the error of another library,
+  such as the D-Bus error of a refused command, gets a category type
   (`category-type`). Its variants carry the value as fields and show it
   in their text, so code that creates one, such as
   `<Category>Error::<Variant> { path }.into()`, logs nothing more. It is

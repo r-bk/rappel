@@ -20,7 +20,10 @@ use zbus::{
     message::{Flags, Header, Type},
 };
 
-use crate::{Error, errors::kind::*};
+use crate::{
+    Error,
+    errors::{BusError, kind::*},
+};
 
 const APPLICATION: &str = "org.freedesktop.Application";
 const BUS: &str = "org.freedesktop.DBus";
@@ -243,17 +246,18 @@ pub fn claim(app_id: &str) -> Result<Claim, Error> {
     thread::Builder::new()
         .name("instance".to_owned())
         .spawn(move || zbus::block_on(serve(&names, &sender, &claimed, &stopped, &gone)))
-        .map_err(|error| {
-            tracing::warn!(%error, "cannot start the D-Bus thread");
-            NO_THREAD
-        })?;
-    match wait(&outcome)? {
+        .map_err(|error| logged(BusError::NoThread { error }))?;
+    match wait(&outcome).map_err(logged)?? {
         true => Ok(Claim::Owner(Requests(channel), Name { stop, released })),
         false => Ok(Claim::Taken),
     }
 }
 
-pub fn forward(app_id: &str, request: Request, token: Option<String>) -> Result<Forwarded, Error> {
+pub fn forward(
+    app_id: &str,
+    request: Request,
+    token: Option<String>,
+) -> Result<Forwarded, BusError> {
     let names = Names::new(app_id);
     let (sent, outcome) = mpsc::channel();
     thread::Builder::new()
@@ -261,28 +265,19 @@ pub fn forward(app_id: &str, request: Request, token: Option<String>) -> Result<
         .spawn(move || {
             let _ = sent.send(zbus::block_on(call(&names, request, token)));
         })
-        .map_err(|error| {
-            tracing::warn!(%error, "cannot start the D-Bus thread");
-            NO_THREAD
-        })?;
-    wait(&outcome)
+        .map_err(|error| BusError::NoThread { error })?;
+    wait(&outcome)?
 }
 
-fn wait<T>(outcome: &mpsc::Receiver<Result<T, Error>>) -> Result<T, Error> {
-    match outcome.recv_timeout(TIMEOUT) {
-        Ok(result) => result,
-        Err(RecvTimeoutError::Timeout) => {
-            tracing::warn!(
-                ?TIMEOUT,
-                "the session bus or the running rappel did not answer"
-            );
-            NO_REPLY.into()
-        }
-        Err(RecvTimeoutError::Disconnected) => {
-            tracing::warn!("the D-Bus thread stopped without an answer");
-            NO_REPLY.into()
-        }
-    }
+fn wait<T, E>(outcome: &mpsc::Receiver<Result<T, E>>) -> Result<Result<T, E>, BusError> {
+    outcome
+        .recv_timeout(TIMEOUT)
+        .map_err(|_: RecvTimeoutError| BusError::NoReply)
+}
+
+fn logged(e: BusError) -> Error {
+    tracing::warn!("{e}");
+    e.into()
 }
 
 async fn serve(
@@ -326,7 +321,7 @@ async fn release(bus: &Connection, names: &Names) {
 }
 
 async fn own(names: &Names) -> Result<Option<(Connection, MessageStream)>, Error> {
-    let bus = session().await?;
+    let bus = session().await.map_err(logged)?;
     let calls = MessageStream::from(&bus);
     let reply = bus
         .request_name_with_flags(names.name.as_str(), RequestNameFlags::DO_NOT_QUEUE)
@@ -557,7 +552,11 @@ fn token(data: &HashMap<String, OwnedVariant>) -> Option<String> {
     })
 }
 
-async fn call(names: &Names, request: Request, token: Option<String>) -> Result<Forwarded, Error> {
+async fn call(
+    names: &Names,
+    request: Request,
+    token: Option<String>,
+) -> Result<Forwarded, BusError> {
     let bus = session().await?;
     let mut replies = MessageStream::from(&bus);
     let flags = match request {
@@ -573,48 +572,41 @@ async fn call(names: &Names, request: Request, token: Option<String>) -> Result<
         .interface(names.name.as_str())
         .with_flags(flags)
         .build(&(data,))
-        .map_err(|error| {
-            tracing::warn!(%error, "cannot build the call");
-            CALL_FAILED
-        })?;
+        .map_err(|error| BusError::CallFailed { error })?;
     let serial = message.primary_header().serial_num();
-    bus.send(&message).await.map_err(|error| {
-        tracing::warn!(%error, "cannot send the call");
-        CALL_FAILED
-    })?;
+    bus.send(&message)
+        .await
+        .map_err(|error| BusError::CallFailed { error })?;
     while let Some(reply) = next(&mut replies).await {
-        let reply = reply.map_err(|error| {
-            tracing::warn!(%error, "the session bus connection failed");
-            CALL_FAILED
-        })?;
-        let header = reply.header();
-        if header.reply_serial() != Some(serial) {
+        let reply = reply.map_err(|error| BusError::CallFailed { error })?;
+        if reply.header().reply_serial() != Some(serial) {
             continue;
         }
-        let error = match reply.message_type() {
+        match reply.message_type() {
             Type::MethodReturn => return Ok(Forwarded::Done),
-            Type::Error => header.error_name().map(|name| name.as_str().to_owned()),
+            Type::Error => return refused(reply),
             Type::MethodCall | Type::Signal => continue,
-        };
-        if matches!(
-            error.as_deref(),
-            Some(SERVICE_UNKNOWN | NAME_HAS_NO_OWNER | NO_REPLY_ERROR)
-        ) {
-            return Ok(Forwarded::NoResident);
         }
-        let text: Option<String> = reply.body().deserialize().ok();
-        tracing::warn!(?request, error, text, "the call to rappel's name failed");
-        return CALL_FAILED.into();
     }
-    tracing::warn!("the session bus closed the connection before the answer");
-    CALL_FAILED.into()
+    BusError::CallCut.into()
 }
 
-async fn session() -> Result<Connection, Error> {
-    Connection::session().await.map_err(|error| {
-        tracing::warn!(%error, "cannot connect to the session bus");
-        NO_SESSION_BUS.into()
-    })
+fn refused(reply: Message) -> Result<Forwarded, BusError> {
+    let gone = matches!(
+        reply.header().error_name().map(|name| name.as_str()),
+        Some(SERVICE_UNKNOWN | NAME_HAS_NO_OWNER | NO_REPLY_ERROR)
+    );
+    if gone {
+        return Ok(Forwarded::NoResident);
+    }
+    let error = zbus::Error::from(reply);
+    BusError::CallFailed { error }.into()
+}
+
+async fn session() -> Result<Connection, BusError> {
+    Connection::session()
+        .await
+        .map_err(|error| BusError::NoSessionBus { error })
 }
 
 async fn next(stream: &mut MessageStream) -> Option<zbus::Result<Message>> {
@@ -749,6 +741,43 @@ mod tests {
             route(Some("/"), Some("io.rbk.rappel"), "Show", &names),
             Err(fdo::Error::UnknownObject(_))
         ));
+    }
+
+    // Exercises the answer to a command that the session bus or rappel
+    // refuses.
+    // Simulates the error reply of a bus on which no rappel owns the name,
+    // and that of a running rappel that lacks the method: the first means
+    // that no rappel runs, and the second carries the name of the D-Bus
+    // error and its text, which the line that rappel prints shows.
+    #[test]
+    fn keeps_the_error_of_a_refused_command() {
+        let names = names();
+        // A call of Show to rappel's name, which the replies answer.
+        let call = Message::method_call(names.path.as_str(), "Show")
+            .destination(names.name.as_str())
+            .build(&())
+            .unwrap();
+        // An error reply to that call, with a D-Bus error name and a text.
+        let reply = |name: &str| {
+            Message::error(&call.header(), name)
+                .build(&("the text",))
+                .unwrap()
+        };
+        // No owner of the name: no rappel runs.
+        assert!(matches!(
+            refused(reply(SERVICE_UNKNOWN)),
+            Ok(Forwarded::NoResident)
+        ));
+        // A method that the running rappel lacks: the error and its text.
+        let Err(e) = refused(reply("org.freedesktop.DBus.Error.UnknownMethod")) else {
+            panic!("a refused command succeeded");
+        };
+        assert_eq!(e.kind(), CALL_FAILED);
+        assert_eq!(
+            e.to_string(),
+            "the command cannot reach the running rappel: \
+             org.freedesktop.DBus.Error.UnknownMethod: the text"
+        );
     }
 
     // Exercises how the main loop answers a Quit that the D-Bus thread

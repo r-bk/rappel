@@ -156,6 +156,11 @@ The root `AGENTS.md` applies; these invariants add to it.
   `NoReply`, which the bus sends when the callee leaves without a reply, as
   no rappel running. `claim` and `forward` give up after 5 s without an
   answer.
+- `forward` logs nothing: it fails with a `BusError`, for the caller to
+  print. Its errors carry their cause where one exists: the
+  `zbus::Error` of a failed connection or call, such as the name and the
+  text of the D-Bus error that the running rappel or the bus answered,
+  and the `std::io::Error` of a thread that cannot start. `claim` logs such an error before it turns it into an `Error`.
 - The desktop's settings come from the Settings portal. The thread listens
   to `SettingChanged` and to the portal's owner before it calls `ReadAll`,
   so that no change is lost, and calls `ReadAll` again whenever the portal
