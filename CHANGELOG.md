@@ -49,6 +49,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   where the last one won, and so is an empty path or one that starts
   with a single `-`, such as `--config -a.kdl`. `--config=<path>` works
   too. On a terminal the help and the errors are colored.
+- The commands other than `rappel run` log nothing, whatever
+  `RAPPEL_LOG` says, and print what fails on one line with its cause,
+  such as `rappel: "/x" is not a directory`. Until now they logged a
+  warning with the cause, and then printed a line without it.
 
 ### Fixed
 
