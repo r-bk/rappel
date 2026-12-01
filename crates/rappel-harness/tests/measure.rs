@@ -25,7 +25,7 @@ fn measures_the_reference_client() {
         cat: Workload::default(),
         flood: Workload {
             args: vec!["--animate".into()],
-            env: Vec::new(),
+            ..Workload::default()
         },
         app_id: APP_ID.to_owned(),
         typed: Typed::Middle,
@@ -86,7 +86,7 @@ fn runs_a_client_until_it_ends() {
     // A client that ends by itself is waited for.
     let unknown = Workload {
         args: vec!["--unknown".into()],
-        env: Vec::new(),
+        ..Workload::default()
     };
     run_to_end(&mut session, &subject, &unknown, Duration::from_secs(10)).unwrap();
     // A client that runs on past the time given is ended, and its window

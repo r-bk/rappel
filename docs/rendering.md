@@ -93,7 +93,7 @@ What GNOME Shell does for rappel:
 
 - **It places the window.** rappel asks for a maximized window, and GNOME
   Shell fits it to the work area of the monitor under the pointer, on the
-  active workspace (vision 8.4). The window of `rappel --window` is not
+  active workspace (vision 8.4). The window of `rappel run --window` is not
   maximized, and GNOME Shell places it as any other (part 6).
 - **It gives the size and the scale**: the size of the window in logical
   pixels, and the scale of its monitor (part 2).
@@ -104,7 +104,7 @@ What GNOME Shell does for rappel:
   which says when the next frame is wanted (part 6).
 - **It passes the input.** It sends rappel the keys while rappel's window
   has the focus, and the pointer over the band, or over the window of
-  `rappel --window`: its moves, its buttons, the steps of the wheel and
+  `rappel run --window`: its moves, its buttons, the steps of the wheel and
   how far two fingers move on a touchpad. Clicks elsewhere go to the
   windows below (part 6).
 - **It shows the pointer** in the shape rappel asks for: the text cursor,
@@ -139,9 +139,9 @@ What GNOME Shell does for rappel:
   reduced motion, or skips both with the desktop's animations off
   (vision 8.4, ADR 0002).
 - **It asks rappel to close** when the user closes the window. rappel
-  hides the band, and `rappel --window` quits
+  hides the band, and `rappel run --window` quits
   ([xdg_toplevel.close](https://wayland.app/protocols/xdg-shell#xdg_toplevel:event:close)).
-- **It moves, resizes, maximizes and minimizes the window of `rappel
+- **It moves, resizes, maximizes and minimizes the window of `rappel run
   --window`**, and opens its window menu, when rappel asks on a drag or a
   click on its header bar, outside its tabs, as the desktop's settings
   say, on a click of a window button, or on a drag from its margin
@@ -1029,7 +1029,7 @@ the band at full alpha, without a fade, once the new toplevel has its
 size, which `rappel-linux` reports for every new toplevel as
 `Event::Configure`.
 
-`rappel --window` opens a window of one surface instead: wgpu draws
+`rappel run --window` opens a window of one surface instead: wgpu draws
 straight into the toplevel, which takes the clicks too, and GNOME Shell
 places it as it places any window (vision 8.7). It opens 80 by 24 cells
 in size and binds no hotkey. Every frame there covers the whole window.
@@ -1349,10 +1349,10 @@ flowchart LR
   that shows wakes the main loop for output; the others wake it for an
   event, such as a new title, an exit or a failure. A failure, a panic
   included, closes its tab only, and when the last tab goes the band
-  starts a new one, and `rappel --window` exits (vision 7, 5.5).
-- **A command that another rappel takes runs no event loop.** `rappel
-  toggle`, and `rappel` while another runs, send their command from a
-  D-Bus thread of their own, `forward`, and exit once it is answered.
+  starts a new one, and `rappel run --window` exits (vision 7, 5.5).
+- **A command for the running rappel runs no event loop.** `rappel
+  show` and `rappel toggle` send their command from a D-Bus thread of
+  their own, `forward`, and exit once it is answered.
 - **Libraries may start threads of their own.** zbus, for example, can
   start short-lived helper threads (vision 7).
 

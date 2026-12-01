@@ -827,26 +827,26 @@ mod tests {
 
     // Exercises the command lines of the installed files.
     // Simulates the tracked desktop file, whose Exec lines name the binary
-    // with and without arguments, and the tracked unit, whose ExecStart
+    // with its arguments, and the tracked unit, whose ExecStart
     // names it by the path of a package, installed for the copy in
     // ~/.local/bin.
     #[test]
     fn points_the_commands_at_the_installed_binary() {
         let binary = Path::new("/home/u/.local/bin/rappel");
-        let entry = "[Desktop Entry]\nExec=rappel\nTerminal=false\n\n\
+        let entry = "[Desktop Entry]\nExec=rappel show\nTerminal=false\n\n\
                      [Desktop Action quit]\nExec=rappel quit\n";
         // Each Exec line gets the absolute path and keeps its arguments;
         // the other lines stay.
         assert_eq!(
             with_program(entry, "Exec", binary).unwrap(),
-            "[Desktop Entry]\nExec=/home/u/.local/bin/rappel\nTerminal=false\n\n\
+            "[Desktop Entry]\nExec=/home/u/.local/bin/rappel show\nTerminal=false\n\n\
              [Desktop Action quit]\nExec=/home/u/.local/bin/rappel quit\n"
         );
         // The unit's ExecStart line changes, and no line of another key.
-        let unit = "[Service]\nExecStart=/usr/bin/rappel --hidden\nExecStop=/usr/bin/true\n";
+        let unit = "[Service]\nExecStart=/usr/bin/rappel run\nExecStop=/usr/bin/true\n";
         assert_eq!(
             with_program(unit, "ExecStart", binary).unwrap(),
-            "[Service]\nExecStart=/home/u/.local/bin/rappel --hidden\n\
+            "[Service]\nExecStart=/home/u/.local/bin/rappel run\n\
              ExecStop=/usr/bin/true\n"
         );
         // A path that the files would need quoted is refused.

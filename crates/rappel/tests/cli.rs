@@ -179,7 +179,7 @@ fn follows_the_log_level_of_the_config_file() {
         let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
         let mut command = rappel();
         command
-            .args(["--window", "--config", &path])
+            .args(["run", "--window", "--config", &path])
             .env_remove("RAPPEL_LOG");
         if let Some(variable) = variable {
             command.env("RAPPEL_LOG", variable);
@@ -240,12 +240,26 @@ fn prints_the_help() {
         assert!(output.status.success(), "{help} {output:?}");
         assert!(output.stderr.is_empty(), "{help} {output:?}");
         let text = String::from_utf8(output.stdout).unwrap();
-        assert!(
-            text.contains("Usage: rappel [OPTIONS]\n       rappel <COMMAND>\n"),
-            "{text}"
-        );
+        assert!(text.contains("Usage: rappel <COMMAND>\n"), "{text}");
         assert!(text.contains("\n  toggle "), "{text}");
     }
+}
+
+// Exercises rappel without a command.
+// Simulates a user who types rappel alone: rappel prints the help on
+// stderr, as for a mistake, exits with status 2, and talks to no running
+// rappel.
+#[test]
+fn asks_for_a_command() {
+    // Run rappel alone.
+    let output = rappel().output().unwrap();
+    // It fails with status 2, and prints the help on stderr.
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.contains("Usage: rappel <COMMAND>\n"), "{text}");
+    assert!(text.contains("\n  run "), "{text}");
+    assert!(!text.contains("session bus"), "{text}");
 }
 
 // Exercises a misspelled option as a user types it.
@@ -274,7 +288,7 @@ fn rejects_a_missing_config_file() {
     // Name a file that the fixtures do not have.
     let missing = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/missing.kdl");
     let output = rappel()
-        .args(["--window", "--config", missing])
+        .args(["run", "--window", "--config", missing])
         .output()
         .unwrap();
     // It fails, names the path in its first line, and prints the usage.
@@ -282,7 +296,7 @@ fn rejects_a_missing_config_file() {
     let text = String::from_utf8(output.stderr).unwrap();
     let line = format!("error: invalid value '{missing}' for '--config <PATH>': no such file\n");
     assert!(text.starts_with(&line), "{text}");
-    assert!(text.contains("Usage: rappel "), "{text}");
+    assert!(text.contains("Usage: rappel run "), "{text}");
 }
 
 // Exercises --config naming a file that exists but cannot be read.
@@ -294,7 +308,7 @@ fn rejects_a_config_file_that_cannot_be_read() {
     // Name the fixtures directory.
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
     let output = rappel()
-        .args(["--window", "--config", dir])
+        .args(["run", "--window", "--config", dir])
         .output()
         .unwrap();
     // It fails with the error of rappel-config, and without the usage.
@@ -309,16 +323,17 @@ fn rejects_a_config_file_that_cannot_be_read() {
 
 // Exercises the commands that reach the running rappel over the session
 // bus.
-// Simulates a session without a bus that rappel can reach: rappel, rappel
-// toggle, rappel quit and rappel restart each name the error and exit with
-// failure, without the usage, and without reading the config file that
-// does not exist.
+// Simulates a session without a bus that rappel can reach: rappel run,
+// with and without a config file, rappel show, rappel toggle, rappel quit
+// and rappel restart each name the error and exit with failure, without
+// the usage, and without reading the config file that does not exist.
 #[test]
 fn needs_the_session_bus() {
     let missing = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/missing.kdl");
-    let commands: [&[&str]; 5] = [
-        &["--config", missing],
-        &["--hidden"],
+    let commands: [&[&str]; 6] = [
+        &["run", "--config", missing],
+        &["run"],
+        &["show"],
         &["toggle"],
         &["quit"],
         &["restart"],

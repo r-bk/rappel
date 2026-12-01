@@ -132,8 +132,8 @@ Ubuntu 26.04 LTS ships GNOME 50
 
 ### 5.2 Window mode
 
-`rappel --window` opens an ordinary window with a header bar that holds the
-tabs (8.7). Each window is a process of its own, which takes neither the
+`rappel run --window` opens an ordinary window with a header bar that holds
+the tabs (8.7). Each window is a process of its own, which takes neither the
 bus name nor the hotkey (16).
 
 ### 5.3 Tabs, like Guake
@@ -1321,17 +1321,19 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - **App ID** `io.rbk.rappel`. It is also the D-Bus name and the
   `.desktop` file name.
 - **Single instance.** rappel owns its name on the session bus and offers
-  `Toggle`, `Show`, `Hide`, `NewTab`, `Quit` and `Restart`. Each method takes a
-  `platform-data` dictionary, as `org.freedesktop.Application` does, to
-  carry an activation token. A second invocation forwards its command, with
-  the token from its environment, and exits. A process in window mode never
-  takes the name (5.2).
+  `Toggle`, `Show`, `Hide`, `NewTab`, `Quit` and `Restart`. Each method
+  takes a `platform-data` dictionary, as `org.freedesktop.Application` does,
+  to carry an activation token. Only `rappel run` takes the name and stays
+  running. `rappel show`, `toggle`, `quit` and `restart` forward their
+  request, with the token from their environment, and exit, and a second
+  `rappel run` exits at once. A process in window mode never takes the name
+  (5.2).
 - **D-Bus activation** starts rappel when a command arrives and it is not
   running. It also implements `org.freedesktop.Application`, through which
   launchers pass activation tokens and the actions of the desktop file.
 - **Start with the session.** A systemd user unit,
   `app-io.rbk.rappel.service`, starts rappel hidden with the session
-  (`--hidden`), so the first toggle is instant and the hotkey works. It
+  (`rappel run`), so the first toggle is instant and the hotkey works. It
   starts rappel again after a crash and after `rappel restart`, and D-Bus
   activation starts the same unit. rappel has no XDG autostart file.
 - **Session.** The open tabs, each with a random id that it keeps through
@@ -1342,17 +1344,23 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   owns the database; a process in window mode keeps no session. The
   database is to hold the history of the tabs later, encrypted.
 - **CLI:**
-  - `rappel` starts rappel, or shows it when it already runs
-  - `rappel --hidden` starts it hidden; the user unit uses it
+  - `rappel` alone prints the help, as a mistake, and talks to no running
+    rappel
+  - `rappel run` runs rappel with the band hidden until it quits; the user
+    unit and the D-Bus service file use it
+  - `rappel show` shows the band of the running rappel; the desktop file
+    uses it
   - `rappel toggle` toggles the band
+  - `rappel show` and `rappel toggle` fail when no rappel runs and the
+    session bus starts none
   - `rappel quit` quits the resident rappel
   - `rappel restart` quits the resident rappel so that its user unit starts
     it again, hidden, with the tabs restored, for example after
     `cargo xtask install-dev`. It asks first when a tab other than its own
     is busy, and starts rappel hidden when none runs, as `systemctl
     restart` starts a unit that does not run
-  - `rappel --window` opens a normal window, in a process of its own
-  - `rappel --config <path>` reads its settings from that file
+  - `rappel run --window` opens a normal window, in a process of its own
+  - `rappel run --config <path>` reads its settings from that file
   - `rappel config defaults` prints every setting with its default
   - `rappel about` prints the lines of About: the version, the commit,
     the build time and the copyright notice of the binary that runs it

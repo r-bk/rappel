@@ -11,8 +11,8 @@ pub mod errors {
 pub use capture::{Area, Frame};
 pub use errors::Error;
 pub use measure::{
-    Report, Runs, Subject, Summary, Typed, Workload, first_change, measure, monotonic, run_to_end,
-    summary,
+    Report, Runs, Subject, Summary, Then, Typed, Workload, first_change, measure, monotonic,
+    run_to_end, summary,
 };
 pub use session::{
     App, Client, Recording, Session, SessionOptions, Setting, TransientUnit, Window,

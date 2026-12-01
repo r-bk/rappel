@@ -55,7 +55,7 @@ use rappel_vt::{Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButt
 
 use crate::{
     about::About,
-    args::{Cli, Command, ConfigCommand, Mode, Options, TerminfoCommand},
+    args::{Cli, Command, ConfigCommand, Options, TerminfoCommand},
     bindings::{
         Binding, Bindings, ListKey, QuestionKey, Taken, list_key, question_key, scroll, search_key,
     },
@@ -164,18 +164,20 @@ fn main() -> ExitCode {
         Err(e) => return report(&e),
     };
     let result = match &cli.command {
-        None | Some(Command::Toggle(_)) => start(&cli.options(), &logging),
-        Some(Command::Quit) => end(Request::Quit).map(|()| Ending::Exit),
-        Some(Command::Restart) => end(Request::Restart(None)).map(|()| Ending::Exit),
-        Some(Command::About) => print_about().map(|()| Ending::Exit),
-        Some(Command::Version) => print_version().map(|()| Ending::Exit),
-        Some(Command::Terminfo { command: None }) => print_terminfo().map(|()| Ending::Exit),
-        Some(Command::Terminfo {
+        Command::Run(options) => start(options, &logging),
+        Command::Show => ask(Request::Show).map(|()| Ending::Exit),
+        Command::Toggle => ask(Request::Toggle).map(|()| Ending::Exit),
+        Command::Quit => end(Request::Quit).map(|()| Ending::Exit),
+        Command::Restart => end(Request::Restart(None)).map(|()| Ending::Exit),
+        Command::About => print_about().map(|()| Ending::Exit),
+        Command::Version => print_version().map(|()| Ending::Exit),
+        Command::Terminfo { command: None } => print_terminfo().map(|()| Ending::Exit),
+        Command::Terminfo {
             command: Some(TerminfoCommand::Install { dir }),
-        }) => terminfo::install(dir).map(|()| Ending::Exit),
-        Some(Command::Config {
+        } => terminfo::install(dir).map(|()| Ending::Exit),
+        Command::Config {
             command: ConfigCommand::Defaults,
-        }) => print_defaults().map(|()| Ending::Exit),
+        } => print_defaults().map(|()| Ending::Exit),
     };
     match result {
         Ok(Ending::Exit) => ExitCode::SUCCESS,
@@ -186,20 +188,31 @@ fn main() -> ExitCode {
             );
             ExitCode::from(RESTART_STATUS)
         }
-        Err(e) => match cli.config() {
-            Some(path) if e.kind() == NO_SUCH_FILE => {
-                let message = format!(
-                    "invalid value '{}' for '--config <PATH>': no such file",
-                    path.display()
-                );
-                report(&Cli::command().error(clap::error::ErrorKind::ValueValidation, message))
-            }
+        Err(e) => match &cli.command {
+            Command::Run(Options {
+                config: Some(path), ..
+            }) if e.kind() == NO_SUCH_FILE => missing(path),
             _ => {
                 eprintln!("rappel: {e}");
                 ExitCode::FAILURE
             }
         },
     }
+}
+
+fn missing(path: &Path) -> ExitCode {
+    let message = format!(
+        "invalid value '{}' for '--config <PATH>': no such file",
+        path.display()
+    );
+    let kind = clap::error::ErrorKind::ValueValidation;
+    let mut cli = Cli::command();
+    cli.build();
+    let error = match cli.find_subcommand_mut("run") {
+        Some(run) => run.error(kind, message),
+        None => cli.error(kind, message),
+    };
+    report(&error)
 }
 
 fn report(e: &clap::Error) -> ExitCode {
@@ -263,61 +276,37 @@ fn print_terminfo() -> Result<(), Error> {
 fn start(options: &Options, logging: &Logging) -> Result<Ending, Error> {
     let config = options.config.as_deref();
     let follow = |level: &str| logging.set_level(level);
-    let request = match options.mode {
-        Mode::Window => {
-            let watch = settings::path(config).and_then(|path| Watch::new(&path));
-            let settings = Settings::load(config, follow)?;
-            return run(options, logging, settings, watch, None, None);
-        }
-        Mode::Show => Some(Request::Show),
-        Mode::Toggle => Some(Request::Toggle),
-        Mode::Hidden => None,
-    };
-    let token = args::token(|name| std::env::var_os(name));
-    if let Some(request) = request
-        && forward(request, token.clone(), config)?
-    {
-        return Ok(Ending::Exit);
-    }
-    let mut retried = false;
-    let resident = loop {
-        match rappel_linux::claim(APP_ID)? {
-            Claim::Owner(requests, name) => break (requests, name),
+    let resident = match options.window {
+        true => None,
+        false => match rappel_linux::claim(APP_ID)? {
+            Claim::Owner(requests, name) => Some((requests, name)),
             Claim::Taken => {
-                let Some(request) = request else {
-                    tracing::info!("another rappel runs, so this one exits");
-                    return Ok(Ending::Exit);
-                };
-                if forward(request, token.clone(), config)? {
-                    return Ok(Ending::Exit);
+                match config {
+                    Some(path) => tracing::warn!(
+                        path = %path.display(),
+                        "another rappel runs with the file it started with, so this one exits and ignores --config"
+                    ),
+                    None => tracing::info!("another rappel runs, so this one exits"),
                 }
-                if std::mem::replace(&mut retried, true) {
-                    tracing::warn!(
-                        "the rappels that took the name quit before they took the command"
-                    );
-                    return RESIDENT_GONE.into();
-                }
+                return Ok(Ending::Exit);
             }
-        }
+        },
     };
     let watch = settings::path(config).and_then(|path| Watch::new(&path));
     let settings = Settings::load(config, follow)?;
-    run(options, logging, settings, watch, Some(resident), token)
+    run(options, logging, settings, watch, resident)
 }
 
-fn forward(request: Request, token: Option<String>, config: Option<&Path>) -> Result<bool, Error> {
-    match rappel_linux::forward(APP_ID, request, token)? {
-        Forwarded::Done => {
-            if let Some(path) = config {
-                tracing::warn!(
-                    path = %path.display(),
-                    "the running rappel follows the file it started with, so it ignores --config"
-                );
-            }
-            Ok(true)
-        }
-        Forwarded::NoResident => Ok(false),
+fn ask(request: Request) -> Result<(), Error> {
+    let token = args::token(|name| std::env::var_os(name));
+    if rappel_linux::forward(APP_ID, request, token)? == Forwarded::Done {
+        return Ok(());
     }
+    tracing::info!(
+        ?request,
+        "the session bus started no rappel for the command"
+    );
+    NOT_STARTED.into()
 }
 
 fn end(request: Request) -> Result<(), Error> {
@@ -343,10 +332,9 @@ fn run(
     mut settings: Settings,
     watch: Option<Watch>,
     resident: Option<(Requests, Name)>,
-    token: Option<String>,
 ) -> Result<Ending, Error> {
-    let window = options.mode == Mode::Window;
-    let hidden = options.mode == Mode::Hidden;
+    let window = options.window;
+    let hidden = !window;
     let instance = Instance::default();
     let mut platform = Platform::connect(&PlatformOptions {
         app_id: APP_ID.to_owned(),
@@ -355,9 +343,6 @@ fn run(
         window,
         hidden,
     })?;
-    if let (Some(token), false) = (token, hidden) {
-        platform.activate(token);
-    }
     let asked = Instant::now();
     let scopes = platform.follow_desktop()?;
     if let Some(watch) = watch {
@@ -1600,6 +1585,11 @@ fn run(
                     (tabs, active) = started;
                     moves.reset(tabs.len(), Instant::now());
                 } else {
+                    tracing::info!(
+                        cols = grid.cols,
+                        rows = grid.rows,
+                        "the tabs take a new grid"
+                    );
                     for tab in &tabs {
                         tab.io.resize(grid.cols, grid.rows);
                     }
@@ -2633,11 +2623,12 @@ mod tests {
     fn has_a_desktop_file_named_after_the_app_id() {
         // The file is named after the app ID.
         let text = data(&format!("{APP_ID}.desktop"));
-        // It describes an application that runs the rappel binary.
+        // It describes an application that shows the band of the rappel
+        // binary.
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "[Desktop Entry]");
         assert!(lines.contains(&"Type=Application"));
-        assert!(lines.contains(&"Exec=rappel"));
+        assert!(lines.contains(&"Exec=rappel show"));
         // It names the icons, which are named after the app ID too.
         assert!(lines.contains(&format!("Icon={APP_ID}").as_str()));
         // GIO calls the running rappel, with a token, rather than start one.
@@ -2680,7 +2671,7 @@ mod tests {
         let lines: Vec<&str> = service.lines().collect();
         assert_eq!(lines[0], "[D-BUS Service]");
         assert!(lines.contains(&format!("Name={APP_ID}").as_str()));
-        assert!(lines.contains(&"Exec=/usr/bin/rappel --hidden"));
+        assert!(lines.contains(&"Exec=/usr/bin/rappel run"));
         let unit = format!("app-{APP_ID}.service");
         assert!(lines.contains(&format!("SystemdService={unit}").as_str()));
         // The unit of that name starts rappel hidden, counts it started
@@ -2689,7 +2680,7 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines.contains(&"Type=dbus"));
         assert!(lines.contains(&format!("BusName={APP_ID}").as_str()));
-        assert!(lines.contains(&"ExecStart=/usr/bin/rappel --hidden"));
+        assert!(lines.contains(&"ExecStart=/usr/bin/rappel run"));
         assert!(lines.contains(&"PartOf=graphical-session.target"));
         assert!(lines.contains(&"After=graphical-session.target"));
         assert!(lines.contains(&"AssertEnvironment=WAYLAND_DISPLAY"));

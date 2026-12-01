@@ -9,7 +9,7 @@ use std::{
 };
 
 use rappel_harness::{
-    App, Error, Report, Runs, Session, SessionOptions, Setting, Subject, Typed, Workload,
+    App, Error, Report, Runs, Session, SessionOptions, Setting, Subject, Then, Typed, Workload,
     errors::kind::*, measure, reference, run_to_end, summary,
 };
 
@@ -30,6 +30,7 @@ const PAUSE: Duration = Duration::from_millis(300);
 const FLOOD_TIME: Duration = Duration::from_secs(2);
 const ADAPTER: &str = "the band is drawn by this GPU";
 const SHELL_STARTED: &str = "the shell started";
+const GRID_CHANGED: &str = "the tabs take a new grid";
 const BENCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const GRID_TRIES: u32 = 50;
 
@@ -234,6 +235,17 @@ fn vtebench(
     }))
 }
 
+fn rappel_workload(shell: OsString) -> Workload {
+    Workload {
+        args: vec!["run".into()],
+        env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", shell)],
+        then: Some(Then {
+            args: vec!["show".into()],
+            after: "rappel owns its name",
+        }),
+    }
+}
+
 fn bench_workload(name: &str, script: &Path, grid: Option<Grid>) -> Option<Workload> {
     let script = script.as_os_str().to_owned();
     let size = |flags: fn(Grid) -> Vec<String>| {
@@ -243,19 +255,18 @@ fn bench_workload(name: &str, script: &Path, grid: Option<Grid>) -> Option<Workl
             .map(OsString::from)
     };
     match name {
-        "rappel" => Some(Workload {
-            args: Vec::new(),
-            env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", script)],
-        }),
+        "rappel" => Some(rappel_workload(script)),
         "ptyxis" => Some(Workload {
             args: vec!["-s".into(), "--".into(), script],
             env: vec![("PATH", OsString::new())],
+            then: None,
         }),
         "foot" => Some(Workload {
             args: size(|grid| vec!["-W".to_owned(), format!("{}x{}", grid.cols, grid.rows)])
                 .chain([script])
                 .collect(),
             env: Vec::new(),
+            then: None,
         }),
         "alacritty" => Some(Workload {
             args: size(|grid| {
@@ -269,6 +280,7 @@ fn bench_workload(name: &str, script: &Path, grid: Option<Grid>) -> Option<Workl
             .chain(["-e".into(), script])
             .collect(),
             env: Vec::new(),
+            then: None,
         }),
         _ => None,
     }
@@ -326,7 +338,7 @@ fn grid_of(log: &str) -> Option<Grid> {
     let line = log
         .lines()
         .rev()
-        .find(|line| line.contains(SHELL_STARTED))?;
+        .find(|line| line.contains(SHELL_STARTED) || line.contains(GRID_CHANGED))?;
     let field = |name: &str| {
         line.split_whitespace()
             .find_map(|word| word.strip_prefix(name)?.parse().ok())
@@ -407,6 +419,7 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
     let workload = |args: &[&str]| Workload {
         args: args.iter().map(OsString::from).collect(),
         env: Vec::new(),
+        then: None,
     };
     let terminal =
         |name: &str, program: &Path, cat: &[&str], flood: &[&str], app_id: &str| Subject {
@@ -433,14 +446,8 @@ fn subjects(options: &Options) -> Result<Vec<(Subject, Vec<App>)>, Error> {
     if let Some(rappel) = &options.rappel {
         subjects.push((
             Subject {
-                cat: Workload {
-                    args: Vec::new(),
-                    env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", CAT_SHELL.into())],
-                },
-                flood: Workload {
-                    args: Vec::new(),
-                    env: vec![("RAPPEL_LOG", "info".into()), ("SHELL", FLOOD_SHELL.into())],
-                },
+                cat: rappel_workload(CAT_SHELL.into()),
+                flood: rappel_workload(FLOOD_SHELL.into()),
                 ..terminal("rappel", rappel, &[], &[], RAPPEL_ID)
             },
             vec![App {
@@ -726,8 +733,12 @@ mod tests {
         let workload = |name| bench_workload(name, script, Some(grid)).unwrap();
         // rappel runs the script as its shell.
         let rappel = workload("rappel");
-        assert!(rappel.args.is_empty());
+        assert_eq!(rappel.args, ["run"]);
         assert!(rappel.env.contains(&("SHELL", "/d/x.sh".into())));
+        // Its band shows once rappel show reaches it.
+        let then = rappel.then.unwrap();
+        assert_eq!(then.args, ["show"]);
+        assert_eq!(then.after, "rappel owns its name");
         // Ptyxis runs it without systemd-run, and takes its grid from
         // GSettings.
         let ptyxis = workload("ptyxis");
@@ -836,6 +847,18 @@ mod tests {
             Some(Grid {
                 cols: 142,
                 rows: 18
+            })
+        );
+        // A hidden start begins its shell at an estimate, and the grid of
+        // the shown band, which a later line logs, wins.
+        let log = format!(
+            "{log}2026-11-11T10:00:01Z  INFO rappel: the tabs take a new grid cols=142 rows=16\n"
+        );
+        assert_eq!(
+            grid_of(&log),
+            Some(Grid {
+                cols: 142,
+                rows: 16
             })
         );
         assert_eq!(grid_of("2026-11-11T10:00:00Z  INFO rappel: start\n"), None);

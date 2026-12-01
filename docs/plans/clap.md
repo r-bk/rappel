@@ -1,6 +1,6 @@
 # The command line with clap, and a command that stays
 
-Status: step 1 in progress.
+Status: done.
 
 ## Why
 
@@ -38,7 +38,12 @@ maintainer now takes clap's look and feel on purpose, these included.
    does now, and `rappel toggle` keeps asking it to toggle; with no
    rappel running and none that the session bus starts, both fail. Plain
    `rappel` prints the help. The user unit and the D-Bus service file run
-   `rappel run`, and the desktop file runs `rappel show`.
+   `rappel run`, and the desktop file runs `rappel show`. The main loop
+   of a hidden start sees the band as hidden from its first turn, as
+   `rappel show` right after `rappel run` showed in the harness: until
+   now a show before that turn left the top-bar icon offering Show, and
+   no tab that printed while hidden was marked on the next show after a
+   hide.
 
 Each step is a pull request, the second stacked on the first. The
 changelog records them with the next release.
@@ -53,7 +58,7 @@ changelog records them with the next release.
 | `Cli::try_parse` and the status chosen by `main` | `parse` and `Error::exit` exit the process themselves ([Error::exit](https://docs.rs/clap/4.6.7/clap/error/struct.Error.html#method.exit)). `main` keeps one way out, and `use_stderr` tells a mistake from the help and the version                                                                                                                     |
 | Status 2 on a mistake                            | clap's status for a mistake ([Error::exit_code](https://docs.rs/clap/4.6.7/clap/error/struct.Error.html#method.exit_code)), part of the look and feel asked for                                                                                                                                                                                          |
 | clap's rule for repeated options                 | Chosen by the maintainer: an option given twice is a mistake, rather than the last one winning through `args_override_self` ([Command::args_override_self](https://docs.rs/clap/4.6.7/clap/struct.Command.html#method.args_override_self))                                                                                                               |
-| `args_conflicts_with_subcommands`                | `--hidden`, `--window` and the `--config` of a start mean nothing to another command, so `rappel --hidden quit` stays a mistake ([Command::args_conflicts_with_subcommands](https://docs.rs/clap/4.6.7/clap/struct.Command.html#method.args_conflicts_with_subcommands))                                                                                 |
+| `args_conflicts_with_subcommands`                | Step 1: `--hidden`, `--window` and the `--config` of a start mean nothing to another command, so `rappel --hidden quit` stays a mistake ([Command::args_conflicts_with_subcommands](https://docs.rs/clap/4.6.7/clap/struct.Command.html#method.args_conflicts_with_subcommands)). Step 2 leaves `Cli` with no options of its own                         |
 | `-V` and `--version`                             | clap's flags, which print `rappel` and the version as most programs do. `rappel version` keeps printing the version alone for scripts                                                                                                                                                                                                                    |
 | A missing `--config` file printed through clap   | `Command::error` formats it like clap's other errors ([Command::error](https://docs.rs/clap/4.6.7/clap/struct.Command.html#method.error)), while `Settings::load` stays the only place that looks for the file                                                                                                                                           |
 | clap in `crates/rappel/Cargo.toml`               | Only the binary depends on it. divan's clap, of a dev-dependency, already locks the version that rappel takes                                                                                                                                                                                                                                            |
@@ -109,10 +114,27 @@ Step 2:
 - `--hidden`, `--window` and the `--config` of `show` and `toggle` are
   mistakes. A user unit from 0.5.0 that passes `--hidden` fails until
   `cargo xtask install-dev` installs the new one.
+- `rappel run` takes no activation token from its environment, since its
+  band starts hidden; the token of a launch comes with `rappel show`, and
+  the running rappel activates the band's new window with it.
+- A `show` or `toggle` that a quitting or restarting rappel takes in
+  fails with `NOT_STARTED`, where it started a new rappel or failed with
+  `RESIDENT_GONE`, which goes (`dropdown.md`, the row on `NoReply`).
+- Two `rappel run` at once leave one, and the other exits with success.
+  Until now two plain `rappel` at once left one band that showed, since
+  the second forwarded its show to the first. A `rappel run --config`
+  that finds another rappel warns that it ignores the file, as a
+  forwarded command did.
+- `measure` times rappel from `rappel run` to the first frame after
+  `rappel show`, which takes the start of a second process, so its
+  start-up numbers do not compare with earlier runs, such as those of
+  `docs/plans/terminal.md`.
 
 ## Steps
 
 1. `rbk-clap`: `app: parse the command line with clap`, and
    `docs: add the plan of the move to clap`.
-2. `rbk-run`: `rappel run`, `rappel show` and plain `rappel`, with the
-   user unit, the D-Bus service file, the desktop file and the tests.
+2. `rbk-run`: `app: start the main loop of a hidden start with the band
+   hidden`, and `app: add the run and show commands` with the user unit,
+   the D-Bus service file, the desktop file, `measure`, the tests and the
+   docs.

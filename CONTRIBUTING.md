@@ -98,6 +98,6 @@ own sizes.
 ## vttest
 
 Step 20 of the terminal plan checks the basics of vttest. Install it
-with `sudo apt install vttest`, start `rappel --window`, and run
+with `sudo apt install vttest`, start `rappel run --window`, and run
 `vttest -u 24x80.80` in it: `-u` keeps vttest in UTF-8, and `24x80.80`
 keeps it at 80 columns.

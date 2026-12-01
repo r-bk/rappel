@@ -630,7 +630,7 @@ fn exits_when_the_shell_exits_at_once() {
         ("RAPPEL_LOG", "info".into()),
     ];
     let mut rappel = session
-        .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["--hidden"], env)
+        .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["run"], env)
         .unwrap();
     // rappel exits with an error after one shell, and says why.
     let status = session

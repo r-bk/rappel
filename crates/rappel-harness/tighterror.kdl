@@ -14,6 +14,7 @@ module errors {
     }
     category Measure {
         error NOT_ENDED display="the client did not end in time"
+        error THEN_FAILED display="the command after the client failed"
         error NO_SAMPLES display="vtebench wrote no samples"
     }
     category Capture {

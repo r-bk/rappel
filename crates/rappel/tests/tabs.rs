@@ -98,7 +98,7 @@ impl Tabs {
             .into_iter()
             .chain([("RAPPEL_LOG", "info".into())]);
         let rappel = session
-            .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["--hidden"], vars)
+            .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["run"], vars)
             .unwrap();
         let log = session.dir().join("tabs");
         let mut tabs = Tabs { rappel, log };

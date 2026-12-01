@@ -133,10 +133,34 @@ pub fn start_with(
     args: &[&str],
     vars: impl IntoIterator<Item = (&'static str, OsString)>,
 ) -> Client {
-    let env = vars.into_iter().chain([("RAPPEL_LOG", "info".into())]);
+    let env: Vec<(&'static str, OsString)> = vars
+        .into_iter()
+        .chain([("RAPPEL_LOG", "info".into())])
+        .collect();
+    let rappel_args = ["run"].iter().chain(args);
     let mut rappel = session
-        .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), args, env)
+        .spawn_with_env(
+            "rappel",
+            env!("CARGO_BIN_EXE_rappel"),
+            rappel_args,
+            env.clone(),
+        )
         .unwrap();
+    if !args.contains(&"--window") {
+        session
+            .wait_for("rappel to own its name", |session| {
+                assert!(!rappel.has_exited(), "rappel exited");
+                Ok(logged(session.dir(), "rappel owns its name").then_some(()))
+            })
+            .unwrap();
+        let mut show = session
+            .spawn_with_env("start-show", env!("CARGO_BIN_EXE_rappel"), ["show"], env)
+            .unwrap();
+        let status = session
+            .wait_for("rappel show", |_| Ok(show.exit_status()))
+            .unwrap();
+        assert!(status.success(), "rappel show failed");
+    }
     session
         .wait_for("rappel to get the focus", |session| {
             assert!(!rappel.has_exited(), "rappel exited");

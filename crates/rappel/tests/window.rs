@@ -111,7 +111,7 @@ fn bright(frame: &Frame, [left, top, right, bottom]: [i32; 4]) -> bool {
 }
 
 // Exercises window mode of the rappel binary on GNOME Shell.
-// Simulates rappel started with --window on a shell that prints the
+// Simulates rappel run --window on a shell that prints the
 // sample: a window of 80 by 24 cells, with the header bar above them,
 // opens rather than a band over the work area, starts the shell on
 // a grid of that size, shows the sample from the top left corner below
@@ -152,7 +152,7 @@ fn opens_a_window_of_80_by_24_cells() {
 }
 
 // Exercises hide-on-focus-loss in window mode on GNOME Shell.
-// Simulates a user who runs rappel --window with the setting on, then
+// Simulates a user who runs rappel run --window with the setting on, then
 // opens another window, which takes the focus: rappel's window draws its
 // header bar as a window without the focus, and keeps the sample, since
 // the setting applies to the band alone.
