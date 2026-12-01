@@ -15,6 +15,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Plain `rappel` no longer shows the band: it prints the help, with
+  status 2. Run `rappel show` instead, such as in a script or a GNOME
+  custom shortcut that ran `rappel`:
+
+  ```sh
+  rappel show
+  ```
+
+  `rappel run` is the command that starts with the session and stays
+  running, with the band hidden. Next to a running rappel it exits at
+  once and changes nothing, unless it opens a window. Only `rappel run`
+  takes `--window` and `--config`, and every other command returns at
+  once. `--hidden` goes, since the band always starts hidden. To try
+  another config file in a window of its own beside the band:
+
+  ```sh
+  rappel run --window --config ~/try.kdl
+  ```
+
+  The systemd unit of 0.5.0 starts rappel with `--hidden`, so install the
+  new one with `cargo xtask install-dev`, and then run `rappel restart`.
+- `rappel show` and `rappel toggle` no longer run rappel in the terminal
+  that typed them. When no rappel runs and the session cannot start one,
+  such as without the files that `cargo xtask install-dev` installs, or
+  while rappel quits or restarts, they fail.
 - The command line follows the conventions of most Rust programs. A
   mistake prints, for example,
   `error: unexpected argument '--tabs' found`, a tip when one applies,
