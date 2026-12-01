@@ -356,8 +356,7 @@ fn quits_the_running_rappel() {
     assert!(status.success());
     // A second rappel quit finds no rappel, succeeds and starts none.
     assert!(run(&mut session, "quit-again", &["quit"], None).success());
-    let log = std::fs::read_to_string(session.dir().join("log/quit-again")).unwrap();
-    assert!(log.contains("no rappel runs"), "{log}");
+    assert_eq!(log(&session, "quit-again"), "");
     thread::sleep(Duration::from_millis(500));
     assert_eq!(rappel_windows(&session), 0);
 }
@@ -474,12 +473,19 @@ fn starts_a_hidden_rappel_on_restart_when_none_runs() {
     let services = session.dir().join("data/dbus-1/services");
     fs::write(services.join(format!("{APP_ID}.service")), service).unwrap();
     assert!(run(&mut session, "restart", &["restart"], None).success());
-    assert!(log(&session, "restart").contains("starts one, hidden"));
+    assert_eq!(log(&session, "restart"), "");
+    assert!(log(&session, "session-bus").contains("rappel owns its name"));
     thread::sleep(Duration::from_millis(500));
     assert_eq!(rappel_windows(&session), 0);
-    // That rappel runs: rappel quit finds it.
+    // That rappel runs: rappel quit ends it.
     assert!(run(&mut session, "quit", &["quit"], None).success());
-    assert!(!log(&session, "quit").contains("no rappel runs"));
+    session
+        .wait_for("the rappel of the bus to quit", |session| {
+            Ok(log(session, "session-bus")
+                .contains("rappel gave up its name")
+                .then_some(()))
+        })
+        .unwrap();
 }
 
 // Exercises the focus of a band that maps after the user typed into

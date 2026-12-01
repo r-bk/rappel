@@ -293,7 +293,9 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   `rappel-ui` passes up the errors of `rappel-text` as they are, for the
   reason its `AGENTS.md` gives.
 - Logs and spans: `tracing`. Per-byte, per-glyph and per-frame code logs at
-  `trace` at most.
+  `trace` at most. Of the binary's commands only `rappel run` logs. The
+  others print what fails to stderr, with its cause, through
+  `CommandError`, and log nothing.
 - A tighterror kind carries no data. Where code creates one, it logs the
   detail the kind drops, such as the inner error of another crate, a path
   or a size, at `info` or above, which release builds keep (vision 16.1).

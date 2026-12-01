@@ -7,64 +7,46 @@ use std::{
 
 use rustix::fs::{Access, access};
 
-use crate::{Error, errors::kind::*};
+use crate::errors::CommandError;
 
-pub fn install(dir: &Path) -> Result<(), Error> {
-    let Some(place) = place(dir) else {
-        return NO_DIRECTORY.into();
-    };
+pub fn install(dir: &Path) -> Result<(), CommandError<'_>> {
+    let place = place(dir)?;
     let mut command = tic(dir, access(place, Access::WRITE_OK).is_ok());
-    let program = command.get_program().to_owned();
-    let mut child = command.stdin(Stdio::piped()).spawn().map_err(|error| {
-        tracing::warn!(?program, %error, "rappel cannot start tic");
-        NO_TIC
-    })?;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|error| CommandError::NoTic {
+            program: command.get_program().to_string_lossy().into_owned(),
+            error,
+        })?;
     let written = child
         .stdin
         .take()
         .map(|mut stdin| stdin.write_all(rappel_vt::terminfo().as_bytes()));
     let status = child.wait();
     if let Some(Err(error)) = written {
-        tracing::warn!(%error, "rappel cannot hand the terminfo entry to tic");
-        return TIC_FAILED.into();
+        return CommandError::TicInputFailed { error }.into();
     }
     match status {
         Ok(status) if status.success() => Ok(()),
-        Ok(status) => {
-            tracing::warn!(%status, ?dir, "tic did not install the terminfo entry");
-            TIC_FAILED.into()
-        }
-        Err(error) => {
-            tracing::warn!(%error, "rappel cannot wait for tic");
-            TIC_FAILED.into()
-        }
+        Ok(status) => CommandError::TicFailed { status }.into(),
+        Err(error) => CommandError::TicLost { error }.into(),
     }
 }
 
-fn place(dir: &Path) -> Option<&Path> {
+fn place(dir: &Path) -> Result<&Path, CommandError<'_>> {
     match fs::metadata(dir) {
-        Ok(meta) if meta.is_dir() => Some(dir),
-        Ok(_) => {
-            tracing::warn!(?dir, "the path for the terminfo entry is not a directory");
-            None
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            let parent = dir
-                .parent()
-                .map(|parent| match parent.as_os_str().is_empty() {
-                    true => Path::new("."),
-                    false => parent,
-                })
-                .filter(|parent| parent.is_dir());
-            if parent.is_none() {
-                tracing::warn!(?dir, "the directory for the terminfo entry has no parent");
-            }
-            parent
-        }
-        Err(error) => {
-            tracing::warn!(?dir, %error, "rappel cannot read the directory for the terminfo entry");
-            None
-        }
+        Ok(meta) if meta.is_dir() => Ok(dir),
+        Ok(_) => CommandError::NotADirectory { dir }.into(),
+        Err(error) if error.kind() == ErrorKind::NotFound => dir
+            .parent()
+            .map(|parent| match parent.as_os_str().is_empty() {
+                true => Path::new("."),
+                false => parent,
+            })
+            .filter(|parent| parent.is_dir())
+            .ok_or(CommandError::NoParent { dir }),
+        Err(error) => CommandError::NoDirectory { dir, error }.into(),
     }
 }
 

@@ -76,12 +76,8 @@ pub fn token(var: impl Fn(&str) -> Option<OsString>) -> Option<String> {
         let value = var(name)?;
         match value.into_string() {
             Ok(token) => Some(token).filter(|token| !token.is_empty()),
-            Err(value) => {
-                tracing::warn!(
-                    name,
-                    bytes = value.len(),
-                    "the activation token is not UTF-8, so rappel drops it"
-                );
+            Err(_) => {
+                eprintln!("rappel: {name} is not UTF-8, so rappel drops the activation token");
                 None
             }
         }

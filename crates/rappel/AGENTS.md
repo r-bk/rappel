@@ -414,13 +414,19 @@ The binary (vision 6.1): it wires the library crates together. The root
   `rappel run` from `/usr/bin`, where a package would put it, and the
   desktop file runs `rappel show`, and
   `cargo xtask install-dev` points them at its copy in `~/.local/bin`.
-- Logs go to stderr. `RAPPEL_LOG` sets the filter, and the default is
-  `warn`. Release builds compile `debug` and `trace` out (vision 16.1).
-  When `RAPPEL_LOG` is unset, `Settings::load` and `Settings::reload`
-  hand `log-level` to `Logging::set_level` once they have read the file,
-  before they log the file and its problems, so that they follow it. A `RAPPEL_LOG` that does not
-  parse still wins, with `warn`. The reload raises the level of the `log`
-  crate too
+- `rappel run` alone logs: `stay` starts `Logging` before `start`. The
+  other commands log nothing. They fail with `CommandError`, whose text
+  carries the cause, and `main` prints it once, as `rappel: ` and its
+  text, with control characters escaped; `report` prints a failed write of
+  clap's help the same way. A warning, such as an activation token that is
+  not UTF-8, prints a line of its own, and the command goes on. Logs go to
+  stderr. `RAPPEL_LOG` sets the filter, and the default is `warn`. Release
+  builds compile `debug` and `trace` out (vision 16.1). When `RAPPEL_LOG`
+  is unset, `Settings::load` and `Settings::reload` hand `log-level` to
+  `Logging::set_level` once they have read the file, before they log the
+  file and its problems, so that they follow it. A `RAPPEL_LOG` that does
+  not parse still wins, with `warn`. The reload raises the level of the
+  `log` crate too
   ([reload.rs](https://github.com/tokio-rs/tracing/blob/tracing-subscriber-0.3.23/tracing-subscriber/src/reload.rs#L321-L328)),
   so crates that log through it, such as wgpu, follow. A part of
   `log-level` without a level, or with an empty one, is a problem:

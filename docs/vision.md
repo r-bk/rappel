@@ -1400,9 +1400,12 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   in which every part names a level. `RAPPEL_LOG` wins when it is set, so
   that one run can be debugged without editing the file. The process that
   reads the file follows `log-level` from the moment it has read it; the
-  lines before, such as those of the command line, and forwarded commands,
-  which read no file, follow `RAPPEL_LOG` or the default. The default level
-  is `warn`.
+  lines before follow `RAPPEL_LOG` or the default. The default level is
+  `warn`.
+- Only `rappel run` logs. The other commands return at once and log
+  nothing: a failure prints one line on stderr, `rappel: ` and the error
+  with its cause, such as the D-Bus error that a running rappel answered,
+  and `RAPPEL_LOG` changes nothing for them.
 - Per-byte, per-glyph and per-frame code logs at `trace` at most. Release
   builds compile `debug` and `trace` out with tracing's
   `release_max_level_info` feature, so those statements cost nothing there.

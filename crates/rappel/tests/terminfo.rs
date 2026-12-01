@@ -91,7 +91,7 @@ fn describes_what_rappel_supports() {
 // rappel runs tic without sudo: one that exists, and one that does not
 // yet, such as a first ~/.terminfo, which tic makes. Simulates too a path
 // whose parent is missing and a path to a file, which rappel refuses
-// before it runs tic.
+// before it runs tic, and a PATH without tic.
 #[test]
 fn installs_the_entry() {
     let install = |dir: &Path| {
@@ -116,20 +116,38 @@ fn installs_the_entry() {
         assert_eq!(tput(dir, &["Smol"]), Some(b"\x1b[53m".to_vec()));
     }
     // A path under a missing directory, and a path to a file, fail with
-    // their reason, and nothing is made.
+    // one line that names the path and their reason, and nothing is made.
     let deeper = root.join("missing/deeper");
     let file = root.join("file");
     fs::write(&file, b"").unwrap();
-    for dir in [&deeper, &file] {
+    let cases = [
+        (
+            &deeper,
+            format!("rappel: neither {deeper:?} nor its parent is a directory\n"),
+        ),
+        (&file, format!("rappel: {file:?} is not a directory\n")),
+    ];
+    for (dir, wanted) in cases {
         let output = install(dir);
         assert!(!output.status.success(), "{output:?}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains("rappel: rappel cannot use the directory for the terminfo entry"),
-            "{stderr}"
-        );
+        assert_eq!(String::from_utf8_lossy(&output.stderr), wanted);
     }
     assert!(!root.join("missing").exists());
     assert!(fs::metadata(&file).unwrap().is_file());
+    // Without tic on the PATH, rappel names the program it cannot start,
+    // and the error of the system, on one line.
+    let output = Command::new(RAPPEL)
+        .args(["terminfo", "install"])
+        .arg(&root)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.starts_with("rappel: rappel cannot start tic: "),
+        "{stderr}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
     fs::remove_dir_all(&root).unwrap();
 }
