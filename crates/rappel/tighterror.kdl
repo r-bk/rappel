@@ -2,8 +2,47 @@ module errors {
     category Args {
         error NO_SUCH_FILE display="the file that --config names does not exist"
     }
-    category Instance {
+    category Command {
+        spec { category-type #true }
         error NOT_STARTED display="no running rappel took the command, and the session bus started none; rappel run starts one"
+        error BUS_FAILED display="the command cannot reach the running rappel" {
+            spec { format "{error}" }
+            field error type="rappel_linux::errors::BusError"
+        }
+        error WRITE_FAILED display="rappel cannot write to its standard output" {
+            spec { format "rappel cannot write to its standard output: {error}" }
+            field error type="std::io::Error"
+        }
+        error NOT_A_DIRECTORY display="the path for the terminfo entry is not a directory" {
+            spec { format "{dir:?} is not a directory" }
+            field dir type="&'a std::path::Path"
+        }
+        error NO_PARENT display="the directory for the terminfo entry has no parent" {
+            spec { format "neither {dir:?} nor its parent is a directory" }
+            field dir type="&'a std::path::Path"
+        }
+        error NO_DIRECTORY display="rappel cannot read the directory for the terminfo entry" {
+            spec { format "rappel cannot read {dir:?}: {error}" }
+            field dir type="&'a std::path::Path"
+            field error type="std::io::Error"
+        }
+        error NO_TIC display="rappel cannot start tic" {
+            spec { format "rappel cannot start {program}: {error}" }
+            field program type="String"
+            field error type="std::io::Error"
+        }
+        error TIC_INPUT_FAILED display="rappel cannot hand the terminfo entry to tic" {
+            spec { format "rappel cannot hand the terminfo entry to tic: {error}" }
+            field error type="std::io::Error"
+        }
+        error TIC_FAILED display="tic did not install the terminfo entry" {
+            spec { format "tic did not install the terminfo entry: {status}" }
+            field status type="std::process::ExitStatus"
+        }
+        error TIC_LOST display="rappel cannot wait for tic" {
+            spec { format "rappel cannot wait for tic: {error}" }
+            field error type="std::io::Error"
+        }
     }
     category Shell {
         error SHELL_EXITS_AT_ONCE display="the shell exits within a second of its start"
@@ -13,14 +52,6 @@ module errors {
             wrap-error-type rappel_config::errors::Error
             wrap-kind-type rappel_config::errors::ErrorKind
         }
-    }
-    category Output {
-        error WRITE_FAILED display="rappel cannot write to its standard output"
-    }
-    category Terminfo {
-        error NO_DIRECTORY display="rappel cannot use the directory for the terminfo entry"
-        error NO_TIC display="rappel cannot start tic"
-        error TIC_FAILED display="tic did not install the terminfo entry"
     }
     category Io {
         error NO_EVENTFD display="the IO thread cannot be woken"

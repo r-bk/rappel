@@ -14,6 +14,8 @@ The maintainer asked for:
 - one command that stays running, which the systemd unit uses, so that
   every other command returns at once. Window mode becomes an option of
   that command.
+- logs in that command alone: every other command prints what fails on
+  stderr, with its cause, as a command line program does.
 
 `command-line.md` kept the hand-written parser for 0.5.0, for clap's
 status 2, its rule for repeated options and options before a command. The
@@ -45,7 +47,17 @@ maintainer now takes clap's look and feel on purpose, these included.
    no tab that printed while hidden was marked on the next show after a
    hide.
 
-Each step is a pull request, the second stacked on the first. The
+3. **Logs in rappel run alone.** `rappel run` starts the logging, and the
+   other commands start none. They fail with `CommandError`, a category
+   type whose errors carry their cause, such as the `std::io::Error` of a
+   failed write or the path of the terminfo directory, and `main` prints
+   it once, as `rappel: ` and its text. `rappel_linux::forward` fails with
+   `BusError`, whose errors carry the `zbus::Error` behind them, such as
+   the name and the text of the D-Bus error that the bus or the running
+   rappel answered, rather than log it. `rappel-linux` serves `rappel`
+   alone, so a zbus type in its API binds no other user.
+
+Each step is a pull request, each stacked on the one before. The
 changelog records them with the next release.
 
 ## Decisions and their reasons
@@ -65,6 +77,9 @@ changelog records them with the next release.
 | `rappel run`, not `serve`                        | Chosen by the maintainer: `serve --window` reads badly. In other terminals `start` or `run` with a program runs that program ([wezterm start](https://wezterm.org/cli/start.html)), so a later command that opens a tab with a program takes another name                                                                                                |
 | Plain `rappel` prints the help                   | Chosen by the maintainer: it talks to no running rappel. clap's `arg_required_else_help` ([Command::arg_required_else_help](https://docs.rs/clap/4.6.7/clap/struct.Command.html#method.arg_required_else_help)) prints the help before any other check ([validator.rs](https://docs.rs/clap_builder/4.6.7/src/clap_builder/parser/validator.rs.html#29)) |
 | The category type rule of AGENTS.md stays        | It holds for any value that the user gives; only its example named the command line                                                                                                                                                                                                                                                                      |
+| Logs in `rappel run` alone                       | Chosen by the maintainer: a command that returns at once prints what fails as a command line program does, and only the command that stays has a log worth filtering                                                                                                                                                                                     |
+| The cause of an error in a category type         | A category type carries fields, which `?` drops when it makes an `Error` ([Fields](https://docs.rs/tighterror/0.0.25/tighterror/#fields)), so the caller prints one line with the cause                                                                                                                                                                  |
+| `zbus::Error` as the field of `BusError`         | Chosen by the maintainer. zbus makes the error anyway; an error reply becomes one with a copy of its name and its text, and keeps the reply ([error.rs](https://docs.rs/zbus/6.2.1/src/zbus/error.rs.html#382-398)). It prints as the name of the D-Bus error and the text ([error.rs](https://docs.rs/zbus/6.2.1/src/zbus/error.rs.html#247-249))       |
 
 ## Hidden behaviour changes
 
@@ -130,6 +145,26 @@ Step 2:
   start-up numbers do not compare with earlier runs, such as those of
   `docs/plans/terminal.md`.
 
+Step 3:
+
+- `show`, `toggle`, `quit`, `restart`, `about`, `version`, `terminfo` and
+  `config defaults` log nothing, whatever `RAPPEL_LOG` says. Their info
+  lines go, such as `no rappel runs, so there is nothing to quit` and
+  `no rappel runs, so rappel restart starts one, hidden`.
+- A failure of those commands prints one line with its cause, its
+  control characters escaped, such as
+  `rappel: the command cannot reach the running rappel:
+  org.freedesktop.DBus.Error.UnknownMethod: ...` or
+  `rappel: "/x" is not a directory`, where a warning line with the cause
+  came before a line without it.
+- An activation token that is not UTF-8 prints a line that names its
+  variable, where it logged a warning.
+- A bus that closes the connection before the answer fails with its own
+  text, `the session bus closed the connection before the answer`, where
+  it read as `the command cannot reach the running rappel`.
+- `rappel run` logs a D-Bus thread that stops without an answer as
+  `NO_REPLY` reads, a timeout, where it named the stop.
+
 ## Steps
 
 1. `rbk-clap`: `app: parse the command line with clap`, and
@@ -138,3 +173,5 @@ Step 2:
    hidden`, and `app: add the run and show commands` with the user unit,
    the D-Bus service file, the desktop file, `measure`, the tests and the
    docs.
+3. `rbk-stderr`: `linux: return the D-Bus error of a failed command`, and
+   `app: log only in rappel run` with the tests and the docs.

@@ -113,9 +113,10 @@ fn starts_through_the_bus_when_none_runs() {
     let mut session = session(1);
     install_service(&session);
     pass_env(&mut session);
-    // rappel quit finds no rappel, and the bus starts none.
+    // rappel quit finds no rappel, prints nothing, and the bus starts
+    // none.
     assert!(run(&mut session, "quit", &["quit"], None).success());
-    assert!(log(&session, "quit").contains("no rappel runs"));
+    assert_eq!(log(&session, "quit"), "");
     assert!(!log(&session, "session-bus").contains("rappel owns its name"));
     // rappel toggle has the bus start rappel, which shows the band.
     assert!(run(&mut session, "toggle", &["toggle"], None).success());
@@ -188,5 +189,5 @@ fn runs_the_actions_of_the_desktop_file() {
         })
         .unwrap();
     assert!(run(&mut session, "after", &["quit"], None).success());
-    assert!(log(&session, "after").contains("no rappel runs"));
+    assert_eq!(log(&session, "after"), "");
 }

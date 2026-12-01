@@ -62,7 +62,7 @@ use crate::{
     blink::Blink,
     clicks::TabClicks,
     closing::{Answer, Closer, Closing, busy_tabs},
-    errors::{Error, kind::*},
+    errors::{CommandError, Error, kind::*},
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, REACH, padded},
     links::Linker,
@@ -158,28 +158,49 @@ enum AfterExit {
 }
 
 fn main() -> ExitCode {
-    let logging = Logging::start();
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(e) => return report(&e),
     };
-    let result = match &cli.command {
-        Command::Run(options) => start(options, &logging),
-        Command::Show => ask(Request::Show).map(|()| Ending::Exit),
-        Command::Toggle => ask(Request::Toggle).map(|()| Ending::Exit),
-        Command::Quit => end(Request::Quit).map(|()| Ending::Exit),
-        Command::Restart => end(Request::Restart(None)).map(|()| Ending::Exit),
-        Command::About => print_about().map(|()| Ending::Exit),
-        Command::Version => print_version().map(|()| Ending::Exit),
-        Command::Terminfo { command: None } => print_terminfo().map(|()| Ending::Exit),
+    let done = match &cli.command {
+        Command::Run(options) => return stay(options),
+        Command::Show => ask(Request::Show),
+        Command::Toggle => ask(Request::Toggle),
+        Command::Quit => end(Request::Quit),
+        Command::Restart => end(Request::Restart(None)),
+        Command::About => print_about(),
+        Command::Version => print_version(),
+        Command::Terminfo { command: None } => print_terminfo(),
         Command::Terminfo {
             command: Some(TerminfoCommand::Install { dir }),
-        } => terminfo::install(dir).map(|()| Ending::Exit),
+        } => terminfo::install(dir),
         Command::Config {
             command: ConfigCommand::Defaults,
-        } => print_defaults().map(|()| Ending::Exit),
+        } => print_defaults(),
     };
-    match result {
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("rappel: {}", plain(&e.to_string()));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn plain(text: &str) -> String {
+    let mut line = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c.is_control() {
+            true => line.extend(c.escape_default()),
+            false => line.push(c),
+        }
+    }
+    line
+}
+
+fn stay(options: &Options) -> ExitCode {
+    let logging = Logging::start();
+    match start(options, &logging) {
         Ok(Ending::Exit) => ExitCode::SUCCESS,
         Ok(Ending::Restart) => {
             tracing::info!(
@@ -188,10 +209,8 @@ fn main() -> ExitCode {
             );
             ExitCode::from(RESTART_STATUS)
         }
-        Err(e) => match &cli.command {
-            Command::Run(Options {
-                config: Some(path), ..
-            }) if e.kind() == NO_SUCH_FILE => missing(path),
+        Err(e) => match &options.config {
+            Some(path) if e.kind() == NO_SUCH_FILE => missing(path),
             _ => {
                 eprintln!("rappel: {e}");
                 ExitCode::FAILURE
@@ -221,56 +240,36 @@ fn report(e: &clap::Error) -> ExitCode {
         (true, _) => ExitCode::from(MISTAKE_STATUS),
         (false, Ok(())) => ExitCode::SUCCESS,
         (false, Err(error)) => {
-            tracing::warn!(%error, "cannot print the help or the version");
-            let e: Error = WRITE_FAILED.into();
-            eprintln!("rappel: {e}");
+            eprintln!("rappel: {}", CommandError::WriteFailed { error });
             ExitCode::FAILURE
         }
     }
 }
 
-fn print_defaults() -> Result<(), Error> {
+fn print(text: &str) -> Result<(), CommandError<'static>> {
     std::io::stdout()
-        .write_all(DEFAULTS.as_bytes())
-        .map_err(|error| {
-            tracing::warn!(%error, "cannot print the default settings");
-            WRITE_FAILED
-        })?;
-    Ok(())
+        .write_all(text.as_bytes())
+        .map_err(|error| CommandError::WriteFailed { error })
 }
 
-fn print_about() -> Result<(), Error> {
+fn print_defaults() -> Result<(), CommandError<'static>> {
+    print(DEFAULTS)
+}
+
+fn print_about() -> Result<(), CommandError<'static>> {
     let text: String = version::about(TITLE)
         .iter()
         .map(|line| version::text(line) + "\n")
         .collect();
-    std::io::stdout()
-        .write_all(text.as_bytes())
-        .map_err(|error| {
-            tracing::warn!(%error, "cannot print the lines of About");
-            WRITE_FAILED
-        })?;
-    Ok(())
+    print(&text)
 }
 
-fn print_version() -> Result<(), Error> {
-    std::io::stdout()
-        .write_all(format!("{}\n", version::VERSION).as_bytes())
-        .map_err(|error| {
-            tracing::warn!(%error, "cannot print the version");
-            WRITE_FAILED
-        })?;
-    Ok(())
+fn print_version() -> Result<(), CommandError<'static>> {
+    print(&format!("{}\n", version::VERSION))
 }
 
-fn print_terminfo() -> Result<(), Error> {
-    std::io::stdout()
-        .write_all(rappel_vt::terminfo().as_bytes())
-        .map_err(|error| {
-            tracing::warn!(%error, "cannot print the terminfo entry");
-            WRITE_FAILED
-        })?;
-    Ok(())
+fn print_terminfo() -> Result<(), CommandError<'static>> {
+    print(&rappel_vt::terminfo())
 }
 
 fn start(options: &Options, logging: &Logging) -> Result<Ending, Error> {
@@ -297,40 +296,27 @@ fn start(options: &Options, logging: &Logging) -> Result<Ending, Error> {
     run(options, logging, settings, watch, resident)
 }
 
-fn ask(request: Request) -> Result<(), Error> {
+fn ask(request: Request) -> Result<(), CommandError<'static>> {
     let token = args::token(|name| std::env::var_os(name));
-    if forward(request, token)? == Forwarded::Done {
-        return Ok(());
+    match forward(request, token)? {
+        Forwarded::Done => Ok(()),
+        Forwarded::NoResident => CommandError::NotStarted.into(),
     }
-    tracing::info!(
-        ?request,
-        "the session bus started no rappel for the command"
-    );
-    NOT_STARTED.into()
 }
 
-fn end(request: Request) -> Result<(), Error> {
+fn end(request: Request) -> Result<(), CommandError<'static>> {
     let token = args::token(|name| std::env::var_os(name));
-    if forward(request, token)? == Forwarded::Done {
+    if forward(request, token)? == Forwarded::Done || request == Request::Quit {
         return Ok(());
     }
-    if request == Request::Quit {
-        tracing::info!("no rappel runs, so there is nothing to quit");
-        return Ok(());
+    match forward(Request::Hide, None)? {
+        Forwarded::Done => Ok(()),
+        Forwarded::NoResident => CommandError::NotStarted.into(),
     }
-    tracing::info!("no rappel runs, so rappel restart starts one, hidden");
-    if forward(Request::Hide, None)? == Forwarded::NoResident {
-        tracing::warn!("the session bus started no rappel for the call");
-        return NOT_STARTED.into();
-    }
-    Ok(())
 }
 
-fn forward(request: Request, token: Option<String>) -> Result<Forwarded, rappel_linux::Error> {
-    rappel_linux::forward(APP_ID, request, token).map_err(|e| {
-        tracing::warn!("{e}");
-        e.into()
-    })
+fn forward(request: Request, token: Option<String>) -> Result<Forwarded, CommandError<'static>> {
+    rappel_linux::forward(APP_ID, request, token).map_err(|error| CommandError::BusFailed { error })
 }
 
 fn run(
@@ -2530,6 +2516,21 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    // Exercises the line that a failed command prints.
+    // Simulates the text of a D-Bus error that the owner of rappel's name
+    // chose, with an escape sequence and a line break: they print as
+    // escapes, so the line can neither drive the terminal nor become two.
+    #[test]
+    fn prints_control_characters_as_escapes() {
+        assert_eq!(
+            plain("refused: \u{1b}[2Jgone\nnow"),
+            "refused: \\u{1b}[2Jgone\\nnow"
+        );
+        // Other text, such as a path in quotes, prints as it is.
+        let path = "\"/x\u{e9}\" is not a directory";
+        assert_eq!(plain(path), path);
+    }
 
     // Exercises how long synchronized output holds frames back.
     // Simulates a program that sets mode 2026 and resets it within the

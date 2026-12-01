@@ -110,25 +110,27 @@ fn prints_the_name_and_version() {
 
 // Exercises the help and the version that clap prints, to an output that
 // takes nothing.
-// Simulates rappel --help and rappel --version with stdout on /dev/full:
-// rappel names the failed write and exits with failure, as its own
-// commands do.
+// Simulates rappel --help, rappel --version and rappel version with stdout
+// on /dev/full: rappel prints one line that names the failed write and its
+// cause, and exits with failure.
 #[test]
 fn fails_when_it_cannot_print_the_help() {
-    for arg in ["--help", "--version"] {
+    for arg in ["--help", "--version", "version"] {
         // Run rappel with stdout on a device whose writes all fail.
         let full = std::fs::OpenOptions::new()
             .write(true)
             .open("/dev/full")
             .unwrap();
         let output = rappel().arg(arg).stdout(full).output().unwrap();
-        // It fails and names the write.
+        // It fails and names the write, with the error of the device after
+        // it, on one line.
         assert_eq!(output.status.code(), Some(1), "{arg} {output:?}");
         let text = String::from_utf8(output.stderr).unwrap();
         assert!(
-            text.contains("rappel: rappel cannot write to its standard output"),
+            text.starts_with("rappel: rappel cannot write to its standard output: "),
             "{arg} {text}"
         );
+        assert_eq!(text.lines().count(), 1, "{arg} {text}");
     }
 }
 
@@ -326,7 +328,9 @@ fn rejects_a_config_file_that_cannot_be_read() {
 // Simulates a session without a bus that rappel can reach: rappel run,
 // with and without a config file, rappel show, rappel toggle, rappel quit
 // and rappel restart each name the error and exit with failure, without
-// the usage, and without reading the config file that does not exist.
+// the usage, and without reading the config file that does not exist. The
+// commands other than run print that line alone, with the reason of the
+// bus after the error.
 #[test]
 fn needs_the_session_bus() {
     let missing = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/missing.kdl");
@@ -349,5 +353,46 @@ fn needs_the_session_bus() {
             "{args:?} {text}"
         );
         assert!(!text.contains("Usage:"), "{args:?} {text}");
+        // A command other than run logs nothing: it prints one line, which
+        // carries the reason of the bus after the error.
+        if args[0] != "run" {
+            assert_eq!(text.lines().count(), 1, "{args:?} {text}");
+            assert!(
+                text.starts_with("rappel: rappel cannot connect to the session bus: "),
+                "{args:?} {text}"
+            );
+        }
     }
+}
+
+// Exercises an activation token that is not UTF-8.
+// Simulates a launcher that hands rappel show a token of invalid bytes, in
+// a session without a bus: rappel names the variable, drops the token, and
+// goes on to the call, which fails on the bus.
+#[test]
+fn drops_a_token_that_is_not_utf8() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    // Run rappel show with a token of bytes that are not UTF-8.
+    let output = rappel()
+        .arg("show")
+        .env("XDG_ACTIVATION_TOKEN", OsString::from_vec(vec![b't', 0xff]))
+        .env_remove("DESKTOP_STARTUP_ID")
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    // The first line names the variable, and the second is the error of
+    // the bus.
+    let text = String::from_utf8(output.stderr).unwrap();
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("rappel: XDG_ACTIVATION_TOKEN is not UTF-8, so rappel drops the activation token")
+    );
+    assert!(
+        lines.next().is_some_and(
+            |line| line.starts_with("rappel: rappel cannot connect to the session bus: ")
+        ),
+        "{text}"
+    );
+    assert_eq!(lines.next(), None, "{text}");
 }
