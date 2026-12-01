@@ -3,6 +3,28 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Help of each command.** `rappel help <command>` and
+  `rappel <command> --help` print the help of that command, such as
+  `rappel help terminfo`. `rappel -V` and `rappel --version` print the
+  name and the version, such as `rappel 0.6.0`, where `rappel version`
+  prints the version alone.
+
+### Changed
+
+- The command line follows the conventions of most Rust programs. A
+  mistake prints, for example,
+  `error: unexpected argument '--tabs' found`, a tip when one applies,
+  the usage and a pointer to `--help`, and exits with status 2 rather
+  than 1. A misspelled command gets a suggestion, such as `toggle` for
+  `toggel`. An option given twice, such as `--config`, is a mistake,
+  where the last one won, and so is an empty path or one that starts
+  with a single `-`, such as `--config -a.kdl`. `--config=<path>` works
+  too. On a terminal the help and the errors are colored.
+
 ## [0.5.0] - 2026-11-30
 
 ### Added
@@ -212,6 +234,7 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.5.0...HEAD
 [0.5.0]: https://github.com/r-bk/rappel/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/r-bk/rappel/compare/0.3.1...0.4.0
 [0.3.1]: https://github.com/r-bk/rappel/compare/0.3.0...0.3.1
