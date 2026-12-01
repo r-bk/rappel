@@ -9,7 +9,7 @@ the bytes that each key sends are listed in `docs/sequences.md`; the guide
 points to both. `docs/rendering.md` tells the other half: how rappel draws.
 
 rappel is in milestone M3 (vision 21). Today a key goes to the shell that
-runs in the band, or in the window of `rappel --window`, and the terminal
+runs in the band, or in the window of `rappel run --window`, and the terminal
 plan, `docs/plans/terminal.md`, brings
 the rest of the milestone; "plan step" below means a step of that plan.
 Where a part is not built yet, the guide says so.
@@ -821,7 +821,7 @@ GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
    user picked, as a text such as `Press F12`
    ([globalshortcuts.c](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/51.0/src/globalshortcuts.c#L325-L382)),
    which rappel logs.
-   `rappel --window` binds none, since GNOME shows and hides its window
+   `rappel run --window` binds none, since GNOME shows and hides its window
    as any other.
 2. The D-Bus thread of `rappel-linux` waits for the portal's `Activated`
    signal, sent when the key goes down, and `Deactivated`, sent when it
@@ -859,7 +859,7 @@ answers the call, then hands the request to the main loop as the hotkey's
 (`claim` in the same file). A custom shortcut passes no token, so a band
 that shows behind another window gets a new window, which GNOME Shell
 gives the focus (vision 8.4). When no rappel runs, the session bus starts
-`rappel --hidden` through rappel's D-Bus service file, by way of its
+`rappel run` through rappel's D-Bus service file, by way of its
 systemd user unit where the bus can, and hands it the call.
 
 ## One key press, step by step

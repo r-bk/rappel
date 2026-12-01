@@ -17,10 +17,6 @@ use rappel_harness::{Session, reference};
 const KEY_A: u32 = 30;
 const LAUNCH_ENDS: Duration = Duration::from_secs(10);
 
-fn no_args() -> [&'static str; 0] {
-    []
-}
-
 fn log(session: &Session, name: &str) -> String {
     fs::read_to_string(session.dir().join("log").join(name)).unwrap()
 }
@@ -47,10 +43,12 @@ fn rappel_windows(session: &Session) -> usize {
         .count()
 }
 
-// Exercises a second rappel while one runs.
-// Simulates a user who hides the band with rappel toggle and starts rappel
-// again: the second process shows the band of the first and exits, so the
-// session keeps one band and one shell.
+// Exercises the commands of a second process while rappel runs.
+// Simulates a user who hides the band with rappel toggle, shows it with
+// rappel show, and runs rappel run again, once with --config: show shows
+// the band of the running rappel and exits, and run finds it and exits,
+// warning that it ignores the file, so the session keeps one band and one
+// shell.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn shows_the_band_of_the_running_rappel() {
@@ -60,16 +58,23 @@ fn shows_the_band_of_the_running_rappel() {
     // rappel toggle hides the band of the first rappel, and exits.
     assert!(run(&mut session, "toggle", &["toggle"], None).success());
     band.wait_hidden(&mut session);
-    // A second rappel shows that band, with the focus, and exits. The
-    // file that its --config names does not exist, and it warns that the
-    // running rappel ignores it.
-    let args = ["--config", "/nonexistent/config.kdl"];
-    assert!(run(&mut session, "second", &args, None).success());
+    // rappel show shows that band, with the focus, and exits.
+    assert!(run(&mut session, "show", &["show"], None).success());
     band.wait_shown(&mut session);
-    assert!(log(&session, "second").contains("ignores --config"));
-    // A hidden start finds the running rappel and exits.
-    assert!(run(&mut session, "hidden", &["--hidden"], None).success());
-    assert!(log(&session, "hidden").contains("another rappel runs"));
+    // The hidden start began its shell at a grid estimated from the whole
+    // monitor, and the first show gave the tabs the grid of the work area,
+    // below the top bar.
+    assert!(logged(session.dir(), "the tabs take a new grid"));
+    // A second rappel run finds the running rappel and exits.
+    assert!(run(&mut session, "second", &["run"], None).success());
+    assert!(log(&session, "second").contains("another rappel runs"));
+    // One with --config exits too, and warns that it ignores the file.
+    let other = session.dir().join("other.kdl");
+    std::fs::write(&other, "").unwrap();
+    let args = ["run", "--config", other.to_str().unwrap()];
+    assert!(run(&mut session, "third", &args, None).success());
+    assert!(log(&session, "third").contains("WARN"));
+    assert!(log(&session, "third").contains("ignores --config"));
     // The first rappel still runs, with the only window of rappel.
     assert!(!band.rappel.has_exited());
     assert_eq!(rappel_windows(&session), 1);
@@ -106,10 +111,11 @@ fn answers_the_calls_of_a_launcher() {
     band.wait_shown(&mut session);
 }
 
-// Exercises a start with an activation token.
-// Simulates a launch from the dock, which hands rappel a token: rappel
-// activates its window with it, which completes the startup sequence of
-// the launch at once, rather than when Mutter gives up on it after 15 s.
+// Exercises a show with an activation token.
+// Simulates a launch from the dock, which hands rappel show a token: the
+// running rappel activates its window with it, which completes the startup
+// sequence of the launch at once, rather than when Mutter gives up on it
+// after 15 s.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn ends_the_launch_that_started_it() {
@@ -207,7 +213,7 @@ fn starts_hidden_with_its_shell() {
         .spawn_with_env(
             "rappel",
             env!("CARGO_BIN_EXE_rappel"),
-            ["--hidden"],
+            ["run"],
             [
                 ("VK_DRIVER_FILES", lavapipe()),
                 ("SHELL", sample()),
@@ -241,9 +247,8 @@ fn starts_hidden_with_its_shell() {
 }
 
 // Exercises two starts at once.
-// Simulates two launches of rappel that race for the name: one becomes
-// the resident and shows the band, the other forwards its command to it
-// and exits, so one band shows.
+// Simulates two rappel runs that race for the name: one takes it and runs
+// the band, the other exits, so one band shows on the next rappel show.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn leaves_one_band_after_two_starts_at_once() {
@@ -259,19 +264,20 @@ fn leaves_one_band_after_two_starts_at_once() {
     };
     let rappel = env!("CARGO_BIN_EXE_rappel");
     let mut first = session
-        .spawn_with_env("first", rappel, no_args(), vars())
+        .spawn_with_env("first", rappel, ["run"], vars())
         .unwrap();
     let mut second = session
-        .spawn_with_env("second", rappel, no_args(), vars())
+        .spawn_with_env("second", rappel, ["run"], vars())
         .unwrap();
-    // One of them exits with success, and the other shows the band with
-    // the focus.
+    // One of them exits with success, and rappel show shows the band of
+    // the other with the focus.
     let status = session
         .wait_for("one rappel to exit", |_| {
             Ok(first.exit_status().or_else(|| second.exit_status()))
         })
         .unwrap();
     assert!(status.success());
+    assert!(run(&mut session, "show", &["show"], None).success());
     session
         .wait_for("the band to show", |session| focused(session, APP_ID))
         .unwrap();
@@ -283,8 +289,9 @@ fn leaves_one_band_after_two_starts_at_once() {
 
 // Exercises a start right after rappel quit.
 // Simulates a user who restarts rappel by hand: the quitting rappel gives
-// up its name before it answers, so the new rappel finds none running,
-// becomes the resident and shows its band, while the old one ends.
+// up its name before it answers, so the new rappel run finds none
+// running and takes the name, and rappel show shows its band, while the
+// old one ends.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn starts_again_right_after_a_quit() {
@@ -297,7 +304,7 @@ fn starts_again_right_after_a_quit() {
         .spawn_with_env(
             "next",
             env!("CARGO_BIN_EXE_rappel"),
-            no_args(),
+            ["run"],
             [
                 ("VK_DRIVER_FILES", lavapipe()),
                 ("SHELL", sample()),
@@ -305,12 +312,21 @@ fn starts_again_right_after_a_quit() {
             ],
         )
         .unwrap();
-    // The old rappel exits, and the new one shows a band of its own with
-    // the focus, and keeps running.
+    // The old rappel exits, and the new one takes the name, shows a band
+    // of its own with the focus, and keeps running.
     let status = session
         .wait_for("the old rappel to exit", |_| Ok(band.rappel.exit_status()))
         .unwrap();
     assert!(status.success());
+    session
+        .wait_for("the new rappel to own its name", |session| {
+            assert!(!next.has_exited(), "the new rappel exited");
+            Ok(log(session, "next")
+                .contains("rappel owns its name")
+                .then_some(()))
+        })
+        .unwrap();
+    assert!(run(&mut session, "show", &["show"], None).success());
     session
         .wait_for("the new band to show", |session| {
             assert!(!next.has_exited(), "the new rappel exited");
@@ -433,7 +449,7 @@ fn asks_before_it_restarts_over_a_busy_tab() {
     assert!(!rappel.has_exited(), "rappel exited");
 }
 
-// Exercises rappel restart while no rappel runs.
+// Exercises rappel restart, show and toggle while no rappel runs.
 // Simulates a session bus that cannot start rappel, then one with a
 // service file for rappel's name, as cargo xtask install-dev installs.
 #[test]
@@ -441,13 +457,17 @@ fn asks_before_it_restarts_over_a_busy_tab() {
 fn starts_a_hidden_rappel_on_restart_when_none_runs() {
     logs();
     let mut session = session(1);
-    // Without a service file the bus starts no rappel, and rappel restart
-    // fails with a word on why.
-    assert!(!run(&mut session, "unknown", &["restart"], None).success());
-    assert!(log(&session, "unknown").contains("the session bus started none"));
+    // Without a service file the bus starts no rappel, and rappel restart,
+    // show and toggle fail with a word on why, and start no band.
+    for command in ["restart", "show", "toggle"] {
+        let name = format!("unknown-{command}");
+        assert!(!run(&mut session, &name, &[command], None).success());
+        assert!(log(&session, &name).contains("the session bus started none"));
+    }
+    assert_eq!(rappel_windows(&session), 0);
     // With one, the bus starts rappel hidden for the call.
     let service = format!(
-        "[D-BUS Service]\nName={APP_ID}\nExec=/usr/bin/env VK_DRIVER_FILES={} RAPPEL_LOG=info {} --hidden\n",
+        "[D-BUS Service]\nName={APP_ID}\nExec=/usr/bin/env VK_DRIVER_FILES={} RAPPEL_LOG=info {} run\n",
         lavapipe().to_string_lossy(),
         env!("CARGO_BIN_EXE_rappel"),
     );

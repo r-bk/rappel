@@ -2,7 +2,7 @@
 Type=Application
 Name=rappel
 Comment=GPU-accelerated drop-down terminal
-Exec=rappel
+Exec=rappel show
 Icon=io.rbk.rappel
 Terminal=false
 Categories=System;TerminalEmulator;

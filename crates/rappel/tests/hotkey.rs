@@ -386,7 +386,7 @@ fn keeps_running_when_the_user_refuses_the_hotkey() {
         .spawn_with_env(
             "rappel",
             env!("CARGO_BIN_EXE_rappel"),
-            ["--hidden"],
+            ["run"],
             [
                 ("VK_DRIVER_FILES", lavapipe()),
                 ("SHELL", sample()),
@@ -435,7 +435,7 @@ fn keeps_running_when_the_portal_stops() {
         .spawn_with_env(
             "rappel",
             env!("CARGO_BIN_EXE_rappel"),
-            ["--hidden"],
+            ["run"],
             [
                 ("VK_DRIVER_FILES", lavapipe()),
                 ("SHELL", sample()),
@@ -493,7 +493,7 @@ fn keeps_running_when_the_portal_stops_before_it_answers() {
         .spawn_with_env(
             "rappel",
             env!("CARGO_BIN_EXE_rappel"),
-            ["--hidden"],
+            ["run"],
             [
                 ("VK_DRIVER_FILES", lavapipe()),
                 ("SHELL", sample()),

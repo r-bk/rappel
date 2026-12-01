@@ -236,7 +236,7 @@ fn leaves_the_tabs_of_a_hidden_start_unmarked() {
         .into_iter()
         .chain([("RAPPEL_LOG", "info".into())]);
     band.rappel = session
-        .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["--hidden"], env)
+        .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["run"], env)
         .unwrap();
     let dir = session.dir().to_owned();
     session

@@ -1,5 +1,6 @@
 use std::{
     ffi::OsString,
+    fs,
     path::PathBuf,
     thread,
     time::{Duration, Instant},
@@ -16,6 +17,8 @@ const SETTLE: Duration = Duration::from_secs(1);
 const QUIET: Duration = Duration::from_millis(300);
 const STRIP: i32 = 32;
 const POLL: Duration = Duration::from_millis(100);
+const LOG_POLL: Duration = Duration::from_millis(1);
+const READY: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Subject {
@@ -31,6 +34,13 @@ pub struct Subject {
 pub struct Workload {
     pub args: Vec<OsString>,
     pub env: Vec<(&'static str, OsString)>,
+    pub then: Option<Then>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Then {
+    pub args: Vec<OsString>,
+    pub after: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,12 +234,49 @@ fn exit(
 }
 
 fn spawn(session: &Session, subject: &Subject, workload: &Workload) -> Result<Client, Error> {
-    session.spawn_with_env(
+    let mut client = session.spawn_with_env(
         &subject.name,
         &subject.program,
         &workload.args,
         workload.env.clone(),
-    )
+    )?;
+    let Some(then) = &workload.then else {
+        return Ok(client);
+    };
+    let log = session.dir().join("log").join(&subject.name);
+    let deadline = Instant::now() + READY;
+    while !fs::read_to_string(&log).is_ok_and(|text| text.contains(then.after)) {
+        if client.has_exited() {
+            tracing::warn!(name = subject.name, "the client exited");
+            return EXITED.into();
+        }
+        if Instant::now() >= deadline {
+            tracing::warn!(
+                name = subject.name,
+                after = then.after,
+                "the client did not log the line in time"
+            );
+            return NOT_READY.into();
+        }
+        thread::sleep(LOG_POLL);
+    }
+    let name = format!("{}-then", subject.name);
+    let mut next =
+        session.spawn_with_env(&name, &subject.program, &then.args, workload.env.clone())?;
+    while !next.has_exited() {
+        if Instant::now() >= deadline {
+            tracing::warn!(name, "the command after the client did not end in time");
+            return THEN_FAILED.into();
+        }
+        thread::sleep(LOG_POLL);
+    }
+    match next.exit_status() {
+        Some(status) if status.success() => Ok(client),
+        status => {
+            tracing::warn!(name, ?status, "the command after the client failed");
+            THEN_FAILED.into()
+        }
+    }
 }
 
 fn focused(session: &mut Session, client: &mut Client, subject: &Subject) -> Result<Window, Error> {

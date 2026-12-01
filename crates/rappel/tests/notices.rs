@@ -50,7 +50,7 @@ fn wait_notifications(session: &mut Session, wanted: &[(&str, &str)]) {
 // of a tab that does not show posts a notification titled after the tab,
 // and a notification that the same tab posts within a second replaces it
 // once the second ends; a click on it shows the band at that tab.
-// Simulates a program that posts through OSC 9 at once, then rings the
+// Simulates a program that posts through OSC 9 once the band shows, then rings the
 // bell and posts through OSC 777 while a second tab shows and the band is
 // hidden, and a user who clicks the notification.
 #[test]
@@ -62,12 +62,15 @@ fn posts_notifications_through_the_portal() {
     let marker = session.dir().join("notify");
     let file = |suffix: &str| session.dir().join(format!("notify.{suffix}"));
     let (ready, second, bell, post) = (file("ready"), file("second"), file("bell"), file("post"));
+    let shown = file("shown");
     let vars = [
         ("VK_DRIVER_FILES", lavapipe()),
         ("SHELL", script.into_os_string()),
         ("NOTIFY_LOG", marker.into_os_string()),
     ];
     let mut band = Band::start_with(&mut session, vars);
+    // The program posts once the band shows with the focus.
+    fs::write(&shown, "").unwrap();
     session
         .wait_for("the program to post", |session| {
             Ok((ready.exists() && logged(session.dir(), DROPPED)).then_some(()))
@@ -131,12 +134,14 @@ fn posts_nothing_for_the_bell_when_told() {
     let marker = session.dir().join("notify");
     let file = |suffix: &str| session.dir().join(format!("notify.{suffix}"));
     let (ready, second, bell, post) = (file("ready"), file("second"), file("bell"), file("post"));
+    let shown = file("shown");
     let vars = [
         ("VK_DRIVER_FILES", lavapipe()),
         ("SHELL", script.into_os_string()),
         ("NOTIFY_LOG", marker.into_os_string()),
     ];
     let mut band = Band::start_with(&mut session, vars);
+    fs::write(&shown, "").unwrap();
     session
         .wait_for("the program to start", |_| Ok(ready.exists().then_some(())))
         .unwrap();

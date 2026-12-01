@@ -12,27 +12,29 @@ The binary (vision 6.1): it wires the library crates together. The root
   ends rappel with an error instead. Window mode exits with its shell. A
   close request hides the band, and window mode exits on one, after it
   asks when a tab is busy.
-- Every command but `--window`, `-h`, `--help`, `help`, `-V`, `--version`,
-  `config defaults`, `about`, `version` and `terminfo` goes through the
-  session bus. `rappel` and `rappel toggle` forward their command first,
-  and only a process that finds no rappel running claims the name, before
-  it reads `config.kdl` and connects to Wayland. A forwarded command reads
-  no file, and warns that it ignores `--config`. `rappel --hidden` exits
-  when another rappel owns the name, and `rappel quit` succeeds when none
-  runs. `rappel restart` then sends a `Hide` that the bus may start rappel
-  for, so a rappel starts hidden through its service file, and fails when
-  the bus starts none. The resident holds its `Name` from the start of the
-  main loop and drops it first when the loop ends, so the name is free
-  before the slow teardown. `Quit` returns from the main loop, unless a
-  busy tab makes it ask first, and the closed PTY ends the shell.
-  `Restart` does the same, but leaves the tab of its caller out of the
-  question, the tab whose shell has the terminal of the process that the
-  bus reports for the call, and keeps the `Name` (`Name::keep`) while
-  rappel exits with status 75, which the user unit counts as a success
-  that starts rappel again. A `Type=dbus` unit whose name goes is stopped
-  with SIGTERM, which could end rappel before systemd sees that status. A
-  start with a token activates its window with it, which completes the
-  startup sequence of the launch.
+- Every command but `run --window`, `-h`, `--help`, `help`, `-V`,
+  `--version`, `config defaults`, `about`, `version` and `terminfo` goes
+  through the session bus. Only `rappel run` claims the name, before it
+  reads `config.kdl` and connects to Wayland, and exits when another
+  rappel owns it, with a warning when `--config` names a file; it starts
+  with the band hidden. `rappel show` and `rappel toggle` forward their
+  command, which the bus may start rappel for through its service file,
+  and fail with `NOT_STARTED` when it starts none. A forwarded command
+  reads no file. `rappel quit` succeeds when none runs. `rappel restart`
+  then sends a `Hide` that the bus may start rappel for, so a rappel
+  starts hidden through its service file, and fails when the bus starts
+  none. The resident holds its `Name` from the start of the main loop and
+  drops it first when the loop ends, so the name is free before the slow
+  teardown. `Quit` returns from the main loop, unless a busy tab makes it
+  ask first, and the closed PTY ends the shell. `Restart` does the same,
+  but leaves the tab of its caller out of the question, the tab whose
+  shell has the terminal of the process that the bus reports for the call,
+  and keeps the `Name` (`Name::keep`) while rappel exits with status 75,
+  which the user unit counts as a success that starts rappel again. A
+  `Type=dbus` unit whose name goes is stopped with SIGTERM, which could
+  end rappel before systemd sees that status. A show with a token
+  activates the new window with it, which completes the startup sequence
+  of the launch.
 - A toggle, from the hotkey or from another rappel, hides a band that has
   the focus by destroying its window, and shows a hidden band in a new
   window (ADR 0002), which it activates with the token when one comes. A
@@ -49,12 +51,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   once the new window is configured.
 - The resident serves the top-bar icon, and tells it whenever the band
   shows or hides, so that its menu offers Show or Hide as the band is.
-  `--window` serves no icon.
+  `run --window` serves no icon.
 - About in the icon's menu opens the About window, which shows the lines
   of `version::about`: the crate version, the first 10 characters of the
   git commit with `-dirty` when the tree has changes, the build time and
   the copyright line of `LICENSE`, which `build.rs` embeds, from its "(c)"
-  on, without the word Copyright. It takes the frame of `--window` in
+  on, without the word Copyright. It takes the frame of `run --window` in
   the margin of `WINDOW_MARGIN`: rounded corners, the shadow and the
   lines of `FrameStyle::libadwaita`, lighter without the focus and
   stronger with high contrast. Its close
@@ -112,7 +114,7 @@ The binary (vision 6.1): it wires the library crates together. The root
   focus hides as on a toggle. Only a loss while the band has a configured
   window counts, since `unmap` also reports one for the window that rappel
   destroys.
-- `--window` opens a window of 80 by 24 cells of scale 1 and their
+- `run --window` opens a window of 80 by 24 cells of scale 1 and their
   padding, under a header bar, and draws the terminal into it, rather than into the band. It binds
   no hotkey, never calls or claims the name on the session bus, and leaves
   the placement of the band unused. The header bar is the tab bar with the
@@ -409,7 +411,8 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The app ID `io.rbk.rappel` names the window, and in `data/` the desktop
   file, the D-Bus service file, the user unit and the icons, so they change
   together (vision 16). The service file and the unit start
-  `rappel --hidden` from `/usr/bin`, where a package would put it, and
+  `rappel run` from `/usr/bin`, where a package would put it, and the
+  desktop file runs `rappel show`, and
   `cargo xtask install-dev` points them at its copy in `~/.local/bin`.
 - Logs go to stderr. `RAPPEL_LOG` sets the filter, and the default is
   `warn`. Release builds compile `debug` and `trace` out (vision 16.1).

@@ -103,7 +103,9 @@ fn wait_hidden(session: &mut Session) {
 // Exercises D-Bus activation through rappel's service file.
 // Simulates a session in which no rappel runs yet, and in which rappel quit
 // and then rappel toggle call the name: quit starts nothing, and toggle has
-// the bus start rappel, which shows the band with the focus.
+// the bus start rappel, which shows the band with the focus. Then rappel
+// quit ends it, and rappel show, which the desktop file runs, has the bus
+// start rappel again.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn starts_through_the_bus_when_none_runs() {
@@ -122,6 +124,19 @@ fn starts_through_the_bus_when_none_runs() {
     // forwarded its command.
     assert!(log(&session, "session-bus").contains("rappel owns its name"));
     assert!(!log(&session, "toggle").contains("rappel owns its name"));
+    // rappel quit ends that rappel, and rappel show has the bus start
+    // another, which shows the band.
+    assert!(run(&mut session, "quit-2", &["quit"], None).success());
+    session
+        .wait_for("rappel to give up its name", |session| {
+            Ok(log(session, "session-bus")
+                .contains("rappel gave up its name")
+                .then_some(()))
+        })
+        .unwrap();
+    wait_hidden(&mut session);
+    assert!(run(&mut session, "show", &["show"], None).success());
+    wait_shown(&mut session);
 }
 
 // Exercises Activate of org.freedesktop.Application while no rappel runs.

@@ -3,8 +3,7 @@ module errors {
         error NO_SUCH_FILE display="the file that --config names does not exist"
     }
     category Instance {
-        error RESIDENT_GONE display="the running rappel quit before it took the command"
-        error NOT_STARTED display="no rappel runs, and the session bus started none"
+        error NOT_STARTED display="no running rappel took the command, and the session bus started none; rappel run starts one"
     }
     category Shell {
         error SHELL_EXITS_AT_ONCE display="the shell exits within a second of its start"

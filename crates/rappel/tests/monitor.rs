@@ -99,7 +99,8 @@ fn remaps_the_band_on_the_named_monitor() {
     logs();
     let mut session = session(2);
     // Start rappel on the second monitor, and wait until its hotkey is
-    // bound.
+    // bound and it knows the monitor of its window, which it learns with
+    // the focus.
     configure(
         &session,
         "appearance {\n    placement {\n        monitor \"Meta-1\"\n    }\n}\n",
@@ -108,7 +109,9 @@ fn remaps_the_band_on_the_named_monitor() {
     session
         .wait_for("the hotkey to be bound", |session| {
             assert!(!rappel.has_exited(), "rappel exited");
-            Ok(logged(session.dir(), "the hotkey is bound").then_some(()))
+            let bound = logged(session.dir(), "the hotkey is bound");
+            let placed = logged(session.dir(), PLACED);
+            Ok((bound && placed).then_some(()))
         })
         .unwrap();
     let first = focused(&session, APP_ID).unwrap().unwrap();
