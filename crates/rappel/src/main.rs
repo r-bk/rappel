@@ -29,13 +29,13 @@ mod errors {
 
 use std::{
     collections::VecDeque,
-    ffi::OsString,
     io::Write,
     path::{Path, PathBuf},
     process::ExitCode,
     time::{Duration, Instant},
 };
 
+use clap::{CommandFactory, Parser};
 use rappel_linux::{
     Anchor, Caret, Claim, Desktop, Event, Forwarded, InputPurpose, Name, Platform, PlatformOptions,
     PointerKind, PointerShape, Preedit, Request, Requests, Scopes, Selection, Shortcut, TextInput,
@@ -55,14 +55,14 @@ use rappel_vt::{Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButt
 
 use crate::{
     about::About,
-    args::{Command, Mode, Options},
+    args::{Cli, Command, ConfigCommand, Mode, Options, TerminfoCommand},
     bindings::{
         Binding, Bindings, ListKey, QuestionKey, Taken, list_key, question_key, scroll, search_key,
     },
     blink::Blink,
     clicks::TabClicks,
     closing::{Answer, Closer, Closing, busy_tabs},
-    errors::{ArgsError, Error, kind::*},
+    errors::{Error, kind::*},
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, REACH, padded},
     links::Linker,
@@ -94,16 +94,7 @@ const WINDOW_ROWS: u32 = 24;
 const MIN_COLS: u32 = 2;
 const QUICK_EXIT: Duration = Duration::from_secs(1);
 const RESTART_STATUS: u8 = 75;
-const USAGE: &str = "usage: rappel [--hidden | --window] [--config <path>]
-       rappel toggle [--config <path>]
-       rappel quit
-       rappel restart
-       rappel about
-       rappel version
-       rappel terminfo
-       rappel terminfo install [<dir>]
-       rappel config defaults
-       rappel -h | --help";
+const MISTAKE_STATUS: u8 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sync {
@@ -168,25 +159,23 @@ enum AfterExit {
 
 fn main() -> ExitCode {
     let logging = Logging::start();
-    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let command = match Command::parse(&args) {
-        Ok(command) => command,
-        Err(e) => return mistake(&e),
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => return report(&e),
     };
-    let result = match &command {
-        Command::Run(options) => start(options, &logging),
-        Command::Quit => end(Request::Quit).map(|()| Ending::Exit),
-        Command::Restart => end(Request::Restart(None)).map(|()| Ending::Exit),
-        Command::Defaults => print_defaults().map(|()| Ending::Exit),
-        Command::Help => print_usage().map(|()| Ending::Exit),
-        Command::About => print_about().map(|()| Ending::Exit),
-        Command::Version => print_version().map(|()| Ending::Exit),
-        Command::Terminfo => print_terminfo().map(|()| Ending::Exit),
-        Command::InstallTerminfo(dir) => terminfo::install(dir).map(|()| Ending::Exit),
-    };
-    let config = match &command {
-        Command::Run(options) => options.config.as_deref(),
-        _ => None,
+    let result = match &cli.command {
+        None | Some(Command::Toggle(_)) => start(&cli.options(), &logging),
+        Some(Command::Quit) => end(Request::Quit).map(|()| Ending::Exit),
+        Some(Command::Restart) => end(Request::Restart(None)).map(|()| Ending::Exit),
+        Some(Command::About) => print_about().map(|()| Ending::Exit),
+        Some(Command::Version) => print_version().map(|()| Ending::Exit),
+        Some(Command::Terminfo { command: None }) => print_terminfo().map(|()| Ending::Exit),
+        Some(Command::Terminfo {
+            command: Some(TerminfoCommand::Install { dir }),
+        }) => terminfo::install(dir).map(|()| Ending::Exit),
+        Some(Command::Config {
+            command: ConfigCommand::Defaults,
+        }) => print_defaults().map(|()| Ending::Exit),
     };
     match result {
         Ok(Ending::Exit) => ExitCode::SUCCESS,
@@ -197,8 +186,14 @@ fn main() -> ExitCode {
             );
             ExitCode::from(RESTART_STATUS)
         }
-        Err(e) => match config {
-            Some(path) if e.kind() == NO_SUCH_FILE => mistake(&ArgsError::NoSuchFile { path }),
+        Err(e) => match cli.config() {
+            Some(path) if e.kind() == NO_SUCH_FILE => {
+                let message = format!(
+                    "invalid value '{}' for '--config <PATH>': no such file",
+                    path.display()
+                );
+                report(&Cli::command().error(clap::error::ErrorKind::ValueValidation, message))
+            }
             _ => {
                 eprintln!("rappel: {e}");
                 ExitCode::FAILURE
@@ -207,10 +202,18 @@ fn main() -> ExitCode {
     }
 }
 
-fn mistake(e: &ArgsError<'_>) -> ExitCode {
-    eprintln!("rappel: {e}");
-    eprintln!("{USAGE}");
-    ExitCode::FAILURE
+fn report(e: &clap::Error) -> ExitCode {
+    let printed = e.print();
+    match (e.use_stderr(), printed) {
+        (true, _) => ExitCode::from(MISTAKE_STATUS),
+        (false, Ok(())) => ExitCode::SUCCESS,
+        (false, Err(error)) => {
+            tracing::warn!(%error, "cannot print the help or the version");
+            let e: Error = WRITE_FAILED.into();
+            eprintln!("rappel: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn print_defaults() -> Result<(), Error> {
@@ -218,16 +221,6 @@ fn print_defaults() -> Result<(), Error> {
         .write_all(DEFAULTS.as_bytes())
         .map_err(|error| {
             tracing::warn!(%error, "cannot print the default settings");
-            WRITE_FAILED
-        })?;
-    Ok(())
-}
-
-fn print_usage() -> Result<(), Error> {
-    std::io::stdout()
-        .write_all(format!("{USAGE}\n").as_bytes())
-        .map_err(|error| {
-            tracing::warn!(%error, "cannot print the usage");
             WRITE_FAILED
         })?;
     Ok(())

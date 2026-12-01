@@ -12,26 +12,27 @@ The binary (vision 6.1): it wires the library crates together. The root
   ends rappel with an error instead. Window mode exits with its shell. A
   close request hides the band, and window mode exits on one, after it
   asks when a tab is busy.
-- Every command but `--window`, `--help`, `config defaults`, `about`,
-  `version` and `terminfo` goes through the session bus. `rappel` and
-  `rappel toggle` forward their command first, and only a process that
-  finds no rappel running claims the name, before it
-  reads `config.kdl` and connects to Wayland. A forwarded command reads no
-  file, and warns that it ignores `--config`. `rappel --hidden` exits when
-  another rappel owns the name, and `rappel quit` succeeds when none runs.
-  `rappel restart` then sends a `Hide` that the bus may start rappel for, so
-  a rappel starts hidden through its service file, and fails when the bus
-  starts none. The resident holds its `Name` from the start of the main loop
-  and drops it first when the loop ends, so the name is free before the slow
-  teardown. `Quit` returns from the main loop, unless a busy tab makes it
-  ask first, and the closed PTY ends the shell. `Restart` does the same, but
-  leaves the tab of its caller out of the question, the tab whose shell has
-  the terminal of the process that the bus reports for the call, and keeps
-  the `Name` (`Name::keep`) while rappel exits with status 75, which the
-  user unit counts as a success that starts rappel again. A `Type=dbus` unit
-  whose name goes is stopped with SIGTERM, which could end rappel before
-  systemd sees that status. A start with a token activates its window with
-  it, which completes the startup sequence of the launch.
+- Every command but `--window`, `-h`, `--help`, `help`, `-V`, `--version`,
+  `config defaults`, `about`, `version` and `terminfo` goes through the
+  session bus. `rappel` and `rappel toggle` forward their command first,
+  and only a process that finds no rappel running claims the name, before
+  it reads `config.kdl` and connects to Wayland. A forwarded command reads
+  no file, and warns that it ignores `--config`. `rappel --hidden` exits
+  when another rappel owns the name, and `rappel quit` succeeds when none
+  runs. `rappel restart` then sends a `Hide` that the bus may start rappel
+  for, so a rappel starts hidden through its service file, and fails when
+  the bus starts none. The resident holds its `Name` from the start of the
+  main loop and drops it first when the loop ends, so the name is free
+  before the slow teardown. `Quit` returns from the main loop, unless a
+  busy tab makes it ask first, and the closed PTY ends the shell.
+  `Restart` does the same, but leaves the tab of its caller out of the
+  question, the tab whose shell has the terminal of the process that the
+  bus reports for the call, and keeps the `Name` (`Name::keep`) while
+  rappel exits with status 75, which the user unit counts as a success
+  that starts rappel again. A `Type=dbus` unit whose name goes is stopped
+  with SIGTERM, which could end rappel before systemd sees that status. A
+  start with a token activates its window with it, which completes the
+  startup sequence of the launch.
 - A toggle, from the hotkey or from another rappel, hides a band that has
   the focus by destroying its window, and shows a hidden band in a new
   window (ADR 0002), which it activates with the token when one comes. A
@@ -140,14 +141,18 @@ The binary (vision 6.1): it wires the library crates together. The root
   the rest lets the pointer through to the window below. On a GPU without
   premultiplied alpha the window has no margin, a line in the border color
   inside its edges, and a resize starts 5 px inside them.
-- `Command::parse` returns an `ArgsError`, whose text names the wrong
-  argument, such as `no such option: "--tabs"`. `main` prints it after
-  `rappel: `, then the usage, on stderr, logs nothing, and exits with
-  status 1.
+- clap parses the command line into `args::Cli`, from the derive types in
+  `args.rs`. A command is a variant of `args::Command` with its `about`,
+  an arm of the one match in `main`, and tests in `args.rs` and
+  `tests/cli.rs`. Its help goes in `about` and `help` attributes, never in
+  doc comments, as a short phrase without punctuation that does not list
+  what the command prints. `main` prints clap's errors as clap formats
+  them, on stderr, logs nothing, and exits with status 2; the help and the
+  version that clap prints go to stdout, with status 0.
 - rappel reads `config.kdl`, or the file that `--config` names, at start,
   before it connects to Wayland. A named file that does not exist
-  stops rappel with `NO_SUCH_FILE`, which `main` prints as
-  `rappel: no such file: "<path>"` with the usage, and one that cannot be
+  stops rappel with `NO_SUCH_FILE`, which `main` prints as clap prints a
+  wrong value of `--config`, with status 2, and one that cannot be
   read with the error of `rappel-config`. It logs each problem in the file
   as a warning, as `path:line:column: message`, once every setting is
   read, since a name that no setting has is a problem only then. A file at

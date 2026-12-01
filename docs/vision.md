@@ -1360,11 +1360,16 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel terminfo` prints rappel's terminfo entry
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given
-  - `rappel -h` or `rappel --help` prints the usage on stdout, wherever
-    the option stands on the command line
-  - a mistake on the command line prints one line that names it, such as
-    `rappel: no such option: "--tabs"`, and the usage, on stderr, and
-    rappel exits with status 1
+  - `rappel -h` or `rappel --help` prints the help on stdout, with a line
+    for each command, and `rappel help <command>` or
+    `rappel <command> --help` prints the help of a command
+  - `rappel -V` or `rappel --version` prints `rappel` and the version
+  - clap ([docs](https://docs.rs/clap/4.6.7/clap/)) parses the command
+    line, so it takes the options and the commands as most Rust programs
+    take them, such as `--config=<path>`. A mistake on the command line
+    prints clap's error, such as
+    `error: unexpected argument '--tabs' found`, and the usage, on
+    stderr, and rappel exits with status 2
 - **Development.** `cargo xtask install-dev` copies rappel to
   `~/.local/bin`, installs the `.desktop` file, the D-Bus service file, the
   systemd user unit and the icons into the user's data directory, and
