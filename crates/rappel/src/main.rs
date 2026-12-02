@@ -46,10 +46,10 @@ use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_store::{Session, Store, TabId};
 use rappel_text::CellMetrics;
 use rappel_ui::{
-    Area, Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, MenuAnchor,
-    MenuHit, MenuItem, NameAnchor, QuestionHit, Rect, Response, Rgba, Row, Scene, SearchHit,
-    TabBarView, TabHit, TabListView, TabMenuView, TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS,
-    WindowState,
+    Area, Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, Mark,
+    MenuAnchor, MenuHit, MenuItem, NameAnchor, QuestionHit, Rect, Response, Rgba, Row, Scene,
+    SearchHit, TabBarView, TabHit, TabListView, TabMenuView, TabNameView, Theme, WINDOW_MARGIN,
+    WINDOW_RADIUS, WindowState,
 };
 use rappel_vt::{Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButton, Snapshot};
 
@@ -782,7 +782,9 @@ fn run(
                         pending = true;
                     }
                     bindings.set_map(read.keys.clone());
-                    if read.input_method != settings.input_method {
+                    if read.input_method != settings.input_method
+                        || read.mark_claude_tabs != settings.mark_claude_tabs
+                    {
                         pending = true;
                     }
                     if !window && read.restore_tabs != settings.restore_tabs {
@@ -1507,7 +1509,10 @@ fn run(
                                         }
                                     }
                                 }
-                                rappel_vt::Event::Program(_) => {}
+                                rappel_vt::Event::Program(program) => {
+                                    let changed = tab.marks.set_program(program.as_deref());
+                                    pending |= changed && visible && settings.mark_claude_tabs;
+                                }
                             }
                         }
                     }
@@ -1879,7 +1884,7 @@ fn run(
         }
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
-        bar.set_marks(tabs.iter().map(|tab| tab.marks.mark()));
+        bar.set_marks(tabs.iter().map(|tab| mark(tab, &settings)));
         bar.set_spin(turn);
         if let (true, Some(frame)) = (visible, frame) {
             let (widths, animate) = bar.widths(&mut ui_fonts, frame.scale, frame.tab_bar().width);
@@ -1890,7 +1895,7 @@ fn run(
         bar.set_turn(moves.turn(now));
         if listing {
             list.set_titles(tabs.iter().map(Tab::label));
-            list.set_marks(tabs.iter().map(|tab| tab.marks.mark()));
+            list.set_marks(tabs.iter().map(|tab| mark(tab, &settings)));
             list.set_spin(turn);
         }
         let named = naming.and_then(|id| tabs.iter().position(|tab| tab.id == id));
@@ -2236,6 +2241,14 @@ fn finish(ending: Ending, name: Option<Name>) -> Ending {
         name.keep();
     }
     ending
+}
+
+fn mark(tab: &Tab, settings: &Settings) -> Mark {
+    let mark = tab.marks.mark();
+    Mark {
+        agent: mark.agent && settings.mark_claude_tabs,
+        ..mark
+    }
 }
 
 fn turning(tabs: &[Tab]) -> bool {

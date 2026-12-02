@@ -164,11 +164,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   blur, the color scheme, the themes and the font, and
   `hide-on-focus-loss`, `confirm-close`, `notify-on-bell`,
   `notify-on-status-blocked`, `notify-on-status-done`,
-  `notify-on-status-error`, `restore-tabs`, `input-method`, `term` and
-  `log-level` stay at the top level (vision 15). `term` reaches the
-  shells of the tabs opened after it changes, and `auto` leaves the TERM
-  to `rappel_pty::auto_term`. The opacity and the blur apply in both
-  modes, the placement and `hide-on-focus-loss` to the band alone.
+  `notify-on-status-error`, `mark-claude-tabs`, `restore-tabs`,
+  `input-method`, `term` and `log-level` stay at the top level (vision
+  15). `term` reaches the shells of the tabs opened after it changes, and
+  `auto` leaves the TERM to `rappel_pty::auto_term`. The opacity and the
+  blur apply in both modes, the placement and `hide-on-focus-loss` to the
+  band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
@@ -411,6 +412,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   reads the output, so that a report that the shell prints itself lives
   until the next print, and asks the master, one call, only while such a
   record is left or the program is known.
+- A tab whose root OSC 7501 record names the app `claude-code` shows the
+  sparkle of an agent whatever its status, until the program ends, unless
+  `mark-claude-tabs` is `#false` (`Marks::set_program`).
 - While a tab shows the ring of an unknown share and the band shows, the
   main loop turns the ring a 48th of a turn 12 times a second, once round
   in 4 s (`Spin` in `marks.rs`), and draws a frame for each turn. The

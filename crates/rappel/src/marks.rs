@@ -8,6 +8,7 @@ use crate::toggle::Motion;
 
 const STALE: Duration = Duration::from_secs(15);
 const SPIN: Duration = Duration::from_secs(4);
+const CLAUDE_CODE: &str = "claude-code";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Marks {
@@ -16,6 +17,7 @@ pub struct Marks {
     status: Option<Status>,
     unseen: bool,
     attention: bool,
+    claude: bool,
 }
 
 impl Marks {
@@ -50,6 +52,11 @@ impl Marks {
         (self.mark() != before, turned)
     }
 
+    pub fn set_program(&mut self, program: Option<&str>) -> bool {
+        let claude = program == Some(CLAUDE_CODE);
+        std::mem::replace(&mut self.claude, claude) != claude
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         self.progress.map(|(_, at)| at + STALE)
     }
@@ -80,7 +87,7 @@ impl Marks {
             progress: self.progress.map(|(progress, _)| progress),
             status,
             attention: self.attention,
-            agent: false,
+            agent: self.claude,
         }
     }
 }
@@ -244,6 +251,25 @@ mod tests {
         assert!(marks.mark().attention);
         marks.seen();
         assert!(!marks.mark().attention);
+    }
+
+    // Exercises the program of a tab: Claude Code marks it as an agent
+    // until another program or none runs, and only a change says so.
+    // Simulates Claude Code that starts, reports again, ends, and another
+    // program that reports its status.
+    #[test]
+    fn marks_the_tab_that_runs_claude_code() {
+        let mut marks = Marks::default();
+        // Claude Code marks the tab, and its second report changes nothing.
+        assert!(marks.set_program(Some("claude-code")));
+        assert!(marks.mark().agent);
+        assert!(!marks.set_program(Some("claude-code")));
+        // Its end drops the mark.
+        assert!(marks.set_program(None));
+        assert!(!marks.mark().agent);
+        // Another program does not mark it.
+        assert!(!marks.set_program(Some("aider")));
+        assert!(!marks.mark().agent);
     }
 
     // Exercises the clock of the ring: a turn in 48ths of four seconds that

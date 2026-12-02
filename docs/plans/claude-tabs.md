@@ -1,6 +1,6 @@
 # Claude Code tabs
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -77,4 +77,4 @@ records the change in `CHANGELOG.md`.
 - [x] The program that reports its status in `rappel-vt`
 - [x] The sparkle icon
 - [x] The sparkle on the tab bar and in the tab list
-- [ ] The tabs that run Claude Code
+- [x] The tabs that run Claude Code
