@@ -471,6 +471,9 @@ fn read(
         };
         let mut state = lock(shared);
         let tracking = state.terminal.mouse_tracking();
+        if state.terminal.has_running_status() && shell.in_foreground() {
+            state.terminal.end_running_status();
+        }
         state.terminal.advance(&buf[..count]);
         if let Some(trigger) = trigger
             && buf[..count]
@@ -505,7 +508,7 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use rappel_vt::{ColorScheme, CopyTarget, Key, KeyAction, ModifierKey, Mods};
+    use rappel_vt::{ColorScheme, CopyTarget, Key, KeyAction, ModifierKey, Mods, ProgramState};
 
     use super::*;
 
@@ -798,6 +801,71 @@ mod tests {
         assert_eq!(running.io.state().unwrap().events, [copy]);
         // It is taken once.
         assert_eq!(running.io.state().unwrap().events, []);
+    }
+
+    // Exercises the end of a running status: the records of a program that
+    // works or waits go once the shell is back in the foreground and
+    // prints, also while the band is hidden.
+    // Simulates a job that waits for a permission in a hidden band, gets
+    // its answer and ends, and the shell that prints its prompt.
+    #[test]
+    fn ends_the_running_status_once_the_shell_is_back() {
+        let mut running = Running::start();
+        // Hide the band once the shell is idle at its prompt.
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        running.io.set_visible(false);
+        // A job reports that it waits for a permission, then reads a line.
+        running
+            .type_text("sh -c \"printf '\\033]7501;state=blocked\\007'; head -n 1 >/dev/null\"\r");
+        let mut events = Vec::new();
+        running.wait_for("the blocked status", |state, _| {
+            events.extend(state.events.iter().cloned());
+            events.iter().any(|event| {
+                matches!(event, Event::Status(Some(status)) if status.state == ProgramState::Blocked)
+            })
+        });
+        // The record stays while the job holds the foreground.
+        running.wait_until_quiet();
+        assert_eq!(running.io.state().unwrap().events, []);
+        // The job gets its line and ends, and the shell prints its prompt.
+        running.type_text("\r");
+        running.wait_for("the end of the status", |state, _| {
+            state.events.contains(&Event::Status(None))
+        });
+    }
+
+    // Exercises a running status that the shell reports itself: it stays
+    // while the job that follows holds the foreground, and goes once the
+    // shell is back and prints.
+    // Simulates a shell function that reports that it works, then runs a
+    // command, as a wrapper of rsync does.
+    #[test]
+    fn keeps_a_running_status_that_the_shell_reports() {
+        let mut running = Running::start();
+        // Hide the band once the shell is idle at its prompt.
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        running.io.set_visible(false);
+        // The shell reports that it works, then runs a job that reads a
+        // line.
+        running.type_text("printf '\\033]7501;state=working\\007'; head -n 1 >/dev/null\r");
+        let mut events = Vec::new();
+        running.wait_for("the working status", |state, _| {
+            events.extend(state.events.iter().cloned());
+            events.iter().any(|event| {
+                matches!(event, Event::Status(Some(status)) if status.state == ProgramState::Working)
+            })
+        });
+        assert!(!events.contains(&Event::Status(None)));
+        // The record stays while the job holds the foreground.
+        running.wait_until_quiet();
+        assert_eq!(running.io.state().unwrap().events, []);
+        // The job gets its line and ends, and the shell prints its prompt.
+        running.type_text("\r");
+        running.wait_for("the end of the status", |state, _| {
+            state.events.contains(&Event::Status(None))
+        });
     }
 
     // Exercises a snapshot that synchronized output holds back.
