@@ -136,6 +136,10 @@ impl Terminal {
         self.state.modes.synchronized
     }
 
+    pub fn bracketed_paste(&self) -> bool {
+        self.state.modes.bracketed_paste
+    }
+
     pub fn alternate_screen(&self) -> bool {
         self.state.alternate_active
     }
