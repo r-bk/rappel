@@ -7,7 +7,7 @@ mod lines;
 mod powerline;
 
 use canvas::Canvas;
-pub use icons::Icon;
+pub use icons::{Icon, RING_TURNS};
 
 use crate::{Bitmap, Format};
 

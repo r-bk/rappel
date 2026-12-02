@@ -542,14 +542,14 @@ pub(crate) fn mark_icon(
     use rappel_text::Icon;
     Some(match (mark.status, mark.progress) {
         (Some(Status::Working(Some(value))), _) => (Icon::Progress(value), ink),
-        (Some(Status::Working(None)), _) => (Icon::Ring, ink),
+        (Some(Status::Working(None)), _) => (Icon::Ring(0), ink),
         (Some(Status::Blocked), _) => (Icon::Exclamation, accent),
         (Some(Status::Done), _) => (Icon::Check, ink),
         (Some(Status::Error), _) => (Icon::Cross, error),
         (None, Some(Progress::Normal(value))) => (Icon::Progress(value), ink),
         (None, Some(Progress::Error(value))) => (Icon::Progress(value.unwrap_or(100)), error),
         (None, Some(Progress::Paused(value))) => (Icon::Progress(value.unwrap_or(0)), half(ink)),
-        (None, Some(Progress::Indeterminate)) => (Icon::Ring, ink),
+        (None, Some(Progress::Indeterminate)) => (Icon::Ring(0), ink),
         (None, None) => return None,
     })
 }
@@ -1085,7 +1085,7 @@ mod tests {
         title 2 at 518,25 until 712 #ffffff
         title 3 at 756,25 until 950 #ffffff
         title 4 at 994,25 until 1188 #ffffff
-        icon Ring at 20,12 size 16 #ffffff
+        icon Ring(0) at 20,12 size 16 #ffffff
         icon Progress(60) at 258,12 size 16 #ffffff
         icon Exclamation at 496,12 size 16 #81d0ff
         icon Check at 734,12 size 16 #ffffff
@@ -1152,7 +1152,7 @@ mod tests {
         icon Progress(40) at 20,12 size 16 #ffffff
         icon Progress(100) at 258,12 size 16 #ff938c
         icon Progress(30) at 496,12 size 16 #ffffff/80
-        icon Ring at 734,12 size 16 #ffffff
+        icon Ring(0) at 734,12 size 16 #ffffff
         icon \u{253c} at 978,14 size 12 #ffffff
         icon Descender(0) at 1172,12 size 16 #ffffff
         ");
