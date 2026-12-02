@@ -405,11 +405,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   tab shows (`Marks` in `marks.rs`). A `blocked` or `error` that comes
   while the tab does not show, or the band is hidden, marks the tab as one
   that wants the user. The spec drops `working` and `blocked` when the
-  program exits, so the IO thread drops them when the tab prints with its
-  shell back in the foreground of the PTY (`Shell::in_foreground`). It
-  looks before it reads the output, so that a report that the shell
-  prints itself lives until the next print, and asks the master, one
-  call, only while such a record is left.
+  program exits, so the IO thread drops them, and the program that the
+  root record named, when the tab prints with its shell back in the
+  foreground of the PTY (`Shell::in_foreground`). It looks before it
+  reads the output, so that a report that the shell prints itself lives
+  until the next print, and asks the master, one call, only while such a
+  record is left or the program is known.
 - While a tab shows the ring of an unknown share and the band shows, the
   main loop turns the ring a 48th of a turn 12 times a second, once round
   in 4 s (`Spin` in `marks.rs`), and draws a frame for each turn. The

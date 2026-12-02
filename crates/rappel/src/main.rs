@@ -1507,6 +1507,7 @@ fn run(
                                         }
                                     }
                                 }
+                                rappel_vt::Event::Program(_) => {}
                             }
                         }
                     }

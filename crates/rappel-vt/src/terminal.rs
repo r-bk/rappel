@@ -523,6 +523,9 @@ impl State {
         if let Some(shown) = self.statuses.take_change() {
             self.push_event(Event::Status(shown));
         }
+        if let Some(program) = self.statuses.take_program_change() {
+            self.push_event(Event::Program(program));
+        }
     }
 
     fn answer_status_query(&mut self, bell_terminated: bool) {

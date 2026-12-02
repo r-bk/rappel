@@ -835,6 +835,43 @@ mod tests {
         });
     }
 
+    // Exercises the end of a program that only waits for a prompt: the
+    // program goes once the shell is back in the foreground and prints,
+    // and its idle record stays.
+    // Simulates Claude Code that reports that it is idle in a hidden band
+    // and is killed before it can clear its records, and the shell that
+    // prints its prompt.
+    #[test]
+    fn ends_the_program_once_the_shell_is_back() {
+        let mut running = Running::start();
+        // Hide the band once the shell is idle at its prompt.
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        running.io.set_visible(false);
+        // A job reports that Claude Code is idle, then reads a line.
+        running.type_text(
+            "sh -c \"printf '\\033]7501;state=idle:app=claude-code\\007'; head -n 1 >/dev/null\"\r",
+        );
+        let claude = Event::Program(Some("claude-code".to_owned()));
+        let mut events = Vec::new();
+        running.wait_for("the program", |state, _| {
+            events.extend(state.events.iter().cloned());
+            events.contains(&claude)
+        });
+        // The program stays while the job holds the foreground.
+        running.wait_until_quiet();
+        assert_eq!(running.io.state().unwrap().events, []);
+        // The job gets its line and ends without a clear, and the shell
+        // prints its prompt: the program goes, the idle record stays.
+        running.type_text("\r");
+        let mut events = Vec::new();
+        running.wait_for("the end of the program", |state, _| {
+            events.extend(state.events.iter().cloned());
+            events.contains(&Event::Program(None))
+        });
+        assert!(!events.contains(&Event::Status(None)));
+    }
+
     // Exercises a running status that the shell reports itself: it stays
     // while the job that follows holds the foreground, and goes once the
     // shell is back and prints.
