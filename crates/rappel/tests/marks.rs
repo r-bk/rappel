@@ -215,9 +215,10 @@ fn marks_the_tabs_that_want_the_user() {
 // Exercises the status of a program on GNOME Shell: a program that waits
 // for a permission in a tab that does not show marks it with the
 // exclamation in the accent and with the line of a tab that wants the
-// user.
+// user, and the exclamation goes once the program ends and the shell
+// prints its prompt.
 // Simulates Claude Code that asks for a permission in a tab behind
-// another one.
+// another one, gets it and exits.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn marks_the_tab_of_a_program_that_waits_for_the_user() {
@@ -236,6 +237,9 @@ fn marks_the_tab_of_a_program_that_waits_for_the_user() {
     fs::write(file("block"), "").unwrap();
     wait_marked(&mut session, &blocked, true);
     wait_marked(&mut session, &attention, true);
+    // The program gets its answer and ends, and the exclamation goes.
+    fs::write(file("answer"), "").unwrap();
+    wait_marked(&mut session, &blocked, false);
 }
 
 // Exercises a start of the band hidden on GNOME Shell: the tabs it

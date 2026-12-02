@@ -403,7 +403,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   `working` and `blocked` while they last, `done` and `error` until the
   tab shows (`Marks` in `marks.rs`). A `blocked` or `error` that comes
   while the tab does not show, or the band is hidden, marks the tab as one
-  that wants the user.
+  that wants the user. The spec drops `working` and `blocked` when the
+  program exits, so the IO thread drops them when the tab prints with its
+  shell back in the foreground of the PTY (`Shell::in_foreground`). It
+  looks before it reads the output, so that a report that the shell
+  prints itself lives until the next print, and asks the master, one
+  call, only while such a record is left.
 - A tab is marked when it printed while the band was hidden, or rang the
   bell while it did not show, until it shows. Any output of its shell
   counts as printing (`Io::take_printed`). The first show of a hidden
