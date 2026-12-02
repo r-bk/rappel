@@ -270,16 +270,16 @@ fn marks_the_tab_of_a_program_that_waits_for_the_user() {
     wait_marked(&mut session, &blocked, false);
 }
 
-// Exercises the ring of a program at work on GNOME Shell: the band shows
-// it turning while the program works, and stands still once the program
+// Exercises the mark of a program at work on GNOME Shell: the band shows
+// it stepping while the program works, and stands still once the program
 // ends.
 // Simulates Claude Code at work in the shown tab, which then exits.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
-fn turns_the_ring_while_a_program_works() {
+fn steps_the_mark_while_a_program_works() {
     logs();
     let mut session = session(1);
-    // The harness turns animations off, and the ring turns only with
+    // The harness turns animations off, and the mark steps only with
     // them.
     session
         .set_flag("org.gnome.desktop.interface", "enable-animations", true)
@@ -288,8 +288,8 @@ fn turns_the_ring_while_a_program_works() {
     // The first tab clears its progress and starts a program that works.
     fs::write(file("spin"), "").unwrap();
     fs::write(file("clear"), "").unwrap();
-    // The band changes again and again: the progress goes and the ring
-    // comes, at most two changes, and the ring turns.
+    // The band changes again and again: the progress goes and the mark
+    // comes, at most two changes, and the mark steps.
     let mut last = band_pixels(&session);
     for _ in 0..4 {
         last = session
@@ -300,13 +300,13 @@ fn turns_the_ring_while_a_program_works() {
             .unwrap();
     }
     // The program ends, and the band then stays the same for longer than
-    // a turn of the ring takes.
+    // a step of the mark takes.
     fs::write(file("rest"), "").unwrap();
     wait_file(&mut session, &file("rested"));
     session
         .wait_for("the band to stand still", |session| {
             let before = band_pixels(session);
-            std::thread::sleep(Duration::from_millis(300));
+            std::thread::sleep(Duration::from_millis(1500));
             Ok((band_pixels(session) == before).then_some(()))
         })
         .unwrap();
