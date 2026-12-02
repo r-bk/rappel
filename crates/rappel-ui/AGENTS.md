@@ -152,20 +152,21 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   widest tab holds, and gives the binary the widths that the tabs fit, with
   whether to move to them: not on the first call, nor after a change of the
   fonts, the scale or the width, nor after `reset_widths`. It gives the
-  scene two rows: the bar, which leaves out the shape of the active tab so
-  that the background of the scene shows there, with the line along the
-  terminal, which runs on around the active tab inside its edge, in its
-  color over the bar's, and above it the hover fills, the dividers, the
-  titles and the icons, so that no corner of the bar covers a hover. Under
+  scene three rows: the bar, which leaves out the shape of the active tab
+  so that the background of the scene shows there, with the line along
+  the terminal, which runs on around the active tab inside its edge, in
+  its color over the bar's; above it the hover fills, the dividers and
+  the titles, so that no corner of the bar covers a hover; and the icons,
+  so that a new turn of the ring places them alone again. Under
   the terminal it lays the bar out mirrored from top to bottom, all but the
   descender, which keeps its look. A tab with progress shows it in an
   icon of 16 px before its title, 6 px from it, and is wider by both: in
   the ink while running, in the color of errors on an error, full when
   the error brings no share, dimmed while paused, and a ring when the
   share is unknown, at the turn that the binary gives the bar and the
-  list. A new turn lays them out again only while a tab shows that ring.
-  Both draw their icons through the glyph cache of `Fonts`, which draws
-  each icon once a size.
+  list. A new turn places the icons of the bar again, and lays the list
+  out again, only while a tab shows that ring. Both draw their icons
+  through the glyph cache of `Fonts`, which draws each icon once a size.
   The status of a program takes the place of the progress when the tab
   has one: its share or the ring while it works, a disc with an
   exclamation mark in the accent while it waits on the user, a check mark

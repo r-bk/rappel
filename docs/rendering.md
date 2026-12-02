@@ -845,12 +845,13 @@ classDiagram
   loop draws a frame at each change of its phase, and in the off phase a
   focused cursor is neither in `backgrounds` nor in `cursor`
   (`crates/rappel/src/blink.rs`).
-- `strips` are rows outside the terminal: the tab bar, in two rows, on
+- `strips` are rows outside the terminal: the tab bar, in three rows, on
   the free edge of the band, or at the top of window mode (`TabBarView`
-  in `crates/rappel-ui/src/tab_bar.rs`); in window mode the window
-  buttons at the ends of that bar, which make it a header bar, in two
-  more (`ControlsView` in `controls.rs`); and last, the line along the
-  edges of the band (`Frame::lines` in
+  in `crates/rappel-ui/src/tab_bar.rs`), whose last row holds its icons
+  alone, so that a turn of the ring uploads only that row; in window mode
+  the window buttons at the ends of that bar, which make it a header bar,
+  in two more (`ControlsView` in `controls.rs`); and last, the line along
+  the edges of the band (`Frame::lines` in
   `crates/rappel/src/frame.rs`). While tabs open, close, move or change
   width, and while the descender of the tab-list button turns, the main
   loop draws a frame at each frame callback, and gives the tab bar the

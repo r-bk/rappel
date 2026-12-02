@@ -244,6 +244,14 @@ struct Layout {
 }
 
 impl Layout {
+    fn turn(&mut self, spin: u8) {
+        for icon in &mut self.icons {
+            if let Shape::Icon(rappel_text::Icon::Ring(turn)) = &mut icon.shape {
+                *turn = spin;
+            }
+        }
+    }
+
     fn build(&mut self, view: &TabBarView, geometry: &Geometry, cell: CellMetrics) {
         self.bar.clear();
         self.over.clear();
@@ -597,8 +605,10 @@ pub struct TabBarView {
     shown: Option<(u64, i32)>,
     at: (i32, i32),
     damaged: bool,
+    spun: bool,
     layout: Layout,
     glyphs: Vec<Glyph>,
+    icon_glyphs: Vec<Glyph>,
     placed: Vec<Placed>,
 }
 
@@ -626,8 +636,10 @@ impl TabBarView {
             shown: None,
             at: (0, 0),
             damaged: true,
+            spun: false,
             layout: Layout::default(),
             glyphs: Vec::new(),
+            icon_glyphs: Vec::new(),
             placed: Vec::new(),
         }
     }
@@ -741,7 +753,7 @@ impl TabBarView {
     }
 
     pub fn set_spin(&mut self, spin: u8) {
-        self.damaged |= self.spin != spin && self.marks.iter().any(Mark::turns);
+        self.spun |= self.spin != spin && self.marks.iter().any(Mark::turns);
         self.spin = spin;
     }
 
@@ -860,13 +872,14 @@ impl TabBarView {
         scale: f64,
         (left, top): (i32, i32),
         width: u32,
-    ) -> Result<[Row<'_>; 2], Error> {
+    ) -> Result<[Row<'_>; 3], Error> {
         let cell = fonts.cell(scale)?;
         self.at = (left, top);
         let geometry = self.geometry(scale, width);
         let shown = (fonts.id(), left);
         let damaged =
             self.damaged || self.geometry.as_ref() != Some(&geometry) || self.shown != Some(shown);
+        let spun = std::mem::take(&mut self.spun);
         if damaged {
             self.scroll = geometry.scroll;
             self.shown = Some(shown);
@@ -875,10 +888,19 @@ impl TabBarView {
             layout.build(self, &geometry, cell);
             self.layout = layout;
             self.geometry = Some(geometry);
-            self.place(fonts, scale)?;
+            self.place(fonts, scale);
             self.layout.bar.shift(left);
             self.layout.over.shift(left);
             for glyph in &mut self.glyphs {
+                glyph.x += left;
+            }
+        } else if spun {
+            self.layout.turn(self.spin);
+        }
+        let icons_damaged = damaged || spun;
+        if icons_damaged {
+            self.place_icons(fonts)?;
+            for glyph in &mut self.icon_glyphs {
                 glyph.x += left;
             }
         }
@@ -901,10 +923,19 @@ impl TabBarView {
                 glyphs: &self.glyphs,
                 decorations: &[],
             },
+            Row {
+                id: 18,
+                y: top,
+                damaged: icons_damaged,
+                backgrounds: &[],
+                corners: &[],
+                glyphs: &self.icon_glyphs,
+                decorations: &[],
+            },
         ])
     }
 
-    fn place(&mut self, fonts: &mut Fonts, scale: f64) -> Result<(), Error> {
+    fn place(&mut self, fonts: &mut Fonts, scale: f64) {
         self.glyphs.clear();
         let fade = device(FADE, scale).max(1);
         for title in &self.layout.titles {
@@ -923,6 +954,10 @@ impl TabBarView {
                 &mut self.glyphs,
             );
         }
+    }
+
+    fn place_icons(&mut self, fonts: &mut Fonts) -> Result<(), Error> {
+        self.icon_glyphs.clear();
         for icon in &self.layout.icons {
             let size = icon.size;
             let (bitmap, key) = match icon.shape {
@@ -932,7 +967,7 @@ impl TabBarView {
                 ),
                 Shape::Icon(drawn) => (fonts.icon(drawn, size)?, GlyphKey::icon(drawn, size)),
             };
-            self.glyphs.push(Glyph {
+            self.icon_glyphs.push(Glyph {
                 x: icon.x + bitmap.left,
                 y: icon.y - bitmap.top,
                 key: Some(key),
@@ -1187,12 +1222,12 @@ mod tests {
             .map(|line| line.split(" at").next().unwrap_or_default().to_owned())
             .collect();
         assert_eq!(rings, ["(5)", "(5)"]);
-        // The same turn changes nothing, a new one lays the bar out again.
-        view.damaged = false;
+        // The same turn changes nothing, a new one turns the rings again.
+        view.spun = false;
         view.set_spin(5);
-        assert!(!view.damaged);
+        assert!(!view.spun);
         view.set_spin(6);
-        assert!(view.damaged);
+        assert!(view.spun);
         // Without a ring, a new turn changes nothing.
         view.set_marks([
             Mark {
@@ -1201,9 +1236,63 @@ mod tests {
             },
             Mark::default(),
         ]);
-        view.damaged = false;
+        view.spun = false;
         view.set_spin(7);
-        assert!(!view.damaged);
+        assert!(!view.spun);
+    }
+
+    // Exercises a new turn of the ring: it places again only the icons of
+    // the bar, which have a row of their own, and keeps the bar and the
+    // titles as they were.
+    // Simulates frames of a band whose first tab runs an agent that works,
+    // one frame at each turn that the binary gives the bar, which starts 10
+    // pixels from the left of the window; skipped when fontconfig is
+    // missing.
+    #[test]
+    fn places_only_the_icons_again_at_a_new_turn() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let mut view = view(&["one", "two"], 0, false);
+        view.set_marks([
+            Mark {
+                status: Some(Status::Working(None)),
+                agent: true,
+                ..Mark::default()
+            },
+            Mark::default(),
+        ]);
+        view.set_spin(5);
+        let damaged = |view: &mut TabBarView, fonts: &mut Fonts| {
+            let rows = view.rows(fonts, 1.0, (10, 0), 800).unwrap();
+            rows.map(|row| row.damaged)
+        };
+        let ring = |turn| Some(GlyphKey::icon(rappel_text::Icon::Ring(turn), 16));
+        let ring_x = |view: &TabBarView, turn| {
+            view.icon_glyphs
+                .iter()
+                .find(|glyph| glyph.key == ring(turn))
+                .map(|glyph| glyph.x)
+        };
+        // The first frame lays the whole bar out, the ring at its turn.
+        assert_eq!(damaged(&mut view, &mut fonts), [true, true, true]);
+        let x = ring_x(&view, 5);
+        assert!(x.is_some());
+        let titles = view.glyphs.len();
+        // A new turn places again only the icons, the ring at the new
+        // turn and the sparkle before it, and leaves the titles alone.
+        view.set_spin(6);
+        assert_eq!(damaged(&mut view, &mut fonts), [false, false, true]);
+        let keys: Vec<_> = view.icon_glyphs.iter().map(|glyph| glyph.key).collect();
+        assert!(keys.contains(&ring(6)) && !keys.contains(&ring(5)));
+        let sparkle = Some(GlyphKey::icon(rappel_text::Icon::Sparkle, 16));
+        assert!(keys.contains(&sparkle));
+        assert_eq!(view.glyphs.len(), titles);
+        // The ring keeps its place, shifted once by the left of the bar.
+        assert_eq!(ring_x(&view, 6), x);
+        // The same turn again changes nothing.
+        view.set_spin(6);
+        assert_eq!(damaged(&mut view, &mut fonts), [false, false, false]);
     }
 
     // Exercises the marks of the tabs: the progress before the title, in
@@ -2005,7 +2094,7 @@ mod tests {
         let long = "a".repeat(100_000);
         let mut view = view(&["ab", &long], 0, false);
         let glyphs: Vec<_> = {
-            let [bar, over] = view.rows(&mut fonts, 1.0, (0, 0), 800).unwrap();
+            let [bar, over, _] = view.rows(&mut fonts, 1.0, (0, 0), 800).unwrap();
             assert!(bar.glyphs.is_empty());
             over.glyphs
                 .iter()
@@ -2080,7 +2169,7 @@ mod tests {
         // A move to the right lays it out again; a move down changes only
         // the top of its rows.
         assert!(damaged(&mut view, &mut fonts, (10, 0)));
-        let [bar, _] = view.rows(&mut fonts, 1.0, (10, 300), 800).unwrap();
+        let [bar, _, _] = view.rows(&mut fonts, 1.0, (10, 300), 800).unwrap();
         assert_eq!((bar.y, bar.damaged), (300, false));
         assert_eq!(bar.backgrounds[0].x, 10);
         // New fonts lay it out again.

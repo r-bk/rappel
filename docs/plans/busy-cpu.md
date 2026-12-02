@@ -55,5 +55,5 @@ titles anew at every turn, though only the ring changed.
 ## Progress
 
 - [x] Plan
-- [ ] Cheaper steps of the mark
+- [x] Cheaper steps of the mark
 - [ ] Three dots that light one a second
