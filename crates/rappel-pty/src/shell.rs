@@ -11,7 +11,7 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::{Errno, ioctl_fionbio},
     process::{Pid, PidfdFlags, pidfd_open},
-    termios::{InputModes, OptionalActions, tcgetattr, tcsetattr},
+    termios::{InputModes, OptionalActions, tcgetattr, tcgetpgrp, tcsetattr},
 };
 
 use crate::{Error, env, errors::kind::*};
@@ -92,6 +92,10 @@ impl Shell {
 
     pub fn pidfd(&self) -> BorrowedFd<'_> {
         self.pidfd.as_fd()
+    }
+
+    pub fn in_foreground(&self) -> bool {
+        tcgetpgrp(&self.pty).is_ok_and(|group| group == Pid::from_child(&self.child))
     }
 
     pub fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error> {

@@ -95,6 +95,34 @@ fn the_shell_starts_on_a_pty_of_the_given_size() {
     expect(&shell, "<24 80>");
 }
 
+// Exercises the foreground of the PTY: the shell holds it at its prompt,
+// a job it runs takes it, and the shell has it back once the job ends.
+// Simulates an interactive shell with job control that runs a program.
+#[test]
+fn tells_whether_the_shell_holds_the_foreground() {
+    let shell = spawn();
+    // The shell waits at its prompt.
+    type_line(&shell, r#"echo "<$((1 + 1))>""#);
+    expect(&shell, "<2>");
+    assert!(shell.in_foreground());
+    // A job of the shell reads a line, holding the foreground.
+    type_line(&shell, r#"echo "<$((2 + 2))>"; head -n 1 >/dev/null"#);
+    expect(&shell, "<4>");
+    let deadline = Instant::now() + TIMEOUT;
+    while shell.in_foreground() {
+        assert!(
+            Instant::now() < deadline,
+            "the job never took the foreground"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The job gets its line and ends, and the shell is back in front.
+    type_line(&shell, "");
+    type_line(&shell, r#"echo "<$((3 + 3))>""#);
+    expect(&shell, "<6>");
+    assert!(shell.in_foreground());
+}
+
 // Exercises a resize. Simulates a window that grows while its shell runs.
 #[test]
 fn a_resize_reaches_the_shell() {
