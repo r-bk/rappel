@@ -849,7 +849,7 @@ classDiagram
 - `strips` are rows outside the terminal: the tab bar, in three rows, on
   the free edge of the band, or at the top of window mode (`TabBarView`
   in `crates/rappel-ui/src/tab_bar.rs`), whose last row holds its icons
-  alone, so that a turn of the ring uploads only that row; in window mode
+  alone, so that a step of the dots uploads only that row; in window mode
   the window buttons at the ends of that bar, which make it a header bar,
   in two more (`ControlsView` in `controls.rs`); and last, the line along
   the edges of the band (`Frame::lines` in

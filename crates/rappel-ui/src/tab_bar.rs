@@ -246,8 +246,8 @@ struct Layout {
 impl Layout {
     fn turn(&mut self, spin: u8) {
         for icon in &mut self.icons {
-            if let Shape::Icon(rappel_text::Icon::Ring(turn)) = &mut icon.shape {
-                *turn = spin;
+            if let Shape::Icon(rappel_text::Icon::Dots(step)) = &mut icon.shape {
+                *step = spin;
             }
         }
     }
@@ -561,14 +561,14 @@ pub(crate) fn mark_icon(
     use rappel_text::Icon;
     Some(match (mark.status, mark.progress) {
         (Some(Status::Working(Some(value))), _) => (Icon::Progress(value), ink),
-        (Some(Status::Working(None)), _) => (Icon::Ring(spin), ink),
+        (Some(Status::Working(None)), _) => (Icon::Dots(spin), ink),
         (Some(Status::Blocked), _) => (Icon::Exclamation, accent),
         (Some(Status::Done), _) => (Icon::Check, ink),
         (Some(Status::Error), _) => (Icon::Cross, error),
         (None, Some(Progress::Normal(value))) => (Icon::Progress(value), ink),
         (None, Some(Progress::Error(value))) => (Icon::Progress(value.unwrap_or(100)), error),
         (None, Some(Progress::Paused(value))) => (Icon::Progress(value.unwrap_or(0)), half(ink)),
-        (None, Some(Progress::Indeterminate)) => (Icon::Ring(spin), ink),
+        (None, Some(Progress::Indeterminate)) => (Icon::Dots(spin), ink),
         (None, None) => return None,
     })
 }
@@ -1101,11 +1101,11 @@ mod tests {
         Some(Fonts::new(&FontSpec::new("sans", 11.0), RasterKind::default()).unwrap())
     }
 
-    // Exercises the status of a program in the place of the progress: a
-    // ring or its share while it works, a disc with an exclamation mark in
-    // the accent while it waits on the user, a check mark once it is done,
-    // and a disc with a cross in the color of errors when it failed; a
-    // status hides the progress that the tab reports besides.
+    // Exercises the status of a program in the place of the progress:
+    // three dots or its share while it works, a disc with an exclamation
+    // mark in the accent while it waits on the user, a check mark once it
+    // is done, and a disc with a cross in the color of errors when it
+    // failed; a status hides the progress that the tab reports besides.
     // Simulates five tabs whose programs report through OSC 7501, the
     // second with a share and with an OSC 9;4 progress too.
     #[test]
@@ -1136,7 +1136,7 @@ mod tests {
         title 2 at 518,25 until 712 #ffffff
         title 3 at 756,25 until 950 #ffffff
         title 4 at 994,25 until 1188 #ffffff
-        icon Ring(0) at 20,12 size 16 #ffffff
+        icon Dots(0) at 20,12 size 16 #ffffff
         icon Progress(60) at 258,12 size 16 #ffffff
         icon Exclamation at 496,12 size 16 #81d0ff
         icon Check at 734,12 size 16 #ffffff
@@ -1195,14 +1195,14 @@ mod tests {
         assert_eq!([widths[1] - widths[0], widths[2] - widths[1]], [22, 22]);
     }
 
-    // Exercises the turn of the ring: the bar draws the ring of a program
+    // Exercises the steps of the dots: the bar draws the dots of a program
     // that works without a share, and of an OSC 9;4 progress without one,
-    // at the turn it is given, and a new turn lays the bar out again only
-    // while a tab shows such a ring.
-    // Simulates the turns that the binary gives the bar while a program
+    // at the step it is given, and a new step places them again only while
+    // a tab shows such dots.
+    // Simulates the steps that the binary gives the bar while a program
     // works and a copy runs, and after both are done.
     #[test]
-    fn turns_the_ring_of_an_unknown_share() {
+    fn steps_the_dots_of_an_unknown_share() {
         let mut view = view(&["one", "two"], 0, false);
         view.set_marks([
             Mark {
@@ -1214,21 +1214,21 @@ mod tests {
                 ..Mark::default()
             },
         ]);
-        // Both rings take the turn.
-        view.set_spin(5);
-        let rings: Vec<String> = dump_over(&mut view, 1.0, 800)
+        // Both take the step.
+        view.set_spin(1);
+        let dots: Vec<String> = dump_over(&mut view, 1.0, 800)
             .lines()
-            .filter_map(|line| line.strip_prefix("icon Ring"))
+            .filter_map(|line| line.strip_prefix("icon Dots"))
             .map(|line| line.split(" at").next().unwrap_or_default().to_owned())
             .collect();
-        assert_eq!(rings, ["(5)", "(5)"]);
-        // The same turn changes nothing, a new one turns the rings again.
+        assert_eq!(dots, ["(1)", "(1)"]);
+        // The same step changes nothing, a new one steps the dots again.
         view.spun = false;
-        view.set_spin(5);
+        view.set_spin(1);
         assert!(!view.spun);
-        view.set_spin(6);
+        view.set_spin(2);
         assert!(view.spun);
-        // Without a ring, a new turn changes nothing.
+        // Without dots, a new step changes nothing.
         view.set_marks([
             Mark {
                 status: Some(Status::Done),
@@ -1237,19 +1237,19 @@ mod tests {
             Mark::default(),
         ]);
         view.spun = false;
-        view.set_spin(7);
+        view.set_spin(3);
         assert!(!view.spun);
     }
 
-    // Exercises a new turn of the ring: it places again only the icons of
+    // Exercises a new step of the dots: it places again only the icons of
     // the bar, which have a row of their own, and keeps the bar and the
     // titles as they were.
     // Simulates frames of a band whose first tab runs an agent that works,
-    // one frame at each turn that the binary gives the bar, which starts 10
+    // one frame at each step that the binary gives the bar, which starts 10
     // pixels from the left of the window; skipped when fontconfig is
     // missing.
     #[test]
-    fn places_only_the_icons_again_at_a_new_turn() {
+    fn places_only_the_icons_again_at_a_new_step() {
         let Some(mut fonts) = fonts() else {
             return;
         };
@@ -1262,43 +1262,43 @@ mod tests {
             },
             Mark::default(),
         ]);
-        view.set_spin(5);
+        view.set_spin(1);
         let damaged = |view: &mut TabBarView, fonts: &mut Fonts| {
             let rows = view.rows(fonts, 1.0, (10, 0), 800).unwrap();
             rows.map(|row| row.damaged)
         };
-        let ring = |turn| Some(GlyphKey::icon(rappel_text::Icon::Ring(turn), 16));
-        let ring_x = |view: &TabBarView, turn| {
+        let dots = |step| Some(GlyphKey::icon(rappel_text::Icon::Dots(step), 16));
+        let dots_x = |view: &TabBarView, step| {
             view.icon_glyphs
                 .iter()
-                .find(|glyph| glyph.key == ring(turn))
+                .find(|glyph| glyph.key == dots(step))
                 .map(|glyph| glyph.x)
         };
-        // The first frame lays the whole bar out, the ring at its turn.
+        // The first frame lays the whole bar out, the dots at their step.
         assert_eq!(damaged(&mut view, &mut fonts), [true, true, true]);
-        let x = ring_x(&view, 5);
+        let x = dots_x(&view, 1);
         assert!(x.is_some());
         let titles = view.glyphs.len();
-        // A new turn places again only the icons, the ring at the new
-        // turn and the sparkle before it, and leaves the titles alone.
-        view.set_spin(6);
+        // A new step places again only the icons, the dots at the new
+        // step and the sparkle before them, and leaves the titles alone.
+        view.set_spin(2);
         assert_eq!(damaged(&mut view, &mut fonts), [false, false, true]);
         let keys: Vec<_> = view.icon_glyphs.iter().map(|glyph| glyph.key).collect();
-        assert!(keys.contains(&ring(6)) && !keys.contains(&ring(5)));
+        assert!(keys.contains(&dots(2)) && !keys.contains(&dots(1)));
         let sparkle = Some(GlyphKey::icon(rappel_text::Icon::Sparkle, 16));
         assert!(keys.contains(&sparkle));
         assert_eq!(view.glyphs.len(), titles);
-        // The ring keeps its place, shifted once by the left of the bar.
-        assert_eq!(ring_x(&view, 6), x);
-        // The same turn again changes nothing.
-        view.set_spin(6);
+        // The dots keep their place, shifted once by the left of the bar.
+        assert_eq!(dots_x(&view, 2), x);
+        // The same step again changes nothing.
+        view.set_spin(2);
         assert_eq!(damaged(&mut view, &mut fonts), [false, false, false]);
     }
 
     // Exercises the marks of the tabs: the progress before the title, in
     // the ink while running, in the color of errors on an error, full when
-    // the error has no value, dimmed while paused and as a ring when its
-    // share is unknown, and the line under a tab that wants the user, in
+    // the error has no value, dimmed while paused and as three dots when
+    // its share is unknown, and the line under a tab that wants the user, in
     // the accent; the bar is laid out again only when the marks change.
     // Simulates four tabs, the second active, that a build, a failed
     // build, a paused copy and a job without a share report, the first and
@@ -1356,7 +1356,7 @@ mod tests {
         icon Progress(40) at 20,12 size 16 #ffffff
         icon Progress(100) at 258,12 size 16 #ff938c
         icon Progress(30) at 496,12 size 16 #ffffff/80
-        icon Ring(0) at 734,12 size 16 #ffffff
+        icon Dots(0) at 734,12 size 16 #ffffff
         icon \u{253c} at 978,14 size 12 #ffffff
         icon Descender(0) at 1172,12 size 16 #ffffff
         ");

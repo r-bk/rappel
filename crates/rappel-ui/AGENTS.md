@@ -157,18 +157,18 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   the terminal, which runs on around the active tab inside its edge, in
   its color over the bar's; above it the hover fills, the dividers and
   the titles, so that no corner of the bar covers a hover; and the icons,
-  so that a new turn of the ring places them alone again. Under
+  so that a new step of the dots places them alone again. Under
   the terminal it lays the bar out mirrored from top to bottom, all but the
   descender, which keeps its look. A tab with progress shows it in an
   icon of 16 px before its title, 6 px from it, and is wider by both: in
   the ink while running, in the color of errors on an error, full when
-  the error brings no share, dimmed while paused, and a ring when the
-  share is unknown, at the turn that the binary gives the bar and the
-  list. A new turn places the icons of the bar again, and lays the list
-  out again, only while a tab shows that ring. Both draw their icons
+  the error brings no share, dimmed while paused, and three dots when
+  the share is unknown, at the step that the binary gives the bar and
+  the list. A new step places the icons of the bar again, and lays the
+  list out again, only while a tab shows the dots. Both draw their icons
   through the glyph cache of `Fonts`, which draws each icon once a size.
   The status of a program takes the place of the progress when the tab
-  has one: its share or the ring while it works, a disc with an
+  has one: its share or the dots while it works, a disc with an
   exclamation mark in the accent while it waits on the user, a check mark
   in the ink once it is done, and a disc with a cross in the color of
   errors when it failed. A tab that runs an agent shows a sparkle in the
