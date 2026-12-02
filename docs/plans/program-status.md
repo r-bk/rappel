@@ -1,6 +1,7 @@
 # Program status
 
-Status: done.
+Status: done. Three dots that light one a second have since taken the
+place of the turning ring (`docs/plans/busy-cpu.md`).
 
 ## Why
 

@@ -752,13 +752,13 @@ mod tests {
         ");
     }
 
-    // Exercises the turn of the ring in the list: a row whose program works
-    // without a share draws the ring at the turn the list is given, and a
-    // new turn lays the list out again only while a row shows the ring.
-    // Simulates the turns that the binary gives the list while a program
+    // Exercises the steps of the dots in the list: a row whose program
+    // works without a share draws the dots at the step the list is given,
+    // and a new step lays the list out again only while a row shows them.
+    // Simulates the steps that the binary gives the list while a program
     // works, and after it is done.
     #[test]
-    fn turns_the_ring_of_a_row_whose_program_works() {
+    fn steps_the_dots_of_a_row_whose_program_works() {
         let mut view = list(&shells(), 0);
         let working = Mark {
             status: Some(Status::Working(None)),
@@ -766,17 +766,17 @@ mod tests {
         };
         view.set_marks([Mark::default(), working]);
         view.set_spin(3);
-        assert!(dump(&mut view, DOWN).contains("mark Ring(3) at "));
-        // The same turn changes nothing, a new one lays the list out again.
+        assert!(dump(&mut view, DOWN).contains("mark Dots(3) at "));
+        // The same step changes nothing, a new one lays the list out again.
         view.damaged = false;
         view.set_spin(3);
         assert!(!view.damaged);
-        view.set_spin(4);
+        view.set_spin(0);
         assert!(view.damaged);
-        // Without a ring, a new turn changes nothing.
+        // Without dots, a new step changes nothing.
         view.set_marks([Mark::default(); 2]);
         view.damaged = false;
-        view.set_spin(5);
+        view.set_spin(1);
         assert!(!view.damaged);
     }
 

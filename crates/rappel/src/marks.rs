@@ -199,7 +199,7 @@ mod tests {
             marks.set_status(Some(&status(ProgramState::Idle, None)), false),
             (false, true)
         );
-        // Working shows the ring.
+        // Working shows the dots.
         let working = status(ProgramState::Working, None);
         assert_eq!(marks.set_status(Some(&working), false), (true, true));
         assert_eq!(marks.mark().status, Some(Status::Working(None)));
