@@ -14,8 +14,11 @@ const FAINT: u8 = 38;
 const BAR: f32 = 2.0;
 const GAP: f32 = FRAC_PI_2;
 const BEND: f32 = 1.0;
+const DOTS: [f32; 3] = [3.0, 8.0, 13.0];
+const DOT: f32 = 2.0;
 
 pub const RING_TURNS: u8 = 48;
+pub const DOTS_STEPS: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
@@ -25,6 +28,7 @@ pub enum Icon {
     Down,
     Progress(u8),
     Ring(u8),
+    Dots(u8),
     Exclamation,
     Check,
     Cross,
@@ -39,6 +43,7 @@ pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
         Icon::Down => chevron(canvas, false),
         Icon::Progress(percent) => progress(canvas, percent),
         Icon::Ring(turn) => ring(canvas, turn),
+        Icon::Dots(step) => dots(canvas, step),
         Icon::Exclamation => exclamation(canvas),
         Icon::Check => check(canvas),
         Icon::Cross => cross(canvas),
@@ -93,6 +98,19 @@ fn ring(canvas: &mut Canvas, turn: u8) {
     path.push(Command::Close);
     canvas.fill(&path);
     canvas.cut(&circle_path(center, center, 6.0 * unit));
+}
+
+fn dots(canvas: &mut Canvas, step: u8) {
+    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
+    let lit = usize::from(step % DOTS_STEPS);
+    for (index, x) in DOTS.into_iter().enumerate() {
+        let dot = circle_path(x * unit, 8.0 * unit, DOT * unit);
+        if index < lit {
+            canvas.fill(&dot);
+        } else {
+            canvas.fill_shade(&dot, FAINT);
+        }
+    }
 }
 
 fn exclamation(canvas: &mut Canvas) {
@@ -633,5 +651,39 @@ mod tests {
         assert!(quarter[3][3] > 200 && quarter[12][12] > 200 && quarter[12][3] > 200);
         // A whole turn is the start again.
         assert_eq!(ring(RING_TURNS), start);
+    }
+
+    // Exercises the dots of a program that works without a share: three
+    // dots in a row through the middle, of which the step lights the first
+    // ones and leaves the rest faint, the fourth step wrapping to the
+    // first.
+    // Simulates the icon at 16 px, the size of the progress in a tab, at
+    // each step that the binary gives it.
+    #[test]
+    fn lights_three_dots_one_a_step() {
+        let dots = |step| grid(&draw_icon(Icon::Dots(step), 16), 16);
+        let middles = |grid: &[Vec<u8>]| [grid[8][3], grid[8][8], grid[8][13]];
+        let faint = |value: u8| value > 0 && value < 60;
+        // The first step leaves all three faint.
+        assert!(middles(&dots(0)).into_iter().all(faint));
+        // Each next step lights one more, from the left.
+        for step in 1..DOTS_STEPS {
+            let middles = middles(&dots(step));
+            for (index, value) in middles.into_iter().enumerate() {
+                match index < usize::from(step) {
+                    true => assert!(value > 200, "dot {index} at step {step}"),
+                    false => assert!(faint(value), "dot {index} at step {step}"),
+                }
+            }
+        }
+        // Between the dots, above and below them, nothing is drawn.
+        let start = dots(DOTS_STEPS - 1);
+        assert_eq!(
+            [start[8][0], start[8][5], start[8][10], start[8][15]],
+            [0; 4]
+        );
+        assert_eq!([start[3][8], start[13][8]], [0, 0]);
+        // A whole round is the start again.
+        assert_eq!(dots(DOTS_STEPS), dots(0));
     }
 }
