@@ -50,7 +50,16 @@ pub enum TabHit {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mark {
     pub progress: Option<Progress>,
+    pub status: Option<Status>,
     pub attention: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Working(Option<u8>),
+    Blocked,
+    Done,
+    Error,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -402,8 +411,7 @@ impl Layout {
                     continue;
                 }
             }
-            if let Some(progress) = mark.progress {
-                let (icon, color) = progress_icon(progress, ink, colors.error);
+            if let Some((icon, color)) = mark_icon(mark, ink, colors.accent, colors.error) {
                 let size = device(MARK, scale).max(1);
                 if x + size <= end {
                     self.icons.push(Icon {
@@ -525,17 +533,25 @@ fn fit(texts: &[Option<i32>], scale: f64, width: u32) -> Vec<i32> {
         .collect()
 }
 
-pub(crate) fn progress_icon(
-    progress: Progress,
+pub(crate) fn mark_icon(
+    mark: Mark,
     ink: Rgba,
+    accent: Rgba,
     error: Rgba,
-) -> (rappel_text::Icon, Rgba) {
-    match progress {
-        Progress::Normal(value) => (rappel_text::Icon::Progress(value), ink),
-        Progress::Error(value) => (rappel_text::Icon::Progress(value.unwrap_or(100)), error),
-        Progress::Paused(value) => (rappel_text::Icon::Progress(value.unwrap_or(0)), half(ink)),
-        Progress::Indeterminate => (rappel_text::Icon::Ring, ink),
-    }
+) -> Option<(rappel_text::Icon, Rgba)> {
+    use rappel_text::Icon;
+    Some(match (mark.status, mark.progress) {
+        (Some(Status::Working(Some(value))), _) => (Icon::Progress(value), ink),
+        (Some(Status::Working(None)), _) => (Icon::Ring, ink),
+        (Some(Status::Blocked), _) => (Icon::Exclamation, accent),
+        (Some(Status::Done), _) => (Icon::Check, ink),
+        (Some(Status::Error), _) => (Icon::Cross, error),
+        (None, Some(Progress::Normal(value))) => (Icon::Progress(value), ink),
+        (None, Some(Progress::Error(value))) => (Icon::Progress(value.unwrap_or(100)), error),
+        (None, Some(Progress::Paused(value))) => (Icon::Progress(value.unwrap_or(0)), half(ink)),
+        (None, Some(Progress::Indeterminate)) => (Icon::Ring, ink),
+        (None, None) => return None,
+    })
 }
 
 fn radii(width: i32, scale: f64) -> (i32, i32) {
@@ -668,11 +684,11 @@ impl TabBarView {
     }
 
     fn content(&self, index: usize, scale: f64) -> Option<i32> {
-        let progress = self
+        let icon = self
             .marks
             .get(index)
-            .is_some_and(|mark| mark.progress.is_some());
-        let room = match progress {
+            .is_some_and(|mark| mark.progress.is_some() || mark.status.is_some());
+        let room = match icon {
             true => device(MARK, scale) + device(MARK_GAP, scale),
             false => 0,
         };
@@ -1034,6 +1050,51 @@ mod tests {
         Some(Fonts::new(&FontSpec::new("sans", 11.0), RasterKind::default()).unwrap())
     }
 
+    // Exercises the status of a program in the place of the progress: a
+    // ring or its share while it works, a disc with an exclamation mark in
+    // the accent while it waits on the user, a check mark once it is done,
+    // and a disc with a cross in the color of errors when it failed; a
+    // status hides the progress that the tab reports besides.
+    // Simulates five tabs whose programs report through OSC 7501, the
+    // second with a share and with an OSC 9;4 progress too.
+    #[test]
+    fn marks_the_status_of_a_program_before_the_title() {
+        let mut view = view(&["one", "two", "three", "four", "five"], 0, false);
+        let status = |status| Mark {
+            status: Some(status),
+            ..Mark::default()
+        };
+        view.set_marks([
+            status(Status::Working(None)),
+            Mark {
+                progress: Some(Progress::Normal(10)),
+                ..status(Status::Working(Some(60)))
+            },
+            status(Status::Blocked),
+            status(Status::Done),
+            status(Status::Error),
+        ]);
+        let icons: String = dump_over(&mut view, 1.0, 1400)
+            .lines()
+            .filter(|line| line.starts_with("icon ") || line.starts_with("title "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        insta::assert_snapshot!(icons, @r"
+        title 0 at 42,25 until 236 #ffffff
+        title 1 at 280,25 until 474 #ffffff
+        title 2 at 518,25 until 712 #ffffff
+        title 3 at 756,25 until 950 #ffffff
+        title 4 at 994,25 until 1188 #ffffff
+        icon Ring at 20,12 size 16 #ffffff
+        icon Progress(60) at 258,12 size 16 #ffffff
+        icon Exclamation at 496,12 size 16 #81d0ff
+        icon Check at 734,12 size 16 #ffffff
+        icon Cross at 972,12 size 16 #ff938c
+        icon \u{253c} at 1216,14 size 12 #ffffff
+        icon Descender(0) at 1372,12 size 16 #ffffff
+        ");
+    }
+
     // Exercises the marks of the tabs: the progress before the title, in
     // the ink while running, in the color of errors on an error, full when
     // the error has no value, dimmed while paused and as a ring when its
@@ -1048,18 +1109,22 @@ mod tests {
         let marks = [
             Mark {
                 progress: Some(Progress::Normal(40)),
+                status: None,
                 attention: true,
             },
             Mark {
                 progress: Some(Progress::Error(None)),
+                status: None,
                 attention: false,
             },
             Mark {
                 progress: Some(Progress::Paused(Some(30))),
+                status: None,
                 attention: false,
             },
             Mark {
                 progress: Some(Progress::Indeterminate),
+                status: None,
                 attention: true,
             },
         ];
@@ -1220,6 +1285,7 @@ mod tests {
                 let mut view = view(&["one", "two"], 1, below);
                 let marked = Mark {
                     progress: None,
+                    status: None,
                     attention: true,
                 };
                 view.set_marks([marked, Mark::default()]);
@@ -1391,6 +1457,7 @@ mod tests {
         let marked = |tab: usize| {
             (0..20).map(move |index| Mark {
                 progress: None,
+                status: None,
                 attention: index == tab,
             })
         };
@@ -1643,6 +1710,7 @@ mod tests {
             Mark::default(),
             Mark {
                 progress: Some(Progress::Normal(10)),
+                status: None,
                 attention: false,
             },
         ]);
