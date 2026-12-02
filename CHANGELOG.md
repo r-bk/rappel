@@ -3,6 +3,34 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Resume Claude Code sessions after a restart.** When rappel restarts or
+  quits while Claude Code runs in a tab, the tab that comes back types
+  `claude --resume` with that session once its shell shows its prompt, so
+  the conversation goes on where it stopped, though without the flags it
+  ran with. After a crash, a logout or a shutdown, the session that rappel
+  saw last comes back: it looks each time Claude Code starts, changes its
+  status or exits, and each time the band hides. A session that nothing
+  was typed into is not resumed. It is off by default, since it runs a
+  command without a keypress; to turn it on, set:
+
+  ```kdl
+  resume-claude-sessions-on-start #true
+  ```
+
+  It needs `restore-tabs`, which is on by default, and a shell that turns
+  bracketed paste on at its prompt, as bash, zsh and fish do. Typing in
+  the tab before the prompt shows cancels it, and so does a shell that
+  takes more than 10 s to show it.
+
+### Changed
+
+- Once this version has run, an older rappel cannot read the tabs it
+  keeps, and starts with one tab.
+
 ## [0.8.1] - 2026-12-02
 
 ### Changed
@@ -338,6 +366,7 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.8.1...HEAD
 [0.8.1]: https://github.com/r-bk/rappel/compare/0.8.0...0.8.1
 [0.8.0]: https://github.com/r-bk/rappel/compare/0.7.0...0.8.0
 [0.7.0]: https://github.com/r-bk/rappel/compare/0.6.0...0.7.0
