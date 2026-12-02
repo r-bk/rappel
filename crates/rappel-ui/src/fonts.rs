@@ -7,9 +7,9 @@ use std::{
 
 use rappel_text::{
     Antialias, Bitmap, CellMetrics, Discovery, Error, Face, FontChain, FontQuery, GlyphCache,
-    GlyphKey, HintStyle, Joins, LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions, Room,
-    Shaper, Slant, Strokes, Weight, cell_metrics, draw, errors::ErrorKind, is_drawn, is_emoji,
-    strokes,
+    GlyphKey, HintStyle, Icon, Joins, LcdFilter, Raster, RasterKind, Rasterizer, RenderOptions,
+    Room, Shaper, Slant, Strokes, Weight, cell_metrics, draw, draw_icon, errors::ErrorKind,
+    is_drawn, is_emoji, strokes,
 };
 
 const DPI: f64 = 96.0;
@@ -121,6 +121,16 @@ impl Fonts {
 
     pub fn strokes(&mut self, scale: f64) -> Result<Strokes, Error> {
         Ok(self.size(scale)?.strokes)
+    }
+
+    pub(crate) fn icon(&mut self, icon: Icon, size: u32) -> Result<Rc<Bitmap>, Error> {
+        let key = GlyphKey::icon(icon, size);
+        self.glyphs.glyph(key, || Ok(draw_icon(icon, size)))
+    }
+
+    pub(crate) fn drawn(&mut self, ch: char, width: u32, height: u32) -> Result<Rc<Bitmap>, Error> {
+        let key = GlyphKey::drawn(ch, width, height);
+        self.glyphs.glyph(key, || Ok(draw(ch, width, height)))
     }
 
     fn size(&mut self, scale: f64) -> Result<&mut Size, Error> {
@@ -614,6 +624,33 @@ mod tests {
         let (accented, _) = place("\u{2502}\u{301}");
         assert!(!accented.is_empty());
         assert!(accented.iter().all(|glyph| glyph.key != line.key));
+    }
+
+    // Exercises the icons and drawn characters that Fonts gives the bar and
+    // the list: each is drawn once a size and then kept, so a frame that
+    // shows it again draws nothing.
+    // Simulates two frames that both show a ring at the same turn and the
+    // plus of the bar, and one with the ring at the next turn; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn keeps_the_icons_it_draws() {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return;
+        }
+        let mut fonts = Fonts::new(&FontSpec::new("sans", 11.0), RasterKind::default()).unwrap();
+        // The first frame draws the ring and the plus as rappel-text does.
+        let ring = fonts.icon(Icon::Ring(3), 16).unwrap();
+        let plus = fonts.drawn('\u{253c}', 16, 16).unwrap();
+        assert_eq!(*ring, draw_icon(Icon::Ring(3), 16));
+        assert_eq!(*plus, draw('\u{253c}', 16, 16));
+        // The second frame gets the same bitmaps back.
+        assert!(Rc::ptr_eq(&ring, &fonts.icon(Icon::Ring(3), 16).unwrap()));
+        assert!(Rc::ptr_eq(&plus, &fonts.drawn('\u{253c}', 16, 16).unwrap()));
+        // The next turn and another size are drawn anew.
+        let turned = fonts.icon(Icon::Ring(4), 16).unwrap();
+        assert_eq!(*turned, draw_icon(Icon::Ring(4), 16));
+        assert!(!Rc::ptr_eq(&ring, &fonts.icon(Icon::Ring(3), 32).unwrap()));
     }
 
     // Exercises the rasterizer that Fonts draws with.
