@@ -19,6 +19,7 @@ const NOTIFY_ON_STATUS_DONE: bool = true;
 const NOTIFY_ON_STATUS_ERROR: bool = true;
 const MARK_CLAUDE_TABS: bool = true;
 const RESTORE_TABS: bool = true;
+const RESUME_CLAUDE_SESSIONS_ON_START: bool = false;
 const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
 pub const LOG_LEVEL: &str = "warn";
@@ -77,6 +78,7 @@ notify-on-status-done #true
 notify-on-status-error #true
 mark-claude-tabs #true
 restore-tabs #true
+resume-claude-sessions-on-start #false
 input-method "auto"
 term "auto"
 log-level "warn"
@@ -232,6 +234,7 @@ pub struct Settings {
     pub notify_on_status_error: bool,
     pub mark_claude_tabs: bool,
     pub restore_tabs: bool,
+    pub resume_claude_sessions_on_start: bool,
     pub input_method: InputMethod,
     pub term: Option<String>,
     pub themes: Themes,
@@ -254,6 +257,7 @@ impl Default for Settings {
             notify_on_status_error: NOTIFY_ON_STATUS_ERROR,
             mark_claude_tabs: MARK_CLAUDE_TABS,
             restore_tabs: RESTORE_TABS,
+            resume_claude_sessions_on_start: RESUME_CLAUDE_SESSIONS_ON_START,
             input_method: InputMethod::default(),
             term: None,
             themes: Themes::default(),
@@ -380,6 +384,10 @@ impl Settings {
                 .setting("restore-tabs")
                 .and_then(|value| value.boolean())
                 .unwrap_or(RESTORE_TABS),
+            resume_claude_sessions_on_start: root
+                .setting("resume-claude-sessions-on-start")
+                .and_then(|value| value.boolean())
+                .unwrap_or(RESUME_CLAUDE_SESSIONS_ON_START),
             input_method: root
                 .setting("input-method")
                 .and_then(|value| {
@@ -669,6 +677,29 @@ mod tests {
         let (settings, problems) = read("restore-tabs \"no\"");
         assert!(settings.restore_tabs);
         assert_eq!(problems, ["1:14: restore-tabs takes #true or #false"]);
+    }
+
+    // Exercises the setting that resumes the Claude Code sessions of the
+    // restored tabs.
+    // Simulates a user who leaves the default, one who turns it on, and
+    // one who writes a value that is not a boolean.
+    #[test]
+    fn reads_resume_claude_sessions_on_start() {
+        // It is off by default.
+        let (settings, problems) = read("");
+        assert!(!settings.resume_claude_sessions_on_start);
+        assert_eq!(problems, Vec::<String>::new());
+        // #true turns it on, without a problem.
+        let (settings, problems) = read("resume-claude-sessions-on-start #true");
+        assert!(settings.resume_claude_sessions_on_start);
+        assert_eq!(problems, Vec::<String>::new());
+        // A string keeps it off, and is reported at its place.
+        let (settings, problems) = read("resume-claude-sessions-on-start \"yes\"");
+        assert!(!settings.resume_claude_sessions_on_start);
+        assert_eq!(
+            problems,
+            ["1:33: resume-claude-sessions-on-start takes #true or #false"]
+        );
     }
 
     // Exercises the setting that takes text from input methods: auto

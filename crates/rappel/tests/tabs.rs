@@ -43,6 +43,7 @@ const LETTERS: [u32; 26] = [
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const BTN_MIDDLE: u32 = 0x112;
+const CLAUDE_SESSION: &str = "0b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e";
 const BAR: f64 = 41.0;
 const MARGIN: f64 = 6.0;
 const BUTTON: f64 = 28.0;
@@ -549,6 +550,66 @@ fn restores_the_tabs_after_a_restart() {
         })
         .unwrap();
     assert_eq!(Store::open(&path).unwrap().session().unwrap(), kept);
+}
+
+// Exercises the Claude Code session that rappel keeps at each status
+// report, on GNOME Shell.
+// Simulates a user who turns resume-claude-sessions-on-start on and runs
+// Claude Code in a tab while the band shows, here a script that keeps a
+// sessions file and reports its status as Claude Code does, then ends
+// it: the store holds the session with no hide and no quit, as a crash
+// leaves it, and holds none once the shell is back.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn keeps_the_claude_code_session_at_its_status_reports() {
+    logs();
+    let mut session = session(1);
+    configure(
+        &session,
+        "confirm-close #false\nresume-claude-sessions-on-start #true\n",
+    );
+    let extra = [(
+        "CLAUDE_CONFIG_DIR",
+        session.dir().join("claude").into_os_string(),
+    )];
+    let mut tabs = Tabs::start(&mut session, &extra);
+    let shell = tabs.ask(&mut session);
+    let path = session.dir().join("state/rappel/rappel.db");
+    let kept = || {
+        let tab = Store::open(&path)
+            .ok()?
+            .session()
+            .ok()?
+            .tabs
+            .into_iter()
+            .next()?;
+        Some(tab.claude_session)
+    };
+    // Run Claude Code, which reports that it is idle: the store keeps its
+    // session while the band shows.
+    type_text(&session, "claude\n");
+    wait_busy(&mut session, shell.pid);
+    session
+        .wait_for("the session in the store", |_| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            let session = Some(Some(CLAUDE_SESSION.to_owned()));
+            Ok((kept() == session).then_some(()))
+        })
+        .unwrap();
+    // End Claude Code: once the shell is back, the store keeps no session.
+    type_text(&session, "\n");
+    session
+        .wait_for("the session to go", |_| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            Ok((kept() == Some(None)).then_some(()))
+        })
+        .unwrap();
+    assert!(run(&mut session, "quit", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
 }
 
 // Exercises a confirmed rappel restart on GNOME Shell.

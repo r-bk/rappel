@@ -165,11 +165,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   `hide-on-focus-loss`, `confirm-close`, `notify-on-bell`,
   `notify-on-status-blocked`, `notify-on-status-done`,
   `notify-on-status-error`, `mark-claude-tabs`, `restore-tabs`,
-  `input-method`, `term` and `log-level` stay at the top level (vision
-  15). `term` reaches the shells of the tabs opened after it changes, and
-  `auto` leaves the TERM to `rappel_pty::auto_term`. The opacity and the
-  blur apply in both modes, the placement and `hide-on-focus-loss` to the
-  band alone.
+  `resume-claude-sessions-on-start`, `input-method`, `term` and
+  `log-level` stay at the top level (vision 15). `term` reaches the
+  shells of the tabs opened after it changes, and `auto` leaves the TERM
+  to `rappel_pty::auto_term`. The opacity and the blur apply in both
+  modes, the placement and `hide-on-focus-loss` to the band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
@@ -294,6 +294,19 @@ The binary (vision 6.1): it wires the library crates together. The root
   was. Dropping the keeper, after the name, waits for that write. Window mode keeps no session, and the end of the session writes
   nothing, since SIGTERM ends rappel. A reload that turns `restore-tabs` on
   starts the keeper, and one that turns it off drops it, without reading.
+- With `resume-claude-sessions-on-start` on and a keeper, a tab keeps the id
+  of the Claude Code session that leads the foreground of its terminal, read
+  when its directory is and at each `Event::Status` and `Event::Program` of
+  the tab (`claude.rs`). The leader of the foreground process group, from
+  the `stat` of the shell in `/proc`, must have a sessions file,
+  `sessions/<pid>.json` under `CLAUDE_CONFIG_DIR` when that is absolute, or
+  else under `~/.claude`, that names its pid and its start time, the field
+  22 of its `stat`, the kind `interactive` and an id that is a UUID.
+  Otherwise, and with the setting off, the tab keeps none, and rappel reads
+  no file of Claude Code. An `Event::Program` that ends the program drops
+  the session without a read, since Claude Code clears its status while its
+  file is still there. A restored tab keeps the session it came back with
+  until the next read.
 - `search`, Ctrl+Shift+F by default, opens the search field over the tab
   that shows (`Finder` in `finder.rs`), which searches the terminal of
   that tab whenever its text or its options change. The field opens with
@@ -467,6 +480,8 @@ The binary (vision 6.1): it wires the library crates together. The root
 - Tests that need GNOME Shell run in a `rappel-harness` session and are
   `#[ignore]`. They give rappel its shell through `SHELL`, never the
   developer's own: the tests that read the sample run
-  `crates/rappel-textlab/fixtures/sample.sh`.
+  `crates/rappel-textlab/fixtures/sample.sh`. The tests of Claude Code
+  sessions run `tests/fixtures/claude` in place of Claude Code, with their
+  own `CLAUDE_CONFIG_DIR`.
 - Unit tests spawn `/bin/sh` with a small environment, for the reasons
   `crates/rappel-pty/AGENTS.md` gives.
