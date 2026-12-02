@@ -639,8 +639,9 @@ fills clockwise from the top, or a ring when the share is unknown, faint
 in one quarter, which carries its turn in 48ths of a turn. The status
 of a program is a disc with an exclamation mark cut out of it when it
 waits on the user, a check mark when it is done, and a disc with a cross
-cut out of it when it failed. Its glyph key is the icon, with the turn or
-the share, and its size.
+cut out of it when it failed. A tab that runs an agent has a star of four
+points with curved sides. Its glyph key is the icon, with the turn or the
+share, and its size.
 
 ### Grayscale and subpixel text
 

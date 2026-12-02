@@ -13,6 +13,7 @@ const CHEVRON_WIDTH: f32 = 2.0;
 const FAINT: u8 = 38;
 const BAR: f32 = 2.0;
 const GAP: f32 = FRAC_PI_2;
+const BEND: f32 = 1.0;
 
 pub const RING_TURNS: u8 = 48;
 
@@ -27,6 +28,7 @@ pub enum Icon {
     Exclamation,
     Check,
     Cross,
+    Sparkle,
 }
 
 pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
@@ -40,6 +42,7 @@ pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
         Icon::Exclamation => exclamation(canvas),
         Icon::Check => check(canvas),
         Icon::Cross => cross(canvas),
+        Icon::Sparkle => sparkle(canvas),
     }
 }
 
@@ -118,6 +121,31 @@ fn cross(canvas: &mut Canvas) {
     canvas.fill(&circle_path(8.0 * unit, 8.0 * unit, 8.0 * unit));
     canvas.cut(&bar((4.5, 4.5), (11.5, 11.5), unit));
     canvas.cut(&bar((11.5, 4.5), (4.5, 11.5), unit));
+}
+
+fn sparkle(canvas: &mut Canvas) {
+    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
+    let place = |(x, y): (f32, f32)| [x * unit, y * unit];
+    let tips = [(8.0, 0.0), (16.0, 8.0), (8.0, 16.0), (0.0, 8.0)];
+    let (low, high) = (8.0 - BEND, 8.0 + BEND);
+    let bends = [(high, low), (high, high), (low, high), (low, low)];
+    let mut path = vec![Command::MoveTo(place(tips[0]).into())];
+    for (index, bend) in bends.into_iter().enumerate() {
+        let (from, to) = (tips[index], tips[(index + 1) % tips.len()]);
+        let pull = |end: (f32, f32)| {
+            (
+                end.0 + (bend.0 - end.0) * 2.0 / 3.0,
+                end.1 + (bend.1 - end.1) * 2.0 / 3.0,
+            )
+        };
+        path.push(Command::CurveTo(
+            place(pull(from)).into(),
+            place(pull(to)).into(),
+            place(to).into(),
+        ));
+    }
+    path.push(Command::Close);
+    canvas.fill(&path);
 }
 
 fn bar(from: (f32, f32), to: (f32, f32), unit: f32) -> Vec<Command> {
@@ -551,6 +579,34 @@ mod tests {
             let a = grid[y][x];
             for b in [grid[y][15 - x], grid[15 - y][x]] {
                 assert!(a.abs_diff(b) <= 2, "{a} at {x},{y} and {b}");
+            }
+        }
+    }
+
+    // Exercises the sparkle of a tab that runs an agent: a star of four
+    // points with curved sides, full in the middle, out to the middle of
+    // each edge, empty between the points, and the same at both sides,
+    // upside down and across its diagonal.
+    // Simulates the icon at 16 px, the size of the marks in a tab.
+    #[test]
+    fn draws_a_star_of_four_points() {
+        let grid = grid(&draw_icon(Icon::Sparkle, 16), 16);
+        // Full in the middle, and the points reach the edges.
+        assert!(grid[7][7] > 240 && grid[8][8] > 240);
+        for (x, y) in [(7, 1), (14, 7), (8, 14), (1, 8)] {
+            assert!(grid[y][x] > 60, "{} at {x},{y}", grid[y][x]);
+        }
+        // Empty between the points.
+        for (x, y) in [(3, 3), (12, 3), (12, 12), (3, 12), (0, 0)] {
+            assert_eq!(grid[y][x], 0, "at {x},{y}");
+        }
+        // The same at both sides, upside down and across the diagonal.
+        for y in 0..16 {
+            for x in 0..16 {
+                let a = grid[y][x];
+                for b in [grid[y][15 - x], grid[15 - y][x], grid[x][y]] {
+                    assert!(a.abs_diff(b) <= 4, "{a} at {x},{y} and {b}");
+                }
             }
         }
     }
