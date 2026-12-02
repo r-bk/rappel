@@ -1,6 +1,6 @@
 # Program status
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -157,4 +157,4 @@ records the change in `CHANGELOG.md`.
 - [x] The status of each tab
 - [x] The end of running statuses when the shell is back in front
 - [x] Notifications
-- [ ] The turning ring
+- [x] The turning ring

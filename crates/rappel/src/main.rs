@@ -67,6 +67,7 @@ use crate::{
     frame::{Bar, Frame, Hit, Lined, REACH, padded},
     links::Linker,
     logging::Logging,
+    marks::Spin,
     moves::Moves,
     notices::Notices,
     pointer::Pointer,
@@ -476,6 +477,9 @@ fn run(
     let mut drag_threshold = desktop.drag_threshold;
     let mut blink = Blink::new(&desktop);
     let mut blinked = true;
+    let mut spin = Spin::new(Instant::now());
+    spin.set_motion(Motion::of(&desktop));
+    let mut spun = 0;
     let mut frame: Option<Frame> = None;
     let mut resized = false;
     let mut cells = None;
@@ -546,6 +550,7 @@ fn run(
             .chain(notices.deadline())
             .chain(tabs.iter().filter_map(|tab| tab.marks.deadline()))
             .chain(blink.deadline(started))
+            .chain(spin.deadline(started).filter(|_| visible && turning(&tabs)))
             .chain(about.as_ref().and_then(About::deadline))
             .chain(finder.running().then_some(started));
         let timeout = timeout(
@@ -644,6 +649,7 @@ fn run(
                     desktop = changed;
                     toggle.set_motion(Motion::of(&desktop));
                     moves.set_motion(Motion::of(&desktop));
+                    spin.set_motion(Motion::of(&desktop));
                     drag_threshold = desktop.drag_threshold;
                     blink.set_desktop(&desktop, Instant::now());
                     pointer.set_clicks(desktop.double_click, desktop.primary_paste);
@@ -1806,6 +1812,11 @@ fn run(
         if blink.cursor_shown(now) != blinked {
             pending = true;
         }
+        let turn = spin.turn(now);
+        if turn != spun && turning(&tabs) {
+            pending = true;
+        }
+        spun = turn;
         if sync.deadline().is_some_and(|until| now >= until) {
             pending = true;
         }
@@ -1868,6 +1879,7 @@ fn run(
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
         bar.set_marks(tabs.iter().map(|tab| tab.marks.mark()));
+        bar.set_spin(turn);
         if let (true, Some(frame)) = (visible, frame) {
             let (widths, animate) = bar.widths(&mut ui_fonts, frame.scale, frame.tab_bar().width);
             pending |= moves.set_widths(widths, animate, now);
@@ -1878,6 +1890,7 @@ fn run(
         if listing {
             list.set_titles(tabs.iter().map(Tab::label));
             list.set_marks(tabs.iter().map(|tab| tab.marks.mark()));
+            list.set_spin(turn);
         }
         let named = naming.and_then(|id| tabs.iter().position(|tab| tab.id == id));
         let (Some(tab), Some(frame), true, None) = (tabs.get_mut(active), frame, pending, awaited)
@@ -2222,6 +2235,10 @@ fn finish(ending: Ending, name: Option<Name>) -> Ending {
         name.keep();
     }
     ending
+}
+
+fn turning(tabs: &[Tab]) -> bool {
+    tabs.iter().any(|tab| tab.marks.mark().turns())
 }
 
 fn own_tab(tabs: &[Tab], caller: u32) -> Option<usize> {

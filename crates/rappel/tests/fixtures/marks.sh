@@ -17,6 +17,14 @@ if mkdir "$MARKS_LOG.first" 2>/dev/null; then
         set +m
         printf 'prompt\n'
     fi
+    if [ -e "$MARKS_LOG.spin" ]; then
+        set -m
+        sh -c 'printf "\033]7501;state=working\007"
+            while [ ! -e "$MARKS_LOG.rest" ]; do sleep 0.05; done'
+        set +m
+        printf 'rested\n'
+        : > "$MARKS_LOG.rested"
+    fi
     wait_for bell
     printf '\a'
     : > "$MARKS_LOG.rang"
