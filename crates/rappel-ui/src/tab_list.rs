@@ -153,7 +153,7 @@ impl Layout {
             let mut end = left + inner - text;
             let accent = colors.attention;
             if let Some((icon_kind, color)) =
-                mark_icon(mark, colors.foreground, accent, colors.error)
+                mark_icon(mark, view.spin, colors.foreground, accent, colors.error)
             {
                 end -= icon;
                 self.marks.push(MarkIcon {
@@ -189,6 +189,7 @@ impl Layout {
 pub struct TabListView {
     titles: Vec<String>,
     marks: Vec<Mark>,
+    spin: u8,
     filter: String,
     matches: Vec<usize>,
     selected: usize,
@@ -208,6 +209,7 @@ impl TabListView {
         TabListView {
             titles: Vec::new(),
             marks: Vec::new(),
+            spin: 0,
             filter: String::new(),
             matches: Vec::new(),
             selected: 0,
@@ -255,6 +257,11 @@ impl TabListView {
         if changed {
             self.filter_tabs(self.chosen());
         }
+    }
+
+    pub fn set_spin(&mut self, spin: u8) {
+        self.damaged |= self.spin != spin && self.marks.iter().any(Mark::turns);
+        self.spin = spin;
     }
 
     pub fn set_marks(&mut self, marks: impl IntoIterator<Item = Mark>) {
@@ -698,6 +705,34 @@ mod tests {
         mark Check at 759,158 size 16 #ffffff
         mark Cross at 759,190 size 16 #ff938c
         ");
+    }
+
+    // Exercises the turn of the ring in the list: a row whose program works
+    // without a share draws the ring at the turn the list is given, and a
+    // new turn lays the list out again only while a row shows the ring.
+    // Simulates the turns that the binary gives the list while a program
+    // works, and after it is done.
+    #[test]
+    fn turns_the_ring_of_a_row_whose_program_works() {
+        let mut view = list(&shells(), 0);
+        let working = Mark {
+            status: Some(Status::Working(None)),
+            ..Mark::default()
+        };
+        view.set_marks([Mark::default(), working]);
+        view.set_spin(3);
+        assert!(dump(&mut view, DOWN).contains("mark Ring(3) at "));
+        // The same turn changes nothing, a new one lays the list out again.
+        view.damaged = false;
+        view.set_spin(3);
+        assert!(!view.damaged);
+        view.set_spin(4);
+        assert!(view.damaged);
+        // Without a ring, a new turn changes nothing.
+        view.set_marks([Mark::default(); 2]);
+        view.damaged = false;
+        view.set_spin(5);
+        assert!(!view.damaged);
     }
 
     // Exercises the layout of a list longer than the room it has.

@@ -54,6 +54,15 @@ pub struct Mark {
     pub attention: bool,
 }
 
+impl Mark {
+    pub fn turns(&self) -> bool {
+        matches!(
+            (self.status, self.progress),
+            (Some(Status::Working(None)), _) | (None, Some(Progress::Indeterminate))
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Working(Option<u8>),
@@ -411,7 +420,9 @@ impl Layout {
                     continue;
                 }
             }
-            if let Some((icon, color)) = mark_icon(mark, ink, colors.accent, colors.error) {
+            if let Some((icon, color)) =
+                mark_icon(mark, view.spin, ink, colors.accent, colors.error)
+            {
                 let size = device(MARK, scale).max(1);
                 if x + size <= end {
                     self.icons.push(Icon {
@@ -535,6 +546,7 @@ fn fit(texts: &[Option<i32>], scale: f64, width: u32) -> Vec<i32> {
 
 pub(crate) fn mark_icon(
     mark: Mark,
+    spin: u8,
     ink: Rgba,
     accent: Rgba,
     error: Rgba,
@@ -542,14 +554,14 @@ pub(crate) fn mark_icon(
     use rappel_text::Icon;
     Some(match (mark.status, mark.progress) {
         (Some(Status::Working(Some(value))), _) => (Icon::Progress(value), ink),
-        (Some(Status::Working(None)), _) => (Icon::Ring(0), ink),
+        (Some(Status::Working(None)), _) => (Icon::Ring(spin), ink),
         (Some(Status::Blocked), _) => (Icon::Exclamation, accent),
         (Some(Status::Done), _) => (Icon::Check, ink),
         (Some(Status::Error), _) => (Icon::Cross, error),
         (None, Some(Progress::Normal(value))) => (Icon::Progress(value), ink),
         (None, Some(Progress::Error(value))) => (Icon::Progress(value.unwrap_or(100)), error),
         (None, Some(Progress::Paused(value))) => (Icon::Progress(value.unwrap_or(0)), half(ink)),
-        (None, Some(Progress::Indeterminate)) => (Icon::Ring(0), ink),
+        (None, Some(Progress::Indeterminate)) => (Icon::Ring(spin), ink),
         (None, None) => return None,
     })
 }
@@ -576,6 +588,7 @@ pub struct TabBarView {
     dragged: Option<(usize, f64)>,
     hover: Option<TabHit>,
     turn: u8,
+    spin: u8,
     marks: Vec<Mark>,
     below: bool,
     focused: bool,
@@ -604,6 +617,7 @@ impl TabBarView {
             dragged: None,
             hover: None,
             turn: 0,
+            spin: 0,
             marks: Vec::new(),
             below: true,
             focused: true,
@@ -729,6 +743,11 @@ impl TabBarView {
         let turn = (turn.clamp(0.0, 1.0) * TURNS).round() as u8;
         self.damaged |= self.turn != turn;
         self.turn = turn;
+    }
+
+    pub fn set_spin(&mut self, spin: u8) {
+        self.damaged |= self.spin != spin && self.marks.iter().any(Mark::turns);
+        self.spin = spin;
     }
 
     pub fn set_marks(&mut self, marks: impl IntoIterator<Item = Mark>) {
@@ -1093,6 +1112,52 @@ mod tests {
         icon \u{253c} at 1216,14 size 12 #ffffff
         icon Descender(0) at 1372,12 size 16 #ffffff
         ");
+    }
+
+    // Exercises the turn of the ring: the bar draws the ring of a program
+    // that works without a share, and of an OSC 9;4 progress without one,
+    // at the turn it is given, and a new turn lays the bar out again only
+    // while a tab shows such a ring.
+    // Simulates the turns that the binary gives the bar while a program
+    // works and a copy runs, and after both are done.
+    #[test]
+    fn turns_the_ring_of_an_unknown_share() {
+        let mut view = view(&["one", "two"], 0, false);
+        view.set_marks([
+            Mark {
+                status: Some(Status::Working(None)),
+                ..Mark::default()
+            },
+            Mark {
+                progress: Some(Progress::Indeterminate),
+                ..Mark::default()
+            },
+        ]);
+        // Both rings take the turn.
+        view.set_spin(5);
+        let rings: Vec<String> = dump_over(&mut view, 1.0, 800)
+            .lines()
+            .filter_map(|line| line.strip_prefix("icon Ring"))
+            .map(|line| line.split(" at").next().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(rings, ["(5)", "(5)"]);
+        // The same turn changes nothing, a new one lays the bar out again.
+        view.damaged = false;
+        view.set_spin(5);
+        assert!(!view.damaged);
+        view.set_spin(6);
+        assert!(view.damaged);
+        // Without a ring, a new turn changes nothing.
+        view.set_marks([
+            Mark {
+                status: Some(Status::Done),
+                ..Mark::default()
+            },
+            Mark::default(),
+        ]);
+        view.damaged = false;
+        view.set_spin(7);
+        assert!(!view.damaged);
     }
 
     // Exercises the marks of the tabs: the progress before the title, in

@@ -162,11 +162,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   icon of 16 px before its title, 6 px from it, and is wider by both: in
   the ink while running, in the color of errors on an error, full when
   the error brings no share, dimmed while paused, and a ring when the
-  share is unknown. The status of a program takes the place of the
-  progress when the tab has one: its share or the ring while it works, a
-  disc with an exclamation mark in the accent while it waits on the user,
-  a check mark in the ink once it is done, and a disc with a cross in the
-  color of errors when it failed. The titles and the icons sit in the middle of the
+  share is unknown, at the turn that the binary gives the bar and the
+  list. A new turn lays them out again only while a tab shows that ring.
+  The status of a program takes the place of the progress when the tab
+  has one: its share or the ring while it works, a disc with an
+  exclamation mark in the accent while it waits on the user, a check mark
+  in the ink once it is done, and a disc with a cross in the color of
+  errors when it failed. The titles and the icons sit in the middle of the
   28 px under the top of the tabs, as the buttons do. A tab that wants the
   user has a line under its title, 2 px tall, midway between the cell of
   the title and the line along the terminal, 60% as wide as the tab less
