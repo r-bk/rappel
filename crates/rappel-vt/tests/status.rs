@@ -43,6 +43,11 @@ fn shown(status: ProgramStatus) -> Vec<Event> {
     vec![Event::Status(Some(status))]
 }
 
+fn started(status: ProgramStatus) -> Vec<Event> {
+    let app = status.app.clone();
+    vec![Event::Status(Some(status)), Event::Program(app)]
+}
+
 // Exercises the query of the Program Status Protocol: rappel answers with
 // every state and kind, ended as the query was, before the answer to the
 // DA1 that follows it, and a query with more after the `?` is no query.
@@ -67,8 +72,8 @@ fn answers_the_query_before_the_device_attributes() {
 }
 
 // Exercises the reports of one program: each report that changes the
-// status gives it, one that repeats it gives nothing, and `clear` removes
-// it.
+// status gives it, one that repeats it gives nothing, the first one names
+// the program, and `clear` removes both.
 // Simulates Claude Code through a prompt: idle at start, working once the
 // prompt is sent, done with the answer, and cleared on /exit, which sends
 // the clear twice.
@@ -78,7 +83,7 @@ fn reports_the_states_of_a_session() {
     // Idle at start, and the same report again.
     assert_eq!(
         events(&mut term, &report("state=idle:app=claude-code")),
-        shown(of(ProgramState::Idle, "claude-code"))
+        started(of(ProgramState::Idle, "claude-code"))
     );
     assert_eq!(events(&mut term, &report("state=idle:app=claude-code")), []);
     // Working, then done.
@@ -96,7 +101,7 @@ fn reports_the_states_of_a_session() {
             &mut term,
             &[report("state=clear"), report("state=clear")].concat()
         ),
-        [Event::Status(None)]
+        [Event::Status(None), Event::Program(None)]
     );
 }
 
@@ -114,7 +119,7 @@ fn reads_the_kind_the_share_and_the_texts() {
     let blocked = "state=blocked:kind=permission:progress=40:app=claude-code:title=YnVpbGQ=:msg=QWxsb3cgQmFzaD8=";
     assert_eq!(
         events(&mut term, &report(blocked)),
-        shown(ProgramStatus {
+        started(ProgramStatus {
             kind: Some(BlockKind::Permission),
             progress: Some(40),
             title: Some("build".to_owned()),
@@ -196,7 +201,7 @@ fn skips_broken_pairs_and_keeps_the_rest() {
             &mut term,
             &report("state=working:junk:Key=x:app=a b:future=1:app=claude")
         ),
-        shown(of(ProgramState::Working, "claude"))
+        started(of(ProgramState::Working, "claude"))
     );
     // A repeated state, and blanks.
     assert_eq!(
@@ -257,8 +262,8 @@ fn ignores_broken_reports_whole() {
 // Exercises records with ids: without a root the most urgent record shows,
 // the newest of equals, a record without an app takes the one of its
 // nearest parent, the root shows once it comes unless a part is blocked
-// and the root is not, and a clear with an id removes the record and those
-// below it.
+// and the root is not, a clear with an id removes the record and those
+// below it, and only the root names the program.
 // Simulates a program that reports its parts, as Claude Code lists its
 // background commands, monitors and MCP tasks, one of which waits for a
 // permission.
@@ -281,8 +286,11 @@ fn shows_the_root_unless_a_part_waits() {
     );
     // A done part changes nothing.
     assert_eq!(events(&mut term, &report("id=c:state=done")), []);
-    // The root does not hide the blocked part.
-    assert_eq!(events(&mut term, &report("state=idle:app=claude-code")), []);
+    // The root does not hide the blocked part, and names the program.
+    assert_eq!(
+        events(&mut term, &report("state=idle:app=claude-code")),
+        [Event::Program(Some("claude-code".to_owned()))]
+    );
     // Removing that part and the one above it leaves the root, which
     // shows over the failed and the done parts.
     assert_eq!(
@@ -309,7 +317,7 @@ fn shows_the_root_unless_a_part_waits() {
     // A clear without an id removes everything.
     assert_eq!(
         events(&mut term, &report("state=clear")),
-        [Event::Status(None)]
+        [Event::Status(None), Event::Program(None)]
     );
     // Without the parts below it, the blocked one is gone: the error shows.
     term.advance(&report("id=b:state=error"));
@@ -360,6 +368,65 @@ fn a_full_reset_removes_the_records() {
     assert_eq!(events(&mut term, b"\x1b[!p"), []);
     // A full reset.
     assert_eq!(events(&mut term, b"\x1bc"), [Event::Status(None)]);
+}
+
+// Exercises the program of a terminal: the root record names it by its
+// app, and it lasts while the program runs: through reports without an
+// app, parts with other apps and a done that the user has yet to see, and
+// until a clear, a prompt start, a full reset or the binary ends it.
+// `has_running_status` holds while it lasts, so that the binary looks for
+// the shell in the foreground.
+// Simulates Claude Code, which names itself at start, through turns, a
+// crash under a shell that marks its prompts, a `reset`, an exit, and a
+// kill that the binary sees as the shell back in the foreground.
+#[test]
+fn names_the_program_until_it_ends() {
+    let mut term = Terminal::new(10, 3);
+    let claude = || Event::Program(Some("claude-code".to_owned()));
+    // The root names the program; reports without an app and parts keep
+    // it.
+    assert_eq!(
+        events(&mut term, &report("state=idle:app=claude-code")),
+        started(of(ProgramState::Idle, "claude-code"))
+    );
+    term.advance(&report("state=working"));
+    term.advance(&report("id=a:state=working:app=tool"));
+    term.advance(&report("state=done"));
+    let all = events(&mut term, b"");
+    assert!(!all.iter().any(|event| matches!(event, Event::Program(_))));
+    // A done root keeps the program running.
+    term.advance(&report("state=clear:id=a"));
+    term.take_events(&mut Vec::new());
+    assert!(term.has_running_status());
+    // A prompt ends it, and the done stays.
+    assert_eq!(events(&mut term, b"\x1b]133;A\x07"), [Event::Program(None)]);
+    assert!(!term.has_running_status());
+    // A full reset ends it.
+    assert_eq!(
+        events(&mut term, &report("state=idle:app=claude-code")),
+        [
+            Event::Status(Some(of(ProgramState::Idle, "claude-code"))),
+            claude()
+        ]
+    );
+    assert_eq!(
+        events(&mut term, b"\x1bc"),
+        [Event::Status(None), Event::Program(None)]
+    );
+    // A clear of every record on exit ends it.
+    term.advance(&report("state=idle:app=claude-code"));
+    term.take_events(&mut Vec::new());
+    assert_eq!(
+        events(&mut term, &report("state=clear")),
+        [Event::Status(None), Event::Program(None)]
+    );
+    // The binary ends it.
+    term.advance(&report("state=idle:app=claude-code"));
+    term.take_events(&mut Vec::new());
+    assert!(term.has_running_status());
+    term.end_running_status();
+    assert_eq!(events(&mut term, b""), [Event::Program(None)]);
+    assert!(!term.has_running_status());
 }
 
 // Exercises the cap on records: past 256, the record updated longest ago

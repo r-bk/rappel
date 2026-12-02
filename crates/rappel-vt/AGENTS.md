@@ -44,9 +44,12 @@ it.
 - The terminal keeps the records of the Program Status Protocol (OSC
   7501) itself, since OSC 133 A and RIS end them in order with the
   output, and passes the binary only the record that shows, each time it
-  changes (`Records` in `status.rs`). `end_running_status` drops the
-  working and blocked records, for a binary that sees the program end,
-  and `has_running_status` tells it whether there are any to look for.
+  changes (`Records` in `status.rs`). The `app` of the root record names
+  the program that runs, which the binary gets as `Event::Program` when
+  it changes, until a clear leaves no record. `end_running_status` drops
+  the working and blocked records and ends the program, for a binary that
+  sees the program end, and `has_running_status` tells it whether there
+  are any to look for.
 - A paste never carries `ESC`, nor a control that the TTY acts on, such
   as `^C`: they become spaces, so that pasted text cannot end a
   bracketed paste, start a sequence or send a signal (vision 18).

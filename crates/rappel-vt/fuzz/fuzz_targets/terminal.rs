@@ -185,12 +185,7 @@ fn check_status(status: &ProgramStatus) {
     let running = matches!(status.state, ProgramState::Working | ProgramState::Blocked);
     assert!(status.kind.is_none() || status.state == ProgramState::Blocked);
     assert!(status.progress.is_none_or(|share| running && share <= 100));
-    assert!(status.app.as_ref().is_none_or(|app| {
-        (1..=32).contains(&app.len())
-            && app
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"_.+-".contains(&byte))
-    }));
+    assert!(status.app.as_deref().is_none_or(is_app));
     assert!(status.title.as_ref().is_none_or(|title| title.len() <= 192));
     assert!(
         status
@@ -201,6 +196,13 @@ fn check_status(status: &ProgramStatus) {
     for text in [&status.title, &status.message].into_iter().flatten() {
         assert!(!text.chars().any(char::is_control));
     }
+}
+
+fn is_app(app: &str) -> bool {
+    (1..=32).contains(&app.len())
+        && app
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_.+-".contains(&byte))
 }
 
 fn check_output(term: &mut Terminal) {
@@ -230,6 +232,7 @@ fn check_output(term: &mut Terminal) {
                     check_status(&status);
                 }
             }
+            Event::Program(program) => assert!(program.as_deref().is_none_or(is_app)),
             Event::Copy { .. } | Event::Bell => {}
         }
     }

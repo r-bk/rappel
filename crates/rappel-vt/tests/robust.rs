@@ -470,6 +470,9 @@ fn random_calls_keep_the_invariants() {
                     assert!(status.progress.is_none_or(|value| value <= 100));
                 }
                 Event::Status(None) => {}
+                Event::Program(program) => {
+                    assert!(program.is_none_or(|app| !app.is_empty() && app.len() <= 32));
+                }
                 Event::Copy { .. } | Event::Bell => {}
             }
         }

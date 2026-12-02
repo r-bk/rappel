@@ -43,6 +43,8 @@ pub(crate) struct Records {
     records: Vec<Record>,
     clock: u64,
     shown: Option<ProgramStatus>,
+    program: Option<String>,
+    told: Option<String>,
 }
 
 #[derive(Debug)]
@@ -71,25 +73,45 @@ struct Pairs<'a> {
 impl Records {
     pub(crate) fn report(&mut self, pairs: &[u8]) {
         match parse(pairs) {
-            Some(Report::Set(id, status)) => self.set(id, status),
+            Some(Report::Set(id, status)) => {
+                if id.is_empty()
+                    && let Some(app) = &status.app
+                {
+                    self.program = Some(app.clone());
+                }
+                self.set(id, status);
+            }
             Some(Report::Clear(None)) => self.records.clear(),
             Some(Report::Clear(Some(id))) => {
                 self.records.retain(|record| !is_within(&record.id, &id))
             }
             None => {}
         }
+        if self.records.is_empty() {
+            self.program = None;
+        }
     }
 
     pub(crate) fn has_running(&self) -> bool {
-        self.records.iter().any(Record::is_running)
+        self.program.is_some() || self.records.iter().any(Record::is_running)
     }
 
     pub(crate) fn end_running(&mut self) {
         self.records.retain(|record| !record.is_running());
+        self.program = None;
     }
 
     pub(crate) fn clear(&mut self) {
         self.records.clear();
+        self.program = None;
+    }
+
+    pub(crate) fn take_program_change(&mut self) -> Option<Option<String>> {
+        if self.program == self.told {
+            return None;
+        }
+        self.told.clone_from(&self.program);
+        Some(self.program.clone())
     }
 
     pub(crate) fn take_change(&mut self) -> Option<Option<ProgramStatus>> {

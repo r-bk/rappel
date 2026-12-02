@@ -11,6 +11,7 @@ pub enum Event {
     Notify { title: String, body: String },
     Progress(Option<Progress>),
     Status(Option<ProgramStatus>),
+    Program(Option<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
