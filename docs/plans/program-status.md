@@ -154,7 +154,7 @@ records the change in `CHANGELOG.md`.
 - [x] Icons for the states
 - [x] The status on the tab bar and in the tab list
 - [x] Whether the shell holds the foreground of its PTY
-- [ ] The status of each tab
+- [x] The status of each tab
 - [ ] The end of running statuses when the shell is back in front
 - [ ] Notifications
 - [ ] The turning ring

@@ -27,7 +27,7 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 | Keyboard          | The kitty keyboard protocol, so every key and modifier reaches programs unambiguously. Compose, dead keys, and input methods through text-input-v3                                                                                                           | 11          |
 | Shell integration | Working directory (OSC 7), prompt marks (OSC 133), hyperlinks (OSC 8)                                                                                                                                                                                        | 11, 12      |
 | Clipboard         | OSC 52 writes, primary selection, bracketed paste                                                                                                                                                                                                            | 11, 18      |
-| Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress on the tab, the bell as a desktop notification while hidden                                                                                                                                        | 5.5         |
+| Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress and OSC 7501 program status on the tab, the bell as a desktop notification while hidden                                                                                                            | 5.5         |
 | Output            | True color, styled and colored underlines, synchronized output (mode 2026)                                                                                                                                                                                   | 7, 11       |
 | Dark and light    | Follows the system live, and tells programs through OSC 10/11 and mode 2031                                                                                                                                                                                  | 14.1        |
 | Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, presentation-time, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                                                | 8.1         |
@@ -215,6 +215,8 @@ Tabs behave like Guake's and look like Google Chrome's:
   off.
 - OSC 9 and OSC 777 notifications.
 - OSC 9;4 progress, shown on the tab.
+- The status that a program reports through OSC 7501, such as Claude
+  Code waiting for a permission, shown on the tab.
 - A tab that printed while rappel was hidden, or rang the bell while it
   did not show, is marked until it shows.
 - A tab whose IO thread failed, as on a panic (7), is reported in a
