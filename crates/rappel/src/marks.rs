@@ -80,6 +80,7 @@ impl Marks {
             progress: self.progress.map(|(progress, _)| progress),
             status,
             attention: self.attention,
+            agent: false,
         }
     }
 }

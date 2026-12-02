@@ -168,12 +168,15 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   has one: its share or the ring while it works, a disc with an
   exclamation mark in the accent while it waits on the user, a check mark
   in the ink once it is done, and a disc with a cross in the color of
-  errors when it failed. The titles and the icons sit in the middle of the
-  28 px under the top of the tabs, as the buttons do. A tab that wants the
-  user has a line under its title, 2 px tall, midway between the cell of
-  the title and the line along the terminal, 60% as wide as the tab less
-  20 px on each side, from 20 to 180 px, in the accent at half strength,
-  whole with high contrast, as libadwaita marks a tab that needs attention
+  errors when it failed. A tab that runs an agent shows a sparkle in the
+  ink before its status or progress, or alone when it has neither, and is
+  wider by the sparkle and its gap too. The titles and the icons sit in
+  the middle of the 28 px under the top of the tabs, as the buttons do. A
+  tab that wants the user has a line under its title, 2 px tall, midway
+  between the cell of the title and the line along the terminal, 60% as
+  wide as the tab less 20 px on each side, from 20 to 180 px, in the
+  accent at half strength, whole with high contrast, as libadwaita marks
+  a tab that needs attention
   ([_tab-view.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/widgets/_tab-view.scss#L170-L179),
   [adw-tab.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab.c#L24-L27)).
   When more than half of such a tab lies past an end of the tabs in
@@ -223,9 +226,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   characters, and finds the row under the pointer at a place in the
   pixels of the scene. Its beam follows the advance of the typed text,
   spaces included. At the end of a row it draws the status or the
-  progress of the tab as the tab bar does, and before it a dot of 8 px in
-  the accent for a tab that wants the user, so that the titles stay
-  aligned.
+  progress of the tab and the sparkle of an agent as the tab bar does, and
+  before them a dot of 8 px in the accent for a tab that wants the user,
+  so that the titles stay aligned.
 - `QuestionView` lays out the question asked before busy tabs close, in
   the sizes and colors of libadwaita's alert dialog. It is at least 300 and
   at most 372 px wide, in sp, as wide as its heading and 24 px at each side
