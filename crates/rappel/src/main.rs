@@ -550,7 +550,10 @@ fn run(
             .chain(notices.deadline())
             .chain(tabs.iter().filter_map(|tab| tab.marks.deadline()))
             .chain(blink.deadline(started))
-            .chain(spin.deadline(started).filter(|_| visible && turning(&tabs)))
+            .chain(
+                spin.deadline(started)
+                    .filter(|_| visible && stepping(&tabs)),
+            )
             .chain(about.as_ref().and_then(About::deadline))
             .chain(finder.running().then_some(started));
         let timeout = timeout(
@@ -1819,7 +1822,7 @@ fn run(
             pending = true;
         }
         let turn = spin.turn(now);
-        if turn != spun && turning(&tabs) {
+        if turn != spun && stepping(&tabs) {
             pending = true;
         }
         spun = turn;
@@ -2251,8 +2254,8 @@ fn mark(tab: &Tab, settings: &Settings) -> Mark {
     }
 }
 
-fn turning(tabs: &[Tab]) -> bool {
-    tabs.iter().any(|tab| tab.marks.mark().turns())
+fn stepping(tabs: &[Tab]) -> bool {
+    tabs.iter().any(|tab| tab.marks.mark().steps())
 }
 
 fn own_tab(tabs: &[Tab], caller: u32) -> Option<usize> {

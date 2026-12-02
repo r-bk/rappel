@@ -54,7 +54,7 @@ pub struct Mark {
 }
 
 impl Mark {
-    pub fn turns(&self) -> bool {
+    pub fn steps(&self) -> bool {
         matches!(
             (self.status, self.progress),
             (Some(Status::Working(None)), _) | (None, Some(Progress::Indeterminate))
@@ -753,7 +753,7 @@ impl TabBarView {
     }
 
     pub fn set_spin(&mut self, spin: u8) {
-        self.spun |= self.spin != spin && self.marks.iter().any(Mark::turns);
+        self.spun |= self.spin != spin && self.marks.iter().any(Mark::steps);
         self.spin = spin;
     }
 

@@ -258,7 +258,7 @@ impl TabListView {
     }
 
     pub fn set_spin(&mut self, spin: u8) {
-        self.damaged |= self.spin != spin && self.marks.iter().any(Mark::turns);
+        self.damaged |= self.spin != spin && self.marks.iter().any(Mark::steps);
         self.spin = spin;
     }
 
