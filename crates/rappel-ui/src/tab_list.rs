@@ -152,9 +152,9 @@ impl Layout {
             let gap = device(AFTER_ICON, scale);
             let mut end = left + inner - text;
             let accent = colors.attention;
-            if let Some((icon_kind, color)) =
-                mark_icon(mark, view.spin, colors.foreground, accent, colors.error)
-            {
+            let status = mark_icon(mark, view.spin, colors.foreground, accent, colors.error);
+            let sparkle = mark.agent.then_some((Icon::Sparkle, colors.foreground));
+            for (icon_kind, color) in status.into_iter().chain(sparkle) {
                 end -= icon;
                 self.marks.push(MarkIcon {
                     icon: icon_kind,
@@ -611,16 +611,19 @@ mod tests {
                 progress: Some(Progress::Normal(40)),
                 status: None,
                 attention: true,
+                agent: false,
             },
             Mark {
                 progress: None,
                 status: None,
                 attention: true,
+                agent: false,
             },
             Mark {
                 progress: Some(Progress::Error(None)),
                 status: None,
                 attention: false,
+                agent: false,
             },
         ];
         view.set_marks(marks);
@@ -704,6 +707,49 @@ mod tests {
         mark Exclamation at 759,126 size 16 #81d0ff
         mark Check at 759,158 size 16 #ffffff
         mark Cross at 759,190 size 16 #ff938c
+        ");
+    }
+
+    // Exercises the sparkle of a row that runs an agent: the list draws it
+    // in the foreground before the status at the end of the row, or in its
+    // place when there is none, and the dot of a tab that wants the user
+    // before both.
+    // Simulates a shell, an agent that waits for a prompt, one that is done
+    // and one that waits on a permission, marked as printed while rappel
+    // was hidden.
+    #[test]
+    fn marks_the_rows_of_an_agent_before_the_status() {
+        let mut view = list(&shells(), 0);
+        let agent = |status| Mark {
+            status,
+            agent: true,
+            ..Mark::default()
+        };
+        view.set_marks([
+            Mark::default(),
+            agent(None),
+            agent(Some(Status::Done)),
+            Mark {
+                attention: true,
+                ..agent(Some(Status::Blocked))
+            },
+        ]);
+        let marks: String = dump(&mut view, DOWN)
+            .lines()
+            .filter(|line| line.starts_with("mark ") || line.starts_with("text tab"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        insta::assert_snapshot!(marks, @r"
+        text tab 0 at 493,107 until 775
+        text tab 1 at 493,139 until 753
+        text tab 2 at 493,171 until 731
+        text tab 3 at 493,203 until 717
+        text tab 4 at 493,235 until 775
+        mark Sparkle at 759,126 size 16 #ffffff
+        mark Check at 759,158 size 16 #ffffff
+        mark Sparkle at 737,158 size 16 #ffffff
+        mark Exclamation at 759,190 size 16 #81d0ff
+        mark Sparkle at 737,190 size 16 #ffffff
         ");
     }
 

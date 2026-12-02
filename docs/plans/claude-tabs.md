@@ -76,5 +76,5 @@ records the change in `CHANGELOG.md`.
 - [x] Plan
 - [x] The program that reports its status in `rappel-vt`
 - [x] The sparkle icon
-- [ ] The sparkle on the tab bar and in the tab list
+- [x] The sparkle on the tab bar and in the tab list
 - [ ] The tabs that run Claude Code

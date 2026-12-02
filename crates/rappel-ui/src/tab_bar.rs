@@ -52,6 +52,7 @@ pub struct Mark {
     pub progress: Option<Progress>,
     pub status: Option<Status>,
     pub attention: bool,
+    pub agent: bool,
 }
 
 impl Mark {
@@ -420,10 +421,10 @@ impl Layout {
                     continue;
                 }
             }
-            if let Some((icon, color)) =
-                mark_icon(mark, view.spin, ink, colors.accent, colors.error)
-            {
-                let size = device(MARK, scale).max(1);
+            let size = device(MARK, scale).max(1);
+            let sparkle = mark.agent.then_some((rappel_text::Icon::Sparkle, ink));
+            let status = mark_icon(mark, view.spin, ink, colors.accent, colors.error);
+            for (icon, color) in sparkle.into_iter().chain(status) {
                 if x + size <= end {
                     self.icons.push(Icon {
                         shape: Shape::Icon(icon),
@@ -698,14 +699,10 @@ impl TabBarView {
     }
 
     fn content(&self, index: usize, scale: f64) -> Option<i32> {
-        let icon = self
-            .marks
-            .get(index)
-            .is_some_and(|mark| mark.progress.is_some() || mark.status.is_some());
-        let room = match icon {
-            true => device(MARK, scale) + device(MARK_GAP, scale),
-            false => 0,
-        };
+        let mark = self.marks.get(index).copied().unwrap_or_default();
+        let icons =
+            i32::from(mark.agent) + i32::from(mark.progress.is_some() || mark.status.is_some());
+        let room = icons * (device(MARK, scale) + device(MARK_GAP, scale));
         self.texts
             .get(index)
             .copied()
@@ -1114,6 +1111,55 @@ mod tests {
         ");
     }
 
+    // Exercises the sparkle of a tab that runs an agent: the bar draws it
+    // in the ink before the status, or alone when there is none, and
+    // widens the tab by the sparkle and its gap, so that the title keeps
+    // its room.
+    // Simulates a shell, an agent that waits for a prompt and one that is
+    // done, first with short titles and then with one long title each,
+    // whose widths are measured; the widths are skipped when fontconfig is
+    // missing.
+    #[test]
+    fn marks_the_tabs_of_an_agent_before_the_status() {
+        let agent = Mark {
+            agent: true,
+            ..Mark::default()
+        };
+        let marks = [
+            Mark::default(),
+            agent,
+            Mark {
+                status: Some(Status::Done),
+                ..agent
+            },
+        ];
+        let mut bar = view(&["one", "two", "three"], 0, false);
+        bar.set_marks(marks);
+        let icons: String = dump_over(&mut bar, 1.0, 1400)
+            .lines()
+            .filter(|line| line.starts_with("icon ") || line.starts_with("title "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        insta::assert_snapshot!(icons, @r"
+        title 0 at 20,25 until 236 #ffffff
+        title 1 at 280,25 until 474 #ffffff
+        title 2 at 540,25 until 712 #ffffff
+        icon Sparkle at 258,12 size 16 #ffffff
+        icon Sparkle at 496,12 size 16 #ffffff
+        icon Check at 518,12 size 16 #ffffff
+        icon \u{253c} at 740,14 size 12 #ffffff
+        icon Descender(0) at 1372,12 size 16 #ffffff
+        ");
+        // Each icon widens its tab by 22 px.
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let mut bar = view(&["a title of some width"; 3], 0, false);
+        bar.set_marks(marks);
+        let (widths, _) = bar.widths(&mut fonts, 1.0, 1400);
+        assert_eq!([widths[1] - widths[0], widths[2] - widths[1]], [22, 22]);
+    }
+
     // Exercises the turn of the ring: the bar draws the ring of a program
     // that works without a share, and of an OSC 9;4 progress without one,
     // at the turn it is given, and a new turn lays the bar out again only
@@ -1176,21 +1222,25 @@ mod tests {
                 progress: Some(Progress::Normal(40)),
                 status: None,
                 attention: true,
+                agent: false,
             },
             Mark {
                 progress: Some(Progress::Error(None)),
                 status: None,
                 attention: false,
+                agent: false,
             },
             Mark {
                 progress: Some(Progress::Paused(Some(30))),
                 status: None,
                 attention: false,
+                agent: false,
             },
             Mark {
                 progress: Some(Progress::Indeterminate),
                 status: None,
                 attention: true,
+                agent: false,
             },
         ];
         view.set_marks(marks);
@@ -1352,6 +1402,7 @@ mod tests {
                     progress: None,
                     status: None,
                     attention: true,
+                    agent: false,
                 };
                 view.set_marks([marked, Mark::default()]);
                 let layout = lay_out(&mut view, scale, 800);
@@ -1524,6 +1575,7 @@ mod tests {
                 progress: None,
                 status: None,
                 attention: index == tab,
+                agent: false,
             })
         };
         // The lines at the ends are the only fills in the accent taller
@@ -1777,6 +1829,7 @@ mod tests {
                 progress: Some(Progress::Normal(10)),
                 status: None,
                 attention: false,
+                agent: false,
             },
         ]);
         let layout = lay_out(&mut view, 1.0, 800);
