@@ -77,7 +77,7 @@ pub fn ringer(shell: u32) -> Option<Ringer> {
     look_through(leader(shell).unwrap_or(shell), program_of, only_child)
 }
 
-fn leader(shell: u32) -> Option<u32> {
+pub fn leader(shell: u32) -> Option<u32> {
     let stat = fs::read(format!("/proc/{shell}/stat")).ok()?;
     let group = terminal_group(&String::from_utf8_lossy(&stat))?;
     u32::try_from(group).ok().filter(|&group| group > 0)

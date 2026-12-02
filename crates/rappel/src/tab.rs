@@ -12,6 +12,7 @@ use rappel_vt::{Colors, Snapshot, Terminal};
 use crate::{
     Error,
     busy::{self, Busy, Ringer},
+    claude,
     io::Io,
     marks::Marks,
 };
@@ -30,6 +31,7 @@ pub struct Tab {
     pub name: Option<String>,
     pub directory: Option<PathBuf>,
     pub known_directory: Option<PathBuf>,
+    pub claude_session: Option<String>,
     pub marks: Marks,
 }
 
@@ -69,6 +71,7 @@ impl Tab {
             known_directory: dir
                 .map(Path::to_owned)
                 .or_else(|| std::env::current_dir().ok()),
+            claude_session: None,
             marks: Marks::default(),
         })
     }
@@ -100,6 +103,10 @@ impl Tab {
         if let Ok(dir) = std::fs::read_link(format!("/proc/{}/cwd", self.pid)) {
             self.known_directory = Some(dir);
         }
+    }
+
+    pub fn refresh_claude_session(&mut self, on: bool) {
+        self.claude_session = if on { claude::session(self.pid) } else { None };
     }
 
     pub fn hide(&mut self) {

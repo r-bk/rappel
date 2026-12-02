@@ -3,6 +3,7 @@ mod args;
 mod bindings;
 mod blink;
 mod busy;
+mod claude;
 mod clicks;
 mod closing;
 mod finder;
@@ -511,7 +512,7 @@ fn run(
         let grid = grid_size(&mut fonts, estimate)?;
         cells = Some(grid);
         let started = first_tabs(
-            saved.take(),
+            (saved.take(), settings.resume_claude_sessions_on_start),
             (grid, settings.term()),
             (colors, &theme, focused),
             links,
@@ -814,7 +815,12 @@ fn run(
                     let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
                     if !closer.ask(Closing::Quit, busy, false) {
                         tracing::info!("rappel quits, as asked");
-                        keep_tabs(&mut keeper, &mut tabs, active);
+                        keep_tabs(
+                            &mut keeper,
+                            &mut tabs,
+                            active,
+                            settings.resume_claude_sessions_on_start,
+                        );
                         if let Some(reply) = reply {
                             reply.quit();
                         }
@@ -841,7 +847,12 @@ fn run(
                     let busy = busy_tabs(&tabs, asked);
                     if !closer.ask(Closing::Restart, busy, false) {
                         tracing::info!(own = own.is_some(), "rappel restarts, as asked");
-                        keep_tabs(&mut keeper, &mut tabs, active);
+                        keep_tabs(
+                            &mut keeper,
+                            &mut tabs,
+                            active,
+                            settings.resume_claude_sessions_on_start,
+                        );
                         if let Some(reply) = reply {
                             reply.quit();
                         }
@@ -921,7 +932,12 @@ fn run(
                                 if let Some(ending) =
                                     answer(&mut closer, response, &tabs, &mut actions)
                                 {
-                                    keep_tabs(&mut keeper, &mut tabs, active);
+                                    keep_tabs(
+                                        &mut keeper,
+                                        &mut tabs,
+                                        active,
+                                        settings.resume_claude_sessions_on_start,
+                                    );
                                     return Ok(finish(ending, name));
                                 }
                                 closed_by = Some(event.key);
@@ -1124,7 +1140,12 @@ fn run(
                                     && let Some(ending) =
                                         answer(&mut closer, response, &tabs, &mut actions)
                                 {
-                                    keep_tabs(&mut keeper, &mut tabs, active);
+                                    keep_tabs(
+                                        &mut keeper,
+                                        &mut tabs,
+                                        active,
+                                        settings.resume_claude_sessions_on_start,
+                                    );
                                     return Ok(finish(ending, name));
                                 }
                             }
@@ -1407,6 +1428,7 @@ fn run(
                 }
                 Event::Wake => {
                     let mut ended = Vec::new();
+                    let resume = settings.resume_claude_sessions_on_start && keeper.is_some();
                     for (index, tab) in tabs.iter_mut().enumerate() {
                         let state = match tab.io.state() {
                             Ok(state) => state,
@@ -1499,6 +1521,7 @@ fn run(
                                     let (changed, turned) =
                                         tab.marks.set_status(status.as_ref(), seen);
                                     pending |= changed && visible;
+                                    tab.refresh_claude_session(resume);
                                     if let Some(status) = status
                                         && turned
                                         && !(seen && focused)
@@ -1515,6 +1538,10 @@ fn run(
                                 rappel_vt::Event::Program(program) => {
                                     let changed = tab.marks.set_program(program.as_deref());
                                     pending |= changed && visible && settings.mark_claude_tabs;
+                                    match program {
+                                        Some(_) => tab.refresh_claude_session(resume),
+                                        None => tab.claude_session = None,
+                                    }
                                 }
                             }
                         }
@@ -1603,7 +1630,7 @@ fn run(
             if cells.replace(grid) != Some(grid) {
                 if tabs.is_empty() {
                     let started = first_tabs(
-                        saved.take(),
+                        (saved.take(), settings.resume_claude_sessions_on_start),
                         (grid, settings.term()),
                         (colors, &theme, focused),
                         links,
@@ -1771,7 +1798,11 @@ fn run(
         if shown != visible {
             visible = shown;
             if !visible {
-                tabs.iter_mut().for_each(Tab::refresh_directory);
+                let resume = settings.resume_claude_sessions_on_start && keeper.is_some();
+                for tab in &mut tabs {
+                    tab.refresh_directory();
+                    tab.refresh_claude_session(resume);
+                }
             }
             for (index, tab) in tabs.iter_mut().enumerate() {
                 if tab.io.take_printed() && visible && shown_before && index != active {
@@ -2077,7 +2108,7 @@ fn read_session(store: &Store) -> Session {
 }
 
 fn first_tabs(
-    saved: Option<Session>,
+    (saved, resume): (Option<Session>, bool),
     (grid, term): (Size, &str),
     (colors, theme, focused): (Colors, &Theme, bool),
     links: (&Waker, &Scopes),
@@ -2099,6 +2130,7 @@ fn first_tabs(
             Ok(mut tab) => {
                 tab.id = kept.id;
                 tab.name = kept.name;
+                tab.claude_session = kept.claude_session.filter(|_| resume);
                 tabs.push(tab);
             }
             Err(error) => tracing::warn!(%error, "a restored tab cannot start"),
@@ -2124,11 +2156,14 @@ fn first_tabs(
     Ok((tabs, active))
 }
 
-fn keep_tabs(keeper: &mut Option<Keeper>, tabs: &mut [Tab], active: usize) {
+fn keep_tabs(keeper: &mut Option<Keeper>, tabs: &mut [Tab], active: usize, resume: bool) {
     let Some(keeper) = keeper else {
         return;
     };
-    tabs.iter_mut().for_each(Tab::refresh_directory);
+    for tab in tabs.iter_mut() {
+        tab.refresh_directory();
+        tab.refresh_claude_session(resume);
+    }
     keeper.keep_now(tabs, active);
 }
 

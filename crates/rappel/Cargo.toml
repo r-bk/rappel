@@ -24,13 +24,13 @@ rappel-text = { path = "../rappel-text" }
 rappel-ui = { path = "../rappel-ui" }
 rappel-vt = { path = "../rappel-vt" }
 rustix = { workspace = true, features = ["event", "fs"] }
+serde_json.workspace = true
 tighterror.workspace = true
 tracing = { workspace = true, features = ["release_max_level_info"] }
 tracing-subscriber = { workspace = true, features = ["tracing-log"] }
 
 [dev-dependencies]
 rappel-harness = { path = "../rappel-harness" }
-serde_json.workspace = true
 wayland-client.workspace = true
 
 [build-dependencies]

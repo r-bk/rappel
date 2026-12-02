@@ -126,20 +126,27 @@ fn session(tabs: &[Tab], active: Option<TabId>) -> Session {
                 id: tab.id,
                 name: tab.name.clone(),
                 directory: tab.known_directory.clone(),
-                claude_session: None,
+                claude_session: tab.claude_session.clone(),
             })
             .collect(),
         active,
     }
 }
 
-fn parts(tab: &Tab) -> (TabId, Option<&str>, Option<&Path>) {
-    (tab.id, tab.name.as_deref(), tab.known_directory.as_deref())
+type Parts<'a> = (TabId, Option<&'a str>, Option<&'a Path>, Option<&'a str>);
+
+fn parts(tab: &Tab) -> Parts<'_> {
+    (
+        tab.id,
+        tab.name.as_deref(),
+        tab.known_directory.as_deref(),
+        tab.claude_session.as_deref(),
+    )
 }
 
 fn same<'a>(
     last: &Session,
-    tabs: impl ExactSizeIterator<Item = (TabId, Option<&'a str>, Option<&'a Path>)>,
+    tabs: impl ExactSizeIterator<Item = Parts<'a>>,
     active: Option<TabId>,
 ) -> bool {
     last.tabs.len() == tabs.len()
@@ -148,10 +155,11 @@ fn same<'a>(
             .tabs
             .iter()
             .zip(tabs)
-            .all(|(saved, (id, name, directory))| {
+            .all(|(saved, (id, name, directory, claude_session))| {
                 saved.id == id
                     && saved.name.as_deref() == name
                     && saved.directory.as_deref() == directory
+                    && saved.claude_session.as_deref() == claude_session
             })
 }
 
@@ -160,6 +168,8 @@ mod tests {
     use std::{env, fs};
 
     use super::*;
+
+    const SESSION: &str = "0b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e";
 
     // Exercises the directory that a restored tab starts in.
     // Simulates a kept directory that exists, one that was removed since,
@@ -182,7 +192,8 @@ mod tests {
 
     // Exercises when the main loop hands the session over.
     // Simulates the tabs as they were written, and then with another name,
-    // another directory, another tab, another order and another active tab.
+    // another directory, another Claude Code session, another tab, another
+    // order and another active tab.
     #[test]
     fn tells_a_changed_session_from_the_one_written() {
         let (one, two) = (TabId::new(), TabId::new());
@@ -193,7 +204,7 @@ mod tests {
                     id: one,
                     name: Some("logs".to_owned()),
                     directory: Some(home.to_owned()),
-                    claude_session: None,
+                    claude_session: Some(SESSION.to_owned()),
                 },
                 SavedTab {
                     id: two,
@@ -204,17 +215,22 @@ mod tests {
             ],
             active: Some(two),
         }; // The tabs as they were written are the same session.
-        let written = [(one, Some("logs"), Some(home)), (two, None, None)];
+        let written = [
+            (one, Some("logs"), Some(home), Some(SESSION)),
+            (two, None, None, None),
+        ];
         assert!(same(&last, written.iter().copied(), Some(two)));
         // Each change makes another one.
-        let renamed = [(one, Some("build"), Some(home)), (two, None, None)];
+        let renamed = [(one, Some("build"), Some(home), Some(SESSION)), written[1]];
         assert!(!same(&last, renamed.iter().copied(), Some(two)));
         let moved = [
-            (one, Some("logs"), Some(Path::new("/tmp"))),
-            (two, None, None),
+            (one, Some("logs"), Some(Path::new("/tmp")), Some(SESSION)),
+            written[1],
         ];
         assert!(!same(&last, moved.iter().copied(), Some(two)));
-        let opened = [written[0], written[1], (TabId::new(), None, None)];
+        let ended = [(one, Some("logs"), Some(home), None), written[1]];
+        assert!(!same(&last, ended.iter().copied(), Some(two)));
+        let opened = [written[0], written[1], (TabId::new(), None, None, None)];
         assert!(!same(&last, opened.iter().copied(), Some(two)));
         let reordered = [written[1], written[0]];
         assert!(!same(&last, reordered.iter().copied(), Some(two)));
