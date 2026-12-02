@@ -24,7 +24,7 @@ pub use description::{FontDescription, FontSize};
 pub use discovery::{
     Candidate, Discovery, FontFlags, FontQuery, HintStyle, LcdFilter, Match, Slant, Weight,
 };
-pub use drawn::{DOTS_STEPS, Icon, RING_TURNS, draw, draw_icon, is_drawn};
+pub use drawn::{DOTS_STEPS, Icon, draw, draw_icon, is_drawn};
 pub use emoji::is_emoji;
 pub use errors::Error;
 pub use face::{Face, FaceId};

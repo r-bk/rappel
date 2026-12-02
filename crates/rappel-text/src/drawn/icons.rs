@@ -12,12 +12,10 @@ const CHEVRON_REACH: f32 = 5.0;
 const CHEVRON_WIDTH: f32 = 2.0;
 const FAINT: u8 = 38;
 const BAR: f32 = 2.0;
-const GAP: f32 = FRAC_PI_2;
 const BEND: f32 = 1.0;
 const DOTS: [f32; 3] = [3.0, 8.0, 13.0];
 const DOT: f32 = 2.0;
 
-pub const RING_TURNS: u8 = 48;
 pub const DOTS_STEPS: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,7 +25,6 @@ pub enum Icon {
     Up,
     Down,
     Progress(u8),
-    Ring(u8),
     Dots(u8),
     Exclamation,
     Check,
@@ -42,7 +39,6 @@ pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
         Icon::Up => chevron(canvas, true),
         Icon::Down => chevron(canvas, false),
         Icon::Progress(percent) => progress(canvas, percent),
-        Icon::Ring(turn) => ring(canvas, turn),
         Icon::Dots(step) => dots(canvas, step),
         Icon::Exclamation => exclamation(canvas),
         Icon::Check => check(canvas),
@@ -76,28 +72,6 @@ fn progress(canvas: &mut Canvas, percent: u8) {
             canvas.fill(&path);
         }
     }
-}
-
-fn ring(canvas: &mut Canvas, turn: u8) {
-    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
-    let (center, radius) = (8.0 * unit, 8.0 * unit);
-    canvas.fill_shade(&circle_path(center, center, radius), FAINT);
-    let from = -FRAC_PI_2 + f32::from(turn % RING_TURNS) * TAU / f32::from(RING_TURNS);
-    let (sin, cos) = from.sin_cos();
-    let mut path = vec![
-        Command::MoveTo([center, center].into()),
-        Command::LineTo([center + radius * cos, center + radius * sin].into()),
-    ];
-    let place = |x: f32, y: f32| [x, y];
-    arc(
-        &mut path,
-        &place,
-        ((center, center), radius),
-        (from, TAU - GAP),
-    );
-    path.push(Command::Close);
-    canvas.fill(&path);
-    canvas.cut(&circle_path(center, center, 6.0 * unit));
 }
 
 fn dots(canvas: &mut Canvas, step: u8) {
@@ -627,30 +601,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    // Exercises the ring of a program that works without a share: a ring
-    // with an empty middle, faint in the quarter before its top, and turned
-    // clockwise in 48ths of a turn, the 48th wrapping to the first.
-    // Simulates the icon at 16 px, the size of the progress in a tab, at
-    // the turns that the binary gives it.
-    #[test]
-    fn turns_a_ring_with_a_faint_quarter() {
-        let ring = |turn| grid(&draw_icon(Icon::Ring(turn), 16), 16);
-        let (start, quarter) = (ring(0), ring(RING_TURNS / 4));
-        // The quarter before the top is faint, the rest of the ring full,
-        // and the middle and the corners empty.
-        let faint = |value: u8| value < 60;
-        assert!(faint(start[3][3]));
-        assert!(start[3][12] > 200 && start[12][12] > 200 && start[12][3] > 200);
-        assert_eq!(start[8][8], 0);
-        assert_eq!(start[0][0], 0);
-        assert_ne!(start[3][3], 0);
-        // A quarter turn on, the faint quarter is the one after the top.
-        assert!(faint(quarter[3][12]));
-        assert!(quarter[3][3] > 200 && quarter[12][12] > 200 && quarter[12][3] > 200);
-        // A whole turn is the start again.
-        assert_eq!(ring(RING_TURNS), start);
     }
 
     // Exercises the dots of a program that works without a share: three

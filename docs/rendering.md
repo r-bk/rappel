@@ -635,14 +635,13 @@ with a handle, the descender of the tab-list button a tilted plate in a
 figure eight with two holes, which carries its turn in 32nds of a half
 turn, the buttons of the search field show chevrons 2 px thick that point
 up and down, and the progress of a tab is a faint disc that its share
-fills clockwise from the top, or a ring when the share is unknown, faint
-in one quarter, which carries its turn in 48ths of a turn, or three faint
-dots in a row, which carry their step: how many of them, from the left,
-are lit. The status of a program is a disc with an exclamation mark cut
-out of it when it waits on the user, a check mark when it is done, and a
-disc with a cross cut out of it when it failed. A tab that runs an agent
-has a star of four points with curved sides. Its glyph key is the icon,
-with the turn, the step or the share, and its size.
+fills clockwise from the top, or three faint dots in a row when the share
+is unknown, which carry their step: how many of them, from the left, are
+lit. The status of a program is a disc with an exclamation mark cut out of
+it when it waits on the user, a check mark when it is done, and a disc
+with a cross cut out of it when it failed. A tab that runs an agent has a
+star of four points with curved sides. Its glyph key is the icon, with the
+turn, the step or the share, and its size.
 
 ### Grayscale and subpixel text
 

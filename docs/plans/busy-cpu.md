@@ -83,4 +83,4 @@ shown.
 
 - [x] Plan
 - [x] Cheaper steps of the mark
-- [ ] Three dots that light one a second
+- [x] Three dots that light one a second
