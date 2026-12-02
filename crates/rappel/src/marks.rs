@@ -1,9 +1,13 @@
 use std::time::{Duration, Instant};
 
+use rappel_text::RING_TURNS;
 use rappel_ui::{Mark, Status};
 use rappel_vt::{BlockKind, ProgramState, ProgramStatus, Progress};
 
+use crate::toggle::Motion;
+
 const STALE: Duration = Duration::from_secs(15);
+const SPIN: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Marks {
@@ -78,6 +82,49 @@ impl Marks {
             attention: self.attention,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Spin {
+    start: Instant,
+    motion: Motion,
+}
+
+impl Spin {
+    pub fn new(start: Instant) -> Spin {
+        Spin {
+            start,
+            motion: Motion::default(),
+        }
+    }
+
+    pub fn set_motion(&mut self, motion: Motion) {
+        self.motion = motion;
+    }
+
+    pub fn turn(&self, now: Instant) -> u8 {
+        if self.motion != Motion::Full {
+            return 0;
+        }
+        let steps = self.elapsed(now) / step().as_nanos();
+        u8::try_from(steps % u128::from(RING_TURNS)).unwrap_or_default()
+    }
+
+    pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        if self.motion != Motion::Full {
+            return None;
+        }
+        let into = self.elapsed(now) % step().as_nanos();
+        Some(now + step() - Duration::from_nanos(u64::try_from(into).unwrap_or_default()))
+    }
+
+    fn elapsed(&self, now: Instant) -> u128 {
+        now.saturating_duration_since(self.start).as_nanos()
+    }
+}
+
+fn step() -> Duration {
+    SPIN / u32::from(RING_TURNS)
 }
 
 #[cfg(test)]
@@ -196,5 +243,40 @@ mod tests {
         assert!(marks.mark().attention);
         marks.seen();
         assert!(!marks.mark().attention);
+    }
+
+    // Exercises the clock of the ring: a turn in 48ths of four seconds that
+    // wraps after four seconds, a deadline at the start of the next 48th,
+    // and a ring that stands still at its first turn, with no deadline,
+    // while the desktop reduces or turns off animations.
+    // Simulates the loop of the binary asking at moments within and at the
+    // edges of the steps, before and after the desktop changes its motion.
+    #[test]
+    fn turns_the_ring_once_in_four_seconds() {
+        let start = Instant::now();
+        let mut spin = Spin::new(start);
+        let step = SPIN / u32::from(RING_TURNS);
+        // The first step is turn 0 until its end, the next one turn 1.
+        assert_eq!(spin.turn(start), 0);
+        assert_eq!(spin.deadline(start), Some(start + step));
+        let within = start + step / 2;
+        assert_eq!(spin.turn(within), 0);
+        assert_eq!(spin.deadline(within), Some(start + step));
+        assert_eq!(spin.turn(start + step), 1);
+        assert_eq!(spin.deadline(start + step), Some(start + step * 2));
+        // The last step of a turn is turn 47, and the next turn starts
+        // again at 0.
+        assert_eq!(spin.turn(start + step * 47), 47);
+        assert_eq!(spin.turn(start + step * 48), 0);
+        // A moment before the start counts as the start.
+        assert_eq!(spin.turn(start.checked_sub(step).unwrap_or(start)), 0);
+        // Reduced and no animations hold the ring still.
+        for motion in [Motion::Reduced, Motion::Off] {
+            spin.set_motion(motion);
+            assert_eq!(spin.turn(start + step * 5), 0);
+            assert_eq!(spin.deadline(start + step * 5), None);
+        }
+        spin.set_motion(Motion::Full);
+        assert_eq!(spin.turn(start + step * 5), 5);
     }
 }

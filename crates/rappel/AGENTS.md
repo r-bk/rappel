@@ -410,6 +410,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   looks before it reads the output, so that a report that the shell
   prints itself lives until the next print, and asks the master, one
   call, only while such a record is left.
+- While a tab shows the ring of an unknown share and the band shows, the
+  main loop turns the ring a 48th of a turn 12 times a second, once round
+  in 4 s (`Spin` in `marks.rs`), and draws a frame for each turn. The
+  ring stands still while the desktop reduces or turns off animations.
 - A status that turns `blocked`, `done` or `error`, or `blocked` of
   another kind, posts a notification titled after the tab, unless the tab
   shows while rappel has the focus and the band shows, or
