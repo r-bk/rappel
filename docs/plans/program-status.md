@@ -152,7 +152,7 @@ records the change in `CHANGELOG.md`.
 - [x] Plan
 - [x] The Program Status Protocol in `rappel-vt`
 - [x] Icons for the states
-- [ ] The status on the tab bar and in the tab list
+- [x] The status on the tab bar and in the tab list
 - [ ] Whether the shell holds the foreground of its PTY
 - [ ] The status of each tab
 - [ ] The end of running statuses when the shell is back in front

@@ -162,7 +162,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   icon of 16 px before its title, 6 px from it, and is wider by both: in
   the ink while running, in the color of errors on an error, full when
   the error brings no share, dimmed while paused, and a ring when the
-  share is unknown. The titles and the icons sit in the middle of the
+  share is unknown. The status of a program takes the place of the
+  progress when the tab has one: its share or the ring while it works, a
+  disc with an exclamation mark in the accent while it waits on the user,
+  a check mark in the ink once it is done, and a disc with a cross in the
+  color of errors when it failed. The titles and the icons sit in the middle of the
   28 px under the top of the tabs, as the buttons do. A tab that wants the
   user has a line under its title, 2 px tall, midway between the cell of
   the title and the line along the terminal, 60% as wide as the tab less
@@ -216,9 +220,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   least it can to keep the selected row in view. It ignores typed control
   characters, and finds the row under the pointer at a place in the
   pixels of the scene. Its beam follows the advance of the typed text,
-  spaces included. At the end of a row it draws the progress of the tab
-  as the tab bar does, and before it a dot of 8 px in the accent for a
-  tab that wants the user, so that the titles stay aligned.
+  spaces included. At the end of a row it draws the status or the
+  progress of the tab as the tab bar does, and before it a dot of 8 px in
+  the accent for a tab that wants the user, so that the titles stay
+  aligned.
 - `QuestionView` lays out the question asked before busy tabs close, in
   the sizes and colors of libadwaita's alert dialog. It is at least 300 and
   at most 372 px wide, in sp, as wide as its heading and 24 px at each side

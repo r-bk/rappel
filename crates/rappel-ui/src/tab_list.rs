@@ -6,7 +6,7 @@ use crate::{
     Fonts, Glyph, Mark, Placed, Popup, Rect, Rgba, Row, Shadow, TabListColors,
     popover::{FADE, MARGIN, ROW, ROW_RADIUS, TEXT, draw_frame, frame, inset, shadows},
     shapes::{Layer, Line, device},
-    tab_bar::progress_icon,
+    tab_bar::mark_icon,
 };
 
 pub(crate) const WIDTH: f64 = 320.0;
@@ -151,8 +151,10 @@ impl Layout {
             let mark = view.marks.get(tab).copied().unwrap_or_default();
             let gap = device(AFTER_ICON, scale);
             let mut end = left + inner - text;
-            if let Some(progress) = mark.progress {
-                let (icon_kind, color) = progress_icon(progress, colors.foreground, colors.error);
+            let accent = colors.attention;
+            if let Some((icon_kind, color)) =
+                mark_icon(mark, colors.foreground, accent, colors.error)
+            {
                 end -= icon;
                 self.marks.push(MarkIcon {
                     icon: icon_kind,
@@ -467,7 +469,7 @@ mod tests {
     use rappel_vt::{ColorScheme, Progress};
 
     use super::*;
-    use crate::{Area, FontSpec, Rgba, Theme};
+    use crate::{Area, FontSpec, Rgba, Status, Theme};
 
     const CELL: CellMetrics = CellMetrics {
         width: 8,
@@ -600,14 +602,17 @@ mod tests {
             Mark::default(),
             Mark {
                 progress: Some(Progress::Normal(40)),
+                status: None,
                 attention: true,
             },
             Mark {
                 progress: None,
+                status: None,
                 attention: true,
             },
             Mark {
                 progress: Some(Progress::Error(None)),
+                status: None,
                 attention: false,
             },
         ];
@@ -655,6 +660,44 @@ mod tests {
         assert!(!view.damaged);
         view.set_marks([Mark::default(); 4]);
         assert!(view.damaged);
+    }
+
+    // Exercises the status of a program at the end of a row: the icons of
+    // the tab bar, with the disc of a program that waits on the user in the
+    // accent, and the dot of a tab that wants the user before it.
+    // Simulates tabs whose programs wait on a permission, are done and
+    // failed, the first also marked as printed while rappel was hidden.
+    #[test]
+    fn marks_the_rows_with_the_status_of_their_program() {
+        let mut view = list(&shells(), 0);
+        let status = |status| Mark {
+            status: Some(status),
+            ..Mark::default()
+        };
+        view.set_marks([
+            Mark::default(),
+            Mark {
+                attention: true,
+                ..status(Status::Blocked)
+            },
+            status(Status::Done),
+            status(Status::Error),
+        ]);
+        let marks: String = dump(&mut view, DOWN)
+            .lines()
+            .filter(|line| line.starts_with("mark ") || line.starts_with("text tab"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        insta::assert_snapshot!(marks, @r"
+        text tab 0 at 493,107 until 775
+        text tab 1 at 493,139 until 739
+        text tab 2 at 493,171 until 753
+        text tab 3 at 493,203 until 753
+        text tab 4 at 493,235 until 775
+        mark Exclamation at 759,126 size 16 #81d0ff
+        mark Check at 759,158 size 16 #ffffff
+        mark Cross at 759,190 size 16 #ff938c
+        ");
     }
 
     // Exercises the layout of a list longer than the room it has.

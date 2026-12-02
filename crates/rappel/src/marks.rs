@@ -45,6 +45,7 @@ impl Marks {
     pub fn mark(&self) -> Mark {
         Mark {
             progress: self.progress.map(|(progress, _)| progress),
+            status: None,
             attention: self.attention,
         }
     }

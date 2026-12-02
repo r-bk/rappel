@@ -58,6 +58,7 @@ pub struct TabBarColors {
     pub divider: Rgba,
     pub hover: Rgba,
     pub attention: Rgba,
+    pub accent: Rgba,
     pub error: Rgba,
     pub buttons: ButtonColors,
 }
@@ -317,6 +318,7 @@ impl Theme {
                     standalone(accent, scheme),
                     if high_contrast { 1.0 } else { 0.5 },
                 ),
+                accent: standalone(accent, scheme),
                 error: destructive,
                 buttons,
             },

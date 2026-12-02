@@ -30,7 +30,7 @@ pub use scene::{
 };
 pub use search::{SearchButton, SearchHit, SearchToggle, SearchView};
 pub use strip::StripView;
-pub use tab_bar::{Mark, Slot, TabBarView, TabHit};
+pub use tab_bar::{Mark, Slot, Status, TabBarView, TabHit};
 pub use tab_list::{ListAnchor, ListHit, TabListView};
 pub use tab_menu::{MenuAnchor, MenuHit, MenuItem, TabMenuView};
 pub use tab_name::{NameAnchor, TabNameView};
