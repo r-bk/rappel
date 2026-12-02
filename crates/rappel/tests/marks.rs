@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{Band, close_to, default_band, lavapipe, logs, rgb, run, session, theme};
+use common::{Band, close_to, configure, default_band, lavapipe, logs, rgb, run, session, theme};
 use rappel_harness::Session;
 use rappel_ui::Rgba;
 
@@ -98,6 +98,25 @@ fn band_pixels(session: &Session) -> Vec<[u8; 4]> {
         .flat_map(|row| (x..x + width).map(move |column| (column, row)))
         .map(|(column, row)| frame.pixel(column as u32, row as u32))
         .collect()
+}
+
+fn still(session: &mut Session) -> Vec<[u8; 4]> {
+    session
+        .wait_for("the band to stand still", |session| {
+            let before = band_pixels(session);
+            std::thread::sleep(Duration::from_millis(300));
+            let after = band_pixels(session);
+            Ok((after == before).then_some(after))
+        })
+        .unwrap()
+}
+
+fn wait_pixels(session: &mut Session, what: &str, pixels: &[[u8; 4]]) {
+    session
+        .wait_for(what, |session| {
+            Ok((band_pixels(session) == pixels).then_some(()))
+        })
+        .unwrap();
 }
 
 fn shows(session: &Session, mark: &Mark) -> bool {
@@ -291,6 +310,45 @@ fn turns_the_ring_while_a_program_works() {
             Ok((band_pixels(session) == before).then_some(()))
         })
         .unwrap();
+}
+
+// Exercises the sparkle of a tab that runs Claude Code on GNOME Shell:
+// the band shows it while Claude Code runs, hides it while the config
+// turns it off, and drops it once Claude Code exits and the shell prints
+// again.
+// Simulates Claude Code that starts in the shown tab and waits for a
+// prompt, a user who turns the mark off and on in the config, and the
+// exit of Claude Code.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn marks_the_tab_that_runs_claude_code() {
+    logs();
+    let mut session = session(1);
+    let (_band, file) = start(&mut session);
+    // The first tab clears its progress and waits to start Claude Code.
+    fs::write(file("agent"), "").unwrap();
+    fs::write(file("clear"), "").unwrap();
+    wait_file(&mut session, &file("cleared"));
+    let plain = still(&mut session);
+    // Claude Code starts and reports that it waits for a prompt, and the
+    // sparkle comes.
+    fs::write(file("claude"), "").unwrap();
+    session
+        .wait_for("the sparkle", |session| {
+            Ok((band_pixels(session) != plain).then_some(()))
+        })
+        .unwrap();
+    let marked = still(&mut session);
+    // The config turns the mark off, and the band looks as before, until
+    // the config turns it on again.
+    configure(&session, "mark-claude-tabs #false\n");
+    wait_pixels(&mut session, "the sparkle to hide", &plain);
+    configure(&session, "mark-claude-tabs #true\n");
+    wait_pixels(&mut session, "the sparkle to come back", &marked);
+    // Claude Code exits, the shell prints, and the sparkle goes.
+    fs::write(file("quit"), "").unwrap();
+    wait_file(&mut session, &file("quitted"));
+    wait_pixels(&mut session, "the sparkle to go", &plain);
 }
 
 // Exercises a start of the band hidden on GNOME Shell: the tabs it

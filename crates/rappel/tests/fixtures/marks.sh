@@ -25,6 +25,16 @@ if mkdir "$MARKS_LOG.first" 2>/dev/null; then
         printf 'rested\n'
         : > "$MARKS_LOG.rested"
     fi
+    if [ -e "$MARKS_LOG.agent" ]; then
+        : > "$MARKS_LOG.cleared"
+        wait_for claude
+        set -m
+        sh -c 'printf "\033]7501;state=idle:app=claude-code\007"
+            while [ ! -e "$MARKS_LOG.quit" ]; do sleep 0.05; done'
+        set +m
+        printf '\033[m'
+        : > "$MARKS_LOG.quitted"
+    fi
     wait_for bell
     printf '\a'
     : > "$MARKS_LOG.rang"

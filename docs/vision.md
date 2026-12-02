@@ -221,6 +221,9 @@ Tabs behave like Guake's and look like Google Chrome's:
   notification, unless `notify-on-status-blocked #false`,
   `notify-on-status-done #false` or `notify-on-status-error #false`
   turns it off.
+- A tab that runs Claude Code, which names itself in its OSC 7501
+  reports, shows a sparkle whatever its status, unless
+  `mark-claude-tabs #false` turns it off.
 - A tab that printed while rappel was hidden, or rang the bell while it
   did not show, is marked until it shows.
 - A tab whose IO thread failed, as on a panic (7), is reported in a

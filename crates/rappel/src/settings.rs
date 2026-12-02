@@ -17,6 +17,7 @@ const NOTIFY_ON_BELL: bool = true;
 const NOTIFY_ON_STATUS_BLOCKED: bool = true;
 const NOTIFY_ON_STATUS_DONE: bool = true;
 const NOTIFY_ON_STATUS_ERROR: bool = true;
+const MARK_CLAUDE_TABS: bool = true;
 const RESTORE_TABS: bool = true;
 const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
@@ -74,6 +75,7 @@ notify-on-bell #true
 notify-on-status-blocked #true
 notify-on-status-done #true
 notify-on-status-error #true
+mark-claude-tabs #true
 restore-tabs #true
 input-method "auto"
 term "auto"
@@ -228,6 +230,7 @@ pub struct Settings {
     pub notify_on_status_blocked: bool,
     pub notify_on_status_done: bool,
     pub notify_on_status_error: bool,
+    pub mark_claude_tabs: bool,
     pub restore_tabs: bool,
     pub input_method: InputMethod,
     pub term: Option<String>,
@@ -249,6 +252,7 @@ impl Default for Settings {
             notify_on_status_blocked: NOTIFY_ON_STATUS_BLOCKED,
             notify_on_status_done: NOTIFY_ON_STATUS_DONE,
             notify_on_status_error: NOTIFY_ON_STATUS_ERROR,
+            mark_claude_tabs: MARK_CLAUDE_TABS,
             restore_tabs: RESTORE_TABS,
             input_method: InputMethod::default(),
             term: None,
@@ -368,6 +372,10 @@ impl Settings {
                 .setting("notify-on-status-error")
                 .and_then(|value| value.boolean())
                 .unwrap_or(NOTIFY_ON_STATUS_ERROR),
+            mark_claude_tabs: root
+                .setting("mark-claude-tabs")
+                .and_then(|value| value.boolean())
+                .unwrap_or(MARK_CLAUDE_TABS),
             restore_tabs: root
                 .setting("restore-tabs")
                 .and_then(|value| value.boolean())
@@ -627,6 +635,25 @@ mod tests {
             problems,
             ["1:26: notify-on-status-blocked takes #true or #false"]
         );
+    }
+
+    // Exercises the setting that marks the tabs that run Claude Code.
+    // Simulates a user who leaves the default, one who turns it off, and
+    // one who writes a value that is not a boolean.
+    #[test]
+    fn reads_mark_claude_tabs() {
+        // It is on by default.
+        let (settings, problems) = read("");
+        assert!(settings.mark_claude_tabs);
+        assert_eq!(problems, Vec::<String>::new());
+        // #false turns it off, without a problem.
+        let (settings, problems) = read("mark-claude-tabs #false");
+        assert!(!settings.mark_claude_tabs);
+        assert_eq!(problems, Vec::<String>::new());
+        // A string keeps it on, and is reported at its place.
+        let (settings, problems) = read("mark-claude-tabs \"no\"");
+        assert!(settings.mark_claude_tabs);
+        assert_eq!(problems, ["1:18: mark-claude-tabs takes #true or #false"]);
     }
 
     // Exercises the setting that restores the tabs after a restart.
