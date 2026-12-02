@@ -38,19 +38,36 @@ titles anew at every turn, though only the ring changed.
      icons get a row of their own.
 2. **Three dots that light one a second**, in place of the ring of an
    unknown share, so that a busy tab draws one frame a second.
+   - **text: add an icon of three dots lit by steps.**
+   - **app: step the mark of an unknown share once a second**, in four
+     steps, still at the last one while the desktop reduces or turns off
+     animations.
+   - **ui: show three dots for an unknown share.**
+   - **ui: coding: rename Mark::turns to Mark::steps.**
+   - **text: coding: remove the turning ring.**
+
+The `AGENTS.md` of each crate and `docs/rendering.md` change with the
+step that changes what they describe. `CHANGELOG.md` records the dots.
 
 ## Decisions and their reasons
 
-| Decision                                                                 | Reason                                                                                                                                                        |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The bar and the tab list draw their icons through the glyph cache        | The cache of `Fonts` already keeps drawn glyphs by key, and an icon at a size never changes                                                                   |
-| A new turn places again only the icons of the bar, in a row of their own | The renderer keeps the rows that a frame does not damage, so the bar and its titles are neither laid out nor uploaded again                                   |
-| Frames of the mark alone still take a snapshot of the terminal           | It costs about 2% of such a frame, and the view depends on the blink of the cursor, the focus, preedit, the selection and the search, which a skip would risk |
-| Fewer frames rather than a mark that the CPU draws on a subsurface       | The maintainer chose fewer frames, from a mark that changes at most once a second                                                                             |
+| Decision                                                                                   | Reason                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The bar and the tab list draw their icons through the glyph cache                          | The cache of `Fonts` already keeps drawn glyphs by key, and an icon at a size never changes                                                                                                                              |
+| A new turn places again only the icons of the bar, in a row of their own                   | The renderer keeps the rows that a frame does not damage, so the bar and its titles are neither laid out nor uploaded again                                                                                              |
+| Frames of the mark alone still take a snapshot of the terminal                             | It costs about 2% of such a frame, and the view depends on the blink of the cursor, the focus, preedit, the selection and the search, which a skip would risk                                                            |
+| Fewer frames rather than a mark that the CPU draws on a subsurface                         | The maintainer chose fewer frames, from a mark that changes at most once a second                                                                                                                                        |
+| Three dots that light one a second, round in 4 s, in place of the ring of an unknown share | The maintainer asked for a mark that changes at most once a second, and chose the dots from a page that showed them beside a ring that ticks a quarter or an eighth of a turn a second and a ring that fills in a minute |
+| The dots stand for every unknown share, the OSC 9;4 progress without one too               | The same meaning gets the same look, and a ring left there would keep 12 frames a second                                                                                                                                 |
+| While the desktop reduces or turns off animations, the dots stand still, all three lit     | Three faint dots would look like no mark                                                                                                                                                                                 |
 
 ## Hidden behaviour changes
 
 - Step 1: the tab bar gives the scene three rows instead of two.
+- Step 2: an OSC 9;4 progress without a share shows the dots too.
+- Step 2: while the desktop reduces or turns off animations, the mark of
+  an unknown share shows three lit dots instead of a ring that stands
+  still.
 
 ## Measurements
 
