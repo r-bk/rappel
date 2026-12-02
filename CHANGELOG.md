@@ -31,6 +31,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   notify-on-status-error #false
   ```
 
+- **Claude Code tabs.** A tab that runs Claude Code shows a sparkle
+  before its status, in the tab bar and in the tab list, whatever Claude
+  Code does, until it exits. To turn the sparkle off, set:
+
+  ```kdl
+  mark-claude-tabs #false
+  ```
+
 ### Changed
 
 - Claude Code no longer puts its turning status glyph in the title of
