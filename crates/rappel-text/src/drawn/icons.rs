@@ -11,6 +11,7 @@ const FILLET: f32 = 2.0;
 const CHEVRON_REACH: f32 = 5.0;
 const CHEVRON_WIDTH: f32 = 2.0;
 const FAINT: u8 = 38;
+const BAR: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
@@ -20,6 +21,9 @@ pub enum Icon {
     Down,
     Progress(u8),
     Ring,
+    Exclamation,
+    Check,
+    Cross,
 }
 
 pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
@@ -30,6 +34,9 @@ pub(super) fn draw(icon: Icon, canvas: &mut Canvas) {
         Icon::Down => chevron(canvas, false),
         Icon::Progress(percent) => progress(canvas, percent),
         Icon::Ring => ring(canvas),
+        Icon::Exclamation => exclamation(canvas),
+        Icon::Check => check(canvas),
+        Icon::Cross => cross(canvas),
     }
 }
 
@@ -63,6 +70,47 @@ fn progress(canvas: &mut Canvas, percent: u8) {
 fn ring(canvas: &mut Canvas) {
     let unit = canvas.width.min(canvas.height) as f32 / 16.0;
     canvas.stroke(&circle_path(8.0 * unit, 8.0 * unit, 7.0 * unit), 2.0 * unit);
+}
+
+fn exclamation(canvas: &mut Canvas) {
+    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
+    canvas.fill(&circle_path(8.0 * unit, 8.0 * unit, 8.0 * unit));
+    let half = BAR / 2.0;
+    let place = |(x, y): (f32, f32)| (x * unit, y * unit);
+    canvas.cut(&polygon(&[
+        place((8.0 - half, 3.0)),
+        place((8.0 + half, 3.0)),
+        place((8.0 + half, 9.5)),
+        place((8.0 - half, 9.5)),
+    ]));
+    canvas.cut(&circle_path(8.0 * unit, 12.0 * unit, 1.25 * unit));
+}
+
+fn check(canvas: &mut Canvas) {
+    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
+    canvas.fill(&bar((2.5, 8.5), (6.5, 12.5), unit));
+    canvas.fill(&bar((6.5, 12.5), (13.5, 4.5), unit));
+    canvas.fill(&circle_path(6.5 * unit, 12.5 * unit, BAR / 2.0 * unit));
+}
+
+fn cross(canvas: &mut Canvas) {
+    let unit = canvas.width.min(canvas.height) as f32 / 16.0;
+    canvas.fill(&circle_path(8.0 * unit, 8.0 * unit, 8.0 * unit));
+    canvas.cut(&bar((4.5, 4.5), (11.5, 11.5), unit));
+    canvas.cut(&bar((11.5, 4.5), (4.5, 11.5), unit));
+}
+
+fn bar(from: (f32, f32), to: (f32, f32), unit: f32) -> Vec<Command> {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let length = dx.hypot(dy);
+    let (nx, ny) = (-dy / length * BAR / 2.0, dx / length * BAR / 2.0);
+    let place = |(x, y): (f32, f32)| (x * unit, y * unit);
+    polygon(&[
+        place((from.0 + nx, from.1 + ny)),
+        place((to.0 + nx, to.1 + ny)),
+        place((to.0 - nx, to.1 - ny)),
+        place((from.0 - nx, from.1 - ny)),
+    ])
 }
 
 fn search(canvas: &mut Canvas) {
@@ -411,6 +459,79 @@ mod tests {
         for percent in [100, 255] {
             let full = at(percent);
             assert!(full[4][4] > 200 && full[11][4] > 200, "{percent}");
+        }
+    }
+
+    fn inner() -> impl Iterator<Item = (usize, usize)> {
+        (0..16 * 16).map(|i| (i % 16, i / 16)).filter(|&(x, y)| {
+            let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
+            dx * dx + dy * dy <= 36.0
+        })
+    }
+
+    // Exercises the icon of a program that waits on the user: a full disc
+    // with an exclamation mark cut out of it.
+    // Simulates the icon at 16 px, the size of the status in a tab.
+    #[test]
+    fn cuts_an_exclamation_mark_out_of_a_disc() {
+        let grid = grid(&draw_icon(Icon::Exclamation, 16), 16);
+        // The disc is full at its sides, and its corners stay empty.
+        assert!(grid[8][2] > 200 && grid[8][13] > 200 && grid[2][8] > 200);
+        assert_eq!(grid[0][0], 0);
+        // The bar and the dot are cut out, with the disc between them.
+        assert!(
+            grid[5][7] < 30 && grid[5][8] < 30,
+            "the bar: {}",
+            grid[5][7]
+        );
+        assert!(
+            grid[12][7] < 60 && grid[12][8] < 60,
+            "the dot: {}",
+            grid[12][7]
+        );
+        assert!(grid[10][7] > 100, "between: {}", grid[10][7]);
+        // The mark is the same at both sides.
+        for (x, y) in inner() {
+            let (a, b) = (grid[y][x], grid[y][15 - x]);
+            assert!(a.abs_diff(b) <= 2, "{a} at {x},{y} and {b}");
+        }
+    }
+
+    // Exercises the icon of a program that is done: a check mark, its short
+    // arm down to the left of its corner and its long arm up to the right.
+    // Simulates the icon at 16 px, the size of the status in a tab.
+    #[test]
+    fn draws_a_check_mark() {
+        let bitmap = draw_icon(Icon::Check, 16);
+        // The icon stays inside its square.
+        assert!(bitmap.left >= 0 && bitmap.top <= 0);
+        assert!(bitmap.left + bitmap.width as i32 <= 16);
+        assert!(bitmap.height as i32 - bitmap.top <= 16);
+        let grid = grid(&bitmap, 16);
+        // The corner, the middle of each arm, and the empty space above
+        // the corner and in the top left.
+        assert!(grid[12][6] > 200, "the corner: {}", grid[12][6]);
+        assert!(grid[10][4] > 150 && grid[8][10] > 150, "the arms");
+        assert_eq!((grid[8][6], grid[2][2]), (0, 0));
+    }
+
+    // Exercises the icon of a program that failed: a full disc with a cross
+    // cut out of it.
+    // Simulates the icon at 16 px, the size of the status in a tab.
+    #[test]
+    fn cuts_a_cross_out_of_a_disc() {
+        let grid = grid(&draw_icon(Icon::Cross, 16), 16);
+        // The disc is full between the arms, the arms are cut out where
+        // they cross and further out, and the corners stay empty.
+        assert!(grid[8][2] > 200 && grid[2][8] > 200 && grid[13][8] > 200);
+        assert!(grid[7][7] < 30 && grid[5][5] < 60 && grid[10][5] < 60);
+        assert_eq!(grid[0][0], 0);
+        // The cross is the same at both sides and upside down.
+        for (x, y) in inner() {
+            let a = grid[y][x];
+            for b in [grid[y][15 - x], grid[15 - y][x]] {
+                assert!(a.abs_diff(b) <= 2, "{a} at {x},{y} and {b}");
+            }
         }
     }
 

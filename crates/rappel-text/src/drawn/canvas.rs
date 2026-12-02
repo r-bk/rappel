@@ -52,16 +52,28 @@ impl Canvas {
         self.paint(mask, 255);
     }
 
-    fn paint(&mut self, mut mask: Mask<'_, '_, &[Command]>, alpha: u8) {
-        let mut coverage = vec![0; self.data.len()];
-        mask.size(self.stride as u32, self.rows as u32)
-            .offset([self.pad_x as f32, self.pad_y as f32])
-            .render_into(&mut coverage, None);
+    pub(super) fn cut(&mut self, path: &[Command]) {
+        let coverage = self.coverage(Mask::new(path));
+        for (pixel, cover) in self.data.iter_mut().zip(coverage) {
+            *pixel = ((u32::from(*pixel) * (255 - u32::from(cover)) + 127) / 255) as u8;
+        }
+    }
+
+    fn paint(&mut self, mask: Mask<'_, '_, &[Command]>, alpha: u8) {
+        let coverage = self.coverage(mask);
         for (pixel, cover) in self.data.iter_mut().zip(coverage) {
             let cover = (u32::from(cover) * u32::from(alpha) + 127) / 255;
             let under = u32::from(*pixel) * (255 - cover);
             *pixel = (cover + (under + 127) / 255) as u8;
         }
+    }
+
+    fn coverage(&self, mut mask: Mask<'_, '_, &[Command]>) -> Vec<u8> {
+        let mut coverage = vec![0; self.data.len()];
+        mask.size(self.stride as u32, self.rows as u32)
+            .offset([self.pad_x as f32, self.pad_y as f32])
+            .render_into(&mut coverage, None);
+        coverage
     }
 
     pub(super) fn invert(&mut self) {
