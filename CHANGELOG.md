@@ -3,6 +3,17 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- A program that works without giving its share, such as Claude Code,
+  now shows three dots on its tab and in the tab list, which light one by
+  one, a dot a second, in place of the turning ring, so that rappel uses
+  less CPU while a tab works. An OSC 9;4 progress without a share shows
+  them too. While the desktop reduces or turns off animations, all three
+  stay lit.
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
@@ -327,6 +338,7 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.8.0...HEAD
 [0.8.0]: https://github.com/r-bk/rappel/compare/0.7.0...0.8.0
 [0.7.0]: https://github.com/r-bk/rappel/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/r-bk/rappel/compare/0.5.0...0.6.0
