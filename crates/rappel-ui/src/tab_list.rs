@@ -1,6 +1,4 @@
-use std::rc::Rc;
-
-use rappel_text::{CellMetrics, Error, GlyphKey, Icon, draw_icon};
+use rappel_text::{CellMetrics, Error, GlyphKey, Icon};
 
 use crate::{
     Fonts, Glyph, Mark, Placed, Popup, Rect, Rgba, Row, Shadow, TabListColors,
@@ -356,7 +354,7 @@ impl TabListView {
             let mut layout = std::mem::take(&mut self.layout);
             layout.build(self, &geometry, cell);
             self.layout = layout;
-            self.place(fonts, scale, cell);
+            self.place(fonts, scale, cell)?;
         }
         self.shadows = shadows(scale);
         Ok(Popup {
@@ -418,11 +416,11 @@ impl TabListView {
         self.first = first;
     }
 
-    fn place(&mut self, fonts: &mut Fonts, scale: f64, cell: CellMetrics) {
+    fn place(&mut self, fonts: &mut Fonts, scale: f64, cell: CellMetrics) -> Result<(), Error> {
         self.glyphs.clear();
         let (x, y, size) = self.layout.search;
         let size = size as u32;
-        let bitmap = Rc::new(draw_icon(Icon::Search, size));
+        let bitmap = fonts.icon(Icon::Search, size)?;
         self.glyphs.push(Glyph {
             x: x + bitmap.left,
             y: y - bitmap.top,
@@ -431,7 +429,7 @@ impl TabListView {
             color: self.colors.icon,
         });
         for mark in &self.layout.marks {
-            let bitmap = Rc::new(draw_icon(mark.icon, mark.size));
+            let bitmap = fonts.icon(mark.icon, mark.size)?;
             self.glyphs.push(Glyph {
                 x: mark.x + bitmap.left,
                 y: mark.y - bitmap.top,
@@ -465,6 +463,7 @@ impl TabListView {
                 });
             }
         }
+        Ok(())
     }
 }
 

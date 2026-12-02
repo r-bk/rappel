@@ -1,6 +1,4 @@
-use std::rc::Rc;
-
-use rappel_text::{CellMetrics, Error, GlyphKey, draw, draw_icon};
+use rappel_text::{CellMetrics, Error, GlyphKey};
 use rappel_vt::Progress;
 
 use crate::{
@@ -928,10 +926,12 @@ impl TabBarView {
         for icon in &self.layout.icons {
             let size = icon.size;
             let (bitmap, key) = match icon.shape {
-                Shape::Char(ch) => (draw(ch, size, size), GlyphKey::drawn(ch, size, size)),
-                Shape::Icon(drawn) => (draw_icon(drawn, size), GlyphKey::icon(drawn, size)),
+                Shape::Char(ch) => (
+                    fonts.drawn(ch, size, size)?,
+                    GlyphKey::drawn(ch, size, size),
+                ),
+                Shape::Icon(drawn) => (fonts.icon(drawn, size)?, GlyphKey::icon(drawn, size)),
             };
-            let bitmap = Rc::new(bitmap);
             self.glyphs.push(Glyph {
                 x: icon.x + bitmap.left,
                 y: icon.y - bitmap.top,

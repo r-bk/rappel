@@ -164,6 +164,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   the error brings no share, dimmed while paused, and a ring when the
   share is unknown, at the turn that the binary gives the bar and the
   list. A new turn lays them out again only while a tab shows that ring.
+  Both draw their icons through the glyph cache of `Fonts`, which draws
+  each icon once a size.
   The status of a program takes the place of the progress when the tab
   has one: its share or the ring while it works, a disc with an
   exclamation mark in the accent while it waits on the user, a check mark
