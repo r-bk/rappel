@@ -399,6 +399,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   ([surface.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/apprt/gtk/class/surface.zig#L1141-L1159)),
   since a program that stops reporting leaves it behind. A pause without
   a share keeps the share shown before (`Marks` in `marks.rs`).
+- A tab shows the status that its program reports through OSC 7501:
+  `working` and `blocked` while they last, `done` and `error` until the
+  tab shows (`Marks` in `marks.rs`). A `blocked` or `error` that comes
+  while the tab does not show, or the band is hidden, marks the tab as one
+  that wants the user.
 - A tab is marked when it printed while the band was hidden, or rang the
   bell while it did not show, until it shows. Any output of its shell
   counts as printing (`Io::take_printed`). The first show of a hidden

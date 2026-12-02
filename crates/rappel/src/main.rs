@@ -1483,7 +1483,11 @@ fn run(
                                     let changed = tab.marks.set_progress(progress, Instant::now());
                                     pending |= changed && visible;
                                 }
-                                rappel_vt::Event::Status(_) => {}
+                                rappel_vt::Event::Status(status) => {
+                                    let seen = shown && visible;
+                                    let (changed, _) = tab.marks.set_status(status.as_ref(), seen);
+                                    pending |= changed && visible;
+                                }
                             }
                         }
                     }

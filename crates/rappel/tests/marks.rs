@@ -82,6 +82,15 @@ fn dot_mark() -> Mark {
     }
 }
 
+fn blocked_mark() -> Mark {
+    let colors = theme().tab_bar;
+    Mark {
+        what: "the exclamation",
+        color: over(colors.accent, colors.background),
+        run: 8,
+    }
+}
+
 fn shows(session: &Session, mark: &Mark) -> bool {
     longest_run(session, mark.color) >= mark.run
 }
@@ -200,6 +209,32 @@ fn marks_the_tabs_that_want_the_user() {
     std::thread::sleep(Duration::from_millis(500));
     assert!(run(&mut session, "toggle", &["toggle"], None).success());
     band.wait_shown(&mut session);
+    wait_marked(&mut session, &attention, true);
+}
+
+// Exercises the status of a program on GNOME Shell: a program that waits
+// for a permission in a tab that does not show marks it with the
+// exclamation in the accent and with the line of a tab that wants the
+// user.
+// Simulates Claude Code that asks for a permission in a tab behind
+// another one.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn marks_the_tab_of_a_program_that_waits_for_the_user() {
+    logs();
+    let mut session = session(1);
+    let (attention, blocked) = (attention_mark(), blocked_mark());
+    let (_band, file) = start(&mut session);
+    // The first tab clears its progress and goes on to the status.
+    fs::write(file("status"), "").unwrap();
+    fs::write(file("clear"), "").unwrap();
+    // A second tab opens and shows, then the program in the first one
+    // waits for a permission.
+    open_tab(&mut session);
+    wait_file(&mut session, &file("second"));
+    assert!(!shows(&session, &blocked));
+    fs::write(file("block"), "").unwrap();
+    wait_marked(&mut session, &blocked, true);
     wait_marked(&mut session, &attention, true);
 }
 

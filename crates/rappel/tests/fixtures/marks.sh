@@ -9,6 +9,14 @@ if mkdir "$MARKS_LOG.first" 2>/dev/null; then
     : > "$MARKS_LOG.ready"
     wait_for clear
     printf '\033]9;4;0\033\\'
+    if [ -e "$MARKS_LOG.status" ]; then
+        wait_for block
+        set -m
+        sh -c 'printf "\033]7501;state=blocked:kind=permission\007"
+            while [ ! -e "$MARKS_LOG.answer" ]; do sleep 0.05; done'
+        set +m
+        printf 'prompt\n'
+    fi
     wait_for bell
     printf '\a'
     : > "$MARKS_LOG.rang"
