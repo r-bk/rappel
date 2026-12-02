@@ -2,7 +2,8 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     io::Read,
-    path::PathBuf,
+    path::{Path, PathBuf},
+    time::Duration,
 };
 
 use rustix::fs::{Mode, OFlags};
@@ -13,11 +14,16 @@ use crate::busy;
 const CONFIG_VARIABLE: &str = "CLAUDE_CONFIG_DIR";
 const CONFIG: &str = ".claude";
 const SESSIONS: &str = "sessions";
+const PROJECTS: &str = "projects";
+const TRANSCRIPT: &str = "jsonl";
 const FILE_LIMIT: u64 = 64 * 1024;
 const INTERACTIVE: &str = "interactive";
 const START_FIELD: usize = 19;
 const UUID_LENGTH: usize = 36;
 const UUID_DASHES: [usize; 4] = [8, 13, 18, 23];
+const RESUME: &str = "claude --resume";
+pub const RESUME_WAIT: Duration = Duration::from_secs(10);
+pub const RESUME_HOLD: Duration = Duration::from_secs(30);
 
 pub fn session(shell: u32) -> Option<String> {
     let leader = busy::leader(shell).filter(|&leader| leader != shell)?;
@@ -39,6 +45,25 @@ pub fn session(shell: u32) -> Option<String> {
         );
     }
     found
+}
+
+pub fn has_conversation(id: &str) -> bool {
+    let Some(dir) = config_dir(std::env::var_os(CONFIG_VARIABLE), std::env::var_os("HOME")) else {
+        return false;
+    };
+    let projects = dir.join(PROJECTS);
+    let found = conversation_in(&projects, id);
+    if !found {
+        tracing::info!(
+            dir = %projects.display(),
+            "Claude Code keeps no conversation of the session of a restored tab, so rappel does not resume it"
+        );
+    }
+    found
+}
+
+pub fn resume_command(id: &str) -> Option<String> {
+    is_uuid(id).then(|| format!("{RESUME} {id}\r"))
 }
 
 pub fn is_uuid(text: &str) -> bool {
@@ -66,6 +91,13 @@ fn start_time(stat: &[u8]) -> Option<u64> {
     let stat = String::from_utf8_lossy(stat);
     let (_, fields) = stat.rsplit_once(')')?;
     fields.split_whitespace().nth(START_FIELD)?.parse().ok()
+}
+
+fn conversation_in(projects: &Path, id: &str) -> bool {
+    let name = Path::new(id).with_extension(TRANSCRIPT);
+    let found =
+        |dir: fs::DirEntry| fs::metadata(dir.path().join(&name)).is_ok_and(|file| file.is_file());
+    is_uuid(id) && fs::read_dir(projects).is_ok_and(|dirs| dirs.flatten().any(found))
 }
 
 fn session_in(file: &[u8], pid: u32, start: u64) -> Option<String> {
@@ -159,6 +191,50 @@ mod tests {
         assert!(!is_uuid("0b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5g"));
         assert!(!is_uuid("0b6f3c1e2-d4a-4f8b-9c7d-5e1a2b3c4d5e"));
         assert!(!is_uuid(""));
+    }
+
+    // Exercises the command that a restored tab types.
+    // Simulates the session of a tab that ran Claude Code, and ids that a
+    // store changed by hand could hold.
+    #[test]
+    fn types_claude_resume_with_the_session_and_enter() {
+        assert_eq!(resume_command(ID), Some(format!("claude --resume {ID}\r")));
+        // An id that is not a UUID types nothing.
+        assert_eq!(resume_command("x; rm -rf ~"), None);
+        assert_eq!(resume_command(""), None);
+    }
+
+    // Exercises the conversation that a resumed session needs.
+    // Simulates the projects directory of Claude Code with the transcript
+    // of a session in one of two projects, a session that nobody typed
+    // into and that has none, a file named after an id that is not a UUID,
+    // a directory named like a transcript, and no projects directory.
+    #[test]
+    fn finds_the_conversation_of_a_session_in_any_project() {
+        let dir = std::env::temp_dir().join(format!("rappel-claude-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let projects = dir.join(PROJECTS);
+        let (home, work) = (projects.join("-home-me"), projects.join("-home-me-work"));
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&work).unwrap();
+        // The transcript of a session in the second project is found.
+        fs::write(work.join(format!("{ID}.jsonl")), "").unwrap();
+        assert!(conversation_in(&projects, ID));
+        // A session without a transcript has no conversation.
+        assert!(!conversation_in(
+            &projects,
+            "1b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e"
+        ));
+        // An id that is not a UUID is not looked up.
+        fs::write(home.join("x.jsonl"), "").unwrap();
+        assert!(!conversation_in(&projects, "x"));
+        // A directory is not a transcript.
+        let named = "2b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e";
+        fs::create_dir_all(home.join(format!("{named}.jsonl"))).unwrap();
+        assert!(!conversation_in(&projects, named));
+        // Without the projects directory there is no conversation.
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(!conversation_in(&projects, ID));
     }
 
     // Exercises the config directory of Claude Code.

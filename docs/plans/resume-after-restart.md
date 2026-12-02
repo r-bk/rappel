@@ -147,4 +147,5 @@ with the step that changes what they describe. `CHANGELOG.md` records the change
 - [x] The session column in the store
 - [x] Bracketed paste exposed by `rappel-vt`
 - [x] The session of each tab remembered
-- [ ] The session resumed in a restored tab
+- [x] The session resumed in a restored tab
+- [ ] Checked by hand after a restart

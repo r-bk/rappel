@@ -5,7 +5,7 @@ use std::{
     process::ExitStatus,
     sync::Arc,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use parking_lot::{FairMutex, FairMutexGuard};
@@ -47,6 +47,7 @@ pub struct State {
 struct Shared {
     terminal: Terminal,
     input: Vec<u8>,
+    typing: Option<Typing>,
     size: Option<Size>,
     damaged: bool,
     printed: bool,
@@ -56,6 +57,11 @@ struct Shared {
     failed: Option<Error>,
     dropping: bool,
     closing: bool,
+}
+
+struct Typing {
+    text: Vec<u8>,
+    until: Instant,
 }
 
 enum Ended {
@@ -92,6 +98,7 @@ impl Shared {
         Shared {
             terminal,
             input: Vec::new(),
+            typing: None,
             size: None,
             damaged: true,
             printed: false,
@@ -185,6 +192,18 @@ impl Io {
             .unwrap_or(false)
     }
 
+    pub fn type_at_prompt(&self, text: &str, until: Instant) {
+        let Some(mut shared) = self.usable() else {
+            return;
+        };
+        shared.typing = Some(Typing {
+            text: text.as_bytes().to_vec(),
+            until,
+        });
+        drop(shared);
+        self.notify();
+    }
+
     pub fn update<T>(&self, change: impl FnOnce(&mut Terminal, &mut Vec<u8>) -> T) -> Option<T> {
         let mut shared = self.usable()?;
         let Shared {
@@ -193,6 +212,9 @@ impl Io {
         let before = input.len();
         let result = change(terminal, input);
         let sent = input.len() > before;
+        if sent {
+            shared.typing = None;
+        }
         drop(shared);
         if sent {
             self.notify();
@@ -369,6 +391,7 @@ fn serve(
             if shared.closing {
                 return Ok(Ended::Closed);
             }
+            type_at_prompt(&mut shared, shell);
             if output.is_empty() {
                 output.append(&mut shared.input);
             }
@@ -435,6 +458,25 @@ fn serve(
                 })?;
             }
         }
+    }
+}
+
+fn type_at_prompt(shared: &mut Shared, shell: &Shell) {
+    let Some(typing) = &shared.typing else {
+        return;
+    };
+    if Instant::now() > typing.until {
+        shared.typing = None;
+        tracing::info!(
+            "the shell of a restored tab did not wait for input in time, so rappel types nothing into it"
+        );
+        return;
+    }
+    if shared.terminal.bracketed_paste()
+        && shell.in_foreground()
+        && let Some(typing) = shared.typing.take()
+    {
+        shared.input.extend_from_slice(&typing.text);
     }
 }
 
@@ -633,6 +675,57 @@ mod tests {
         running.wait_for("the exit of the shell", |state, _| {
             state.exited.is_some_and(|status| status.code() == Some(3))
         });
+    }
+
+    // Exercises the command that a restored tab types.
+    // Simulates a program in front of the shell that turns bracketed paste
+    // on, as an editor does, and the shell that then waits for input with
+    // the mode still on.
+    #[test]
+    fn types_once_the_shell_waits_for_input() {
+        let mut running = Running::start();
+        running.wait_for_prompt();
+        // Turn bracketed paste on from a child shell, which holds the
+        // foreground for half a second, and ask for the command meanwhile.
+        running.type_text("sh -c \"printf '\\033[?2004h'; sleep 0.5\"\r");
+        running
+            .io
+            .type_at_prompt("echo resumed\r", Instant::now() + WAIT);
+        // The command comes only at the next prompt, where the shell holds
+        // the foreground again, and runs.
+        running.wait_for("the typed command", |_, snapshot| {
+            let lines = lines(snapshot);
+            lines.iter().any(|line| line == "$ echo resumed")
+                && lines.iter().any(|line| line == "resumed")
+        });
+    }
+
+    // Exercises the command that a restored tab types, when it must not.
+    // Simulates a user who types into the tab before its shell waits for
+    // input, and a shell that waits for input only after the time given.
+    #[test]
+    fn types_nothing_after_the_user_or_too_late() {
+        let mut running = Running::start();
+        running.wait_for_prompt();
+        // A key of the user drops the command asked for before it.
+        running
+            .io
+            .type_at_prompt("echo early\r", Instant::now() + WAIT);
+        running.type_text("printf '\\033[?2004h'\r");
+        running.wait_until_quiet();
+        // A command whose time is over is dropped, though the shell waits
+        // for input.
+        running.io.type_at_prompt("echo late\r", Instant::now());
+        running.wait_until_quiet();
+        // Neither reached the shell.
+        assert!(running.io.snapshot(&mut running.snapshot, |_| true));
+        let lines = lines(&running.snapshot);
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("early") || line.contains("late")),
+            "{lines:?}"
+        );
     }
 
     // Exercises the replies of the terminal.

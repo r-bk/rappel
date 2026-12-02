@@ -1,11 +1,16 @@
 #!/bin/sh
 set -eu
-set -- $(cat "/proc/$$/stat")
-mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
-printf '{"pid":%s,"sessionId":"%s","procStart":"%s","kind":"interactive"}\n' \
-    "$1" 0b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e "${22}" \
-    >"$CLAUDE_CONFIG_DIR/sessions/$1.json.part"
-mv "$CLAUDE_CONFIG_DIR/sessions/$1.json.part" "$CLAUDE_CONFIG_DIR/sessions/$1.json"
+if [ "$#" -gt 0 ]; then
+    printf '%s\n' "$*" >>"$CLAUDE_LOG"
+else
+    set -- $(cat "/proc/$$/stat")
+    mkdir -p "$CLAUDE_CONFIG_DIR/sessions" "$CLAUDE_CONFIG_DIR/projects/tabs"
+    : >"$CLAUDE_CONFIG_DIR/projects/tabs/0b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e.jsonl"
+    printf '{"pid":%s,"sessionId":"%s","procStart":"%s","kind":"interactive"}\n' \
+        "$1" 0b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e "${22}" \
+        >"$CLAUDE_CONFIG_DIR/sessions/$1.json.part"
+    mv "$CLAUDE_CONFIG_DIR/sessions/$1.json.part" "$CLAUDE_CONFIG_DIR/sessions/$1.json"
+fi
 printf '\033]7501;state=idle:app=claude-code\033\\'
 read -r _
 printf '\033]7501;state=clear\033\\'

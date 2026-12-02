@@ -193,6 +193,9 @@ Tabs behave like Guake's and look like Google Chrome's:
   `confirm-close #false` turns this off.
 - Tabs come back after a restart, with their names and working directories.
   `restore-tabs #false` turns this off.
+- With `resume-claude-sessions-on-start #true`, a restored tab that ran
+  Claude Code when rappel ended types `claude --resume` with its session
+  once its shell waits for input.
 
 ### 5.4 Terminal
 
@@ -1133,7 +1136,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
     `<shell>` is the file name of the shell, with every character but
     ASCII letters, digits, `_` and `.` replaced by `_`.
 - A crash of rappel itself still ends every shell in it. Restored tabs come
-  back with their names and directories, but not with their processes.
+  back with their names and directories, but not with their processes,
+  save a Claude Code session that they can resume (5.3).
 
 ## 13. System monitor
 
