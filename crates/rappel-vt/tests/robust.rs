@@ -65,6 +65,10 @@ const FRAGMENTS: &[&str] = &[
     "%00",
     "\x1b]52;c;aGk=\x07",
     "\x1b]133;A\x07",
+    "\x1b]7501;state=blocked:kind=permission:app=a:msg=aGk\x07",
+    "\x1b]7501;id=a/b:state=working:progress=50\x1b\\",
+    "\x1b]7501;?\x07",
+    "\x1b]7501;state=clear\x07",
     "\x1b]10;?\x07",
     "$",
     "=",
@@ -460,6 +464,12 @@ fn random_calls_keep_the_invariants() {
                             .is_none_or(|value| value <= 100)
                     );
                 }
+                Event::Status(Some(status)) => {
+                    let texts = status.title.iter().chain(&status.message);
+                    assert!(!texts.flat_map(|text| text.chars()).any(char::is_control));
+                    assert!(status.progress.is_none_or(|value| value <= 100));
+                }
+                Event::Status(None) => {}
                 Event::Copy { .. } | Event::Bell => {}
             }
         }

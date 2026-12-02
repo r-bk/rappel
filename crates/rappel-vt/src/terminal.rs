@@ -17,6 +17,7 @@ use crate::{
     search::{Match, Query, Search, SearchState, Seen, Text},
     selection::{Lines, Pos, Selection, SelectionKind},
     snapshot::{CursorBlink, CursorShape, Marks, Snapshot, SnapshotCursor},
+    status::{self, Records},
     terminfo,
 };
 use std::{
@@ -89,6 +90,15 @@ impl Terminal {
 
     pub fn has_events(&self) -> bool {
         !self.state.events.is_empty()
+    }
+
+    pub fn has_running_status(&self) -> bool {
+        self.state.statuses.has_running()
+    }
+
+    pub fn end_running_status(&mut self) {
+        self.state.statuses.end_running();
+        self.state.status_changed();
     }
 
     pub fn encode_key(&self, event: &KeyEvent, out: &mut Vec<u8>) {
@@ -341,6 +351,7 @@ struct State {
     replies: String,
     capability_query: Option<Vec<u8>>,
     events: Vec<Event>,
+    statuses: Records,
     colors: Option<Colors>,
     focused: bool,
     keys: KeyModes,
@@ -385,6 +396,7 @@ impl State {
             replies: String::new(),
             capability_query: None,
             events: Vec::new(),
+            statuses: Records::default(),
             colors: None,
             focused: true,
             keys: KeyModes::default(),
@@ -505,6 +517,17 @@ impl State {
     fn push_event(&mut self, event: Event) {
         self.events.retain(|older| !event.supersedes(older));
         self.events.push(event);
+    }
+
+    fn status_changed(&mut self) {
+        if let Some(shown) = self.statuses.take_change() {
+            self.push_event(Event::Status(shown));
+        }
+    }
+
+    fn answer_status_query(&mut self, bell_terminated: bool) {
+        let end = if bell_terminated { "\x07" } else { "\x1b\\" };
+        self.reply(format_args!("{}{end}", status::ANSWER));
     }
 
     fn copy(&mut self, targets: &[u8], data: &[u8]) {
@@ -1794,6 +1817,8 @@ impl State {
         self.shape = CursorShape::default();
         self.blink = CursorBlink::default();
         self.last_char = None;
+        self.statuses.clear();
+        self.status_changed();
     }
 
     fn set_bidi(&mut self, bidi: Bidi) {
@@ -1992,6 +2017,8 @@ impl Actions for State {
             (b"133", (b"A", _)) => {
                 let row = self.cursor.row;
                 self.grid().rows[row].prompt = true;
+                self.statuses.end_running();
+                self.status_changed();
             }
             (b"8", (params, Some(uri))) => self.set_link(params, uri),
             (b"9", (b"4", Some(progress))) => {
@@ -2007,6 +2034,11 @@ impl Actions for State {
             (b"777", (b"notify", Some(message))) => {
                 let (title, body) = split_part(message);
                 self.notify(title, body.unwrap_or_default());
+            }
+            (b"7501", (b"?", None)) => self.answer_status_query(bell_terminated),
+            (b"7501", _) if string.len() <= status::LONGEST => {
+                self.statuses.report(rest);
+                self.status_changed();
             }
             (b"7", _) => {
                 if let Some((host, path)) = osc::file_uri(rest) {
