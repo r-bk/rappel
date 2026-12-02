@@ -415,10 +415,10 @@ The binary (vision 6.1): it wires the library crates together. The root
 - A tab whose root OSC 7501 record names the app `claude-code` shows the
   sparkle of an agent whatever its status, until the program ends, unless
   `mark-claude-tabs` is `#false` (`Marks::set_program`).
-- While a tab shows the ring of an unknown share and the band shows, the
-  main loop turns the ring a 48th of a turn 12 times a second, once round
-  in 4 s (`Spin` in `marks.rs`), and draws a frame for each turn. The
-  ring stands still while the desktop reduces or turns off animations.
+- While a tab shows the mark of an unknown share and the band shows, the
+  main loop steps it once a second, round in 4 s (`Spin` in `marks.rs`),
+  and draws a frame for each step. The mark stands still at its last
+  step while the desktop reduces or turns off animations.
 - A status that turns `blocked`, `done` or `error`, or `blocked` of
   another kind, posts a notification titled after the tab, unless the tab
   shows while rappel has the focus and the band shows, or

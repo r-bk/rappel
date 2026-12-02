@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use rappel_text::RING_TURNS;
+use rappel_text::DOTS_STEPS;
 use rappel_ui::{Mark, Status};
 use rappel_vt::{BlockKind, ProgramState, ProgramStatus, Progress};
 
@@ -112,10 +112,10 @@ impl Spin {
 
     pub fn turn(&self, now: Instant) -> u8 {
         if self.motion != Motion::Full {
-            return 0;
+            return DOTS_STEPS - 1;
         }
         let steps = self.elapsed(now) / step().as_nanos();
-        u8::try_from(steps % u128::from(RING_TURNS)).unwrap_or_default()
+        u8::try_from(steps % u128::from(DOTS_STEPS)).unwrap_or_default()
     }
 
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
@@ -132,7 +132,7 @@ impl Spin {
 }
 
 fn step() -> Duration {
-    SPIN / u32::from(RING_TURNS)
+    SPIN / u32::from(DOTS_STEPS)
 }
 
 #[cfg(test)]
@@ -272,17 +272,18 @@ mod tests {
         assert!(!marks.mark().agent);
     }
 
-    // Exercises the clock of the ring: a turn in 48ths of four seconds that
-    // wraps after four seconds, a deadline at the start of the next 48th,
-    // and a ring that stands still at its first turn, with no deadline,
-    // while the desktop reduces or turns off animations.
+    // Exercises the clock of the dots: a step a second that wraps after
+    // four seconds, a deadline at the start of the next second, and dots
+    // that stand still at their last step, all three lit, with no
+    // deadline, while the desktop reduces or turns off animations.
     // Simulates the loop of the binary asking at moments within and at the
     // edges of the steps, before and after the desktop changes its motion.
     #[test]
-    fn turns_the_ring_once_in_four_seconds() {
+    fn steps_the_dots_once_a_second() {
         let start = Instant::now();
         let mut spin = Spin::new(start);
-        let step = SPIN / u32::from(RING_TURNS);
+        let step = Duration::from_secs(1);
+        assert_eq!(SPIN / u32::from(DOTS_STEPS), step);
         // The first step is turn 0 until its end, the next one turn 1.
         assert_eq!(spin.turn(start), 0);
         assert_eq!(spin.deadline(start), Some(start + step));
@@ -291,19 +292,19 @@ mod tests {
         assert_eq!(spin.deadline(within), Some(start + step));
         assert_eq!(spin.turn(start + step), 1);
         assert_eq!(spin.deadline(start + step), Some(start + step * 2));
-        // The last step of a turn is turn 47, and the next turn starts
+        // The last step of a round is turn 3, and the next round starts
         // again at 0.
-        assert_eq!(spin.turn(start + step * 47), 47);
-        assert_eq!(spin.turn(start + step * 48), 0);
+        assert_eq!(spin.turn(start + step * 3), 3);
+        assert_eq!(spin.turn(start + step * 4), 0);
         // A moment before the start counts as the start.
         assert_eq!(spin.turn(start.checked_sub(step).unwrap_or(start)), 0);
-        // Reduced and no animations hold the ring still.
+        // Reduced and no animations hold the dots still, all three lit.
         for motion in [Motion::Reduced, Motion::Off] {
             spin.set_motion(motion);
-            assert_eq!(spin.turn(start + step * 5), 0);
+            assert_eq!(spin.turn(start + step * 5), 3);
             assert_eq!(spin.deadline(start + step * 5), None);
         }
         spin.set_motion(Motion::Full);
-        assert_eq!(spin.turn(start + step * 5), 5);
+        assert_eq!(spin.turn(start + step * 5), 1);
     }
 }
