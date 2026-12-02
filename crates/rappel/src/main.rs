@@ -1485,8 +1485,21 @@ fn run(
                                 }
                                 rappel_vt::Event::Status(status) => {
                                     let seen = shown && visible;
-                                    let (changed, _) = tab.marks.set_status(status.as_ref(), seen);
+                                    let (changed, turned) =
+                                        tab.marks.set_status(status.as_ref(), seen);
                                     pending |= changed && visible;
+                                    if let Some(status) = status
+                                        && turned
+                                        && !(seen && focused)
+                                        && settings.notifies_on(status.state)
+                                    {
+                                        let body = notices::status_body(&status);
+                                        let text = (tab.label(), body.as_str());
+                                        let now = Instant::now();
+                                        if let Some(notice) = notices.post(tab.id, text, now) {
+                                            platform.notify(notice);
+                                        }
+                                    }
                                 }
                             }
                         }

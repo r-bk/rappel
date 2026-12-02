@@ -4,6 +4,7 @@ use rappel_config::{Config, Group};
 use rappel_linux::{ColorScheme, Desktop, Placement};
 use rappel_text::FontDescription;
 use rappel_ui::{Theme, ThemeName};
+use rappel_vt::ProgramState;
 use tracing_subscriber::filter::{Directive, LevelFilter};
 
 use crate::{Error, bindings::KeyMap, errors::kind::*};
@@ -13,6 +14,9 @@ const BLUR: bool = false;
 const HIDE_ON_FOCUS_LOSS: bool = false;
 const CONFIRM_CLOSE: bool = true;
 const NOTIFY_ON_BELL: bool = true;
+const NOTIFY_ON_STATUS_BLOCKED: bool = true;
+const NOTIFY_ON_STATUS_DONE: bool = true;
+const NOTIFY_ON_STATUS_ERROR: bool = true;
 const RESTORE_TABS: bool = true;
 const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
@@ -67,6 +71,9 @@ pub const DEFAULTS: &str = r#"appearance {
 hide-on-focus-loss #false
 confirm-close #true
 notify-on-bell #true
+notify-on-status-blocked #true
+notify-on-status-done #true
+notify-on-status-error #true
 restore-tabs #true
 input-method "auto"
 term "auto"
@@ -218,6 +225,9 @@ pub struct Settings {
     pub hide_on_focus_loss: bool,
     pub confirm_close: bool,
     pub notify_on_bell: bool,
+    pub notify_on_status_blocked: bool,
+    pub notify_on_status_done: bool,
+    pub notify_on_status_error: bool,
     pub restore_tabs: bool,
     pub input_method: InputMethod,
     pub term: Option<String>,
@@ -236,6 +246,9 @@ impl Default for Settings {
             hide_on_focus_loss: HIDE_ON_FOCUS_LOSS,
             confirm_close: CONFIRM_CLOSE,
             notify_on_bell: NOTIFY_ON_BELL,
+            notify_on_status_blocked: NOTIFY_ON_STATUS_BLOCKED,
+            notify_on_status_done: NOTIFY_ON_STATUS_DONE,
+            notify_on_status_error: NOTIFY_ON_STATUS_ERROR,
             restore_tabs: RESTORE_TABS,
             input_method: InputMethod::default(),
             term: None,
@@ -248,6 +261,15 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn notifies_on(&self, state: ProgramState) -> bool {
+        match state {
+            ProgramState::Blocked => self.notify_on_status_blocked,
+            ProgramState::Done => self.notify_on_status_done,
+            ProgramState::Error => self.notify_on_status_error,
+            ProgramState::Idle | ProgramState::Working => false,
+        }
+    }
+
     pub fn load(
         named: Option<&Path>,
         follow_log_level: impl FnOnce(&str),
@@ -334,6 +356,18 @@ impl Settings {
                 .setting("notify-on-bell")
                 .and_then(|value| value.boolean())
                 .unwrap_or(NOTIFY_ON_BELL),
+            notify_on_status_blocked: root
+                .setting("notify-on-status-blocked")
+                .and_then(|value| value.boolean())
+                .unwrap_or(NOTIFY_ON_STATUS_BLOCKED),
+            notify_on_status_done: root
+                .setting("notify-on-status-done")
+                .and_then(|value| value.boolean())
+                .unwrap_or(NOTIFY_ON_STATUS_DONE),
+            notify_on_status_error: root
+                .setting("notify-on-status-error")
+                .and_then(|value| value.boolean())
+                .unwrap_or(NOTIFY_ON_STATUS_ERROR),
             restore_tabs: root
                 .setting("restore-tabs")
                 .and_then(|value| value.boolean())
@@ -553,6 +587,46 @@ mod tests {
         let (settings, problems) = read("notify-on-bell \"off\"");
         assert!(settings.notify_on_bell);
         assert_eq!(problems, ["1:16: notify-on-bell takes #true or #false"]);
+    }
+
+    // Exercises the settings that post a notification when the status of a
+    // program turns blocked, done or error: each is on by default and turns
+    // off alone, and idle and working never notify.
+    // Simulates a user who leaves the defaults, one who turns the
+    // notification of done off, and one who writes a value that is not a
+    // boolean.
+    #[test]
+    fn reads_the_notifications_of_program_statuses() {
+        let states = [
+            ProgramState::Idle,
+            ProgramState::Working,
+            ProgramState::Blocked,
+            ProgramState::Done,
+            ProgramState::Error,
+        ];
+        let notifies = |settings: &Settings| states.map(|state| settings.notifies_on(state));
+        // By default blocked, done and error notify.
+        let (settings, problems) = read("");
+        assert_eq!(notifies(&settings), [false, false, true, true, true]);
+        assert_eq!(problems, Vec::<String>::new());
+        // #false turns done off alone.
+        let (settings, problems) = read("notify-on-status-done #false");
+        assert_eq!(notifies(&settings), [false, false, true, false, true]);
+        assert_eq!(problems, Vec::<String>::new());
+        // A string keeps error on, and is reported at its place.
+        let (settings, problems) = read("notify-on-status-error \"no\"");
+        assert_eq!(notifies(&settings), [false, false, true, true, true]);
+        assert_eq!(
+            problems,
+            ["1:24: notify-on-status-error takes #true or #false"]
+        );
+        // So does a number for blocked.
+        let (settings, problems) = read("notify-on-status-blocked 0");
+        assert!(settings.notifies_on(ProgramState::Blocked));
+        assert_eq!(
+            problems,
+            ["1:26: notify-on-status-blocked takes #true or #false"]
+        );
     }
 
     // Exercises the setting that restores the tabs after a restart.

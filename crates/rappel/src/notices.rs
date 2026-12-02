@@ -5,6 +5,7 @@ use std::{
 
 use rappel_linux::Notice;
 use rappel_store::TabId;
+use rappel_vt::{BlockKind, ProgramState, ProgramStatus};
 
 use crate::busy::Ringer;
 
@@ -88,6 +89,24 @@ pub fn bell_body(ringer: Option<&Ringer>) -> String {
     }
 }
 
+pub fn status_body(status: &ProgramStatus) -> String {
+    if let Some(message) = &status.message {
+        return message.clone();
+    }
+    let app = status.app.as_deref().unwrap_or("The program");
+    let what = match (status.state, status.kind) {
+        (ProgramState::Blocked, Some(BlockKind::Permission)) => "asks for a permission",
+        (ProgramState::Blocked, Some(BlockKind::Question)) => "asks a question",
+        (ProgramState::Blocked, Some(BlockKind::Auth)) => "asks you to sign in",
+        (ProgramState::Blocked, None) => "waits for you",
+        (ProgramState::Done, _) => "is done",
+        (ProgramState::Error, _) => "failed",
+        (ProgramState::Working, _) => "works",
+        (ProgramState::Idle, _) => "is idle",
+    };
+    format!("{app} {what}")
+}
+
 fn cut(text: &str, chars: usize) -> String {
     text.chars().take(chars).collect()
 }
@@ -158,6 +177,55 @@ mod tests {
         assert_eq!(bell_body(Some(&wrapper)), "The bell rang while sudo runs");
         // Without either, the body says only that the bell rang.
         assert_eq!(bell_body(None), "The bell rang");
+    }
+
+    // Exercises the body of the notification of a status: the message of
+    // the program, or else a sentence for the state and the kind that names
+    // the app, or the program when it names none.
+    // Simulates Claude Code that asks for a permission, a question and a
+    // sign-in, waits, is done and fails with a message, and a program that
+    // names no app.
+    #[test]
+    fn says_what_the_program_wants() {
+        let status = |state, kind, app: Option<&str>| ProgramStatus {
+            state,
+            kind,
+            progress: None,
+            app: app.map(str::to_owned),
+            title: None,
+            message: None,
+        };
+        let app = Some("claude-code");
+        let body = |state, kind| status_body(&status(state, kind, app));
+        // Each kind of wait says what the app wants.
+        let blocked = ProgramState::Blocked;
+        assert_eq!(
+            body(blocked, Some(BlockKind::Permission)),
+            "claude-code asks for a permission"
+        );
+        assert_eq!(
+            body(blocked, Some(BlockKind::Question)),
+            "claude-code asks a question"
+        );
+        assert_eq!(
+            body(blocked, Some(BlockKind::Auth)),
+            "claude-code asks you to sign in"
+        );
+        assert_eq!(body(blocked, None), "claude-code waits for you");
+        // The other states say what came of the app.
+        assert_eq!(body(ProgramState::Done, None), "claude-code is done");
+        assert_eq!(body(ProgramState::Error, None), "claude-code failed");
+        assert_eq!(body(ProgramState::Working, None), "claude-code works");
+        assert_eq!(body(ProgramState::Idle, None), "claude-code is idle");
+        // Without an app, the sentence names the program.
+        let unnamed = status(ProgramState::Done, None, None);
+        assert_eq!(status_body(&unnamed), "The program is done");
+        // A message takes the place of the sentence.
+        let failed = ProgramStatus {
+            message: Some("The tests failed".to_owned()),
+            ..status(ProgramState::Error, None, app)
+        };
+        assert_eq!(status_body(&failed), "The tests failed");
     }
 
     // Exercises the pace of the bell: it rings at once, then not again
