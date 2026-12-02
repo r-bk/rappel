@@ -14,17 +14,19 @@ use rusqlite::{Connection, ErrorCode, params};
 
 use crate::{Error, TabId, errors::kind::*};
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const SCHEMA: &str = "
     CREATE TABLE tabs (
         id BLOB PRIMARY KEY NOT NULL,
         place INTEGER NOT NULL,
         name TEXT,
         directory BLOB,
-        active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1))
+        active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1)),
+        claude_session TEXT
     ) STRICT;
     CREATE UNIQUE INDEX one_active ON tabs (active) WHERE active;
 ";
+const MIGRATIONS: [&str; 1] = ["ALTER TABLE tabs ADD COLUMN claude_session TEXT;"];
 const BACKUP: &str = ".bak";
 const WAL: &str = "-wal";
 const SHARED: &str = "-shm";
@@ -34,6 +36,7 @@ pub struct SavedTab {
     pub id: TabId,
     pub name: Option<String>,
     pub directory: Option<PathBuf>,
+    pub claude_session: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -77,7 +80,7 @@ impl Store {
         };
         let mut statement = self
             .connection
-            .prepare("SELECT id, name, directory, active FROM tabs ORDER BY place")
+            .prepare("SELECT id, name, directory, active, claude_session FROM tabs ORDER BY place")
             .map_err(read)?;
         let rows = statement
             .query_map([], |row| {
@@ -86,13 +89,14 @@ impl Store {
                     row.get::<_, Option<String>>(1)?,
                     row.get::<_, Option<Vec<u8>>>(2)?,
                     row.get::<_, bool>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             })
             .map_err(read)?;
         let mut tabs = Vec::new();
         let mut active = None;
         for row in rows {
-            let (id, name, directory, flagged) = row.map_err(read)?;
+            let (id, name, directory, flagged, claude_session) = row.map_err(read)?;
             let Ok(id) = <[u8; 16]>::try_from(id) else {
                 tracing::warn!(
                     "the store holds a tab whose id is not 16 bytes, so rappel leaves it out"
@@ -107,6 +111,7 @@ impl Store {
                 id,
                 name,
                 directory: directory.map(|bytes| PathBuf::from(OsStr::from_bytes(&bytes))),
+                claude_session,
             });
         }
         Ok(Session { tabs, active })
@@ -144,19 +149,21 @@ impl Store {
                 .map(|directory| directory.as_os_str().as_bytes());
             transaction
                 .execute(
-                    "INSERT INTO tabs (id, place, name, directory, active)
-                     VALUES (?1, ?2, ?3, ?4, ?5)
+                    "INSERT INTO tabs (id, place, name, directory, active, claude_session)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                      ON CONFLICT (id) DO UPDATE SET
                          place = excluded.place,
                          name = excluded.name,
                          directory = excluded.directory,
-                         active = excluded.active",
+                         active = excluded.active,
+                         claude_session = excluded.claude_session",
                     params![
                         tab.id.to_bytes(),
                         i64::try_from(place).unwrap_or(i64::MAX),
                         tab.name,
                         directory,
                         session.active == Some(tab.id),
+                        tab.claude_session,
                     ],
                 )
                 .map_err(write)?;
@@ -247,14 +254,16 @@ fn migrate(connection: &Connection) -> Result<(), Opening> {
     if check != "ok" {
         return Err(Opening::Broken(check));
     }
-    match version {
-        0 => connection
-            .execute_batch(&format!(
-                "BEGIN; {SCHEMA} PRAGMA user_version = {VERSION}; COMMIT;"
-            ))
-            .map_err(failed),
-        _ => Ok(()),
-    }
+    let steps = match version {
+        0 => SCHEMA.to_owned(),
+        1..VERSION => MIGRATIONS[usize::try_from(version - 1).unwrap_or(0)..].concat(),
+        _ => return Ok(()),
+    };
+    connection
+        .execute_batch(&format!(
+            "BEGIN; {steps} PRAGMA user_version = {VERSION}; COMMIT;"
+        ))
+        .map_err(failed)
 }
 
 #[cfg(test)]
@@ -262,6 +271,9 @@ mod tests {
     use std::{env, os::unix::fs::PermissionsExt};
 
     use super::*;
+
+    const SESSION: &str = "0b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e";
+    const OTHER_SESSION: &str = "9e8d7c6b-5a49-4382-a170-6f5e4d3c2b1a";
 
     fn scratch(case: &str) -> PathBuf {
         let dir = env::temp_dir().join(format!("rappel-store-{}-{case}", std::process::id()));
@@ -274,6 +286,7 @@ mod tests {
             id: TabId::new(),
             name: name.map(str::to_owned),
             directory: directory.map(PathBuf::from),
+            claude_session: None,
         }
     }
 
@@ -296,18 +309,20 @@ mod tests {
 
     // Exercises the tabs that the store keeps.
     // Simulates tabs saved, then saved again after a tab closed, another
-    // opened, two moved, a name changed and the active tab changed, and
-    // read back after rappel started again.
+    // opened, two moved, a name changed, a Claude Code session ended and
+    // another started, and the active tab changed, and read back after
+    // rappel started again.
     #[test]
     fn keeps_the_tabs_in_their_places() {
         let dir = scratch("tabs");
         let path = dir.join("rappel.db");
         let mut store = Store::open(&path).unwrap();
-        // Three tabs, the second named and active, the third with a
-        // directory that is not UTF-8.
+        // Three tabs, the second named, active and running Claude Code,
+        // the third with a directory that is not UTF-8.
         let odd = PathBuf::from(OsStr::from_bytes(b"/tmp/\xff"));
         let first = tab(None, Some("/home"));
-        let second = tab(Some("logs \"x\""), Some("/var/log"));
+        let mut second = tab(Some("logs \"x\""), Some("/var/log"));
+        second.claude_session = Some(SESSION.to_owned());
         let mut third = tab(None, None);
         third.directory = Some(odd);
         let saved = Session {
@@ -316,12 +331,13 @@ mod tests {
         };
         store.save(&saved).unwrap();
         assert_eq!(store.session().unwrap(), saved);
-        // The first tab closes, a fourth opens before the third, the third
-        // loses its directory and the second its name, and the fourth is
-        // active.
-        let fourth = tab(Some("build"), Some("/tmp"));
-        let mut second = second;
+        // The first tab closes, a fourth opens before the third and runs
+        // Claude Code, the third loses its directory and the second its
+        // name and its session, and the fourth is active.
+        let mut fourth = tab(Some("build"), Some("/tmp"));
+        fourth.claude_session = Some(OTHER_SESSION.to_owned());
         second.name = None;
+        second.claude_session = None;
         third.directory = None;
         let changed = Session {
             tabs: vec![second, fourth.clone(), third],
@@ -447,6 +463,68 @@ mod tests {
             .query_row("SELECT count(*) FROM tabs", [], |row| row.get(0))
             .unwrap();
         assert_eq!(rows, 1);
+        assert_eq!(store.session().unwrap(), session);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    // Exercises a store of the first schema version.
+    // Simulates a store that an older rappel wrote, with an active named
+    // tab, opened by a rappel that keeps the Claude Code session of each
+    // tab.
+    #[test]
+    fn moves_a_store_of_version_1_to_this_version() {
+        let dir = scratch("version-1");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rappel.db");
+        // Write the schema of version 1 and a tab, as an older rappel did.
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE tabs (
+                     id BLOB PRIMARY KEY NOT NULL,
+                     place INTEGER NOT NULL,
+                     name TEXT,
+                     directory BLOB,
+                     active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1))
+                 ) STRICT;
+                 CREATE UNIQUE INDEX one_active ON tabs (active) WHERE active;
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        let id = TabId::new();
+        connection
+            .execute(
+                "INSERT INTO tabs (id, place, name, active) VALUES (?1, 0, 'logs', 1)",
+                [&id.to_bytes()[..]],
+            )
+            .unwrap();
+        drop(connection);
+        // Opening it keeps the tab, without a session, and moves the store
+        // to the version of this schema.
+        let mut store = Store::open(&path).unwrap();
+        let kept = SavedTab {
+            id,
+            name: Some("logs".to_owned()),
+            directory: None,
+            claude_session: None,
+        };
+        let session = store.session().unwrap();
+        assert_eq!(session.tabs, std::slice::from_ref(&kept));
+        assert_eq!(session.active, Some(id));
+        let version: i64 = Connection::open(&path)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, VERSION);
+        // The tab can keep a session now.
+        let session = Session {
+            tabs: vec![SavedTab {
+                claude_session: Some(SESSION.to_owned()),
+                ..kept
+            }],
+            active: Some(id),
+        };
+        store.save(&session).unwrap();
         assert_eq!(store.session().unwrap(), session);
         let _ = fs::remove_dir_all(dir);
     }

@@ -26,12 +26,14 @@ The store of rappel's state, a SQLite database (vision 6.1, 16, ADR
   ([pragma](https://www.sqlite.org/pragma.html#pragma_synchronous)).
 - The schema has a version in `user_version`, which `Store::open` reads
   before anything else. A store without one gets the schema of this
-  version. A store of a newer version is left alone, and opening it fails
-  with `NEWER_STORE`, so that an older rappel never changes what a newer
-  one wrote. A file that SQLite cannot read as a database, or whose pages
-  fail SQLite's quick check at open, moves aside to the same name with
-  `.bak`, and a new store starts, so that rappel starts with one tab
-  rather than with a store that fails at every read.
+  version, and a store of an older version takes the steps from its
+  version to this one, in one transaction. A store of a newer version is
+  left alone, and opening it fails with `NEWER_STORE`, so that an older
+  rappel never changes what a newer one wrote. A file that SQLite cannot
+  read as a database, or whose pages fail SQLite's quick check at open,
+  moves aside to the same name with `.bak`, and a new store starts, so
+  that rappel starts with one tab rather than with a store that fails at
+  every read.
 - A tab has a `TabId`, a UUID of version 4
   ([RFC 9562](https://www.rfc-editor.org/rfc/rfc9562#section-5.4)) of 122
   bits from `getrandom`, which it keeps through moves and restarts. Should
@@ -42,7 +44,8 @@ The store of rappel's state, a SQLite database (vision 6.1, 16, ADR
 - `Store::save` writes a whole session in one transaction: every tab at its
   place, the tabs that are gone removed, and the flag of the active tab. A
   directory is kept as the bytes of its path, so that one that is not UTF-8
-  comes back as it was. `Store::session` reads the tabs by place, and the
-  one with the flag as the active tab.
+  comes back as it was. The id of a tab's Claude Code session is kept as
+  text, as the binary gives it. `Store::session` reads the tabs by place,
+  and the one with the flag as the active tab.
 - Tests make their databases under the temporary directory, one per test,
   and remove them.
