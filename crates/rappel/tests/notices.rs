@@ -1,6 +1,6 @@
 mod common;
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, thread, time::Duration};
 
 use common::{Band, configure, lavapipe, logged, logs, run, session};
 use rappel_harness::Session;
@@ -162,4 +162,54 @@ fn posts_nothing_for_the_bell_when_told() {
     fs::write(&post, "").unwrap();
     wait_notifications(&mut session, &[("Build", "done; all green")]);
     assert_eq!(count(&session, POSTED), 1);
+}
+
+// Exercises the notifications of the status of a program on GNOME Shell:
+// while the band is hidden, a program that waits for a permission posts a
+// notification titled after the tab that says so, a failure with a
+// message replaces it with the message, and notify-on-status-done #false
+// keeps a done from posting.
+// Simulates a user who turns the notification of done off, Claude Code
+// that asks for a permission, fails with a message and is done, and a
+// program that posts through OSC 777 right after the done.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn posts_notifications_for_the_status_of_a_program() {
+    logs();
+    let mut session = session(1);
+    configure(&session, "notify-on-status-done #false\n");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/status.sh");
+    let marker = session.dir().join("status");
+    let dir = session.dir().to_owned();
+    let file = |suffix: &str| dir.join(format!("status.{suffix}"));
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("SHELL", script.into_os_string()),
+        ("STATUS_LOG", marker.into_os_string()),
+    ];
+    let mut band = Band::start_with(&mut session, vars);
+    let ready = file("ready");
+    session
+        .wait_for("the program to start", |_| Ok(ready.exists().then_some(())))
+        .unwrap();
+    // The band hides.
+    assert!(run(&mut session, "toggle", &["toggle"], None).success());
+    band.wait_hidden(&mut session);
+    // The program waits for a permission.
+    fs::write(file("block"), "").unwrap();
+    wait_notifications(
+        &mut session,
+        &[("Terminal", "claude-code asks for a permission")],
+    );
+    // It fails with a message, which replaces the notification.
+    fs::write(file("fail"), "").unwrap();
+    wait_notifications(&mut session, &[("Terminal", "The tests failed")]);
+    assert_eq!(count(&session, POSTED), 2);
+    // Once the second of the tab has passed, the program is done and
+    // another posts at once: only the post goes out, while the done would
+    // have gone out first.
+    thread::sleep(Duration::from_millis(1100));
+    fs::write(file("done"), "").unwrap();
+    wait_notifications(&mut session, &[("Build", "all green")]);
+    assert_eq!(count(&session, POSTED), 3);
 }

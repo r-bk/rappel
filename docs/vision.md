@@ -216,7 +216,11 @@ Tabs behave like Guake's and look like Google Chrome's:
 - OSC 9 and OSC 777 notifications.
 - OSC 9;4 progress, shown on the tab.
 - The status that a program reports through OSC 7501, such as Claude
-  Code waiting for a permission, shown on the tab.
+  Code waiting for a permission, shown on the tab. A program that starts
+  to wait, is done or fails while the user is elsewhere posts a desktop
+  notification, unless `notify-on-status-blocked #false`,
+  `notify-on-status-done #false` or `notify-on-status-error #false`
+  turns it off.
 - A tab that printed while rappel was hidden, or rang the bell while it
   did not show, is marked until it shows.
 - A tab whose IO thread failed, as on a panic (7), is reported in a

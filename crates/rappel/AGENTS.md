@@ -163,11 +163,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   setting. The `appearance` group holds the placement, the opacity, the
   blur, the color scheme, the themes and the font, and
   `hide-on-focus-loss`, `confirm-close`, `notify-on-bell`,
-  `restore-tabs`, `input-method`, `term` and `log-level` stay at the top
-  level (vision 15). `term` reaches the shells of the tabs opened after
-  it changes, and `auto` leaves the TERM to `rappel_pty::auto_term`. The
-  opacity and the blur apply in both modes, the placement and
-  `hide-on-focus-loss` to the band alone.
+  `notify-on-status-blocked`, `notify-on-status-done`,
+  `notify-on-status-error`, `restore-tabs`, `input-method`, `term` and
+  `log-level` stay at the top level (vision 15). `term` reaches the
+  shells of the tabs opened after it changes, and `auto` leaves the TERM
+  to `rappel_pty::auto_term`. The opacity and the blur apply in both
+  modes, the placement and `hide-on-focus-loss` to the band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
@@ -409,6 +410,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   looks before it reads the output, so that a report that the shell
   prints itself lives until the next print, and asks the master, one
   call, only while such a record is left.
+- A status that turns `blocked`, `done` or `error`, or `blocked` of
+  another kind, posts a notification titled after the tab, unless the tab
+  shows while rappel has the focus and the band shows, or
+  `notify-on-status-blocked`, `notify-on-status-done` or
+  `notify-on-status-error` is `#false`. Its body is the message of the
+  program, or else a sentence for the state and the kind that names the
+  app (`notices::status_body`).
 - A tab is marked when it printed while the band was hidden, or rang the
   bell while it did not show, until it shows. Any output of its shell
   counts as printing (`Io::take_printed`). The first show of a hidden
