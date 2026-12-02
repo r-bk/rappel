@@ -629,9 +629,9 @@ mod tests {
     // Exercises the icons and drawn characters that Fonts gives the bar and
     // the list: each is drawn once a size and then kept, so a frame that
     // shows it again draws nothing.
-    // Simulates two frames that both show a ring at the same turn and the
-    // plus of the bar, and one with the ring at the next turn; skipped when
-    // fontconfig is missing.
+    // Simulates two frames that both show the dots at the same step and
+    // the plus of the bar, and one with the dots at the next step; skipped
+    // when fontconfig is missing.
     #[test]
     fn keeps_the_icons_it_draws() {
         if Discovery::new().is_err() {
@@ -639,18 +639,18 @@ mod tests {
             return;
         }
         let mut fonts = Fonts::new(&FontSpec::new("sans", 11.0), RasterKind::default()).unwrap();
-        // The first frame draws the ring and the plus as rappel-text does.
-        let ring = fonts.icon(Icon::Ring(3), 16).unwrap();
+        // The first frame draws the dots and the plus as rappel-text does.
+        let dots = fonts.icon(Icon::Dots(1), 16).unwrap();
         let plus = fonts.drawn('\u{253c}', 16, 16).unwrap();
-        assert_eq!(*ring, draw_icon(Icon::Ring(3), 16));
+        assert_eq!(*dots, draw_icon(Icon::Dots(1), 16));
         assert_eq!(*plus, draw('\u{253c}', 16, 16));
         // The second frame gets the same bitmaps back.
-        assert!(Rc::ptr_eq(&ring, &fonts.icon(Icon::Ring(3), 16).unwrap()));
+        assert!(Rc::ptr_eq(&dots, &fonts.icon(Icon::Dots(1), 16).unwrap()));
         assert!(Rc::ptr_eq(&plus, &fonts.drawn('\u{253c}', 16, 16).unwrap()));
-        // The next turn and another size are drawn anew.
-        let turned = fonts.icon(Icon::Ring(4), 16).unwrap();
-        assert_eq!(*turned, draw_icon(Icon::Ring(4), 16));
-        assert!(!Rc::ptr_eq(&ring, &fonts.icon(Icon::Ring(3), 32).unwrap()));
+        // The next step and another size are drawn anew.
+        let stepped = fonts.icon(Icon::Dots(2), 16).unwrap();
+        assert_eq!(*stepped, draw_icon(Icon::Dots(2), 16));
+        assert!(!Rc::ptr_eq(&dots, &fonts.icon(Icon::Dots(1), 32).unwrap()));
     }
 
     // Exercises the rasterizer that Fonts draws with.

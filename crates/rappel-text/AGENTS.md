@@ -114,14 +114,13 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   icon of the tab list, the descender of the tab-list button, turned in
   32nds of a half turn, the chevrons of the search field, and the progress
   of a tab, a disc at 15% that its share fills clockwise from the top, or
-  a ring when the share is unknown, at 15% in the quarter before its top
-  and turned clockwise in 48ths of a turn, or three dots through its
-  middle, of which a step from 0 to 3 lights the first ones and leaves the
-  rest at 15%, and the states of a program that wants the user: a disc
-  with an exclamation mark cut out, a check mark, and a disc with a cross
-  cut out, and the sparkle of a tab that runs an agent, a star of four
-  points with curved sides. They come in gray in a square of the size they
-  are given, placed as a drawn glyph and with the same limits.
+  three dots through its middle when the share is unknown, of which a step
+  from 0 to 3 lights the first ones and leaves the rest at 15%, and the
+  states of a program that wants the user: a disc with an exclamation mark
+  cut out, a check mark, and a disc with a cross cut out, and the sparkle
+  of a tab that runs an agent, a star of four points with curved sides.
+  They come in gray in a square of the size they are given, placed as a
+  drawn glyph and with the same limits.
 - Golden images under `tests/snapshots/` come from the skrifa rasterizer,
   which is pure Rust and draws the same on every machine. Regenerate them
   with `RAPPEL_BLESS=1 cargo test -p rappel-text`, look at the images, and
