@@ -3,6 +3,42 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **The status of a program on its tab.** A program that reports its
+  status through OSC 7501, such as Claude Code, shows it before the title
+  of its tab and at the end of its row in the tab list: a ring that turns
+  once in 4 s while it works, or the share it has done when it gives one,
+  a disc with an exclamation mark in the accent color while it waits for
+  you, a check mark once it is done, and a disc with a cross in the color
+  of errors when it failed. The status takes the place of a progress
+  that the tab reports besides. The check mark and the cross stay until
+  you look at the tab. The ring and the exclamation mark go once the
+  program exits and the shell prints again. The ring stands still while
+  the desktop reduces or turns off animations. A Claude Code that runs
+  inside tmux reports nothing to rappel.
+- **Status notifications.** A program that starts to wait for you, is
+  done or fails while its tab does not show, or while rappel does not
+  have the focus, posts a desktop notification. A wait or a failure while
+  its tab does not show also marks the tab with a line under its title,
+  as a bell does. To turn the notifications off, set any of:
+
+  ```kdl
+  notify-on-status-blocked #false
+  notify-on-status-done #false
+  notify-on-status-error #false
+  ```
+
+### Changed
+
+- Claude Code no longer puts its turning status glyph in the title of
+  its tab, since rappel shows its status on the tab instead.
+- A progress that a program reports through OSC 9;4 without a share now
+  shows a ring with a faint quarter, which turns as the ring of a working
+  program does.
+
 ## [0.7.0] - 2026-12-02
 
 ### Changed
@@ -283,6 +319,7 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.7.0...HEAD
 [0.7.0]: https://github.com/r-bk/rappel/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/r-bk/rappel/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/r-bk/rappel/compare/0.4.0...0.5.0
