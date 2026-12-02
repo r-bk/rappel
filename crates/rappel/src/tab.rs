@@ -32,6 +32,7 @@ pub struct Tab {
     pub directory: Option<PathBuf>,
     pub known_directory: Option<PathBuf>,
     pub claude_session: Option<String>,
+    pub resumes_until: Option<Instant>,
     pub marks: Marks,
 }
 
@@ -72,6 +73,7 @@ impl Tab {
                 .map(Path::to_owned)
                 .or_else(|| std::env::current_dir().ok()),
             claude_session: None,
+            resumes_until: None,
             marks: Marks::default(),
         })
     }
@@ -106,7 +108,12 @@ impl Tab {
     }
 
     pub fn refresh_claude_session(&mut self, on: bool) {
-        self.claude_session = if on { claude::session(self.pid) } else { None };
+        let found = if on { claude::session(self.pid) } else { None };
+        let resuming = on
+            && self
+                .resumes_until
+                .is_some_and(|until| Instant::now() < until);
+        self.claude_session = kept_session(found, self.claude_session.take(), resuming);
     }
 
     pub fn hide(&mut self) {
@@ -121,6 +128,10 @@ impl Tab {
         self.view.set_focus(focused);
         self.view.lay_out_again();
     }
+}
+
+fn kept_session(found: Option<String>, restored: Option<String>, resuming: bool) -> Option<String> {
+    found.or(restored.filter(|_| resuming))
 }
 
 fn label(title: Option<&str>) -> &str {
@@ -232,6 +243,22 @@ mod tests {
         assert_eq!(reordered(1, 3, 0), 2);
         // A tab moved on one side of it leaves it alone.
         assert_eq!(reordered(0, 1, 3), 0);
+    }
+
+    // Exercises the Claude Code session that a tab keeps at a read.
+    // Simulates a read that finds a session, and one that finds none,
+    // while a restored tab still resumes its session and after.
+    #[test]
+    fn keeps_the_restored_session_while_the_tab_resumes_it() {
+        let restored = || Some("restored".to_owned());
+        let found = || Some("found".to_owned());
+        // A session that the read finds is the one kept.
+        assert_eq!(kept_session(found(), restored(), true), found());
+        assert_eq!(kept_session(found(), restored(), false), found());
+        // A read that finds none keeps the restored one only while the
+        // tab resumes it.
+        assert_eq!(kept_session(None, restored(), true), restored());
+        assert_eq!(kept_session(None, restored(), false), None);
     }
 
     // Exercises the label of a tab in the bar and the list.

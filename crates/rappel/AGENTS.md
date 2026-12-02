@@ -305,8 +305,17 @@ The binary (vision 6.1): it wires the library crates together. The root
   Otherwise, and with the setting off, the tab keeps none, and rappel reads
   no file of Claude Code. An `Event::Program` that ends the program drops
   the session without a read, since Claude Code clears its status while its
-  file is still there. A restored tab keeps the session it came back with
-  until the next read.
+  file is still there. A restored tab comes back with its session if Claude
+  Code keeps its conversation, a file `<id>.jsonl` in a directory under
+  `projects` beside `sessions` (`claude::has_conversation`), and types
+  `claude --resume <id>` and Enter from its IO thread (`Io::type_at_prompt`)
+  once the shell holds the foreground of the PTY (`Shell::in_foreground`)
+  with bracketed paste on, which the thread looks at each time it wakes.
+  Input from the user drops the command, and so does a shell that is not
+  ready within 10 s of the start of the tab (`RESUME_WAIT`). A read that
+  finds no session in the first 30 s of the tab (`RESUME_HOLD`) keeps the
+  restored one, so that a hide or a quit before Claude Code wrote its file
+  keeps it.
 - `search`, Ctrl+Shift+F by default, opens the search field over the tab
   that shows (`Finder` in `finder.rs`), which searches the terminal of
   that tab whenever its text or its options change. The field opens with

@@ -94,9 +94,10 @@ impl Tabs {
 
     // Starts rappel hidden, as its user unit does, which starts the shell
     // of its first tab without showing the band.
-    fn start_hidden(session: &mut Session) -> Tabs {
+    fn start_hidden(session: &mut Session, extra: &[(&'static str, OsString)]) -> Tabs {
         let vars = Tabs::vars(session)
             .into_iter()
+            .chain(extra.iter().cloned())
             .chain([("RAPPEL_LOG", "info".into())]);
         let rappel = session
             .spawn_with_env("rappel", env!("CARGO_BIN_EXE_rappel"), ["run"], vars)
@@ -528,7 +529,7 @@ fn restores_the_tabs_after_a_restart() {
     assert_eq!(kept.active, Some(kept.tabs[1].id));
     // A hidden start opens both tabs, and once the band shows, the second
     // one shows, in its directory.
-    let mut tabs = Tabs::start_hidden(&mut session);
+    let mut tabs = Tabs::start_hidden(&mut session, &[]);
     tabs.wait_for_shells(&mut session, 2);
     assert!(logged(
         session.dir(),
@@ -607,6 +608,77 @@ fn keeps_the_claude_code_session_at_its_status_reports() {
     assert!(run(&mut session, "quit", &["quit"], None).success());
     session
         .wait_for("rappel to quit", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+}
+
+// Exercises the resume of a Claude Code session after a restart, on
+// GNOME Shell.
+// Simulates a user who turns resume-claude-sessions-on-start on, runs
+// Claude Code in a tab, here a script that keeps a sessions file and the
+// conversation of its session as Claude Code does, and quits, then a
+// start of the user unit, hidden, whose restored tab resumes the session
+// once its shell turns bracketed paste on, as the line editor of bash
+// does at its prompt.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn resumes_the_claude_code_session_of_a_restored_tab() {
+    logs();
+    let mut session = session(1);
+    configure(
+        &session,
+        "confirm-close #false\nresume-claude-sessions-on-start #true\n",
+    );
+    let config = session.dir().join("claude");
+    let log = session.dir().join("claude.log");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let extra = [
+        ("CLAUDE_CONFIG_DIR", config.clone().into_os_string()),
+        ("CLAUDE_LOG", log.clone().into_os_string()),
+        ("ENV", fixtures.join("bracketed.sh").into_os_string()),
+    ];
+    let mut tabs = Tabs::start(&mut session, &extra);
+    let shell = tabs.ask(&mut session);
+    // Run Claude Code, which leads the foreground of the tab and keeps the
+    // file of its session.
+    type_text(&session, "claude\n");
+    wait_busy(&mut session, shell.pid);
+    session
+        .wait_for("the sessions file", |_| {
+            let json = |file: &fs::DirEntry| file.path().extension() == Some("json".as_ref());
+            Ok(fs::read_dir(config.join("sessions"))
+                .ok()
+                .and_then(|mut files| files.find(|file| file.as_ref().is_ok_and(json)))
+                .map(|_| ()))
+        })
+        .unwrap();
+    // Quit: the store keeps the session of the tab.
+    assert!(run(&mut session, "quit", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    let path = session.dir().join("state/rappel/rappel.db");
+    let kept = Store::open(&path).unwrap().session().unwrap();
+    assert_eq!(kept.tabs[0].claude_session.as_deref(), Some(CLAUDE_SESSION));
+    // A hidden start restores the tab, which types `claude --resume` with
+    // the session once its shell turned bracketed paste on.
+    let mut tabs = Tabs::start_hidden(&mut session, &extra);
+    let resumed = format!("--resume {CLAUDE_SESSION}\n");
+    session
+        .wait_for("the session to resume", |_| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            Ok(fs::read_to_string(&log)
+                .ok()
+                .filter(|text| *text == resumed)
+                .map(|_| ()))
+        })
+        .unwrap();
+    assert!(run(&mut session, "quit-again", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit again", |_| {
             Ok(tabs.rappel.has_exited().then_some(()))
         })
         .unwrap();
@@ -1239,7 +1311,7 @@ fn hides_and_starts_a_new_tab_when_the_last_one_closes() {
 fn shows_the_first_tab_on_a_call_of_new_tab_before_the_first_show() {
     logs();
     let mut session = session(1);
-    let mut tabs = Tabs::start_hidden(&mut session);
+    let mut tabs = Tabs::start_hidden(&mut session, &[]);
     let call = busctl(&mut session, &["io.rbk.rappel", "NewTab", "a{sv}", "0"]);
     assert!(call.success());
     session

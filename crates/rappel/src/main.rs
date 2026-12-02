@@ -2130,7 +2130,18 @@ fn first_tabs(
             Ok(mut tab) => {
                 tab.id = kept.id;
                 tab.name = kept.name;
-                tab.claude_session = kept.claude_session.filter(|_| resume);
+                tab.claude_session = kept
+                    .claude_session
+                    .filter(|id| resume && claude::is_uuid(id) && claude::has_conversation(id));
+                if let Some(command) = tab
+                    .claude_session
+                    .as_deref()
+                    .and_then(claude::resume_command)
+                {
+                    let now = Instant::now();
+                    tab.io.type_at_prompt(&command, now + claude::RESUME_WAIT);
+                    tab.resumes_until = Some(now + claude::RESUME_HOLD);
+                }
                 tabs.push(tab);
             }
             Err(error) => tracing::warn!(%error, "a restored tab cannot start"),
