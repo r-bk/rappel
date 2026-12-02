@@ -52,6 +52,16 @@ titles anew at every turn, though only the ring changed.
 
 - Step 1: the tab bar gives the scene three rows instead of two.
 
+## Measurements
+
+Each line holds three windows of 20 s in one session, with the band
+shown.
+
+| Step   | Working, without output | Working, redrawing 10 a second |
+| ------ | ----------------------- | ------------------------------ |
+| before | 1.20, 1.24, 1.25%       | 2.18, 2.27, 2.35%              |
+| 1      | 1.02, 1.05, 1.09%       | 2.15, 2.34, 2.38%              |
+
 ## Progress
 
 - [x] Plan
