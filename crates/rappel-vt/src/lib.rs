@@ -17,6 +17,7 @@ mod scrollback;
 mod search;
 mod selection;
 mod snapshot;
+mod status;
 mod terminal;
 mod terminfo;
 
@@ -32,5 +33,6 @@ pub use parser::{Actions, Params, ParamsIter, Parser, StringKind};
 pub use search::{Found, Query, SearchOptions, SearchState};
 pub use selection::SelectionKind;
 pub use snapshot::{CursorBlink, CursorShape, Snapshot, SnapshotCursor, SnapshotRow};
+pub use status::{BlockKind, ProgramState, ProgramStatus};
 pub use terminal::{Link, Terminal};
 pub use terminfo::terminfo;

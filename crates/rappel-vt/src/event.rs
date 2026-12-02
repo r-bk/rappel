@@ -1,5 +1,7 @@
 use std::{mem, path::PathBuf};
 
+use crate::ProgramStatus;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Title(String),
@@ -8,6 +10,7 @@ pub enum Event {
     Bell,
     Notify { title: String, body: String },
     Progress(Option<Progress>),
+    Status(Option<ProgramStatus>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

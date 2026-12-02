@@ -3,8 +3,8 @@
 use libfuzzer_sys::fuzz_target;
 use rappel_vt::{
     Cell, CellWidth, ColorScheme, Colors, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
-    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, Progress, Query, SearchOptions,
-    SelectionKind, Snapshot, Terminal,
+    ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, ProgramState, ProgramStatus, Progress,
+    Query, SearchOptions, SelectionKind, Snapshot, Terminal,
 };
 
 const SPACED: &[u8] = &[
@@ -181,6 +181,28 @@ fn check_order(order: &[u16], cells: &[Cell]) {
     }
 }
 
+fn check_status(status: &ProgramStatus) {
+    let running = matches!(status.state, ProgramState::Working | ProgramState::Blocked);
+    assert!(status.kind.is_none() || status.state == ProgramState::Blocked);
+    assert!(status.progress.is_none_or(|share| running && share <= 100));
+    assert!(status.app.as_ref().is_none_or(|app| {
+        (1..=32).contains(&app.len())
+            && app
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_.+-".contains(&byte))
+    }));
+    assert!(status.title.as_ref().is_none_or(|title| title.len() <= 192));
+    assert!(
+        status
+            .message
+            .as_ref()
+            .is_none_or(|message| message.len() <= 2048)
+    );
+    for text in [&status.title, &status.message].into_iter().flatten() {
+        assert!(!text.chars().any(char::is_control));
+    }
+}
+
 fn check_output(term: &mut Terminal) {
     let mut replies = Vec::new();
     term.take_replies(&mut replies);
@@ -202,6 +224,11 @@ fn check_output(term: &mut Terminal) {
                         .and_then(Progress::value)
                         .is_none_or(|value| value <= 100)
                 );
+            }
+            Event::Status(status) => {
+                if let Some(status) = status {
+                    check_status(&status);
+                }
             }
             Event::Copy { .. } | Event::Bell => {}
         }

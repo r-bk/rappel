@@ -41,6 +41,12 @@ it.
   a queue until the binary takes them and writes them to the PTY. Events
   for the binary, such as a new title, wait in a queue of their own,
   which keeps only the newest event of each kind.
+- The terminal keeps the records of the Program Status Protocol (OSC
+  7501) itself, since OSC 133 A and RIS end them in order with the
+  output, and passes the binary only the record that shows, each time it
+  changes (`Records` in `status.rs`). `end_running_status` drops the
+  working and blocked records, for a binary that sees the program end,
+  and `has_running_status` tells it whether there are any to look for.
 - A paste never carries `ESC`, nor a control that the TTY acts on, such
   as `^C`: they become spaces, so that pasted text cannot end a
   bracketed paste, start a sequence or send a signal (vision 18).
