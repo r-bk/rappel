@@ -68,8 +68,29 @@ pub fn has_conversation(id: &str) -> bool {
     found
 }
 
-pub fn resume_command(id: &str) -> Option<String> {
-    is_uuid(id).then(|| format!("{RESUME} {id}\r"))
+pub fn resume_command(id: &str, prompt: Option<&str>) -> Option<String> {
+    let prompt = prompt.map(|text| format!(" -- {}", quoted(text)));
+    is_uuid(id).then(|| format!("{RESUME} {id}{}\r", prompt.unwrap_or_default()))
+}
+
+fn quoted(text: &str) -> String {
+    let mut quoted = String::new();
+    let mut open = false;
+    for character in text.chars() {
+        let escaped = matches!(character, '\'' | '\\');
+        if escaped == open {
+            quoted.push('\'');
+            open = !open;
+        }
+        if escaped {
+            quoted.push('\\');
+        }
+        quoted.push(character);
+    }
+    if open {
+        quoted.push('\'');
+    }
+    quoted
 }
 
 pub fn is_uuid(text: &str) -> bool {
@@ -233,10 +254,72 @@ mod tests {
     // store changed by hand could hold.
     #[test]
     fn types_claude_resume_with_the_session_and_enter() {
-        assert_eq!(resume_command(ID), Some(format!("claude --resume {ID}\r")));
+        assert_eq!(
+            resume_command(ID, None),
+            Some(format!("claude --resume {ID}\r"))
+        );
         // An id that is not a UUID types nothing.
-        assert_eq!(resume_command("x; rm -rf ~"), None);
-        assert_eq!(resume_command(""), None);
+        assert_eq!(resume_command("x; rm -rf ~", None), None);
+        assert_eq!(resume_command("", Some("go on")), None);
+    }
+
+    // Exercises the first prompt that a restored tab types after the
+    // session.
+    // Simulates a prompt of plain words, one that starts with a dash, one
+    // with a quote, one that starts with a quote and ends with a
+    // backslash, one of two quotes, and one with characters that a shell
+    // expands outside quotes.
+    #[test]
+    fn types_the_prompt_in_single_quotes() {
+        // The prompt follows --, in single quotes.
+        assert_eq!(
+            resume_command(ID, Some("go on")),
+            Some(format!("claude --resume {ID} -- 'go on'\r"))
+        );
+        // A prompt that starts with a dash is no option after --.
+        assert_eq!(
+            resume_command(ID, Some("-1 go on")),
+            Some(format!("claude --resume {ID} -- '-1 go on'\r"))
+        );
+        // A quote goes outside the single quotes, escaped.
+        assert_eq!(quoted("it's"), r"'it'\''s'");
+        // No quote closes right before another opens, which zsh with
+        // RC_QUOTES reads as a quote inside the string.
+        assert_eq!(quoted(r"'a\"), r"\''a'\\");
+        assert_eq!(quoted("''"), r"\'\'");
+        // Expansions stay inside the single quotes.
+        assert_eq!(quoted("$HOME `id` !! *"), "'$HOME `id` !! *'");
+    }
+
+    // Exercises the quoted prompt in a shell.
+    // Simulates /bin/sh reading the quoted text of prompts with quotes,
+    // backslashes, expansions, a leading dash and non-ASCII text, as the
+    // shell of a restored tab reads the typed command.
+    #[test]
+    fn quotes_the_prompt_as_one_word_for_the_shell() {
+        for text in [
+            "go on",
+            "it's",
+            r"'a\",
+            "''",
+            r#"a\'b\\c"d"#,
+            "$HOME `id` $(id) !! * ~ ;|&",
+            "-1 go on",
+            "caf\u{e9} \u{1f600}",
+        ] {
+            // The shell prints its first argument between brackets, and
+            // the number of its arguments.
+            let script = format!("set -- {}; printf '[%s] %s' \"$1\" \"$#\"", quoted(text));
+            let output = std::process::Command::new("/bin/sh")
+                .args(["-c", &script])
+                .env_clear()
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap(),
+                format!("[{text}] 1")
+            );
+        }
     }
 
     // Exercises the conversation that a resumed session needs.

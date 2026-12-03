@@ -165,11 +165,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   `hide-on-focus-loss`, `confirm-close`, `notify-on-bell`,
   `notify-on-status-blocked`, `notify-on-status-done`,
   `notify-on-status-error`, `mark-claude-tabs`, `restore-tabs`,
-  `resume-claude-sessions-on-start`, `input-method`, `term` and
-  `log-level` stay at the top level (vision 15). `term` reaches the
-  shells of the tabs opened after it changes, and `auto` leaves the TERM
-  to `rappel_pty::auto_term`. The opacity and the blur apply in both
-  modes, the placement and `hide-on-focus-loss` to the band alone.
+  `resume-claude-sessions-on-start`, `resume-claude-sessions-prompt`,
+  `input-method`, `term` and `log-level` stay at the top level (vision
+  15). `term` reaches the shells of the tabs opened after it changes, and
+  `auto` leaves the TERM to `rappel_pty::auto_term`. The opacity and the
+  blur apply in both modes, the placement and `hide-on-focus-loss` to the
+  band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
@@ -308,16 +309,17 @@ The binary (vision 6.1): it wires the library crates together. The root
   file is still there. A restored tab comes back with its session if Claude
   Code keeps its conversation, a file `<id>.jsonl` in a directory under
   `projects` beside `sessions` (`claude::has_conversation`), and types
-  `claude --resume <id>` and Enter from its IO thread (`Io::type_at_prompt`)
-  once the shell holds the foreground of the PTY (`Shell::in_foreground`)
-  with bracketed paste on, which the thread looks at each time it wakes.
-  Input from the user drops the command, and so does a shell that is not
-  ready within 10 s of the start of the tab (`RESUME_WAIT`). A read that
-  finds no session in the first 30 s of the tab (`RESUME_HOLD`) keeps the
-  restored one, so that a hide or a quit before Claude Code wrote its file
-  keeps it. The first read that finds the restored session ends the 30 s
-  and logs the session with the `name` of its file, which the tab does not
-  keep.
+  `claude --resume <id>`, then `--` and `resume-claude-sessions-prompt` in
+  single quotes when it is set (`claude::resume_command`), and Enter from
+  its IO thread (`Io::type_at_prompt`) once the shell holds the foreground
+  of the PTY (`Shell::in_foreground`) with bracketed paste on, which the
+  thread looks at each time it wakes. Input from the user drops the command,
+  and so does a shell that is not ready within 10 s of the start of the tab
+  (`RESUME_WAIT`). A read that finds no session in the first 30 s of the tab
+  (`RESUME_HOLD`) keeps the restored one, so that a hide or a quit before
+  Claude Code wrote its file keeps it. The first read that finds the
+  restored session ends the 30 s and logs the session with the `name` of
+  its file, which the tab does not keep.
 - `search`, Ctrl+Shift+F by default, opens the search field over the tab
   that shows (`Finder` in `finder.rs`), which searches the terminal of
   that tab whenever its text or its options change. The field opens with

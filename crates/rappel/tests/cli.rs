@@ -34,8 +34,9 @@ fn prints_the_defaults() {
     // hide-on-focus-loss, confirm-close, notify-on-bell,
     // notify-on-status-blocked, notify-on-status-done,
     // notify-on-status-error, mark-claude-tabs, restore-tabs,
-    // resume-claude-sessions-on-start, input-method, term, the log level
-    // and the keys group.
+    // resume-claude-sessions-on-start, resume-claude-sessions-prompt,
+    // commented out, since it has no default, input-method, term, the log
+    // level and the keys group.
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
@@ -47,7 +48,7 @@ fn prints_the_defaults() {
         text.contains(
             "    opacity 1.0\n    blur #false\n    color-scheme \"system\"\n    theme light=\"gnome-light\" dark=\"gnome-dark\"\n\
              \x20   /-font {\n        family \"Adwaita Mono\"\n        size 11\n    }\n}\n\
-             hide-on-focus-loss #false\nconfirm-close #true\nnotify-on-bell #true\nnotify-on-status-blocked #true\nnotify-on-status-done #true\nnotify-on-status-error #true\nmark-claude-tabs #true\nrestore-tabs #true\nresume-claude-sessions-on-start #false\ninput-method \"auto\"\nterm \"auto\"\nlog-level \"warn\"\nkeys {\n"
+             hide-on-focus-loss #false\nconfirm-close #true\nnotify-on-bell #true\nnotify-on-status-blocked #true\nnotify-on-status-done #true\nnotify-on-status-error #true\nmark-claude-tabs #true\nrestore-tabs #true\nresume-claude-sessions-on-start #false\n/-resume-claude-sessions-prompt \"continue\"\ninput-method \"auto\"\nterm \"auto\"\nlog-level \"warn\"\nkeys {\n"
         ),
         "{text}"
     );

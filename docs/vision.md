@@ -195,7 +195,8 @@ Tabs behave like Guake's and look like Google Chrome's:
   `restore-tabs #false` turns this off.
 - With `resume-claude-sessions-on-start #true`, a restored tab that ran
   Claude Code when rappel ended types `claude --resume` with its session
-  once its shell waits for input.
+  once its shell waits for input, and `resume-claude-sessions-prompt`
+  gives the session a first prompt.
 
 ### 5.4 Terminal
 
