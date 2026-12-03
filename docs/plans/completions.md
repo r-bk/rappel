@@ -1,6 +1,6 @@
 # Shell completions
 
-Status: in progress.
+Status: done; the check by hand in fish is still open.
 
 ## Why
 
@@ -61,5 +61,6 @@ Both steps are one pull request, a commit each.
 
 - [x] Plan
 - [x] The completions command
-- [ ] Install and uninstall in xtask
-- [ ] Checked by hand
+- [x] Install and uninstall in xtask
+- [x] Checked by hand in bash, by the maintainer
+- [ ] Checked by hand in fish
