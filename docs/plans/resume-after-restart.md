@@ -1,6 +1,6 @@
 # Resume Claude Code sessions after a restart
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -76,6 +76,11 @@ machine:
    nothing when the user sends input to the tab first, or when the shell
    is not ready within 10 s of its start. A read that finds no session in
    the first 30 s of the tab keeps the restored one.
+6. **app: log the Claude Code session that each restored tab resumes.**
+   rappel logs the tab and the session when it queues the command, and
+   the session with the `name` of its sessions file, when the file has
+   one, at the first read that finds the restored session in the tab.
+   That read ends the 30 s of step 5. The tab does not keep the name.
 
 The vision (5.3, 6.1, 12, 16) and the `AGENTS.md` of each crate change
 with the step that changes what they describe. `CHANGELOG.md` records the change.
@@ -98,6 +103,8 @@ with the step that changes what they describe. `CHANGELOG.md` records the change
 | Resume only a session whose conversation file exists             | A session that nobody typed into has no conversation, and `claude --resume` of it prints an error. The check runs once per restored tab and also skips a deleted one      |
 | Keep the restored session for 30 s when a read finds none        | A hide, a quit or another restart before the resumed Claude Code wrote its file would lose the session; 30 s covers the 10 s of the wait and the start of Claude Code     |
 | `resume-claude-sessions-on-start`, off by default                | The maintainer chose it: a restored tab then runs a command without a keypress                                                                                            |
+| Log the name of the resumed session, and keep it nowhere         | The maintainer asked for it in the log, to tell the resumed sessions apart, and not in the store. The name may be one the user typed with `/rename`                       |
+| End the 30 s at the first read that finds the restored session   | Claude Code then wrote its file, so nothing is left to cover, and the session is logged once                                                                              |
 | `CLAUDE_CONFIG_DIR` of rappel's own environment, when absolute   | The typed `claude --resume` sees the same directory only if the shell has the same variable; a session of another directory cannot resume this way anyway                 |
 
 ## Hidden behaviour changes
@@ -112,6 +119,9 @@ with the step that changes what they describe. `CHANGELOG.md` records the change
 - Step 5: with the setting on, rappel lists the project directories of
   Claude Code at start, once for each restored tab with a session, and
   such a tab runs a command without a keypress.
+- Step 6: a read that finds no session after the first read that found
+  the restored one drops it, even within the 30 s. The log names the
+  session, which the user may have named.
 
 ## Limits
 
@@ -140,6 +150,7 @@ with the step that changes what they describe. `CHANGELOG.md` records the change
 
 - What `claude --resume <id>` does while the old process still exits.
   rappel restarts fast, and the hangup of the shell should end it first.
+  Checked by the maintainer: after a restart the sessions resumed.
 
 ## Progress
 
@@ -148,4 +159,5 @@ with the step that changes what they describe. `CHANGELOG.md` records the change
 - [x] Bracketed paste exposed by `rappel-vt`
 - [x] The session of each tab remembered
 - [x] The session resumed in a restored tab
-- [ ] Checked by hand after a restart
+- [x] The resumed session logged
+- [x] Checked by hand after a restart

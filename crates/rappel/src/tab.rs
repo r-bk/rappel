@@ -113,6 +113,18 @@ impl Tab {
             && self
                 .resumes_until
                 .is_some_and(|until| Instant::now() < until);
+        let id = found.as_ref().map(|found| found.id.as_str());
+        if let Some(found) = &found
+            && resumed(id, self.claude_session.as_deref(), resuming)
+        {
+            tracing::info!(
+                session = %found.id,
+                name = found.name.as_deref(),
+                "a restored tab resumed its Claude Code session"
+            );
+            self.resumes_until = None;
+        }
+        let found = found.map(|found| found.id);
         self.claude_session = kept_session(found, self.claude_session.take(), resuming);
     }
 
@@ -128,6 +140,10 @@ impl Tab {
         self.view.set_focus(focused);
         self.view.lay_out_again();
     }
+}
+
+fn resumed(found: Option<&str>, restored: Option<&str>, resuming: bool) -> bool {
+    resuming && found.is_some() && found == restored
 }
 
 fn kept_session(found: Option<String>, restored: Option<String>, resuming: bool) -> Option<String> {
@@ -259,6 +275,21 @@ mod tests {
         // tab resumes it.
         assert_eq!(kept_session(None, restored(), true), restored());
         assert_eq!(kept_session(None, restored(), false), None);
+    }
+
+    // Exercises the read that tells that a restored tab resumed its
+    // session, which logs it once and ends the hold.
+    // Simulates reads in the first 30 s of the tab that find the restored
+    // session, another one and none, and a read after them.
+    #[test]
+    fn tells_the_read_that_finds_the_resumed_session() {
+        // The restored session, found while the tab resumes it.
+        assert!(resumed(Some("restored"), Some("restored"), true));
+        // Another session, none, or the restored one after the hold.
+        assert!(!resumed(Some("found"), Some("restored"), true));
+        assert!(!resumed(None, Some("restored"), true));
+        assert!(!resumed(None, None, true));
+        assert!(!resumed(Some("restored"), Some("restored"), false));
     }
 
     // Exercises the label of a tab in the bar and the list.
