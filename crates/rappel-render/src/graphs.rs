@@ -11,6 +11,7 @@ use crate::{
 const GRAPH_WORDS: usize = 27;
 const FLOAT_WORDS: usize = 22;
 const FROM_TOP: u32 = 1;
+const CELLS: u32 = 2;
 const SAMPLE_HEADROOM: usize = 32;
 const GRAPHS_SHADER: &str = concat!(
     include_str!("shaders/globals.wgsl"),
@@ -167,10 +168,25 @@ impl Graphs {
                 share(fill_at_line),
                 share(fill_at_base),
             ],
+            GraphStyle::Cells {
+                cell_width,
+                cell_height,
+                gap,
+                unlit,
+            } => [
+                cell_width.max(1) as f32,
+                cell_height.max(1) as f32,
+                gap as f32,
+                share(unlit),
+            ],
         };
-        let flags = match graph.base {
+        let base = match graph.base {
             GraphBase::Bottom => 0,
             GraphBase::Top => FROM_TOP,
+        };
+        let flags = match graph.style {
+            GraphStyle::Area { .. } => base,
+            GraphStyle::Cells { .. } => base | CELLS,
         };
         let mut words = [0; GRAPH_WORDS];
         let floats = [
@@ -233,8 +249,12 @@ fn shown<'a>(graph: &Graph<'a>) -> &'a [f32] {
 }
 
 fn span(graph: &Graph) -> u32 {
-    let GraphStyle::Area { span, .. } = graph.style;
-    span.max(2)
+    match graph.style {
+        GraphStyle::Area { span, .. } => span.max(2),
+        GraphStyle::Cells {
+            cell_width, gap, ..
+        } => graph.width.saturating_add(gap) / cell_width.max(1).saturating_add(gap),
+    }
 }
 
 fn share(value: f32) -> f32 {

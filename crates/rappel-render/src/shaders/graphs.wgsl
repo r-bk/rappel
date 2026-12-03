@@ -1,4 +1,5 @@
 const FROM_TOP: u32 = 1u;
+const CELLS: u32 = 2u;
 
 @group(0) @binding(3) var<storage, read> samples: array<f32>;
 
@@ -101,9 +102,37 @@ fn color_at(in: Varyings, share: f32) -> vec4<f32> {
     return in.low;
 }
 
+fn cells(in: Varyings, local: vec2<f32>) -> vec4<f32> {
+    let size = vec2<u32>(in.rect.zw);
+    let cell = vec2<u32>(in.style.xy);
+    let gap = u32(in.style.z);
+    let pitch = cell + vec2<u32>(gap);
+    let from_right = size.x - 1u - u32(local.x);
+    var from_base = size.y - 1u - u32(local.y);
+    if (in.series.w & FROM_TOP) != 0u {
+        from_base = u32(local.y);
+    }
+    let column = from_right / pitch.x;
+    let row = from_base / pitch.y;
+    let rows = (size.y + gap) / pitch.y;
+    let inside = from_right % pitch.x < cell.x && from_base % pitch.y < cell.y;
+    if column >= in.series.z || row >= rows || !inside {
+        return vec4<f32>(0.0);
+    }
+    let middle = (f32(row) + 0.5) / f32(rows);
+    let color = color_at(in, middle);
+    if column < in.series.y && middle < newest(in.series, column) {
+        return color;
+    }
+    return color * in.style.w;
+}
+
 @fragment
 fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     let local = in.position.xy - in.rect.xy;
+    if (in.series.w & CELLS) != 0u {
+        return cells(in, local);
+    }
     var rise = in.rect.w - local.y;
     if (in.series.w & FROM_TOP) != 0u {
         rise = local.y;

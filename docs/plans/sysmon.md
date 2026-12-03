@@ -315,7 +315,7 @@ opens its list like on any other card.
 
 - [x] Plan
 - [x] The sampler
-- [ ] The graph shape
+- [x] The graph shape
 - [ ] The panel
 - [ ] The app
 - [ ] Changelog

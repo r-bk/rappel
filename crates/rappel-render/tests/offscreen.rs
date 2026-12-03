@@ -400,14 +400,12 @@ fn to_segment((x, y): (f64, f64), (ax, ay): (f64, f64), (bx, by): (f64, f64)) ->
     (x - ax - t * dx).hypot(y - ay - t * dy)
 }
 
-fn graph_coverage(graph: &Graph, (x, rise): (f64, f64)) -> f64 {
-    let GraphStyle::Area {
-        span,
-        line,
-        glow,
-        fill_at_line,
-        fill_at_base,
-    } = graph.style;
+fn area_coverage(
+    graph: &Graph,
+    span: u32,
+    [line, glow, fill_at_line, fill_at_base]: [f32; 4],
+    (x, rise): (f64, f64),
+) -> f64 {
     let span = span.max(2);
     let shown = &graph.samples[graph.samples.len().saturating_sub(span as usize)..];
     let (width, height) = (f64::from(graph.width), f64::from(graph.height));
@@ -445,19 +443,73 @@ fn graph_coverage(graph: &Graph, (x, rise): (f64, f64)) -> f64 {
     1.0 - (1.0 - fill) * (1.0 - halo) * (1.0 - stroke)
 }
 
-fn blend_graph(pixels: &mut [u8], scene: &Scene, graph: &Graph, top: i32) {
+fn cell_at(
+    graph: &Graph,
+    [width, height, gap]: [u32; 3],
+    (x, y): (u32, u32),
+) -> Option<(f64, bool)> {
+    let (width, height) = (width.max(1), height.max(1));
+    let (pitch_x, pitch_y) = (width + gap, height + gap);
+    let (columns, rows) = (
+        (graph.width + gap) / pitch_x,
+        (graph.height + gap) / pitch_y,
+    );
+    let from_right = graph.width - 1 - x;
+    let from_base = match graph.base {
+        GraphBase::Bottom => graph.height - 1 - y,
+        GraphBase::Top => y,
+    };
+    let (column, row) = (from_right / pitch_x, from_base / pitch_y);
+    let inside = from_right % pitch_x < width && from_base % pitch_y < height;
+    if column >= columns || row >= rows || !inside {
+        return None;
+    }
+    let middle = (f64::from(row) + 0.5) / f64::from(rows);
+    let lit = (graph.samples.len())
+        .checked_sub(column as usize + 1)
+        .is_some_and(|newest| middle < share(graph.samples[newest]));
+    Some((middle, lit))
+}
+
+fn graph_pixel(graph: &Graph, (x, y): (u32, u32)) -> (f64, f64) {
     let height = f64::from(graph.height);
+    let rise = match graph.base {
+        GraphBase::Bottom => height - f64::from(y) - 0.5,
+        GraphBase::Top => f64::from(y) + 0.5,
+    };
+    match graph.style {
+        GraphStyle::Area {
+            span,
+            line,
+            glow,
+            fill_at_line,
+            fill_at_base,
+        } => {
+            let style = [line, glow, fill_at_line, fill_at_base];
+            let coverage = area_coverage(graph, span, style, (f64::from(x) + 0.5, rise));
+            (rise / height, coverage)
+        }
+        GraphStyle::Cells {
+            cell_width,
+            cell_height,
+            gap,
+            unlit,
+        } => match cell_at(graph, [cell_width, cell_height, gap], (x, y)) {
+            Some((middle, true)) => (middle, 1.0),
+            Some((middle, false)) => (middle, share(unlit)),
+            None => (0.0, 0.0),
+        },
+    }
+}
+
+fn blend_graph(pixels: &mut [u8], scene: &Scene, graph: &Graph, top: i32) {
     for y in 0..graph.height as i32 {
         for x in 0..graph.width as i32 {
             let (tx, ty) = (graph.x + x, top + graph.y + y);
             if tx < 0 || ty < 0 || tx >= scene.width as i32 || ty >= scene.height as i32 {
                 continue;
             }
-            let rise = match graph.base {
-                GraphBase::Bottom => height - f64::from(y) - 0.5,
-                GraphBase::Top => f64::from(y) + 0.5,
-            };
-            let level = rise / height;
+            let (level, coverage) = graph_pixel(graph, (x as u32, y as u32));
             let band = if level >= f64::from(graph.levels[1]) {
                 2
             } else if level >= f64::from(graph.levels[0]) {
@@ -466,7 +518,6 @@ fn blend_graph(pixels: &mut [u8], scene: &Scene, graph: &Graph, top: i32) {
                 0
             };
             let color = faded(graph.colors[band], scene);
-            let coverage = graph_coverage(graph, (f64::from(x) + 0.5, rise));
             let dst = ((ty as u32 * scene.width + tx as u32) * 4) as usize;
             for c in 0..4 {
                 let old = f64::from(pixels[dst + c]) / 255.0;
@@ -2390,19 +2441,31 @@ fn draws_graphs_between_the_fills_and_the_glyphs() {
 
 // Exercises samples outside the shares that a graph shows.
 // Simulates samples that are not a number, below 0 and above 1, which
-// draw as 0, 0 and 1.
+// draw as 0, 0 and 1, in a graph drawn as an area and in one drawn as
+// cells.
 #[test]
 fn draws_samples_out_of_range_as_the_nearest_share() {
-    let draw = |samples: &[f32]| {
-        let graphs = [graph((2, 2, 60, 28), samples, 4, TEAL)];
-        let scene = charted((WIDTH, HEIGHT), DARK, vec![graph_row(0, 0, true, &graphs)]);
-        renderer().draw(&scene).unwrap()
+    let cells = GraphStyle::Cells {
+        cell_width: 3,
+        cell_height: 2,
+        gap: 1,
+        unlit: 0.15,
     };
-    // Both series draw the same pixels.
-    assert_eq!(
-        draw(&[f32::NAN, -0.5, 1.5, 0.4]),
-        draw(&[0.0, 0.0, 1.0, 0.4])
-    );
+    for style in [glow(4), cells] {
+        let draw = |samples: &[f32]| {
+            let graphs = [Graph {
+                style,
+                ..graph((2, 2, 60, 28), samples, 4, TEAL)
+            }];
+            let scene = charted((WIDTH, HEIGHT), DARK, vec![graph_row(0, 0, true, &graphs)]);
+            renderer().draw(&scene).unwrap()
+        };
+        // Both series draw the same pixels.
+        assert_eq!(
+            draw(&[f32::NAN, -0.5, 1.5, 0.4]),
+            draw(&[0.0, 0.0, 1.0, 0.4])
+        );
+    }
 }
 
 // Exercises graphs in rows that the renderer keeps.
@@ -2484,4 +2547,97 @@ fn draws_more_samples_than_the_first_buffer_holds() {
     // The next frame keeps it.
     let scene = charted((96, 20), DARK, vec![graph_row(0, 0, false, &graphs)]);
     assert_close(&renderer.draw(&scene).unwrap(), &scene);
+}
+
+// Exercises graphs drawn as cells through the GPU.
+// Simulates the cards of the led theme: a CPU graph that turns amber and
+// red above its levels, the two halves of a network card, one that grows
+// up to the middle and one that grows down from it, and a graph with
+// fewer samples than columns, compared with the same graphs computed on
+// the CPU, at full opacity and faded.
+#[test]
+fn draws_graphs_as_cells_like_the_reference() {
+    let led = GraphStyle::Cells {
+        cell_width: 3,
+        cell_height: 2,
+        gap: 1,
+        unlit: 0.15,
+    };
+    let load: Vec<f32> = (0..30).map(|i| ((i * 37) % 101) as f32 / 100.0).collect();
+    let received = [0.2, 0.85, 0.55, 0.05, 0.75];
+    let sent = [0.6, 0.15, 0.35, 0.0, 0.45];
+    let mut cpu = graph((2, 2, 60, 28), &load, 0, TEAL);
+    cpu.colors = [TEAL, AMBER, RED];
+    cpu.levels = [0.7, 0.9];
+    let mut up = graph((64, 2, 30, 14), &received, 0, BLUE);
+    let mut down = graph((64, 16, 30, 14), &sent, 0, ORANGE);
+    down.base = GraphBase::Top;
+    let mut few = graph((2, 34, 60, 28), &received, 0, TEAL);
+    for graph in [&mut cpu, &mut up, &mut down, &mut few] {
+        graph.style = led;
+    }
+    let graphs = [cpu, up, down, few];
+    for opacity in [1.0, 0.5] {
+        // Draw every graph in one row over a dark background.
+        let mut scene = charted((96, 64), DARK, vec![graph_row(0, 0, true, &graphs)]);
+        scene.opacity = opacity;
+        // Every channel is within one step of the reference.
+        assert_close(&renderer().draw(&scene).unwrap(), &scene);
+    }
+}
+
+// Exercises the cells of a graph, pixel by pixel.
+// Simulates white cells 3 by 2 px with gaps of 1 px in graphs 20 by 11
+// px on black, five columns of four rows, whose pixels follow from the
+// rules rather than from the reference: four samples, from 0 at the
+// oldest to 1 at the newest, the same in three colors, and one sample in
+// a graph that grows down from the top.
+#[test]
+fn lights_the_cells_under_each_value() {
+    let rising = [0.0, 0.3, 0.6, 1.0];
+    let led = GraphStyle::Cells {
+        cell_width: 3,
+        cell_height: 2,
+        gap: 1,
+        unlit: 0.25,
+    };
+    let mut plain = graph((0, 0, 20, 11), &rising, 0, WHITE);
+    plain.style = led;
+    let banded = Graph {
+        x: 20,
+        colors: [RED, Rgba::opaque(0, 255, 0), Rgba::opaque(0, 0, 255)],
+        levels: [0.25, 0.75],
+        ..plain
+    };
+    let hanging = Graph {
+        x: 40,
+        samples: &[0.3],
+        base: GraphBase::Top,
+        ..plain
+    };
+    let graphs = [plain, banded, hanging];
+    let scene = charted((60, 11), BLACK, vec![graph_row(0, 0, true, &graphs)]);
+    let frame = renderer().draw(&scene).unwrap();
+    let value = |x, y| pixel(&frame, x, y)[1];
+    let column = |x| [10, 9, 7, 6, 4, 3, 1, 0].map(|y| value(x, y));
+    // The newest sample, 1, lights the whole column at the right edge.
+    assert_eq!(column(19), [255; 8]);
+    assert_eq!(column(17), [255; 8]);
+    // 0.6 lights the two lower rows, and the rows above stay faint.
+    assert_eq!(column(14), [255, 255, 255, 255, 64, 64, 64, 64]);
+    // 0.3 lights the lowest row, and 0 none.
+    assert_eq!(column(10), [255, 255, 64, 64, 64, 64, 64, 64]);
+    assert_eq!(column(6), [64; 8]);
+    // The column left of the oldest sample stays faint.
+    assert_eq!(column(2), [64; 8]);
+    // Nothing is drawn in the gaps, nor left of the last whole column.
+    assert!((0..11).all(|y| [0, 4, 8, 12, 16].iter().all(|&x| value(x, y) == 0)));
+    assert!((0..20).all(|x| [2, 5, 8].iter().all(|&y| value(x, y) == 0)));
+    // Each cell takes the color of its middle.
+    assert_eq!(pixel(&frame, 38, 10), [0xe0, 0x1b, 0x24, 255]);
+    assert_eq!(pixel(&frame, 38, 7), [0, 255, 0, 255]);
+    assert_eq!(pixel(&frame, 38, 4), [0, 255, 0, 255]);
+    assert_eq!(pixel(&frame, 38, 0), [0, 0, 255, 255]);
+    // A graph that grows down from the top lights its top row.
+    assert_eq!((value(58, 0), value(58, 1), value(58, 3)), (255, 255, 64));
 }

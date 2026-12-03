@@ -816,7 +816,8 @@ rappel keeps that door open:
 - **Passes**, in order:
   1. cell backgrounds, with the selection and a block cursor already applied
      as cell colors
-  2. graphs of the system monitor: anti-aliased lines over filled areas
+  2. graphs of the system monitor: anti-aliased lines over filled areas,
+     or cells
   3. glyphs, as instanced quads, in the colors those cells now have
   4. decorations: underline styles, strikethrough
   5. cursor shapes that do not fill the cell: a beam, an underline, and the

@@ -860,7 +860,8 @@ classDiagram
   mirrored around its middle. A pixel takes the first of its three
   colors, or the second or the third from the first or the second of its
   `levels` up, by its height. Its `style` says how it draws: as a line
-  over a filled area, through as many samples as its `span`.
+  over a filled area, through as many samples as its `span`, or as
+  cells, like the lights of a hardware meter.
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
   underline, and the hollow box of a window without the focus. They are
   placed in the band, outside the rows. While the cursor blinks, the main
@@ -945,7 +946,11 @@ rappel uses it). It is the only crate that talks to the GPU.
    distance to the nearest segment of the line through the samples: the
    line covers the pixels within half its width, those on its edge in
    part, and a glow fades around it. The pixels under the line take the
-   fill, from one alpha at the line to another at the base.
+   fill, from one alpha at the line to another at the base. Drawn as
+   cells, the pixels fall into cells of a given size with gaps between
+   them, a column for each sample from the right edge, and the cells
+   whose middle lies under the sample of their column light up, while the
+   others stay faint.
 4. **Keep the rows.** The instances of each row stay in GPU memory from one
    frame to the next, and a table in GPU memory holds the top of each row,
    which the vertex shaders read (`crates/rappel-render/src/rows.rs`). The
