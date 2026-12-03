@@ -1,6 +1,6 @@
 # Shell completions
 
-Status: done; the check by hand in fish is still open.
+Status: done.
 
 ## Why
 
@@ -55,7 +55,8 @@ Both steps are one pull request, a commit each.
 ## To verify by hand
 
 - After `cargo xtask install-dev` from bash, Tab completes the commands
-  and options of rappel in a new bash, and from fish in a new fish.
+  and options of rappel in a new bash, and from fish in a new fish. fish
+  is left to its first use, since the maintainer does not use it.
 
 ## Progress
 
@@ -63,4 +64,3 @@ Both steps are one pull request, a commit each.
 - [x] The completions command
 - [x] Install and uninstall in xtask
 - [x] Checked by hand in bash, by the maintainer
-- [ ] Checked by hand in fish
