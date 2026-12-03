@@ -3,6 +3,39 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Shell completions.** `rappel completions <shell>` prints the
+  completion script of bash, zsh, fish, elvish or PowerShell.
+  `cargo xtask install-dev` installs the script of the shell that you run
+  it from, when that is bash or fish, and new shells complete the
+  commands and options of rappel; bash needs the bash-completion package
+  for it. The other shells need a step of your own:
+
+  - zsh: put the script in a directory of your `fpath`, for example:
+
+    ```sh
+    mkdir -p ~/.zfunc
+    rappel completions zsh > ~/.zfunc/_rappel
+    ```
+
+    with `fpath=(~/.zfunc $fpath)` before `compinit` in `~/.zshrc`.
+  - elvish: add this line to `~/.config/elvish/rc.elv`:
+
+    ```elvish
+    eval (rappel completions elvish | slurp)
+    ```
+
+  - PowerShell: add this line to the file that `$PROFILE` names,
+    `~/.config/powershell/Microsoft.PowerShell_profile.ps1`, which
+    PowerShell does not create itself:
+
+    ```powershell
+    rappel completions powershell | Out-String | Invoke-Expression
+    ```
+
 ## [0.9.0] - 2026-12-03
 
 ### Added
@@ -377,6 +410,7 @@ cargo xtask install-dev
   }
   ```
 
+[Unreleased]: https://github.com/r-bk/rappel/compare/0.9.0...HEAD
 [0.9.0]: https://github.com/r-bk/rappel/compare/0.8.1...0.9.0
 [0.8.1]: https://github.com/r-bk/rappel/compare/0.8.0...0.8.1
 [0.8.0]: https://github.com/r-bk/rappel/compare/0.7.0...0.8.0
