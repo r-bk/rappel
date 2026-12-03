@@ -1,6 +1,6 @@
 # A first prompt for resumed Claude Code sessions
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -67,11 +67,13 @@ The vision (5.3) and `crates/rappel/AGENTS.md` change with step 2.
 ## To verify by hand
 
 - A resumed session gets the prompt that follows `--` as its first turn.
+  Checked by the maintainer.
 - A prompt with a quote and a backslash reaches Claude Code whole from
-  zsh and from fish.
+  zsh and from fish. Left to their first use, since the maintainer uses
+  neither.
 
 ## Progress
 
 - [x] Plan
 - [x] The prompt setting
-- [ ] Checked by hand after a restart
+- [x] Checked by hand after a restart, by the maintainer
