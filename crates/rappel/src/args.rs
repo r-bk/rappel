@@ -3,7 +3,8 @@ use std::{
     path::PathBuf,
 };
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
+use clap_complete::Shell;
 use rappel_text::RasterKind;
 
 const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
@@ -42,6 +43,11 @@ pub enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    #[command(about = "Print the completion script of a shell")]
+    Completions {
+        #[arg(value_name = "SHELL", help = "The shell to print the script for")]
+        shell: Shell,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Subcommand)]
@@ -69,6 +75,12 @@ pub struct Options {
     pub window: bool,
     #[arg(long, value_name = "PATH", help = "Read the settings from this file")]
     pub config: Option<PathBuf>,
+}
+
+pub fn completions(shell: Shell) -> String {
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut Cli::command(), "rappel", &mut script);
+    String::from_utf8_lossy(&script).into_owned()
 }
 
 pub fn token(var: impl Fn(&str) -> Option<OsString>) -> Option<String> {
@@ -109,7 +121,7 @@ mod tests {
     use std::os::unix::ffi::OsStringExt;
 
     use clap::{
-        CommandFactory,
+        ValueEnum,
         error::{ContextKind, ContextValue, ErrorKind},
     };
 
@@ -463,6 +475,73 @@ mod tests {
         ];
         for args in wrong {
             assert!(cli(args).is_err(), "{args:?}");
+        }
+    }
+
+    // Exercises the command that prints a completion script.
+    // Simulates a user who asks for the script of each shell, and one who
+    // names no shell, a shell that clap_complete does not know, or two.
+    #[test]
+    fn reads_the_completions_command() {
+        // Each shell is a value of the command.
+        let shells = [
+            ("bash", Shell::Bash),
+            ("elvish", Shell::Elvish),
+            ("fish", Shell::Fish),
+            ("powershell", Shell::PowerShell),
+            ("zsh", Shell::Zsh),
+        ];
+        for (arg, shell) in shells {
+            let expected = Command::Completions { shell };
+            assert_eq!(command(&["completions", arg]), expected, "{arg}");
+        }
+        // No shell, an unknown one, and a second one are mistakes.
+        assert_eq!(kind(&["completions"]), ErrorKind::MissingRequiredArgument);
+        assert_eq!(kind(&["completions", "tcsh"]), ErrorKind::InvalidValue);
+        assert_eq!(invalid(&["completions", "bash", "zsh"]), "zsh");
+    }
+
+    // Exercises the completion scripts.
+    // Simulates a user who installs the script of each shell that
+    // clap_complete knows: every script offers every command of rappel and
+    // every long option, as a word of its own outside the help texts.
+    #[test]
+    fn completes_every_command_in_every_shell() {
+        // Gather the names of the commands and of the long options, and
+        // the help texts, in every level of commands.
+        let mut words = Vec::new();
+        let mut texts = Vec::new();
+        let mut levels = vec![Cli::command()];
+        while let Some(level) = levels.pop() {
+            texts.extend(level.get_about().map(ToString::to_string));
+            for arg in level.get_arguments() {
+                words.extend(arg.get_long().map(str::to_owned));
+                texts.extend(arg.get_help().map(ToString::to_string));
+            }
+            for command in level.get_subcommands() {
+                words.push(command.get_name().to_owned());
+                levels.push(command.clone());
+            }
+        }
+        assert!(words.len() > 10, "{words:?}");
+        // A word stands alone when no letter or digit touches it.
+        let alone = |script: &str, word: &str| {
+            script.match_indices(word).any(|(at, _)| {
+                let before = script[..at].chars().next_back();
+                let after = script[at + word.len()..].chars().next();
+                !before.is_some_and(char::is_alphanumeric)
+                    && !after.is_some_and(char::is_alphanumeric)
+            })
+        };
+        // Each script, without its help texts, names all of them.
+        for shell in Shell::value_variants() {
+            let mut script = completions(*shell);
+            for text in &texts {
+                script = script.replace(text.as_str(), "");
+            }
+            for word in &words {
+                assert!(alone(&script, word), "{shell}: {word}");
+            }
         }
     }
 

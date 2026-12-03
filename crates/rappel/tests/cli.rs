@@ -116,29 +116,60 @@ fn prints_the_name_and_version() {
     }
 }
 
-// Exercises the help and the version that clap prints, to an output that
-// takes nothing.
-// Simulates rappel --help, rappel --version and rappel version with stdout
-// on /dev/full: rappel prints one line that names the failed write and its
-// cause, and exits with failure.
+// Exercises the help and the version that clap prints, and a completion
+// script, to an output that takes nothing.
+// Simulates rappel --help, rappel --version, rappel version and rappel
+// completions bash with stdout on /dev/full: rappel prints one line that
+// names the failed write and its cause, and exits with failure.
 #[test]
 fn fails_when_it_cannot_print_the_help() {
-    for arg in ["--help", "--version", "version"] {
+    let commands: [&[&str]; 4] = [
+        &["--help"],
+        &["--version"],
+        &["version"],
+        &["completions", "bash"],
+    ];
+    for args in commands {
         // Run rappel with stdout on a device whose writes all fail.
         let full = std::fs::OpenOptions::new()
             .write(true)
             .open("/dev/full")
             .unwrap();
-        let output = rappel().arg(arg).stdout(full).output().unwrap();
+        let output = rappel().args(args).stdout(full).output().unwrap();
         // It fails and names the write, with the error of the device after
         // it, on one line.
-        assert_eq!(output.status.code(), Some(1), "{arg} {output:?}");
+        assert_eq!(output.status.code(), Some(1), "{args:?} {output:?}");
         let text = String::from_utf8(output.stderr).unwrap();
         assert!(
             text.starts_with("rappel: rappel cannot write to its standard output: "),
-            "{arg} {text}"
+            "{args:?} {text}"
         );
-        assert_eq!(text.lines().count(), 1, "{arg} {text}");
+        assert_eq!(text.lines().count(), 1, "{args:?} {text}");
+    }
+}
+
+// Exercises `rappel completions` as a user runs it.
+// Simulates a user who saves the script of each shell, without a
+// compositor and without a bus: rappel prints a script that completes the
+// command rappel and exits with success.
+#[test]
+fn prints_the_completion_scripts() {
+    let shells = [
+        ("bash", "complete -F _rappel "),
+        ("elvish", "edit:completion:arg-completer[rappel]"),
+        ("fish", "complete -c rappel "),
+        ("powershell", "-CommandName 'rappel'"),
+        ("zsh", "#compdef rappel\n"),
+    ];
+    for (shell, line) in shells {
+        // Run the command without a Wayland display and without a bus.
+        let output = rappel().args(["completions", shell]).output().unwrap();
+        // It succeeds, prints nothing on stderr, and prints a script that
+        // registers rappel with the shell.
+        assert!(output.status.success(), "{shell} {output:?}");
+        assert!(output.stderr.is_empty(), "{shell} {output:?}");
+        let script = String::from_utf8(output.stdout).unwrap();
+        assert!(script.contains(line), "{shell}: {script}");
     }
 }
 

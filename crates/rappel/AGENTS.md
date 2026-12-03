@@ -13,13 +13,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   close request hides the band, and window mode exits on one, after it
   asks when a tab is busy.
 - Every command but `run --window`, `-h`, `--help`, `help`, `-V`,
-  `--version`, `config defaults`, `about`, `version` and `terminfo` goes
-  through the session bus. Only `rappel run` claims the name, before it
-  reads `config.kdl` and connects to Wayland, and exits when another
-  rappel owns it, with a warning when `--config` names a file; it starts
-  with the band hidden. `rappel show` and `rappel toggle` forward their
-  command, which the bus may start rappel for through its service file,
-  and fail with `NOT_STARTED` when it starts none. A forwarded command
+  `--version`, `config defaults`, `about`, `version`, `terminfo` and
+  `completions` goes through the session bus. Only `rappel run` claims the
+  name, before it reads `config.kdl` and connects to Wayland, and exits when
+  another rappel owns it, with a warning when `--config` names a file; it
+  starts with the band hidden. `rappel show` and `rappel toggle` forward
+  their command, which the bus may start rappel for through its service
+  file, and fail with `NOT_STARTED` when it starts none. A forwarded command
   reads no file. `rappel quit` succeeds when none runs. `rappel restart`
   then sends a `Hide` that the bus may start rappel for, so a rappel
   starts hidden through its service file, and fails when the bus starts
@@ -190,6 +190,9 @@ The binary (vision 6.1): it wires the library crates together. The root
 - `rappel config defaults` prints `DEFAULTS` and reads no file. A test
   reads that text back as the defaults that rappel takes, so the two
   cannot drift apart.
+- `rappel completions` prints the script that clap_complete builds from
+  `Cli`, and logs nothing. A test checks that the script of every shell
+  names every command and long option.
 - `rappel terminfo install` pipes the entry to tic, through `sudo` only
   when the user cannot write the directory, or the parent of a directory
   that tic is to make, so that tic alone runs as root and a new
