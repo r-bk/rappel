@@ -25,6 +25,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bracketed paste on at its prompt, as bash, zsh and fish do. Typing in
   the tab before the prompt shows cancels it, and so does a shell that
   takes more than 10 s to show it.
+- **A first prompt for resumed Claude Code sessions.** rappel can send
+  each Claude Code session that it resumes a prompt of your choice, which
+  starts a reply without a keypress:
+
+  ```kdl
+  resume-claude-sessions-prompt "continue"
+  ```
+
+  The prompt goes on the command line, so it shows in the shell's
+  history and in the list of processes. It cannot hold a control
+  character, such as a newline.
 
 ### Changed
 
