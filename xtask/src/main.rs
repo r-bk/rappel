@@ -22,6 +22,7 @@ const UNIT_FILE: &str = "crates/rappel/data/systemd/app-io.rbk.rappel.service";
 const APP_ICON: &str = "crates/rappel/data/icons/io.rbk.rappel.svg";
 const SYMBOLIC_ICON: &str = "crates/rappel/data/icons/io.rbk.rappel-symbolic.svg";
 const ICON_THEME: &str = "icons/hicolor";
+const LAUNCHERS: [&str; 2] = ["cargo", "rustup"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -115,9 +116,12 @@ fn install_dev() -> Result<(), String> {
         .ok_or_else(|| format!("no release build of rappel next to {}", xtask.display()))?;
     let data = data_home(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))?;
     let bin = bin_home(env::var_os("HOME"))?;
+    let running = running_shell(Path::new("/proc"), std::os::unix::process::parent_id());
+    let files = completion_files(&data, env::var_os("BASH_COMPLETION_USER_DIR"));
+    let scripts = completion_scripts(&build, files, running.as_deref())?;
     let services = data.join("dbus-1/services");
     let new_services = !services.is_dir();
-    for path in install_files(&root, &build, &data, &bin)? {
+    for path in install_files(&root, &build, &data, &bin, scripts)? {
         eprintln!("xtask: installed {}", path.display());
     }
     let unit = Path::new(UNIT_FILE)
@@ -153,6 +157,7 @@ fn install_files(
     build: &Path,
     data: &Path,
     bin: &Path,
+    scripts: Vec<(PathBuf, String)>,
 ) -> Result<Vec<PathBuf>, String> {
     let binary = bin.join("rappel");
     let mut files = Vec::new();
@@ -165,6 +170,7 @@ fn install_files(
         let icon = fs::read_to_string(root.join(file)).map_err(|err| format!("{file}: {err}"))?;
         files.push((dest, icon));
     }
+    files.extend(scripts);
     fs::create_dir_all(bin).map_err(|err| format!("{}: {err}", bin.display()))?;
     let copy = bin.join(".rappel.xtask");
     if let Err(err) = fs::copy(build, &copy).and_then(|_| fs::rename(&copy, &binary)) {
@@ -194,7 +200,10 @@ fn uninstall_dev() -> Result<(), String> {
     if installed {
         run(Command::new("systemctl").args(["--user", "disable", &unit]))?;
     }
-    for path in remove_files(&data, &bin)? {
+    let scripts: Vec<PathBuf> = completion_files(&data, env::var_os("BASH_COMPLETION_USER_DIR"))
+        .map(|(_, dest)| dest)
+        .collect();
+    for path in remove_files(&data, &bin, &scripts)? {
         eprintln!("xtask: removed {}", path.display());
     }
     run(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
@@ -205,9 +214,9 @@ fn uninstall_dev() -> Result<(), String> {
     Ok(())
 }
 
-fn remove_files(data: &Path, bin: &Path) -> Result<Vec<PathBuf>, String> {
+fn remove_files(data: &Path, bin: &Path, scripts: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     let mut removed = Vec::new();
-    for path in installed_paths(data, bin) {
+    for path in installed_paths(data, bin, scripts) {
         match fs::remove_file(&path) {
             Ok(()) => removed.push(path),
             Err(err) if err.kind() == ErrorKind::NotFound => {}
@@ -232,11 +241,70 @@ fn touch_icon_theme(data: &Path) {
     }
 }
 
-fn installed_paths(data: &Path, bin: &Path) -> Vec<PathBuf> {
+fn installed_paths(data: &Path, bin: &Path, scripts: &[PathBuf]) -> Vec<PathBuf> {
     let mut paths = vec![bin.join("rappel")];
     paths.extend(data_files(data).map(|(_, _, dest)| dest));
     paths.extend(icon_files(data).map(|(_, dest)| dest));
+    paths.extend_from_slice(scripts);
     paths
+}
+
+fn completion_files(
+    data: &Path,
+    bash_dirs: Option<OsString>,
+) -> impl Iterator<Item = (&'static str, PathBuf)> {
+    let bash = bash_dirs
+        .and_then(|dirs| env::split_paths(&dirs).next())
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| data.join("bash-completion"));
+    [
+        ("bash", bash.join("completions/rappel.bash")),
+        ("fish", data.join("fish/vendor_completions.d/rappel.fish")),
+    ]
+    .into_iter()
+}
+
+fn running_shell(proc: &Path, parent: u32) -> Option<String> {
+    let mut pid = parent;
+    loop {
+        let dir = proc.join(pid.to_string());
+        let comm = fs::read_to_string(dir.join("comm")).ok()?;
+        let name = comm.trim_end_matches('\n');
+        if !LAUNCHERS.contains(&name) {
+            return Some(name.to_string());
+        }
+        let stat = fs::read_to_string(dir.join("stat")).ok()?;
+        let (_, fields) = stat.rsplit_once(')')?;
+        pid = fields.split_whitespace().nth(1)?.parse().ok()?;
+    }
+}
+
+fn completion_scripts(
+    build: &Path,
+    files: impl Iterator<Item = (&'static str, PathBuf)>,
+    running: Option<&str>,
+) -> Result<Vec<(PathBuf, String)>, String> {
+    files
+        .filter(|(shell, _)| running == Some(*shell))
+        .map(|(shell, dest)| Ok((dest, completion_script(build, shell)?)))
+        .collect()
+}
+
+fn completion_script(build: &Path, shell: &str) -> Result<String, String> {
+    let output = Command::new(build)
+        .args(["completions", shell])
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|err| format!("{}: {err}", build.display()))?;
+    if !output.status.success() {
+        return Err(format!(
+            "`{} completions {shell}` failed: {}",
+            build.display(),
+            output.status
+        ));
+    }
+    String::from_utf8(output.stdout)
+        .map_err(|err| format!("`{} completions {shell}`: {err}", build.display()))
 }
 
 fn data_files(data: &Path) -> impl Iterator<Item = (&'static str, &'static str, PathBuf)> {
@@ -739,6 +807,101 @@ mod tests {
         assert!(bin_home(None).is_err());
     }
 
+    // Exercises the paths of the completion scripts.
+    // Simulates the defaults of bash-completion and fish, and a
+    // BASH_COMPLETION_USER_DIR with one directory, with two, empty, and
+    // relative.
+    #[test]
+    fn finds_the_completion_files() {
+        let found = |dirs: Option<&str>| -> Vec<(&str, PathBuf)> {
+            completion_files(Path::new("/data"), dirs.map(OsString::from)).collect()
+        };
+        let fish = (
+            "fish",
+            PathBuf::from("/data/fish/vendor_completions.d/rappel.fish"),
+        );
+        // bash-completion looks in the data directory by default.
+        let default = (
+            "bash",
+            PathBuf::from("/data/bash-completion/completions/rappel.bash"),
+        );
+        assert_eq!(found(None), [default.clone(), fish.clone()]);
+        // The first directory of BASH_COMPLETION_USER_DIR takes its place.
+        let first = ("bash", PathBuf::from("/b/completions/rappel.bash"));
+        assert_eq!(found(Some("/b")), [first.clone(), fish.clone()]);
+        assert_eq!(found(Some("/b:/c")), [first, fish.clone()]);
+        // An empty or a relative one keeps the default.
+        assert_eq!(found(Some("")), [default.clone(), fish.clone()]);
+        assert_eq!(found(Some("b")), [default, fish]);
+    }
+
+    // Exercises finding the shell that runs install-dev.
+    // Simulates the processes above xtask in a temporary /proc: cargo,
+    // run by the cargo proxy of rustup, run by fish, which a login bash
+    // started; then a cargo whose parent is gone, and a cargo that systemd
+    // runs.
+    #[test]
+    fn finds_the_running_shell() {
+        let dir = env::temp_dir().join(format!("rappel-xtask-proc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let process = |pid: u32, name: &str, parent: u32| {
+            let entry = dir.join(pid.to_string());
+            fs::create_dir_all(&entry).unwrap();
+            fs::write(entry.join("comm"), format!("{name}\n")).unwrap();
+            let stat = format!("{pid} ({name}) S {parent} {pid} {pid} 0 -1");
+            fs::write(entry.join("stat"), stat).unwrap();
+        };
+        // xtask's parent is cargo, then the proxy, then fish and bash.
+        process(40, "cargo", 30);
+        process(30, "cargo", 20);
+        process(20, "fish", 10);
+        process(10, "bash", 1);
+        // The first process that is no launcher is the shell.
+        assert_eq!(running_shell(&dir, 40).as_deref(), Some("fish"));
+        // A launcher whose parent is gone has no shell above it.
+        process(50, "cargo", 60);
+        assert_eq!(running_shell(&dir, 50), None);
+        // Above a cargo that systemd runs there is systemd, no shell.
+        process(70, "cargo", 1);
+        process(1, "systemd", 0);
+        assert_eq!(running_shell(&dir, 70).as_deref(), Some("systemd"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Exercises the scripts that install-dev takes from the build.
+    // Simulates a build that prints its arguments, as echo does, run from
+    // bash, from fish, from zsh and from no shell, and a build that fails.
+    #[test]
+    fn takes_the_script_of_the_running_shell_from_the_build() {
+        let data = Path::new("/data");
+        let echo = Path::new("/bin/echo");
+        let scripts = |build: &Path, running: Option<&str>| {
+            completion_scripts(build, completion_files(data, None), running)
+        };
+        // bash and fish each get their own script, from the arguments
+        // that name the command and the shell.
+        let bash = data.join("bash-completion/completions/rappel.bash");
+        let fish = data.join("fish/vendor_completions.d/rappel.fish");
+        assert_eq!(
+            scripts(echo, Some("bash")).unwrap(),
+            [(bash, "completions bash\n".to_string())]
+        );
+        assert_eq!(
+            scripts(echo, Some("fish")).unwrap(),
+            [(fish, "completions fish\n".to_string())]
+        );
+        // Another shell, or none, gets no script and runs no build.
+        assert!(
+            scripts(Path::new("/nonexistent"), Some("zsh"))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(scripts(Path::new("/nonexistent"), None).unwrap().is_empty());
+        // A build that fails, or that cannot run, fails the install.
+        assert!(scripts(Path::new("/bin/false"), Some("bash")).is_err());
+        assert!(scripts(Path::new("/nonexistent"), Some("fish")).is_err());
+    }
+
     // Exercises the files that install-dev writes after the build.
     // Simulates a release build and a home without the target directories,
     // under a temporary directory, installed twice, as a second install-dev
@@ -756,9 +919,15 @@ mod tests {
         fs::create_dir_all(dir.join("build")).unwrap();
         fs::write(&build, "first").unwrap();
         fs::set_permissions(&build, fs::Permissions::from_mode(0o755)).unwrap();
-        // The copy comes first, then the files of the data directory.
-        let installed = install_files(&workspace_root(), &build, &data, &bin).unwrap();
-        assert_eq!(installed, installed_paths(&data, &bin));
+        // The completion scripts of both shells.
+        let scripts: Vec<(PathBuf, String)> = completion_files(&data, None)
+            .map(|(shell, dest)| (dest, format!("{shell} script")))
+            .collect();
+        let dests: Vec<PathBuf> = scripts.iter().map(|(dest, _)| dest.clone()).collect();
+        // The copy comes first, then the files of the data directory, and
+        // the scripts last.
+        let installed = install_files(&workspace_root(), &build, &data, &bin, scripts).unwrap();
+        assert_eq!(installed, installed_paths(&data, &bin, &dests));
         assert_eq!(installed[0], binary);
         // The copy holds the build and stays executable.
         assert_eq!(fs::read(&binary).unwrap(), b"first");
@@ -792,12 +961,17 @@ mod tests {
             let tracked = fs::read(workspace_root().join(file)).unwrap();
             assert_eq!(fs::read(&dest).unwrap(), tracked, "{}", dest.display());
         }
+        // Each script holds what the build printed for its shell.
+        for (shell, dest) in completion_files(&data, None) {
+            let script = fs::read_to_string(&dest).unwrap();
+            assert_eq!(script, format!("{shell} script"), "{}", dest.display());
+        }
         // The theme's directory gets an old modification time.
         let theme = data.join(ICON_THEME);
         set_old_time(&theme);
         // A new build replaces the copy, and no temporary file stays.
         fs::write(&build, "second").unwrap();
-        install_files(&workspace_root(), &build, &data, &bin).unwrap();
+        install_files(&workspace_root(), &build, &data, &bin, Vec::new()).unwrap();
         assert_eq!(fs::read(&binary).unwrap(), b"second");
         assert_eq!(fs::read_dir(&bin).unwrap().count(), 1);
         // The install updated the time of the theme's directory, although
@@ -857,7 +1031,8 @@ mod tests {
     // Exercises the files that uninstall-dev removes.
     // Simulates an install into a temporary home that holds a file of
     // another app, removed twice, as a second uninstall-dev does, and then
-    // a desktop file alone, as an install-dev from before the unit left.
+    // a desktop file alone, as an install-dev from before the unit left,
+    // and the script of fish alone, as an install-dev that found no bash.
     // Removing the icons updates the modification time of the theme's
     // directory, and removing other files leaves it alone.
     #[test]
@@ -868,27 +1043,38 @@ mod tests {
         // An install, next to the desktop file of another app.
         fs::create_dir_all(dir.join("build")).unwrap();
         fs::write(&build, "build").unwrap();
-        let installed = install_files(&workspace_root(), &build, &data, &bin).unwrap();
+        let dests: Vec<PathBuf> = completion_files(&data, None)
+            .map(|(_, dest)| dest)
+            .collect();
+        let scripts = dests.iter().map(|dest| (dest.clone(), String::new()));
+        let installed =
+            install_files(&workspace_root(), &build, &data, &bin, scripts.collect()).unwrap();
         let other = data.join("applications/other.desktop");
         fs::write(&other, "").unwrap();
         // The theme's directory gets an old modification time.
         let theme = data.join(ICON_THEME);
         set_old_time(&theme);
         // Every installed file goes, and the other app's file stays.
-        assert_eq!(remove_files(&data, &bin).unwrap(), installed);
+        assert_eq!(remove_files(&data, &bin, &dests).unwrap(), installed);
         assert!(installed.iter().all(|path| !path.exists()));
         assert!(other.is_file());
         // Removing the icons updated the time of the theme's directory.
         assert!(modified(&theme) > SystemTime::UNIX_EPOCH);
         // A second run finds nothing to remove.
         set_old_time(&theme);
-        assert!(remove_files(&data, &bin).unwrap().is_empty());
+        assert!(remove_files(&data, &bin, &dests).unwrap().is_empty());
         // The desktop file of an older install goes alone, and the theme's
         // directory keeps its time.
         let desktop = data.join("applications/io.rbk.rappel.desktop");
         fs::write(&desktop, "").unwrap();
-        assert_eq!(remove_files(&data, &bin).unwrap(), vec![desktop]);
+        assert_eq!(remove_files(&data, &bin, &dests).unwrap(), vec![desktop]);
         assert_eq!(modified(&theme), SystemTime::UNIX_EPOCH);
+        // The script of fish goes alone too.
+        fs::write(&dests[1], "").unwrap();
+        assert_eq!(
+            remove_files(&data, &bin, &dests).unwrap(),
+            vec![dests[1].clone()]
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 

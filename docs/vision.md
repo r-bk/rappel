@@ -1406,7 +1406,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   systemd user unit and the icons into the user's data directory, and
   enables the unit, all without root. The `.desktop` file comes in M2,
   because the portal Registry needs it (8.5); the rest comes in M4, with
-  `cargo xtask uninstall-dev`, which removes all of it.
+  `cargo xtask uninstall-dev`, which removes all of it. `install-dev` also
+  installs the completion script of the shell that runs it, when that is
+  bash or fish, and `uninstall-dev` removes it too.
 
 ### 16.1 Logging and profiling
 
