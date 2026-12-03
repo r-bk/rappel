@@ -239,6 +239,7 @@ impl TabNameView {
                     corners: &self.layout.frame.corners,
                     glyphs: &[],
                     decorations: &[],
+                    graphs: &[],
                 },
                 Row {
                     id: 11,
@@ -248,6 +249,7 @@ impl TabNameView {
                     corners: &self.layout.content.corners,
                     glyphs: &self.glyphs,
                     decorations: &[],
+                    graphs: &[],
                 },
             ],
         })

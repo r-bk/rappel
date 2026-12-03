@@ -816,13 +816,13 @@ rappel keeps that door open:
 - **Passes**, in order:
   1. cell backgrounds, with the selection and a block cursor already applied
      as cell colors
-  2. glyphs, as instanced quads, in the colors those cells now have
-  3. decorations: underline styles, strikethrough
-  4. cursor shapes that do not fill the cell: a beam, an underline, and the
+  2. graphs of the system monitor: anti-aliased lines over filled areas
+  3. glyphs, as instanced quads, in the colors those cells now have
+  4. decorations: underline styles, strikethrough
+  5. cursor shapes that do not fill the cell: a beam, an underline, and the
      hollow box of an unfocused window
-  5. UI primitives: rounded rectangles and shadows from signed distance
-     fields, anti-aliased lines and filled areas for graphs, and window
-     button icons drawn in code
+  6. UI primitives: rounded rectangles and shadows from signed distance
+     fields, and window button icons drawn in code
 - **Uploads:** only damaged rows go to the GPU.
 - **Glyph atlases:**
   - R8 for coverage, RGBA8 for color emoji, plus an LCD atlas when LCD

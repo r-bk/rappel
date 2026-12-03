@@ -80,12 +80,15 @@ Ten steps in five pull requests, stacked.
      temporary directory and sample them twice, and one test samples the
      running system.
 3. **render: add a graph shape.** A new item of a scene row: an area, its
-   samples as shares from 0 to 1, its colors, whether it is mirrored
-   around its middle, and how it draws. One quad per graph; the fragment
-   shader reads the samples from a storage buffer and takes the color from
-   the height of the pixel, so that CPU can change color above the
-   `warning` and `critical` levels. It draws in one of two ways, whose
-   parameters the themes of step 4 set:
+   samples as shares from 0 to 1, the number of samples its width spans,
+   the edge it grows from, three colors with the levels where the second
+   and the third start, and how it draws. A mirrored card is two graphs,
+   one that grows up to its middle and one that grows down from it. One
+   quad per graph; the fragment shader reads the samples from a storage
+   buffer, which the renderer keeps with the row as it keeps the row's
+   other instances, and takes the color from the height of the pixel, so
+   that CPU can change color above the `warning` and `critical` levels.
+   It draws in one of two ways, whose parameters the themes of step 4 set:
    - an area: fills it under the line with the color, from one alpha at
      the line to another at the base, and covers the line, and a glow of
      a given width around it, by its distance to the nearest segments, so
@@ -94,8 +97,10 @@ Ten steps in five pull requests, stacked.
      sample, and lights the cells under the value; the unlit ones take a
      faint alpha.
 
-   One commit per way. Golden images in `tests/offscreen.rs`.
-   `docs/rendering.md` describes the shape.
+   One commit per way. `tests/offscreen.rs` compares each way with the
+   graph computed on the CPU, as the other tests of the crate do, and
+   checks its rules pixel by pixel. `docs/rendering.md` describes the
+   shape.
 4. **ui: add the system monitor panel.** `MonitorView` lays out one card
    per metric along the panel: a title, the current value, and the graph.
    - CPU: the share of busy time; with `per-core #true`, a strip of one
@@ -262,6 +267,7 @@ opens its list like on any other card.
 | Disk over whole disks with a `device` link           | Partitions, device-mapper and md devices would count the I/O of their disks again                                                                                                                                |
 | Used memory is `MemTotal` minus `MemAvailable`       | The kernel's own estimate of what programs can still take ([proc_meminfo(5)](https://man7.org/linux/man-pages/man5/proc_meminfo.5.html))                                                                         |
 | Mirrored graphs for network and disk                 | Both directions show in one card, each in a color of its own                                                                                                                                                     |
+| A mirrored card as two graphs                        | A graph then needs one series and the edge it grows from, and each half keeps a color of its own                                                                                                                 |
 | A color per metric                                   | The maintainer found one accent too plain (2026-12-03). The two colors inside each card must stay at least 12 apart in OKLab (x100) under simulated protanopia, deuteranopia and tritanopia, on the dark surface |
 | CPU amber and red at a high load                     | CPU cannot pass 100%, so a high load shows as color, by the height in the graph                                                                                                                                  |
 | Three built-in themes: `glow`, `led` and `fill`      | The maintainer's choice (2026-12-03), with more to come; all of them draw with the one graph shape                                                                                                               |

@@ -14,7 +14,9 @@ use crate::{
     Correction, Error,
     atlas::{Atlas, Placement},
     errors::kind::*,
-    faded, opacity, premultiplied,
+    faded,
+    graphs::{self, Graphs},
+    opacity, premultiplied,
     rows::{Draws, Held, INSTANCE_WORDS, Kind, Layer, Runs, Slots},
     window_frame::FramePass,
     zoom,
@@ -100,6 +102,8 @@ struct Shapes {
 
 struct Counts {
     under: usize,
+    graphs: usize,
+    samples: usize,
     gray: usize,
     lcd: usize,
     color: usize,
@@ -125,6 +129,7 @@ pub(crate) struct Gpu {
     software: bool,
     max_size: u32,
     max_buffer: u64,
+    max_binding: u64,
     max_atlas: u32,
     correction: Correction,
     globals: wgpu::Buffer,
@@ -133,6 +138,7 @@ pub(crate) struct Gpu {
     lcd: Option<Pass>,
     color: Option<Pass>,
     shapes: Shapes,
+    graphs: Option<Graphs>,
     frames: FramePass,
     slots: Slots,
     held: HashMap<(Part, u64), Held>,
@@ -286,6 +292,7 @@ impl Gpu {
             software: info.device_type == wgpu::DeviceType::Cpu,
             max_size: limits.max_texture_dimension_2d,
             max_buffer: limits.max_buffer_size,
+            max_binding: limits.max_storage_buffer_binding_size,
             max_atlas,
             correction,
             globals,
@@ -294,6 +301,7 @@ impl Gpu {
             lcd,
             color: None,
             shapes,
+            graphs: None,
             frames,
             slots,
             held: HashMap::new(),
@@ -371,6 +379,10 @@ impl Gpu {
         if self.slots.upload(&self.device, &self.queue) {
             self.bind_tops();
         }
+        if let Some(graphs) = self.graphs.as_mut() {
+            let buffers = (&self.globals, self.slots.buffer());
+            graphs.upload(&self.device, &self.queue, buffers);
+        }
         let ratios = self.correction.ratios();
         let globals: [f32; GLOBALS_FLOATS] = [
             scene.width as f32,
@@ -409,6 +421,9 @@ impl Gpu {
         }
         self.shapes.under.begin();
         self.shapes.over.begin();
+        if let Some(graphs) = self.graphs.as_mut() {
+            graphs.begin();
+        }
         let mut draws = Draws::default();
         let body = scene.body.map(|area| (area, scene.background));
         let fill = body.map(|(area, color)| Rect {
@@ -426,6 +441,7 @@ impl Gpu {
             corners: &[],
             glyphs: &[],
             decorations: &[],
+            graphs: &[],
         });
         let parts = [
             (Part::Body, body_row.as_slice(), 0, &mut draws.body),
@@ -515,6 +531,16 @@ impl Gpu {
             );
         }
         let under = start..under.len();
+        let graphs = match self.graphs.as_mut() {
+            Some(pass) => {
+                let start = pass.len();
+                for graph in row.graphs {
+                    pass.push(graph, slot);
+                }
+                start..pass.len()
+            }
+            None => 0..0,
+        };
         let mut glyphs: Vec<(Kind, Range<u32>)> = Vec::new();
         for glyph in row.glyphs {
             let bitmap = &*glyph.bitmap;
@@ -580,6 +606,7 @@ impl Gpu {
         let held = Held {
             slot,
             under,
+            graphs,
             glyphs,
             over,
             frame: self.frame,
@@ -589,6 +616,9 @@ impl Gpu {
 
     fn has_room(&self, counts: &Counts) -> bool {
         self.shapes.under.has_room(counts.under)
+            && self.graphs.as_ref().map_or(counts.graphs == 0, |graphs| {
+                graphs.has_room((counts.graphs, counts.samples))
+            })
             && self.shapes.over.has_room(counts.over)
             && self.gray.layer.has_room(counts.gray)
             && self.color.as_ref().map_or(counts.color == 0, |color| {
@@ -617,6 +647,17 @@ impl Gpu {
         .unwrap_or(0);
         if self.shapes.under.bytes_for(largest) > self.max_buffer {
             return TOO_LARGE.into();
+        }
+        if counts.graphs > 0 && self.graphs.is_none() {
+            let buffers = (&self.globals, self.slots.buffer());
+            self.graphs = Some(Graphs::new(&self.device, buffers, self.target_format));
+        }
+        if let Some(graphs) = self.graphs.as_mut() {
+            let wanted = (counts.graphs, counts.samples);
+            if !graphs.fits(wanted, (self.max_buffer, self.max_binding)) {
+                return TOO_LARGE.into();
+            }
+            graphs.clear(&self.device, wanted);
         }
         self.shapes.under.clear(&self.device, counts.under);
         self.shapes.over.clear(&self.device, counts.over);
@@ -681,6 +722,9 @@ impl Gpu {
             &self.globals,
             self.slots.buffer(),
         );
+        if let Some(graphs) = self.graphs.as_mut() {
+            graphs.bind(&self.device, (&self.globals, self.slots.buffer()));
+        }
     }
 
     pub(crate) fn encode(
@@ -757,6 +801,9 @@ impl Gpu {
 
     fn draw_runs(&self, render: &mut wgpu::RenderPass<'_>, runs: &Runs) {
         self.shapes.draw(render, &self.shapes.under, &runs.under);
+        if let Some(graphs) = &self.graphs {
+            graphs.draw(render, &runs.graphs);
+        }
         let mut bound = None;
         for (kind, range) in &runs.glyphs {
             let pass = match kind {
@@ -857,6 +904,8 @@ impl Counts {
     fn of(rows: &[Row]) -> Counts {
         let mut counts = Counts {
             under: 0,
+            graphs: 0,
+            samples: 0,
             gray: 0,
             lcd: 0,
             color: 0,
@@ -865,6 +914,9 @@ impl Counts {
         for row in rows {
             counts.under += row.backgrounds.len() + row.corners.len();
             counts.over += row.decorations.len();
+            let (graphs, samples) = graphs::counts(row.graphs);
+            counts.graphs += graphs;
+            counts.samples += samples;
             for glyph in row.glyphs {
                 match glyph.bitmap.format {
                     Format::Gray => counts.gray += 1,
@@ -879,6 +931,8 @@ impl Counts {
     fn and(self, other: Counts) -> Counts {
         Counts {
             under: self.under + other.under,
+            graphs: self.graphs + other.graphs,
+            samples: self.samples + other.samples,
             gray: self.gray + other.gray,
             lcd: self.lcd + other.lcd,
             color: self.color + other.color,
@@ -1200,7 +1254,7 @@ fn glyph_words(
     ]
 }
 
-fn uniform_entry(visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn uniform_entry(visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility,
@@ -1213,7 +1267,7 @@ fn uniform_entry(visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn tops_entry() -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn tops_entry() -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding: 2,
         visibility: wgpu::ShaderStages::VERTEX,
@@ -1372,6 +1426,7 @@ mod tests {
             corners: &[],
             glyphs,
             decorations: &[],
+            graphs: &[],
         }
     }
 
@@ -1493,6 +1548,7 @@ mod tests {
                     corners: &[],
                     glyphs: &glyphs,
                     decorations: &[],
+                    graphs: &[],
                 })
                 .collect(),
             ..Default::default()

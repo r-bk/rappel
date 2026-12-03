@@ -728,6 +728,7 @@ classDiagram
         +Corner[] corners
         +Glyph[] glyphs
         +Decoration[] decorations
+        +Graph[] graphs
     }
     class WindowFrame {
         +Area area
@@ -774,6 +775,17 @@ classDiagram
         +u32 thickness
         +Rgba color
     }
+    class Graph {
+        +i32 x
+        +i32 y
+        +u32 width
+        +u32 height
+        +f32[] samples
+        +GraphBase base
+        +Rgba[3] colors
+        +f32[2] levels
+        +GraphStyle style
+    }
     class Bitmap {
         +Format format
         +u32 width
@@ -792,6 +804,7 @@ classDiagram
     Row *-- Corner
     Row *-- Glyph
     Row *-- Decoration
+    Row *-- Graph
     Glyph --> Bitmap : points to
 ```
 
@@ -839,6 +852,15 @@ classDiagram
   to it, and the scene points to the glyphs that the terminal view keeps.
 - `decorations` are underlines, overlines and strikeouts, and the
   underline of the link under the pointer while Ctrl is held.
+- `graphs` are the graphs of the system monitor (`docs/plans/sysmon.md`).
+  A graph is a box and its samples as shares from 0 to 1, the newest
+  last. The newest sits at the right edge, and the older ones move left
+  as samples come. It grows up from its bottom edge, or down from its top
+  edge when its `base` is `Top`, so that two graphs make a card that is
+  mirrored around its middle. A pixel takes the first of its three
+  colors, or the second or the third from the first or the second of its
+  `levels` up, by its height. Its `style` says how it draws: as a line
+  over a filled area, through as many samples as its `span`.
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
   underline, and the hollow box of a window without the focus. They are
   placed in the band, outside the rows. While the cursor blinks, the main
@@ -917,29 +939,37 @@ rappel uses it). It is the only crate that talks to the GPU.
    one at the bottom, a dotted or dashed line covers whole pixels in an
    even pattern, and a curly line covers the pixels near a wave, with the
    edge pixels covered in part. A corner covers the pixels by their
-   distance from its center, those on the arc in part.
-4. **Keep the rows.** The instances of each row stay in GPU memory from
-   one frame to the next, and a table in GPU memory holds the top of each
-   row, which the vertex shaders read (`crates/rappel-render/src/rows.rs`).
-   Only the instances of damaged rows are copied, to the end of their
-   buffers, and a row that scrolls only changes its top in the table. Every
-   top in the table, and the top of the cursor shapes, takes the offset of
-   the scene off, so a scroll by pixels changes only the table. When
-   a buffer is full, or an atlas must drop glyphs or grow, every row is
-   placed and copied again, into buffers twice as large as the frame
-   needs.
-5. **Draw in passes.** The cell backgrounds come first, then the glyphs,
-   the decorations and the cursor shapes (vision 9). A glyph can reach
-   into the next row, such as the tail of a g, so the fills of every row
-   are drawn before any glyph. An underline crosses that tail, and a bar
-   cursor stays visible on an underlined cell. The passes draw only inside
-   the area of the scene, which a scissor rectangle cuts out, while the
-   background covers the whole image. A scene with a body clears the
-   image to transparent instead, and draws the background over the body
+   distance from its center, those on the arc in part. A graph is one
+   rectangle of a third shader, which reads the samples of the graph from
+   a buffer in GPU memory (`shaders/graphs.wgsl`). Each pixel takes its
+   distance to the nearest segment of the line through the samples: the
+   line covers the pixels within half its width, those on its edge in
+   part, and a glow fades around it. The pixels under the line take the
+   fill, from one alpha at the line to another at the base.
+4. **Keep the rows.** The instances of each row stay in GPU memory from one
+   frame to the next, and a table in GPU memory holds the top of each row,
+   which the vertex shaders read (`crates/rappel-render/src/rows.rs`). The
+   samples of the graphs of a row stay there too. Only the instances and
+   the samples of damaged rows are copied, to the end of their buffers, and
+   a row that scrolls only changes its top in the table. Every top in the
+   table, and the top of the cursor shapes, takes the offset of the scene
+   off, so a scroll by pixels changes only the table. When a buffer is
+   full, or an atlas must drop glyphs or grow, every row is placed and
+   copied again, into buffers twice as large as the frame needs. The
+   buffer of samples is 32 times as large, since the system monitor
+   copies all the samples of its graphs again at each sample.
+5. **Draw in passes.** The cell backgrounds come first, then the graphs,
+   the glyphs, the decorations and the cursor shapes (vision 9). A glyph
+   can reach into the next row, such as the tail of a g, so the fills of
+   every row are drawn before any glyph. An underline crosses that tail,
+   and a bar cursor stays visible on an underlined cell. The passes draw
+   only inside the area of the scene, which a scissor rectangle cuts out,
+   while the background covers the whole image. A scene with a body clears
+   the image to transparent instead, and draws the background over the body
    as a fill, first. The strips come next, over the whole image, in the
-   same order of fills, glyphs and decorations, then the shadows of the
-   popup, drawn as those of the frame below, and its rows. The frame of a
-   window comes last (`crates/rappel-render/src/window_frame.rs`): its
+   same order of fills, graphs, glyphs and decorations, then the shadows of
+   the popup, drawn as those of the frame below, and its rows. The frame of
+   a window comes last (`crates/rappel-render/src/window_frame.rs`): its
    corners clear what lies outside their arcs, then its shadows and its
    outline cover each pixel by its distance from the rounded box of the
    window, a signed distance field. A shadow takes the error function of

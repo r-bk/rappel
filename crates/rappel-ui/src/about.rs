@@ -211,6 +211,7 @@ impl AboutView {
             corners: &self.body.corners,
             glyphs: &self.glyphs,
             decorations: &[],
+            graphs: &[],
         };
         let notice = Row {
             id: 3,
@@ -220,6 +221,7 @@ impl AboutView {
             corners: &self.notice.corners,
             glyphs: &self.notice_glyphs,
             decorations: &[],
+            graphs: &[],
         };
         Ok([strip, body, notice])
     }

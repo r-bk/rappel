@@ -403,6 +403,7 @@ fn scene(width: u32, height: u32, glyphs: &[Glyph]) -> Scene<'_> {
             corners: &[],
             glyphs,
             decorations: &[],
+            graphs: &[],
         }],
         cursor: &[],
         strips: Vec::new(),

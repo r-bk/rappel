@@ -373,6 +373,7 @@ impl TabListView {
                     corners: &self.layout.frame.corners,
                     glyphs: &[],
                     decorations: &[],
+                    graphs: &[],
                 },
                 Row {
                     id: 4,
@@ -382,6 +383,7 @@ impl TabListView {
                     corners: &self.layout.content.corners,
                     glyphs: &self.glyphs,
                     decorations: &[],
+                    graphs: &[],
                 },
             ],
         })

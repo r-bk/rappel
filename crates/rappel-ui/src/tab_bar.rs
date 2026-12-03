@@ -913,6 +913,7 @@ impl TabBarView {
                 corners: &self.layout.bar.corners,
                 glyphs: &[],
                 decorations: &[],
+                graphs: &[],
             },
             Row {
                 id: 2,
@@ -922,6 +923,7 @@ impl TabBarView {
                 corners: &self.layout.over.corners,
                 glyphs: &self.glyphs,
                 decorations: &[],
+                graphs: &[],
             },
             Row {
                 id: 18,
@@ -931,6 +933,7 @@ impl TabBarView {
                 corners: &[],
                 glyphs: &self.icon_glyphs,
                 decorations: &[],
+                graphs: &[],
             },
         ])
     }

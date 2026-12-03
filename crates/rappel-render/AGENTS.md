@@ -13,8 +13,8 @@ add to it.
   outline with the distance field of the frame pipeline. It keeps the
   margin and what the frame does to the pixels of the window until the
   size, the background or the frame change, so that a repaint works out
-  no shadow. It leaves out decorations and the cursor. It is for small
-  windows that change rarely, such as About.
+  no shadow. It leaves out decorations, graphs and the cursor. It is for
+  small windows that change rarely, such as About.
 - Vulkan only for now. No wgpu call marked `unsafe`: no unchecked shader
   modules, no pipeline caches, no HAL access.
 - The target is `Rgba8Unorm` offscreen and `Bgra8Unorm` in a window, never an
@@ -37,9 +37,9 @@ add to it.
 - Subpixel coverage blends into the target as component alpha, the alpha
   channel included, so it stays subpixel over a translucent background.
 - A frame draws the cell backgrounds and the corners of each row, then
-  the glyphs, the decorations and the cursor shapes. Backgrounds, corners,
-  decorations and cursor shapes go through one pipeline, which covers the
-  box of each by its style:
+  the graphs, the glyphs, the decorations and the cursor shapes.
+  Backgrounds, corners, decorations and cursor shapes go through one
+  pipeline, which covers the box of each by its style:
   - a fill or a single line: the whole box;
   - a corner: the pixels within its radius of the corner of its box that
     it names, or with `outside` the rest of the box, those on the arc in
@@ -53,6 +53,25 @@ add to it.
     the middle of each.
 
   Dots and dashes start and end on whole pixels.
+- A graph is one instance of a pipeline of its own, made when the first
+  graph comes, so that rappel without the system monitor pays for none.
+  Its fragment shader reads the samples from a storage buffer, which the
+  renderer keeps with the rows as it keeps their instances, but sized for
+  32 times the samples of a frame rather than twice: the row of the
+  panel places all its samples again at each sample. The renderer takes
+  of each graph the newest samples that it shows, as shares from 0 to 1,
+  with NaN as 0. The newest sample sits at the right edge, and a pixel
+  takes the first color, or the second or the third from the first or
+  the second level up, by the height of its center over the base.
+- As an area, a graph shows the newest `span` samples, at least 2, and
+  covers a pixel with three layers of one color, which leave
+  `(1 - fill) * (1 - glow) * (1 - line)` of what lies below:
+  - the line, by the distance `d` of the pixel to the nearest segment, as
+    `line / 2 + 0.5 - d` clamped to 0 and 1;
+  - a glow beyond the line, by `0.5 * fade * fade`, where `fade` goes from
+    1 at the line to 0 at `glow` px from it;
+  - the fill under the line, from `fill_at_base` at the base to
+    `fill_at_line` at the line, the pixels on the line in part.
 - The renderer keeps the rows of the scene by their ids. Their instances
   stay in buffers on the GPU, and a table of row tops, which the vertex
   shaders read, puts them in place, so a row that is not damaged costs

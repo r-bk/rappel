@@ -2,6 +2,7 @@ use std::ops::Range;
 
 pub(crate) const INSTANCE_WORDS: usize = 11;
 const FIRST_INSTANCES: usize = 1024;
+const HEADROOM: usize = 2;
 const FIRST_SLOTS: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +16,7 @@ pub(crate) struct Layer {
     label: &'static str,
     words: usize,
     usage: wgpu::BufferUsages,
+    headroom: usize,
     buffer: wgpu::Buffer,
     capacity: usize,
     len: usize,
@@ -32,6 +34,7 @@ pub(crate) struct Slots {
 pub(crate) struct Held {
     pub(crate) slot: u32,
     pub(crate) under: Range<u32>,
+    pub(crate) graphs: Range<u32>,
     pub(crate) glyphs: Vec<(Kind, Range<u32>)>,
     pub(crate) over: Range<u32>,
     pub(crate) frame: u64,
@@ -51,6 +54,7 @@ pub(crate) struct Draws {
 #[derive(Default)]
 pub(crate) struct Runs {
     pub(crate) under: Vec<Range<u32>>,
+    pub(crate) graphs: Vec<Range<u32>>,
     pub(crate) glyphs: Vec<(Kind, Range<u32>)>,
     pub(crate) over: Vec<Range<u32>>,
 }
@@ -71,12 +75,17 @@ impl Layer {
             label,
             words,
             usage,
+            headroom: HEADROOM,
             buffer: layer_buffer(device, label, usage, FIRST_INSTANCES * words),
             capacity: FIRST_INSTANCES,
             len: 0,
             from: 0,
             staged: Vec::new(),
         }
+    }
+
+    pub(crate) fn with_headroom(self, headroom: usize) -> Self {
+        Layer { headroom, ..self }
     }
 
     pub(crate) fn buffer(&self) -> &wgpu::Buffer {
@@ -92,11 +101,11 @@ impl Layer {
     }
 
     pub(crate) fn bytes_for(&self, count: usize) -> u64 {
-        (count.max(FIRST_INSTANCES) * 2 * self.words * 4) as u64
+        (count.max(FIRST_INSTANCES) * self.headroom * self.words * 4) as u64
     }
 
     pub(crate) fn clear(&mut self, device: &wgpu::Device, count: usize) -> bool {
-        let wanted = count.max(FIRST_INSTANCES) * 2;
+        let wanted = count.max(FIRST_INSTANCES) * self.headroom;
         let grown = wanted > self.capacity;
         if grown {
             self.buffer = layer_buffer(device, self.label, self.usage, wanted * self.words);
@@ -185,6 +194,7 @@ impl Slots {
 impl Runs {
     pub(crate) fn add(&mut self, held: &Held) {
         extend(&mut self.under, held.under.clone());
+        extend(&mut self.graphs, held.graphs.clone());
         for (kind, range) in &held.glyphs {
             match self.glyphs.last_mut() {
                 Some((last, run)) if last == kind && run.end == range.start => {
@@ -234,10 +244,15 @@ fn slot_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
 mod tests {
     use super::*;
 
-    fn held(under: Range<u32>, glyphs: Vec<(Kind, Range<u32>)>, over: Range<u32>) -> Held {
+    fn held(
+        (under, graphs): (Range<u32>, Range<u32>),
+        glyphs: Vec<(Kind, Range<u32>)>,
+        over: Range<u32>,
+    ) -> Held {
         Held {
             slot: 1,
             under,
+            graphs,
             glyphs,
             over,
             frame: 0,
@@ -252,19 +267,22 @@ mod tests {
     fn merges_ranges_that_follow_each_other() {
         let mut runs = Runs::default();
         // Two rows placed one after the other give one range of each
-        // kind, and a glyph of another format starts a run of its own.
-        runs.add(&held(0..2, vec![(Kind::Gray, 0..5)], 0..1));
+        // kind, a glyph of another format starts a run of its own, and a
+        // row without graphs adds no range.
+        runs.add(&held((0..2, 0..1), vec![(Kind::Gray, 0..5)], 0..1));
         runs.add(&held(
-            2..3,
+            (2..3, 1..1),
             vec![(Kind::Gray, 5..9), (Kind::Lcd, 0..1)],
             1..1,
         ));
         assert_eq!((runs.under.len(), runs.under[0].clone()), (1, 0..3));
+        assert_eq!((runs.graphs.len(), runs.graphs[0].clone()), (1, 0..1));
         assert_eq!(runs.glyphs, [(Kind::Gray, 0..9), (Kind::Lcd, 0..1)]);
         assert_eq!((runs.over.len(), runs.over[0].clone()), (1, 0..1));
         // A kept row adds ranges of its own.
-        runs.add(&held(10..11, vec![(Kind::Lcd, 4..6)], 7..8));
+        runs.add(&held((10..11, 3..4), vec![(Kind::Lcd, 4..6)], 7..8));
         assert_eq!(runs.under, [0..3, 10..11]);
+        assert_eq!(runs.graphs, [0..1, 3..4]);
         assert_eq!(
             runs.glyphs,
             [(Kind::Gray, 0..9), (Kind::Lcd, 0..1), (Kind::Lcd, 4..6)]
