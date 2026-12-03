@@ -135,6 +135,7 @@ impl ControlsView {
                 corners: &self.bar.corners,
                 glyphs: &[],
                 decorations: &[],
+                graphs: &[],
             },
             Row {
                 id: 6,
@@ -144,6 +145,7 @@ impl ControlsView {
                 corners: &[],
                 glyphs: &self.glyphs,
                 decorations: &[],
+                graphs: &[],
             },
         ]
     }

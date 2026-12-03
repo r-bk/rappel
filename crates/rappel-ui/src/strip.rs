@@ -140,6 +140,7 @@ impl StripView {
             corners: &self.layer.corners,
             glyphs: &self.glyphs,
             decorations: &[],
+            graphs: &[],
         })
     }
 

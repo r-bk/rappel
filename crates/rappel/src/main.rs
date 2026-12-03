@@ -2057,6 +2057,7 @@ fn run(
             corners: &[],
             glyphs: &[],
             decorations: &[],
+            graphs: &[],
         });
         scene.body = (frame.margin > 0).then(|| frame.body());
         scene.background.a = alpha;

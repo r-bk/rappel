@@ -266,6 +266,7 @@ impl TabMenuView {
                     corners: &self.layout.frame.corners,
                     glyphs: &[],
                     decorations: &[],
+                    graphs: &[],
                 },
                 Row {
                     id: 9,
@@ -275,6 +276,7 @@ impl TabMenuView {
                     corners: &self.layout.content.corners,
                     glyphs: &self.glyphs,
                     decorations: &[],
+                    graphs: &[],
                 },
             ],
         })

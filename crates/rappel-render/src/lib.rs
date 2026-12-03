@@ -1,6 +1,7 @@
 mod atlas;
 mod correction;
 mod gpu;
+mod graphs;
 mod paint;
 mod rows;
 mod window;

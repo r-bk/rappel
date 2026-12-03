@@ -481,6 +481,7 @@ impl QuestionView {
             corners: &[],
             glyphs: &[],
             decorations: &[],
+            graphs: &[],
         }
     }
 
@@ -504,6 +505,7 @@ impl QuestionView {
                     corners: &self.layout.shapes.corners,
                     glyphs: &[],
                     decorations: &[],
+                    graphs: &[],
                 },
                 Row {
                     id: 13,
@@ -513,6 +515,7 @@ impl QuestionView {
                     corners: &[],
                     glyphs: &self.glyphs,
                     decorations: &[],
+                    graphs: &[],
                 },
             ],
         }

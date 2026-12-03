@@ -80,6 +80,36 @@ pub struct Decoration {
     pub color: Rgba,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphBase {
+    Bottom,
+    Top,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GraphStyle {
+    Area {
+        span: u32,
+        line: f32,
+        glow: f32,
+        fill_at_line: f32,
+        fill_at_base: f32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Graph<'a> {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub samples: &'a [f32],
+    pub base: GraphBase,
+    pub colors: [Rgba; 3],
+    pub levels: [f32; 2],
+    pub style: GraphStyle,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     pub down: f32,
@@ -110,6 +140,7 @@ pub struct Row<'a> {
     pub corners: &'a [Corner],
     pub glyphs: &'a [Glyph],
     pub decorations: &'a [Decoration],
+    pub graphs: &'a [Graph<'a>],
 }
 
 pub struct Scene<'a> {

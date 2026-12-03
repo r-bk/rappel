@@ -401,6 +401,7 @@ impl SearchView {
                     corners: &self.layout.frame.corners,
                     glyphs: &[],
                     decorations: &[],
+                    graphs: &[],
                 },
                 Row {
                     id: 16,
@@ -410,6 +411,7 @@ impl SearchView {
                     corners: &self.layout.content.corners,
                     glyphs: &self.glyphs,
                     decorations: &[],
+                    graphs: &[],
                 },
             ],
         })

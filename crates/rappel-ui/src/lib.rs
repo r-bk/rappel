@@ -25,8 +25,8 @@ pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use palette::Palette;
 pub use question::{Question, QuestionHit, QuestionRow, QuestionView, Response};
 pub use scene::{
-    Area, Corner, Decoration, Glyph, LineStyle, Popup, Quadrant, Rect, Rgba, Row, Scene, Shadow,
-    WindowFrame,
+    Area, Corner, Decoration, Glyph, Graph, GraphBase, GraphStyle, LineStyle, Popup, Quadrant,
+    Rect, Rgba, Row, Scene, Shadow, WindowFrame,
 };
 pub use search::{SearchButton, SearchHit, SearchToggle, SearchView};
 pub use strip::StripView;
