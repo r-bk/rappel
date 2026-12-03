@@ -95,6 +95,12 @@ pub enum GraphStyle {
         fill_at_line: f32,
         fill_at_base: f32,
     },
+    Cells {
+        cell_width: u32,
+        cell_height: u32,
+        gap: u32,
+        unlit: f32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

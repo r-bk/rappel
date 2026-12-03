@@ -72,6 +72,12 @@ add to it.
     1 at the line to 0 at `glow` px from it;
   - the fill under the line, from `fill_at_base` at the base to
     `fill_at_line` at the line, the pixels on the line in part.
+- As cells, a graph holds as many whole cells, with their gaps, as fit
+  from the right edge and from the base, and shows as many samples as it
+  has columns, the newest at the right. A cell takes the color of its
+  middle, whole when its middle lies under the sample of its column, and
+  faint with the `unlit` alpha otherwise, a column without a sample
+  included.
 - The renderer keeps the rows of the scene by their ids. Their instances
   stay in buffers on the GPU, and a table of row tops, which the vertex
   shaders read, puts them in place, so a row that is not damaged costs
