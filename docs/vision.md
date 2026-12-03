@@ -1387,6 +1387,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel terminfo` prints rappel's terminfo entry
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given
+  - `rappel completions <shell>` prints the completion script of bash,
+    zsh, fish, elvish or PowerShell, which clap_complete
+    ([docs](https://docs.rs/clap_complete/4.6.12/clap_complete/)) builds
+    from the command line that clap parses
   - `rappel -h` or `rappel --help` prints the help on stdout, with a line
     for each command, and `rappel help <command>` or
     `rappel <command> --help` prints the help of a command

@@ -60,6 +60,6 @@ Both steps are one pull request, a commit each.
 ## Progress
 
 - [x] Plan
-- [ ] The completions command
+- [x] The completions command
 - [ ] Install and uninstall in xtask
 - [ ] Checked by hand

@@ -179,6 +179,7 @@ fn main() -> ExitCode {
         Command::Config {
             command: ConfigCommand::Defaults,
         } => print_defaults(),
+        Command::Completions { shell } => print(&args::completions(*shell)),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
