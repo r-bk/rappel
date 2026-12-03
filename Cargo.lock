@@ -1283,7 +1283,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rappel"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-config"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "kdl",
  "tighterror",
@@ -1318,7 +1318,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-harness"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "pipewire",
  "rustix",
@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-linux"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "rappel-config",
  "rappel-harness",
@@ -1357,7 +1357,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-pty"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nix",
  "pty-process",
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-render"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "etagere",
  "rappel-text",
@@ -1387,7 +1387,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-store"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "rusqlite",
  "rustix",
@@ -1398,7 +1398,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-text"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "fontconfig",
  "freetype-rs",
@@ -1414,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-textlab"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "png",
  "rappel-render",
@@ -1428,7 +1428,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-ui"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "insta",
  "rappel-text",
@@ -1437,7 +1437,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-unsafe"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "fontconfig",
  "libc",
@@ -1455,7 +1455,7 @@ dependencies = [
 
 [[package]]
 name = "rappel-vt"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "divan",
  "insta",
@@ -2589,7 +2589,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "yeslogic-fontconfig-sys"
