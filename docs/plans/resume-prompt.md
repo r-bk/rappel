@@ -73,4 +73,5 @@ The vision (5.3) and `crates/rappel/AGENTS.md` change with step 2.
 ## Progress
 
 - [x] Plan
-- [ ] The prompt setting
+- [x] The prompt setting
+- [ ] Checked by hand after a restart

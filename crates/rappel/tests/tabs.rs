@@ -615,12 +615,14 @@ fn keeps_the_claude_code_session_at_its_status_reports() {
 
 // Exercises the resume of a Claude Code session after a restart, on
 // GNOME Shell.
-// Simulates a user who turns resume-claude-sessions-on-start on, runs
-// Claude Code in a tab, here a script that keeps a sessions file and the
-// conversation of its session as Claude Code does, and quits, then a
-// start of the user unit, hidden, whose restored tab resumes the session
-// once its shell turns bracketed paste on, as the line editor of bash
-// does at its prompt, and logs the session with the name of its file.
+// Simulates a user who turns resume-claude-sessions-on-start on with a
+// first prompt that holds a quote and a backslash, runs Claude Code in a
+// tab, here a script that keeps a sessions file and the conversation of
+// its session as Claude Code does, and quits, then a start of the user
+// unit, hidden, whose restored tab resumes the session with the prompt
+// as one argument once its shell turns bracketed paste on, as the line
+// editor of bash does at its prompt, and logs the session with the name
+// of its file.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn resumes_the_claude_code_session_of_a_restored_tab() {
@@ -628,7 +630,8 @@ fn resumes_the_claude_code_session_of_a_restored_tab() {
     let mut session = session(1);
     configure(
         &session,
-        "confirm-close #false\nresume-claude-sessions-on-start #true\n",
+        "confirm-close #false\nresume-claude-sessions-on-start #true\n\
+         resume-claude-sessions-prompt \"go on, it's \\\\ done\"\n",
     );
     let config = session.dir().join("claude");
     let log = session.dir().join("claude.log");
@@ -666,7 +669,7 @@ fn resumes_the_claude_code_session_of_a_restored_tab() {
     // A hidden start restores the tab, which types `claude --resume` with
     // the session once its shell turned bracketed paste on.
     let mut tabs = Tabs::start_hidden(&mut session, &extra);
-    let resumed = format!("--resume {CLAUDE_SESSION}\n");
+    let resumed = format!("--resume\n{CLAUDE_SESSION}\n--\ngo on, it's \\ done\n");
     session
         .wait_for("the session to resume", |_| {
             assert!(!tabs.rappel.has_exited(), "rappel exited");

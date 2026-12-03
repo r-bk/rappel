@@ -512,7 +512,11 @@ fn run(
         let grid = grid_size(&mut fonts, estimate)?;
         cells = Some(grid);
         let started = first_tabs(
-            (saved.take(), settings.resume_claude_sessions_on_start),
+            (
+                saved.take(),
+                settings.resume_claude_sessions_on_start,
+                settings.resume_claude_sessions_prompt.as_deref(),
+            ),
             (grid, settings.term()),
             (colors, &theme, focused),
             links,
@@ -1630,7 +1634,11 @@ fn run(
             if cells.replace(grid) != Some(grid) {
                 if tabs.is_empty() {
                     let started = first_tabs(
-                        (saved.take(), settings.resume_claude_sessions_on_start),
+                        (
+                            saved.take(),
+                            settings.resume_claude_sessions_on_start,
+                            settings.resume_claude_sessions_prompt.as_deref(),
+                        ),
                         (grid, settings.term()),
                         (colors, &theme, focused),
                         links,
@@ -2108,7 +2116,7 @@ fn read_session(store: &Store) -> Session {
 }
 
 fn first_tabs(
-    (saved, resume): (Option<Session>, bool),
+    (saved, resume, prompt): (Option<Session>, bool, Option<&str>),
     (grid, term): (Size, &str),
     (colors, theme, focused): (Colors, &Theme, bool),
     links: (&Waker, &Scopes),
@@ -2134,7 +2142,7 @@ fn first_tabs(
                     .claude_session
                     .filter(|id| resume && claude::is_uuid(id) && claude::has_conversation(id));
                 if let Some(id) = tab.claude_session.as_deref()
-                    && let Some(command) = claude::resume_command(id)
+                    && let Some(command) = claude::resume_command(id, prompt)
                 {
                     tracing::info!(
                         tab = tabs.len() + 1,

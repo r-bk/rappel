@@ -2,7 +2,7 @@
 set -eu
 session=0b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e
 if [ "$#" -gt 0 ]; then
-    printf '%s\n' "$*" >>"$CLAUDE_LOG"
+    printf '%s\n' "$@" >>"$CLAUDE_LOG"
     session=$2
 fi
 set -- $(cat "/proc/$$/stat")

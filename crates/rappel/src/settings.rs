@@ -25,6 +25,7 @@ pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
 pub const LOG_LEVEL: &str = "warn";
 const LOG_FILTERS: &str = "a level or a filter, such as \"info\" or \"warn,rappel_render=debug\"";
 const TERMS: &str = "\"auto\" or the name of a terminfo entry, such as \"xterm-256color\"";
+const PROMPTS: &str = "text without control characters, such as \"continue\"";
 const THEMES: &[(&str, ThemeName)] = &[
     ("gnome-light", ThemeName::GnomeLight),
     ("gnome-dark", ThemeName::GnomeDark),
@@ -79,6 +80,7 @@ notify-on-status-error #true
 mark-claude-tabs #true
 restore-tabs #true
 resume-claude-sessions-on-start #false
+/-resume-claude-sessions-prompt "continue"
 input-method "auto"
 term "auto"
 log-level "warn"
@@ -235,6 +237,7 @@ pub struct Settings {
     pub mark_claude_tabs: bool,
     pub restore_tabs: bool,
     pub resume_claude_sessions_on_start: bool,
+    pub resume_claude_sessions_prompt: Option<String>,
     pub input_method: InputMethod,
     pub term: Option<String>,
     pub themes: Themes,
@@ -258,6 +261,7 @@ impl Default for Settings {
             mark_claude_tabs: MARK_CLAUDE_TABS,
             restore_tabs: RESTORE_TABS,
             resume_claude_sessions_on_start: RESUME_CLAUDE_SESSIONS_ON_START,
+            resume_claude_sessions_prompt: None,
             input_method: InputMethod::default(),
             term: None,
             themes: Themes::default(),
@@ -388,6 +392,10 @@ impl Settings {
                 .setting("resume-claude-sessions-on-start")
                 .and_then(|value| value.boolean())
                 .unwrap_or(RESUME_CLAUDE_SESSIONS_ON_START),
+            resume_claude_sessions_prompt: root
+                .setting("resume-claude-sessions-prompt")
+                .and_then(|value| value.parsed(PROMPTS, prompt))
+                .unwrap_or_default(),
             input_method: root
                 .setting("input-method")
                 .and_then(|value| {
@@ -429,6 +437,14 @@ fn term(text: &str) -> Option<Option<String>> {
         {
             Some(Some(text.to_owned()))
         }
+        _ => None,
+    }
+}
+
+fn prompt(text: &str) -> Option<Option<String>> {
+    match text {
+        "" => Some(None),
+        _ if !text.chars().any(char::is_control) => Some(Some(text.to_owned())),
         _ => None,
     }
 }
@@ -700,6 +716,50 @@ mod tests {
             problems,
             ["1:33: resume-claude-sessions-on-start takes #true or #false"]
         );
+    }
+
+    // Exercises the resume-claude-sessions-prompt setting.
+    // Simulates a config without it, with a prompt that holds quotes and
+    // a backslash, with an empty one, with ones that hold a newline, a tab
+    // and an escape, with a number, and the example that the defaults
+    // print.
+    #[test]
+    fn reads_resume_claude_sessions_prompt() {
+        // It is unset by default.
+        let (settings, problems) = read("");
+        assert_eq!(settings.resume_claude_sessions_prompt, None);
+        assert_eq!(problems, Vec::<String>::new());
+        // A text is taken as it is, without a problem.
+        let (settings, problems) =
+            read(r#"resume-claude-sessions-prompt "go on, it's \\ \"done\"""#);
+        assert_eq!(
+            settings.resume_claude_sessions_prompt.as_deref(),
+            Some(r#"go on, it's \ "done""#)
+        );
+        assert_eq!(problems, Vec::<String>::new());
+        // An empty text is no prompt, without a problem.
+        let (settings, problems) = read(r#"resume-claude-sessions-prompt """#);
+        assert_eq!(settings.resume_claude_sessions_prompt, None);
+        assert_eq!(problems, Vec::<String>::new());
+        // A control character leaves it unset, and is reported at its
+        // place.
+        let wanted = "resume-claude-sessions-prompt takes text without control characters, such as \"continue\"";
+        for text in [r#""a\nb""#, r#""a\tb""#, r#""a\u{1b}b""#, "1"] {
+            let (settings, problems) = read(&format!("resume-claude-sessions-prompt {text}"));
+            assert_eq!(settings.resume_claude_sessions_prompt, None, "{text}");
+            assert_eq!(problems, [format!("1:31: {wanted}")], "{text}");
+        }
+        // The printed example, without its slashdash, is taken.
+        let printed = DEFAULTS.replace(
+            "/-resume-claude-sessions-prompt",
+            "resume-claude-sessions-prompt",
+        );
+        let (settings, problems) = read(&printed);
+        assert_eq!(
+            settings.resume_claude_sessions_prompt.as_deref(),
+            Some("continue")
+        );
+        assert_eq!(problems, Vec::<String>::new());
     }
 
     // Exercises the setting that takes text from input methods: auto
