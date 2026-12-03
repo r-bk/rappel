@@ -308,7 +308,7 @@ opens its list like on any other card.
 ## Progress
 
 - [x] Plan
-- [ ] The sampler
+- [x] The sampler
 - [ ] The graph shape
 - [ ] The panel
 - [ ] The app

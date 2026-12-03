@@ -1397,6 +1397,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rappel-sysmon"
+version = "0.10.0"
+dependencies = [
+ "rappel-config",
+ "tracing",
+]
+
+[[package]]
 name = "rappel-text"
 version = "0.10.0"
 dependencies = [
