@@ -557,7 +557,7 @@ impl Gpu {
                 }
             };
             let color = premultiplied(glyph.color);
-            let index = pass.layer.push(glyph_words(glyph, at, color, slot));
+            let index = pass.layer.push(&glyph_words(glyph, at, color, slot));
             match glyphs.last_mut() {
                 Some((last, range)) if *last == kind && range.end == index => range.end += 1,
                 _ => glyphs.push((kind, index..index + 1)),
@@ -615,7 +615,7 @@ impl Gpu {
         .into_iter()
         .max()
         .unwrap_or(0);
-        if Layer::bytes_for(largest) > self.max_buffer {
+        if self.shapes.under.bytes_for(largest) > self.max_buffer {
             return TOO_LARGE.into();
         }
         self.shapes.under.clear(&self.device, counts.under);
@@ -1164,7 +1164,7 @@ fn push_shape(
         return;
     }
     let [r, g, b, a] = premultiplied(color);
-    layer.push([
+    layer.push(&[
         (x as f32).to_bits(),
         (y as f32).to_bits(),
         (width as f32).to_bits(),

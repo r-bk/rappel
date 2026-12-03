@@ -1,7 +1,6 @@
 use std::ops::Range;
 
 pub(crate) const INSTANCE_WORDS: usize = 11;
-const INSTANCE_BYTES: u64 = (INSTANCE_WORDS * 4) as u64;
 const FIRST_INSTANCES: usize = 1024;
 const FIRST_SLOTS: usize = 256;
 
@@ -14,6 +13,8 @@ pub(crate) enum Kind {
 
 pub(crate) struct Layer {
     label: &'static str,
+    words: usize,
+    usage: wgpu::BufferUsages,
     buffer: wgpu::Buffer,
     capacity: usize,
     len: usize,
@@ -56,9 +57,21 @@ pub(crate) struct Runs {
 
 impl Layer {
     pub(crate) fn new(device: &wgpu::Device, label: &'static str) -> Self {
+        Layer::of(device, label, INSTANCE_WORDS, wgpu::BufferUsages::VERTEX)
+    }
+
+    pub(crate) fn of(
+        device: &wgpu::Device,
+        label: &'static str,
+        words: usize,
+        usage: wgpu::BufferUsages,
+    ) -> Self {
+        let usage = usage | wgpu::BufferUsages::COPY_DST;
         Layer {
             label,
-            buffer: instance_buffer(device, label, FIRST_INSTANCES),
+            words,
+            usage,
+            buffer: layer_buffer(device, label, usage, FIRST_INSTANCES * words),
             capacity: FIRST_INSTANCES,
             len: 0,
             from: 0,
@@ -78,19 +91,21 @@ impl Layer {
         self.len + count <= self.capacity
     }
 
-    pub(crate) fn bytes_for(count: usize) -> u64 {
-        (count.max(FIRST_INSTANCES) * 2) as u64 * INSTANCE_BYTES
+    pub(crate) fn bytes_for(&self, count: usize) -> u64 {
+        (count.max(FIRST_INSTANCES) * 2 * self.words * 4) as u64
     }
 
-    pub(crate) fn clear(&mut self, device: &wgpu::Device, count: usize) {
+    pub(crate) fn clear(&mut self, device: &wgpu::Device, count: usize) -> bool {
         let wanted = count.max(FIRST_INSTANCES) * 2;
-        if wanted > self.capacity {
-            self.buffer = instance_buffer(device, self.label, wanted);
+        let grown = wanted > self.capacity;
+        if grown {
+            self.buffer = layer_buffer(device, self.label, self.usage, wanted * self.words);
             self.capacity = wanted;
         }
         self.len = 0;
         self.from = 0;
         self.staged.clear();
+        grown
     }
 
     pub(crate) fn begin(&mut self) {
@@ -98,8 +113,9 @@ impl Layer {
         self.staged.clear();
     }
 
-    pub(crate) fn push(&mut self, words: [u32; INSTANCE_WORDS]) -> u32 {
-        self.staged.extend_from_slice(&words);
+    pub(crate) fn push<const N: usize>(&mut self, words: &[u32; N]) -> u32 {
+        debug_assert_eq!(N, self.words);
+        self.staged.extend_from_slice(words);
         self.len += 1;
         (self.len - 1) as u32
     }
@@ -109,7 +125,8 @@ impl Layer {
             return;
         }
         let bytes: Vec<u8> = self.staged.iter().flat_map(|w| w.to_ne_bytes()).collect();
-        queue.write_buffer(&self.buffer, self.from as u64 * INSTANCE_BYTES, &bytes);
+        let offset = (self.from * self.words * 4) as u64;
+        queue.write_buffer(&self.buffer, offset, &bytes);
     }
 }
 
@@ -190,11 +207,16 @@ fn extend(ranges: &mut Vec<Range<u32>>, range: Range<u32>) {
     }
 }
 
-fn instance_buffer(device: &wgpu::Device, label: &str, capacity: usize) -> wgpu::Buffer {
+fn layer_buffer(
+    device: &wgpu::Device,
+    label: &str,
+    usage: wgpu::BufferUsages,
+    words: usize,
+) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
-        size: capacity as u64 * INSTANCE_BYTES,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        size: words as u64 * 4,
+        usage,
         mapped_at_creation: false,
     })
 }
