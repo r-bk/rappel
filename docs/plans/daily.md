@@ -511,8 +511,8 @@ step adds settings that are to apply live and actions that are to get keys.
     (step 12). Vision 17 records the results. Vision 21 leaves this step
     for later. Step 8 of the parser plan has since measured the first
     three after M6, so the first frame of the emoji is what waits.
-15. **Check.** The maintainer works in rappel in place of Ptyxis. Vision
-    21 leaves this check for later.
+15. **Check.** The maintainer works in rappel in place of Ptyxis.
+    Checked by the maintainer.
 
 ## Crates
 
@@ -744,3 +744,4 @@ runs, and the reference client measured 3.1 to 3.8 ms.
 - [x] Color emoji from bitmaps
 - [x] Color emoji from COLR
 - [x] Blur
+- [x] Check
