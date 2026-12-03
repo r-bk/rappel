@@ -1,0 +1,14 @@
+[package]
+name = "rappel-sysmon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rappel-config = { path = "../rappel-config" }
+tracing.workspace = true
+
+[lints]
+workspace = true
