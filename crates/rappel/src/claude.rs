@@ -25,7 +25,13 @@ const RESUME: &str = "claude --resume";
 pub const RESUME_WAIT: Duration = Duration::from_secs(10);
 pub const RESUME_HOLD: Duration = Duration::from_secs(30);
 
-pub fn session(shell: u32) -> Option<String> {
+#[derive(Debug, PartialEq, Eq)]
+pub struct Session {
+    pub id: String,
+    pub name: Option<String>,
+}
+
+pub fn session(shell: u32) -> Option<Session> {
     let leader = busy::leader(shell).filter(|&leader| leader != shell)?;
     let start = start_time(&fs::read(format!("/proc/{leader}/stat")).ok()?)?;
     let dir = config_dir(std::env::var_os(CONFIG_VARIABLE), std::env::var_os("HOME"))?;
@@ -100,7 +106,7 @@ fn conversation_in(projects: &Path, id: &str) -> bool {
     is_uuid(id) && fs::read_dir(projects).is_ok_and(|dirs| dirs.flatten().any(found))
 }
 
-fn session_in(file: &[u8], pid: u32, start: u64) -> Option<String> {
+fn session_in(file: &[u8], pid: u32, start: u64) -> Option<Session> {
     let file: Value = serde_json::from_slice(file).ok()?;
     let started = match file.get("procStart")? {
         Value::String(text) => text.parse().ok()?,
@@ -111,7 +117,11 @@ fn session_in(file: &[u8], pid: u32, start: u64) -> Option<String> {
         && started == start
         && file.get("kind")?.as_str()? == INTERACTIVE
         && is_uuid(id);
-    found.then(|| id.to_owned())
+    let name = file.get("name").and_then(Value::as_str).map(str::to_owned);
+    found.then(|| Session {
+        id: id.to_owned(),
+        name,
+    })
 }
 
 #[cfg(test)]
@@ -133,14 +143,39 @@ mod tests {
     // number.
     #[test]
     fn takes_the_session_of_the_claude_code_that_leads_the_tab() {
+        let id = |file: &[u8]| session_in(file, 42, 7518).map(|session| session.id);
         assert_eq!(
-            session_in(&file(42, "\"7518\"", "interactive", ID), 42, 7518),
+            id(&file(42, "\"7518\"", "interactive", ID)),
             Some(ID.to_owned())
         );
         assert_eq!(
-            session_in(&file(42, "7518", "interactive", ID), 42, 7518),
+            id(&file(42, "7518", "interactive", ID)),
             Some(ID.to_owned())
         );
+    }
+
+    // Exercises the name of the session, which only the log shows.
+    // Simulates the file of a session that the user named, as Claude Code
+    // 2.1.335 writes it, one of a session without a name, and one whose
+    // name is not text.
+    #[test]
+    fn takes_the_name_of_the_session_when_the_file_has_one() {
+        let named = |name: &str| {
+            let mut text = file(42, "\"7518\"", "interactive", ID);
+            text.pop();
+            text.extend_from_slice(format!(r#","name":{name},"nameSource":"user"}}"#).as_bytes());
+            session_in(&text, 42, 7518).map(|session| session.name)
+        };
+        // A name in the file comes with the session.
+        assert_eq!(
+            named(r#""prometheus""#),
+            Some(Some("prometheus".to_owned()))
+        );
+        // A file without one, or with a name that is not text, still
+        // gives the session.
+        let unnamed = session_in(&file(42, "\"7518\"", "interactive", ID), 42, 7518);
+        assert_eq!(unnamed.map(|session| session.name), Some(None));
+        assert_eq!(named("7"), Some(None));
     }
 
     // Exercises the checks of a sessions file.

@@ -315,7 +315,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   ready within 10 s of the start of the tab (`RESUME_WAIT`). A read that
   finds no session in the first 30 s of the tab (`RESUME_HOLD`) keeps the
   restored one, so that a hide or a quit before Claude Code wrote its file
-  keeps it.
+  keeps it. The first read that finds the restored session ends the 30 s
+  and logs the session with the `name` of its file, which the tab does not
+  keep.
 - `search`, Ctrl+Shift+F by default, opens the search field over the tab
   that shows (`Finder` in `finder.rs`), which searches the terminal of
   that tab whenever its text or its options change. The field opens with

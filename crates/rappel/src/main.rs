@@ -2133,11 +2133,14 @@ fn first_tabs(
                 tab.claude_session = kept
                     .claude_session
                     .filter(|id| resume && claude::is_uuid(id) && claude::has_conversation(id));
-                if let Some(command) = tab
-                    .claude_session
-                    .as_deref()
-                    .and_then(claude::resume_command)
+                if let Some(id) = tab.claude_session.as_deref()
+                    && let Some(command) = claude::resume_command(id)
                 {
+                    tracing::info!(
+                        tab = tabs.len() + 1,
+                        session = %id,
+                        "rappel resumes the Claude Code session of a restored tab once its shell waits for input"
+                    );
                     let now = Instant::now();
                     tab.io.type_at_prompt(&command, now + claude::RESUME_WAIT);
                     tab.resumes_until = Some(now + claude::RESUME_HOLD);

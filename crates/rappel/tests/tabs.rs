@@ -8,8 +8,8 @@ use std::{
 };
 
 use common::{
-    APP_ID, BAND_LINE, configure, default_band, focused, lavapipe, logged, logs, rappel_window,
-    rgb, run, session, start_with,
+    APP_ID, BAND_LINE, configure, default_band, focused, lavapipe, logged, logged_line, logs,
+    rappel_window, rgb, run, session, start_with,
 };
 use rappel_harness::{Client, Frame, Session, TransientUnit};
 use rappel_store::Store;
@@ -620,7 +620,7 @@ fn keeps_the_claude_code_session_at_its_status_reports() {
 // conversation of its session as Claude Code does, and quits, then a
 // start of the user unit, hidden, whose restored tab resumes the session
 // once its shell turns bracketed paste on, as the line editor of bash
-// does at its prompt.
+// does at its prompt, and logs the session with the name of its file.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn resumes_the_claude_code_session_of_a_restored_tab() {
@@ -676,12 +676,29 @@ fn resumes_the_claude_code_session_of_a_restored_tab() {
                 .map(|_| ()))
         })
         .unwrap();
+    // The log tells which tab resumes the session, and the session with
+    // its name once Claude Code reports it.
+    let restored = format!("session={CLAUDE_SESSION}");
+    assert!(logged_line(session.dir(), &["tab=1", &restored]));
+    let named = [
+        "resumed its Claude Code session",
+        &restored,
+        "name=\"tabs-1a\"",
+    ];
+    session
+        .wait_for("the resumed session in the log", |session| {
+            Ok(logged_line(session.dir(), &named).then_some(()))
+        })
+        .unwrap();
     assert!(run(&mut session, "quit-again", &["quit"], None).success());
     session
         .wait_for("rappel to quit again", |_| {
             Ok(tabs.rappel.has_exited().then_some(()))
         })
         .unwrap();
+    // The later reads, as the quit keeps the tabs, log it no more.
+    let log = fs::read_to_string(session.dir().join("log/rappel")).unwrap();
+    assert_eq!(log.matches("resumed its Claude Code session").count(), 1);
 }
 
 // Exercises a confirmed rappel restart on GNOME Shell.
