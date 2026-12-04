@@ -118,6 +118,7 @@ pub struct QuestionColors {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonitorColors {
     pub background: Rgba,
+    pub popup: Rgba,
     pub ink: Rgba,
     pub shade: Rgba,
     pub line: Rgba,
@@ -417,8 +418,13 @@ fn monitor(scheme: ColorScheme, background: Rgba, line: Rgba) -> MonitorColors {
         ColorScheme::Dark => over(faded(Rgba::opaque(0, 0, 0), 0.4), background),
         ColorScheme::Light => over(faded(shade, 0.06), background),
     };
+    let popup = match scheme {
+        ColorScheme::Dark => hex(0x23_23_27),
+        ColorScheme::Light => hex(0xff_ff_ff),
+    };
     MonitorColors {
         background,
+        popup,
         ink,
         shade,
         line,

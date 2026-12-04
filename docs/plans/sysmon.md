@@ -205,13 +205,33 @@ Ten steps in seven pull requests, stacked.
    the columns of `free` first; from the network card the interfaces. The
    tab last picked in the list of the top card sets what the card ranks
    by, CPU at first.
+   - The list takes the look of the last mockup, the one of the list of
+     programs that the maintainer chose: a surface of its own, a border
+     and a glow in the hue of its tab, and three tabs, CPU, Memory and
+     Disk, in every list of programs. A list stays by the card that
+     opened it whatever tab is picked. The memory tab shows the columns
+     of `free` first, so the memory card opens on it.
+   - A list shows up to eight programs, each with its count of
+     processes, the value of the tab over a bar, as a share of the
+     first program, and the other value; the bar of disk splits into
+     read and written. The network list shows up to eight of the
+     interfaces that the card counts, with their rates. A note at the
+     bottom says what the list counts.
+   - Under the terminal the list opens above its card, and beside the
+     terminal next to it, inside the window. The open card gets a ring in
+     the hue of the list.
+   - Left out of the mockups: the bar of memory with its key, which the
+     card shows already, and the kind of each interface and the
+     interfaces that the card does not count, which the sampler does not
+     read.
 9. **app: show the top card and open the lists.** The `top` card, the
    click, and closing the list. The click asks `MonitorView::card_at`
    only while the panel shows, since the view keeps the cards of its
    last layout. The sampler moves to a thread of its own, which samples
    the machine, scans the programs while the top card shows or a list is
-   open, and sends each reading to the main loop. Vision 7 lists the
-   thread.
+   open, and sends each reading to the main loop. It reads memory while
+   a list shows its Memory tab too, for the columns of `free`, though the
+   memory card may not show. Vision 7 lists the thread.
 10. **changelog: record the top card and the lists of the cards.**
 
 Steps 1 and 2 are the first pull request, 3 the second, 4 the third, 5
@@ -326,6 +346,9 @@ opens its list like on any other card.
 | Memory of a program from `stat`, not `statm`         | Field 24 of `stat` holds the resident pages too, so a process costs one file less; the page size comes from `AT_PAGESZ` in `/proc/self/auxv` ([getauxval(3)](https://man7.org/linux/man-pages/man3/getauxval.3.html)), which the standard library does not give, and which `rustix::param::page_size` reads too but panics when it cannot ([auxv.rs](https://docs.rs/rustix/1.1.6/src/rustix/backend/linux_raw/param/auxv.rs.html)) |
 | Kernel threads left out                              | They are no programs that the user runs or can stop. Remembering their pids, so that their `stat` is read once, halved the time of a scan                                                                                                                                                                                                                                                                                           |
 | `comm` as the name of a program, not `cmdline`       | Reading `cmdline` takes the lock of the memory map of the process (`get_mm_cmdline` in [base.c](https://github.com/torvalds/linux/blob/v6.12/fs/proc/base.c), `__access_remote_vm` in [memory.c](https://github.com/torvalds/linux/blob/v6.12/mm/memory.c)), so a process stuck with it would stall the scan, and a process sets its `cmdline` to any length                                                                        |
+| The look of the lists from the last mockup           | The maintainer chose the list of programs of that mockup; the earlier mockups of the memory and network lists had another frame                                                                                                                                                                                                                                                                                                     |
+| The columns of `free` with the memory tab            | They are about memory, so they follow the tab, which the memory card opens on                                                                                                                                                                                                                                                                                                                                                       |
+| Bars of a list as shares of the first program        | As in the mockup, so that the first program fills its column whatever the measure                                                                                                                                                                                                                                                                                                                                                   |
 
 ## Hidden behaviour changes
 
@@ -374,5 +397,5 @@ opens its list like on any other card.
 - [x] The app
 - [x] Changelog
 - [x] The sampler of programs
-- [ ] The lists of the cards
+- [x] The lists of the cards
 - [ ] Checked by hand
