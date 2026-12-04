@@ -111,6 +111,7 @@ mod tests {
                 read: 4096.0,
                 written: 512.0,
             }),
+            interfaces: Vec::new(),
         }
     }
 

@@ -1011,6 +1011,7 @@ mod tests {
                     read: 3.0 * MIB,
                     written: 0.0,
                 }),
+                interfaces: Vec::new(),
             });
         }
         history

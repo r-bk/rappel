@@ -4,12 +4,15 @@ use std::{
     io::ErrorKind,
     os::unix::{ffi::OsStrExt, fs::FileExt},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Instant,
 };
 
 use tracing::warn;
 
-use crate::{Card, Io, Memory, Options, Program, Reading, Sampler, Traffic, programs::Programs};
+use crate::{
+    Card, Interface, Io, Memory, Options, Program, Reading, Sampler, Traffic, programs::Programs,
+};
 
 const SECTOR: u64 = 512;
 const KIB: u64 = 1024;
@@ -87,12 +90,18 @@ impl LinuxSampler {
         memory(self.meminfo.read(&mut self.buffer)?)
     }
 
-    fn read_network(&mut self, now: Instant) -> Option<Traffic> {
+    fn read_network(&mut self, now: Instant, each: &mut Vec<Interface>) -> Option<Traffic> {
+        each.clear();
         let Some(text) = self.net.read(&mut self.buffer) else {
             self.interfaces.forget();
             return None;
         };
-        let (received, sent) = self.interfaces.update(interfaces(text), now)?;
+        let total = self.interfaces.update(interfaces(text), now);
+        each.extend(self.interfaces.each().map(|(name, rates)| Interface {
+            name: name.clone(),
+            traffic: rates.map(|(received, sent)| Traffic { received, sent }),
+        }));
+        let (received, sent) = total?;
         Some(Traffic { received, sent })
     }
 
@@ -125,9 +134,10 @@ impl Sampler for LinuxSampler {
             None
         };
         reading.network = if options.shows(Card::Network) {
-            self.read_network(now)
+            self.read_network(now, &mut reading.interfaces)
         } else {
             self.interfaces.forget();
+            reading.interfaces.clear();
             None
         };
         reading.disk = if options.shows(Card::Disk) {
@@ -340,14 +350,17 @@ pub(crate) fn number(word: &[u8]) -> Option<u64> {
 
 struct Device {
     name: Box<[u8]>,
+    label: Option<Arc<str>>,
     counted: bool,
     counters: Option<(u64, u64)>,
+    moved: Option<(u64, u64)>,
 }
 
 struct Devices {
     dir: PathBuf,
     list: Vec<Device>,
     last: Option<Instant>,
+    seconds: Option<f64>,
 }
 
 impl Devices {
@@ -356,14 +369,29 @@ impl Devices {
             dir,
             list: Vec::new(),
             last: None,
+            seconds: None,
         }
     }
 
     fn forget(&mut self) {
         self.last = None;
+        self.seconds = None;
         for device in &mut self.list {
             device.counters = None;
+            device.moved = None;
         }
+    }
+
+    fn each(&mut self) -> impl Iterator<Item = (&Arc<str>, Option<(f64, f64)>)> {
+        let seconds = self.seconds;
+        let counted = self.list.iter_mut().filter(|device| device.counted);
+        counted.map(move |device| {
+            let rates = (device.moved.zip(seconds))
+                .map(|((a, b), seconds)| (a as f64 / seconds, b as f64 / seconds));
+            let Device { name, label, .. } = device;
+            let label = label.get_or_insert_with(|| String::from_utf8_lossy(name).into());
+            (&*label, rates)
+        })
     }
 
     fn update<'t>(
@@ -377,19 +405,21 @@ impl Devices {
         }
         let (mut first, mut second) = (0u64, 0u64);
         for (device, (_, a, b)) in self.list.iter_mut().zip(entries) {
+            device.moved = (device.counters)
+                .map(|(old_a, old_b)| (a.saturating_sub(old_a), b.saturating_sub(old_b)));
             if device.counted
-                && let Some((old_a, old_b)) = device.counters
+                && let Some((moved_a, moved_b)) = device.moved
             {
-                first = first.saturating_add(a.saturating_sub(old_a));
-                second = second.saturating_add(b.saturating_sub(old_b));
+                first = first.saturating_add(moved_a);
+                second = second.saturating_add(moved_b);
             }
             device.counters = Some((a, b));
         }
-        let last = self.last.replace(now)?;
-        let seconds = now.checked_duration_since(last)?.as_secs_f64();
-        if seconds == 0.0 {
-            return None;
-        }
+        let last = self.last.replace(now);
+        self.seconds = (last.and_then(|last| now.checked_duration_since(last)))
+            .map(|elapsed| elapsed.as_secs_f64())
+            .filter(|&seconds| seconds > 0.0);
+        let seconds = self.seconds?;
         Some((first as f64 / seconds, second as f64 / seconds))
     }
 
@@ -401,12 +431,14 @@ impl Devices {
                 Some(index) => old.swap_remove(index),
                 None => Device {
                     name: name.into(),
+                    label: None,
                     counted: self
                         .dir
                         .join(OsStr::from_bytes(name))
                         .join("device")
                         .exists(),
                     counters: None,
+                    moved: None,
                 },
             };
             self.list.push(device);
@@ -672,6 +704,13 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
         assert_eq!(reading.cores, [1.0, 0.0]);
         let network = reading.network.unwrap();
         assert_eq!((network.received, network.sent), (1_000_000.0, 500_000.0));
+        // Each physical interface has its own rates, and the others are
+        // left out of the list too.
+        let eth0 = Interface {
+            name: "eth0".into(),
+            traffic: Some(network),
+        };
+        assert_eq!(reading.interfaces, [eth0]);
         let disk = reading.disk.unwrap();
         assert_eq!((disk.read, disk.written), (2000.0 * 512.0, 500.0 * 512.0));
         // After a reset the next sample has no share and no rates again.
@@ -679,6 +718,7 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
         sampler.read(&per_core(), start + Duration::from_secs(3), &mut reading);
         assert_eq!(reading.cpu, None);
         assert_eq!((reading.network, reading.disk), (None, None));
+        assert_eq!(reading.interfaces[0].traffic, None);
     }
 
     // Exercises the sampler when the devices change between samples.
@@ -705,9 +745,15 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
             start + Duration::from_secs(1),
             &mut reading,
         );
-        // Neither the new counter nor the one that went back counts.
+        // Neither the new counter nor the one that went back counts, and
+        // the new interface has no rates of its own yet.
         let network = reading.network.unwrap();
         assert_eq!((network.received, network.sent), (0.0, 0.0));
+        let usb0 = reading
+            .interfaces
+            .iter()
+            .find(|found| &*found.name == "usb0");
+        assert_eq!(usb0.unwrap().traffic, None);
         // The next sample counts what moved on both.
         tree.write(
             "proc/net/dev",
@@ -721,6 +767,15 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
         );
         let network = reading.network.unwrap();
         assert_eq!((network.received, network.sent), (30.0, 10.0));
+        // The list gives each interface its own rates.
+        let rates: Vec<_> = (reading.interfaces.iter())
+            .map(|interface| (&*interface.name, interface.traffic))
+            .collect();
+        let traffic = |received, sent| Some(Traffic { received, sent });
+        assert_eq!(
+            rates,
+            [("eth0", traffic(20.0, 0.0)), ("usb0", traffic(10.0, 10.0))]
+        );
     }
 
     // Exercises the scan of programs through the sampler.
@@ -775,6 +830,7 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
         assert!(reading.memory.is_some());
         assert_eq!(reading.cpu, None);
         assert_eq!((reading.network, reading.disk), (None, None));
+        assert!(reading.interfaces.is_empty());
         // Without the cores only the total share is read.
         let options = Options::default();
         sampler.read(&options, start + Duration::from_secs(2), &mut reading);
