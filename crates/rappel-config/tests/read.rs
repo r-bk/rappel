@@ -263,6 +263,23 @@ fn reports_values_that_the_caller_refuses() {
     );
 }
 
+// Exercises a problem that the caller finds in a value of the right kind.
+// Simulates two settings that must rise in order, given as properties on
+// the line of their group, where the second is not above the first.
+#[test]
+fn reports_a_problem_at_the_place_of_a_value() {
+    // Read both settings, then report the second at its place.
+    let config = Config::parse(b"levels low=70 high=60\n");
+    let group = config.root().group("levels");
+    let low = group.setting("low").unwrap();
+    let high = group.setting("high").unwrap();
+    assert_eq!(low.integer(1..=100), Some(70));
+    assert_eq!(high.integer(1..=100), Some(60));
+    high.report("high takes a value above low");
+    // Check that the problem points at the setting and not at its group.
+    assert_eq!(messages(&config), ["1:15: high takes a value above low"]);
+}
+
 // Exercises names that no reader asks for.
 // Simulates misspelled settings at the top level, as a property and as a
 // child node of a group, and a group that rappel does not have, beside
