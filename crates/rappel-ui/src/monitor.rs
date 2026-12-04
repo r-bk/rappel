@@ -768,12 +768,16 @@ fn after_line(look: &Look, out: &mut Out, (label, value): (usize, usize), inner:
     }
 }
 
-fn segments(look: &Look, out: &mut Out, frame: Frame, colors: impl Fn(usize) -> Rgba) {
+fn segments(
+    out: &mut Out,
+    frame: Frame,
+    (count, gap): (usize, i32),
+    colors: impl Fn(usize) -> Rgba,
+) {
     if frame.width <= 0 || frame.height <= 0 {
         return;
     }
-    let gap = look.px(2.0);
-    let count = SEGMENTS as i32;
+    let count = i32::try_from(count).unwrap_or(i32::MAX);
     for index in 0..count {
         let start = frame.x + index * (frame.width + gap) / count;
         let end = frame.x + (index + 1) * (frame.width + gap) / count - gap;
