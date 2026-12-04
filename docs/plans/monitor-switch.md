@@ -1,6 +1,6 @@
 # A switch for the system monitor
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -50,5 +50,4 @@ on the first, and the tag `0.11.1` on it, as the maintainer asked.
 
 - [x] Plan
 - [x] The setting
-- [ ] Changelog
-- [ ] Sealed as 0.11.1
+- [x] Changelog

@@ -3,6 +3,23 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **A switch for the system monitor.** `enabled #false` in the
+  `system-monitor` group turns the panel off: it does not show, whatever
+  `show` says, and rappel runs no thread that samples for it.
+  `Ctrl+Shift+M` then does nothing, and `unbind "Ctrl+Shift+M"` in `keys`
+  gives the key to the programs in the terminal. A change of it in the
+  file applies at once.
+
+  ```kdl
+  system-monitor {
+      enabled #false
+  }
+  ```
+
 ## [0.11.0] - 2026-12-04
 
 ### Added
