@@ -114,12 +114,14 @@ Ten steps in seven pull requests, stacked.
      where the columns of `free` overlap; a bar of used swap when there
      is swap; and the available memory and the swap as text. Its list
      (step 8) starts with the columns of `free`, for memory and swap.
-   - Network and disk: a mirrored graph, receive or read above the middle,
-     send or write below, both scaled to the larger of the two. The top
-     of the scale is the largest rate in the history rounded up to a step
-     of 1, 2 or 5, so that it moves in steps and not with every sample,
-     and at least 1 KiB/s, so that a few bytes on an idle link do not
-     fill the card.
+   - Network and disk: a mirrored graph, send or read above the middle,
+     receive or write below, both scaled to the larger of the two. Send
+     sits above since its arrow points up, and receive below with its
+     arrow down (the maintainer, 2026-12-04); the card names them in
+     that order. The top of the scale is the largest rate in the history
+     rounded up to a step of 1, 2 or 5, so that it moves in steps and not
+     with every sample, and at least 1 KiB/s, so that a few bytes on an
+     idle link do not fill the card.
    - Units scale in steps of 1024: B, KiB, MiB, GiB, TiB. Both rates of
      a network or disk card take the unit of the largest rate in the
      history, so that the unit does not change with every sample (the

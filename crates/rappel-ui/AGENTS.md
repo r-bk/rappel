@@ -280,11 +280,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     levels past them, a bar of used swap when there is swap, and the
     available memory and the swap as text, the swap left out when the two
     do not fit side by side.
-  - Network and disk show a mirrored graph: received or read grows up to
-    the middle, sent or written down from it, both up to the largest rate
-    of the history rounded up to 1, 2 or 5 of its unit, at least 1 KiB/s,
-    so that the scale moves in steps. Both rates take the unit of that
-    largest rate, so that the unit does not change with every sample.
+  - Network and disk show a mirrored graph: sent or read grows up to the
+    middle, received or written down from it, so that the arrows of sent
+    and received point the way their graphs grow, and the values come in
+    that order. Both grow up to the largest rate of the history rounded
+    up to 1, 2 or 5 of its unit, at least 1 KiB/s, so that the scale
+    moves in steps. Both rates take the unit of that largest rate, so
+    that the unit does not change with every sample.
   - Values scale in steps of 1024, B, KiB, MiB, GiB and TiB, whole in
     bytes or from 10 up and with one decimal below, and a value that the
     first sample lacks is a dash. A graph keeps 1 px above its top and
