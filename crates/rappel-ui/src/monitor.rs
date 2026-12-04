@@ -303,6 +303,7 @@ pub struct MonitorView {
     open: Option<(Card, MonitorRank)>,
     data: Data,
     damaged: bool,
+    fresh: bool,
     shown: Option<Shown>,
     top: i32,
     out: Out,
@@ -317,6 +318,7 @@ impl MonitorView {
             open: None,
             data: Data::default(),
             damaged: true,
+            fresh: false,
             shown: None,
             top: 0,
             out: Out::default(),
@@ -400,13 +402,13 @@ impl MonitorView {
         self.damaged = true;
     }
 
-    pub fn row(
+    pub fn lay_out(
         &mut self,
         (fonts, mono): (&mut Fonts, &mut Fonts),
         scale: f64,
         (left, top): (i32, i32),
         size: (u32, u32),
-    ) -> Result<Row<'_>, Error> {
+    ) -> Result<(), Error> {
         let shown = Shown {
             fonts: (fonts.id(), mono.id()),
             scale,
@@ -422,7 +424,7 @@ impl MonitorView {
         if damaged {
             self.shown = None;
             self.out.clear();
-            self.lay_out((fonts, mono), scale, size)?;
+            self.build((fonts, mono), scale, size)?;
             let out = &mut self.out;
             out.texts.emit(&mut out.glyphs);
             out.layer.shift(left);
@@ -441,21 +443,26 @@ impl MonitorView {
             self.shown = Some(shown);
             self.damaged = false;
         }
+        self.fresh = damaged;
+        Ok(())
+    }
+
+    pub fn row(&self) -> Row<'_> {
         let out = &self.out;
-        Ok(Row {
+        Row {
             id: ID,
-            y: top,
-            damaged,
+            y: self.top,
+            damaged: self.fresh,
             backgrounds: &out.layer.fills,
             corners: &out.layer.corners,
             glyphs: &out.glyphs,
             decorations: &[],
             graphs: &out.graphs,
             samples: &out.samples,
-        })
+        }
     }
 
-    fn lay_out(
+    fn build(
         &mut self,
         fonts: (&mut Fonts, &mut Fonts),
         scale: f64,
@@ -1213,6 +1220,19 @@ mod tests {
     use super::*;
     use crate::{FontSpec, Theme};
 
+    impl MonitorView {
+        fn lay_out_row(
+            &mut self,
+            fonts: (&mut Fonts, &mut Fonts),
+            scale: f64,
+            place: (i32, i32),
+            size: (u32, u32),
+        ) -> Result<Row<'_>, Error> {
+            self.lay_out(fonts, scale, place, size)?;
+            Ok(self.row())
+        }
+    }
+
     const MIB: f64 = 1024.0 * 1024.0;
     const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -1470,7 +1490,7 @@ mod tests {
         // share of all cores, of the inner width of the card, 1246 px.
         let mut view = top_view(MonitorLook::default());
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         let bars = fills_of(&row, mixed(colors.cpu[0], 0.4, surface));
         let bars: Vec<_> = bars.into_iter().filter(|bar| bar.3 == 10).collect();
@@ -1483,7 +1503,7 @@ mod tests {
         // fills the card.
         view.set_top(MonitorRank::Memory, &programs());
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         let bars = fills_of(&row, mixed(colors.memory, 0.4, surface));
         let bars: Vec<_> = bars.into_iter().filter(|bar| bar.3 == 10).collect();
@@ -1498,7 +1518,7 @@ mod tests {
             ..MonitorLook::default()
         });
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         let lit = fills_of(&row, colors.cpu[0]);
         let rows: Vec<_> = [25, 36, 47]
@@ -1514,7 +1534,7 @@ mod tests {
             ..MonitorLook::default()
         });
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         assert_eq!(
             frames(&row),
@@ -1529,7 +1549,7 @@ mod tests {
         view.set_top(MonitorRank::Cpu, &long);
         view.set_side(MonitorSide::Left);
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 400))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 400))
             .unwrap();
         let mut first: Vec<_> = (row.glyphs.iter())
             .filter(|glyph| (23..33).contains(&glyph.y))
@@ -1548,7 +1568,7 @@ mod tests {
                 ..MonitorLook::default()
             });
             let row = view
-                .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
+                .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
                 .unwrap();
             assert!(row.graphs.is_empty(), "{theme:?}");
             assert!(row.glyphs.len() > 20, "{theme:?}");
@@ -1565,7 +1585,7 @@ mod tests {
             });
             view.set_top(MonitorRank::Cpu, &[]);
             let row = view
-                .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+                .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
                 .unwrap();
             let below = row.glyphs.iter().filter(|glyph| glyph.y > 20);
             let drawn = below.filter(|glyph| glyph.bitmap.width > 0).count();
@@ -1578,7 +1598,7 @@ mod tests {
             ..MonitorLook::default()
         });
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (150, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (150, 64))
             .unwrap();
         let lit = fills_of(&row, colors.cpu[0]);
         assert!(lit.iter().all(|fill| fill.3 != 6), "{lit:?}");
@@ -1587,7 +1607,7 @@ mod tests {
         assert!(row.glyphs.iter().all(inside));
         // Wide enough, the meter is back.
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (220, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (220, 64))
             .unwrap();
         let lit = fills_of(&row, colors.cpu[0]);
         assert!(lit.iter().any(|fill| fill.3 == 6), "{lit:?}");
@@ -1664,7 +1684,7 @@ mod tests {
         let mut view = view(MonitorLook::default(), &history, &options(false));
         // Before the first layout no card is anywhere.
         assert_eq!(view.card_at((20, 120)), None);
-        view.row((&mut fonts, &mut mono), 1.0, (0, 100), (1280, 64))
+        view.lay_out_row((&mut fonts, &mut mono), 1.0, (0, 100), (1280, 64))
             .unwrap();
         // A point on a card gives it and its box in the window, and a
         // point between two cards gives none.
@@ -1684,7 +1704,7 @@ mod tests {
         // In a column 150 px tall the third card does not fit, and no
         // card is under its place.
         view.set_side(MonitorSide::Left);
-        view.row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 150))
+        view.lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 150))
             .unwrap();
         assert_eq!(
             view.card_at((20, 70)).map(|(card, _)| card),
@@ -1693,7 +1713,7 @@ mod tests {
         assert_eq!(view.card_at((20, 140)), None);
         // The top card is found like any other.
         let mut view = top_view(MonitorLook::default());
-        view.row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+        view.lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         assert_eq!(
             view.card_at((20, 20)).map(|(card, _)| card),
@@ -1714,7 +1734,7 @@ mod tests {
         let mut view = view(MonitorLook::default(), &history, &options(false));
         // Before the first layout no card has a box.
         assert_eq!(view.card_area(Card::Cpu), None);
-        view.row((&mut fonts, &mut mono), 1.0, (0, 100), (1280, 64))
+        view.lay_out_row((&mut fonts, &mut mono), 1.0, (0, 100), (1280, 64))
             .unwrap();
         // Each card gives the box in the window that a point on it gives.
         let cpu = Area {
@@ -1731,7 +1751,7 @@ mod tests {
         // In a column 150 px tall the third card does not fit, and has no
         // box, while the second keeps one.
         view.set_side(MonitorSide::Left);
-        view.row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 150))
+        view.lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 150))
             .unwrap();
         assert!(view.card_area(Card::Memory).is_some());
         assert_eq!(view.card_area(Card::Network), None);
@@ -1762,7 +1782,7 @@ mod tests {
             let mut view = view(look, &history, &options(false));
             let mut fills = |view: &mut MonitorView, color: Rgba| {
                 let row = view
-                    .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+                    .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
                     .unwrap();
                 (row.damaged, fills_of(&row, color))
             };
@@ -2037,7 +2057,7 @@ mod tests {
         let mut view = view(MonitorLook::default(), &history, &options(false));
         let colors = colors(ColorScheme::Dark);
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 100), (1280, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 100), (1280, 64))
             .unwrap();
         // One row, at the top it is given.
         assert_eq!((row.id, row.y, row.damaged), (19, 100, true));
@@ -2139,7 +2159,7 @@ mod tests {
         let mut view = view(MonitorLook::default(), &history, &options(false));
         let mut ends = |width: u32| {
             let row = view
-                .row((&mut fonts, &mut mono), 1.0, (0, 0), (width, 64))
+                .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (width, 64))
                 .unwrap();
             let under = (row.glyphs.iter()).filter(|glyph| glyph.y > 35);
             let ends = under.map(|glyph| (glyph.x, glyph.x + glyph.bitmap.width as i32));
@@ -2175,7 +2195,7 @@ mod tests {
         let mut view = view(look, &history, &options(true));
         let colors = colors(ColorScheme::Dark);
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         // The cards sink into the panel, with corners of 6 px.
         assert!(
@@ -2253,7 +2273,7 @@ mod tests {
             ..look
         });
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
             .unwrap();
         let graph = &row.graphs[0];
         assert_eq!((graph.y, graph.height), (8, 16));
@@ -2269,7 +2289,7 @@ mod tests {
         // At scale 2 the cells double.
         view.set_look(look);
         let row = view
-            .row((&mut fonts, &mut mono), 2.0, (0, 0), (2560, 128))
+            .lay_out_row((&mut fonts, &mut mono), 2.0, (0, 0), (2560, 128))
             .unwrap();
         assert!(matches!(
             row.graphs[0].style,
@@ -2302,7 +2322,7 @@ mod tests {
         let colors = colors(ColorScheme::Dark);
         let background = colors.background;
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         // Every graph is clipped to its card, with corners of 10 px.
         let clips: Vec<_> = (row.graphs.iter())
@@ -2400,7 +2420,7 @@ mod tests {
         // which would cover the value.
         let mut side = |view: &mut MonitorView, width: u32, (left, right): (i32, i32)| {
             let row = view
-                .row((&mut fonts, &mut mono), 1.0, (0, 0), (width, 64))
+                .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (width, 64))
                 .unwrap();
             let glyphs = row.glyphs.iter();
             glyphs
@@ -2416,14 +2436,14 @@ mod tests {
             ..look
         });
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
             .unwrap();
         assert_eq!(frames(&row)[0], (8, 6, 356, 22));
         assert_eq!(row.graphs[0].clip.unwrap().radius, 6);
         // A panel 20 px from the left of the window moves the clips with
         // their graphs.
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (20, 0), (1280, 32))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (20, 0), (1280, 32))
             .unwrap();
         assert_eq!(frames(&row)[0], (28, 6, 356, 22));
         assert!(row.graphs.iter().all(|graph| {
@@ -2447,7 +2467,7 @@ mod tests {
         view.set_side(MonitorSide::Left);
         assert_eq!(MonitorView::width(1.0), 240);
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 400))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 400))
             .unwrap();
         // The line runs down the edge that meets the terminal.
         let line = row.backgrounds[0];
@@ -2470,13 +2490,13 @@ mod tests {
         );
         // A column too short for a card leaves it out.
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 130))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 130))
             .unwrap();
         assert_eq!(frames(&row), [(17, 28, 206, 26)]);
         // On the right of the terminal the line runs down the left edge.
         view.set_side(MonitorSide::Right);
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 400))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 400))
             .unwrap();
         let line = row.backgrounds[0];
         assert_eq!((line.x, line.y, line.width, line.height), (0, 0, 1, 400));
@@ -2503,14 +2523,14 @@ mod tests {
                 // Lay the panel out along the top of the window.
                 let size = (1280, MonitorView::height(1.0, compact));
                 let row = view
-                    .row((&mut fonts, &mut mono), 1.0, (0, 0), size)
+                    .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), size)
                     .unwrap();
                 let (what, wide) = (format!("{theme:?}, compact {compact}"), row.glyphs.len());
                 assert_ne!(wide, 0, "{what}");
                 // Lay it out again in a column on the left of the terminal.
                 view.set_side(MonitorSide::Left);
                 let row = view
-                    .row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 400))
+                    .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 400))
                     .unwrap();
                 // The column drops no text that the window shows, and
                 // every graph lies inside the cards, 8 px from the sides.
@@ -2535,7 +2555,7 @@ mod tests {
         let mut view = view(MonitorLook::default(), &history, &options(true));
         let colors = colors(ColorScheme::Dark);
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         // The CPU graph makes room for a strip of 5 px with a bar per
         // core, as tall as its load, at least 1 px, in the color of its
@@ -2558,7 +2578,7 @@ mod tests {
         };
         view.set_look(look);
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
             .unwrap();
         assert_eq!(MonitorView::height(1.0, true), 32);
         let cpu = &row.graphs[0];
@@ -2585,7 +2605,7 @@ mod tests {
         let mut view = view(MonitorLook::default(), &history, &options(false));
         let mut damaged = |view: &mut MonitorView| {
             let row = view
-                .row((&mut fonts, &mut mono), 1.0, (0, 0), (800, 64))
+                .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (800, 64))
                 .unwrap();
             (row.damaged, row.backgrounds[0], row.backgrounds.len())
         };
@@ -2636,7 +2656,7 @@ mod tests {
         });
         let mut view = view(MonitorLook::default(), &history, &options(true));
         let row = view
-            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         // Every graph is there, with no samples, and the values are
         // written.
