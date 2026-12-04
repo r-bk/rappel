@@ -35,10 +35,10 @@ const COLUMN_GAP: f64 = 12.0;
 const COUNT_GAP: f64 = 4.0;
 const BAR: f64 = 3.0;
 const ROWS: usize = 8;
-const FREE_LABEL: f64 = 40.0;
-const FREE_HEAD: f64 = 16.0;
-const FREE_ROW: f64 = 20.0;
-const FREE_BOTTOM: f64 = 8.0;
+const TABLE_LABEL: f64 = 40.0;
+const TABLE_HEAD: f64 = 16.0;
+const TABLE_ROW: f64 = 20.0;
+const TABLE_BOTTOM: f64 = 8.0;
 const NOTE_TOP: f64 = 2.0;
 const NOTE_LINE: f64 = 16.0;
 const BORDER: f64 = 0.45;
@@ -66,12 +66,12 @@ const HEADER: Font = Font {
     px: 11.0,
     style: FontStyle::Bold,
 };
-const FREE: Font = Font {
+const TABLE: Font = Font {
     mono: false,
     px: 12.5,
     style: FontStyle::Regular,
 };
-const FREE_BOLD: Font = Font {
+const TABLE_BOLD: Font = Font {
     mono: false,
     px: 12.5,
     style: FontStyle::Bold,
@@ -101,6 +101,8 @@ struct Shown {
     scale: f64,
     place: ListPlace,
 }
+
+type Cell = Option<(Font, String, Rgba)>;
 
 struct Builder<'a> {
     scale: f64,
@@ -199,64 +201,78 @@ impl Builder<'_> {
         tabs
     }
 
-    fn free(&mut self, memory: &Memory, (left, right): (i32, i32), mut y: i32) -> i32 {
+    fn free(&mut self, memory: &Memory, text: (i32, i32), y: i32) -> i32 {
         let unit = memory_unit(memory);
-        let label = self.px(FREE_LABEL);
+        let ink = self.colors.ink;
+        let cell = |index: usize, value: u64| {
+            let font = if matches!(index, 1 | 5) {
+                TABLE_BOLD
+            } else {
+                TABLE
+            };
+            Some((font, gib(value, unit), ink))
+        };
+        let mem = [
+            memory.total,
+            memory.used,
+            memory.free,
+            memory.shared,
+            memory.buff_cache,
+            memory.available,
+        ];
+        let mut rows = vec![("Mem", std::array::from_fn(|index| cell(index, mem[index])))];
+        if memory.swap_total > 0 {
+            let free = memory.swap_total.saturating_sub(memory.swap_used);
+            let swap = [memory.swap_total, memory.swap_used, free];
+            let cells = std::array::from_fn(|index| {
+                let value = swap.get(index)?;
+                cell(index, *value)
+            });
+            rows.push(("Swap", cells));
+        }
+        self.table((UNITS[unit], FREE_COLUMNS), &rows, text, y)
+    }
+
+    fn table<const N: usize>(
+        &mut self,
+        (corner, columns): (&str, [&str; N]),
+        rows: &[(&str, [Cell; N])],
+        (left, right): (i32, i32),
+        mut y: i32,
+    ) -> i32 {
+        let label = self.px(TABLE_LABEL);
         let gap = self.px(SPACE);
-        let count = FREE_COLUMNS.len() as i32;
+        let count = N as i32;
         let room = right - left - label - count * gap;
         let edge = |index: i32| left + label + (index + 1) * gap + (index + 1) * room / count;
         let spacing = HEADER.px * TRACKING * self.scale;
         let dim = self.shade(0.6);
-        let middle = (y, self.px(FREE_HEAD));
+        let middle = (y, self.px(TABLE_HEAD));
         self.texts.run(left, false, middle, (left, right));
-        self.texts.add(HEADER, UNITS[unit], dim, (0.0, spacing));
-        for (index, name) in (0..).zip(FREE_COLUMNS) {
+        self.texts.add(HEADER, corner, dim, (0.0, spacing));
+        for (index, name) in (0..).zip(columns) {
             self.texts.run(edge(index), true, middle, (left, right));
             self.texts.add(HEADER, name, dim, (0.0, spacing));
         }
-        y += self.px(FREE_HEAD);
-        let mut rows = vec![(
-            "Mem",
-            [
-                Some(memory.total),
-                Some(memory.used),
-                Some(memory.free),
-                Some(memory.shared),
-                Some(memory.buff_cache),
-                Some(memory.available),
-            ],
-        )];
-        if memory.swap_total > 0 {
-            let free = memory.swap_total.saturating_sub(memory.swap_used);
-            let swap = [Some(memory.swap_total), Some(memory.swap_used), Some(free)];
-            rows.push(("Swap", [swap[0], swap[1], swap[2], None, None, None]));
-        }
-        for (name, values) in rows {
-            let middle = (y, self.px(FREE_ROW));
+        y += self.px(TABLE_HEAD);
+        for (name, cells) in rows {
+            let middle = (y, self.px(TABLE_ROW));
             let color = self.shade(0.8);
-            self.text((left, false), middle, (left, right), (FREE, name, color));
-            for (index, value) in (0..).zip(values) {
-                let Some(value) = value else {
+            self.text((left, false), middle, (left, right), (TABLE, name, color));
+            for (index, cell) in (0..).zip(cells) {
+                let Some((font, text, color)) = cell else {
                     continue;
                 };
-                let font = if matches!(index, 1 | 5) {
-                    FREE_BOLD
-                } else {
-                    FREE
-                };
-                let text = gib(value, unit);
-                let ink = self.colors.ink;
                 self.text(
                     (edge(index), true),
                     middle,
                     (left, right),
-                    (font, &text, ink),
+                    (*font, text, *color),
                 );
             }
-            y += self.px(FREE_ROW);
+            y += self.px(TABLE_ROW);
         }
-        y += self.px(FREE_BOTTOM);
+        y += self.px(TABLE_BOTTOM);
         let line = self.px(1.0).max(1);
         let color = self.surface(0.08);
         self.layer.fill((left, y), (right - left, line), color);
