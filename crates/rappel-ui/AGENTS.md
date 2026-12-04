@@ -304,7 +304,7 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     value. When compact, the programs and their values follow the label
     on its one line, without bars.
   - `card_at` gives the card under a point of the window and its box,
-    from the last layout.
+    and `card_area` the box of a card, both from the last layout.
   - `set_open` rings the card whose list is open, 1 px out, in the hue
     of the list: that of its tab, or the blue of received for the
     network card.

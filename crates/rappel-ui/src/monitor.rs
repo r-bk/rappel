@@ -348,19 +348,30 @@ impl MonitorView {
     }
 
     pub fn card_at(&self, (x, y): (i32, i32)) -> Option<(Card, Area)> {
-        self.shown?;
         let y = y - self.top;
-        let mut cards = self.out.cards.iter();
-        let (card, frame) = cards.find(|(_, frame)| {
+        let (card, frame) = self.laid_out().find(|(_, frame)| {
             (frame.x..frame.right()).contains(&x) && (frame.y..frame.bottom()).contains(&y)
         })?;
-        let area = Area {
+        Some((card, self.area(frame)))
+    }
+
+    pub fn card_area(&self, card: Card) -> Option<Area> {
+        let (_, frame) = self.laid_out().find(|&(laid, _)| laid == card)?;
+        Some(self.area(frame))
+    }
+
+    fn laid_out(&self) -> impl Iterator<Item = (Card, Frame)> + '_ {
+        let cards = self.shown.map(|_| &self.out.cards);
+        cards.into_iter().flatten().copied()
+    }
+
+    fn area(&self, frame: Frame) -> Area {
+        Area {
             x: frame.x,
             y: frame.y + self.top,
             width: frame.width.max(0) as u32,
             height: frame.height.max(0) as u32,
-        };
-        Some((*card, area))
+        }
     }
 
     pub fn set_history(&mut self, history: &History, options: &Options) {
@@ -1688,6 +1699,42 @@ mod tests {
             view.card_at((20, 20)).map(|(card, _)| card),
             Some(Card::Top)
         );
+    }
+
+    // Exercises the box of a card found by its name.
+    // Simulates the four cards in a panel 1280 px wide at the top 100 of
+    // the window, then in a column too short for the third one; skipped
+    // when fontconfig is missing.
+    #[test]
+    fn finds_the_box_of_a_card() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let history = history(&[0.2, 0.5], &[], 8 * GIB);
+        let mut view = view(MonitorLook::default(), &history, &options(false));
+        // Before the first layout no card has a box.
+        assert_eq!(view.card_area(Card::Cpu), None);
+        view.row((&mut fonts, &mut mono), 1.0, (0, 100), (1280, 64))
+            .unwrap();
+        // Each card gives the box in the window that a point on it gives.
+        let cpu = Area {
+            x: 8,
+            y: 106,
+            width: 354,
+            height: 52,
+        };
+        assert_eq!(view.card_area(Card::Cpu), Some(cpu));
+        let network = view.card_at((600, 157)).map(|(_, area)| area);
+        assert_eq!(view.card_area(Card::Network), network);
+        // A card that the options leave out has no box.
+        assert_eq!(view.card_area(Card::Top), None);
+        // In a column 150 px tall the third card does not fit, and has no
+        // box, while the second keeps one.
+        view.set_side(MonitorSide::Left);
+        view.row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 150))
+            .unwrap();
+        assert!(view.card_area(Card::Memory).is_some());
+        assert_eq!(view.card_area(Card::Network), None);
     }
 
     // Exercises the ring around the card whose list is open.
