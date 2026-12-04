@@ -357,6 +357,23 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     85%, and compact values 12.5 px bold. The top card is tinted with
     its hue, and its bars are solid graphs from its left edge at 75%,
     under rows of 10.5 px bold text.
+- `MonitorListView` draws the list that a card opens
+  (`docs/plans/sysmon.md`, step 8) as a popup of two rows, its frame and
+  its content. The frame is 470 px wide with corners of 12 px, in the
+  popup color of `Theme::monitor`, with a border of 1 px in the hue of
+  the list at 45% and a glow of 18 px at 18%. The hue is that of the
+  tab, or the blue of received for the network list. The list lies 6 px
+  from the card: under it when the panel is above the terminal, above it
+  when below, beside it in a column, and always inside its bounds. A list
+  of programs has three tabs, CPU, Memory and Disk, each with a dot in
+  its hue, then up to eight programs by the measure of the tab: the name
+  and the count of processes, the value of the tab over a bar of 3 px, a
+  share of the first program, and the other value, CPU and memory for
+  each other, read and written for disk, whose bar splits into the two.
+  The memory tab shows the columns of `free` first, in the unit of the
+  total. The network list shows up to eight of the interfaces that the
+  card counts. A note at the bottom, wrapped to the width, says what the
+  list counts. `hit` gives the tab under a point.
 - `Theme::monitor` gives the panel a color per metric: teal for CPU,
   amber and red for its levels, violet for memory, blue and orange for
   received and sent, green and pink for read and written. The light

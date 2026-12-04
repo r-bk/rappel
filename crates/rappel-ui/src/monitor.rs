@@ -12,6 +12,9 @@ use crate::{
 mod fill;
 mod glow;
 mod led;
+mod list;
+
+pub use list::{ListPlace, MonitorListHit, MonitorListView};
 
 const ID: u64 = 19;
 const HEIGHT: f64 = 64.0;
@@ -1181,7 +1184,7 @@ impl Texts {
 
 #[cfg(test)]
 mod tests {
-    use rappel_sysmon::{Io, Program, Reading, Traffic};
+    use rappel_sysmon::{Interface, Io, Program, Reading, Traffic};
     use rappel_text::{Discovery, RasterKind};
     use rappel_vt::ColorScheme;
 
@@ -1644,6 +1647,162 @@ mod tests {
             let (_, blue) = fills(&mut view, colors.received);
             assert!(blue.contains(&ring(network)), "{theme:?} {blue:?}");
         }
+    }
+
+    // Exercises the list that a card opens.
+    // Simulates the list of the CPU card under a panel at the top of a
+    // window 1280 by 800 px, its three tabs, the list of the network
+    // card, and lists by cards at the edges and on each side; skipped
+    // when fontconfig is missing.
+    #[test]
+    fn opens_the_list_of_each_card() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let colors = colors(ColorScheme::Dark);
+        let mut list = MonitorListView::new(colors);
+        let interfaces = [
+            Interface {
+                name: "eth0".into(),
+                traffic: Some(Traffic {
+                    received: MIB,
+                    sent: 2048.0,
+                }),
+            },
+            Interface {
+                name: "wlan0".into(),
+                traffic: None,
+            },
+        ];
+        list.set_reading(Some(memory(8 * GIB)), &programs(), &interfaces);
+        list.open(Card::Cpu, MonitorRank::Cpu);
+        assert_eq!(list.hit((100, 100)), None);
+        let window = Area {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 800,
+        };
+        let card = Area {
+            x: 8,
+            y: 6,
+            width: 354,
+            height: 52,
+        };
+        let mut place = ListPlace {
+            card,
+            side: MonitorSide::Top,
+            bounds: window,
+        };
+        let bars = |row: &Row, color: Rgba| -> Vec<u32> {
+            let fills = fills_of(row, color).into_iter();
+            fills
+                .filter(|fill| fill.3 == 3)
+                .map(|fill| fill.2)
+                .collect()
+        };
+        // The list lies 6 px under the card, from its left edge, 470 px
+        // wide, its frame bordered in the hue of the tab.
+        let popup = list.popup((&mut fonts, &mut mono), 1.0, place).unwrap();
+        let area = popup.frame.area;
+        assert_eq!((area.x, area.y, area.width), (8, 64, 470));
+        let border = mixed(colors.cpu[0], 0.45, colors.popup);
+        assert!(
+            popup.rows[0]
+                .backgrounds
+                .iter()
+                .any(|fill| fill.color == border)
+        );
+        // A bar under each value is a share of the first, 84 px wide.
+        assert_eq!(bars(&popup.rows[1], colors.cpu[0]), [82, 24, 24]);
+        let inside = |glyph: &Glyph| {
+            glyph.x >= 8 && glyph.x + glyph.bitmap.width as i32 <= 8 + 470 && glyph.y >= 64
+        };
+        assert!(popup.rows[1].glyphs.iter().all(inside));
+        let height = area.height as i32;
+        // The tabs take the width in three, and a point elsewhere in the
+        // list is inside it.
+        assert_eq!(
+            list.hit((242, 92)),
+            Some(MonitorListHit::Tab(MonitorRank::Memory))
+        );
+        assert_eq!(
+            list.hit((400, 92)),
+            Some(MonitorListHit::Tab(MonitorRank::Disk))
+        );
+        assert_eq!(
+            list.hit((100, 64 + height - 2)),
+            Some(MonitorListHit::Inside)
+        );
+        assert_eq!(list.hit((100, 64 + height)), None);
+        // The memory tab puts the columns of free first, under a line,
+        // and ranks by memory, in violet.
+        list.set_tab(MonitorRank::Memory);
+        let popup = list.popup((&mut fonts, &mut mono), 1.0, place).unwrap();
+        assert!(popup.rows[1].damaged);
+        let line = mixed(colors.shade, 0.08, colors.popup);
+        assert!(
+            popup.rows[1]
+                .backgrounds
+                .iter()
+                .any(|fill| fill.color == line && fill.height == 1)
+        );
+        assert_eq!(bars(&popup.rows[1], colors.memory), [82, 40]);
+        assert!(popup.frame.area.height as i32 > height);
+        // The disk tab splits each bar into read and written.
+        list.set_tab(MonitorRank::Disk);
+        let popup = list.popup((&mut fonts, &mut mono), 1.0, place).unwrap();
+        assert_eq!(bars(&popup.rows[1], colors.read), [54]);
+        assert_eq!(bars(&popup.rows[1], colors.written), [26]);
+        // The network list has no tabs, and takes the hue of received.
+        list.open(Card::Network, MonitorRank::Cpu);
+        let popup = list.popup((&mut fonts, &mut mono), 1.0, place).unwrap();
+        let border = mixed(colors.received, 0.45, colors.popup);
+        assert!(
+            popup.rows[0]
+                .backgrounds
+                .iter()
+                .any(|fill| fill.color == border)
+        );
+        assert_eq!(list.hit((242, 92)), Some(MonitorListHit::Inside));
+        // By a card at the right edge the list keeps inside the window.
+        place.card.x = 1100;
+        let area = list
+            .popup((&mut fonts, &mut mono), 1.0, place)
+            .unwrap()
+            .frame
+            .area;
+        assert_eq!(area.x, 1280 - 470);
+        // Under the terminal the list opens above the card, and beside it
+        // the list opens next to the card.
+        place.card = Area { y: 740, ..card };
+        place.side = MonitorSide::Bottom;
+        let area = list
+            .popup((&mut fonts, &mut mono), 1.0, place)
+            .unwrap()
+            .frame
+            .area;
+        assert_eq!(area.y + area.height as i32, 740 - 6);
+        place.card = Area { y: 100, ..card };
+        place.side = MonitorSide::Left;
+        let area = list
+            .popup((&mut fonts, &mut mono), 1.0, place)
+            .unwrap()
+            .frame
+            .area;
+        assert_eq!((area.x, area.y), (8 + 354 + 6, 100));
+        place.card = Area {
+            x: 1000,
+            y: 100,
+            ..card
+        };
+        place.side = MonitorSide::Right;
+        let area = list
+            .popup((&mut fonts, &mut mono), 1.0, place)
+            .unwrap()
+            .frame
+            .area;
+        assert_eq!(area.x, 1000 - 6 - 470);
     }
 
     // Exercises the places of the cards along the panel.
