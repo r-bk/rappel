@@ -243,7 +243,8 @@ fn memory_segments(look: &Look, out: &mut Out, (used_bar, swap_bar): (Frame, Fra
     let lit = (used * count).round() as usize;
     let cached = ((used + cache) * count).round() as usize;
     let cache = mixed(violet, 0.3, surface);
-    segments(look, out, used_bar, |index| {
+    let gap = look.px(2.0);
+    segments(out, used_bar, (SEGMENTS, gap), |index| {
         let middle = ((index as f64 + 0.5) / count) as f32;
         match look.level(middle) {
             _ if index >= cached => unlit,
@@ -255,11 +256,8 @@ fn memory_segments(look: &Look, out: &mut Out, (used_bar, swap_bar): (Frame, Fra
     if let Some(swap) = memory.as_ref().and_then(swap_share) {
         let lit = (swap * count).round() as usize;
         let color = mixed(violet, 0.65, surface);
-        segments(
-            look,
-            out,
-            swap_bar,
-            |index| if index < lit { color } else { unlit },
-        );
+        segments(out, swap_bar, (SEGMENTS, gap), |index| {
+            if index < lit { color } else { unlit }
+        });
     }
 }
