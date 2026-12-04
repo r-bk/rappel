@@ -150,6 +150,9 @@ Ten steps in five pull requests, stacked.
      One commit per theme: the panel with `glow`, then `led`, then `fill`.
    - The panel is one row of the scene, so a sample damages that row only
      (vision 13).
+   - The view keeps the samples of its graphs, and a graph could not
+     borrow them from the view that holds it, so the samples move from
+     each graph to its row, which each graph names by a range.
 5. **app: show the system monitor panel.** The `system-monitor` group,
    the layout in the band and in window mode, the sampling timer and the
    `toggle-system-monitor` action. Vision 8.3, 13 and 15 change with it.

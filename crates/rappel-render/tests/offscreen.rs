@@ -1,4 +1,4 @@
-use std::{f64::consts::PI, path::Path, rc::Rc};
+use std::{f64::consts::PI, ops::Range, path::Path, rc::Rc};
 
 use rappel_render::{Correction, Frame, Painter, Renderer, RendererOptions, errors::kind::*};
 use rappel_text::{
@@ -79,6 +79,7 @@ impl Drawing {
                 glyphs: &self.glyphs,
                 decorations: &self.decorations,
                 graphs: &[],
+                samples: &[],
             }],
             cursor: &self.cursor,
             strips: Vec::new(),
@@ -117,6 +118,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
                 glyphs: &row.glyphs,
                 decorations: &[],
                 graphs: &[],
+                samples: &[],
             })
             .collect(),
         cursor: &[],
@@ -402,12 +404,13 @@ fn to_segment((x, y): (f64, f64), (ax, ay): (f64, f64), (bx, by): (f64, f64)) ->
 
 fn area_coverage(
     graph: &Graph,
+    samples: &[f32],
     span: u32,
     [line, glow, fill_at_line, fill_at_base]: [f32; 4],
     (x, rise): (f64, f64),
 ) -> f64 {
     let span = span.max(2);
-    let shown = &graph.samples[graph.samples.len().saturating_sub(span as usize)..];
+    let shown = &samples[samples.len().saturating_sub(span as usize)..];
     let (width, height) = (f64::from(graph.width), f64::from(graph.height));
     let step = width / f64::from(span - 1);
     let points: Vec<(f64, f64)> = (shown.iter().rev().enumerate())
@@ -445,6 +448,7 @@ fn area_coverage(
 
 fn cell_at(
     graph: &Graph,
+    samples: &[f32],
     [width, height, gap]: [u32; 3],
     (x, y): (u32, u32),
 ) -> Option<(f64, bool)> {
@@ -465,13 +469,13 @@ fn cell_at(
         return None;
     }
     let middle = (f64::from(row) + 0.5) / f64::from(rows);
-    let lit = (graph.samples.len())
+    let lit = (samples.len())
         .checked_sub(column as usize + 1)
-        .is_some_and(|newest| middle < share(graph.samples[newest]));
+        .is_some_and(|newest| middle < share(samples[newest]));
     Some((middle, lit))
 }
 
-fn graph_pixel(graph: &Graph, (x, y): (u32, u32)) -> (f64, f64) {
+fn graph_pixel(graph: &Graph, samples: &[f32], (x, y): (u32, u32)) -> (f64, f64) {
     let height = f64::from(graph.height);
     let rise = match graph.base {
         GraphBase::Bottom => height - f64::from(y) - 0.5,
@@ -486,7 +490,7 @@ fn graph_pixel(graph: &Graph, (x, y): (u32, u32)) -> (f64, f64) {
             fill_at_base,
         } => {
             let style = [line, glow, fill_at_line, fill_at_base];
-            let coverage = area_coverage(graph, span, style, (f64::from(x) + 0.5, rise));
+            let coverage = area_coverage(graph, samples, span, style, (f64::from(x) + 0.5, rise));
             (rise / height, coverage)
         }
         GraphStyle::Cells {
@@ -494,7 +498,7 @@ fn graph_pixel(graph: &Graph, (x, y): (u32, u32)) -> (f64, f64) {
             cell_height,
             gap,
             unlit,
-        } => match cell_at(graph, [cell_width, cell_height, gap], (x, y)) {
+        } => match cell_at(graph, samples, [cell_width, cell_height, gap], (x, y)) {
             Some((middle, true)) => (middle, 1.0),
             Some((middle, false)) => (middle, share(unlit)),
             None => (0.0, 0.0),
@@ -502,14 +506,15 @@ fn graph_pixel(graph: &Graph, (x, y): (u32, u32)) -> (f64, f64) {
     }
 }
 
-fn blend_graph(pixels: &mut [u8], scene: &Scene, graph: &Graph, top: i32) {
+fn blend_graph(pixels: &mut [u8], scene: &Scene, (graph, samples): (&Graph, &[f32]), top: i32) {
+    let samples = samples.get(graph.samples.clone()).unwrap_or_default();
     for y in 0..graph.height as i32 {
         for x in 0..graph.width as i32 {
             let (tx, ty) = (graph.x + x, top + graph.y + y);
             if tx < 0 || ty < 0 || tx >= scene.width as i32 || ty >= scene.height as i32 {
                 continue;
             }
-            let (level, coverage) = graph_pixel(graph, (x as u32, y as u32));
+            let (level, coverage) = graph_pixel(graph, samples, (x as u32, y as u32));
             let band = if level >= f64::from(graph.levels[1]) {
                 2
             } else if level >= f64::from(graph.levels[0]) {
@@ -659,7 +664,7 @@ fn paint(pixels: &mut [u8], scene: &Scene, rows: &[Row], shift: i32, blend: &Ble
     }
     for row in rows {
         for graph in row.graphs {
-            blend_graph(pixels, scene, graph, row.y + shift);
+            blend_graph(pixels, scene, (graph, row.samples), row.y + shift);
         }
     }
     for (row, glyph) in rows
@@ -1527,6 +1532,7 @@ fn draws_strips_where_they_are_over_the_whole_frame() {
             glyphs: &row.glyphs,
             decorations: &[],
             graphs: &[],
+            samples: &[],
         };
         Scene {
             offset: 4,
@@ -1586,6 +1592,7 @@ fn draws_the_background_only_inside_the_body() {
             glyphs: &[],
             decorations: &[],
             graphs: &[],
+            samples: &[],
         };
         Scene {
             body: Some(body),
@@ -1702,6 +1709,7 @@ fn places_strips_again_with_the_rows_in_larger_buffers() {
                 glyphs: &strip.glyphs,
                 decorations: &[],
                 graphs: &[],
+                samples: &[],
             }],
             ..band(rows)
         }
@@ -1990,6 +1998,7 @@ fn draws_the_frame_smaller_around_its_middle_at_a_zoom() {
             glyphs: &[],
             decorations: &[],
             graphs: &[],
+            samples: &[],
         }],
         ..Default::default()
     };
@@ -2075,6 +2084,7 @@ fn framed(fills: &[Rect]) -> Scene<'_> {
             glyphs: &[],
             decorations: &[],
             graphs: &[],
+            samples: &[],
         }],
         ..band(&[])
     }
@@ -2196,6 +2206,7 @@ fn draws_a_popup_over_the_strips_with_its_shadow() {
         glyphs: &[],
         decorations: &[],
         graphs: &[],
+        samples: &[],
     };
     let gray = Rgba::opaque(0x80, 0x80, 0x80);
     let fills = [rect(area.x, area.y, (area.width, area.height), gray)];
@@ -2218,6 +2229,7 @@ fn draws_a_popup_over_the_strips_with_its_shadow() {
                 glyphs: &glyph,
                 decorations: &[],
                 graphs: &[],
+                samples: &[],
             }],
         }),
         ..band(&[])
@@ -2254,12 +2266,12 @@ fn glow(span: u32) -> GraphStyle {
     }
 }
 
-fn graph<'a>(
+fn graph(
     (x, y, width, height): (i32, i32, u32, u32),
-    samples: &'a [f32],
+    samples: Range<usize>,
     span: u32,
     color: Rgba,
-) -> Graph<'a> {
+) -> Graph {
     Graph {
         x,
         y,
@@ -2283,7 +2295,7 @@ fn charted<'a>((width, height): (u32, u32), background: Rgba, rows: Vec<Row<'a>>
     }
 }
 
-fn graph_row<'a>(id: u64, y: i32, damaged: bool, graphs: &'a [Graph<'a>]) -> Row<'a> {
+fn graph_row<'a>(id: u64, y: i32, damaged: bool, (graphs, samples): Graphed<'a>) -> Row<'a> {
     Row {
         id,
         y,
@@ -2293,7 +2305,23 @@ fn graph_row<'a>(id: u64, y: i32, damaged: bool, graphs: &'a [Graph<'a>]) -> Row
         glyphs: &[],
         decorations: &[],
         graphs,
+        samples,
     }
+}
+
+type Graphed<'a> = (&'a [Graph], &'a [f32]);
+
+fn joined(series: &[&[f32]]) -> (Vec<f32>, Vec<Range<usize>>) {
+    let mut samples = Vec::new();
+    let ranges = series
+        .iter()
+        .map(|one| {
+            let start = samples.len();
+            samples.extend_from_slice(one);
+            start..samples.len()
+        })
+        .collect();
+    (samples, ranges)
 }
 
 // Exercises graphs drawn as areas through the GPU.
@@ -2311,12 +2339,13 @@ fn draws_graphs_as_areas_like_the_reference() {
     let wave: Vec<f32> = (0..40)
         .map(|i| 0.5 + 0.4 * (i as f32 / 3.0).sin())
         .collect();
-    let mut cpu = graph((2, 2, 60, 28), &cpu_samples, 7, TEAL);
+    let (samples, series) = joined(&[&cpu_samples, &received, &sent, &[0.5], &wave]);
+    let mut cpu = graph((2, 2, 60, 28), series[0].clone(), 7, TEAL);
     cpu.colors = [TEAL, AMBER, RED];
     cpu.levels = [0.7, 0.9];
-    let mut down = graph((64, 16, 30, 14), &sent, 6, ORANGE);
+    let mut down = graph((64, 16, 30, 14), series[2].clone(), 6, ORANGE);
     down.base = GraphBase::Top;
-    let mut faint = graph((2, 34, 60, 28), &wave, 30, TEAL);
+    let mut faint = graph((2, 34, 60, 28), series[4].clone(), 30, TEAL);
     faint.style = GraphStyle::Area {
         span: 30,
         line: 1.0,
@@ -2326,14 +2355,15 @@ fn draws_graphs_as_areas_like_the_reference() {
     };
     let graphs = [
         cpu,
-        graph((64, 2, 30, 14), &received, 6, BLUE),
+        graph((64, 2, 30, 14), series[1].clone(), 6, BLUE),
         down,
-        graph((64, 34, 30, 14), &[0.5], 10, BLUE),
+        graph((64, 34, 30, 14), series[3].clone(), 10, BLUE),
         faint,
     ];
     for opacity in [1.0, 0.5] {
         // Draw every graph in one row over a dark background.
-        let mut scene = charted((96, 64), DARK, vec![graph_row(0, 0, true, &graphs)]);
+        let row = graph_row(0, 0, true, (&graphs, &samples));
+        let mut scene = charted((96, 64), DARK, vec![row]);
         scene.opacity = opacity;
         // Every channel is within one step of the reference.
         assert_close(&renderer().draw(&scene).unwrap(), &scene);
@@ -2358,29 +2388,31 @@ fn draws_an_area_under_its_line() {
         fill_at_line: 1.0,
         fill_at_base,
     };
-    let mut flat = graph((0, 0, 40, 20), &half, 5, WHITE);
+    let (samples, series) = joined(&[&half, &full, &quarter]);
+    let mut flat = graph((0, 0, 40, 20), series[0].clone(), 5, WHITE);
     flat.style = area(0.0, 0.0);
     let glowing = Graph {
         x: 40,
         style: area(4.0, 0.0),
-        ..flat
+        ..flat.clone()
     };
     let banded = Graph {
         x: 80,
-        samples: &full,
+        samples: series[1].clone(),
         colors: [RED, Rgba::opaque(0, 255, 0), Rgba::opaque(0, 0, 255)],
         levels: [0.25, 0.75],
         style: area(0.0, 1.0),
-        ..flat
+        ..flat.clone()
     };
     let hanging = Graph {
         x: 120,
-        samples: &quarter,
+        samples: series[2].clone(),
         base: GraphBase::Top,
-        ..flat
+        ..flat.clone()
     };
     let graphs = [flat, glowing, banded, hanging];
-    let scene = charted((160, 20), BLACK, vec![graph_row(0, 0, true, &graphs)]);
+    let row = graph_row(0, 0, true, (&graphs, &samples));
+    let scene = charted((160, 20), BLACK, vec![row]);
     let frame = renderer().draw(&scene).unwrap();
     let value = |x, y| pixel(&frame, x, y)[1];
     // The line covers the two rows around half the height, from the
@@ -2422,12 +2454,12 @@ fn draws_graphs_between_the_fills_and_the_glyphs() {
     let fills = [rect(0, 0, (WIDTH, HEIGHT), card)];
     let glyphs = line(&bitmaps("Ag", Antialias::Gray), 10, WHITE);
     let lines = [underline(4, 26, (40, 2), 1, LineStyle::Single)];
-    let graphs = [graph((2, 2, 60, 28), &samples, 4, TEAL)];
+    let graphs = [graph((2, 2, 60, 28), 0..samples.len(), 4, TEAL)];
     let row = Row {
         glyphs: &glyphs,
         decorations: &lines,
         backgrounds: &fills,
-        ..graph_row(0, 0, true, &graphs)
+        ..graph_row(0, 0, true, (&graphs, &samples))
     };
     let scene = charted((WIDTH, HEIGHT), DARK, vec![row]);
     let frame = renderer().draw(&scene).unwrap();
@@ -2455,9 +2487,10 @@ fn draws_samples_out_of_range_as_the_nearest_share() {
         let draw = |samples: &[f32]| {
             let graphs = [Graph {
                 style,
-                ..graph((2, 2, 60, 28), samples, 4, TEAL)
+                ..graph((2, 2, 60, 28), 0..samples.len(), 4, TEAL)
             }];
-            let scene = charted((WIDTH, HEIGHT), DARK, vec![graph_row(0, 0, true, &graphs)]);
+            let row = graph_row(0, 0, true, (&graphs, samples));
+            let scene = charted((WIDTH, HEIGHT), DARK, vec![row]);
             renderer().draw(&scene).unwrap()
         };
         // Both series draw the same pixels.
@@ -2480,19 +2513,18 @@ fn keeps_the_samples_of_kept_rows() {
     let other = [0.9, 0.1, 0.5];
     let mut renderer = renderer();
     // The first frame places both rows.
-    let first = [graph((2, 2, 40, 12), &older, 4, TEAL)];
-    let second = [graph((2, 2, 40, 12), &other, 4, BLUE)];
+    let first = [graph((2, 2, 40, 12), 0..4, 4, TEAL)];
+    let second = [graph((2, 2, 40, 12), 0..3, 4, BLUE)];
     let rows = vec![
-        graph_row(1, 0, true, &first),
-        graph_row(2, 16, true, &second),
+        graph_row(1, 0, true, (&first, &older)),
+        graph_row(2, 16, true, (&second, &other)),
     ];
     let scene = charted((48, 48), DARK, rows);
     assert_close(&renderer.draw(&scene).unwrap(), &scene);
     // The next frame places the first row again and moves the second.
-    let first = [graph((2, 2, 40, 12), &newer, 4, TEAL)];
     let rows = vec![
-        graph_row(1, 0, true, &first),
-        graph_row(2, 30, false, &second),
+        graph_row(1, 0, true, (&first, &newer)),
+        graph_row(2, 30, false, (&second, &other)),
     ];
     let scene = charted((48, 48), DARK, rows);
     assert_close(&renderer.draw(&scene).unwrap(), &scene);
@@ -2508,18 +2540,18 @@ fn keeps_the_samples_of_kept_rows() {
 fn places_graphs_again_on_every_sample() {
     let still: Vec<f32> = (0..10).map(|i| i as f32 / 10.0).collect();
     let series: Vec<f32> = (0..640).map(|i| ((i * 37) % 101) as f32 / 100.0).collect();
-    let kept = [graph((2, 2, 40, 10), &still, 10, BLUE)];
+    let kept = [graph((2, 2, 40, 10), 0..10, 10, BLUE)];
     let mut renderer = renderer();
     for sample in 0..40 {
         // The panel shows the newest 600 samples, one more each time.
         let window = &series[sample..sample + 600];
         let moving = [
-            graph((2, 2, 20, 10), window, 600, TEAL),
-            graph((24, 2, 20, 10), window, 600, ORANGE),
+            graph((2, 2, 20, 10), 0..600, 600, TEAL),
+            graph((24, 2, 20, 10), 0..600, 600, ORANGE),
         ];
         let rows = vec![
-            graph_row(1, 0, sample == 0, &kept),
-            graph_row(2, 14, true, &moving),
+            graph_row(1, 0, sample == 0, (&kept, &still)),
+            graph_row(2, 14, true, (&moving, window)),
         ];
         let scene = charted((48, 28), DARK, rows);
         // Every frame matches the reference, the kept row included.
@@ -2536,16 +2568,18 @@ fn places_graphs_again_on_every_sample() {
 fn draws_more_samples_than_the_first_buffer_holds() {
     let samples: Vec<f32> = (0..600).map(|i| ((i * 37) % 101) as f32 / 100.0).collect();
     let graphs = [
-        graph((0, 0, 30, 20), &samples, 600, TEAL),
-        graph((32, 0, 30, 20), &samples, 600, BLUE),
-        graph((64, 0, 30, 20), &samples, 600, ORANGE),
+        graph((0, 0, 30, 20), 0..600, 600, TEAL),
+        graph((32, 0, 30, 20), 0..600, 600, BLUE),
+        graph((64, 0, 30, 20), 0..600, 600, ORANGE),
     ];
     let mut renderer = renderer();
     // The first frame places the row in larger buffers.
-    let scene = charted((96, 20), DARK, vec![graph_row(0, 0, true, &graphs)]);
+    let row = graph_row(0, 0, true, (&graphs, &samples));
+    let scene = charted((96, 20), DARK, vec![row]);
     assert_close(&renderer.draw(&scene).unwrap(), &scene);
     // The next frame keeps it.
-    let scene = charted((96, 20), DARK, vec![graph_row(0, 0, false, &graphs)]);
+    let row = graph_row(0, 0, false, (&graphs, &samples));
+    let scene = charted((96, 20), DARK, vec![row]);
     assert_close(&renderer.draw(&scene).unwrap(), &scene);
 }
 
@@ -2566,20 +2600,22 @@ fn draws_graphs_as_cells_like_the_reference() {
     let load: Vec<f32> = (0..30).map(|i| ((i * 37) % 101) as f32 / 100.0).collect();
     let received = [0.2, 0.85, 0.55, 0.05, 0.75];
     let sent = [0.6, 0.15, 0.35, 0.0, 0.45];
-    let mut cpu = graph((2, 2, 60, 28), &load, 0, TEAL);
+    let (samples, series) = joined(&[&load, &received, &sent]);
+    let mut cpu = graph((2, 2, 60, 28), series[0].clone(), 0, TEAL);
     cpu.colors = [TEAL, AMBER, RED];
     cpu.levels = [0.7, 0.9];
-    let mut up = graph((64, 2, 30, 14), &received, 0, BLUE);
-    let mut down = graph((64, 16, 30, 14), &sent, 0, ORANGE);
+    let mut up = graph((64, 2, 30, 14), series[1].clone(), 0, BLUE);
+    let mut down = graph((64, 16, 30, 14), series[2].clone(), 0, ORANGE);
     down.base = GraphBase::Top;
-    let mut few = graph((2, 34, 60, 28), &received, 0, TEAL);
+    let mut few = graph((2, 34, 60, 28), series[1].clone(), 0, TEAL);
     for graph in [&mut cpu, &mut up, &mut down, &mut few] {
         graph.style = led;
     }
     let graphs = [cpu, up, down, few];
     for opacity in [1.0, 0.5] {
         // Draw every graph in one row over a dark background.
-        let mut scene = charted((96, 64), DARK, vec![graph_row(0, 0, true, &graphs)]);
+        let row = graph_row(0, 0, true, (&graphs, &samples));
+        let mut scene = charted((96, 64), DARK, vec![row]);
         scene.opacity = opacity;
         // Every channel is within one step of the reference.
         assert_close(&renderer().draw(&scene).unwrap(), &scene);
@@ -2601,22 +2637,24 @@ fn lights_the_cells_under_each_value() {
         gap: 1,
         unlit: 0.25,
     };
-    let mut plain = graph((0, 0, 20, 11), &rising, 0, WHITE);
+    let (samples, series) = joined(&[&rising, &[0.3]]);
+    let mut plain = graph((0, 0, 20, 11), series[0].clone(), 0, WHITE);
     plain.style = led;
     let banded = Graph {
         x: 20,
         colors: [RED, Rgba::opaque(0, 255, 0), Rgba::opaque(0, 0, 255)],
         levels: [0.25, 0.75],
-        ..plain
+        ..plain.clone()
     };
     let hanging = Graph {
         x: 40,
-        samples: &[0.3],
+        samples: series[1].clone(),
         base: GraphBase::Top,
-        ..plain
+        ..plain.clone()
     };
     let graphs = [plain, banded, hanging];
-    let scene = charted((60, 11), BLACK, vec![graph_row(0, 0, true, &graphs)]);
+    let row = graph_row(0, 0, true, (&graphs, &samples));
+    let scene = charted((60, 11), BLACK, vec![row]);
     let frame = renderer().draw(&scene).unwrap();
     let value = |x, y| pixel(&frame, x, y)[1];
     let column = |x| [10, 9, 7, 6, 4, 3, 1, 0].map(|y| value(x, y));

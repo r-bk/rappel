@@ -402,6 +402,7 @@ impl SearchView {
                     glyphs: &[],
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
                 Row {
                     id: 16,
@@ -412,6 +413,7 @@ impl SearchView {
                     glyphs: &self.glyphs,
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
             ],
         })

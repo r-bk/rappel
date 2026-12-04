@@ -914,6 +914,7 @@ impl TabBarView {
                 glyphs: &[],
                 decorations: &[],
                 graphs: &[],
+                samples: &[],
             },
             Row {
                 id: 2,
@@ -924,6 +925,7 @@ impl TabBarView {
                 glyphs: &self.glyphs,
                 decorations: &[],
                 graphs: &[],
+                samples: &[],
             },
             Row {
                 id: 18,
@@ -934,6 +936,7 @@ impl TabBarView {
                 glyphs: &self.icon_glyphs,
                 decorations: &[],
                 graphs: &[],
+                samples: &[],
             },
         ])
     }

@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{ops::Range, rc::Rc};
 
 use rappel_text::{Bitmap, GlyphKey};
 
@@ -103,13 +103,13 @@ pub enum GraphStyle {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Graph<'a> {
+#[derive(Clone, Debug, PartialEq)]
+pub struct Graph {
     pub x: i32,
     pub y: i32,
     pub width: u32,
     pub height: u32,
-    pub samples: &'a [f32],
+    pub samples: Range<usize>,
     pub base: GraphBase,
     pub colors: [Rgba; 3],
     pub levels: [f32; 2],
@@ -146,7 +146,8 @@ pub struct Row<'a> {
     pub corners: &'a [Corner],
     pub glyphs: &'a [Glyph],
     pub decorations: &'a [Decoration],
-    pub graphs: &'a [Graph<'a>],
+    pub graphs: &'a [Graph],
+    pub samples: &'a [f32],
 }
 
 pub struct Scene<'a> {

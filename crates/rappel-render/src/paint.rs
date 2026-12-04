@@ -439,6 +439,7 @@ mod tests {
             glyphs: &glyphs,
             decorations: &[],
             graphs: &[],
+            samples: &[],
         }];
         Painter::default().paint(&mut canvas, (width, height), BLACK, None, &rows);
         // The background fills the canvas, in blue, green, red, alpha.
@@ -507,6 +508,7 @@ mod tests {
             glyphs: &[],
             decorations: &[],
             graphs: &[],
+            samples: &[],
         };
         let painted = |painter: &mut Painter,
                        ((width, height), background): ((u32, u32), Rgba),
@@ -579,6 +581,7 @@ mod tests {
             glyphs: &[],
             decorations: &[],
             graphs: &[],
+            samples: &[],
         }];
         Painter::default().paint(&mut canvas, (width, height), BLACK, None, &rows);
         // Near its center the quarter covers the pixel, at the arc a part

@@ -212,6 +212,7 @@ impl AboutView {
             glyphs: &self.glyphs,
             decorations: &[],
             graphs: &[],
+            samples: &[],
         };
         let notice = Row {
             id: 3,
@@ -222,6 +223,7 @@ impl AboutView {
             glyphs: &self.notice_glyphs,
             decorations: &[],
             graphs: &[],
+            samples: &[],
         };
         Ok([strip, body, notice])
     }

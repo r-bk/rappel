@@ -145,11 +145,11 @@ impl Graphs {
         self.layer.len()
     }
 
-    pub(crate) fn push(&mut self, graph: &Graph, slot: u32) {
+    pub(crate) fn push(&mut self, graph: &Graph, samples: &[f32], slot: u32) {
         if graph.width == 0 || graph.height == 0 {
             return;
         }
-        let shown = shown(graph);
+        let shown = shown(graph, samples);
         let start = self.samples.len();
         for &sample in shown {
             self.samples.push(&[share(sample).to_bits()]);
@@ -238,13 +238,13 @@ impl Graphs {
     }
 }
 
-pub(crate) fn counts(graphs: &[Graph]) -> (usize, usize) {
-    let samples = graphs.iter().map(|graph| shown(graph).len()).sum();
-    (graphs.len(), samples)
+pub(crate) fn counts(graphs: &[Graph], samples: &[f32]) -> (usize, usize) {
+    let shown = graphs.iter().map(|graph| shown(graph, samples).len()).sum();
+    (graphs.len(), shown)
 }
 
-fn shown<'a>(graph: &Graph<'a>) -> &'a [f32] {
-    let samples = graph.samples;
+fn shown<'a>(graph: &Graph, samples: &'a [f32]) -> &'a [f32] {
+    let samples = samples.get(graph.samples.clone()).unwrap_or_default();
     &samples[samples.len().saturating_sub(span(graph) as usize)..]
 }
 

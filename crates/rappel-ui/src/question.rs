@@ -482,6 +482,7 @@ impl QuestionView {
             glyphs: &[],
             decorations: &[],
             graphs: &[],
+            samples: &[],
         }
     }
 
@@ -506,6 +507,7 @@ impl QuestionView {
                     glyphs: &[],
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
                 Row {
                     id: 13,
@@ -516,6 +518,7 @@ impl QuestionView {
                     glyphs: &self.glyphs,
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
             ],
         }

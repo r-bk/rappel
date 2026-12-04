@@ -205,6 +205,7 @@ impl TerminalView {
                     glyphs: &row.glyphs,
                     decorations: &row.decorations,
                     graphs: &[],
+                    samples: &[],
                 })
                 .collect(),
             cursor: &layout.cursor,
