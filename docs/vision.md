@@ -1182,9 +1182,9 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - built-in themes that set the look of the cards
   - only the panel is redrawn after a sample
 - **Lists:** a click on a card opens a list by it: the programs by CPU,
-  memory or disk, with tabs to switch between them and the columns of
-  `free` with memory, or the network interfaces that the card counts. A
-  click outside it or Escape closes it.
+  memory or disk, with tabs to switch between them, the load average with
+  CPU and the columns of `free` with memory, or the network interfaces
+  that the card counts. A click outside it or Escape closes it.
 - **Layout:** a strip above or below the terminal, or a column on its
   left or right, as `side` says, in both modes. By default the strip lies
   between the anchored edge of the band and the terminal (8.3), and at

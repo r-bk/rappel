@@ -1,9 +1,10 @@
-use rappel_sysmon::{Card, Interface, Memory, Program};
+use rappel_sysmon::{Card, Interface, Load, Memory, Program};
 use rappel_text::Error;
 
 use super::{
-    Font, Frame, MonitorRank, MonitorSide, NONE, TIMES, Texts, UNITS, Units, amount, amount_text,
-    faded, font_size, gib, list_hue, memory_unit, mixed, rank_hue, ranked, rate,
+    Font, Frame, MonitorLook, MonitorRank, MonitorSide, NONE, TIMES, Texts, UNITS, Units, amount,
+    amount_text, faded, font_size, gib, list_hue, load_color, load_number, memory_unit, mixed,
+    rank_hue, ranked, rate,
 };
 use crate::{
     Area, FontStyle, Fonts, Glyph, MonitorColors, Placed, Popup, Rgba, Row, Shadow, WindowFrame,
@@ -51,6 +52,8 @@ const TABS_OF: [(MonitorRank, &str); 3] = [
     (MonitorRank::Disk, "Disk"),
 ];
 const FREE_COLUMNS: [&str; 6] = ["total", "used", "free", "shared", "buff/cache", "available"];
+const LOAD_COLUMNS: [&str; 6] = ["1 min", "5 min", "15 min", "cores", "running", "threads"];
+const LOAD_NOTE: &str = "The load counts the threads that run, wait to run or wait for the disk, averaged over 1, 5 and 15 minutes. The running column counts those that run or wait to run now.";
 const TEXT: Font = Font {
     mono: false,
     px: 13.0,
@@ -231,6 +234,19 @@ impl Builder<'_> {
             rows.push(("Swap", cells));
         }
         self.table((UNITS[unit], FREE_COLUMNS), &rows, text, y)
+    }
+
+    fn load(&mut self, load: Load, color: Rgba, text: (i32, i32), y: i32) -> i32 {
+        let ink = self.colors.ink;
+        let cells = [
+            Some((TABLE_BOLD, load_number(load.one), color)),
+            Some((TABLE, load_number(load.five), ink)),
+            Some((TABLE, load_number(load.fifteen), ink)),
+            Some((TABLE, load.cpus.to_string(), ink)),
+            Some((TABLE, load.running.to_string(), ink)),
+            Some((TABLE, load.threads.to_string(), ink)),
+        ];
+        self.table(("", LOAD_COLUMNS), &[("Load", cells)], text, y)
     }
 
     fn table<const N: usize>(
@@ -430,8 +446,10 @@ impl Builder<'_> {
 pub struct MonitorListView {
     card: Card,
     tab: MonitorRank,
+    look: MonitorLook,
     colors: MonitorColors,
     memory: Option<Memory>,
+    load: Option<Load>,
     programs: Vec<Program>,
     interfaces: Vec<Interface>,
     damaged: bool,
@@ -447,7 +465,7 @@ pub struct MonitorListView {
 }
 
 impl MonitorListView {
-    pub fn new(colors: MonitorColors) -> Self {
+    pub fn new(look: MonitorLook, colors: MonitorColors) -> Self {
         let shadow = Shadow {
             down: 0.0,
             blur: 0.0,
@@ -457,8 +475,10 @@ impl MonitorListView {
         MonitorListView {
             card: Card::Cpu,
             tab: MonitorRank::Cpu,
+            look,
             colors,
             memory: None,
+            load: None,
             programs: Vec::new(),
             interfaces: Vec::new(),
             damaged: true,
@@ -494,6 +514,11 @@ impl MonitorListView {
         self.tab = tab;
     }
 
+    pub fn set_look(&mut self, look: MonitorLook) {
+        self.damaged |= self.look != look;
+        self.look = look;
+    }
+
     pub fn set_colors(&mut self, colors: MonitorColors) {
         self.damaged |= self.colors != colors;
         self.colors = colors;
@@ -502,10 +527,12 @@ impl MonitorListView {
     pub fn set_reading(
         &mut self,
         memory: Option<Memory>,
+        load: Option<Load>,
         programs: &[Program],
         interfaces: &[Interface],
     ) {
         self.memory = memory;
+        self.load = load;
         self.programs.clear();
         self.programs.extend_from_slice(programs);
         self.interfaces.clear();
@@ -597,7 +624,19 @@ impl MonitorListView {
         })
     }
 
-    fn note(&self) -> &'static str {
+    fn shown_load(&self) -> Option<Load> {
+        (self.load).filter(|_| self.card != Card::Network && self.tab == MonitorRank::Cpu)
+    }
+
+    fn note(&self) -> String {
+        let note = self.tab_note();
+        match self.shown_load() {
+            Some(_) => format!("{LOAD_NOTE} {note}"),
+            None => note.to_owned(),
+        }
+    }
+
+    fn tab_note(&self) -> &'static str {
         match (self.card, self.tab) {
             (Card::Network, _) => {
                 "Linux counts traffic per interface, not per program, so the list shows the interfaces that the card counts."
@@ -632,7 +671,9 @@ impl MonitorListView {
         let boxed = (padding, width - padding);
         let text = (padding + sides, width - padding - sides);
         let room = f64::from(text.1 - text.0);
-        let lines = wrap(fonts, scale, self.note(), room, &mut self.placed)?;
+        let lines = wrap(fonts, scale, &self.note(), room, &mut self.placed)?;
+        let load =
+            (self.shown_load()).map(|load| (load, load_color(self.look, &self.colors, load)));
         let mut builder = Builder {
             scale,
             colors: &self.colors,
@@ -648,6 +689,9 @@ impl MonitorListView {
             y += builder.px(TABS) + builder.px(SPACE);
             if let Some(memory) = self.memory.filter(|_| self.tab == MonitorRank::Memory) {
                 y = builder.free(&memory, text, y);
+            }
+            if let Some((load, color)) = load {
+                y = builder.load(load, color, text, y);
             }
             y = builder.programs(&self.programs, self.tab, text, y);
         }
