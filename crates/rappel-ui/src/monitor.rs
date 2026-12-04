@@ -1270,6 +1270,7 @@ mod tests {
             history.push(&Reading {
                 cpu: Some(share),
                 cores: cores.to_vec(),
+                load: None,
                 memory: Some(memory(used)),
                 network: Some(Traffic {
                     received: index as f64 * MIB,

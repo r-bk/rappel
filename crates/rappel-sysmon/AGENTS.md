@@ -11,7 +11,7 @@ add to it.
   place are the binary's.
 - The only IO is the reading of `/proc` and `/sys`. `LinuxSampler::new`
   takes both roots, so that tests lay out their own.
-- The four files of `/proc` open at their first read, and one that does
+- The five files of `/proc` open at their first read, and one that does
   not open is tried again at the next sample. Then they stay open and are
   read again with `FileExt::read_at` into one buffer, which grows only
   when a read fills it. Parsing works on the bytes in place. A sample
@@ -21,6 +21,15 @@ add to it.
   idle and iowait. guest and guest_nice stay out, since the kernel counts
   them in user and nice as well
   ([cputime.c](https://github.com/torvalds/linux/blob/v6.12/kernel/sched/cputime.c#L152-L159)).
+- The load average comes from `/proc/loadavg`, read with the CPU share:
+  the load over 1, 5 and 15 minutes, and the threads that run or wait to
+  run now, of all threads
+  ([proc_loadavg(5)](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html)).
+  `Load::cpus` counts the `cpu` lines of `/proc/stat` after the total,
+  which are the online CPUs
+  ([stat.c](https://github.com/torvalds/linux/blob/v6.12/fs/proc/stat.c#L139-L156)),
+  so that a load can be read as a share of them. A load that cannot be
+  read, or a `/proc/stat` that cannot, leaves the load out.
 - Memory follows the columns of `free`: used is `MemTotal` less
   `MemAvailable`, free is `MemFree`, shared is `Shmem`, buff/cache is
   `Buffers` plus `Cached` plus `SReclaimable`, and used swap is

@@ -11,7 +11,8 @@ use std::{
 use tracing::warn;
 
 use crate::{
-    Card, Interface, Io, Memory, Options, Program, Reading, Sampler, Traffic, programs::Programs,
+    Card, Interface, Io, Load, Memory, Options, Program, Reading, Sampler, Traffic,
+    programs::Programs,
 };
 
 const SECTOR: u64 = 512;
@@ -24,6 +25,7 @@ const IOWAIT: usize = 4;
 pub struct LinuxSampler {
     buffer: Vec<u8>,
     stat: Source,
+    loadavg: Source,
     meminfo: Source,
     net: Source,
     diskstats: Source,
@@ -43,6 +45,7 @@ impl LinuxSampler {
         LinuxSampler {
             buffer: Vec::new(),
             stat: Source::new(proc.join("stat")),
+            loadavg: Source::new(proc.join("loadavg")),
             meminfo: Source::new(proc.join("meminfo")),
             net: Source::new(proc.join("net/dev")),
             diskstats: Source::new(proc.join("diskstats")),
@@ -54,14 +57,17 @@ impl LinuxSampler {
         }
     }
 
-    fn read_cpu(&mut self, per_core: bool, reading: &mut Reading) {
+    fn read_cpu(&mut self, per_core: bool, reading: &mut Reading) -> usize {
         reading.cpu = None;
         reading.cores.clear();
         let Some(text) = self.stat.read(&mut self.buffer) else {
             self.cpu = None;
             self.cores.clear();
-            return;
+            return 0;
         };
+        let cpus = (lines(text).skip(1))
+            .take_while(|line| line.starts_with(b"cpu"))
+            .count();
         let mut lines = cpu_lines(text);
         let total = lines
             .next()
@@ -72,18 +78,23 @@ impl LinuxSampler {
         self.cpu = total;
         if !per_core {
             self.cores.clear();
-            return;
+            return cpus;
         }
-        let count = lines.clone().count();
-        if count != self.cores.len() {
+        if lines.clone().count() != self.cores.len() {
             self.cores.clear();
             self.cores.extend(lines.map(|(_, ticks)| ticks));
-            return;
+            return cpus;
         }
         for (old, (_, new)) in self.cores.iter_mut().zip(lines) {
             reading.cores.push(new.share_since(*old));
             *old = new;
         }
+        cpus
+    }
+
+    fn read_load(&mut self, cpus: usize) -> Option<Load> {
+        let cpus = u32::try_from(cpus).ok().filter(|&cpus| cpus > 0)?;
+        load(self.loadavg.read(&mut self.buffer)?, cpus)
     }
 
     fn read_memory(&mut self) -> Option<Memory> {
@@ -121,10 +132,12 @@ impl LinuxSampler {
 impl Sampler for LinuxSampler {
     fn read(&mut self, options: &Options, now: Instant, reading: &mut Reading) {
         if options.shows(Card::Cpu) {
-            self.read_cpu(options.per_core, reading);
+            let cpus = self.read_cpu(options.per_core, reading);
+            reading.load = self.read_load(cpus);
         } else {
             reading.cpu = None;
             reading.cores.clear();
+            reading.load = None;
             self.cpu = None;
             self.cores.clear();
         }
@@ -264,6 +277,26 @@ fn cpu_lines(text: &[u8]) -> impl Iterator<Item = (&[u8], Ticks)> + Clone {
                 total,
             },
         ))
+    })
+}
+
+fn load(text: &[u8], cpus: u32) -> Option<Load> {
+    let mut words = words(text);
+    let mut average = || -> Option<f32> {
+        let value: f32 = std::str::from_utf8(words.next()?).ok()?.parse().ok()?;
+        (value.is_finite() && value >= 0.0).then_some(value)
+    };
+    let (one, five, fifteen) = (average()?, average()?, average()?);
+    let mut tasks = words.next()?.split(|&byte| byte == b'/');
+    let running = u32::try_from(number(tasks.next()?)?).ok()?;
+    let threads = u32::try_from(number(tasks.next()?)?).ok()?;
+    Some(Load {
+        one,
+        five,
+        fifteen,
+        running,
+        threads,
+        cpus,
     })
 }
 
@@ -458,6 +491,7 @@ cpu1 50 5 25 400 10 2 3 5 20 2
 intr 12345 0 0
 ctxt 6789
 ";
+    const LOADAVG: &str = "0.52 1.17 1.15 3/1998 223219\n";
     const MEMINFO: &str = "MemTotal:       16384000 kB
 MemFree:         1000000 kB
 MemAvailable:    4096000 kB
@@ -492,6 +526,7 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
             let _ = fs::remove_dir_all(&root);
             let tree = Tree { root };
             tree.write("proc/stat", STAT);
+            tree.write("proc/loadavg", LOADAVG);
             tree.write("proc/meminfo", MEMINFO);
             tree.write("proc/net/dev", NET_DEV);
             tree.write("proc/diskstats", DISKSTATS);
@@ -828,7 +863,7 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
             sampler.read(&memory_only, now, &mut reading);
         }
         assert!(reading.memory.is_some());
-        assert_eq!(reading.cpu, None);
+        assert_eq!((reading.cpu, reading.load), (None, None));
         assert_eq!((reading.network, reading.disk), (None, None));
         assert!(reading.interfaces.is_empty());
         // Without the cores only the total share is read.
@@ -837,6 +872,46 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
         sampler.read(&options, start + Duration::from_secs(3), &mut reading);
         assert_eq!(reading.cpu, Some(0.0));
         assert!(reading.cores.is_empty());
+    }
+
+    // Exercises the load average and the count of CPUs that it shares.
+    // Simulates /proc/loadavg of a machine with two CPUs, then a file that
+    // is cut short, and one that goes missing.
+    #[test]
+    fn reads_the_load_average() {
+        // A sample reads the three loads, the threads and the CPUs, with
+        // or without the cores.
+        let tree = Tree::new("load");
+        let mut sampler = tree.sampler();
+        let mut reading = Reading::default();
+        let start = Instant::now();
+        let load = Load {
+            one: 0.52,
+            five: 1.17,
+            fifteen: 1.15,
+            running: 3,
+            threads: 1998,
+            cpus: 2,
+        };
+        sampler.read(&Options::default(), start, &mut reading);
+        assert_eq!(reading.load, Some(load));
+        sampler.read(&per_core(), start + Duration::from_secs(1), &mut reading);
+        assert_eq!(reading.load, Some(load));
+        // A file without the count of threads gives no load.
+        tree.write("proc/loadavg", "0.52 1.17 1.15\n");
+        sampler.read(&per_core(), start + Duration::from_secs(2), &mut reading);
+        assert_eq!(reading.load, None);
+        // A load that is not a number gives none either.
+        tree.write("proc/loadavg", "0.52 nan 1.15 3/1998 223219\n");
+        sampler.read(&per_core(), start + Duration::from_secs(3), &mut reading);
+        assert_eq!(reading.load, None);
+        // A CPU card without /proc/stat leaves the load out, since it has
+        // no CPUs to share it.
+        tree.write("proc/loadavg", LOADAVG);
+        let mut sampler = tree.sampler();
+        fs::remove_file(tree.root.join("proc/stat")).unwrap();
+        sampler.read(&per_core(), start, &mut reading);
+        assert_eq!(reading.load, None);
     }
 
     // Exercises a sampler whose files are missing.
@@ -883,6 +958,9 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
         let share = reading.cpu.unwrap();
         assert!((0.0..=1.0).contains(&share), "{share}");
         assert!(!reading.cores.is_empty());
+        let load = reading.load.unwrap();
+        assert_eq!(load.cpus as usize, reading.cores.len());
+        assert!(load.running <= load.threads, "{load:?}");
         let memory = reading.memory.unwrap();
         assert!(memory.used <= memory.total, "{memory:?}");
         assert!(memory.swap_used <= memory.swap_total, "{memory:?}");

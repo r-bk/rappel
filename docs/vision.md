@@ -1161,12 +1161,12 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - the programs that use the most CPU, memory or disk, grouped by name,
     with the processes of other users left out of disk, since the kernel
     keeps their I/O counters from them
-- **Sources:** `/proc/stat`, `/proc/meminfo`, `/proc/net/dev`,
-  `/proc/diskstats`, and `/sys/block` to filter devices. The files stay open
-  and are reread with `pread`, without allocating. The programs come from
-  `stat` and `io` of each `/proc/<pid>`, which open at each scan, since
-  processes come and go; the scan runs only while the top card shows or
-  a list of a card is open.
+- **Sources:** `/proc/stat`, `/proc/loadavg`, `/proc/meminfo`,
+  `/proc/net/dev`, `/proc/diskstats`, and `/sys/block` to filter devices.
+  The files stay open and are reread with `pread`, without allocating.
+  The programs come from `stat` and `io` of each `/proc/<pid>`, which
+  open at each scan, since processes come and go; the scan runs only
+  while the top card shows or a list of a card is open.
 - **Sampling:**
   - once per second by default
   - only while both the panel and rappel are visible; sampling while hidden

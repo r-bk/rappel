@@ -63,7 +63,7 @@ in the mockups.
 ## Progress
 
 - [x] Plan
-- [ ] The load read by the sampler
+- [x] The load read by the sampler
 - [ ] The load in the CPU card
 - [ ] The load in the list of the CPU card
 - [ ] The load sampled for the list

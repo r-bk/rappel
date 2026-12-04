@@ -98,6 +98,7 @@ mod tests {
         Reading {
             cpu: Some(cpu),
             cores: cores.to_vec(),
+            load: None,
             memory: Some(Memory {
                 total: 8,
                 used: 2,

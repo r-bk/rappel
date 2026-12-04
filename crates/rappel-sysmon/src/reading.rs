@@ -26,6 +26,16 @@ pub struct Io {
     pub written: f64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Load {
+    pub one: f32,
+    pub five: f32,
+    pub fifteen: f32,
+    pub running: u32,
+    pub threads: u32,
+    pub cpus: u32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Interface {
     pub name: Arc<str>,
@@ -36,6 +46,7 @@ pub struct Interface {
 pub struct Reading {
     pub cpu: Option<f32>,
     pub cores: Vec<f32>,
+    pub load: Option<Load>,
     pub memory: Option<Memory>,
     pub network: Option<Traffic>,
     pub interfaces: Vec<Interface>,
