@@ -374,6 +374,7 @@ impl TabListView {
                     glyphs: &[],
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
                 Row {
                     id: 4,
@@ -384,6 +385,7 @@ impl TabListView {
                     glyphs: &self.glyphs,
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
             ],
         })

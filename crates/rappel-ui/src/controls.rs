@@ -136,6 +136,7 @@ impl ControlsView {
                 glyphs: &[],
                 decorations: &[],
                 graphs: &[],
+                samples: &[],
             },
             Row {
                 id: 6,
@@ -146,6 +147,7 @@ impl ControlsView {
                 glyphs: &self.glyphs,
                 decorations: &[],
                 graphs: &[],
+                samples: &[],
             },
         ]
     }

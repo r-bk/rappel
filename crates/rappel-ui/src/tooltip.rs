@@ -182,6 +182,7 @@ impl TooltipView {
                 glyphs: &self.glyphs,
                 decorations: &[],
                 graphs: &[],
+                samples: &[],
             }],
         })
     }

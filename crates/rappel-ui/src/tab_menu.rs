@@ -267,6 +267,7 @@ impl TabMenuView {
                     glyphs: &[],
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
                 Row {
                     id: 9,
@@ -277,6 +278,7 @@ impl TabMenuView {
                     glyphs: &self.glyphs,
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
             ],
         })

@@ -442,6 +442,7 @@ impl Gpu {
             glyphs: &[],
             decorations: &[],
             graphs: &[],
+            samples: &[],
         });
         let parts = [
             (Part::Body, body_row.as_slice(), 0, &mut draws.body),
@@ -535,7 +536,7 @@ impl Gpu {
             Some(pass) => {
                 let start = pass.len();
                 for graph in row.graphs {
-                    pass.push(graph, slot);
+                    pass.push(graph, row.samples, slot);
                 }
                 start..pass.len()
             }
@@ -914,7 +915,7 @@ impl Counts {
         for row in rows {
             counts.under += row.backgrounds.len() + row.corners.len();
             counts.over += row.decorations.len();
-            let (graphs, samples) = graphs::counts(row.graphs);
+            let (graphs, samples) = graphs::counts(row.graphs, row.samples);
             counts.graphs += graphs;
             counts.samples += samples;
             for glyph in row.glyphs {
@@ -1427,6 +1428,7 @@ mod tests {
             glyphs,
             decorations: &[],
             graphs: &[],
+            samples: &[],
         }
     }
 
@@ -1549,6 +1551,7 @@ mod tests {
                     glyphs: &glyphs,
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 })
                 .collect(),
             ..Default::default()

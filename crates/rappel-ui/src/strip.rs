@@ -141,6 +141,7 @@ impl StripView {
             glyphs: &self.glyphs,
             decorations: &[],
             graphs: &[],
+            samples: &[],
         })
     }
 

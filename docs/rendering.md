@@ -729,6 +729,7 @@ classDiagram
         +Glyph[] glyphs
         +Decoration[] decorations
         +Graph[] graphs
+        +f32[] samples
     }
     class WindowFrame {
         +Area area
@@ -780,7 +781,7 @@ classDiagram
         +i32 y
         +u32 width
         +u32 height
-        +f32[] samples
+        +Range samples
         +GraphBase base
         +Rgba[3] colors
         +f32[2] levels
@@ -853,15 +854,16 @@ classDiagram
 - `decorations` are underlines, overlines and strikeouts, and the
   underline of the link under the pointer while Ctrl is held.
 - `graphs` are the graphs of the system monitor (`docs/plans/sysmon.md`).
-  A graph is a box and its samples as shares from 0 to 1, the newest
-  last. The newest sits at the right edge, and the older ones move left
-  as samples come. It grows up from its bottom edge, or down from its top
-  edge when its `base` is `Top`, so that two graphs make a card that is
-  mirrored around its middle. A pixel takes the first of its three
-  colors, or the second or the third from the first or the second of its
-  `levels` up, by its height. Its `style` says how it draws: as a line
-  over a filled area, through as many samples as its `span`, or as
-  cells, like the lights of a hardware meter.
+  A graph is a box and the range of its samples in the `samples` of its
+  row, as shares from 0 to 1, the newest last. The newest sits at the
+  right edge, and the older ones move left as samples come. It grows up
+  from its bottom edge, or down from its top edge when its `base` is
+  `Top`, so that two graphs make a card that is mirrored around its
+  middle. A pixel takes the first of its three colors, or the second or
+  the third from the first or the second of its `levels` up, by its
+  height. Its `style` says how it draws: as a line over a filled area,
+  through as many samples as its `span`, or as cells, like the lights of
+  a hardware meter.
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
   underline, and the hollow box of a window without the focus. They are
   placed in the band, outside the rows. While the cursor blinks, the main

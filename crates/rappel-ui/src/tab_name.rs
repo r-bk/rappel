@@ -240,6 +240,7 @@ impl TabNameView {
                     glyphs: &[],
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
                 Row {
                     id: 11,
@@ -250,6 +251,7 @@ impl TabNameView {
                     glyphs: &self.glyphs,
                     decorations: &[],
                     graphs: &[],
+                    samples: &[],
                 },
             ],
         })
