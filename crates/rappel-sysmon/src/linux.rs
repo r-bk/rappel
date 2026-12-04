@@ -170,20 +170,11 @@ impl Source {
             }
         }
         let file = self.file.as_ref()?;
-        let mut len = 0;
-        loop {
-            if len == buffer.len() {
-                let grown = (buffer.len() * 2).max(FIRST_READ);
-                buffer.resize(grown, 0);
-            }
-            match file.read_at(&mut buffer[len..], len as u64) {
-                Ok(0) => return Some(&buffer[..len]),
-                Ok(read) => len += read,
-                Err(err) if err.kind() == ErrorKind::Interrupted => {}
-                Err(err) => {
-                    self.warn("read", &err);
-                    return None;
-                }
+        match read_all(file, buffer) {
+            Ok(len) => Some(&buffer[..len]),
+            Err(err) => {
+                self.warn("read", &err);
+                None
             }
         }
     }
@@ -193,6 +184,22 @@ impl Source {
             self.warned = true;
             let path = self.path.display();
             warn!(%path, %err, "the system monitor cannot {what} a file, so it leaves its metric out");
+        }
+    }
+}
+
+fn read_all(file: &File, buffer: &mut Vec<u8>) -> std::io::Result<usize> {
+    let mut len = 0;
+    loop {
+        if len == buffer.len() {
+            let grown = (buffer.len() * 2).max(FIRST_READ);
+            buffer.resize(grown, 0);
+        }
+        match file.read_at(&mut buffer[len..], len as u64) {
+            Ok(0) => return Ok(len),
+            Ok(read) => len += read,
+            Err(err) if err.kind() == ErrorKind::Interrupted => {}
+            Err(err) => return Err(err),
         }
     }
 }
