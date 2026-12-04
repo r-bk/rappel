@@ -4,9 +4,9 @@ use rappel_sysmon::Card;
 use rappel_text::Error;
 
 use super::{
-    Font, Frame, ITEMS, Labels, Look, Out, Units, Values, after_line, cards, core_bars, faded,
-    fit_labels, gib, memory_parts, memory_unit, mixed, names, pair, rate, room, swap_share,
-    used_parts, values,
+    Font, Frame, ITEMS, Labels, Look, Out, TopStyle, Units, Values, after_line, cards, core_bars,
+    faded, fit_labels, gib, memory_parts, memory_unit, mixed, names, pair, rank_hue, rate, room,
+    swap_share, top_frames, top_rows, top_share, used_parts, values,
 };
 use crate::{Clip, FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
 
@@ -60,6 +60,13 @@ const COMPACT_VALUE: Font = Font {
     px: 12.5,
     style: FontStyle::Bold,
 };
+const ROW: Font = Font {
+    mono: false,
+    px: 10.5,
+    style: FontStyle::Bold,
+};
+const ROWS: (f64, f64, f64) = (18.0, 10.0, 11.0);
+const BAR: f32 = 0.75;
 
 struct Plate {
     frame: Frame,
@@ -103,7 +110,7 @@ pub(super) fn lay_out(
         };
         surface(look, out, card, &plate, radius);
         let cores = shapes(look, out, card, &plate);
-        if card != Card::Memory {
+        if !matches!(card, Card::Memory | Card::Top) {
             let height = if cores { look.px(41.0) } else { frame.height };
             scrim(look, out, &plate, height);
         }
@@ -180,8 +187,12 @@ fn surface(look: &Look, out: &mut Out, card: Card, plate: &Plate, radius: i32) {
                 out.layer.rounded((frame.x, frame.y), size, radius, tint);
             }
         }
-        Card::Memory => {
-            let tint = mixed(look.colors.memory, TINT, background);
+        Card::Memory | Card::Top => {
+            let hue = match card {
+                Card::Memory => look.colors.memory,
+                _ => rank_hue(look.colors, look.data.rank),
+            };
+            let tint = mixed(hue, TINT, background);
             out.layer.rounded((frame.x, frame.y), size, radius, tint);
         }
         Card::Network | Card::Disk => {
@@ -241,6 +252,21 @@ fn shapes(look: &Look, out: &mut Out, card: Card, plate: &Plate) -> bool {
                 (rows(2.0, 24.0), rows(26.0, 24.0))
             };
             mirrored(look, out, card, plate, halves, edge);
+            false
+        }
+        Card::Top if compact => false,
+        Card::Top => {
+            let hue = rank_hue(look.colors, look.data.rank);
+            for (program, row) in look
+                .data
+                .top
+                .iter()
+                .zip(top_frames(look, frame, frame, ROWS))
+            {
+                let width = (top_share(look, program) * f64::from(row.width)).round() as i32;
+                let bar = Frame { width, ..row };
+                solid(out, plate, bar, hue, (BAR, BAR));
+            }
             false
         }
     }
@@ -386,14 +412,34 @@ fn text(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) -> O
     let bounds = (inner.x, inner.right());
     let head = frame.rows(look.scale, (5.0, 12.0));
     let head = ((head.y, head.height), bounds);
+    if card == Card::Top {
+        let (long, short) = names(look, card);
+        let long = label(look, out, long, (inner.x, false), head);
+        let short = label(look, out, short, (inner.x, false), head);
+        let value = out.texts.run(inner.right(), true, head.0, head.1);
+        let style = TopStyle {
+            name: ROW,
+            value: ROW,
+            count: look.shade(0.7),
+        };
+        let rows = top_frames(look, frame, inner, ROWS);
+        top_rows(look, out, &rows, (bounds, inner.right()), style);
+        return Some(Labels {
+            long,
+            short,
+            value,
+            room: inner.width,
+            sub: None,
+        });
+    }
     if card == Card::Cpu {
-        label(look, out, names(card).0, (inner.x, false), head);
+        label(look, out, names(look, card).0, (inner.x, false), head);
         let row = frame.rows(look.scale, (17.0, 26.0));
         big(look, out, card, inner.x, ((row.y, row.height), bounds));
         return None;
     }
     let first = rate_rows(look, out, card, frame, inner);
-    let (long, short) = names(card);
+    let (long, short) = names(look, card);
     let long = label(look, out, long, (inner.right(), true), head);
     let short = label(look, out, short, (inner.right(), true), head);
     Some(Labels {
@@ -432,7 +478,7 @@ fn memory_text(look: &Look, out: &mut Out, frame: Frame, inner: Frame) -> Memory
     let bounds = (inner.x, inner.right());
     let head = frame.rows(look.scale, (5.0, 12.0));
     let head = ((head.y, head.height), bounds);
-    let (long, short) = names(Card::Memory);
+    let (long, short) = names(look, Card::Memory);
     let long = label(look, out, long, (inner.x, false), head);
     let short = label(look, out, short, (inner.x, false), head);
     let row = frame.rows(look.scale, (17.0, 26.0));
@@ -489,7 +535,7 @@ fn compact_text(
     inner: Frame,
 ) -> (usize, usize) {
     let place = ((frame.y, frame.height), (inner.x, inner.right()));
-    let label = label(look, out, names(card).1, (inner.x, false), place);
+    let label = label(look, out, names(look, card).1, (inner.x, false), place);
     let value = out.texts.run(inner.x, false, place.0, place.1);
     let style = Values {
         value: COMPACT_VALUE,

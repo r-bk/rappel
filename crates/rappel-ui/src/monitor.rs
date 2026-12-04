@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use rappel_sysmon::{Card, History, Memory, Options, Ring};
+use rappel_sysmon::{Card, History, Memory, Options, Program, Ring};
 use rappel_text::Error;
 
 use crate::{
@@ -28,6 +28,8 @@ const UP: &str = "\u{2191}";
 const NONE: &str = "-";
 const ITEMS: f64 = 7.0;
 const SEGMENTS: usize = 20;
+const TOP: usize = 3;
+const TIMES: &str = "\u{d7}";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MonitorTheme {
@@ -44,6 +46,14 @@ pub enum MonitorSide {
     Bottom,
     Left,
     Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MonitorRank {
+    #[default]
+    Cpu,
+    Memory,
+    Disk,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -105,6 +115,8 @@ struct Data {
     network: Rates,
     disk: Rates,
     memory: Option<Memory>,
+    rank: MonitorRank,
+    top: Vec<Program>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -202,6 +214,7 @@ struct Out {
     samples: Vec<f32>,
     texts: Texts,
     glyphs: Vec<Glyph>,
+    tops: Vec<(usize, usize)>,
 }
 
 impl Out {
@@ -211,6 +224,7 @@ impl Out {
         self.samples.clear();
         self.texts.clear();
         self.glyphs.clear();
+        self.tops.clear();
     }
 
     fn shares(&mut self, shares: &[f32], room: f32) -> Range<usize> {
@@ -332,6 +346,16 @@ impl MonitorView {
         self.damaged = true;
     }
 
+    pub fn set_top(&mut self, rank: MonitorRank, programs: &[Program]) {
+        let data = &mut self.data;
+        data.rank = rank;
+        data.top.clear();
+        let order = ranked(programs, rank, TOP);
+        data.top
+            .extend(order.into_iter().map(|index| programs[index].clone()));
+        self.damaged = true;
+    }
+
     pub fn row(
         &mut self,
         (fonts, mono): (&mut Fonts, &mut Fonts),
@@ -412,10 +436,12 @@ impl MonitorView {
             height,
         };
         match self.look.theme {
-            MonitorTheme::Glow => glow::lay_out(&look, panel, &mut self.out, fonts),
-            MonitorTheme::Led => led::lay_out(&look, panel, &mut self.out, fonts),
-            MonitorTheme::Fill => fill::lay_out(&look, panel, &mut self.out, fonts),
+            MonitorTheme::Glow => glow::lay_out(&look, panel, &mut self.out, fonts)?,
+            MonitorTheme::Led => led::lay_out(&look, panel, &mut self.out, fonts)?,
+            MonitorTheme::Fill => fill::lay_out(&look, panel, &mut self.out, fonts)?,
         }
+        fit_top(&look, &mut self.out);
+        Ok(())
     }
 }
 
@@ -635,12 +661,137 @@ struct Labels {
     sub: Option<(usize, usize)>,
 }
 
-fn names(card: Card) -> (&'static str, &'static str) {
+fn names(look: &Look, card: Card) -> (&'static str, &'static str) {
     match card {
         Card::Cpu => ("CPU", "CPU"),
         Card::Memory => ("MEMORY", "MEM"),
         Card::Network => ("NETWORK", "NET"),
         Card::Disk => ("DISK", "DISK"),
+        Card::Top => match look.data.rank {
+            MonitorRank::Cpu => ("TOP \u{b7} CPU", "TOP"),
+            MonitorRank::Memory => ("TOP \u{b7} MEMORY", "TOP"),
+            MonitorRank::Disk => ("TOP \u{b7} DISK", "TOP"),
+        },
+    }
+}
+
+fn rank_hue(colors: &MonitorColors, rank: MonitorRank) -> Rgba {
+    match rank {
+        MonitorRank::Cpu => colors.cpu[0],
+        MonitorRank::Memory => colors.memory,
+        MonitorRank::Disk => colors.read,
+    }
+}
+
+fn amount(program: &Program, rank: MonitorRank) -> Option<f64> {
+    match rank {
+        MonitorRank::Cpu => program.cpu.map(f64::from),
+        MonitorRank::Memory => Some(program.memory as f64),
+        MonitorRank::Disk => program.disk.map(|io| io.read + io.written),
+    }
+}
+
+fn ranked(programs: &[Program], rank: MonitorRank, count: usize) -> Vec<usize> {
+    let mut order: Vec<(f64, usize)> = (programs.iter().enumerate())
+        .filter_map(|(index, program)| Some((amount(program, rank)?, index)))
+        .collect();
+    order.sort_by(|(left, first), (right, second)| {
+        let names = || programs[*first].name.cmp(&programs[*second].name);
+        right.total_cmp(left).then_with(names)
+    });
+    order.truncate(count);
+    order.into_iter().map(|(_, index)| index).collect()
+}
+
+fn amount_text(program: &Program, rank: MonitorRank, units: Units) -> String {
+    let Some(amount) = amount(program, rank) else {
+        return NONE.to_owned();
+    };
+    if rank == MonitorRank::Cpu {
+        return format!("{:.1}%", amount.clamp(0.0, 1.0) * 100.0);
+    }
+    let (value, unit) = scaled(amount);
+    let number = number(value, unit);
+    let per = if rank == MonitorRank::Disk { "/s" } else { "" };
+    match units {
+        Units::Long => format!("{number} {}{per}", UNITS[unit]),
+        Units::Short | Units::Brief => format!("{number}{}{per}", SHORT_UNITS[unit]),
+    }
+}
+
+fn top_share(look: &Look, program: &Program) -> f64 {
+    let rank = look.data.rank;
+    let value = amount(program, rank).unwrap_or(0.0);
+    if rank == MonitorRank::Cpu {
+        return value.clamp(0.0, 1.0);
+    }
+    let first = look.data.top.first();
+    let leader = first.and_then(|first| amount(first, rank)).unwrap_or(0.0);
+    if leader > 0.0 {
+        (value / leader).clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+fn top_frames(
+    look: &Look,
+    frame: Frame,
+    inner: Frame,
+    (top, height, step): (f64, f64, f64),
+) -> Vec<Frame> {
+    let rows = (0..look.data.top.len().clamp(1, TOP)).map(|index| {
+        let row = frame.rows(look.scale, (top + step * index as f64, height));
+        Frame {
+            x: inner.x,
+            width: inner.width,
+            ..row
+        }
+    });
+    rows.collect()
+}
+
+#[derive(Clone, Copy)]
+struct TopStyle {
+    name: Font,
+    value: Font,
+    count: Rgba,
+}
+
+fn top_rows(
+    look: &Look,
+    out: &mut Out,
+    rows: &[Frame],
+    (names, right): ((i32, i32), i32),
+    style: TopStyle,
+) {
+    let ink = look.colors.ink;
+    let rank = look.data.rank;
+    if let (true, Some(row)) = (look.data.top.is_empty(), rows.first()) {
+        out.texts.run(names.0, false, (row.y, row.height), names);
+        out.texts.add(style.name, NONE, ink, (0.0, 0.0));
+    }
+    for (program, row) in look.data.top.iter().zip(rows) {
+        let middle = (row.y, row.height);
+        let name = out.texts.run(names.0, false, middle, names);
+        out.texts.add(style.name, &program.name, ink, (0.0, 0.0));
+        if program.processes > 1 {
+            let count = format!("{TIMES}{}", program.processes);
+            out.texts
+                .add(style.name, &count, style.count, (3.0 * look.scale, 0.0));
+        }
+        let value = out.texts.run(right, true, middle, (names.0, right));
+        let text = amount_text(program, rank, Units::Short);
+        out.texts.add(style.value, &text, ink, (0.0, 0.0));
+        out.tops.push((name, value));
+    }
+}
+
+fn fit_top(look: &Look, out: &mut Out) {
+    for &(name, value) in &out.tops {
+        let start = out.texts.runs[value].x - out.texts.width(value) - look.px(ITEMS);
+        let bounds = &mut out.texts.runs[name].bounds;
+        bounds.1 = bounds.1.min(start);
     }
 }
 
@@ -686,6 +837,19 @@ fn values(look: &Look, out: &mut Out, card: Card, style: Values) {
             }
             None => out.texts.add(value, NONE, ink, (0.0, 0.0)),
         },
+        Card::Top => {
+            let rank = look.data.rank;
+            for (index, program) in look.data.top.iter().enumerate() {
+                let gap = if index == 0 { 0.0 } else { before * look.scale };
+                out.texts.add(value, &program.name, ink, (gap, 0.0));
+                let text = amount_text(program, rank, units);
+                out.texts
+                    .add(unit, &text, dim, ((after + 2.0) * look.scale, 0.0));
+            }
+            if look.data.top.is_empty() {
+                out.texts.add(value, NONE, ink, (0.0, 0.0));
+            }
+        }
         Card::Network | Card::Disk => {
             let (rates, marks, colors) = pair(look, card);
             let now = rates.now();
@@ -962,7 +1126,7 @@ impl Texts {
 
 #[cfg(test)]
 mod tests {
-    use rappel_sysmon::{Io, Reading, Traffic};
+    use rappel_sysmon::{Io, Program, Reading, Traffic};
     use rappel_text::{Discovery, RasterKind};
     use rappel_vt::ColorScheme;
 
@@ -1034,6 +1198,53 @@ mod tests {
         view
     }
 
+    fn program(
+        name: &str,
+        processes: u32,
+        cpu: Option<f32>,
+        memory: u64,
+        disk: Option<f64>,
+    ) -> Program {
+        Program {
+            name: name.into(),
+            processes,
+            cpu,
+            memory,
+            disk: disk.map(|read| Io {
+                read,
+                written: read / 2.0,
+            }),
+        }
+    }
+
+    fn programs() -> Vec<Program> {
+        vec![
+            program("bash", 1, Some(0.0), 4 << 20, Some(0.0)),
+            program("code", 3, Some(0.12), 3 * GIB / 2, None),
+            program("firefox", 8, Some(0.382), 3 * GIB, Some(MIB)),
+            program("new", 1, None, 2 << 20, None),
+            program("zsh", 1, Some(0.12), 8 << 20, Some(4096.0)),
+        ]
+    }
+
+    fn top_view(look: MonitorLook) -> MonitorView {
+        let history = history(&[0.2, 0.5], &[], 8 * GIB);
+        let options = Options {
+            cards: vec![Card::Top],
+            ..Options::default()
+        };
+        let mut view = view(look, &history, &options);
+        view.set_top(MonitorRank::Cpu, &programs());
+        view
+    }
+
+    fn fills_of(row: &Row, color: Rgba) -> Vec<(i32, i32, u32, u32)> {
+        let fills = row.backgrounds.iter().filter(|fill| fill.color == color);
+        fills
+            .map(|fill| (fill.x, fill.y, fill.width, fill.height))
+            .collect()
+    }
+
     fn frames(row: &Row) -> Vec<(i32, i32, u32, u32)> {
         let graphs = row.graphs.iter();
         graphs
@@ -1081,6 +1292,194 @@ mod tests {
         assert_eq!(gib(memory.used, 3), "3.0");
         assert_eq!(memory_parts(&memory), (0.3, 0.6));
         assert_eq!(swap_share(&memory), Some(0.25));
+    }
+
+    // Exercises the order of the programs in the top card and their values.
+    // Simulates five programs, one of them without a share of CPU, as on
+    // the first scan, two without disk rates, and two with the same share
+    // of CPU.
+    #[test]
+    fn ranks_the_programs_by_each_measure() {
+        let programs = programs();
+        let names = |rank: MonitorRank, count: usize| -> Vec<&str> {
+            let order = ranked(&programs, rank, count);
+            order.iter().map(|&index| &*programs[index].name).collect()
+        };
+        // CPU leaves out the program without a share, and a tie goes by
+        // name.
+        assert_eq!(
+            names(MonitorRank::Cpu, 5),
+            ["firefox", "code", "zsh", "bash"]
+        );
+        assert_eq!(names(MonitorRank::Cpu, 3), ["firefox", "code", "zsh"]);
+        // Memory ranks every program.
+        assert_eq!(
+            names(MonitorRank::Memory, 5),
+            ["firefox", "code", "zsh", "bash", "new"]
+        );
+        // Disk leaves out the programs without rates, of other users.
+        assert_eq!(names(MonitorRank::Disk, 5), ["firefox", "zsh", "bash"]);
+        // CPU takes one decimal, memory and disk the units of the cards,
+        // and a program without a value a dash.
+        let firefox = &programs[2];
+        assert_eq!(
+            amount_text(firefox, MonitorRank::Cpu, Units::Short),
+            "38.2%"
+        );
+        assert_eq!(
+            amount_text(firefox, MonitorRank::Memory, Units::Long),
+            "3.0 GiB"
+        );
+        assert_eq!(
+            amount_text(firefox, MonitorRank::Memory, Units::Short),
+            "3.0G"
+        );
+        assert_eq!(
+            amount_text(firefox, MonitorRank::Disk, Units::Short),
+            "1.5M/s"
+        );
+        assert_eq!(
+            amount_text(&programs[3], MonitorRank::Cpu, Units::Short),
+            "-"
+        );
+    }
+
+    // Exercises the top card of every theme.
+    // Simulates the top card alone in a panel 1280 px wide at scale 1,
+    // ranked by CPU, then by memory, in a narrow column with a long name,
+    // and compact; skipped when fontconfig is missing.
+    #[test]
+    fn draws_the_top_card_of_every_theme() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let colors = colors(ColorScheme::Dark);
+        let surface = mixed(colors.shade, 0.04, colors.background);
+        // In glow each program has a bar behind its row, as long as its
+        // share of all cores, of the inner width of the card, 1246 px.
+        let mut view = top_view(MonitorLook::default());
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        let bars = fills_of(&row, mixed(colors.cpu[0], 0.4, surface));
+        let bars: Vec<_> = bars.into_iter().filter(|bar| bar.3 == 10).collect();
+        assert_eq!(
+            bars,
+            [(19, 23, 472, 10), (19, 34, 146, 10), (19, 45, 146, 10)]
+        );
+        assert!(row.graphs.is_empty());
+        // Ranked by memory the bars turn violet, and the first program
+        // fills the card.
+        view.set_top(MonitorRank::Memory, &programs());
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        let bars = fills_of(&row, mixed(colors.memory, 0.4, surface));
+        let bars: Vec<_> = bars.into_iter().filter(|bar| bar.3 == 10).collect();
+        assert_eq!(
+            bars,
+            [(19, 23, 1242, 10), (19, 34, 619, 10), (18, 45, 1, 10)]
+        );
+        // In led each program lights a tenth of a meter for each tenth of
+        // all cores, right of its name.
+        let mut view = top_view(MonitorLook {
+            theme: MonitorTheme::Led,
+            ..MonitorLook::default()
+        });
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        let lit = fills_of(&row, colors.cpu[0]);
+        let rows: Vec<_> = [25, 36, 47]
+            .iter()
+            .map(|&y| lit.iter().filter(|fill| fill.1 == y).count())
+            .collect();
+        assert_eq!(rows, [4, 1, 1]);
+        assert!(lit.iter().all(|fill| fill.0 >= 1168 && fill.3 == 6));
+        // In fill each program has a bar from the left edge of the card,
+        // a solid graph that the round corners of the card clip.
+        let mut view = top_view(MonitorLook {
+            theme: MonitorTheme::Fill,
+            ..MonitorLook::default()
+        });
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        assert_eq!(
+            frames(&row),
+            [(8, 24, 483, 10), (8, 35, 152, 10), (8, 46, 152, 10)]
+        );
+        assert!(row.graphs.iter().all(|graph| graph.clip.is_some()));
+        // In a narrow column a long name stops before the value, so that
+        // the glyphs of the first row leave a gap between them.
+        let mut view = top_view(MonitorLook::default());
+        let mut long = programs();
+        long[2].name = "a-program-with-a-very-long-name-indeed".into();
+        view.set_top(MonitorRank::Cpu, &long);
+        view.set_side(MonitorSide::Left);
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 400))
+            .unwrap();
+        let mut first: Vec<_> = (row.glyphs.iter())
+            .filter(|glyph| (23..33).contains(&glyph.y))
+            .map(|glyph| (glyph.x, glyph.x + glyph.bitmap.width as i32))
+            .collect();
+        first.sort_unstable();
+        let widest = first.windows(2).map(|pair| pair[1].0 - pair[0].1).max();
+        assert!(widest.is_some_and(|gap| gap >= 6), "{first:?}");
+        assert!(first.last().is_some_and(|last| last.1 <= 240 - 8 - 9));
+        // A compact card writes the programs on its one line, with no
+        // bars, inside the card.
+        for theme in [MonitorTheme::Glow, MonitorTheme::Led, MonitorTheme::Fill] {
+            let mut view = top_view(MonitorLook {
+                theme,
+                compact: true,
+                ..MonitorLook::default()
+            });
+            let row = view
+                .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
+                .unwrap();
+            assert!(row.graphs.is_empty(), "{theme:?}");
+            assert!(row.glyphs.len() > 20, "{theme:?}");
+            let inside =
+                |glyph: &Glyph| glyph.x >= 8 && glyph.x + (glyph.bitmap.width as i32) <= 1272;
+            assert!(row.glyphs.iter().all(inside), "{theme:?}");
+        }
+        // A card with no program to show yet has a dash in its first row,
+        // and nothing more under its label.
+        for theme in [MonitorTheme::Glow, MonitorTheme::Led, MonitorTheme::Fill] {
+            let mut view = top_view(MonitorLook {
+                theme,
+                ..MonitorLook::default()
+            });
+            view.set_top(MonitorRank::Cpu, &[]);
+            let row = view
+                .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+                .unwrap();
+            let below = row.glyphs.iter().filter(|glyph| glyph.y > 20);
+            let drawn = below.filter(|glyph| glyph.bitmap.width > 0).count();
+            assert_eq!(drawn, 1, "{theme:?}");
+        }
+        // In led a card too narrow for both the meter and the names leaves
+        // the meter out, and the names keep the room, inside the card.
+        let mut view = top_view(MonitorLook {
+            theme: MonitorTheme::Led,
+            ..MonitorLook::default()
+        });
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), (150, 64))
+            .unwrap();
+        let lit = fills_of(&row, colors.cpu[0]);
+        assert!(lit.iter().all(|fill| fill.3 != 6), "{lit:?}");
+        assert!(row.glyphs.iter().any(|glyph| glyph.y > 20 && glyph.x < 40));
+        let inside = |glyph: &Glyph| glyph.x >= 8 && glyph.x + (glyph.bitmap.width as i32) <= 142;
+        assert!(row.glyphs.iter().all(inside));
+        // Wide enough, the meter is back.
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), (220, 64))
+            .unwrap();
+        let lit = fills_of(&row, colors.cpu[0]);
+        assert!(lit.iter().any(|fill| fill.3 == 6), "{lit:?}");
     }
 
     // Exercises the places of the cards along the panel.

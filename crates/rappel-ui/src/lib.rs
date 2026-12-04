@@ -23,7 +23,7 @@ mod window;
 pub use about::{AboutLine, AboutView};
 pub use controls::{Control, ControlsView};
 pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
-pub use monitor::{MonitorLook, MonitorSide, MonitorTheme, MonitorView};
+pub use monitor::{MonitorLook, MonitorRank, MonitorSide, MonitorTheme, MonitorView};
 pub use palette::Palette;
 pub use question::{Question, QuestionHit, QuestionRow, QuestionView, Response};
 pub use scene::{

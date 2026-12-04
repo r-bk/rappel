@@ -2,8 +2,9 @@ use rappel_sysmon::Card;
 use rappel_text::Error;
 
 use super::{
-    Font, Frame, Labels, Look, Out, Units, Values, after_line, cards, core_bars, fit_labels,
-    memory_parts, memory_text, mixed, names, pair, room, swap_share, used_parts, values,
+    Font, Frame, Labels, Look, Out, TopStyle, Units, Values, after_line, cards, core_bars,
+    fit_labels, memory_parts, memory_text, mixed, names, pair, rank_hue, room, swap_share,
+    top_frames, top_rows, top_share, used_parts, values,
 };
 use crate::{FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
 
@@ -43,6 +44,20 @@ const SUB: Font = Font {
     px: 10.5,
     style: FontStyle::Regular,
 };
+const ROW: Font = Font {
+    mono: false,
+    px: 10.0,
+    style: FontStyle::Regular,
+};
+const ROW_VALUE: Font = Font {
+    mono: false,
+    px: 10.0,
+    style: FontStyle::Bold,
+};
+const ROWS: (f64, f64, f64) = (17.0, 10.0, 11.0);
+const ROW_PADDING: f64 = 3.0;
+const BAR: f64 = 0.4;
+const BAR_RADIUS: f64 = 2.0;
 
 pub(super) fn lay_out(
     look: &Look,
@@ -83,6 +98,7 @@ fn accent(look: &Look, card: Card) -> Rgba {
         Card::Memory => look.colors.memory,
         Card::Network => look.colors.received,
         Card::Disk => look.colors.read,
+        Card::Top => rank_hue(look.colors, look.data.rank),
     }
 }
 
@@ -113,7 +129,7 @@ fn surface(look: &Look, out: &mut Out, card: Card, frame: Frame) -> Frame {
 }
 
 fn dot(look: &Look, out: &mut Out, card: Card, (x, middle): (i32, (i32, i32))) -> i32 {
-    if !matches!(card, Card::Cpu | Card::Memory) {
+    if !matches!(card, Card::Cpu | Card::Memory | Card::Top) {
         return x;
     }
     let size = look.px(DOT).max(2);
@@ -151,11 +167,23 @@ fn text(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) -> L
     let middle = (head.y, head.height);
     let bounds = (inner.x, inner.right());
     let x = dot(look, out, card, (inner.x, middle));
-    let (long, short) = names(card);
+    let (long, short) = names(look, card);
     let long = label(look, out, long, x, (middle, bounds));
     let short = label(look, out, short, x, (middle, bounds));
     let value = out.texts.run(inner.right(), true, middle, bounds);
-    values(look, out, card, style(look, VALUE, Units::Long));
+    if card == Card::Top {
+        let rows = top_frames(look, frame, inner, ROWS);
+        let padding = look.px(ROW_PADDING);
+        let names = (inner.x + padding, inner.right() - padding);
+        let style = TopStyle {
+            name: ROW,
+            value: ROW_VALUE,
+            count: look.shade(0.5),
+        };
+        top_rows(look, out, &rows, (names, names.1), style);
+    } else {
+        values(look, out, card, style(look, VALUE, Units::Long));
+    }
     let mut sub = None;
     if card == Card::Memory {
         let row = frame.rows(look.scale, (37.0, 12.0));
@@ -198,6 +226,19 @@ fn shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) {
                 .fill((inner.x, lower.y), (inner.width, line), look.shade(0.14));
             mirrored(look, out, card, (upper, lower), (1.8, 4.0));
         }
+        Card::Top => top_bars(look, out, top_frames(look, frame, inner, ROWS)),
+    }
+}
+
+fn top_bars(look: &Look, out: &mut Out, rows: Vec<Frame>) {
+    let color = mixed(accent(look, Card::Top), BAR, card_surface(look));
+    for (program, row) in look.data.top.iter().zip(rows) {
+        let width = (top_share(look, program) * f64::from(row.width)).round() as i32;
+        if width > 0 {
+            let radius = look.px(BAR_RADIUS);
+            out.layer
+                .rounded((row.x, row.y), (width, row.height), radius, color);
+        }
     }
 }
 
@@ -211,7 +252,7 @@ fn compact_text(
     let middle = (frame.y, frame.height);
     let bounds = (inner.x, inner.right());
     let x = dot(look, out, card, (inner.x, middle));
-    let label = label(look, out, names(card).1, x, (middle, bounds));
+    let label = label(look, out, names(look, card).1, x, (middle, bounds));
     let value = out.texts.run(x, false, middle, bounds);
     values(look, out, card, style(look, COMPACT_VALUE, Units::Brief));
     (card, frame, inner, (label, value))
@@ -238,6 +279,7 @@ fn compact_shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, rest: Fr
                 (1.4, 3.0),
             );
         }
+        Card::Top => {}
     }
 }
 

@@ -17,6 +17,7 @@ pub enum Card {
     Memory,
     Network,
     Disk,
+    Top,
 }
 
 #[derive(Clone, Debug, PartialEq)]
