@@ -73,6 +73,7 @@ pub(super) fn lay_out(
         if frame.width <= 0 || frame.height <= 0 {
             continue;
         }
+        out.cards.push((card, frame));
         let inner = surface(look, out, card, frame);
         if compact {
             lines.push(compact_text(look, out, card, frame, inner));
