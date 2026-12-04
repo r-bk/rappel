@@ -1,6 +1,6 @@
 # The load average in the system monitor
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -76,4 +76,4 @@ in the mockups.
 - [x] The load in the CPU card
 - [x] The load in the list of the CPU card
 - [x] The load sampled for the list
-- [ ] Changelog
+- [x] Changelog
