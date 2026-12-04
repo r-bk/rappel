@@ -234,6 +234,16 @@ Ten steps in seven pull requests, stacked.
    open, and sends each reading to the main loop. It reads memory while
    a list shows its Memory tab too, for the columns of `free`, though the
    memory card may not show. Vision 7 lists the thread.
+   - A left press on a card opens its list on the tab of the card's
+     measure, and the list of the top card on the tab picked last. While
+     the list shows it takes every press and every key, as the menu of a
+     tab does: a press outside it closes it, and so does Escape, while
+     `toggle-system-monitor` still hides the panel with the list.
+   - The list follows its card when the panel lays out again
+     (`MonitorView::card_area`), and closes when the card has no room.
+   - One commit each: the lookup of the box of a card and the split of
+     the layout of the panel from its row in `rappel-ui`, then the
+     thread, the top card, and the lists in the binary.
 10. **changelog: record the top card and the lists of the cards.**
 
 Steps 1 and 2 are the first pull request, 3 the second, 4 the third, 5
@@ -386,6 +396,10 @@ opens its list like on any other card.
   the next scan hides that process for as long as it runs, since the
   scan does not read `stat` again for a pid it knows as a kernel thread.
 - A name cut at 15 bytes stays cut, such as `gnome-shell-cal`.
+- A list of programs opened while the top card does not show starts the
+  scan at once, and shows their memory at once, but no program on its
+  CPU and disk tabs until the next sample, an interval later, since a
+  share and a rate take two scans.
 
 ## To verify by hand
 
@@ -409,4 +423,5 @@ opens its list like on any other card.
 - [x] Changelog
 - [x] The sampler of programs
 - [x] The lists of the cards
+- [x] The top card and the lists in the app
 - [ ] Checked by hand
