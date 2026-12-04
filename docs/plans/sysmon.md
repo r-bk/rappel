@@ -178,13 +178,14 @@ Ten steps in seven pull requests, stacked.
    threads stay out. A program takes the name `comm`, which the kernel
    cuts at 15 bytes
    ([proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)).
-   Scans one second apart, as the panel takes them, took a median of 4.4
-   ms, 5.6 ms at the 90th percentile and 6.2 ms at most, over 90 scans of
-   523 processes, 334 of them kernel threads, on the maintainer's
-   machine, with 22 cores, in a release build; back to back, with the
-   caches warm, a median of 1.1 ms. So step 9 moves the sampler to a
-   thread of its own, which takes both the sample of the machine and the
-   scan (the maintainer, 2026-12-04).
+   Network gives the rates of each interface as well, for the list of
+   the network card. Scans one second apart, as the panel takes them,
+   took a median of 4.4 ms, 5.6 ms at the 90th percentile and 6.2 ms at
+   most, over 90 scans of 523 processes, 334 of them kernel threads, on
+   the maintainer's machine, with 22 cores, in a release build; back to
+   back, with the caches warm, a median of 1.1 ms. So step 9 moves the
+   sampler to a thread of its own, which takes both the sample of the
+   machine and the scan (the maintainer, 2026-12-04).
 8. **ui: add the top card and the lists of the cards.** The top card
    shows the three programs that use the most CPU, memory or disk, each
    with a bar, in the look of the theme (the maintainer, 2026-12-04). A

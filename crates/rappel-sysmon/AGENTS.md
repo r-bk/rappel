@@ -47,6 +47,9 @@ add to it.
 - Rates count each device on its own: a device seen for the first time,
   or a counter that went back, adds nothing to that sample, so that a
   device plugged in or added again shows no spike.
+- `Reading::interfaces` lists the interfaces that network counts, each
+  with its own rates, for the list of the network card. An interface
+  seen for the first time has none.
 - A metric that is not shown is not read, and its counters are dropped,
   so that it starts over when it shows again rather than averaging over
   the time it was off.

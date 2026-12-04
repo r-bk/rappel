@@ -8,5 +8,5 @@ mod ring;
 pub use history::History;
 pub use linux::LinuxSampler;
 pub use options::{Card, Options};
-pub use reading::{Io, Memory, Program, Reading, Sampler, Traffic};
+pub use reading::{Interface, Io, Memory, Program, Reading, Sampler, Traffic};
 pub use ring::Ring;
