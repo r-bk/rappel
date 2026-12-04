@@ -524,6 +524,28 @@ mod tests {
         assert_eq!(binding(&key(Key::Char('x'), both, Some('x'))), None);
     }
 
+    // Exercises the comment above the keys group of the text that
+    // `rappel config defaults` prints.
+    // Simulates a user who reads there which actions, modifiers and tabs
+    // a binding takes: the comment says that every action has a binding
+    // below it, names every modifier and states the tabs of switch-tab.
+    #[test]
+    fn binds_every_action_and_names_the_modifiers_and_tabs() {
+        // Every action has a default binding.
+        for (name, action) in ACTIONS {
+            assert!(DEFAULTS.iter().any(|&(_, bound)| bound == action), "{name}");
+        }
+        // The comment above the keys group names every modifier.
+        let comment = crate::settings::comment_above("keys {");
+        for (name, _) in MODS {
+            assert!(comment.contains(name), "{name}");
+        }
+        // It states the tabs that switch-tab takes.
+        let (first, last) = PLACES.into_inner();
+        let tabs = format!("from {first} to {last}");
+        assert!(comment.contains(&tabs), "{comment}");
+    }
+
     // Exercises the keys of the tabs.
     // Simulates Guake's keys for tabs, Alt with a digit on the US and the
     // French layout, where the digits need Shift, and the same keys with

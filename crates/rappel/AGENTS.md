@@ -194,7 +194,15 @@ The binary (vision 6.1): it wires the library crates together. The root
   to the desktop's.
 - `rappel config defaults` prints `DEFAULTS` and reads no file. A test
   reads that text back as the defaults that rappel takes, so the two
-  cannot drift apart.
+  cannot drift apart. Other tests check its comments:
+  - Every setting has one above it, with a blank line before the
+    comment unless it opens its group, or shares that of the setting
+    before it.
+  - The comment of a setting with choices names each one, and that of a
+    setting with a range states it, as rappel names them for a wrong
+    value.
+  - Every action has a default binding, and the comment of `keys` names
+    every modifier and the tabs of `switch-tab`.
 - `rappel completions` prints the script that clap_complete builds from
   `Cli`, and logs nothing. A test checks that the script of every shell
   names every command and long option.
