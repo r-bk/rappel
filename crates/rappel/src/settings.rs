@@ -7,7 +7,7 @@ use rappel_ui::{Theme, ThemeName};
 use rappel_vt::ProgramState;
 use tracing_subscriber::filter::{Directive, LevelFilter};
 
-use crate::{Error, bindings::KeyMap, errors::kind::*};
+use crate::{Error, bindings::KeyMap, errors::kind::*, sysmon::MonitorSettings};
 
 const OPACITY: f64 = 1.0;
 const BLUR: bool = false;
@@ -84,6 +84,19 @@ resume-claude-sessions-on-start #false
 input-method "auto"
 term "auto"
 log-level "warn"
+system-monitor {
+    show #false
+    cards "cpu" "memory" "network" "disk"
+    per-core #false
+    interval 1.0
+    history 60
+    sample-while-hidden #false
+    compact #false
+    theme "glow"
+    warning 70
+    critical 90
+    side "auto"
+}
 keys {
     bind "Ctrl+Shift+C" { copy }
     bind "Ctrl+Shift+V" { paste }
@@ -113,6 +126,7 @@ keys {
     bind "Ctrl+Shift+Left" { scroll-to-previous-prompt }
     bind "Ctrl+Shift+Right" { scroll-to-next-prompt }
     bind "Ctrl+Shift+F" { search }
+    bind "Ctrl+Shift+M" { toggle-system-monitor }
 }
 "#;
 
@@ -243,6 +257,7 @@ pub struct Settings {
     pub themes: Themes,
     pub font: FontSetting,
     pub log_level: String,
+    pub system_monitor: MonitorSettings,
     pub keys: KeyMap,
 }
 
@@ -267,6 +282,7 @@ impl Default for Settings {
             themes: Themes::default(),
             font: FontSetting::default(),
             log_level: LOG_LEVEL.to_owned(),
+            system_monitor: MonitorSettings::default(),
             keys: KeyMap::default(),
         }
     }
@@ -415,6 +431,7 @@ impl Settings {
                 .setting("log-level")
                 .and_then(|value| value.parsed(LOG_FILTERS, log_level))
                 .unwrap_or_else(|| LOG_LEVEL.to_owned()),
+            system_monitor: MonitorSettings::read(root),
             keys: KeyMap::read(root),
         }
     }

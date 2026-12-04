@@ -23,7 +23,7 @@ const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
 const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
 const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
 const PLACES: RangeInclusive<i64> = 1..=99;
-const ACTIONS: [(&str, Binding); 19] = [
+const ACTIONS: [(&str, Binding); 20] = [
     ("copy", Binding::Copy),
     ("paste", Binding::Paste),
     ("new-tab", Binding::NewTab),
@@ -43,8 +43,9 @@ const ACTIONS: [(&str, Binding); 19] = [
     ("scroll-to-previous-prompt", Binding::ScrollToPreviousPrompt),
     ("scroll-to-next-prompt", Binding::ScrollToNextPrompt),
     ("search", Binding::Search),
+    ("toggle-system-monitor", Binding::ToggleSystemMonitor),
 ];
-const DEFAULTS: [(&str, Binding); 28] = [
+const DEFAULTS: [(&str, Binding); 29] = [
     ("Ctrl+Shift+C", Binding::Copy),
     ("Ctrl+Shift+V", Binding::Paste),
     ("Ctrl+Shift+T", Binding::NewTab),
@@ -73,6 +74,7 @@ const DEFAULTS: [(&str, Binding); 28] = [
     ("Ctrl+Shift+Left", Binding::ScrollToPreviousPrompt),
     ("Ctrl+Shift+Right", Binding::ScrollToNextPrompt),
     ("Ctrl+Shift+F", Binding::Search),
+    ("Ctrl+Shift+M", Binding::ToggleSystemMonitor),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +99,7 @@ pub enum Binding {
     ScrollToPreviousPrompt,
     ScrollToNextPrompt,
     Search,
+    ToggleSystemMonitor,
 }
 
 impl Binding {
@@ -538,6 +541,8 @@ mod tests {
         assert_eq!(letter('r', both), Some(Binding::RenameTab));
         // Ctrl+Shift+F opens the search field, as in Ptyxis.
         assert_eq!(letter('f', both), Some(Binding::Search));
+        // Ctrl+Shift+M toggles the system monitor panel.
+        assert_eq!(letter('m', both), Some(Binding::ToggleSystemMonitor));
         // Ctrl+Page Up and Down switch tabs, and with Shift move the tab.
         let page = |key, mods| binding(&self::key(key, mods, None));
         assert_eq!(page(Key::PageUp, Mods::CTRL), Some(Binding::PreviousTab));

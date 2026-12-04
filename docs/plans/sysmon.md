@@ -165,7 +165,7 @@ Ten steps in five pull requests, stacked.
      scrim, the tints of the halves of network and disk and the level of
      memory are solid graphs, which draw over the graphs before them.
 5. **app: show the system monitor panel.** The `system-monitor` group,
-   the layout in the band and in window mode, the sampling timer and the
+   the layout in the band and in window mode, the sampling and the
    `toggle-system-monitor` action. Vision 8.3, 13 and 15 change with it.
 6. **changelog: record the system monitor panel.**
 7. **sysmon: add the sampler of programs.** While the top card shows or
@@ -209,7 +209,7 @@ system-monitor {
     theme "glow"
     warning 70
     critical 90
-    side "top"
+    side "auto"
 }
 ```
 
@@ -225,17 +225,17 @@ system-monitor {
 | `theme`               | `"glow"`                                | the look of the panel: `glow`, `led` or `fill` (the maintainer, 2026-12-03); an unknown name gets a warning. The top-level `theme` stays the palette of the terminal |
 | `warning`             | `70`                                    | the percent of CPU, of a core or of used memory above which its graph or bar turns amber, from `1` to `100`                                                          |
 | `critical`            | `90`                                    | the percent above which it turns red; when it is not above `warning`, both keep their defaults with a warning                                                        |
-| `side`                | `"top"`                                 | in window mode, `top`, `bottom`, `left` or `right`, where the cards stack in a column; in the band the panel sits on the anchored edge (8.3)                         |
+| `side`                | `"auto"`                                | `top`, `bottom`, `left` or `right`, where the cards stack in a column, in both modes; `auto` takes the anchored edge of the band (8.3) and the top of a window       |
 
 The action `toggle-system-monitor` is bound to `Ctrl+Shift+M` by default.
+Until step 9 shows the top card, `cards` takes and prints the other four.
 
 ### Sampling
 
-- A calloop timer on the main thread, armed only while the panel shows
-  and rappel is visible, or always with `sample-while-hidden #true`. A
-  sample took a median of 70 us over 2000 samples on the maintainer's
-  machine, with 22 cores, in a release build, so it needs no thread of
-  its own.
+- A deadline of the main loop, set only while the panel shows and rappel
+  is visible, or always with `sample-while-hidden #true`. A sample took
+  a median of 70 us over 2000 samples on the maintainer's machine, with
+  22 cores, in a release build, so it needs no thread of its own.
 - Sampling that starts again after a pause clears the history, since a
   graph that joined the samples across the pause would show a time that
   was not measured. The first sample is taken at once; rates show from
@@ -296,6 +296,7 @@ opens its list like on any other card.
 | Memory laid out after `free`                         | The maintainer's choice (2026-12-03)                                                                                                                                                                                                                                                                           |
 | Units in steps of 1024                               | `/proc/meminfo` counts in KiB, and one rule for all cards reads the same everywhere                                                                                                                                                                                                                            |
 | `Ctrl+Shift+M` toggles the panel                     | Free among the default bindings, and M for monitor                                                                                                                                                                                                                                                             |
+| `side` in the band too                               | The maintainer asked for it (2026-12-04); `auto`, the default, keeps the panel on the anchored edge of the band, where vision 8.3 lays it out                                                                                                                                                                  |
 
 ## Hidden behaviour changes
 
@@ -312,6 +313,8 @@ opens its list like on any other card.
 - Traffic through a VPN counts at the physical interface that carries it.
 - Without `/sys` no interface or disk has a `device` link, so network
   and disk show no traffic.
+- In window mode the panel samples while the window is minimized too,
+  as the cursor blinks there: rappel does not track that state.
 
 ## To verify by hand
 
@@ -319,7 +322,7 @@ opens its list like on any other card.
   CPU, a download and a large copy.
 - `Ctrl+Shift+M` shows and hides it, and the terminal resizes.
 - A change of every setting applies at once.
-- In window mode each `side` places the panel there.
+- In both modes each `side` places the panel there.
 - Each theme draws, and a CPU load above `warning` and `critical` turns
   amber and red.
 - A click on each card opens its list, and the columns of the memory
@@ -331,7 +334,7 @@ opens its list like on any other card.
 - [x] The sampler
 - [x] The graph shape
 - [x] The panel
-- [ ] The app
+- [x] The app
 - [ ] Changelog
 - [ ] The sampler of programs
 - [ ] The lists of the cards

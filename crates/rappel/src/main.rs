@@ -19,6 +19,7 @@ mod pointer;
 mod session;
 mod settings;
 mod strip;
+mod sysmon;
 mod tab;
 mod terminfo;
 mod toggle;
@@ -45,12 +46,13 @@ use rappel_linux::{
 use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_store::{Session, Store, TabId};
+use rappel_sysmon::LinuxSampler;
 use rappel_text::CellMetrics;
 use rappel_ui::{
     Area, Control, ControlsView, FontSpec, Fonts, FrameStyle, ListAnchor, ListHit, Mark,
-    MenuAnchor, MenuHit, MenuItem, NameAnchor, QuestionHit, Rect, Response, Rgba, Row, Scene,
-    SearchHit, TabBarView, TabHit, TabListView, TabMenuView, TabNameView, Theme, WINDOW_MARGIN,
-    WINDOW_RADIUS, WindowState,
+    MenuAnchor, MenuHit, MenuItem, MonitorSide, MonitorView, NameAnchor, QuestionHit, Rect,
+    Response, Rgba, Row, Scene, SearchHit, TabBarView, TabHit, TabListView, TabMenuView,
+    TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
 };
 use rappel_vt::{Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButton, Snapshot};
 
@@ -65,7 +67,7 @@ use crate::{
     closing::{Answer, Closer, Closing, busy_tabs},
     errors::{CommandError, Error, kind::*},
     finder::Finder,
-    frame::{Bar, Frame, Hit, Lined, REACH, padded},
+    frame::{Bar, Frame, Hit, Lined, Panel, REACH, padded},
     links::Linker,
     logging::Logging,
     marks::Spin,
@@ -75,6 +77,7 @@ use crate::{
     session::Keeper,
     settings::{DEFAULTS, FontSetting, Settings},
     strip::{Action, Strip},
+    sysmon::SystemMonitor,
     tab::Tab,
     toggle::{Effect, Motion, Toggle},
 };
@@ -400,11 +403,18 @@ fn run(
     let mut styled: Option<(Styled, Option<FrameStyle>)> = None;
     let mut under: Option<Control> = None;
     let mut controls_pressed: Option<Control> = None;
+    let mut monitor = SystemMonitor::new(
+        &settings.system_monitor,
+        theme.monitor,
+        LinuxSampler::system(),
+    );
     if let Some(controls) = &controls {
         let cell = fonts.cell(1.0)?;
+        let panel = monitor.panel(window, settings.placement.edge);
         let (width, height) = padded((WINDOW_COLS * cell.width, WINDOW_ROWS * cell.height));
-        platform.set_window_size(width, TabBarView::height(1.0) + height);
-        let (min_width, min_height) = min_size(cell, controls.widths(1.0));
+        let (wide, high) = panel_size(panel);
+        platform.set_window_size(wide + width, TabBarView::height(1.0) + high + height);
+        let (min_width, min_height) = min_size(cell, controls.widths(1.0), panel);
         platform.set_min_size(min_width, min_height);
         if renderer.draws_translucent() {
             platform.set_margin(WINDOW_MARGIN, REACH);
@@ -509,6 +519,7 @@ fn run(
             controls: (0, 0),
             bar: side,
             lined,
+            panel: monitor.panel(window, settings.placement.edge),
         };
         let grid = grid_size(&mut fonts, estimate)?;
         cells = Some(grid);
@@ -550,6 +561,7 @@ fn run(
         for tab in &mut tabs {
             pending |= tab.marks.expire(started) && visible;
         }
+        pending |= monitor.step(started, visible) && monitor.shows() && visible;
         let deadline = sync
             .deadline()
             .into_iter()
@@ -561,6 +573,7 @@ fn run(
                     .filter(|_| visible && stepping(&tabs)),
             )
             .chain(about.as_ref().and_then(About::deadline))
+            .chain(monitor.deadline(visible))
             .chain(finder.running().then_some(started));
         let timeout = timeout(
             started,
@@ -598,6 +611,7 @@ fn run(
                             .map_or((0, 0), |controls| controls.widths(scale)),
                         bar: side,
                         lined,
+                        panel: monitor.panel(window, settings.placement.edge),
                     });
                     if let Some(controls) = &mut controls {
                         controls.set_maximized(maximized);
@@ -673,7 +687,9 @@ fn run(
                             frame.controls = controls.widths(frame.scale);
                         }
                         if let Ok(cell) = fonts.cell(1.0) {
-                            let (min_width, min_height) = min_size(cell, controls.widths(1.0));
+                            let panel = monitor.panel(window, settings.placement.edge);
+                            let (min_width, min_height) =
+                                min_size(cell, controls.widths(1.0), panel);
                             platform.set_min_size(min_width, min_height);
                         }
                         pending = true;
@@ -704,6 +720,7 @@ fn run(
                         field.set_colors(theme.tab_list);
                         closer.view.set_colors(theme.question);
                         finder.view.set_colors(theme.search);
+                        monitor.view.set_colors(theme.monitor);
                         let recolored = about.as_mut().map(|about| {
                             about.set_theme(&mut platform, &mut ui_fonts, &theme, high_contrast)
                         });
@@ -719,7 +736,9 @@ fn run(
                         resized = true;
                         pending = true;
                         if let (Some(controls), Ok(cell)) = (&controls, fonts.cell(1.0)) {
-                            let (min_width, min_height) = min_size(cell, controls.widths(1.0));
+                            let panel = monitor.panel(window, settings.placement.edge);
+                            let (min_width, min_height) =
+                                min_size(cell, controls.widths(1.0), panel);
                             platform.set_min_size(min_width, min_height);
                         }
                     }
@@ -801,6 +820,23 @@ fn run(
                             true => open_store().and_then(|store| Keeper::start(store, None)),
                             false => None,
                         };
+                    }
+                    if read.system_monitor != settings.system_monitor {
+                        monitor.set_settings(&read.system_monitor);
+                        pending = true;
+                    }
+                    let panel = monitor.panel(window, read.placement.edge);
+                    if let Some(frame) = &mut frame
+                        && frame.panel != panel
+                    {
+                        frame.panel = panel;
+                        resized = true;
+                        pending = true;
+                        if let (Some(controls), Ok(cell)) = (&controls, fonts.cell(1.0)) {
+                            let (min_width, min_height) =
+                                min_size(cell, controls.widths(1.0), panel);
+                            platform.set_min_size(min_width, min_height);
+                        }
                     }
                     let restyled = read.themes != settings.themes || read.font != settings.font;
                     settings = read;
@@ -1065,6 +1101,20 @@ fn run(
                                 finder.open(&tabs[active]);
                                 pending = true;
                             }
+                            Binding::ToggleSystemMonitor => {
+                                monitor.toggle();
+                                let panel = monitor.panel(window, settings.placement.edge);
+                                if let Some(frame) = &mut frame {
+                                    frame.panel = panel;
+                                }
+                                if let (Some(controls), Ok(cell)) = (&controls, fonts.cell(1.0)) {
+                                    let (min_width, min_height) =
+                                        min_size(cell, controls.widths(1.0), panel);
+                                    platform.set_min_size(min_width, min_height);
+                                }
+                                resized = true;
+                                pending = true;
+                            }
                             Binding::ScrollPageUp
                             | Binding::ScrollPageDown
                             | Binding::ScrollLineUp
@@ -1299,6 +1349,7 @@ fn run(
                         frame.is_some_and(|frame| test(&frame, event.x, event.y))
                     };
                     let on_bar = free && inside(Frame::in_bar);
+                    let on_panel = free && inside(Frame::in_panel);
                     let hover = device.filter(|_| on_bar).and_then(|at| bar.hit(at));
                     let down = matches!(event.kind, PointerKind::Press(_));
                     let on_title = controls.is_some()
@@ -1350,7 +1401,8 @@ fn run(
                         bar.set_hover(hover);
                         pending = true;
                     }
-                    chrome = edge.or((on_title || on_bar).then_some(PointerShape::Arrow));
+                    chrome =
+                        edge.or((on_title || on_bar || on_panel).then_some(PointerShape::Arrow));
                     platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
                     if on_title {
                         continue;
@@ -1381,6 +1433,9 @@ fn run(
                             });
                         }
                         actions.extend(bar_action(event.kind, hover, device));
+                        continue;
+                    }
+                    if on_panel {
                         continue;
                     }
                     let shown = linker.hovered().cloned();
@@ -1987,6 +2042,15 @@ fn run(
             let rows = controls.rows(scale, (header.x, header.y), header.width);
             scene.strips.extend(rows);
         }
+        if let (Some(panel), Some(area)) = (frame.panel, frame.panel()) {
+            monitor.view.set_side(panel.side);
+            let place = (area.x, area.y);
+            let size = (area.width, area.height);
+            let fonts = (&mut ui_fonts, &mut fonts);
+            scene
+                .strips
+                .push(monitor.view.row(fonts, scale, place, size)?);
+        }
         let border = theme.tab_bar.line;
         let edges = frame.lines().map(|line| {
             line.map(|area| Rect {
@@ -2339,13 +2403,10 @@ fn window_title(tab: &Tab) -> &str {
 }
 
 fn bar_edges(frame: Frame, side: Bar) -> (i32, i32) {
-    let (area, terminal) = (frame.tab_bar(), frame.terminal());
+    let (area, room) = (frame.tab_bar(), frame.below_bar());
     match side {
-        Bar::Below => (area.y, terminal.y),
-        Bar::Above => (
-            area.y + area.height as i32,
-            terminal.y + terminal.height as i32,
-        ),
+        Bar::Below => (area.y, room.y),
+        Bar::Above => (area.y + area.height as i32, room.y + room.height as i32),
     }
 }
 
@@ -2470,12 +2531,24 @@ fn cleared(frame: Frame, background: Rgba) -> Scene<'static> {
     }
 }
 
-fn min_size(cell: CellMetrics, (start, end): (u32, u32)) -> (u32, u32) {
+fn min_size(cell: CellMetrics, (start, end): (u32, u32), panel: Option<Panel>) -> (u32, u32) {
     let (width, height) = padded((MIN_COLS * cell.width, cell.height));
+    let (wide, high) = panel_size(panel);
     (
-        width.max(start + TabBarView::min_width(1.0) + end),
-        TabBarView::height(1.0) + height,
+        (wide + width).max(start + TabBarView::min_width(1.0) + end),
+        TabBarView::height(1.0) + high + height,
     )
+}
+
+fn panel_size(panel: Option<Panel>) -> (u32, u32) {
+    match panel {
+        Some(Panel {
+            side: MonitorSide::Left | MonitorSide::Right,
+            ..
+        }) => (MonitorView::width(1.0), 0),
+        Some(Panel { compact, .. }) => (0, MonitorView::height(1.0, compact)),
+        None => (0, 0),
+    }
 }
 
 fn grid_size(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
@@ -2628,6 +2701,31 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    // Exercises the least size of a window with the system monitor panel.
+    // Simulates a cell of 10x22 px and controls 121 px wide, without the
+    // panel, with it along the top, compact, and on the left.
+    #[test]
+    fn grows_the_least_window_by_the_panel() {
+        let cell = CellMetrics {
+            width: 10,
+            height: 22,
+            ascent: 17,
+        };
+        let panel = |side, compact| Some(Panel { side, compact });
+        let ends = (0, 121);
+        let bare = min_size(cell, ends, None);
+        // Along the top the panel adds its height, 64 px or 32 compact.
+        let top = min_size(cell, ends, panel(MonitorSide::Top, false));
+        assert_eq!(top, (bare.0, bare.1 + 64));
+        let compact = min_size(cell, ends, panel(MonitorSide::Top, true));
+        assert_eq!(compact, (bare.0, bare.1 + 32));
+        // On the left the window is at least as wide as the column of
+        // 240 px and the least terminal, and keeps its height.
+        let left = min_size(cell, ends, panel(MonitorSide::Left, false));
+        assert!(left.0 >= 240 + MIN_COLS * cell.width, "{left:?}");
+        assert_eq!(left.1, bare.1);
+    }
 
     // Exercises the line that a failed command prints.
     // Simulates the text of a D-Bus error that the owner of rappel's name

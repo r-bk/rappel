@@ -878,15 +878,17 @@ classDiagram
   in `crates/rappel-ui/src/tab_bar.rs`), whose last row holds its icons
   alone, so that a step of the dots uploads only that row; in window mode
   the window buttons at the ends of that bar, which make it a header bar,
-  in two more (`ControlsView` in `controls.rs`); and last, the line along
-  the edges of the band (`Frame::lines` in
-  `crates/rappel/src/frame.rs`). While tabs open, close, move or change
-  width, and while the descender of the tab-list button turns, the main
-  loop draws a frame at each frame callback, and gives the tab bar the
-  places and widths of the tabs and the turn at that time
-  (`crates/rappel/src/moves.rs`). The
-  offset does not move them and the area does not cut them. The terminal
-  view lays the terminal out beside the tab bar, at the place in the scene
+  in two more (`ControlsView` in `controls.rs`); while it shows, the
+  system monitor panel, in one row on its side of the terminal
+  (`MonitorView` in `monitor.rs`), which the main loop draws again at
+  each sample (`crates/rappel/src/sysmon.rs`); and last, the line along the edges of
+  the band (`Frame::lines` in `crates/rappel/src/frame.rs`). While tabs
+  open, close, move or change width, and while the descender of the
+  tab-list button turns, the main loop draws a frame at each frame
+  callback, and gives the tab bar the places and widths of the tabs and
+  the turn at that time (`crates/rappel/src/moves.rs`). The offset does
+  not move them and the area does not cut them. The terminal view lays the
+  terminal out beside the tab bar and the panel, at the place in the scene
   that the binary gives it, and the binary draws the terminal of the tab
   that shows.
 - `popup`, while one shows, is the tab list (`TabListView` in

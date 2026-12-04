@@ -176,6 +176,17 @@ pub fn configure(session: &Session, text: &str) {
     fs::write(dir.join("config.kdl"), text).unwrap();
 }
 
+pub fn sizes(path: &Path) -> Vec<(u32, u32)> {
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (rows, cols) = line.split_once(' ')?;
+            Some((rows.parse().ok()?, cols.parse().ok()?))
+        })
+        .collect()
+}
+
 pub fn work_area(session: &Session) -> [i32; 4] {
     session
         .eval(
