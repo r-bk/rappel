@@ -297,12 +297,12 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     there is more than one, the value on the right, CPU with one decimal,
     and a bar: as long as the share of all cores for CPU, and as a share
     of the first program for memory and disk, which have no top of their
-    own. Left out is a program without a value: for CPU every program of
-    the first scan, which has none before it to compare with, and for
-    disk one whose processes are all new since the last scan or of
-    another user. With no program to show, the first row holds a dash.
-    The name stops 7 px before the value. When compact, the programs and
-    their values follow the label on its one line, without bars.
+    own. Left out is a program without a value: every program of the
+    first scan, which has none before it to compare with, and for disk
+    one whose processes are all of another user. With no program to
+    show, the first row holds a dash. The name stops 7 px before the
+    value. When compact, the programs and their values follow the label
+    on its one line, without bars.
   - `card_at` gives the card under a point of the window and its box,
     from the last layout.
   - `set_open` rings the card whose list is open, 1 px out, in the hue
