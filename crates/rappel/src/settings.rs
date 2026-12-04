@@ -167,6 +167,10 @@ log-level "warn"
 // The panel of live graphs of the system, which Ctrl+Shift+M shows and
 // hides.
 system-monitor {
+    // #false turns the panel off: it does not show, and rappel runs no
+    // thread that samples for it.
+    enabled #true
+
     // #true shows the panel at start.
     show #false
 

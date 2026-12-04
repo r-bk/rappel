@@ -59,7 +59,7 @@ fn prints_the_defaults() {
         settings.contains(
             "    opacity 1.0\n    blur #false\n    color-scheme \"system\"\n    theme light=\"gnome-light\" dark=\"gnome-dark\"\n\
              \x20   /-font {\n        family \"Adwaita Mono\"\n        size 11\n    }\n}\n\
-             hide-on-focus-loss #false\nconfirm-close #true\nnotify-on-bell #true\nnotify-on-status-blocked #true\nnotify-on-status-done #true\nnotify-on-status-error #true\nmark-claude-tabs #true\nrestore-tabs #true\nresume-claude-sessions-on-start #false\n/-resume-claude-sessions-prompt \"continue\"\ninput-method \"auto\"\nterm \"auto\"\nlog-level \"warn\"\nsystem-monitor {\n    show #false\n"
+             hide-on-focus-loss #false\nconfirm-close #true\nnotify-on-bell #true\nnotify-on-status-blocked #true\nnotify-on-status-done #true\nnotify-on-status-error #true\nmark-claude-tabs #true\nrestore-tabs #true\nresume-claude-sessions-on-start #false\n/-resume-claude-sessions-prompt \"continue\"\ninput-method \"auto\"\nterm \"auto\"\nlog-level \"warn\"\nsystem-monitor {\n    enabled #true\n    show #false\n"
         ),
         "{settings}"
     );
@@ -90,6 +90,7 @@ fn prints_the_defaults() {
     assert!(root.setting("log-level").is_some());
     let monitor = root.group("system-monitor");
     for key in [
+        "enabled",
         "show",
         "per-core",
         "interval",

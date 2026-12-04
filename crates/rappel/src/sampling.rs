@@ -220,6 +220,7 @@ pub mod tests {
         pub forgets: usize,
     }
 
+    #[derive(Clone)]
     pub struct Counter(pub Arc<Mutex<Counts>>);
 
     impl Sampler for Counter {
@@ -254,7 +255,7 @@ pub mod tests {
         (Counter(counts.clone()), counts)
     }
 
-    pub fn woken() -> (impl Fn() + Send + 'static, Receiver<()>) {
+    pub fn woken() -> (impl Fn() + Clone + Send + 'static, Receiver<()>) {
         let (sender, receiver) = mpsc::channel();
         let wake = move || {
             let _ = sender.send(());

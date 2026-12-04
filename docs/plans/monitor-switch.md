@@ -49,6 +49,6 @@ on the first, and the tag `0.11.1` on it, as the maintainer asked.
 ## Progress
 
 - [x] Plan
-- [ ] The setting
+- [x] The setting
 - [ ] Changelog
 - [ ] Sealed as 0.11.1
