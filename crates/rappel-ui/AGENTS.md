@@ -306,6 +306,27 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     10% up. Labels are 10 px bold, spaced by 0.12 em, at 50%, values in
     the monospace font 17 px bold, 14 px when compact, units 12 px at
     60%, and the text under the memory bars 11.5 px at 55%.
+  - `fill`: cards 6 px apart with corners of 10 px, 6 px when compact,
+    tinted with the color of the metric at 12%, CPU with that of its
+    level at 13%, or at 24% with an edge of 1.5 px at 75% from `critical`
+    up, and network and disk with the colors of their two halves. The
+    graphs fill the card edge to edge, clipped to its corners, without a
+    glow: CPU with a line of 2 px over a fill from 75% to 30%, network
+    and disk with lines of 1.6 px over fills from 95% to 35%, 1.5 and 1.2
+    px when compact; the strip of cores keeps clear of the corners. A
+    scrim in the sunken color fades from 62% to nothing over the left 60%
+    of each card but memory, in 16 strips. Memory fills its card from the
+    left with used, in the colors of the levels past them from 95% at the
+    top to 50% at the bottom, an edge of 2 px in the ink at 50% over the
+    color of its end, the cache at 24%, and swap along the bottom; the
+    total, the available memory and the swap stand on the right, the
+    last two left out when they would cover the value. The scrim, the
+    halves, the level and the swap are solid graphs, since only a graph
+    lies over a graph and takes a clip. Labels are 9.5 px bold, spaced by
+    0.12 em, at 82%, the values of CPU and memory 22 px bold with units of
+    13 px at 75%, those of network and disk 13.5 px bold on a line each
+    with units of 10.5 px, the text on the right of memory 10 px bold at
+    85%, and compact values 12.5 px bold.
 - `Theme::monitor` gives the panel a color per metric: teal for CPU,
   amber and red for its levels, violet for memory, blue and orange for
   received and sent, green and pink for read and written. The light

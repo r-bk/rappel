@@ -9,6 +9,7 @@ use crate::{
     theme::over,
 };
 
+mod fill;
 mod glow;
 mod led;
 
@@ -32,6 +33,7 @@ pub enum MonitorTheme {
     #[default]
     Glow,
     Led,
+    Fill,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -341,6 +343,9 @@ impl MonitorView {
             out.layer.shift(left);
             for graph in &mut out.graphs {
                 graph.x += left;
+                if let Some(clip) = &mut graph.clip {
+                    clip.x += left;
+                }
             }
             for glyph in &mut out.glyphs {
                 glyph.x += left;
@@ -391,6 +396,7 @@ impl MonitorView {
         match self.look.theme {
             MonitorTheme::Glow => glow::lay_out(&look, panel, &mut self.out, fonts),
             MonitorTheme::Led => led::lay_out(&look, panel, &mut self.out, fonts),
+            MonitorTheme::Fill => fill::lay_out(&look, panel, &mut self.out, fonts),
         }
     }
 }
@@ -1355,6 +1361,157 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    // Exercises the cards of the fill theme.
+    // Simulates a panel 1280 px wide at scale 1 with the four cards, CPU
+    // rising to 95% and memory used at 80%, then the same panel 900 px
+    // wide, compact, and 20 px from the left of the window; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn draws_the_cards_of_the_fill_theme() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let cpu = [0.2, 0.5, 0.95];
+        let history = history(&cpu, &[], 8 * GIB);
+        let look = MonitorLook {
+            theme: MonitorTheme::Fill,
+            ..MonitorLook::default()
+        };
+        let mut view = view(look, &history, &options(false));
+        let colors = colors(ColorScheme::Dark);
+        let background = colors.background;
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), 1280)
+            .unwrap();
+        // Every graph is clipped to its card, with corners of 10 px.
+        let clips: Vec<_> = (row.graphs.iter())
+            .map(|graph| graph.clip.unwrap())
+            .map(|clip| (clip.x, clip.width))
+            .collect();
+        assert!(row.graphs.iter().all(|graph| {
+            let clip = graph.clip.unwrap();
+            let inside = graph.x >= clip.x
+                && graph.x + graph.width as i32 <= clip.x + clip.width as i32
+                && graph.y >= clip.y
+                && graph.y + graph.height as i32 <= clip.y + clip.height as i32;
+            inside && (clip.y, clip.height, clip.radius) == (6, 52, 10)
+        }));
+        assert_eq!(clips[0], (8, 356));
+        // The CPU graph fills its card edge to edge, 4 px under its top.
+        let graph = &row.graphs[0];
+        assert_eq!(frames(&row)[0], (8, 10, 356, 48));
+        assert_eq!(graph.colors, colors.cpu);
+        assert_eq!(
+            graph.style,
+            GraphStyle::Area {
+                span: 60,
+                line: 2.0,
+                glow: 0.0,
+                fill_at_line: 0.75,
+                fill_at_base: 0.3,
+            }
+        );
+        // CPU at 95% tints its card red and edges it in red.
+        let red = colors.cpu[2];
+        let corners = |radius: u32, color: Rgba| {
+            (row.corners.iter()).any(|corner| corner.radius == radius && corner.color == color)
+        };
+        assert!(corners(10, mixed(red, 0.75, background)));
+        assert!(corners(8, mixed(red, 0.24, background)));
+        // A scrim of 16 strips of the sunken color fades out over the
+        // left 60% of the card.
+        let scrim = &row.graphs[1..17];
+        assert_eq!(scrim[0].x, 8);
+        assert_eq!(scrim[15].x + scrim[15].width as i32, 8 + 214);
+        assert!(scrim.windows(2).all(|pair| {
+            pair[0].x + pair[0].width as i32 == pair[1].x
+                && pair[0].colors[0].a > pair[1].colors[0].a
+        }));
+        let rgb = |color: Rgba| (color.r, color.g, color.b);
+        assert!(
+            (scrim.iter())
+                .all(|strip| rgb(strip.colors[0]) == rgb(colors.sunken) && strip.height == 52)
+        );
+        // Memory fills its card from the left: used, amber past 70%, an
+        // edge at its end, the cache, and the swap along the bottom, with
+        // no scrim.
+        let violet = colors.memory;
+        let amber = colors.cpu[1];
+        let memory: Vec<_> = row.graphs[17..23]
+            .iter()
+            .map(|graph| (graph.x, graph.y, graph.width, graph.height, graph.colors[0]))
+            .collect();
+        let edge = mixed(colors.ink, 0.5, amber);
+        let swap = mixed(colors.ink, 0.5, violet);
+        let track = faded(colors.sunken, 0.6);
+        assert_eq!(
+            memory,
+            [
+                (370, 6, 125, 48, violet),
+                (495, 6, 17, 48, amber),
+                (512, 6, 18, 48, violet),
+                (510, 6, 2, 48, edge),
+                (370, 54, 178, 4, track),
+                (370, 54, 45, 4, swap),
+            ]
+        );
+        // Network tints its halves and mirrors its graphs around the
+        // middle of the card.
+        assert_eq!(
+            frames(&row)[23..27],
+            [
+                (554, 6, 356, 26),
+                (554, 32, 356, 26),
+                (554, 8, 356, 24),
+                (554, 32, 356, 24),
+            ]
+        );
+        let tints = (row.graphs[23].colors[0], row.graphs[24].colors[0]);
+        assert_eq!(
+            tints,
+            (
+                mixed(colors.received, 0.12, background),
+                mixed(colors.sent, 0.12, background)
+            )
+        );
+        assert_eq!(row.graphs.len(), 63);
+        // A narrow panel leaves out the available memory and the swap,
+        // which would cover the value.
+        let mut side = |view: &mut MonitorView, width: u32, (left, right): (i32, i32)| {
+            let row = view
+                .row((&mut fonts, &mut mono), 1.0, (0, 0), width)
+                .unwrap();
+            let glyphs = row.glyphs.iter();
+            glyphs
+                .filter(|glyph| glyph.y > 24 && glyph.x > left && glyph.x < right)
+                .count()
+        };
+        assert!(side(&mut view, 1280, (450, 548)) > 0);
+        assert_eq!(side(&mut view, 900, (331, 385)), 0);
+        // A compact card has corners of 6 px, and its CPU graph fills it
+        // 2 px under its top.
+        view.set_look(MonitorLook {
+            compact: true,
+            ..look
+        });
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), 1280)
+            .unwrap();
+        assert_eq!(frames(&row)[0], (8, 6, 356, 22));
+        assert_eq!(row.graphs[0].clip.unwrap().radius, 6);
+        // A panel 20 px from the left of the window moves the clips with
+        // their graphs.
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (20, 0), 1280)
+            .unwrap();
+        assert_eq!(frames(&row)[0], (28, 6, 356, 22));
+        assert!(row.graphs.iter().all(|graph| {
+            let clip = graph.clip.unwrap();
+            graph.x >= clip.x && graph.x + graph.width as i32 <= clip.x + clip.width as i32
+        }));
+        assert_eq!(row.graphs[0].clip.unwrap().x, 28);
     }
 
     // Exercises the strip of cores and the compact panel.
