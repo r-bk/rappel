@@ -115,6 +115,11 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
 - A behaviour change comes with tests.
 - A change of direction or architecture updates `docs/vision.md` in the same
   pull request. A contested decision gets an ADR.
+- A change to what a setting does or to the values it takes updates its
+  comment in the printed defaults (`DEFAULTS` in
+  `crates/rappel/src/settings.rs`) in the same pull request. The tests
+  check that each comment is there and names the choices or the range of
+  its setting, not what it says the setting does.
 - The plan in `docs/plans/` matches what was done.
 
 ## Workflow
