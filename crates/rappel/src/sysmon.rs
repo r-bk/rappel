@@ -3,7 +3,11 @@ use std::ops::RangeInclusive;
 use rappel_config::Group;
 use rappel_linux::Anchor;
 use rappel_sysmon::{Card, History, Options, Program, Sampler};
-use rappel_ui::{MonitorColors, MonitorLook, MonitorRank, MonitorSide, MonitorTheme, MonitorView};
+use rappel_ui::{
+    Area, ListPlace, MonitorColors, MonitorListHit, MonitorListView, MonitorLook, MonitorRank,
+    MonitorSide, MonitorTheme, MonitorView,
+};
+use rappel_vt::MouseButton;
 
 use crate::{
     frame::Panel,
@@ -112,6 +116,7 @@ fn share(percent: i64) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Ask {
     programs: bool,
+    memory: bool,
 }
 
 pub struct SystemMonitor {
@@ -122,7 +127,10 @@ pub struct SystemMonitor {
     reloaded: bool,
     history: History,
     programs: Vec<Program>,
+    open: Option<Card>,
+    rank: MonitorRank,
     pub view: MonitorView,
+    pub list: MonitorListView,
 }
 
 impl SystemMonitor {
@@ -143,7 +151,10 @@ impl SystemMonitor {
             reloaded: false,
             history,
             programs: Vec::new(),
+            open: None,
+            rank: MonitorRank::default(),
             view,
+            list: MonitorListView::new(colors),
         }
     }
 
@@ -153,6 +164,9 @@ impl SystemMonitor {
 
     pub fn toggle(&mut self) {
         self.shown = !self.shown;
+        if !self.shown {
+            self.close_list();
+        }
     }
 
     pub fn panel(&self, window: bool, edge: Anchor) -> Option<Panel> {
@@ -177,14 +191,97 @@ impl SystemMonitor {
         self.settings = read.clone();
         self.view.set_look(read.look);
         self.view.set_history(&self.history, &self.settings.options);
+        let gone = self.open.is_some_and(|card| !read.options.shows(card));
+        if !self.shown || gone {
+            self.close_list();
+        }
+    }
+
+    pub fn set_colors(&mut self, colors: MonitorColors) {
+        self.view.set_colors(colors);
+        self.list.set_colors(colors);
+    }
+
+    pub fn lists(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub fn click(&mut self, at: (i32, i32)) -> bool {
+        let Some((card, _)) = self.view.card_at(at) else {
+            return false;
+        };
+        let tab = match card {
+            Card::Memory => MonitorRank::Memory,
+            Card::Disk => MonitorRank::Disk,
+            Card::Top => self.rank,
+            Card::Cpu | Card::Network => MonitorRank::Cpu,
+        };
+        self.open = Some(card);
+        self.list.open(card, tab);
+        let latest = &self.history.latest;
+        self.list
+            .set_reading(latest.memory, &self.programs, &latest.interfaces);
+        self.view.set_open(Some((card, tab)));
+        true
+    }
+
+    pub fn press_list(&mut self, at: Option<(i32, i32)>, button: MouseButton) {
+        match (button, at.and_then(|at| self.list.hit(at))) {
+            (MouseButton::Left, Some(MonitorListHit::Tab(tab))) => self.pick(tab),
+            (_, Some(_)) => {}
+            (_, None) => {
+                self.close_list();
+            }
+        }
+    }
+
+    fn pick(&mut self, tab: MonitorRank) {
+        let Some(card) = self.open else {
+            return;
+        };
+        self.list.set_tab(tab);
+        self.view.set_open(Some((card, tab)));
+        if card == Card::Top {
+            self.rank = tab;
+            self.view.set_top(tab, &self.programs);
+        }
+    }
+
+    pub fn close_list(&mut self) -> bool {
+        let open = self.open.take().is_some();
+        if open {
+            self.view.set_open(None);
+        }
+        open
+    }
+
+    pub fn list_place(&self, side: MonitorSide, bounds: Area) -> Option<ListPlace> {
+        let card = self.view.card_area(self.open?)?;
+        Some(ListPlace { card, side, bounds })
     }
 
     fn ask(&self, visible: bool) -> Option<Ask> {
         let options = &self.settings.options;
         let showing = self.shown && visible;
+        let listed = self
+            .open
+            .is_some_and(|card| showing && card != Card::Network);
+        let memory = listed && self.list.tab() == MonitorRank::Memory;
         (options.sample_while_hidden || showing).then_some(Ask {
-            programs: showing && options.shows(Card::Top),
+            programs: listed || (showing && options.shows(Card::Top)),
+            memory: memory && !options.shows(Card::Memory),
         })
+    }
+
+    fn wanted(&self, ask: Ask) -> Wanted {
+        let mut options = self.settings.options.clone();
+        if ask.memory {
+            options.cards.push(Card::Memory);
+        }
+        Wanted {
+            options,
+            programs: ask.programs,
+        }
     }
 
     pub fn step(&mut self, visible: bool) -> bool {
@@ -195,17 +292,13 @@ impl SystemMonitor {
                 self.history.clear();
                 self.programs.clear();
                 self.view.set_history(&self.history, &self.settings.options);
-                self.view.set_top(MonitorRank::Cpu, &self.programs);
+                self.view.set_top(self.rank, &self.programs);
             }
             if let Some(sampling) = &self.sampling {
                 if again {
                     sampling.start_over();
                 }
-                let wanted = ask.map(|ask| Wanted {
-                    options: self.settings.options.clone(),
-                    programs: ask.programs,
-                });
-                sampling.want(wanted.as_ref());
+                sampling.want(ask.map(|ask| self.wanted(ask)).as_ref());
             }
             self.asked = ask;
             self.reloaded = false;
@@ -230,7 +323,12 @@ impl SystemMonitor {
         }
         if taken {
             self.view.set_history(&self.history, &self.settings.options);
-            self.view.set_top(MonitorRank::Cpu, &self.programs);
+            self.view.set_top(self.rank, &self.programs);
+            if self.open.is_some() {
+                let latest = &self.history.latest;
+                self.list
+                    .set_reading(latest.memory, &self.programs, &latest.interfaces);
+            }
         }
         taken
     }
@@ -241,7 +339,8 @@ mod tests {
     use std::{sync::Mutex, time::Duration};
 
     use rappel_config::Config;
-    use rappel_ui::Theme;
+    use rappel_text::{Discovery, RasterKind};
+    use rappel_ui::{FontSpec, Fonts, Theme};
     use rappel_vt::ColorScheme;
 
     use super::*;
@@ -265,6 +364,38 @@ mod tests {
     fn monitor(settings: &MonitorSettings) -> SystemMonitor {
         let (counter, _) = counted();
         SystemMonitor::new(settings, colors(), counter, || {})
+    }
+
+    fn fonts() -> Option<(Fonts, Fonts)> {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return None;
+        }
+        let raster = RasterKind::default();
+        let fonts = Fonts::new(&FontSpec::new("sans", 11.0), raster).unwrap();
+        let mono = Fonts::new(&FontSpec::new("monospace", 13.0), raster).unwrap();
+        Some((fonts, mono))
+    }
+
+    fn shown(cards: &[Card]) -> Option<SystemMonitor> {
+        let mut settings = MonitorSettings {
+            show: true,
+            ..MonitorSettings::default()
+        };
+        settings.options.cards = cards.to_vec();
+        let mut monitor = monitor(&settings);
+        let (mut fonts, mut mono) = fonts()?;
+        let fonts = (&mut fonts, &mut mono);
+        monitor
+            .view
+            .lay_out(fonts, 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        Some(monitor)
+    }
+
+    fn click(monitor: &mut SystemMonitor, card: Card) -> bool {
+        let area = monitor.view.card_area(card).unwrap();
+        monitor.click((area.x + 4, area.y + 4))
     }
 
     fn reads(counted: &Mutex<Counts>) -> (usize, usize) {
@@ -476,5 +607,133 @@ mod tests {
         sample(&mut monitor, true);
         assert!(monitor.programs.is_empty());
         assert_eq!(scans(&counted), (2, 2));
+    }
+
+    // Exercises the list that a click on a card opens.
+    // Simulates the five cards of a shown panel 1280 px wide: a click
+    // between two cards, a click on each card, a tab picked in the list
+    // of the top card, presses inside and outside the list, and the toggle
+    // of the panel; skipped when fontconfig is missing.
+    #[test]
+    fn opens_the_list_of_the_card_under_a_click() {
+        let cards = [
+            Card::Cpu,
+            Card::Memory,
+            Card::Network,
+            Card::Disk,
+            Card::Top,
+        ];
+        let Some(mut monitor) = shown(&cards) else {
+            return;
+        };
+        // A click between two cards opens nothing.
+        let cpu = monitor.view.card_area(Card::Cpu).unwrap();
+        let gap = (cpu.x + cpu.width as i32 + 1, cpu.y + 4);
+        assert!(!monitor.click(gap));
+        assert!(!monitor.lists());
+        // A click on a card opens its list on the tab of its measure, and
+        // CPU for the network card, which has no tabs.
+        let tabs = [
+            MonitorRank::Cpu,
+            MonitorRank::Memory,
+            MonitorRank::Cpu,
+            MonitorRank::Disk,
+            MonitorRank::Cpu,
+        ];
+        for (card, tab) in cards.into_iter().zip(tabs) {
+            assert!(click(&mut monitor, card));
+            assert_eq!((monitor.list.card(), monitor.list.tab()), (card, tab));
+            assert!(monitor.close_list());
+        }
+        // Lay the list of the top card out, and find its disk tab.
+        assert!(click(&mut monitor, Card::Top));
+        let bounds = Area {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 800,
+        };
+        let place = monitor.list_place(MonitorSide::Top, bounds).unwrap();
+        let (mut fonts, mut mono) = fonts().unwrap();
+        let fonts = (&mut fonts, &mut mono);
+        let list = monitor.list.popup(fonts, 1.0, place).unwrap().frame.area;
+        let row = list.y + 28;
+        let disk = (list.x..list.x + list.width as i32)
+            .map(|x| (x, row))
+            .find(|&at| monitor.list.hit(at) == Some(MonitorListHit::Tab(MonitorRank::Disk)))
+            .unwrap();
+        // A right press on the tab picks nothing; a left one picks it, and
+        // the top card ranks by it.
+        monitor.press_list(Some(disk), MouseButton::Right);
+        assert_eq!(monitor.list.tab(), MonitorRank::Cpu);
+        monitor.press_list(Some(disk), MouseButton::Left);
+        assert_eq!(
+            (monitor.list.tab(), monitor.rank),
+            (MonitorRank::Disk, MonitorRank::Disk)
+        );
+        // A press inside the list keeps it open, and one outside closes
+        // it.
+        monitor.press_list(
+            Some((list.x + 20, list.y + list.height as i32 - 10)),
+            MouseButton::Left,
+        );
+        assert!(monitor.lists());
+        monitor.press_list(Some((list.x - 5, list.y)), MouseButton::Left);
+        assert!(!monitor.lists());
+        // The list of the top card opens again on the tab picked last,
+        // while the CPU card keeps its own.
+        assert!(click(&mut monitor, Card::Top));
+        assert_eq!(monitor.list.tab(), MonitorRank::Disk);
+        monitor.close_list();
+        assert!(click(&mut monitor, Card::Cpu));
+        assert_eq!(monitor.list.tab(), MonitorRank::Cpu);
+        // Hiding the panel closes the list.
+        monitor.toggle();
+        assert!(!monitor.lists());
+    }
+
+    // Exercises what an open list asks the sampler for.
+    // Simulates a shown panel with the CPU card alone, its list on the CPU
+    // and memory tabs, a hidden rappel, a reload that drops the card, and
+    // the list of the network card; skipped when fontconfig is missing.
+    #[test]
+    fn samples_what_the_open_list_shows() {
+        let Some(mut monitor) = shown(&[Card::Cpu]) else {
+            return;
+        };
+        let ask = |programs, memory| Some(Ask { programs, memory });
+        // Without a list, and without the top card, nothing scans.
+        assert_eq!(monitor.ask(true), ask(false, false));
+        // A list scans the programs.
+        click(&mut monitor, Card::Cpu);
+        assert_eq!(monitor.ask(true), ask(true, false));
+        // On its memory tab it reads memory as well, which the panel does
+        // not show.
+        monitor.pick(MonitorRank::Memory);
+        let wanted = monitor.ask(true).unwrap();
+        assert_eq!(
+            wanted,
+            Ask {
+                programs: true,
+                memory: true
+            }
+        );
+        assert_eq!(
+            monitor.wanted(wanted).options.cards,
+            [Card::Cpu, Card::Memory]
+        );
+        // A hidden rappel samples nothing.
+        assert_eq!(monitor.ask(false), None);
+        // A reload without the card closes its list.
+        let mut settings = monitor.settings.clone();
+        settings.options.cards = vec![Card::Network];
+        monitor.set_settings(&settings);
+        assert!(!monitor.lists());
+        assert_eq!(monitor.ask(true), ask(false, false));
+        // The list of the network card shows the interfaces, not the
+        // programs.
+        let mut monitor = shown(&[Card::Network]).unwrap();
+        click(&mut monitor, Card::Network);
+        assert_eq!(monitor.ask(true), ask(false, false));
     }
 }

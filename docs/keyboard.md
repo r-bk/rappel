@@ -648,6 +648,12 @@ Escape closes the menu. The keys that rappel keeps do nothing then, and
 the key that closes the menu keeps its repeats and its release from the
 shell too.
 
+While the list of a card of the system monitor shows, every key goes to
+it as well, and only Escape does something: it closes the list. The key
+bound to `toggle-system-monitor` still hides the panel, and the list with
+it. The key that closes the list keeps its repeats and its release from
+the shell.
+
 While the field of a tab's name shows, every key goes to it as well. It
 opens with the name selected, so typing replaces the name and Backspace
 erases it all; after that, typing adds at the end and Backspace removes
@@ -679,8 +685,9 @@ and Escape cancels (`question_key` in the same file). The ring of the
 focus shows once a key was pressed, as GTK shows it. The key that closes
 the question keeps its repeats and its release from the shell.
 
-The keys of the tab list, the menu, the fields and the question come
-before the bindings, so that a binding never takes them. The repeats and
+The keys of the tab list, the menu, the list of a card, the fields and
+the question come before the bindings, so that a binding never takes
+them, but for `toggle-system-monitor` over the list of a card. The repeats and
 the release of a bound key, such as the one that opened them, stay with
 its binding, so that holding Ctrl+Shift+R types nothing into the field.
 
@@ -701,7 +708,8 @@ which Mutter 50 serves in version 1 and Mutter 51 in version 2
    enables it for what has the keys: the terminal, with the purpose
    `terminal`, or the search field, the field of a name or the filter of
    the tab list, with the purpose `normal`. While the question before
-   closing busy tabs or the menu of a tab shows, nothing takes text, and
+   closing busy tabs, the menu of a tab or the list of a card of the
+   system monitor shows, nothing takes text, and
    rappel disables it (`Platform::set_text_input`,
    `crates/rappel-linux/src/text_input.rs`). By default, with
    `input-method "auto"`, rappel enables it only while GNOME's input

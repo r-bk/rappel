@@ -723,7 +723,7 @@ fn run(
                         field.set_colors(theme.tab_list);
                         closer.view.set_colors(theme.question);
                         finder.view.set_colors(theme.search);
-                        monitor.view.set_colors(theme.monitor);
+                        monitor.set_colors(theme.monitor);
                         let recolored = about.as_mut().map(|about| {
                             about.set_theme(&mut platform, &mut ui_fonts, &theme, high_contrast)
                         });
@@ -768,7 +768,7 @@ fn run(
                     blink.key(Instant::now());
                     keyed = true;
                     pending = true;
-                    if closer.is_asking() || menu_tab.is_some() {
+                    if closer.is_asking() || menu_tab.is_some() || monitor.lists() {
                         continue;
                     }
                     if finder.is_open() {
@@ -1078,6 +1078,19 @@ fn run(
                         }
                         continue;
                     }
+                    if monitor.lists() && taken != Some(Taken::Bound(Binding::ToggleSystemMonitor))
+                    {
+                        pending = true;
+                        match (taken, list_key(&event)) {
+                            (Some(Taken::Held), _) => {}
+                            (_, Some(ListKey::Close)) => {
+                                monitor.close_list();
+                                closed_by = Some(event.key);
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
                     match taken {
                         Some(Taken::Bound(binding)) => match binding {
                             Binding::Copy => {
@@ -1146,7 +1159,8 @@ fn run(
                         || finder.is_open()
                         || naming.is_some()
                         || menu_tab.is_some()
-                        || listing;
+                        || listing
+                        || monitor.lists();
                     let on_grid = frame
                         .zip(device)
                         .filter(|&(frame, at)| !leave && !overlaid && inside(frame.grid(), at));
@@ -1318,6 +1332,16 @@ fn run(
                         platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
                         continue;
                     }
+                    if monitor.lists() {
+                        if let PointerKind::Press(button) = event.kind {
+                            taken_button = Some(button);
+                            monitor.press_list(device, button);
+                            pending = true;
+                        }
+                        chrome = Some(edge.unwrap_or(PointerShape::Arrow));
+                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        continue;
+                    }
                     if let (Some(held), Some(at)) = (&mut press, device) {
                         match event.kind {
                             PointerKind::Motion => {
@@ -1439,6 +1463,13 @@ fn run(
                         continue;
                     }
                     if on_panel {
+                        if let (PointerKind::Press(MouseButton::Left), Some(at)) =
+                            (event.kind, device)
+                            && monitor.click(at)
+                        {
+                            taken_button = Some(MouseButton::Left);
+                            pending = true;
+                        }
                         continue;
                     }
                     let shown = linker.hovered().cloned();
@@ -1891,6 +1922,7 @@ fn run(
         }
         if toggle.is_hiding() || !visible || closer.is_asking() {
             listing = false;
+            monitor.close_list();
             menu_tab = None;
             naming = None;
             pending |= finder.close(&tabs);
@@ -1901,7 +1933,7 @@ fn run(
         pending |= finder.step(&tabs);
         pending |= monitor.step(visible) && monitor.shows() && visible;
         let overlaid = closer.is_asking() || finder.is_open() || naming.is_some();
-        if overlaid || menu_tab.is_some() || listing || !visible {
+        if overlaid || menu_tab.is_some() || listing || monitor.lists() || !visible {
             linker.set_at(None);
         }
         if hover_link(&mut linker, &tabs, active, (&pointer, &hostname)) {
@@ -2013,7 +2045,7 @@ fn run(
             continue;
         }
         let fields = finder.is_open() || naming.is_some() || listing;
-        let typing = !closer.is_asking() && menu_tab.is_none() && !fields;
+        let typing = !closer.is_asking() && menu_tab.is_none() && !monitor.lists() && !fields;
         if let (true, Some(preedit)) = (typing, &preedit) {
             snapshot.show_preedit(&preedit.text, preedit.caret.clone());
         }
@@ -2046,12 +2078,19 @@ fn run(
             let rows = controls.rows(scale, (header.x, header.y), header.width);
             scene.strips.extend(rows);
         }
-        if let (Some(panel), Some(area)) = (frame.panel, frame.panel()) {
+        let panel = frame.panel.zip(frame.panel());
+        if let Some((panel, area)) = panel {
             monitor.view.set_side(panel.side);
             let place = (area.x, area.y);
             let size = (area.width, area.height);
             let fonts = (&mut ui_fonts, &mut fonts);
             monitor.view.lay_out(fonts, scale, place, size)?;
+        }
+        let listed = panel.and_then(|(panel, _)| monitor.list_place(panel.side, frame.body()));
+        if listed.is_none() {
+            monitor.close_list();
+        }
+        if panel.is_some() {
             scene.strips.push(monitor.view.row());
         }
         let border = theme.tab_bar.line;
@@ -2069,6 +2108,10 @@ fn run(
             lined_at = edges;
             lines.clear();
             lines.extend(edges.into_iter().flatten());
+        }
+        if let Some(place) = listed {
+            let fonts = (&mut ui_fonts, &mut fonts);
+            scene.popup = Some(monitor.list.popup(fonts, scale, place)?);
         }
         if listing {
             let (edge, limit) = bar_edges(frame, side);

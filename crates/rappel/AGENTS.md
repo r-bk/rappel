@@ -361,7 +361,20 @@ The binary (vision 6.1): it wires the library crates together. The root
   sample. While the top card shows
   in a visible rappel, the thread scans the programs too at each sample,
   and the main loop hands them to the view; a scan that stops makes the
-  sampler forget the last one. The pointer does nothing over the panel.
+  sampler forget the last one.
+- A left press on a card of the panel opens its list (`MonitorListView`)
+  by the card, on the tab of the card's measure, CPU for the network
+  card, which has no tabs, and for the top card on the tab picked last
+  in its list, which also sets what the top card ranks by. While the
+  list shows it takes every press and every key, as the menu of a tab
+  does: a left press on a tab picks it, a press outside the list closes
+  it and reaches nothing else, and Escape closes it, while the key bound
+  to `toggle-system-monitor` still hides the panel and the list with it.
+  A hide of the band, the question before closing busy tabs, a reload
+  that drops the card, and a layout without room for it close it too.
+  While a list of programs shows, the thread scans the programs, and on
+  the memory tab reads memory as well, for the columns of `free`, when
+  the memory card does not show; either starts with a sample at once.
 - While Ctrl is held over the grid with no popup open, the link under the
   pointer (`Terminal::hover_link`) is underlined, the pointer turns into a
   hand, and an OSC 8 link shows its URI in a tooltip by the pointer
