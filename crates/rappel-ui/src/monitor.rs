@@ -83,6 +83,7 @@ struct Rates {
     upper: Vec<f32>,
     lower: Vec<f32>,
     top: f64,
+    unit: usize,
 }
 
 impl Rates {
@@ -98,6 +99,7 @@ impl Rates {
             .copied()
             .fold(0.0, f32::max);
         self.top = scale_top(f64::from(most));
+        self.unit = scaled(f64::from(most)).1;
     }
 
     fn now(&self) -> Option<(f64, f64)> {
@@ -579,9 +581,13 @@ fn number(value: f64, unit: usize) -> String {
 }
 
 fn rate(value: Option<f64>) -> (String, &'static str, &'static str) {
+    rate_in(value, value.map_or(0, |value| scaled(value).1))
+}
+
+fn rate_in(value: Option<f64>, unit: usize) -> (String, &'static str, &'static str) {
     match value {
         Some(value) => {
-            let (value, unit) = scaled(value);
+            let value = value.max(0.0) / 1024f64.powi(unit as i32);
             (number(value, unit), UNITS[unit], SHORT_UNITS[unit])
         }
         None => (NONE.to_owned(), "", ""),
@@ -916,7 +922,7 @@ fn values(look: &Look, out: &mut Out, card: Card, style: Values) {
                 let gap = if index == 0 { 0.0 } else { before * look.scale };
                 out.texts.add(value, mark, color, (gap, 0.0));
                 let current = now.map(|now| if index == 0 { now.0 } else { now.1 });
-                let (number, long, short) = rate(current);
+                let (number, long, short) = rate_in(current, rates.unit);
                 out.texts
                     .add(value, &number, ink, (after * look.scale, 0.0));
                 let text = match units {
@@ -1355,6 +1361,37 @@ mod tests {
         assert_eq!(gib(memory.used, 3), "3.0");
         assert_eq!(memory_parts(&memory), (0.3, 0.6));
         assert_eq!(swap_share(&memory), Some(0.25));
+    }
+
+    // Exercises the unit of the two rates of a network or disk card.
+    // Simulates a history whose largest rate, 2.4 MiB/s, came before a
+    // last pair of 300 KiB/s and 512 B/s, and then one of bytes alone.
+    #[test]
+    fn writes_both_rates_of_a_card_in_the_unit_of_the_largest() {
+        let rings = |pairs: &[(f64, f64)]| {
+            let (mut upper, mut lower) = (Ring::new(4), Ring::new(4));
+            for &(up, down) in pairs {
+                upper.push(up as f32);
+                lower.push(down as f32);
+            }
+            let mut rates = Rates::default();
+            rates.set(&upper, &lower);
+            rates
+        };
+        let written = |rates: &Rates| {
+            let (up, down) = rates.now().unwrap();
+            [Some(up), Some(down)].map(|rate| rate_in(rate, rates.unit).0)
+        };
+        // Both rates take MiB, the unit of the largest in the history.
+        let rates = rings(&[(2.4 * MIB, 0.0), (300.0 * 1024.0, 512.0)]);
+        assert_eq!(UNITS[rates.unit], "MiB");
+        assert_eq!(written(&rates), ["0.3", "0.0"]);
+        // A history of bytes keeps them in bytes.
+        let rates = rings(&[(800.0, 64.0), (512.0, 0.0)]);
+        assert_eq!(UNITS[rates.unit], "B");
+        assert_eq!(written(&rates), ["512", "0"]);
+        // A missing rate stays a dash.
+        assert_eq!(rate_in(None, 2), ("-".to_owned(), "", ""));
     }
 
     // Exercises the order of the programs in the top card and their values.
