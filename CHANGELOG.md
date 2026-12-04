@@ -63,6 +63,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Ctrl+Shift+M` back to the programs in the terminal, add
   `unbind "Ctrl+Shift+M"` to the `keys` group.
 
+### Changed
+
+- `rappel config defaults` prints a short comment above each setting that
+  says what it does. The comment of a setting that takes one of a set of
+  values names all of them, such as the palettes of `theme`. The first
+  comment names the version of rappel.
+
 ## [0.10.0] - 2026-12-03
 
 ### Added
