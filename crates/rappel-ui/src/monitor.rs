@@ -675,6 +675,11 @@ fn names(look: &Look, card: Card) -> (&'static str, &'static str) {
     }
 }
 
+fn font_size(fonts: &Fonts, scale: f64, font: Font) -> f64 {
+    let spec = fonts.spec();
+    scale * font.px / (spec.points * spec.dpi / 72.0).max(1.0)
+}
+
 fn rank_hue(colors: &MonitorColors, rank: MonitorRank) -> Rgba {
     match rank {
         MonitorRank::Cpu => colors.cpu[0],
@@ -1053,8 +1058,7 @@ impl Texts {
             }
             let font = self.pieces[first].font;
             let fonts = if font.mono { &mut *mono } else { &mut *fonts };
-            let spec = fonts.spec();
-            let size = scale * font.px / (spec.points * spec.dpi / 72.0).max(1.0);
+            let size = font_size(fonts, scale, font);
             let cell = fonts.cell(size)?;
             for index in first..self.pieces.len() {
                 let same = self.pieces[index].font;
