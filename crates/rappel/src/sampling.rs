@@ -5,16 +5,24 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rappel_sysmon::{Options, Reading, Sampler};
+use rappel_sysmon::{Options, Program, Reading, Sampler};
 
 pub struct Sampling {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wanted {
+    pub options: Options,
+    pub programs: bool,
+}
+
 #[derive(Default)]
 pub struct Sample {
     pub reading: Reading,
+    pub programs: Vec<Program>,
+    pub scanned: bool,
     run: u64,
 }
 
@@ -26,7 +34,7 @@ struct Shared {
 
 #[derive(Default)]
 struct State {
-    wanted: Option<Options>,
+    wanted: Option<Wanted>,
     changes: u64,
     run: u64,
     samples: VecDeque<Sample>,
@@ -68,7 +76,7 @@ impl Sampling {
         }
     }
 
-    pub fn want(&self, wanted: Option<&Options>) {
+    pub fn want(&self, wanted: Option<&Wanted>) {
         let mut state = self.shared.lock();
         state.wanted = wanted.cloned();
         state.changes += 1;
@@ -105,9 +113,12 @@ impl Drop for Sampling {
 }
 
 impl Schedule {
-    fn change(&mut self, old: Option<&Options>, new: Option<&Options>) {
-        let alike = |(old, new): (&Options, &Options)| {
-            old.cards == new.cards && old.per_core == new.per_core
+    fn change(&mut self, old: Option<&Wanted>, new: Option<&Wanted>) {
+        let alike = |(old, new): (&Wanted, &Wanted)| {
+            let (old_options, new_options) = (&old.options, &new.options);
+            old_options.cards == new_options.cards
+                && old_options.per_core == new_options.per_core
+                && old.programs == new.programs
         };
         if !old.zip(new).is_some_and(alike) {
             self.at = None;
@@ -130,9 +141,10 @@ impl Schedule {
 }
 
 fn sample(mut sampler: impl Sampler, shared: &Shared, wake: &impl Fn()) {
-    let mut wanted: Option<Options> = None;
+    let mut wanted: Option<Wanted> = None;
     let mut seen = 0;
     let mut schedule = Schedule::default();
+    let mut scanned = false;
     let mut state = shared.lock();
     loop {
         if state.closing {
@@ -143,7 +155,7 @@ fn sample(mut sampler: impl Sampler, shared: &Shared, wake: &impl Fn()) {
             schedule.change(wanted.as_ref(), state.wanted.as_ref());
             wanted.clone_from(&state.wanted);
         }
-        let Some(options) = &wanted else {
+        let Some(Wanted { options, programs }) = &wanted else {
             state = shared
                 .changed
                 .wait(state)
@@ -165,8 +177,19 @@ fn sample(mut sampler: impl Sampler, shared: &Shared, wake: &impl Fn()) {
         drop(state);
         if schedule.sampled(run, now) {
             sampler.reset();
+            scanned = false;
         }
         sampler.read(options, now, &mut sample.reading);
+        if *programs {
+            sampler.read_programs(now, &mut sample.programs);
+        } else {
+            sample.programs.clear();
+            if scanned {
+                sampler.forget_programs();
+            }
+        }
+        sample.scanned = *programs;
+        scanned = *programs;
         sample.run = run;
         state = shared.lock();
         if state.run == run {
@@ -193,6 +216,8 @@ pub mod tests {
     pub struct Counts {
         pub reads: usize,
         pub resets: usize,
+        pub scans: usize,
+        pub forgets: usize,
     }
 
     pub struct Counter(pub Arc<Mutex<Counts>>);
@@ -205,6 +230,22 @@ pub mod tests {
 
         fn reset(&mut self) {
             self.0.lock().unwrap().resets += 1;
+        }
+
+        fn read_programs(&mut self, _: Instant, programs: &mut Vec<Program>) {
+            self.0.lock().unwrap().scans += 1;
+            programs.clear();
+            programs.push(Program {
+                name: "sh".into(),
+                processes: 1,
+                cpu: Some(0.25),
+                memory: 4096,
+                disk: None,
+            });
+        }
+
+        fn forget_programs(&mut self) {
+            self.0.lock().unwrap().forgets += 1;
         }
     }
 
@@ -221,10 +262,13 @@ pub mod tests {
         (wake, receiver)
     }
 
-    fn hourly() -> Options {
-        Options {
-            interval: HOUR,
-            ..Options::default()
+    fn hourly() -> Wanted {
+        Wanted {
+            options: Options {
+                interval: HOUR,
+                ..Options::default()
+            },
+            programs: false,
         }
     }
 
@@ -236,8 +280,7 @@ pub mod tests {
     // Exercises the samples that the thread takes and hands over.
     // Simulates a sample every hour, so that only the samples taken at
     // once come within the test: the first one, one after a change of
-    // the cards, none after a change of the interval alone, and one
-    // after a start over.
+    // the cards, and one after a start over.
     #[test]
     fn samples_at_once_when_what_to_read_changes() {
         let (counter, counted) = counted();
@@ -245,8 +288,8 @@ pub mod tests {
         let sampling = Sampling::start(counter, wake).unwrap();
         // The first sample comes at once, after a reset of the sampler,
         // and wakes the main loop.
-        let mut options = hourly();
-        sampling.want(Some(&options));
+        let mut wanted = hourly();
+        sampling.want(Some(&wanted));
         woken.recv_timeout(WAIT).unwrap();
         let sample = sampling.take().unwrap();
         assert_eq!(sample.reading.cpu, Some(0.5));
@@ -254,8 +297,8 @@ pub mod tests {
         sampling.give_back(sample);
         assert!(sampling.take().is_none());
         // Fewer cards are read at once, without a reset.
-        options.cards = vec![Card::Cpu];
-        sampling.want(Some(&options));
+        wanted.options.cards = vec![Card::Cpu];
+        sampling.want(Some(&wanted));
         woken.recv_timeout(WAIT).unwrap();
         assert!(sampling.take().is_some());
         assert_eq!(counts(&counted), (2, 1));
@@ -287,18 +330,51 @@ pub mod tests {
         assert!(first.is_none_or(|sample| sample.run == 1));
     }
 
+    // Exercises the scan of the programs.
+    // Simulates a sample every hour that asks for the programs, then one
+    // that no longer does, in the sample that the main loop gave back.
+    #[test]
+    fn scans_the_programs_only_while_asked() {
+        let (counter, counted) = counted();
+        let (wake, woken) = woken();
+        let sampling = Sampling::start(counter, wake).unwrap();
+        // A sample that asks for the programs scans them too.
+        let mut wanted = Wanted {
+            programs: true,
+            ..hourly()
+        };
+        sampling.want(Some(&wanted));
+        woken.recv_timeout(WAIT).unwrap();
+        let sample = sampling.take().unwrap();
+        assert!(sample.scanned);
+        assert_eq!(sample.programs.len(), 1);
+        sampling.give_back(sample);
+        // One that no longer asks for them comes at once, without them,
+        // and the sampler forgets its last scan.
+        wanted.programs = false;
+        sampling.want(Some(&wanted));
+        woken.recv_timeout(WAIT).unwrap();
+        let sample = sampling.take().unwrap();
+        assert!(!sample.scanned);
+        assert!(sample.programs.is_empty());
+        let counts = counted.lock().unwrap();
+        assert_eq!((counts.scans, counts.forgets), (1, 1));
+    }
+
     // Exercises when the next sample is due.
     // Simulates a first sample, a change of the interval alone, a change
-    // of the cards, a change of the cores, a pause, and a new run.
+    // of the cards, of the cores and of the scan, a pause, and a new run.
     #[test]
     fn keeps_the_time_of_the_last_sample_unless_the_reads_change() {
         let start = Instant::now();
         let second = Duration::from_secs(1);
         let mut schedule = Schedule::default();
+        let wanted = |options: Options, programs| Wanted { options, programs };
         let options = Options::default();
+        let first = wanted(options.clone(), false);
         // Before the first sample, the next one is due at once, and it is
         // the first of its run.
-        schedule.change(None, Some(&options));
+        schedule.change(None, Some(&first));
         assert_eq!(schedule.due(0, second, start), start);
         assert!(schedule.sampled(0, start));
         // After it, the next one is due an interval later, and it is not
@@ -309,28 +385,32 @@ pub mod tests {
             interval: second / 4,
             ..options.clone()
         };
-        schedule.change(Some(&options), Some(&quicker));
+        schedule.change(Some(&first), Some(&wanted(quicker, false)));
         assert_eq!(schedule.due(0, second / 4, start), start + second / 4);
         assert!(!schedule.sampled(0, start + second / 4));
-        // A change of the cards or of the cores samples at once.
+        // A change of the cards, of the cores or of the scan samples at
+        // once.
         let now = start + second / 2;
         let fewer = Options {
             cards: vec![Card::Cpu],
             ..options.clone()
         };
-        schedule.change(Some(&options), Some(&fewer));
-        assert_eq!(schedule.due(0, second, now), now);
-        schedule.sampled(0, now);
         let cores = Options {
             per_core: true,
-            ..fewer.clone()
+            ..options.clone()
         };
-        schedule.change(Some(&fewer), Some(&cores));
-        assert_eq!(schedule.due(0, second, now), now);
-        schedule.sampled(0, now);
+        for changed in [
+            wanted(fewer, false),
+            wanted(cores, false),
+            wanted(options.clone(), true),
+        ] {
+            schedule.change(Some(&first), Some(&changed));
+            assert_eq!(schedule.due(0, second, now), now);
+            schedule.sampled(0, now);
+        }
         // So does the end of a pause.
-        schedule.change(Some(&cores), None);
-        schedule.change(None, Some(&cores));
+        schedule.change(Some(&first), None);
+        schedule.change(None, Some(&first));
         assert_eq!(schedule.due(0, second, now), now);
         schedule.sampled(0, now);
         // A new run samples at once, and its first sample says so.

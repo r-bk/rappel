@@ -2,10 +2,13 @@ use std::ops::RangeInclusive;
 
 use rappel_config::Group;
 use rappel_linux::Anchor;
-use rappel_sysmon::{History, Options, Sampler};
-use rappel_ui::{MonitorColors, MonitorLook, MonitorSide, MonitorTheme, MonitorView};
+use rappel_sysmon::{Card, History, Options, Program, Sampler};
+use rappel_ui::{MonitorColors, MonitorLook, MonitorRank, MonitorSide, MonitorTheme, MonitorView};
 
-use crate::{frame::Panel, sampling::Sampling};
+use crate::{
+    frame::Panel,
+    sampling::{Sampling, Wanted},
+};
 
 const SHOW: bool = false;
 const COMPACT: bool = false;
@@ -106,13 +109,19 @@ fn share(percent: i64) -> f32 {
     percent as f32 / 100.0
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Ask {
+    programs: bool,
+}
+
 pub struct SystemMonitor {
     settings: MonitorSettings,
     shown: bool,
     sampling: Option<Sampling>,
-    asked: bool,
+    asked: Option<Ask>,
     reloaded: bool,
     history: History,
+    programs: Vec<Program>,
     pub view: MonitorView,
 }
 
@@ -130,9 +139,10 @@ impl SystemMonitor {
             settings: settings.clone(),
             shown: settings.show,
             sampling: Sampling::start(sampler, wake),
-            asked: false,
+            asked: None,
             reloaded: false,
             history,
+            programs: Vec::new(),
             view,
         }
     }
@@ -169,25 +179,35 @@ impl SystemMonitor {
         self.view.set_history(&self.history, &self.settings.options);
     }
 
-    fn sampling(&self, visible: bool) -> bool {
-        self.settings.options.sample_while_hidden || (self.shown && visible)
+    fn ask(&self, visible: bool) -> Option<Ask> {
+        let options = &self.settings.options;
+        let showing = self.shown && visible;
+        (options.sample_while_hidden || showing).then_some(Ask {
+            programs: showing && options.shows(Card::Top),
+        })
     }
 
     pub fn step(&mut self, visible: bool) -> bool {
-        let wanted = self.sampling(visible);
-        let again = wanted && !self.asked;
-        if wanted != self.asked || self.reloaded {
+        let ask = self.ask(visible);
+        let again = ask.is_some() && self.asked.is_none();
+        if ask != self.asked || self.reloaded {
             if again {
                 self.history.clear();
+                self.programs.clear();
                 self.view.set_history(&self.history, &self.settings.options);
+                self.view.set_top(MonitorRank::Cpu, &self.programs);
             }
             if let Some(sampling) = &self.sampling {
                 if again {
                     sampling.start_over();
                 }
-                sampling.want(wanted.then_some(&self.settings.options));
+                let wanted = ask.map(|ask| Wanted {
+                    options: self.settings.options.clone(),
+                    programs: ask.programs,
+                });
+                sampling.want(wanted.as_ref());
             }
-            self.asked = wanted;
+            self.asked = ask;
             self.reloaded = false;
         }
         self.take() || again
@@ -198,13 +218,19 @@ impl SystemMonitor {
             return false;
         };
         let mut taken = false;
-        while let Some(sample) = sampling.take() {
+        while let Some(mut sample) = sampling.take() {
             self.history.push(&sample.reading);
+            if sample.scanned {
+                std::mem::swap(&mut self.programs, &mut sample.programs);
+            } else {
+                self.programs.clear();
+            }
             sampling.give_back(sample);
             taken = true;
         }
         if taken {
             self.view.set_history(&self.history, &self.settings.options);
+            self.view.set_top(MonitorRank::Cpu, &self.programs);
         }
         taken
     }
@@ -212,15 +238,16 @@ impl SystemMonitor {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{sync::Mutex, time::Duration};
 
     use rappel_config::Config;
-    use rappel_sysmon::Card;
     use rappel_ui::Theme;
     use rappel_vt::ColorScheme;
 
     use super::*;
     use crate::sampling::tests::{Counts, counted, woken};
+
+    const HOUR: Duration = Duration::from_secs(3600);
 
     const WAIT: Duration = Duration::from_secs(10);
 
@@ -238,6 +265,11 @@ mod tests {
     fn monitor(settings: &MonitorSettings) -> SystemMonitor {
         let (counter, _) = counted();
         SystemMonitor::new(settings, colors(), counter, || {})
+    }
+
+    fn reads(counted: &Mutex<Counts>) -> (usize, usize) {
+        let counts = counted.lock().unwrap();
+        (counts.reads, counts.resets)
     }
 
     // Exercises the settings of the panel that the binary reads.
@@ -347,18 +379,19 @@ mod tests {
     }
 
     // Exercises when the panel samples.
-    // Simulates a panel shown in a visible rappel, a hidden rappel, a
-    // return that starts the history over, sample-while-hidden, and
-    // reloads that change the interval and the cards, with a sample
-    // every hour, so that only the samples taken at once come within the
-    // test.
+    // Simulates a panel without the top card shown in a visible rappel, a
+    // hidden rappel, a return that starts the history over,
+    // sample-while-hidden, and reloads that change the interval and the
+    // cards, with a sample every hour, so that only the samples taken at
+    // once come within the test.
     #[test]
     fn samples_while_the_panel_and_rappel_show() {
         let mut settings = MonitorSettings {
             show: true,
             ..MonitorSettings::default()
         };
-        settings.options.interval = Duration::from_secs(3600);
+        settings.options.interval = HOUR;
+        settings.options.cards = vec![Card::Cpu, Card::Memory];
         let (counter, counted) = counted();
         let (wake, woken) = woken();
         let mut monitor = SystemMonitor::new(&settings, colors(), counter, wake);
@@ -366,21 +399,20 @@ mod tests {
             woken.recv_timeout(WAIT).unwrap();
             monitor.step(visible);
         };
-        let counts = |reads, resets| Counts { reads, resets };
         // The first step asks for a sample, which comes at once, after a
         // reset of the sampler.
         assert!(monitor.step(true));
         sample(&mut monitor, true);
         assert_eq!(monitor.history.cpu.len(), 1);
-        assert_eq!(*counted.lock().unwrap(), counts(1, 1));
+        assert_eq!(reads(&counted), (1, 1));
         // A hidden rappel asks for no more.
         assert!(!monitor.step(false));
-        assert!(!monitor.asked);
+        assert_eq!(monitor.asked, None);
         // Back in view, the history starts over after a reset.
         assert!(monitor.step(true));
         sample(&mut monitor, true);
         assert_eq!(monitor.history.cpu.len(), 1);
-        assert_eq!(*counted.lock().unwrap(), counts(2, 2));
+        assert_eq!(reads(&counted), (2, 2));
         // With sample-while-hidden the samples go on while the panel is
         // hidden, and a reload of the interval alone waits for it.
         settings.options.sample_while_hidden = true;
@@ -389,13 +421,60 @@ mod tests {
         monitor.set_settings(&settings);
         assert!(!monitor.shows());
         assert!(!monitor.step(false));
-        assert!(monitor.asked);
+        assert!(monitor.asked.is_some());
         // A reload of the cards samples at once, in the same history.
         settings.options.cards = vec![Card::Cpu];
         monitor.set_settings(&settings);
         monitor.step(false);
         sample(&mut monitor, false);
         assert_eq!(monitor.history.cpu.len(), 2);
-        assert_eq!(*counted.lock().unwrap(), counts(3, 2));
+        assert_eq!(reads(&counted), (3, 2));
+    }
+
+    // Exercises the scan of the programs for the top card.
+    // Simulates the top card, shown by default, in a panel that samples
+    // while hidden, with a sample every hour: in a visible rappel, a
+    // hidden one, a visible one again, and after a reload without the top
+    // card.
+    #[test]
+    fn scans_the_programs_while_the_top_card_shows() {
+        let mut settings = MonitorSettings {
+            show: true,
+            ..MonitorSettings::default()
+        };
+        settings.options.interval = HOUR;
+        settings.options.sample_while_hidden = true;
+        let (counter, counted) = counted();
+        let (wake, woken) = woken();
+        let mut monitor = SystemMonitor::new(&settings, colors(), counter, wake);
+        let sample = |monitor: &mut SystemMonitor, visible| {
+            monitor.step(visible);
+            woken.recv_timeout(WAIT).unwrap();
+            monitor.step(visible);
+        };
+        let scans = |counted: &Mutex<Counts>| {
+            let counts = counted.lock().unwrap();
+            (counts.scans, counts.forgets)
+        };
+        // The first sample scans the programs too.
+        sample(&mut monitor, true);
+        assert_eq!(monitor.programs.len(), 1);
+        assert_eq!(scans(&counted), (1, 0));
+        // A hidden rappel samples at once without a scan, and drops the
+        // programs, which the sampler forgets too.
+        sample(&mut monitor, false);
+        assert!(monitor.programs.is_empty());
+        assert_eq!(monitor.history.cpu.len(), 2);
+        assert_eq!(scans(&counted), (1, 1));
+        // Back in view the scan comes back at once.
+        sample(&mut monitor, true);
+        assert_eq!(monitor.programs.len(), 1);
+        assert_eq!(scans(&counted), (2, 1));
+        // Without the top card nothing scans.
+        settings.options.cards = vec![Card::Cpu];
+        monitor.set_settings(&settings);
+        sample(&mut monitor, true);
+        assert!(monitor.programs.is_empty());
+        assert_eq!(scans(&counted), (2, 2));
     }
 }
