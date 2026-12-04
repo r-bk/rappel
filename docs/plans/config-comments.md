@@ -1,6 +1,6 @@
 # Comments in the printed defaults
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -50,4 +50,4 @@ Vision 15 and `crates/rappel/AGENTS.md` change with step 2.
 ## Progress
 
 - [x] Plan
-- [ ] The comments, with their tests
+- [x] The comments, with their tests

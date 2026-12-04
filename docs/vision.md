@@ -1356,7 +1356,11 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   that a file saved halfway through an edit changes nothing.
 - Key bindings live in their own group, `keys`: a `bind` node gives a key
   an action, and an `unbind` node takes a default binding away.
-- `rappel config defaults` prints every setting with its default, as KDL.
+- `rappel config defaults` prints every setting with its default, as KDL,
+  with a comment above each setting that says what it does. The comment
+  of a setting that takes one of a set of values names every one of them,
+  and that of a setting with a range states it. The first comment names
+  the version of rappel.
 
 ## 16. Lifecycle and diagnostics
 

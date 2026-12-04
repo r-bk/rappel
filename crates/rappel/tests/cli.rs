@@ -27,32 +27,43 @@ fn rappel() -> Command {
 fn prints_the_defaults() {
     // Run the command without a Wayland display.
     let output = rappel().args(["config", "defaults"]).output().unwrap();
-    // It succeeds, prints nothing on stderr, and prints the placement, the
+    // It succeeds, prints nothing on stderr, and starts with a comment
+    // that names the version of rappel.
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let header = format!(
+        "// Every setting of rappel {} with its default.",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(text.starts_with(&header), "{text}");
+    // Without its comment and blank lines it prints the placement, the
     // opacity, the blur, the color scheme, the themes and, commented out,
     // the font group, since the font follows the desktop, in the
-    // appearance group, then
-    // hide-on-focus-loss, confirm-close, notify-on-bell,
-    // notify-on-status-blocked, notify-on-status-done,
+    // appearance group, then hide-on-focus-loss, confirm-close,
+    // notify-on-bell, notify-on-status-blocked, notify-on-status-done,
     // notify-on-status-error, mark-claude-tabs, restore-tabs,
     // resume-claude-sessions-on-start, resume-claude-sessions-prompt,
     // commented out, since it has no default, input-method, term, the log
     // level, the system-monitor group and the keys group.
-    assert!(output.status.success(), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
-    let text = String::from_utf8(output.stdout).unwrap();
+    let settings: String = text
+        .lines()
+        .filter(|line| !line.is_empty() && !line.trim_start().starts_with("//"))
+        .map(|line| format!("{line}\n"))
+        .collect();
     assert!(
-        text.starts_with("appearance {\n    placement {\n"),
-        "{text}"
+        settings.starts_with("appearance {\n    placement {\n"),
+        "{settings}"
     );
     assert!(
-        text.contains(
+        settings.contains(
             "    opacity 1.0\n    blur #false\n    color-scheme \"system\"\n    theme light=\"gnome-light\" dark=\"gnome-dark\"\n\
              \x20   /-font {\n        family \"Adwaita Mono\"\n        size 11\n    }\n}\n\
              hide-on-focus-loss #false\nconfirm-close #true\nnotify-on-bell #true\nnotify-on-status-blocked #true\nnotify-on-status-done #true\nnotify-on-status-error #true\nmark-claude-tabs #true\nrestore-tabs #true\nresume-claude-sessions-on-start #false\n/-resume-claude-sessions-prompt \"continue\"\ninput-method \"auto\"\nterm \"auto\"\nlog-level \"warn\"\nsystem-monitor {\n    show #false\n"
         ),
-        "{text}"
+        "{settings}"
     );
-    assert!(text.ends_with(" }\n}\n"), "{text}");
+    assert!(settings.ends_with(" }\n}\n"), "{settings}");
     // The text parses as KDL, and every node in it is a setting that the
     // file takes.
     let config = Config::parse(text.as_bytes());

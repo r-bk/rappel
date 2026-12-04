@@ -53,50 +53,164 @@ const SCHEMES: &[(&str, Scheme)] = &[
     ("dark", Scheme::Dark),
 ];
 
-pub const DEFAULTS: &str = r#"appearance {
+pub const DEFAULTS: &str = concat!(
+    "// Every setting of rappel ",
+    env!("CARGO_PKG_VERSION"),
+    r#" with its default. The config file is
+// $XDG_CONFIG_HOME/rappel/config.kdl, ~/.config/rappel/config.kdl by
+// default. It needs only the settings that it changes, and rappel reads
+// it again on save.
+
+// The look: the place of the band, its background, colors and font.
+appearance {
+    // Where the band shows.
     placement {
+        // The edge of the screen that the band comes from: "top" drops
+        // down from it, "bottom" rises from it.
         edge "top"
+
+        // The monitor of the band: "auto" lets the desktop choose, on
+        // GNOME the one under the pointer, or the name of an output, such
+        // as "DP-1".
         monitor "auto"
+
+        // The width and the height, in percent of the work area, from 1%
+        // to 100%.
         width "80%"
         height "80%"
+
+        // Where the band stands along its edge: "left", "center" or
+        // "right".
         align "center"
+
+        // The distance from the edge, in logical pixels, from 0 to 65535.
         gap 0
     }
+
+    // The opacity of the background, from 0 to 1.
     opacity 1.0
+
+    // #true blurs what shows through the background, where the desktop
+    // offers blur.
     blur #false
+
+    // "system" follows the style of the desktop, and "light" and "dark"
+    // keep rappel light or dark.
     color-scheme "system"
+
+    // The palette of the terminal in light and in dark, or one for both,
+    // as in theme "nord". The palettes are "gnome-light", "gnome-dark",
+    // "solarized-dark", "solarized-light", "tango-dark", "tango-light",
+    // "ubuntu", "dracula", "nord", "gruvbox-dark", "gruvbox-light",
+    // "catppuccin-mocha", "catppuccin-latte", "tokyo-night",
+    // "tokyo-night-day", "one-dark", "one-light", "github-dark-default"
+    // and "github-light-default".
     theme light="gnome-light" dark="gnome-dark"
+
+    // The font of the terminal and its size in points, from 1 to 200.
+    // Without it rappel takes the monospace font of the desktop. Remove
+    // the /- to set it.
     /-font {
         family "Adwaita Mono"
         size 11
     }
 }
+
+// #true hides the band when another window takes the focus.
 hide-on-focus-loss #false
+
+// #true asks before closing a tab in which a program runs, and before a
+// quit or a restart ends such a program.
 confirm-close #true
+
+// #true posts a desktop notification when a tab rings the bell while
+// rappel is hidden.
 notify-on-bell #true
+
+// #true posts a desktop notification when a program, such as Claude
+// Code, changes its status while its tab does not show or rappel does
+// not have the focus: blocked when it waits for you, done when it is
+// done, and error when it fails.
 notify-on-status-blocked #true
 notify-on-status-done #true
 notify-on-status-error #true
+
+// #true shows a sparkle on each tab that runs Claude Code.
 mark-claude-tabs #true
+
+// #true brings the tabs back when rappel starts again, with their names
+// and working directories.
 restore-tabs #true
+
+// #true resumes the Claude Code session of each restored tab that ran
+// one. It needs restore-tabs #true.
 resume-claude-sessions-on-start #false
+
+// A first prompt for each Claude Code session that rappel resumes,
+// without control characters. Remove the /- to set it.
 /-resume-claude-sessions-prompt "continue"
+
+// Text from input methods, such as IBus: "auto" takes it when the input
+// sources of the desktop hold an input method, #true always and #false
+// never.
 input-method "auto"
+
+// The TERM of the shells of new tabs: "auto" gives xterm-rappel when its
+// terminfo entry is installed for the system and xterm-256color
+// otherwise, or the name of a terminfo entry, such as "xterm-256color".
 term "auto"
+
+// What rappel logs: "off", "error", "warn", "info", "debug" or "trace",
+// or a filter, such as "warn,rappel_render=debug".
 log-level "warn"
+
+// The panel of live graphs of the system, which Ctrl+Shift+M shows and
+// hides.
 system-monitor {
+    // #true shows the panel at start.
     show #false
+
+    // The cards and their order, from "cpu", "memory", "network", "disk"
+    // and "top", the programs that use the most CPU, memory or disk.
     cards "cpu" "memory" "network" "disk" "top"
+
+    // #true adds the load of each core under the CPU graph.
     per-core #false
+
+    // The seconds between samples, from 0.25 to 60.
     interval 1.0
+
+    // How many samples a graph spans, from 10 to 600.
     history 60
+
+    // #true keeps sampling while the panel or rappel is hidden, so that
+    // the graphs show no gap.
     sample-while-hidden #false
+
+    // #true halves the height of the panel, with one line per card.
     compact #false
+
+    // The look of the cards: "glow" draws lines that glow over a fading
+    // fill, "led" cells like a hardware meter, and "fill" graphs that fill
+    // the card, with the value large over them.
     theme "glow"
+
+    // The percent of CPU, of a core or of used memory above which it
+    // turns amber and red, from 1 to 100, critical above warning.
     warning 70
     critical 90
+
+    // Where the panel shows: "top" or "bottom" of the terminal, or "left"
+    // or "right" of it, with the cards in a column. "auto" takes the edge
+    // that the band comes from, and the top of a window.
     side "auto"
 }
+
+// The key bindings. bind gives a key an action, unbind takes a default
+// binding away, and unbind "all" takes all of them. A key is the name of
+// an xkb keysym, such as F12 or Page_Up, after any of the modifiers Ctrl,
+// Shift, Alt and Super, as in "Ctrl+Shift+T". Every action has a binding
+// below. switch-tab takes a tab from 1 to 99.
 keys {
     bind "Ctrl+Shift+C" { copy }
     bind "Ctrl+Shift+V" { paste }
@@ -128,7 +242,8 @@ keys {
     bind "Ctrl+Shift+F" { search }
     bind "Ctrl+Shift+M" { toggle-system-monitor }
 }
-"#;
+"#
+);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scheme {
@@ -481,6 +596,22 @@ fn log_level(text: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+pub(crate) fn comment_above(setting: &str) -> String {
+    let lines: Vec<&str> = DEFAULTS.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with(setting))
+        .unwrap_or_else(|| panic!("{setting}"));
+    let mut comment: Vec<&str> = lines[..at]
+        .iter()
+        .rev()
+        .map_while(|line| line.trim_start().strip_prefix("// "))
+        .collect();
+    comment.reverse();
+    comment.join(" ")
+}
+
+#[cfg(test)]
 mod tests {
     use rappel_linux::{Align, Anchor};
     use rappel_text::{FontSize, Weight};
@@ -493,6 +624,14 @@ mod tests {
         let settings = Settings::read(&config.root());
         let problems = config.problems().iter().map(ToString::to_string).collect();
         (settings, problems)
+    }
+
+    fn problem(text: &str) -> String {
+        let (_, problems) = read(text);
+        let [problem] = problems.as_slice() else {
+            panic!("{text}: {problems:?}");
+        };
+        problem.clone()
     }
 
     // Exercises the settings of a file without any.
@@ -561,6 +700,114 @@ mod tests {
     fn prints_the_defaults_that_rappel_takes() {
         // The text reads as the defaults, without a problem.
         assert_eq!(read(DEFAULTS), (Settings::default(), vec![]));
+    }
+
+    // Exercises the comments of the text that `rappel config defaults`
+    // prints.
+    // Simulates a user who reads there which values a setting takes: the
+    // comment above each setting with choices names every value that
+    // rappel lists when the setting is written wrong.
+    #[test]
+    fn names_every_choice_above_its_setting() {
+        // The start of the line of each setting with choices, and a file
+        // that gives it a value that rappel lacks.
+        let settings = [
+            ("edge ", "appearance {\n    placement edge=\"x\"\n}"),
+            ("align ", "appearance {\n    placement align=\"x\"\n}"),
+            ("color-scheme ", "appearance color-scheme=\"x\""),
+            ("theme light=", "appearance theme=\"x\""),
+            ("input-method ", "input-method \"x\""),
+            ("cards ", "system-monitor {\n    cards \"x\"\n}"),
+            ("theme \"", "system-monitor theme=\"x\""),
+            ("side ", "system-monitor side=\"x\""),
+        ];
+        for (setting, wrong) in settings {
+            // The values that the problem of the wrong value lists.
+            let problem = problem(wrong);
+            let (_, listed) = problem.split_once(" takes ").unwrap();
+            // The comment above the setting names each one, as it is
+            // written in the file.
+            let comment = comment_above(setting);
+            for value in listed.split(", ").flat_map(|part| part.split(" or ")) {
+                let written = match value.starts_with('#') {
+                    true => value.to_owned(),
+                    false => format!("\"{value}\""),
+                };
+                assert!(comment.contains(&written), "{setting}{written}");
+            }
+        }
+    }
+
+    // Exercises the comments of the text that `rappel config defaults`
+    // prints.
+    // Simulates a user who reads there the range of a setting: the comment
+    // above each setting with a range states the range that rappel names
+    // when a value is out of it.
+    #[test]
+    fn states_every_range_above_its_setting() {
+        // The start of the line whose comment states the range, and a file
+        // that gives the setting a value out of it.
+        let settings = [
+            ("width ", "appearance {\n    placement width=\"0%\"\n}"),
+            ("width ", "appearance {\n    placement height=\"0%\"\n}"),
+            ("gap ", "appearance {\n    placement gap=-1\n}"),
+            ("opacity ", "appearance opacity=2"),
+            ("/-font ", "appearance {\n    font size=0\n}"),
+            ("interval ", "system-monitor interval=0"),
+            ("history ", "system-monitor history=0"),
+            ("warning ", "system-monitor warning=0"),
+            ("warning ", "system-monitor critical=0"),
+        ];
+        for (setting, wrong) in settings {
+            // The range that the problem names, such as "from 1 to 200".
+            let problem = problem(wrong);
+            let (_, range) = problem.split_once(" from ").unwrap();
+            let range: Vec<&str> = range.split_whitespace().take(3).collect();
+            let range = format!("from {}", range.join(" ").trim_end_matches(','));
+            // The comment above the setting states it.
+            assert!(comment_above(setting).contains(&range), "{setting}{range}");
+        }
+    }
+
+    // Exercises the comments of the text that `rappel config defaults`
+    // prints.
+    // Simulates a user who looks up a setting there: each setting and
+    // group has a comment right above it, with a blank line above the
+    // comment unless it opens its group. The settings that share the
+    // comment of the setting before them, the settings of the font and the
+    // bindings, which the comment of their group covers, follow the line
+    // before them.
+    #[test]
+    fn puts_every_setting_under_a_comment_after_a_blank_line() {
+        // The lines that the comment of a line before them covers.
+        let covered = [
+            "height ",
+            "notify-on-status-done ",
+            "notify-on-status-error ",
+            "critical ",
+            "family ",
+            "size ",
+            "bind ",
+        ];
+        let lines: Vec<&str> = DEFAULTS.lines().map(str::trim_start).collect();
+        for (at, &line) in lines.iter().enumerate() {
+            let bare = line.is_empty() || line.starts_with("//") || line == "}";
+            if bare || covered.iter().any(|start| line.starts_with(start)) {
+                continue;
+            }
+            // Any other line opens a setting or a group, under a comment.
+            let comment = lines[..at]
+                .iter()
+                .rev()
+                .take_while(|line| line.starts_with("//"))
+                .count();
+            assert!(comment > 0, "{line}");
+            // A blank line stands above the comment, unless the comment
+            // opens its group.
+            let above = (at - comment).checked_sub(1).map(|above| lines[above]);
+            let apart = above.is_some_and(|above| above.is_empty() || above.ends_with('{'));
+            assert!(apart, "{line}");
+        }
     }
 
     // Exercises every setting that rappel reads.
