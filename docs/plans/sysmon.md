@@ -206,10 +206,12 @@ Ten steps in seven pull requests, stacked.
    tab last picked in the list of the top card sets what the card ranks
    by, CPU at first.
 9. **app: show the top card and open the lists.** The `top` card, the
-   click, and closing the list. The sampler moves to a thread of its
-   own, which samples the machine, scans the programs while the top card
-   shows or a list is open, and sends each reading to the main loop.
-   Vision 7 lists the thread.
+   click, and closing the list. The click asks `MonitorView::card_at`
+   only while the panel shows, since the view keeps the cards of its
+   last layout. The sampler moves to a thread of its own, which samples
+   the machine, scans the programs while the top card shows or a list is
+   open, and sends each reading to the main loop. Vision 7 lists the
+   thread.
 10. **changelog: record the top card and the lists of the cards.**
 
 Steps 1 and 2 are the first pull request, 3 the second, 4 the third, 5

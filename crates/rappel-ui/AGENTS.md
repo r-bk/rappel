@@ -302,6 +302,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     another user. With no program to show, the first row holds a dash.
     The name stops 7 px before the value. When compact, the programs and
     their values follow the label on its one line, without bars.
+  - `card_at` gives the card under a point of the window and its box,
+    from the last layout.
   - `glow`: cards with corners of 10 px, 7 px when compact, a surface of
     the ink at 4% over the background of the palette, and a border of 1
     px in the color of the metric at 28%, at 62% for CPU from `critical`

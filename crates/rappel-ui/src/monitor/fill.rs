@@ -97,6 +97,7 @@ pub(super) fn lay_out(
         if frame.width <= 0 || frame.height <= 0 {
             continue;
         }
+        out.cards.push((card, frame));
         let plate = Plate {
             frame,
             clip: Clip {

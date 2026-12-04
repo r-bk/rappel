@@ -4,7 +4,7 @@ use rappel_sysmon::{Card, History, Memory, Options, Program, Ring};
 use rappel_text::Error;
 
 use crate::{
-    FontStyle, Fonts, Glyph, Graph, GraphBase, GraphStyle, MonitorColors, Placed, Rgba, Row,
+    Area, FontStyle, Fonts, Glyph, Graph, GraphBase, GraphStyle, MonitorColors, Placed, Rgba, Row,
     shapes::{Layer, device},
     theme::over,
 };
@@ -215,6 +215,7 @@ struct Out {
     texts: Texts,
     glyphs: Vec<Glyph>,
     tops: Vec<(usize, usize)>,
+    cards: Vec<(Card, Frame)>,
 }
 
 impl Out {
@@ -225,6 +226,7 @@ impl Out {
         self.texts.clear();
         self.glyphs.clear();
         self.tops.clear();
+        self.cards.clear();
     }
 
     fn shares(&mut self, shares: &[f32], room: f32) -> Range<usize> {
@@ -294,6 +296,7 @@ pub struct MonitorView {
     data: Data,
     damaged: bool,
     shown: Option<Shown>,
+    top: i32,
     out: Out,
 }
 
@@ -306,6 +309,7 @@ impl MonitorView {
             data: Data::default(),
             damaged: true,
             shown: None,
+            top: 0,
             out: Out::default(),
         }
     }
@@ -328,6 +332,22 @@ impl MonitorView {
 
     pub fn set_side(&mut self, side: MonitorSide) {
         self.side = side;
+    }
+
+    pub fn card_at(&self, (x, y): (i32, i32)) -> Option<(Card, Area)> {
+        self.shown?;
+        let y = y - self.top;
+        let mut cards = self.out.cards.iter();
+        let (card, frame) = cards.find(|(_, frame)| {
+            (frame.x..frame.right()).contains(&x) && (frame.y..frame.bottom()).contains(&y)
+        })?;
+        let area = Area {
+            x: frame.x,
+            y: frame.y + self.top,
+            width: frame.width.max(0) as u32,
+            height: frame.height.max(0) as u32,
+        };
+        Some((*card, area))
     }
 
     pub fn set_history(&mut self, history: &History, options: &Options) {
@@ -372,6 +392,7 @@ impl MonitorView {
             colors: self.colors,
             side: self.side,
         };
+        self.top = top;
         let damaged = self.damaged || self.shown != Some(shown);
         if damaged {
             self.shown = None;
@@ -388,6 +409,9 @@ impl MonitorView {
             }
             for glyph in &mut out.glyphs {
                 glyph.x += left;
+            }
+            for (_, frame) in &mut out.cards {
+                frame.x += left;
             }
             self.shown = Some(shown);
             self.damaged = false;
@@ -1484,6 +1508,56 @@ mod tests {
             .unwrap();
         let lit = fills_of(&row, colors.cpu[0]);
         assert!(lit.iter().any(|fill| fill.3 == 6), "{lit:?}");
+    }
+
+    // Exercises the cards under a point.
+    // Simulates the four cards in a panel 1280 px wide at the top 100 of
+    // the window, then in a column too short for them, and the top card
+    // alone; skipped when fontconfig is missing.
+    #[test]
+    fn finds_the_card_under_a_point() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let history = history(&[0.2, 0.5], &[], 8 * GIB);
+        let mut view = view(MonitorLook::default(), &history, &options(false));
+        // Before the first layout no card is anywhere.
+        assert_eq!(view.card_at((20, 120)), None);
+        view.row((&mut fonts, &mut mono), 1.0, (0, 100), (1280, 64))
+            .unwrap();
+        // A point on a card gives it and its box in the window, and a
+        // point between two cards gives none.
+        let cpu = Area {
+            x: 8,
+            y: 106,
+            width: 354,
+            height: 52,
+        };
+        assert_eq!(view.card_at((20, 120)), Some((Card::Cpu, cpu)));
+        assert_eq!(view.card_at((365, 120)), None);
+        assert_eq!(view.card_at((20, 99)), None);
+        assert_eq!(
+            view.card_at((600, 157)).map(|(card, _)| card),
+            Some(Card::Network)
+        );
+        // In a column 150 px tall the third card does not fit, and no
+        // card is under its place.
+        view.set_side(MonitorSide::Left);
+        view.row((&mut fonts, &mut mono), 1.0, (0, 0), (240, 150))
+            .unwrap();
+        assert_eq!(
+            view.card_at((20, 70)).map(|(card, _)| card),
+            Some(Card::Memory)
+        );
+        assert_eq!(view.card_at((20, 140)), None);
+        // The top card is found like any other.
+        let mut view = top_view(MonitorLook::default());
+        view.row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        assert_eq!(
+            view.card_at((20, 20)).map(|(card, _)| card),
+            Some(Card::Top)
+        );
     }
 
     // Exercises the places of the cards along the panel.
