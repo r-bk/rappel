@@ -69,6 +69,18 @@ pub struct MonitorLook {
     pub critical: f32,
 }
 
+impl MonitorLook {
+    fn level(&self, share: f32) -> usize {
+        if share >= self.critical {
+            2
+        } else if share >= self.warning {
+            1
+        } else {
+            0
+        }
+    }
+}
+
 impl Default for MonitorLook {
     fn default() -> Self {
         MonitorLook {
@@ -190,13 +202,7 @@ impl Look<'_> {
     }
 
     fn level(&self, share: f32) -> usize {
-        if share >= self.look.critical {
-            2
-        } else if share >= self.look.warning {
-            1
-        } else {
-            0
-        }
+        self.look.level(share)
     }
 
     fn levels(&self, room: f32) -> [f32; 2] {
@@ -214,13 +220,6 @@ impl Look<'_> {
 
     fn shade(&self, alpha: f64) -> Rgba {
         faded(self.colors.shade, alpha)
-    }
-
-    fn load_color(&self, load: Load) -> Rgba {
-        match self.level(load.one / load.cpus.max(1) as f32) {
-            0 => self.colors.ink,
-            level => self.colors.cpu[level],
-        }
     }
 }
 
@@ -591,6 +590,13 @@ fn percent(share: Option<f32>) -> String {
     }
 }
 
+fn load_color(look: MonitorLook, colors: &MonitorColors, load: Load) -> Rgba {
+    match look.level(load.one / load.cpus.max(1) as f32) {
+        0 => colors.ink,
+        level => colors.cpu[level],
+    }
+}
+
 fn load_number(load: f32) -> String {
     if load < 10.0 {
         format!("{load:.2}")
@@ -766,8 +772,12 @@ fn load_text(
         gap = LOAD_GAP * look.scale;
     }
     let text = load_number(load.one);
-    out.texts
-        .add(style.value, &text, look.load_color(load), (gap, 0.0));
+    out.texts.add(
+        style.value,
+        &text,
+        load_color(look.look, look.colors, load),
+        (gap, 0.0),
+    );
     Some(run)
 }
 
