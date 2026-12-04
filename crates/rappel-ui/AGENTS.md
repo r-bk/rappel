@@ -254,16 +254,19 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   (`docs/plans/sysmon.md`, step 4) as one row of the scene, so that a
   sample damages that row alone (vision 13). The binary gives it the
   history and the options of `rappel-sysmon` after each sample, the look,
-  the colors of `Theme::monitor`, whether the panel lies below the
-  terminal, and two fonts, of the interface and monospace. The panel is 64
-  px tall, or 32 px when compact, with a line of 1 px in the border color
-  along the edge that meets the terminal, and draws no background of its
-  own, so that the background of the scene, which follows `opacity`,
+  the colors of `Theme::monitor`, the side of the terminal the panel lies
+  on, its size, and two fonts, of the interface and monospace. The panel
+  is 64 px tall, or 32 px when compact, with a line of 1 px in the border
+  color along the edge that meets the terminal, and draws no background of
+  its own, so that the background of the scene, which follows `opacity`,
   shows through it. Its cards lie along it in the order of `cards`, 8 px
-  from its ends, memory half as wide as the others. Each card has its
-  label, its values and its graph or bars, all in one line when compact,
-  with the label shortened to CPU, MEM, NET or DISK and the graph in the
-  rest of the width; a label that leaves no room for the values is
+  from its ends, memory half as wide as the others. Beside the terminal it
+  is a column 240 px wide, with the line down its edge, whose cards keep
+  their height and stack from its top, each as wide as the column less 8
+  px at its sides, and a card that does not fit is left out. Each card has
+  its label, its values and its graph or bars, all in one line when
+  compact, with the label shortened to CPU, MEM, NET or DISK and the graph
+  in the rest of the width; a label that leaves no room for the values is
   shortened, and then left out. Text takes sizes in px of its own,
   whatever the size of the fonts, and the view sets each size once per
   layout, since `Fonts` keeps one size at a time.
