@@ -115,6 +115,20 @@ pub struct QuestionColors {
     pub destructive_focus: Rgba,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MonitorColors {
+    pub background: Rgba,
+    pub ink: Rgba,
+    pub shade: Rgba,
+    pub line: Rgba,
+    pub cpu: [Rgba; 3],
+    pub memory: Rgba,
+    pub received: Rgba,
+    pub sent: Rgba,
+    pub read: Rgba,
+    pub written: Rgba,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theme {
     pub scheme: ColorScheme,
@@ -131,6 +145,7 @@ pub struct Theme {
     pub search: SearchColors,
     pub about: AboutColors,
     pub question: QuestionColors,
+    pub monitor: MonitorColors,
 }
 
 struct TextColors {
@@ -371,8 +386,49 @@ impl Theme {
                 ),
                 destructive_focus: faded(destructive, if high_contrast { 0.8 } else { 0.5 }),
             },
+            monitor: monitor(scheme, text.background, border),
         }
     }
+}
+
+fn monitor(scheme: ColorScheme, background: Rgba, line: Rgba) -> MonitorColors {
+    let hex = |value: u32| Rgba::opaque((value >> 16) as u8, (value >> 8) as u8, value as u8);
+    let (ink, shade) = view_ink(scheme);
+    let [
+        cpu,
+        warning,
+        critical,
+        memory,
+        received,
+        sent,
+        read,
+        written,
+    ] = match scheme {
+        ColorScheme::Dark => [
+            0x0fae9c, 0xfbb315, 0xdc3c3d, 0xa855f7, 0x0ea5e9, 0xf06a12, 0x65a30d, 0xe0408f,
+        ],
+        ColorScheme::Light => [
+            0x0d9488, 0xc26a00, 0x991b1b, 0x7e22ce, 0x0369a1, 0xc2410c, 0x3f6212, 0xdb2777,
+        ],
+    }
+    .map(hex);
+    MonitorColors {
+        background,
+        ink,
+        shade,
+        line,
+        cpu: [cpu, warning, critical],
+        memory,
+        received,
+        sent,
+        read,
+        written,
+    }
+}
+
+fn view_ink(scheme: ColorScheme) -> (Rgba, Rgba) {
+    let (_, ink) = view(scheme);
+    (ink, Rgba { a: 255, ..ink })
 }
 
 fn view(scheme: ColorScheme) -> (Rgba, Rgba) {
@@ -425,7 +481,10 @@ fn standalone(color: [u8; 3], scheme: ColorScheme) -> Rgba {
 }
 
 fn oklab(color: [u8; 3]) -> [f64; 3] {
-    let [r, g, b] = color.map(|channel| linear(f64::from(channel) / 255.0));
+    linear_oklab(color.map(|channel| linear(f64::from(channel) / 255.0)))
+}
+
+fn linear_oklab([r, g, b]: [f64; 3]) -> [f64; 3] {
     let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
     let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
     let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
@@ -826,11 +885,12 @@ mod tests {
             // libadwaita's borders with high contrast.
             let ink = normal.strip.foreground;
             assert_eq!(high.strip.line, faded(ink, 0.5));
-            // So do the line under the tab bar, its dividers and the border
-            // of the tab list.
+            // So do the line under the tab bar, its dividers, the border
+            // of the tab list and the line of the system monitor panel.
             assert_eq!(high.tab_bar.line, faded(ink, 0.5));
             assert_eq!(high.tab_bar.divider, faded(ink, 0.5));
             assert_eq!(high.tab_list.border, faded(ink, 0.5));
+            assert_eq!(high.monitor.line, faded(ink, 0.5));
             // The window buttons, the close button of the About window, the
             // selected row of the menu of a tab and the fills of the values
             // of the About window gain a ring in the border color, as
@@ -922,6 +982,10 @@ mod tests {
                     destructive_focus: Rgba::default(),
                     ..theme.question
                 },
+                monitor: MonitorColors {
+                    line: Rgba::default(),
+                    ..theme.monitor
+                },
                 ..theme
             };
             assert_eq!(lined(high), lined(normal));
@@ -983,5 +1047,76 @@ mod tests {
         // An opaque color covers, and a clear one leaves the other.
         assert_eq!(over(RED_2, background), RED_2);
         assert_eq!(over(Rgba::default(), background), background);
+    }
+
+    // Exercises the colors of the system monitor against color blindness
+    // and the light surface.
+    // Simulates protanopia, deuteranopia and tritanopia with the matrices
+    // of Machado, Oliveira and Fernandes (2009) at full severity, in both
+    // color schemes.
+    #[test]
+    fn keeps_the_colors_of_the_system_monitor_apart() {
+        const BLINDNESS: [[[f64; 3]; 3]; 3] = [
+            [
+                [0.152286, 1.052583, -0.204868],
+                [0.114503, 0.786281, 0.099216],
+                [-0.003882, -0.048116, 1.051998],
+            ],
+            [
+                [0.367322, 0.860646, -0.227968],
+                [0.280085, 0.672501, 0.047413],
+                [-0.011820, 0.042940, 0.968881],
+            ],
+            [
+                [1.255528, -0.076749, -0.178779],
+                [-0.078411, 0.930809, 0.147602],
+                [0.004733, 0.691367, 0.303900],
+            ],
+        ];
+        let rgb = |color: Rgba| [color.r, color.g, color.b].map(|c| linear(f64::from(c) / 255.0));
+        let seen = |color: Rgba, matrix: &[[f64; 3]; 3]| {
+            let channels = rgb(color);
+            linear_oklab(matrix.map(|row| {
+                let mixed: f64 = row.iter().zip(channels).map(|(m, c)| m * c).sum();
+                mixed.clamp(0.0, 1.0)
+            }))
+        };
+        let luminance = |color: Rgba| {
+            let [r, g, b] = rgb(color);
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        for scheme in [ColorScheme::Dark, ColorScheme::Light] {
+            let colors = Theme::gnome(scheme, None, false).monitor;
+            let [cpu, warning, critical] = colors.cpu;
+            let cards = [
+                vec![cpu, warning, critical],
+                vec![colors.memory, warning, critical],
+                vec![colors.received, colors.sent],
+                vec![colors.read, colors.written],
+            ];
+            // Every two colors of a card stay 12 apart in OKLab (x100)
+            // under each kind of color blindness.
+            for card in &cards {
+                for (index, &one) in card.iter().enumerate() {
+                    for &other in &card[index + 1..] {
+                        for matrix in &BLINDNESS {
+                            let [a, b] = [seen(one, matrix), seen(other, matrix)];
+                            let distance = (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>();
+                            assert!(distance.sqrt() * 100.0 >= 12.0, "{one:?} {other:?}");
+                        }
+                    }
+                }
+            }
+            // In the light scheme every color keeps a contrast of 3:1
+            // against the surface.
+            if scheme == ColorScheme::Light {
+                for surface in [colors.background] {
+                    for color in cards.iter().flatten() {
+                        let ratio = (luminance(surface) + 0.05) / (luminance(*color) + 0.05);
+                        assert!(ratio >= 3.0, "{color:?} on {surface:?}");
+                    }
+                }
+            }
+        }
     }
 }

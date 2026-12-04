@@ -10,6 +10,7 @@ publish.workspace = true
 freetype = ["rappel-text/freetype"]
 
 [dependencies]
+rappel-sysmon = { path = "../rappel-sysmon" }
 rappel-text = { path = "../rappel-text" }
 rappel-vt = { path = "../rappel-vt" }
 

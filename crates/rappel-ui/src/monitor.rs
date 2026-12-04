@@ -1,0 +1,1328 @@
+use std::ops::Range;
+
+use rappel_sysmon::{Card, History, Memory, Options, Ring};
+use rappel_text::Error;
+
+use crate::{
+    FontStyle, Fonts, Glyph, Graph, GraphBase, GraphStyle, MonitorColors, Placed, Rgba, Row,
+    shapes::{Layer, device},
+    theme::over,
+};
+
+mod glow;
+
+const ID: u64 = 19;
+const HEIGHT: f64 = 64.0;
+const COMPACT: f64 = 32.0;
+const SIDES: f64 = 8.0;
+const LINE: f64 = 1.0;
+const LEAST_TOP: f64 = 1024.0;
+const STEPS: [f64; 3] = [1.0, 2.0, 5.0];
+const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+const SHORT_UNITS: [&str; 5] = ["B", "K", "M", "G", "T"];
+const DOWN: &str = "\u{2193}";
+const UP: &str = "\u{2191}";
+const NONE: &str = "-";
+const ITEMS: f64 = 7.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MonitorTheme {
+    #[default]
+    Glow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MonitorLook {
+    pub theme: MonitorTheme,
+    pub compact: bool,
+    pub warning: f32,
+    pub critical: f32,
+}
+
+impl Default for MonitorLook {
+    fn default() -> Self {
+        MonitorLook {
+            theme: MonitorTheme::default(),
+            compact: false,
+            warning: 0.7,
+            critical: 0.9,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Rates {
+    upper: Vec<f32>,
+    lower: Vec<f32>,
+    top: f64,
+}
+
+impl Rates {
+    fn set(&mut self, upper: &Ring, lower: &Ring) {
+        self.upper.clear();
+        self.upper.extend(upper.iter());
+        self.lower.clear();
+        self.lower.extend(lower.iter());
+        let most = self
+            .upper
+            .iter()
+            .chain(&self.lower)
+            .copied()
+            .fold(0.0, f32::max);
+        self.top = scale_top(f64::from(most));
+    }
+
+    fn now(&self) -> Option<(f64, f64)> {
+        Some((
+            f64::from(*self.upper.last()?),
+            f64::from(*self.lower.last()?),
+        ))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Data {
+    cards: Vec<Card>,
+    per_core: bool,
+    span: u32,
+    cpu: Vec<f32>,
+    cores: Vec<f32>,
+    network: Rates,
+    disk: Rates,
+    memory: Option<Memory>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Shown {
+    fonts: (u64, u64),
+    scale: f64,
+    left: i32,
+    width: u32,
+    look: MonitorLook,
+    colors: MonitorColors,
+    below: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Frame {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+impl Frame {
+    fn right(self) -> i32 {
+        self.x + self.width
+    }
+
+    fn bottom(self) -> i32 {
+        self.y + self.height
+    }
+
+    fn inset(self, (left, top): (i32, i32), (right, bottom): (i32, i32)) -> Frame {
+        Frame {
+            x: self.x + left,
+            y: self.y + top,
+            width: (self.width - left - right).max(0),
+            height: (self.height - top - bottom).max(0),
+        }
+    }
+
+    fn rows(self, scale: f64, (top, height): (f64, f64)) -> Frame {
+        let start = device(top, scale);
+        Frame {
+            y: self.y + start,
+            height: device(top + height, scale) - start,
+            ..self
+        }
+    }
+}
+
+struct Look<'a> {
+    scale: f64,
+    look: MonitorLook,
+    colors: &'a MonitorColors,
+    data: &'a Data,
+}
+
+impl Look<'_> {
+    fn px(&self, logical: f64) -> i32 {
+        device(logical, self.scale)
+    }
+
+    fn level(&self, share: f32) -> usize {
+        if share >= self.look.critical {
+            2
+        } else if share >= self.look.warning {
+            1
+        } else {
+            0
+        }
+    }
+
+    fn levels(&self, room: f32) -> [f32; 2] {
+        [self.look.warning * room, self.look.critical * room]
+    }
+
+    fn cpu_now(&self) -> Option<f32> {
+        self.data.cpu.last().copied()
+    }
+
+    fn cpu_color(&self) -> Rgba {
+        let share = self.cpu_now().unwrap_or(0.0);
+        self.colors.cpu[self.level(share)]
+    }
+
+    fn shade(&self, alpha: f64) -> Rgba {
+        faded(self.colors.shade, alpha)
+    }
+}
+
+#[derive(Default)]
+struct Out {
+    layer: Layer,
+    graphs: Vec<Graph>,
+    samples: Vec<f32>,
+    texts: Texts,
+    glyphs: Vec<Glyph>,
+}
+
+impl Out {
+    fn clear(&mut self) {
+        self.layer.clear();
+        self.graphs.clear();
+        self.samples.clear();
+        self.texts.clear();
+        self.glyphs.clear();
+    }
+
+    fn shares(&mut self, shares: &[f32], room: f32) -> Range<usize> {
+        let start = self.samples.len();
+        self.samples.extend(shares.iter().map(|share| share * room));
+        start..self.samples.len()
+    }
+
+    fn rates(&mut self, rates: &[f32], top: f64, room: f32) -> Range<usize> {
+        let start = self.samples.len();
+        let shares = rates
+            .iter()
+            .map(|&rate| (f64::from(rate) / top) as f32 * room);
+        self.samples.extend(shares);
+        start..self.samples.len()
+    }
+
+    fn graph(&mut self, frame: Frame, samples: Range<usize>, base: GraphBase) -> &mut Graph {
+        let index = self.graphs.len();
+        self.graphs.push(Graph {
+            x: frame.x,
+            y: frame.y,
+            width: frame.width.max(0) as u32,
+            height: frame.height.max(0) as u32,
+            samples,
+            base,
+            colors: [Rgba::default(); 3],
+            levels: [2.0, 2.0],
+            style: GraphStyle::Area {
+                span: 2,
+                line: 0.0,
+                glow: 0.0,
+                fill_at_line: 0.0,
+                fill_at_base: 0.0,
+            },
+        });
+        &mut self.graphs[index]
+    }
+
+    fn bar(
+        &mut self,
+        frame: Frame,
+        parts: &[(f64, Rgba)],
+        (track, surface): (Rgba, Rgba),
+        radius: i32,
+    ) {
+        self.layer
+            .fill((frame.x, frame.y), (frame.width, frame.height), track);
+        let mut x = frame.x;
+        for &(share, color) in parts {
+            let end =
+                (frame.x + (share * f64::from(frame.width)).round() as i32).min(frame.right());
+            self.layer
+                .fill((x, frame.y), (end - x, frame.height), color);
+            x = x.max(end);
+        }
+        let radius = radius.min(frame.height / 2).min(frame.width / 2);
+        mask_corners(&mut self.layer, frame, radius, surface);
+    }
+}
+
+pub struct MonitorView {
+    look: MonitorLook,
+    colors: MonitorColors,
+    below: bool,
+    data: Data,
+    damaged: bool,
+    shown: Option<Shown>,
+    out: Out,
+}
+
+impl MonitorView {
+    pub fn new(look: MonitorLook, colors: MonitorColors) -> Self {
+        MonitorView {
+            look,
+            colors,
+            below: false,
+            data: Data::default(),
+            damaged: true,
+            shown: None,
+            out: Out::default(),
+        }
+    }
+
+    pub fn height(scale: f64, compact: bool) -> u32 {
+        device(if compact { COMPACT } else { HEIGHT }, scale).max(1) as u32
+    }
+
+    pub fn set_look(&mut self, look: MonitorLook) {
+        self.look = look;
+    }
+
+    pub fn set_colors(&mut self, colors: MonitorColors) {
+        self.colors = colors;
+    }
+
+    pub fn set_below(&mut self, below: bool) {
+        self.below = below;
+    }
+
+    pub fn set_history(&mut self, history: &History, options: &Options) {
+        let data = &mut self.data;
+        data.cards.clone_from(&options.cards);
+        data.per_core = options.per_core;
+        data.span = history.capacity().try_into().unwrap_or(u32::MAX);
+        data.cpu.clear();
+        data.cpu.extend(history.cpu.iter());
+        data.cores.clear();
+        data.cores
+            .extend(history.cores.iter().filter_map(Ring::last));
+        data.network.set(&history.received, &history.sent);
+        data.disk.set(&history.read, &history.written);
+        data.memory = history.latest.memory;
+        self.damaged = true;
+    }
+
+    pub fn row(
+        &mut self,
+        (fonts, mono): (&mut Fonts, &mut Fonts),
+        scale: f64,
+        (left, top): (i32, i32),
+        width: u32,
+    ) -> Result<Row<'_>, Error> {
+        let shown = Shown {
+            fonts: (fonts.id(), mono.id()),
+            scale,
+            left,
+            width,
+            look: self.look,
+            colors: self.colors,
+            below: self.below,
+        };
+        let damaged = self.damaged || self.shown != Some(shown);
+        if damaged {
+            self.shown = None;
+            self.out.clear();
+            self.lay_out((fonts, mono), scale, width)?;
+            let out = &mut self.out;
+            out.texts.emit(&mut out.glyphs);
+            out.layer.shift(left);
+            for graph in &mut out.graphs {
+                graph.x += left;
+            }
+            for glyph in &mut out.glyphs {
+                glyph.x += left;
+            }
+            self.shown = Some(shown);
+            self.damaged = false;
+        }
+        let out = &self.out;
+        Ok(Row {
+            id: ID,
+            y: top,
+            damaged,
+            backgrounds: &out.layer.fills,
+            corners: &out.layer.corners,
+            glyphs: &out.glyphs,
+            decorations: &[],
+            graphs: &out.graphs,
+            samples: &out.samples,
+        })
+    }
+
+    fn lay_out(
+        &mut self,
+        fonts: (&mut Fonts, &mut Fonts),
+        scale: f64,
+        width: u32,
+    ) -> Result<(), Error> {
+        let compact = self.look.compact;
+        let height = Self::height(scale, compact) as i32;
+        let wide = i32::try_from(width).unwrap_or(i32::MAX);
+        let line = device(LINE, scale).max(1);
+        let edge = if self.below { 0 } else { height - line };
+        self.out
+            .layer
+            .fill((0, edge), (wide, line.min(height)), self.colors.line);
+        let look = Look {
+            scale,
+            look: self.look,
+            colors: &self.colors,
+            data: &self.data,
+        };
+        let panel = Frame {
+            x: 0,
+            y: 0,
+            width: wide,
+            height,
+        };
+        match self.look.theme {
+            MonitorTheme::Glow => glow::lay_out(&look, panel, &mut self.out, fonts),
+        }
+    }
+}
+
+fn cards(look: &Look, panel: Frame, (top, height): (f64, f64), gap: f64) -> Vec<(Card, Frame)> {
+    let weight = |card: Card| if card == Card::Memory { 0.5 } else { 1.0 };
+    let cards = &look.data.cards;
+    let total: f64 = cards.iter().map(|&card| weight(card)).sum();
+    let sides = look.px(SIDES);
+    let gap = look.px(gap);
+    let count = cards.len() as i32;
+    let room = f64::from((panel.width - 2 * sides - (count - 1).max(0) * gap).max(0));
+    let mut before = 0.0;
+    let frame = panel.rows(look.scale, (top, height));
+    cards
+        .iter()
+        .enumerate()
+        .map(|(index, &card)| {
+            let start = (before / total * room).round() as i32;
+            before += weight(card);
+            let end = (before / total * room).round() as i32;
+            let x = panel.x + sides + start + index as i32 * gap;
+            let frame = Frame {
+                x,
+                width: end - start,
+                ..frame
+            };
+            (card, frame)
+        })
+        .collect()
+}
+
+fn room(height: i32) -> f32 {
+    if height > 1 {
+        (height - 1) as f32 / height as f32
+    } else {
+        1.0
+    }
+}
+
+fn scale_top(most: f64) -> f64 {
+    let most = most.max(LEAST_TOP);
+    let mut unit = 1.0;
+    while most / unit >= 1000.0 {
+        unit *= 1024.0;
+    }
+    let mut decade = unit;
+    loop {
+        for step in STEPS {
+            if step * decade >= most {
+                return step * decade;
+            }
+        }
+        decade *= 10.0;
+    }
+}
+
+fn percent(share: Option<f32>) -> String {
+    match share {
+        Some(share) => format!("{}", (share.clamp(0.0, 1.0) * 100.0).round()),
+        None => NONE.to_owned(),
+    }
+}
+
+fn scaled(value: f64) -> (f64, usize) {
+    let mut value = value.max(0.0);
+    let mut unit = 0;
+    while value >= 999.5 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    (value, unit)
+}
+
+fn number(value: f64, unit: usize) -> String {
+    if unit == 0 || value >= 9.95 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+fn rate(value: Option<f64>) -> (String, &'static str, &'static str) {
+    match value {
+        Some(value) => {
+            let (value, unit) = scaled(value);
+            (number(value, unit), UNITS[unit], SHORT_UNITS[unit])
+        }
+        None => (NONE.to_owned(), "", ""),
+    }
+}
+
+fn gib(bytes: u64, unit: usize) -> String {
+    let value = bytes as f64 / 1024f64.powi(unit as i32);
+    format!("{value:.1}")
+}
+
+fn memory_unit(memory: &Memory) -> usize {
+    scaled(memory.total as f64).1.max(1)
+}
+
+fn memory_parts(memory: &Memory) -> (f64, f64) {
+    let total = memory.total.max(1) as f64;
+    let used = (memory.used as f64 / total).clamp(0.0, 1.0);
+    let cache = memory.available.saturating_sub(memory.free) as f64 / total;
+    (used, cache.clamp(0.0, 1.0 - used))
+}
+
+fn swap_share(memory: &Memory) -> Option<f64> {
+    (memory.swap_total > 0)
+        .then(|| (memory.swap_used as f64 / memory.swap_total as f64).clamp(0.0, 1.0))
+}
+
+fn core_bars(look: &Look, out: &mut Out, strip: Frame, full: bool, track: Rgba) {
+    let cores = &look.data.cores;
+    let count = cores.len() as i32;
+    if count == 0 || strip.width <= 0 || strip.height <= 0 {
+        return;
+    }
+    let gap = if strip.width >= count * look.px(3.0) {
+        look.px(2.0)
+    } else {
+        0
+    };
+    for (index, &load) in cores.iter().enumerate() {
+        let index = index as i32;
+        let start = strip.x + index * (strip.width + gap) / count;
+        let end = strip.x + (index + 1) * (strip.width + gap) / count - gap;
+        let width = (end - start).max(1);
+        out.layer
+            .fill((start, strip.y), (width, strip.height), track);
+        let height = match full {
+            true if load >= 0.1 => strip.height,
+            true => 0,
+            false => ((load.clamp(0.0, 1.0) * strip.height as f32).round() as i32).max(1),
+        };
+        let color = look.colors.cpu[look.level(load)];
+        out.layer
+            .fill((start, strip.bottom() - height), (width, height), color);
+    }
+}
+
+fn used_parts(look: &Look, used: f64, color: Rgba) -> Vec<(f64, Rgba)> {
+    let [warning, critical] = [look.look.warning, look.look.critical].map(f64::from);
+    let mut parts = vec![(used.min(warning), color)];
+    if used > warning {
+        parts.push((used.min(critical), look.colors.cpu[1]));
+    }
+    if used > critical {
+        parts.push((used, look.colors.cpu[2]));
+    }
+    parts
+}
+
+fn mask_corners(layer: &mut Layer, frame: Frame, radius: i32, color: Rgba) {
+    use crate::Quadrant::*;
+    if radius <= 0 {
+        return;
+    }
+    let (left, top) = (frame.x, frame.y);
+    let (right, bottom) = (frame.right() - radius, frame.bottom() - radius);
+    layer.corner((left, top), radius, BottomRight, true, color);
+    layer.corner((right, top), radius, BottomLeft, true, color);
+    layer.corner((left, bottom), radius, TopRight, true, color);
+    layer.corner((right, bottom), radius, TopLeft, true, color);
+}
+
+fn faded(color: Rgba, alpha: f64) -> Rgba {
+    Rgba {
+        a: (f64::from(color.a) * alpha).round() as u8,
+        ..color
+    }
+}
+
+fn mixed(color: Rgba, alpha: f64, under: Rgba) -> Rgba {
+    over(faded(color, alpha), under)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Units {
+    Long,
+    Brief,
+}
+
+#[derive(Clone, Copy)]
+struct Values {
+    value: Font,
+    unit: Font,
+    dim: Rgba,
+    units: Units,
+    marks: (f64, f64),
+}
+
+struct Labels {
+    long: usize,
+    short: usize,
+    value: usize,
+    room: i32,
+    sub: Option<(usize, usize)>,
+}
+
+fn names(card: Card) -> (&'static str, &'static str) {
+    match card {
+        Card::Cpu => ("CPU", "CPU"),
+        Card::Memory => ("MEMORY", "MEM"),
+        Card::Network => ("NETWORK", "NET"),
+        Card::Disk => ("DISK", "DISK"),
+    }
+}
+
+fn pair<'a>(look: &'a Look, card: Card) -> (&'a Rates, [&'static str; 2], [Rgba; 2]) {
+    let colors = look.colors;
+    match card {
+        Card::Disk => (&look.data.disk, ["R", "W"], [colors.read, colors.written]),
+        _ => (
+            &look.data.network,
+            [DOWN, UP],
+            [colors.received, colors.sent],
+        ),
+    }
+}
+
+fn values(look: &Look, out: &mut Out, card: Card, style: Values) {
+    let Values {
+        value,
+        unit,
+        dim,
+        units,
+        marks: (before, after),
+    } = style;
+    let ink = look.colors.ink;
+    match card {
+        Card::Cpu => {
+            out.texts
+                .add(value, &percent(look.cpu_now()), ink, (0.0, 0.0));
+            out.texts.add(unit, "%", dim, (0.0, 0.0));
+        }
+        Card::Memory => match look.data.memory {
+            Some(memory) => {
+                let unit_index = memory_unit(&memory);
+                let suffix = SHORT_UNITS[unit_index];
+                out.texts
+                    .add(value, &gib(memory.used, unit_index), ink, (0.0, 0.0));
+                let total = if units == Units::Brief {
+                    suffix.to_owned()
+                } else {
+                    format!("/{}{suffix}", gib(memory.total, unit_index))
+                };
+                out.texts.add(unit, &total, dim, (0.0, 0.0));
+            }
+            None => out.texts.add(value, NONE, ink, (0.0, 0.0)),
+        },
+        Card::Network | Card::Disk => {
+            let (rates, marks, colors) = pair(look, card);
+            let now = rates.now();
+            for (index, (mark, color)) in marks.into_iter().zip(colors).enumerate() {
+                let gap = if index == 0 { 0.0 } else { before * look.scale };
+                out.texts.add(value, mark, color, (gap, 0.0));
+                let current = now.map(|now| if index == 0 { now.0 } else { now.1 });
+                let (number, long, short) = rate(current);
+                out.texts
+                    .add(value, &number, ink, (after * look.scale, 0.0));
+                let text = match units {
+                    Units::Long => format!(" {long}/s"),
+                    Units::Brief => short.to_owned(),
+                };
+                if !long.is_empty() {
+                    out.texts.add(unit, &text, dim, (0.0, 0.0));
+                }
+            }
+        }
+    }
+}
+
+fn memory_text(
+    look: &Look,
+    out: &mut Out,
+    (row, bounds): (Frame, (i32, i32)),
+    (font, color): (Font, Rgba),
+) -> Option<(usize, usize)> {
+    let memory = look.data.memory?;
+    let middle = (row.y, row.height);
+    let unit = memory_unit(&memory);
+    let suffix = SHORT_UNITS[unit];
+    let avail = out.texts.run(bounds.0, false, middle, bounds);
+    let text = format!("avail {}{suffix}", gib(memory.available, unit));
+    out.texts.add(font, &text, color, (0.0, 0.0));
+    if memory.swap_total == 0 {
+        return None;
+    }
+    let swap = out.texts.run(bounds.1, true, middle, bounds);
+    let text = format!(
+        "swap {}/{}{suffix}",
+        gib(memory.swap_used, unit),
+        gib(memory.swap_total, unit)
+    );
+    out.texts.add(font, &text, color, (0.0, 0.0));
+    Some((avail, swap))
+}
+
+fn fit_labels(look: &Look, out: &mut Out, labels: &[Labels]) {
+    for labels in labels {
+        let values = out.texts.width(labels.value) + look.px(ITEMS);
+        if out.texts.width(labels.long) + values <= labels.room {
+            out.texts.hide(labels.short);
+        } else {
+            out.texts.hide(labels.long);
+            if out.texts.width(labels.short) + values > labels.room {
+                out.texts.hide(labels.short);
+            }
+        }
+        if let Some((avail, swap)) = labels.sub {
+            let (left, right) = out.texts.runs[avail].bounds;
+            let width = out.texts.width(avail) + look.px(ITEMS) + out.texts.width(swap);
+            if width > right - left {
+                out.texts.hide(swap);
+            }
+        }
+    }
+}
+
+fn after_line(look: &Look, out: &mut Out, (label, value): (usize, usize), inner: Frame) -> Frame {
+    let start = out.texts.runs[label].x;
+    let after_label = start + out.texts.width(label) + look.px(ITEMS);
+    out.texts.runs[value].x = after_label;
+    let after_value = after_label + out.texts.width(value) + look.px(ITEMS);
+    Frame {
+        x: after_value,
+        width: inner.right() - after_value,
+        ..inner
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Font {
+    mono: bool,
+    px: f64,
+    style: FontStyle,
+}
+
+struct Piece {
+    font: Font,
+    text: Range<usize>,
+    color: Rgba,
+    gap: f64,
+    spacing: f64,
+    width: f64,
+    cell: (i32, i32),
+    glyphs: Range<usize>,
+}
+
+#[derive(Clone, Copy)]
+struct Run {
+    x: i32,
+    right: bool,
+    middle: (i32, i32),
+    bounds: (i32, i32),
+    pieces: (usize, usize),
+}
+
+#[derive(Default)]
+struct Texts {
+    text: String,
+    pieces: Vec<Piece>,
+    runs: Vec<Run>,
+    placed: Vec<Placed>,
+}
+
+impl Texts {
+    fn clear(&mut self) {
+        self.text.clear();
+        self.pieces.clear();
+        self.runs.clear();
+        self.placed.clear();
+    }
+
+    fn run(&mut self, x: i32, right: bool, middle: (i32, i32), bounds: (i32, i32)) -> usize {
+        let at = self.pieces.len();
+        self.runs.push(Run {
+            x,
+            right,
+            middle,
+            bounds,
+            pieces: (at, at),
+        });
+        self.runs.len() - 1
+    }
+
+    fn add(&mut self, font: Font, text: &str, color: Rgba, (gap, spacing): (f64, f64)) {
+        let start = self.text.len();
+        self.text.push_str(text);
+        self.pieces.push(Piece {
+            font,
+            text: start..self.text.len(),
+            color,
+            gap,
+            spacing,
+            width: 0.0,
+            cell: (0, 0),
+            glyphs: 0..0,
+        });
+        if let Some(run) = self.runs.last_mut() {
+            run.pieces.1 = self.pieces.len();
+        }
+    }
+
+    fn hide(&mut self, run: usize) {
+        let run = &mut self.runs[run];
+        run.pieces.1 = run.pieces.0;
+    }
+
+    fn width(&self, run: usize) -> i32 {
+        let (start, end) = self.runs[run].pieces;
+        let width: f64 = self.pieces[start..end]
+            .iter()
+            .map(|piece| piece.gap + piece.width)
+            .sum();
+        width.ceil() as i32
+    }
+
+    fn measure(
+        &mut self,
+        (fonts, mono): (&mut Fonts, &mut Fonts),
+        scale: f64,
+    ) -> Result<(), Error> {
+        let mut done = vec![false; self.pieces.len()];
+        for first in 0..self.pieces.len() {
+            if done[first] {
+                continue;
+            }
+            let font = self.pieces[first].font;
+            let fonts = if font.mono { &mut *mono } else { &mut *fonts };
+            let spec = fonts.spec();
+            let size = scale * font.px / (spec.points * spec.dpi / 72.0).max(1.0);
+            let cell = fonts.cell(size)?;
+            for index in first..self.pieces.len() {
+                let same = self.pieces[index].font;
+                if done[index] || same.mono != font.mono || same.px != font.px {
+                    continue;
+                }
+                done[index] = true;
+                let piece = &mut self.pieces[index];
+                let start = self.placed.len();
+                let text = &self.text[piece.text.clone()];
+                let mut pen = 0.0;
+                if piece.spacing > 0.0 {
+                    let mut bytes = [0; 4];
+                    for ch in text.chars() {
+                        let ch = ch.encode_utf8(&mut bytes);
+                        let at = (pen, 0);
+                        let before = self.placed.len();
+                        match fonts.place(size, ch, same.style, at, &mut self.placed) {
+                            Ok(advance) => pen += advance + piece.spacing,
+                            Err(_) => self.placed.truncate(before),
+                        }
+                    }
+                    pen = (pen - piece.spacing).max(0.0);
+                } else {
+                    match fonts.place(size, text, same.style, (0.0, 0), &mut self.placed) {
+                        Ok(advance) => pen = advance,
+                        Err(_) => self.placed.truncate(start),
+                    }
+                }
+                piece.width = pen;
+                piece.cell = (cell.height as i32, cell.ascent as i32);
+                piece.glyphs = start..self.placed.len();
+            }
+        }
+        Ok(())
+    }
+
+    fn emit(&mut self, glyphs: &mut Vec<Glyph>) {
+        for (index, run) in self.runs.iter().enumerate() {
+            let (start, end) = run.pieces;
+            let Some(first) = self.pieces.get(start).filter(|_| start < end) else {
+                continue;
+            };
+            let (height, ascent) = first.cell;
+            let baseline = run.middle.0 + (run.middle.1 - height) / 2 + ascent;
+            let width = self.width(index);
+            let mut pen = f64::from(if run.right { run.x - width } else { run.x });
+            for piece in &self.pieces[start..end] {
+                pen += piece.gap;
+                let left = pen.round() as i32;
+                for placed in &self.placed[piece.glyphs.clone()] {
+                    let x = left + placed.x;
+                    let fits = x >= run.bounds.0 && x + placed.bitmap.width as i32 <= run.bounds.1;
+                    if fits {
+                        glyphs.push(Glyph {
+                            x,
+                            y: baseline + placed.y,
+                            key: placed.key,
+                            bitmap: placed.bitmap.clone(),
+                            color: piece.color,
+                        });
+                    }
+                }
+                pen += piece.width;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rappel_sysmon::{Io, Reading, Traffic};
+    use rappel_text::{Discovery, RasterKind};
+    use rappel_vt::ColorScheme;
+
+    use super::*;
+    use crate::{FontSpec, Theme};
+
+    const MIB: f64 = 1024.0 * 1024.0;
+    const GIB: u64 = 1024 * 1024 * 1024;
+
+    fn fonts() -> Option<(Fonts, Fonts)> {
+        if Discovery::new().is_err() {
+            eprintln!("skipped: fontconfig is not available");
+            return None;
+        }
+        let raster = RasterKind::default();
+        let fonts = Fonts::new(&FontSpec::new("sans", 11.0), raster).unwrap();
+        let mono = Fonts::new(&FontSpec::new("monospace", 13.0), raster).unwrap();
+        Some((fonts, mono))
+    }
+
+    fn colors(scheme: ColorScheme) -> MonitorColors {
+        Theme::gnome(scheme, None, false).monitor
+    }
+
+    fn memory(used: u64) -> Memory {
+        Memory {
+            total: 10 * GIB,
+            used,
+            free: GIB,
+            shared: 0,
+            buff_cache: 4 * GIB,
+            available: 10 * GIB - used,
+            swap_total: 4 * GIB,
+            swap_used: GIB,
+        }
+    }
+
+    fn history(cpu: &[f32], cores: &[f32], used: u64) -> History {
+        let mut history = History::new(60);
+        for (index, &share) in cpu.iter().enumerate() {
+            history.push(&Reading {
+                cpu: Some(share),
+                cores: cores.to_vec(),
+                memory: Some(memory(used)),
+                network: Some(Traffic {
+                    received: index as f64 * MIB,
+                    sent: 0.5 * MIB,
+                }),
+                disk: Some(Io {
+                    read: 3.0 * MIB,
+                    written: 0.0,
+                }),
+            });
+        }
+        history
+    }
+
+    fn options(per_core: bool) -> Options {
+        Options {
+            per_core,
+            ..Options::default()
+        }
+    }
+
+    fn view(look: MonitorLook, history: &History, options: &Options) -> MonitorView {
+        let mut view = MonitorView::new(look, colors(ColorScheme::Dark));
+        view.set_history(history, options);
+        view
+    }
+
+    fn frames(row: &Row) -> Vec<(i32, i32, u32, u32)> {
+        let graphs = row.graphs.iter();
+        graphs
+            .map(|graph| (graph.x, graph.y, graph.width, graph.height))
+            .collect()
+    }
+
+    // Exercises the top of the scale of network and disk.
+    // Simulates histories whose largest rate is none, small, just under a
+    // step, just over one, and near a larger unit.
+    #[test]
+    fn rounds_the_top_of_the_scale_up_to_steps() {
+        // A history without traffic still has a scale of 1 KiB/s.
+        assert_eq!(scale_top(0.0), 1024.0);
+        assert_eq!(scale_top(300.0), 1024.0);
+        // Within a unit the top takes steps of 1, 2 and 5.
+        assert_eq!(scale_top(1500.0), 2048.0);
+        assert_eq!(scale_top(3.4 * MIB), 5.0 * MIB);
+        assert_eq!(scale_top(12.0 * MIB), 20.0 * MIB);
+        assert_eq!(scale_top(700.0 * 1024.0), 1000.0 * 1024.0);
+        // From 1000 of a unit on, the top is 1 of the next.
+        assert_eq!(scale_top(1010.0 * 1024.0), MIB);
+        assert_eq!(scale_top(1.5 * 1024.0 * MIB), 2.0 * 1024.0 * MIB);
+    }
+
+    // Exercises the values that the cards write.
+    // Simulates a share of CPU, rates of every size, the first sample
+    // that has none, and memory in GiB.
+    #[test]
+    fn writes_values_in_steps_of_1024() {
+        // CPU is a whole percent, and a missing value is a dash.
+        assert_eq!(percent(Some(0.984)), "98");
+        assert_eq!(percent(Some(1.2)), "100");
+        assert_eq!(percent(None), "-");
+        // Bytes are whole, and larger units take one decimal below 10.
+        assert_eq!(rate(Some(512.0)), ("512".to_owned(), "B", "B"));
+        assert_eq!(rate(Some(180.0 * 1024.0)), ("180".to_owned(), "KiB", "K"));
+        assert_eq!(rate(Some(2.4 * MIB)), ("2.4".to_owned(), "MiB", "M"));
+        assert_eq!(rate(Some(9.97 * MIB)), ("10".to_owned(), "MiB", "M"));
+        assert_eq!(rate(Some(999.6)), ("1.0".to_owned(), "KiB", "K"));
+        assert_eq!(rate(None), ("-".to_owned(), "", ""));
+        // Memory takes the unit of the total, at least KiB.
+        let memory = memory(3 * GIB);
+        assert_eq!(memory_unit(&memory), 3);
+        assert_eq!(gib(memory.used, 3), "3.0");
+        assert_eq!(memory_parts(&memory), (0.3, 0.6));
+        assert_eq!(swap_share(&memory), Some(0.25));
+    }
+
+    // Exercises the places of the cards along the panel.
+    // Simulates the four cards in a panel 1280 px wide at scale 1, and
+    // two cards at scale 2.
+    #[test]
+    fn lays_the_cards_out_along_the_panel() {
+        let data = Data {
+            cards: vec![Card::Cpu, Card::Memory, Card::Network, Card::Disk],
+            ..Data::default()
+        };
+        let colors = colors(ColorScheme::Dark);
+        let mut look = Look {
+            scale: 1.0,
+            look: MonitorLook::default(),
+            colors: &colors,
+            data: &data,
+        };
+        let panel = Frame {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 64,
+        };
+        let laid: Vec<_> = cards(&look, panel, (6.0, 52.0), 8.0)
+            .into_iter()
+            .map(|(card, frame)| (card, frame.x, frame.width, frame.y, frame.height))
+            .collect();
+        // The cards share the width less 8 px at the sides and between
+        // them, memory half as wide as the others.
+        assert_eq!(
+            laid,
+            [
+                (Card::Cpu, 8, 354, 6, 52),
+                (Card::Memory, 370, 177, 6, 52),
+                (Card::Network, 555, 355, 6, 52),
+                (Card::Disk, 918, 354, 6, 52),
+            ]
+        );
+        // At scale 2 every size doubles.
+        let data = Data {
+            cards: vec![Card::Disk, Card::Cpu],
+            ..Data::default()
+        };
+        look.scale = 2.0;
+        look.data = &data;
+        let panel = Frame {
+            width: 1000,
+            height: 128,
+            ..panel
+        };
+        let laid: Vec<_> = cards(&look, panel, (6.0, 52.0), 8.0)
+            .into_iter()
+            .map(|(card, frame)| (card, frame.x, frame.width, frame.y, frame.height))
+            .collect();
+        assert_eq!(
+            laid,
+            [
+                (Card::Disk, 16, 476, 12, 104),
+                (Card::Cpu, 508, 476, 12, 104)
+            ]
+        );
+    }
+
+    // Exercises the graphs and the shapes of the glow theme.
+    // Simulates a panel 1280 px wide at scale 1 with the four cards, CPU
+    // rising to 95% and memory used at 80%; skipped when fontconfig is
+    // missing.
+    #[test]
+    fn draws_the_cards_of_the_glow_theme() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let cpu = [0.2, 0.5, 0.95];
+        let history = history(&cpu, &[], 8 * GIB);
+        let mut view = view(MonitorLook::default(), &history, &options(false));
+        let colors = colors(ColorScheme::Dark);
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 100), 1280)
+            .unwrap();
+        // One row, at the top it is given.
+        assert_eq!((row.id, row.y, row.damaged), (19, 100, true));
+        // A line runs along the bottom edge of the panel.
+        let line = row.backgrounds[0];
+        assert_eq!((line.x, line.y, line.width, line.height), (0, 63, 1280, 1));
+        assert_eq!(line.color, colors.line);
+        // CPU spans the card less 9 px at the sides, under the head, and
+        // the two halves of network and disk meet in the middle.
+        assert_eq!(
+            frames(&row),
+            [
+                (17, 28, 336, 26),
+                (564, 28, 337, 13),
+                (564, 41, 337, 13),
+                (927, 28, 336, 13),
+                (927, 41, 336, 13),
+            ]
+        );
+        // The CPU graph keeps a pixel above 100%, its colors change at the
+        // levels, scaled alike, and it spans the history.
+        let graph = &row.graphs[0];
+        let room = 25.0 / 26.0;
+        let shown: Vec<f32> = cpu.iter().map(|share| share * room).collect();
+        assert_eq!(row.samples[graph.samples.clone()], shown);
+        assert_eq!((graph.base, graph.colors), (GraphBase::Bottom, colors.cpu));
+        assert_eq!(graph.levels, [0.7 * room, 0.9 * room]);
+        assert_eq!(
+            graph.style,
+            GraphStyle::Area {
+                span: 60,
+                line: 1.8,
+                glow: 5.0,
+                fill_at_line: 0.5,
+                fill_at_base: 0.06,
+            }
+        );
+        // Received grows up to the middle and sent down from it, both
+        // scaled to the top of the larger, 2 MiB/s.
+        let (up, down) = (&row.graphs[1], &row.graphs[2]);
+        assert_eq!((up.base, down.base), (GraphBase::Bottom, GraphBase::Top));
+        assert_eq!(
+            (up.colors[0], down.colors[0]),
+            (colors.received, colors.sent)
+        );
+        let room = 12.0 / 13.0;
+        assert_eq!(row.samples[up.samples.clone()], [0.0, 0.5 * room, room]);
+        assert_eq!(row.samples[down.samples.clone()], [0.25 * room; 3]);
+        // CPU at 95% borders its card and fills its dot in red.
+        let red = colors.cpu[2];
+        let dot = row
+            .corners
+            .iter()
+            .find(|corner| corner.radius == 3)
+            .unwrap();
+        assert_eq!(dot.color, red);
+        let border = mixed(red, glow::STRONG_BORDER, colors.background);
+        assert!(row.backgrounds.iter().any(|fill| fill.color == border));
+        // The bar of used memory turns amber past 70%, and the cache that
+        // the kernel can give back follows it, on a track 159 px wide.
+        let [violet, amber] = [colors.memory, colors.cpu[1]];
+        let track = mixed(
+            colors.shade,
+            0.08,
+            mixed(colors.shade, 0.04, colors.background),
+        );
+        let cache = mixed(violet, 0.3, track);
+        let bar: Vec<_> = (row.backgrounds.iter())
+            .filter(|fill| fill.y == 28 && fill.height == 7)
+            .map(|fill| (fill.x, fill.width, fill.color))
+            .collect();
+        assert_eq!(
+            bar,
+            [
+                (379, 159, track),
+                (379, 111, violet),
+                (490, 16, amber),
+                (506, 16, cache)
+            ]
+        );
+        // Every glyph lies inside its card.
+        let inside = |x: i32, right: i32| (8..=1272).contains(&x) && right <= 1272;
+        assert!(!row.glyphs.is_empty());
+        assert!(
+            (row.glyphs.iter()).all(|glyph| inside(glyph.x, glyph.x + glyph.bitmap.width as i32))
+        );
+    }
+
+    // Exercises the text under the memory bars of a narrow card.
+    // Simulates a panel 1280 px wide, then 900 px wide, where the
+    // available memory and the swap do not fit side by side; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn drops_the_swap_text_from_a_narrow_memory_card() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let history = history(&[0.4, 0.5], &[], 8 * GIB);
+        let mut view = view(MonitorLook::default(), &history, &options(false));
+        let mut ends = |width: u32| {
+            let row = view
+                .row((&mut fonts, &mut mono), 1.0, (0, 0), width)
+                .unwrap();
+            let under = (row.glyphs.iter()).filter(|glyph| glyph.y > 35);
+            let ends = under.map(|glyph| (glyph.x, glyph.x + glyph.bitmap.width as i32));
+            ends.fold((i32::MAX, 0), |(left, right), (x, end)| {
+                (left.min(x), right.max(end))
+            })
+        };
+        // In a wide card the swap reaches the right edge of the card less
+        // 9 px.
+        let (left, right) = ends(1280);
+        assert!((379..=380).contains(&left) && (536..=538).contains(&right));
+        // In a narrow one only the available memory is left.
+        let (left, right) = ends(900);
+        assert!((271..=272).contains(&left) && right < 376 - 20);
+    }
+
+    // Exercises the strip of cores and the compact panel.
+    // Simulates two cores, one idle and one busy, then the same panel
+    // compact; skipped when fontconfig is missing.
+    #[test]
+    fn draws_the_cores_and_the_compact_cards() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let history = history(&[0.4, 0.5], &[0.0, 0.95], 2 * GIB);
+        let mut view = view(MonitorLook::default(), &history, &options(true));
+        let colors = colors(ColorScheme::Dark);
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), 1280)
+            .unwrap();
+        // The CPU graph makes room for a strip of 5 px with a bar per
+        // core, as tall as its load, at least 1 px, in the color of its
+        // level.
+        assert_eq!(frames(&row)[0], (17, 28, 336, 19));
+        let bars: Vec<_> = (row.backgrounds.iter())
+            .filter(|fill| fill.y >= 49 && fill.y + fill.height as i32 == 54)
+            .filter(|fill| colors.cpu.contains(&fill.color))
+            .map(|fill| (fill.x, fill.width, fill.height, fill.color))
+            .collect();
+        assert_eq!(
+            bars,
+            [(17, 167, 1, colors.cpu[0]), (186, 167, 5, colors.cpu[2])]
+        );
+        // A compact panel is 32 px tall, its cards 24 px, and each graph
+        // starts after the label and the value of its card.
+        let look = MonitorLook {
+            compact: true,
+            ..MonitorLook::default()
+        };
+        view.set_look(look);
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), 1280)
+            .unwrap();
+        assert_eq!(MonitorView::height(1.0, true), 32);
+        let cpu = &row.graphs[0];
+        assert_eq!((cpu.y, cpu.height), (8, 16));
+        let text_end = (row.glyphs.iter())
+            .filter(|glyph| glyph.x < cpu.x + cpu.width as i32 / 2)
+            .map(|glyph| glyph.x + glyph.bitmap.width as i32)
+            .max()
+            .unwrap();
+        assert!(text_end < cpu.x && cpu.x < 8 + 354 - 8 - 100);
+        assert_eq!(cpu.x + cpu.width as i32, 8 + 354 - 8);
+    }
+
+    // Exercises when the panel lays itself out again.
+    // Simulates frames without a change, a new sample, another look, the
+    // light color scheme, a panel below the terminal and a panel without
+    // cards; skipped when fontconfig is missing.
+    #[test]
+    fn lays_out_again_only_after_a_change() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let history = history(&[0.4], &[], GIB);
+        let mut view = view(MonitorLook::default(), &history, &options(false));
+        let mut damaged = |view: &mut MonitorView| {
+            let row = view.row((&mut fonts, &mut mono), 1.0, (0, 0), 800).unwrap();
+            (row.damaged, row.backgrounds[0], row.backgrounds.len())
+        };
+        // The first frame lays the panel out, and the next keeps it.
+        assert!(damaged(&mut view).0);
+        assert!(!damaged(&mut view).0);
+        // A sample, a look, colors and a side each lay it out again.
+        view.set_history(&history, &options(false));
+        assert!(damaged(&mut view).0);
+        view.set_look(MonitorLook {
+            warning: 0.5,
+            ..MonitorLook::default()
+        });
+        assert!(damaged(&mut view).0);
+        let light = colors(ColorScheme::Light);
+        view.set_colors(light);
+        assert!(damaged(&mut view).0);
+        view.set_below(true);
+        let (laid, line, _) = damaged(&mut view);
+        assert!(laid);
+        assert!(!damaged(&mut view).0);
+        // Below the terminal the line runs along the top edge, in the
+        // color of the light scheme.
+        assert_eq!((line.y, line.height, line.color), (0, 1, light.line));
+        // A panel without cards has its line alone.
+        view.set_history(
+            &History::new(60),
+            &Options {
+                cards: Vec::new(),
+                ..Options::default()
+            },
+        );
+        assert_eq!(damaged(&mut view).2, 1);
+    }
+
+    // Exercises the first sample, which has no share and no rates.
+    // Simulates a panel just shown, with memory alone; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn shows_dashes_before_the_second_sample() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let mut history = History::new(60);
+        history.push(&Reading {
+            memory: Some(memory(GIB)),
+            ..Reading::default()
+        });
+        let mut view = view(MonitorLook::default(), &history, &options(true));
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), 1280)
+            .unwrap();
+        // Every graph is there, with no samples, and the values are
+        // written.
+        assert_eq!(row.graphs.len(), 5);
+        assert!(row.samples.is_empty());
+        assert!(!row.glyphs.is_empty());
+    }
+}
