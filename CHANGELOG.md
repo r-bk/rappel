@@ -15,9 +15,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   It is hidden by default, and samples only while it shows, in drop-down
   mode only while the band shows.
 
-  A click on a card opens a list by it: the programs that use the most
-  CPU, memory or disk, with tabs to switch between them and the columns
-  of `free` on the memory tab, or the traffic of each network interface
+  The CPU card shows the load average of the last minute after its
+  label. A click on a card opens a list by it: the programs that use the
+  most CPU, memory or disk, with tabs to switch between them, the load
+  average over 1, 5 and 15 minutes on the CPU tab and the columns of
+  `free` on the memory tab, or the traffic of each network interface
   from the network card. A click outside the list or `Escape` closes it.
   The top card shows the three programs that use the most of what you
   last picked in its list, CPU at first. Disk counts only your own
@@ -51,10 +53,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `compact #true` halves the height of the panel, with one line per
     card.
   - `theme` picks the look of the cards: `glow`, `led` or `fill`.
-  - `warning` and `critical` set the percent of CPU, of a core or of
-    used memory above which it turns amber and red, `70` and `90` by
-    default. `critical` has to be above `warning`, or rappel warns and
-    keeps both defaults.
+  - `warning` and `critical` set the percent of CPU, of a core, of used
+    memory or of the load per CPU above which it turns amber and red,
+    `70` and `90` by default. `critical` has to be above `warning`, or
+    rappel warns and keeps both defaults.
   - `side` places the panel: `top`, `bottom`, or `left` and `right`,
     where the cards stack in a column. `auto`, the default, takes the
     edge that the band comes from, and the top of a window.
