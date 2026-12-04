@@ -386,7 +386,7 @@ impl MonitorView {
         data.cores.clear();
         data.cores
             .extend(history.cores.iter().filter_map(Ring::last));
-        data.network.set(&history.received, &history.sent);
+        data.network.set(&history.sent, &history.received);
         data.disk.set(&history.read, &history.written);
         data.memory = history.latest.memory;
         self.damaged = true;
@@ -884,8 +884,8 @@ fn pair<'a>(look: &'a Look, card: Card) -> (&'a Rates, [&'static str; 2], [Rgba;
         Card::Disk => (&look.data.disk, ["R", "W"], [colors.read, colors.written]),
         _ => (
             &look.data.network,
-            [DOWN, UP],
-            [colors.received, colors.sent],
+            [UP, DOWN],
+            [colors.sent, colors.received],
         ),
     }
 }
@@ -2096,17 +2096,24 @@ mod tests {
                 fill_at_base: 0.06,
             }
         );
-        // Received grows up to the middle and sent down from it, both
-        // scaled to the top of the larger, 2 MiB/s.
+        // Sent grows up to the middle and received down from it, as their
+        // arrows point, both scaled to the top of the larger, 2 MiB/s.
         let (up, down) = (&row.graphs[1], &row.graphs[2]);
         assert_eq!((up.base, down.base), (GraphBase::Bottom, GraphBase::Top));
         assert_eq!(
             (up.colors[0], down.colors[0]),
-            (colors.received, colors.sent)
+            (colors.sent, colors.received)
         );
         let room = 12.0 / 13.0;
-        assert_eq!(row.samples[up.samples.clone()], [0.0, 0.5 * room, room]);
-        assert_eq!(row.samples[down.samples.clone()], [0.25 * room; 3]);
+        assert_eq!(row.samples[up.samples.clone()], [0.25 * room; 3]);
+        assert_eq!(row.samples[down.samples.clone()], [0.0, 0.5 * room, room]);
+        // The arrow and the value of sent come before those of received,
+        // in the order of the halves.
+        let arrow = |color: Rgba| {
+            let mut glyphs = row.glyphs.iter();
+            glyphs.find(|glyph| glyph.color == color).unwrap().x
+        };
+        assert!(arrow(colors.sent) < arrow(colors.received));
         // CPU at 95% borders its card and fills its dot in red.
         let red = colors.cpu[2];
         let dot = row
@@ -2227,9 +2234,10 @@ mod tests {
         let graph = &row.graphs[0];
         assert_eq!(row.samples[graph.samples.clone()], cpu);
         assert_eq!((graph.colors, graph.levels), (colors.cpu, [0.7, 0.9]));
+        // Sent lights upwards from the middle and received downwards.
         let (up, down) = (&row.graphs[1], &row.graphs[2]);
-        assert_eq!(row.samples[up.samples.clone()], [0.0, 0.5, 1.0]);
-        assert_eq!(row.samples[down.samples.clone()], [0.25; 3]);
+        assert_eq!(row.samples[up.samples.clone()], [0.25; 3]);
+        assert_eq!(row.samples[down.samples.clone()], [0.0, 0.5, 1.0]);
         // A core lights its whole segment from 10% up, in the color of
         // its level.
         let unlit = mixed(colors.shade, 0.06, colors.sunken);
@@ -2412,8 +2420,8 @@ mod tests {
         assert_eq!(
             tints,
             (
-                mixed(colors.received, 0.12, background),
-                mixed(colors.sent, 0.12, background)
+                mixed(colors.sent, 0.12, background),
+                mixed(colors.received, 0.12, background)
             )
         );
         assert_eq!(row.graphs.len(), 63);
