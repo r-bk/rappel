@@ -1,0 +1,265 @@
+use rappel_sysmon::Card;
+use rappel_text::Error;
+
+use super::{
+    Font, Frame, Labels, Look, Out, SEGMENTS, Units, Values, after_line, cards, core_bars,
+    fit_labels, memory_parts, memory_text, mixed, names, pair, segments, swap_share, values,
+};
+use crate::{FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
+
+const GAP: f64 = 8.0;
+const PADDING: f64 = 8.0;
+const RADIUS: f64 = 6.0;
+const COMPACT_RADIUS: f64 = 5.0;
+const TRACKING: f64 = 0.12;
+const CELL: (f64, f64) = (4.0, 2.0);
+const COMPACT_CELL: (f64, f64) = (3.0, 1.0);
+const UNLIT: f32 = 0.12;
+const LABEL: Font = Font {
+    mono: false,
+    px: 10.0,
+    style: FontStyle::Bold,
+};
+const VALUE: Font = Font {
+    mono: true,
+    px: 17.0,
+    style: FontStyle::Bold,
+};
+const COMPACT_VALUE: Font = Font {
+    mono: true,
+    px: 14.0,
+    style: FontStyle::Bold,
+};
+const UNIT: Font = Font {
+    mono: true,
+    px: 12.0,
+    style: FontStyle::Regular,
+};
+const SUB: Font = Font {
+    mono: true,
+    px: 11.5,
+    style: FontStyle::Regular,
+};
+
+pub(super) fn lay_out(
+    look: &Look,
+    panel: Frame,
+    out: &mut Out,
+    fonts: (&mut Fonts, &mut Fonts),
+) -> Result<(), Error> {
+    let compact = look.look.compact;
+    let rows = if compact { (4.0, 24.0) } else { (6.0, 52.0) };
+    let radius = look.px(if compact { COMPACT_RADIUS } else { RADIUS });
+    let padding = look.px(PADDING);
+    let mut labels = Vec::new();
+    let mut lines = Vec::new();
+    for (card, frame) in cards(look, panel, rows, GAP) {
+        if frame.width <= 0 || frame.height <= 0 {
+            continue;
+        }
+        let size = (frame.width, frame.height);
+        out.layer
+            .rounded((frame.x, frame.y), size, radius, look.colors.sunken);
+        let inner = frame.inset((padding, 0), (padding, 0));
+        if compact {
+            let line = compact_text(look, out, card, frame, inner);
+            lines.push((card, frame, inner, line));
+        } else {
+            labels.push(text(look, out, card, frame, inner));
+            shapes(look, out, card, frame, inner);
+        }
+    }
+    out.texts.measure(fonts, look.scale)?;
+    fit_labels(look, out, &labels);
+    for (card, frame, inner, line) in lines {
+        let rest = after_line(look, out, line, inner);
+        if rest.width > 0 {
+            compact_shapes(look, out, card, frame, rest);
+        }
+    }
+    Ok(())
+}
+
+fn unlit(look: &Look) -> Rgba {
+    mixed(look.colors.shade, 0.06, look.colors.sunken)
+}
+
+fn style(look: &Look, value: Font, units: Units, marks: (f64, f64)) -> Values {
+    Values {
+        value,
+        unit: UNIT,
+        dim: look.shade(0.6),
+        units,
+        marks,
+    }
+}
+
+fn label(
+    look: &Look,
+    out: &mut Out,
+    text: &str,
+    x: i32,
+    (middle, bounds): ((i32, i32), (i32, i32)),
+) -> usize {
+    let run = out.texts.run(x, false, middle, bounds);
+    let spacing = LABEL.px * TRACKING * look.scale;
+    out.texts.add(LABEL, text, look.shade(0.5), (0.0, spacing));
+    run
+}
+
+fn text(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) -> Labels {
+    let head = frame.rows(look.scale, (4.0, 16.0));
+    let middle = (head.y, head.height);
+    let bounds = (inner.x, inner.right());
+    let (long, short) = names(card);
+    let long = label(look, out, long, inner.x, (middle, bounds));
+    let short = label(look, out, short, inner.x, (middle, bounds));
+    let value = out.texts.run(inner.right(), true, middle, bounds);
+    values(
+        look,
+        out,
+        card,
+        style(look, VALUE, Units::Short, (8.0, 2.0)),
+    );
+    let mut sub = None;
+    if card == Card::Memory {
+        let row = frame.rows(look.scale, (38.0, 12.0));
+        sub = memory_text(look, out, (row, bounds), (SUB, look.shade(0.55)));
+    }
+    Labels {
+        long,
+        short,
+        value,
+        room: inner.width,
+        sub,
+    }
+}
+
+fn shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) {
+    let graph = |top: f64, height: f64| {
+        let rows = frame.rows(look.scale, (top, height));
+        Frame {
+            x: inner.x,
+            width: inner.width,
+            ..rows
+        }
+    };
+    match card {
+        Card::Cpu => {
+            let cores = look.data.per_core && !look.data.cores.is_empty();
+            let area = graph(22.0, if cores { 20.0 } else { 26.0 });
+            cpu_cells(look, out, area, CELL);
+            if cores {
+                core_bars(look, out, graph(44.0, 4.0), true, unlit(look));
+            }
+        }
+        Card::Memory => memory_segments(look, out, (graph(22.0, 8.0), graph(32.0, 4.0))),
+        Card::Network | Card::Disk => {
+            let halves = (graph(22.0, 12.0), graph(36.0, 12.0));
+            mirrored(look, out, card, halves, CELL);
+        }
+    }
+}
+
+fn compact_text(
+    look: &Look,
+    out: &mut Out,
+    card: Card,
+    frame: Frame,
+    inner: Frame,
+) -> (usize, usize) {
+    let middle = (frame.y, frame.height);
+    let bounds = (inner.x, inner.right());
+    let label = label(look, out, names(card).1, inner.x, (middle, bounds));
+    let value = out.texts.run(inner.x, false, middle, bounds);
+    let style = style(look, COMPACT_VALUE, Units::Brief, (5.0, 1.0));
+    values(look, out, card, style);
+    (label, value)
+}
+
+fn compact_shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, rest: Frame) {
+    let graph = |top: f64, height: f64| {
+        let rows = frame.rows(look.scale, (top, height));
+        Frame {
+            x: rest.x,
+            width: rest.width,
+            ..rows
+        }
+    };
+    match card {
+        Card::Cpu => cpu_cells(look, out, graph(4.0, 16.0), COMPACT_CELL),
+        Card::Memory => memory_segments(look, out, (graph(6.0, 6.0), graph(14.0, 3.0))),
+        Card::Network | Card::Disk => {
+            let halves = (graph(4.0, 7.0), graph(13.0, 7.0));
+            mirrored(look, out, card, halves, COMPACT_CELL);
+        }
+    }
+}
+
+fn cells(look: &Look, (width, height): (f64, f64)) -> GraphStyle {
+    GraphStyle::Cells {
+        cell_width: look.px(width).max(1) as u32,
+        cell_height: look.px(height).max(1) as u32,
+        gap: look.px(1.0).max(1) as u32,
+        unlit: UNLIT,
+    }
+}
+
+fn cpu_cells(look: &Look, out: &mut Out, frame: Frame, cell: (f64, f64)) {
+    let samples = out.shares(&look.data.cpu, 1.0);
+    let graph = out.graph(frame, samples, GraphBase::Bottom);
+    graph.colors = look.colors.cpu;
+    graph.levels = look.levels(1.0);
+    graph.style = cells(look, cell);
+}
+
+fn mirrored(
+    look: &Look,
+    out: &mut Out,
+    card: Card,
+    (upper, lower): (Frame, Frame),
+    cell: (f64, f64),
+) {
+    let (rates, _, colors) = pair(look, card);
+    for (index, (frame, base)) in [(upper, GraphBase::Bottom), (lower, GraphBase::Top)]
+        .into_iter()
+        .enumerate()
+    {
+        let series = [&rates.upper, &rates.lower][index];
+        let samples = out.rates(series, rates.top, 1.0);
+        let graph = out.graph(frame, samples, base);
+        graph.colors = [colors[index]; 3];
+        graph.style = cells(look, cell);
+    }
+}
+
+fn memory_segments(look: &Look, out: &mut Out, (used_bar, swap_bar): (Frame, Frame)) {
+    let violet = look.colors.memory;
+    let surface = look.colors.sunken;
+    let unlit = unlit(look);
+    let count = SEGMENTS as f64;
+    let memory = look.data.memory;
+    let (used, cache) = memory.as_ref().map_or((0.0, 0.0), memory_parts);
+    let lit = (used * count).round() as usize;
+    let cached = ((used + cache) * count).round() as usize;
+    let cache = mixed(violet, 0.3, surface);
+    segments(look, out, used_bar, |index| {
+        let middle = ((index as f64 + 0.5) / count) as f32;
+        match look.level(middle) {
+            _ if index >= cached => unlit,
+            _ if index >= lit => cache,
+            0 => violet,
+            level => look.colors.cpu[level],
+        }
+    });
+    if let Some(swap) = memory.as_ref().and_then(swap_share) {
+        let lit = (swap * count).round() as usize;
+        let color = mixed(violet, 0.65, surface);
+        segments(
+            look,
+            out,
+            swap_bar,
+            |index| if index < lit { color } else { unlit },
+        );
+    }
+}

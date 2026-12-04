@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod glow;
+mod led;
 
 const ID: u64 = 19;
 const HEIGHT: f64 = 64.0;
@@ -24,11 +25,13 @@ const DOWN: &str = "\u{2193}";
 const UP: &str = "\u{2191}";
 const NONE: &str = "-";
 const ITEMS: f64 = 7.0;
+const SEGMENTS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MonitorTheme {
     #[default]
     Glow,
+    Led,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -386,6 +389,7 @@ impl MonitorView {
         };
         match self.look.theme {
             MonitorTheme::Glow => glow::lay_out(&look, panel, &mut self.out, fonts),
+            MonitorTheme::Led => led::lay_out(&look, panel, &mut self.out, fonts),
         }
     }
 }
@@ -567,6 +571,7 @@ fn mixed(color: Rgba, alpha: f64, under: Rgba) -> Rgba {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Units {
     Long,
+    Short,
     Brief,
 }
 
@@ -650,6 +655,7 @@ fn values(look: &Look, out: &mut Out, card: Card, style: Values) {
                     .add(value, &number, ink, (after * look.scale, 0.0));
                 let text = match units {
                     Units::Long => format!(" {long}/s"),
+                    Units::Short => format!("{short}/s"),
                     Units::Brief => short.to_owned(),
                 };
                 if !long.is_empty() {
@@ -716,6 +722,24 @@ fn after_line(look: &Look, out: &mut Out, (label, value): (usize, usize), inner:
         x: after_value,
         width: inner.right() - after_value,
         ..inner
+    }
+}
+
+fn segments(look: &Look, out: &mut Out, frame: Frame, colors: impl Fn(usize) -> Rgba) {
+    if frame.width <= 0 || frame.height <= 0 {
+        return;
+    }
+    let gap = look.px(2.0);
+    let count = SEGMENTS as i32;
+    for index in 0..count {
+        let start = frame.x + index * (frame.width + gap) / count;
+        let end = frame.x + (index + 1) * (frame.width + gap) / count - gap;
+        let color = colors(index as usize);
+        out.layer.fill(
+            (start, frame.y),
+            ((end - start).max(1), frame.height),
+            color,
+        );
     }
 }
 
@@ -1204,6 +1228,132 @@ mod tests {
         // In a narrow one only the available memory is left.
         let (left, right) = ends(900);
         assert!((271..=272).contains(&left) && right < 376 - 20);
+    }
+
+    // Exercises the cards of the led theme.
+    // Simulates a panel 1280 px wide at scale 1 with the four cards, CPU
+    // rising to 95%, memory used at 80% and two cores, one idle and one
+    // busy, then the same panel compact and at scale 2; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn draws_the_cards_of_the_led_theme() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let cpu = [0.2, 0.5, 0.95];
+        let history = history(&cpu, &[0.05, 0.95], 8 * GIB);
+        let look = MonitorLook {
+            theme: MonitorTheme::Led,
+            ..MonitorLook::default()
+        };
+        let mut view = view(look, &history, &options(true));
+        let colors = colors(ColorScheme::Dark);
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), 1280)
+            .unwrap();
+        // The cards sink into the panel, with corners of 6 px.
+        assert!(
+            (row.corners.iter()).any(|corner| corner.radius == 6 && corner.color == colors.sunken)
+        );
+        // The graphs span the card less 8 px at the sides, CPU above the
+        // strip of cores, and the halves of network and disk keep 2 px
+        // apart.
+        assert_eq!(
+            frames(&row),
+            [
+                (16, 28, 338, 20),
+                (563, 28, 339, 12),
+                (563, 42, 339, 12),
+                (926, 28, 338, 12),
+                (926, 42, 338, 12),
+            ]
+        );
+        // The graphs are cells of 4 by 2 px over the whole height, and the
+        // levels of CPU need no room above 100%.
+        let cells = GraphStyle::Cells {
+            cell_width: 4,
+            cell_height: 2,
+            gap: 1,
+            unlit: 0.12,
+        };
+        assert!(row.graphs.iter().all(|graph| graph.style == cells));
+        let graph = &row.graphs[0];
+        assert_eq!(row.samples[graph.samples.clone()], cpu);
+        assert_eq!((graph.colors, graph.levels), (colors.cpu, [0.7, 0.9]));
+        let (up, down) = (&row.graphs[1], &row.graphs[2]);
+        assert_eq!(row.samples[up.samples.clone()], [0.0, 0.5, 1.0]);
+        assert_eq!(row.samples[down.samples.clone()], [0.25; 3]);
+        // A core lights its whole segment from 10% up, in the color of
+        // its level.
+        let unlit = mixed(colors.shade, 0.06, colors.sunken);
+        let fills = |y: i32, height: u32| -> Vec<_> {
+            (row.backgrounds.iter())
+                .filter(|fill| fill.y == y && fill.height == height)
+                .map(|fill| (fill.x, fill.width, fill.color))
+                .collect()
+        };
+        assert_eq!(
+            fills(50, 4),
+            [
+                (16, 168, unlit),
+                (186, 168, unlit),
+                (186, 168, colors.cpu[2])
+            ]
+        );
+        // Memory lights 16 of 20 segments, amber past 70%, then the cache
+        // that the kernel can give back.
+        let violet = colors.memory;
+        let cache = mixed(violet, 0.3, colors.sunken);
+        let bar = fills(28, 8);
+        assert_eq!(
+            (bar[0].0, bar[0].1, bar[19].0 + bar[19].1 as i32),
+            (378, 6, 539)
+        );
+        let lit: Vec<_> = bar.iter().map(|segment| segment.2).collect();
+        let mut expected = vec![violet; 14];
+        expected.extend([colors.cpu[1]; 2]);
+        expected.extend([cache; 2]);
+        expected.extend([unlit; 2]);
+        assert_eq!(lit, expected);
+        // Swap at 25% lights 5 segments.
+        let swap = mixed(violet, 0.65, colors.sunken);
+        let lit: Vec<_> = fills(38, 4).iter().map(|segment| segment.2).collect();
+        assert_eq!(lit.iter().filter(|&&color| color == swap).count(), 5);
+        assert_eq!(lit.len(), 20);
+        // Compact cells are 3 by 1 px, in the 16 px under the middle of
+        // the card.
+        view.set_look(MonitorLook {
+            compact: true,
+            ..look
+        });
+        let row = view
+            .row((&mut fonts, &mut mono), 1.0, (0, 0), 1280)
+            .unwrap();
+        let graph = &row.graphs[0];
+        assert_eq!((graph.y, graph.height), (8, 16));
+        assert!(matches!(
+            graph.style,
+            GraphStyle::Cells {
+                cell_width: 3,
+                cell_height: 1,
+                gap: 1,
+                ..
+            }
+        ));
+        // At scale 2 the cells double.
+        view.set_look(look);
+        let row = view
+            .row((&mut fonts, &mut mono), 2.0, (0, 0), 2560)
+            .unwrap();
+        assert!(matches!(
+            row.graphs[0].style,
+            GraphStyle::Cells {
+                cell_width: 8,
+                cell_height: 4,
+                gap: 2,
+                ..
+            }
+        ));
     }
 
     // Exercises the strip of cores and the compact panel.

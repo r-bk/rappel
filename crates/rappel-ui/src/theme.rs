@@ -121,6 +121,7 @@ pub struct MonitorColors {
     pub ink: Rgba,
     pub shade: Rgba,
     pub line: Rgba,
+    pub sunken: Rgba,
     pub cpu: [Rgba; 3],
     pub memory: Rgba,
     pub received: Rgba,
@@ -412,11 +413,16 @@ fn monitor(scheme: ColorScheme, background: Rgba, line: Rgba) -> MonitorColors {
         ],
     }
     .map(hex);
+    let sunken = match scheme {
+        ColorScheme::Dark => over(faded(Rgba::opaque(0, 0, 0), 0.4), background),
+        ColorScheme::Light => over(faded(shade, 0.06), background),
+    };
     MonitorColors {
         background,
         ink,
         shade,
         line,
+        sunken,
         cpu: [cpu, warning, critical],
         memory,
         received,
@@ -1000,6 +1006,18 @@ mod tests {
         );
     }
 
+    // Exercises the sunken surface of the cards of the system monitor.
+    // Simulates both color schemes without high contrast.
+    #[test]
+    fn sinks_the_cards_of_the_system_monitor() {
+        // The dark scheme darkens the background by 40% black.
+        let dark = Theme::gnome(ColorScheme::Dark, None, false).monitor;
+        assert_eq!(hex(dark.sunken), "#111113");
+        // The light scheme darkens it by 6% of its ink.
+        let light = Theme::gnome(ColorScheme::Light, None, false).monitor;
+        assert_eq!(hex(light.sunken), "#f0f0f0");
+    }
+
     // Exercises the colors of the close question.
     // Simulates both styles without high contrast and with the default
     // accent.
@@ -1108,9 +1126,9 @@ mod tests {
                 }
             }
             // In the light scheme every color keeps a contrast of 3:1
-            // against the surface.
+            // against the panel and its sunken cards.
             if scheme == ColorScheme::Light {
-                for surface in [colors.background] {
+                for surface in [colors.background, colors.sunken] {
                     for color in cards.iter().flatten() {
                         let ratio = (luminance(surface) + 0.05) / (luminance(*color) + 0.05);
                         assert!(ratio >= 3.0, "{color:?} on {surface:?}");
