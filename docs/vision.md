@@ -448,7 +448,8 @@ frame
   (13), since a scan of the programs can take several milliseconds, which
   a key press would otherwise wait behind. The main loop tells it what to
   read, and it hands each reading back and wakes the loop. While nothing
-  is sampled it waits without a timeout.
+  is sampled it waits without a timeout, and while the panel is turned
+  off it does not run.
 - **Frame scheduling.**
   - When damage arrives and no frame callback is pending, render at once.
     Otherwise render when the callback fires.
@@ -1172,6 +1173,7 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - once per second by default
   - only while both the panel and rappel are visible; sampling while hidden
     is an option
+  - never while a setting turns the panel off, which also stops the thread
   - on a thread of its own, which scans the programs too and sends each
     reading to the main loop
   - the history lives in ring buffers

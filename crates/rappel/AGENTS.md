@@ -184,7 +184,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   monitor takes effect at the next show. A new `system-monitor` group
   applies at once: a new `history` keeps the newest samples, a new
   `interval` counts from the last sample, and the panel shows or hides
-  only when `show` changes, so that a reload keeps what the key chose.
+  only when `show` or `enabled` changes, so that a reload keeps what the
+  key chose.
   New key bindings apply from the next press, and a
   key held across the reload keeps its repeats and its
   release from the shell. The themes and the font apply as
@@ -369,7 +370,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   sample. While the top card shows
   in a visible rappel, the thread scans the programs too at each sample,
   and the main loop hands them to the view; a scan that stops makes the
-  sampler forget the last one.
+  sampler forget the last one. With `enabled #false` rappel starts no
+  such thread, the panel does not show, whatever `show` says, and the
+  key does nothing. A reload that turns it off ends the thread, which
+  finishes its sample first, and one that turns it on starts the thread
+  with a new sampler and shows the panel as `show` says.
 - A left press on a card of the panel opens its list (`MonitorListView`)
   by the card, on the tab of the card's measure, CPU for the network
   card, which has no tabs, and for the top card on the tab picked last

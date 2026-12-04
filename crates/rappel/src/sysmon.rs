@@ -14,6 +14,7 @@ use crate::{
     sampling::{Sampling, Wanted},
 };
 
+const ENABLED: bool = true;
 const SHOW: bool = false;
 const COMPACT: bool = false;
 const WARNING: i64 = 70;
@@ -34,6 +35,7 @@ const SIDES: &[(&str, Option<MonitorSide>)] = &[
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MonitorSettings {
+    pub enabled: bool,
     pub show: bool,
     pub options: Options,
     pub look: MonitorLook,
@@ -43,6 +45,7 @@ pub struct MonitorSettings {
 impl Default for MonitorSettings {
     fn default() -> Self {
         MonitorSettings {
+            enabled: ENABLED,
             show: SHOW,
             options: Options::default(),
             look: MonitorLook {
@@ -90,6 +93,7 @@ impl MonitorSettings {
             levels = (WARNING, CRITICAL);
         }
         MonitorSettings {
+            enabled: flag("enabled", ENABLED),
             show: flag("show", SHOW),
             options,
             look: MonitorLook {
@@ -124,6 +128,7 @@ pub struct SystemMonitor {
     settings: MonitorSettings,
     shown: bool,
     sampling: Option<Sampling>,
+    start: Box<dyn Fn() -> Option<Sampling>>,
     asked: Option<Ask>,
     reloaded: bool,
     history: History,
@@ -135,19 +140,21 @@ pub struct SystemMonitor {
 }
 
 impl SystemMonitor {
-    pub fn new(
+    pub fn new<S: Sampler + Send + 'static>(
         settings: &MonitorSettings,
         colors: MonitorColors,
-        sampler: impl Sampler + Send + 'static,
-        wake: impl Fn() + Send + 'static,
+        sampler: impl Fn() -> S + 'static,
+        wake: impl Fn() + Clone + Send + 'static,
     ) -> Self {
         let mut view = MonitorView::new(settings.look, colors);
         let history = History::new(settings.options.history);
         view.set_history(&history, &settings.options);
+        let start = move || Sampling::start(sampler(), wake.clone());
         SystemMonitor {
             settings: settings.clone(),
-            shown: settings.show,
-            sampling: Sampling::start(sampler, wake),
+            shown: settings.enabled && settings.show,
+            sampling: settings.enabled.then(&start).flatten(),
+            start: Box::new(start),
             asked: None,
             reloaded: false,
             history,
@@ -164,7 +171,7 @@ impl SystemMonitor {
     }
 
     pub fn toggle(&mut self) {
-        self.shown = !self.shown;
+        self.shown = self.settings.enabled && !self.shown;
         if !self.shown {
             self.close_list();
         }
@@ -182,8 +189,13 @@ impl SystemMonitor {
     }
 
     pub fn set_settings(&mut self, read: &MonitorSettings) {
-        if read.show != self.settings.show {
-            self.shown = read.show;
+        let switched = read.enabled != self.settings.enabled;
+        if switched {
+            self.sampling = read.enabled.then(&*self.start).flatten();
+            self.asked = None;
+        }
+        if switched || read.show != self.settings.show {
+            self.shown = read.enabled && read.show;
         }
         if read.options.history != self.settings.options.history {
             self.history.resize(read.options.history);
@@ -274,7 +286,8 @@ impl SystemMonitor {
             .is_some_and(|card| showing && card != Card::Network);
         let memory = listed && self.list.tab() == MonitorRank::Memory;
         let cpu = listed && self.list.tab() == MonitorRank::Cpu;
-        (options.sample_while_hidden || showing).then_some(Ask {
+        let sampled = options.sample_while_hidden || showing;
+        (self.settings.enabled && sampled).then_some(Ask {
             programs: listed || (showing && options.shows(Card::Top)),
             memory: memory && !options.shows(Card::Memory),
             cpu: cpu && !options.shows(Card::Cpu),
@@ -352,7 +365,13 @@ impl SystemMonitor {
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::Mutex, time::Duration};
+    use std::{
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
 
     use rappel_config::Config;
     use rappel_text::{Discovery, RasterKind};
@@ -379,7 +398,7 @@ mod tests {
 
     fn monitor(settings: &MonitorSettings) -> SystemMonitor {
         let (counter, _) = counted();
-        SystemMonitor::new(settings, colors(), counter, || {})
+        SystemMonitor::new(settings, colors(), move || counter.clone(), || {})
     }
 
     fn fonts() -> Option<(Fonts, Fonts)> {
@@ -427,12 +446,12 @@ mod tests {
         assert_eq!(read(""), (MonitorSettings::default(), vec![]));
         // Each setting reads, beside those of the sampler.
         let (settings, problems) = read(
-            "system-monitor {\n    show #true\n    compact #true\n    theme \"fill\"\n    \
-             warning 50\n    critical 80\n    side \"left\"\n    per-core #true\n    \
-             cards \"cpu\"\n}\n",
+            "system-monitor {\n    enabled #false\n    show #true\n    compact #true\n    \
+             theme \"fill\"\n    warning 50\n    critical 80\n    side \"left\"\n    \
+             per-core #true\n    cards \"cpu\"\n}\n",
         );
         assert_eq!(problems, Vec::<String>::new());
-        assert!(settings.show && settings.options.per_core);
+        assert!(!settings.enabled && settings.show && settings.options.per_core);
         assert_eq!(settings.options.cards, [Card::Cpu]);
         assert_eq!(
             settings.look,
@@ -541,7 +560,7 @@ mod tests {
         settings.options.cards = vec![Card::Cpu, Card::Memory];
         let (counter, counted) = counted();
         let (wake, woken) = woken();
-        let mut monitor = SystemMonitor::new(&settings, colors(), counter, wake);
+        let mut monitor = SystemMonitor::new(&settings, colors(), move || counter.clone(), wake);
         let sample = |monitor: &mut SystemMonitor, visible| {
             woken.recv_timeout(WAIT).unwrap();
             monitor.step(visible);
@@ -578,6 +597,90 @@ mod tests {
         assert_eq!(reads(&counted), (3, 2));
     }
 
+    // Exercises the switch of the panel and of its thread.
+    // Simulates a panel turned off at start, though show and
+    // sample-while-hidden are on, the action, a reload that turns it on,
+    // one that turns it off while a list shows, one that turns it on with
+    // show off, and two that turn it off and on again before the next
+    // step, with a sample every hour, so that only the samples taken at
+    // once come within the test.
+    #[test]
+    fn starts_no_thread_while_the_panel_is_off() {
+        let mut settings = MonitorSettings {
+            enabled: false,
+            show: true,
+            ..MonitorSettings::default()
+        };
+        settings.options.interval = HOUR;
+        settings.options.sample_while_hidden = true;
+        let (counter, counted) = counted();
+        let (wake, woken) = woken();
+        let starts = Arc::new(AtomicUsize::new(0));
+        let sampler = {
+            let starts = starts.clone();
+            move || {
+                starts.fetch_add(1, Ordering::Relaxed);
+                counter.clone()
+            }
+        };
+        let mut monitor = SystemMonitor::new(&settings, colors(), sampler, wake);
+        let started = || starts.load(Ordering::Relaxed);
+        // Off, the panel makes no sampler and does not show, though show
+        // says so, nor after the action, and it asks for no sample.
+        assert_eq!(started(), 0);
+        assert!(monitor.sampling.is_none());
+        assert_eq!(monitor.panel(false, Anchor::Top), None);
+        monitor.toggle();
+        assert!(!monitor.shows());
+        assert!(!monitor.step(true));
+        assert_eq!(monitor.asked, None);
+        // A reload that turns it on starts the thread with a new sampler,
+        // and shows the panel as show says. The first sample comes at
+        // once.
+        settings.enabled = true;
+        monitor.set_settings(&settings);
+        assert_eq!(started(), 1);
+        assert!(monitor.shows());
+        assert!(monitor.step(true));
+        woken.recv_timeout(WAIT).unwrap();
+        monitor.step(true);
+        assert_eq!(reads(&counted), (1, 1));
+        // A reload that turns it off hides the panel with the list that
+        // shows, and ends the thread, which drops its sampler, though
+        // sample-while-hidden is on.
+        monitor.open = Some(Card::Cpu);
+        settings.enabled = false;
+        monitor.set_settings(&settings);
+        assert!(!monitor.shows());
+        assert!(!monitor.lists());
+        assert!(monitor.sampling.is_none());
+        assert_eq!(Arc::strong_count(&counted), 2);
+        assert!(!monitor.step(true));
+        assert_eq!(monitor.asked, None);
+        // One that turns it on with show off starts a new thread, which
+        // samples at once while the panel is hidden.
+        settings.enabled = true;
+        settings.show = false;
+        monitor.set_settings(&settings);
+        assert_eq!(started(), 2);
+        assert!(!monitor.shows());
+        assert!(monitor.step(false));
+        woken.recv_timeout(WAIT).unwrap();
+        monitor.step(false);
+        assert_eq!(reads(&counted), (2, 2));
+        // Two reloads that turn it off and on again before the next step
+        // start a new thread, which the step asks for a sample at once.
+        settings.enabled = false;
+        monitor.set_settings(&settings);
+        settings.enabled = true;
+        monitor.set_settings(&settings);
+        assert_eq!(started(), 3);
+        assert!(monitor.step(false));
+        woken.recv_timeout(WAIT).unwrap();
+        monitor.step(false);
+        assert_eq!(reads(&counted), (3, 3));
+    }
+
     // Exercises the scan of the programs for the top card.
     // Simulates the top card, shown by default, in a panel that samples
     // while hidden, with a sample every hour: in a visible rappel, a
@@ -593,7 +696,7 @@ mod tests {
         settings.options.sample_while_hidden = true;
         let (counter, counted) = counted();
         let (wake, woken) = woken();
-        let mut monitor = SystemMonitor::new(&settings, colors(), counter, wake);
+        let mut monitor = SystemMonitor::new(&settings, colors(), move || counter.clone(), wake);
         let sample = |monitor: &mut SystemMonitor, visible| {
             monitor.step(visible);
             woken.recv_timeout(WAIT).unwrap();

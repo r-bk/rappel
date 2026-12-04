@@ -408,7 +408,7 @@ fn run(
     let mut monitor = SystemMonitor::new(
         &settings.system_monitor,
         theme.monitor,
-        LinuxSampler::system(),
+        LinuxSampler::system,
         {
             let waker = waker.clone();
             move || waker.wake()
