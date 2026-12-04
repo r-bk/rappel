@@ -295,6 +295,17 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     spaced by 0.08 em, at 60%, values 15 px bold in the ink, 13 px when
     compact, units 11 px at 62%, and the text under the memory bars 10.5
     px at 55%.
+  - `led`: cards sunk into the panel, the background darkened by 40%
+    black, or by 6% of the ink in the light scheme, with corners of 6
+    px, 5 px when compact. Graphs are cells of 4 by 2 px with gaps of 1
+    px, 3 by 1 px when compact, a column per sample from the right edge,
+    as many as fit, and the cells above the sample at 12% of their
+    color; CPU lights each row in the color of the level of its height.
+    Memory and swap are rows of 20 segments, the used ones in the colors
+    of the levels past them, and a core lights its whole segment from
+    10% up. Labels are 10 px bold, spaced by 0.12 em, at 50%, values in
+    the monospace font 17 px bold, 14 px when compact, units 12 px at
+    60%, and the text under the memory bars 11.5 px at 55%.
 - `Theme::monitor` gives the panel a color per metric: teal for CPU,
   amber and red for its levels, violet for memory, blue and orange for
   received and sent, green and pink for read and written. The light

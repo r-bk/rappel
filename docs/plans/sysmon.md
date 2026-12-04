@@ -143,7 +143,9 @@ Ten steps in five pull requests, stacked.
        that glow over a fading fill; the CPU card glows amber or red with
        the load.
      - `led`: cells like a hardware meter, the values in the monospace
-       font; memory and swap as rows of segments.
+       font; memory and swap as rows of segments. A graph shows a sample
+       per column, so the width of the card, not `history`, sets how many
+       samples it shows; `history` only caps them.
      - `fill`: the graph fills the card edge to edge, the value large over
        it on a dark scrim; memory as a level that fills the card from the
        left; network and disk with each value in its own half; the CPU
