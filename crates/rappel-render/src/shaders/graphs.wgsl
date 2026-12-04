@@ -10,8 +10,10 @@ struct Graph {
     @location(3) high: vec4<f32>,
     @location(4) style: vec4<f32>,
     @location(5) levels: vec2<f32>,
-    @location(6) series: vec4<u32>,
-    @location(7) slot: u32,
+    @location(6) clip: vec4<f32>,
+    @location(7) radius: f32,
+    @location(8) series: vec4<u32>,
+    @location(9) slot: u32,
 };
 
 struct Varyings {
@@ -23,6 +25,8 @@ struct Varyings {
     @location(4) @interpolate(flat) style: vec4<f32>,
     @location(5) @interpolate(flat) levels: vec2<f32>,
     @location(6) @interpolate(flat) series: vec4<u32>,
+    @location(7) @interpolate(flat) clip: vec4<f32>,
+    @location(8) @interpolate(flat) radius: f32,
 };
 
 @vertex
@@ -37,6 +41,8 @@ fn vs_main(@builtin(vertex_index) index: u32, graph: Graph) -> Varyings {
     out.style = graph.style;
     out.levels = graph.levels;
     out.series = graph.series;
+    out.clip = vec4<f32>(graph.clip.x, graph.clip.y + tops[graph.slot], graph.clip.zw);
+    out.radius = graph.radius;
     return out;
 }
 
@@ -127,16 +133,25 @@ fn cells(in: Varyings, local: vec2<f32>) -> vec4<f32> {
     return color * in.style.w;
 }
 
+fn clipped(in: Varyings) -> f32 {
+    let half = in.clip.zw / 2.0;
+    let radius = min(in.radius, min(half.x, half.y));
+    let q = abs(in.position.xy - in.clip.xy - half) - half + vec2<f32>(radius);
+    let outside = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+    return saturate(0.5 - outside);
+}
+
 @fragment
 fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     let local = in.position.xy - in.rect.xy;
+    let cover = clipped(in);
     if (in.series.w & CELLS) != 0u {
-        return cells(in, local);
+        return cells(in, local) * cover;
     }
     var rise = in.rect.w - local.y;
     if (in.series.w & FROM_TOP) != 0u {
         rise = local.y;
     }
     let p = vec2<f32>(local.x, rise);
-    return color_at(in, rise / in.rect.w) * area(in, p);
+    return color_at(in, rise / in.rect.w) * area(in, p) * cover;
 }

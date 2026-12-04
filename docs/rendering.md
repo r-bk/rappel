@@ -786,6 +786,7 @@ classDiagram
         +Rgba[3] colors
         +f32[2] levels
         +GraphStyle style
+        +Option~Clip~ clip
     }
     class Bitmap {
         +Format format
@@ -863,7 +864,9 @@ classDiagram
   the third from the first or the second of its `levels` up, by its
   height. Its `style` says how it draws: as a line over a filled area,
   through as many samples as its `span`, or as cells, like the lights of
-  a hardware meter.
+  a hardware meter. A graph with a `clip` draws nothing outside that box,
+  whose corners may be round, so that it can fill a card with round
+  corners.
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
   underline, and the hollow box of a window without the focus. They are
   placed in the band, outside the rows. While the cursor blinks, the main
@@ -952,7 +955,9 @@ rappel uses it). It is the only crate that talks to the GPU.
    cells, the pixels fall into cells of a given size with gaps between
    them, a column for each sample from the right edge, and the cells
    whose middle lies under the sample of their column light up, while the
-   others stay faint.
+   others stay faint. The pixels outside the clip of a graph stay as they
+   were, and those on a round corner of the clip are covered in part, as
+   by a corner.
 4. **Keep the rows.** The instances of each row stay in GPU memory from one
    frame to the next, and a table in GPU memory holds the top of each row,
    which the vertex shaders read (`crates/rappel-render/src/rows.rs`). The

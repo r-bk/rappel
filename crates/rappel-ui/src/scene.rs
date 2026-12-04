@@ -103,6 +103,15 @@ pub enum GraphStyle {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Clip {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub radius: u32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Graph {
     pub x: i32,
@@ -114,6 +123,7 @@ pub struct Graph {
     pub colors: [Rgba; 3],
     pub levels: [f32; 2],
     pub style: GraphStyle,
+    pub clip: Option<Clip>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

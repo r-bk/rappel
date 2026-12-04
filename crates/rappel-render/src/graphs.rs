@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use rappel_ui::{Graph, GraphBase, GraphStyle};
+use rappel_ui::{Clip, Graph, GraphBase, GraphStyle};
 
 use crate::{
     gpu::{tops_entry, uniform_entry},
@@ -8,8 +8,8 @@ use crate::{
     rows::Layer,
 };
 
-const GRAPH_WORDS: usize = 27;
-const FLOAT_WORDS: usize = 22;
+const GRAPH_WORDS: usize = 32;
+const FLOAT_WORDS: usize = 27;
 const FROM_TOP: u32 = 1;
 const CELLS: u32 = 2;
 const SAMPLE_HEADROOM: usize = 32;
@@ -57,8 +57,10 @@ impl Graphs {
             3 => Float32x4,
             4 => Float32x4,
             5 => Float32x2,
-            6 => Uint32x4,
-            7 => Uint32,
+            6 => Float32x4,
+            7 => Float32,
+            8 => Uint32x4,
+            9 => Uint32,
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("graphs"),
@@ -188,6 +190,20 @@ impl Graphs {
             GraphStyle::Area { .. } => base,
             GraphStyle::Cells { .. } => base | CELLS,
         };
+        let clip = graph.clip.unwrap_or(Clip {
+            x: graph.x,
+            y: graph.y,
+            width: graph.width,
+            height: graph.height,
+            radius: 0,
+        });
+        let clip = [
+            clip.x as f32,
+            clip.y as f32,
+            clip.width as f32,
+            clip.height as f32,
+            clip.radius as f32,
+        ];
         let mut words = [0; GRAPH_WORDS];
         let floats = [
             graph.x as f32,
@@ -198,7 +214,8 @@ impl Graphs {
         .into_iter()
         .chain(colors.into_iter().flatten())
         .chain(style)
-        .chain(graph.levels);
+        .chain(graph.levels)
+        .chain(clip);
         for (word, value) in words.iter_mut().zip(floats) {
             *word = value.to_bits();
         }

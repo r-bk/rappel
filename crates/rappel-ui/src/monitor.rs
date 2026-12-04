@@ -233,6 +233,7 @@ impl Out {
                 fill_at_line: 0.0,
                 fill_at_base: 0.0,
             },
+            clip: None,
         });
         &mut self.graphs[index]
     }
