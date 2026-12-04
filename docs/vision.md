@@ -415,6 +415,7 @@ frame
     pointer, so that its clicks reach it at once.
   - A change of `config.kdl`, or of a directory on its path, wakes it too
     (15).
+  - So does each reading of the system monitor (13).
   - No damage is lost on show: the IO thread publishes damage first and reads
     the visibility after, under the same lock. Showing a tab sets the
     visibility first and takes the snapshot after.
@@ -443,6 +444,11 @@ frame
 - **The store thread** writes the tabs of the band to `rappel-store` (16),
   since a write to SQLite can take longer than a frame. The main loop hands
   it the last session only, and waits for that write when rappel quits.
+- **The system monitor thread** reads `/proc` and `/sys` for the panel
+  (13), since a scan of the programs can take several milliseconds, which
+  a key press would otherwise wait behind. The main loop tells it what to
+  read, and it hands each reading back and wakes the loop. While nothing
+  is sampled it waits without a timeout.
 - **Frame scheduling.**
   - When damage arrives and no frame callback is pending, render at once.
     Otherwise render when the callback fires.

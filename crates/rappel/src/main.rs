@@ -16,6 +16,7 @@ mod marks;
 mod moves;
 mod notices;
 mod pointer;
+mod sampling;
 mod session;
 mod settings;
 mod strip;
@@ -403,10 +404,15 @@ fn run(
     let mut styled: Option<(Styled, Option<FrameStyle>)> = None;
     let mut under: Option<Control> = None;
     let mut controls_pressed: Option<Control> = None;
+    let waker = platform.waker()?;
     let mut monitor = SystemMonitor::new(
         &settings.system_monitor,
         theme.monitor,
         LinuxSampler::system(),
+        {
+            let waker = waker.clone();
+            move || waker.wake()
+        },
     );
     if let Some(controls) = &controls {
         let cell = fonts.cell(1.0)?;
@@ -435,7 +441,6 @@ fn run(
     if let Some(about) = &mut about {
         about.set_drag_threshold(desktop.drag_threshold);
     }
-    let waker = platform.waker()?;
     let links = (&waker, &scopes);
     let mut lined = Lined::of(window, settings.placement.edge, settings.placement.gap);
     let mut lines: Vec<Rect> = Vec::new();
@@ -561,7 +566,6 @@ fn run(
         for tab in &mut tabs {
             pending |= tab.marks.expire(started) && visible;
         }
-        pending |= monitor.step(started, visible) && monitor.shows() && visible;
         let deadline = sync
             .deadline()
             .into_iter()
@@ -573,7 +577,6 @@ fn run(
                     .filter(|_| visible && stepping(&tabs)),
             )
             .chain(about.as_ref().and_then(About::deadline))
-            .chain(monitor.deadline(visible))
             .chain(finder.running().then_some(started));
         let timeout = timeout(
             started,
@@ -1896,6 +1899,7 @@ fn run(
             pending |= finder.close(&tabs);
         }
         pending |= finder.step(&tabs);
+        pending |= monitor.step(visible) && monitor.shows() && visible;
         let overlaid = closer.is_asking() || finder.is_open() || naming.is_some();
         if overlaid || menu_tab.is_some() || listing || !visible {
             linker.set_at(None);

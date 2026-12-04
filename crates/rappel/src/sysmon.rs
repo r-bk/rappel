@@ -1,11 +1,11 @@
-use std::{ops::RangeInclusive, time::Instant};
+use std::ops::RangeInclusive;
 
 use rappel_config::Group;
 use rappel_linux::Anchor;
-use rappel_sysmon::{History, LinuxSampler, Options, Reading, Sampler};
+use rappel_sysmon::{History, Options, Sampler};
 use rappel_ui::{MonitorColors, MonitorLook, MonitorSide, MonitorTheme, MonitorView};
 
-use crate::frame::Panel;
+use crate::{frame::Panel, sampling::Sampling};
 
 const SHOW: bool = false;
 const COMPACT: bool = false;
@@ -106,28 +106,33 @@ fn share(percent: i64) -> f32 {
     percent as f32 / 100.0
 }
 
-pub struct SystemMonitor<S = LinuxSampler> {
+pub struct SystemMonitor {
     settings: MonitorSettings,
     shown: bool,
-    sampler: S,
+    sampling: Option<Sampling>,
+    asked: bool,
+    reloaded: bool,
     history: History,
-    reading: Reading,
-    next: Option<Instant>,
     pub view: MonitorView,
 }
 
-impl<S: Sampler> SystemMonitor<S> {
-    pub fn new(settings: &MonitorSettings, colors: MonitorColors, sampler: S) -> Self {
+impl SystemMonitor {
+    pub fn new(
+        settings: &MonitorSettings,
+        colors: MonitorColors,
+        sampler: impl Sampler + Send + 'static,
+        wake: impl Fn() + Send + 'static,
+    ) -> Self {
         let mut view = MonitorView::new(settings.look, colors);
         let history = History::new(settings.options.history);
         view.set_history(&history, &settings.options);
         SystemMonitor {
             settings: settings.clone(),
             shown: settings.show,
-            sampler,
+            sampling: Sampling::start(sampler, wake),
+            asked: false,
+            reloaded: false,
             history,
-            reading: Reading::default(),
-            next: None,
             view,
         }
     }
@@ -158,8 +163,7 @@ impl<S: Sampler> SystemMonitor<S> {
         if read.options.history != self.settings.options.history {
             self.history.resize(read.options.history);
         }
-        let (old, new) = (self.settings.options.interval, read.options.interval);
-        self.next = self.next.map(|next| next - old + new);
+        self.reloaded |= read.options != self.settings.options;
         self.settings = read.clone();
         self.view.set_look(read.look);
         self.view.set_history(&self.history, &self.settings.options);
@@ -169,29 +173,40 @@ impl<S: Sampler> SystemMonitor<S> {
         self.settings.options.sample_while_hidden || (self.shown && visible)
     }
 
-    pub fn deadline(&self, visible: bool) -> Option<Instant> {
-        self.next.filter(|_| self.sampling(visible))
+    pub fn step(&mut self, visible: bool) -> bool {
+        let wanted = self.sampling(visible);
+        let again = wanted && !self.asked;
+        if wanted != self.asked || self.reloaded {
+            if again {
+                self.history.clear();
+                self.view.set_history(&self.history, &self.settings.options);
+            }
+            if let Some(sampling) = &self.sampling {
+                if again {
+                    sampling.start_over();
+                }
+                sampling.want(wanted.then_some(&self.settings.options));
+            }
+            self.asked = wanted;
+            self.reloaded = false;
+        }
+        self.take() || again
     }
 
-    pub fn step(&mut self, now: Instant, visible: bool) -> bool {
-        if !self.sampling(visible) {
-            self.next = None;
+    fn take(&mut self) -> bool {
+        let Some(sampling) = &self.sampling else {
             return false;
+        };
+        let mut taken = false;
+        while let Some(sample) = sampling.take() {
+            self.history.push(&sample.reading);
+            sampling.give_back(sample);
+            taken = true;
         }
-        match self.next {
-            Some(next) if now < next => return false,
-            Some(_) => {}
-            None => {
-                self.history.clear();
-                self.sampler.reset();
-            }
+        if taken {
+            self.view.set_history(&self.history, &self.settings.options);
         }
-        let options = &self.settings.options;
-        self.sampler.read(options, now, &mut self.reading);
-        self.history.push(&self.reading);
-        self.view.set_history(&self.history, options);
-        self.next = Some(now + options.interval);
-        true
+        taken
     }
 }
 
@@ -205,6 +220,9 @@ mod tests {
     use rappel_vt::ColorScheme;
 
     use super::*;
+    use crate::sampling::tests::{Counts, counted, woken};
+
+    const WAIT: Duration = Duration::from_secs(10);
 
     fn read(text: &str) -> (MonitorSettings, Vec<String>) {
         let config = Config::parse(text.as_bytes());
@@ -213,26 +231,13 @@ mod tests {
         (settings, problems)
     }
 
-    #[derive(Default)]
-    struct Counter {
-        reads: usize,
-        resets: usize,
+    fn colors() -> MonitorColors {
+        Theme::gnome(ColorScheme::Dark, None, false).monitor
     }
 
-    impl Sampler for Counter {
-        fn read(&mut self, _: &Options, _: Instant, reading: &mut Reading) {
-            self.reads += 1;
-            reading.cpu = Some(0.5);
-        }
-
-        fn reset(&mut self) {
-            self.resets += 1;
-        }
-    }
-
-    fn monitor(settings: &MonitorSettings) -> SystemMonitor<Counter> {
-        let colors = Theme::gnome(ColorScheme::Dark, None, false).monitor;
-        SystemMonitor::new(settings, colors, Counter::default())
+    fn monitor(settings: &MonitorSettings) -> SystemMonitor {
+        let (counter, _) = counted();
+        SystemMonitor::new(settings, colors(), counter, || {})
     }
 
     // Exercises the settings of the panel that the binary reads.
@@ -305,7 +310,7 @@ mod tests {
         assert!(monitor.shows());
         // With side auto the panel takes the anchored edge of the band,
         // and the top of a window.
-        let side = |monitor: &SystemMonitor<Counter>, window, edge| {
+        let side = |monitor: &SystemMonitor, window, edge| {
             monitor.panel(window, edge).map(|panel| panel.side)
         };
         assert_eq!(side(&monitor, false, Anchor::Top), Some(MonitorSide::Top));
@@ -342,47 +347,55 @@ mod tests {
     }
 
     // Exercises when the panel samples.
-    // Simulates a panel shown in a visible rappel, steps before and after
-    // the interval, a hidden rappel, a return that starts the history
-    // over, and a reload with a shorter interval.
+    // Simulates a panel shown in a visible rappel, a hidden rappel, a
+    // return that starts the history over, sample-while-hidden, and
+    // reloads that change the interval and the cards, with a sample
+    // every hour, so that only the samples taken at once come within the
+    // test.
     #[test]
     fn samples_while_the_panel_and_rappel_show() {
-        let settings = MonitorSettings {
+        let mut settings = MonitorSettings {
             show: true,
             ..MonitorSettings::default()
         };
-        let mut monitor = monitor(&settings);
-        let start = Instant::now();
-        let second = Duration::from_secs(1);
-        // The first step samples at once, after a reset, and sets the
-        // next deadline an interval later.
-        assert!(monitor.step(start, true));
-        assert_eq!((monitor.sampler.reads, monitor.sampler.resets), (1, 1));
-        assert_eq!(monitor.deadline(true), Some(start + second));
-        // A step before the deadline does not sample; one at it does.
-        assert!(!monitor.step(start + second / 2, true));
-        assert!(monitor.step(start + second, true));
-        assert_eq!(monitor.history.cpu.len(), 2);
-        // A hidden rappel neither samples nor waits.
-        assert_eq!(monitor.deadline(false), None);
-        assert!(!monitor.step(start + 3 * second, false));
-        // Back in view, the history starts over.
-        assert!(monitor.step(start + 4 * second, true));
-        assert_eq!(monitor.sampler.resets, 2);
+        settings.options.interval = Duration::from_secs(3600);
+        let (counter, counted) = counted();
+        let (wake, woken) = woken();
+        let mut monitor = SystemMonitor::new(&settings, colors(), counter, wake);
+        let sample = |monitor: &mut SystemMonitor, visible| {
+            woken.recv_timeout(WAIT).unwrap();
+            monitor.step(visible);
+        };
+        let counts = |reads, resets| Counts { reads, resets };
+        // The first step asks for a sample, which comes at once, after a
+        // reset of the sampler.
+        assert!(monitor.step(true));
+        sample(&mut monitor, true);
         assert_eq!(monitor.history.cpu.len(), 1);
-        // With sample-while-hidden the samples go on while hidden.
-        let mut settings = settings.clone();
+        assert_eq!(*counted.lock().unwrap(), counts(1, 1));
+        // A hidden rappel asks for no more.
+        assert!(!monitor.step(false));
+        assert!(!monitor.asked);
+        // Back in view, the history starts over after a reset.
+        assert!(monitor.step(true));
+        sample(&mut monitor, true);
+        assert_eq!(monitor.history.cpu.len(), 1);
+        assert_eq!(*counted.lock().unwrap(), counts(2, 2));
+        // With sample-while-hidden the samples go on while the panel is
+        // hidden, and a reload of the interval alone waits for it.
         settings.options.sample_while_hidden = true;
+        settings.options.interval = Duration::from_secs(1800);
         settings.show = false;
         monitor.set_settings(&settings);
         assert!(!monitor.shows());
-        assert!(monitor.step(start + 5 * second, false));
-        assert_eq!(monitor.history.cpu.len(), 2);
-        // A reload that shortens the interval counts it from the last
-        // sample rather than waiting for the old deadline.
-        settings.options.interval = second / 4;
+        assert!(!monitor.step(false));
+        assert!(monitor.asked);
+        // A reload of the cards samples at once, in the same history.
+        settings.options.cards = vec![Card::Cpu];
         monitor.set_settings(&settings);
-        let next = start + 5 * second + second / 4;
-        assert_eq!(monitor.deadline(false), Some(next));
+        monitor.step(false);
+        sample(&mut monitor, false);
+        assert_eq!(monitor.history.cpu.len(), 2);
+        assert_eq!(*counted.lock().unwrap(), counts(3, 2));
     }
 }
