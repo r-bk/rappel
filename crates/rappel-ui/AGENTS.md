@@ -288,6 +288,20 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     bytes or from 10 up and with one decimal below, and a value that the
     first sample lacks is a dash. A graph keeps 1 px above its top and
     scales its levels alike.
+  - Top (step 8) shows the three programs that use the most of the
+    measure that `MonitorView::set_top` names, CPU, memory or disk, in
+    the hue of that measure: the teal of CPU, the violet of memory or
+    the green of read. Its label is `TOP`, a middle dot and the measure.
+    A row holds the name, the count of processes after a times sign when
+    there is more than one, the value on the right, CPU with one decimal,
+    and a bar: as long as the share of all cores for CPU, and as a share
+    of the first program for memory and disk, which have no top of their
+    own. Left out is a program without a value: for CPU every program of
+    the first scan, which has none before it to compare with, and for
+    disk one whose processes are all new since the last scan or of
+    another user. With no program to show, the first row holds a dash.
+    The name stops 7 px before the value. When compact, the programs and
+    their values follow the label on its one line, without bars.
   - `glow`: cards with corners of 10 px, 7 px when compact, a surface of
     the ink at 4% over the background of the palette, and a border of 1
     px in the color of the metric at 28%, at 62% for CPU from `critical`
@@ -297,7 +311,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     from 50% at the line to 6% at the base. Labels are 10.5 px bold,
     spaced by 0.08 em, at 60%, values 15 px bold in the ink, 13 px when
     compact, units 11 px at 62%, and the text under the memory bars 10.5
-    px at 55%.
+    px at 55%. The top card has a dot too, and rows of 10 px text, the
+    values bold, the counts at 50%, each over a bar of the hue at 40%
+    over the surface with corners of 2 px.
   - `led`: cards sunk into the panel, the background darkened by 40%
     black, or by 6% of the ink in the light scheme, with corners of 6
     px, 5 px when compact. Graphs are cells of 4 by 2 px with gaps of 1
@@ -308,7 +324,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     of the levels past them, and a core lights its whole segment from
     10% up. Labels are 10 px bold, spaced by 0.12 em, at 50%, values in
     the monospace font 17 px bold, 14 px when compact, units 12 px at
-    60%, and the text under the memory bars 11.5 px at 55%.
+    60%, and the text under the memory bars 11.5 px at 55%. The top card
+    gives each program a meter of 10 segments, 54 by 6 px, between its
+    name and a value 36 px wide, in the monospace font at 11 px, and
+    leaves the meter out when it would leave the name less room than
+    itself.
   - `fill`: cards 6 px apart with corners of 10 px, 6 px when compact,
     tinted with the color of the metric at 12%, CPU with that of its
     level at 13%, or at 24% with an edge of 1.5 px at 75% from `critical`
@@ -329,7 +349,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     0.12 em, at 82%, the values of CPU and memory 22 px bold with units of
     13 px at 75%, those of network and disk 13.5 px bold on a line each
     with units of 10.5 px, the text on the right of memory 10 px bold at
-    85%, and compact values 12.5 px bold.
+    85%, and compact values 12.5 px bold. The top card is tinted with
+    its hue, and its bars are solid graphs from its left edge at 75%,
+    under rows of 10.5 px bold text.
 - `Theme::monitor` gives the panel a color per metric: teal for CPU,
   amber and red for its levels, violet for memory, blue and orange for
   received and sent, green and pink for read and written. The light
