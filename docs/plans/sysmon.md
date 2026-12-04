@@ -157,6 +157,10 @@ Ten steps in five pull requests, stacked.
    - The view keeps the samples of its graphs, and a graph could not
      borrow them from the view that holds it, so the samples move from
      each graph to its row, which each graph names by a range.
+   - `fill` draws its graphs edge to edge in cards with round corners,
+     and a graph comes after the fills and corners of its row, so no
+     shape can cut its corners: a graph takes a clip, a box with round
+     corners outside which it draws nothing.
 5. **app: show the system monitor panel.** The `system-monitor` group,
    the layout in the band and in window mode, the sampling timer and the
    `toggle-system-monitor` action. Vision 8.3, 13 and 15 change with it.

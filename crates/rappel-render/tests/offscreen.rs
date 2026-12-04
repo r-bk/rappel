@@ -6,8 +6,8 @@ use rappel_text::{
     Shaper, Skrifa, SubpixelOrder,
 };
 use rappel_ui::{
-    Area, Corner, Decoration, Glyph, Graph, GraphBase, GraphStyle, LineStyle, Popup, Quadrant,
-    Rect, Rgba, Row, Scene, Shadow, WindowFrame,
+    Area, Clip, Corner, Decoration, Glyph, Graph, GraphBase, GraphStyle, LineStyle, Popup,
+    Quadrant, Rect, Rgba, Row, Scene, Shadow, WindowFrame,
 };
 
 const ADWAITA_MONO: &str = concat!(
@@ -506,6 +506,20 @@ fn graph_pixel(graph: &Graph, samples: &[f32], (x, y): (u32, u32)) -> (f64, f64)
     }
 }
 
+fn clip_coverage(clip: Option<Clip>, (x, y): (f64, f64)) -> f64 {
+    let Some(clip) = clip else {
+        return 1.0;
+    };
+    let half = (f64::from(clip.width) / 2.0, f64::from(clip.height) / 2.0);
+    let radius = f64::from(clip.radius).min(half.0).min(half.1);
+    let q = (
+        (x - f64::from(clip.x) - half.0).abs() - half.0 + radius,
+        (y - f64::from(clip.y) - half.1).abs() - half.1 + radius,
+    );
+    let outside = q.0.max(0.0).hypot(q.1.max(0.0)) + q.0.max(q.1).min(0.0) - radius;
+    (0.5 - outside).clamp(0.0, 1.0)
+}
+
 fn blend_graph(pixels: &mut [u8], scene: &Scene, (graph, samples): (&Graph, &[f32]), top: i32) {
     let samples = samples.get(graph.samples.clone()).unwrap_or_default();
     for y in 0..graph.height as i32 {
@@ -515,6 +529,8 @@ fn blend_graph(pixels: &mut [u8], scene: &Scene, (graph, samples): (&Graph, &[f3
                 continue;
             }
             let (level, coverage) = graph_pixel(graph, samples, (x as u32, y as u32));
+            let center = (f64::from(graph.x + x) + 0.5, f64::from(graph.y + y) + 0.5);
+            let coverage = coverage * clip_coverage(graph.clip, center);
             let band = if level >= f64::from(graph.levels[1]) {
                 2
             } else if level >= f64::from(graph.levels[0]) {
@@ -2282,6 +2298,7 @@ fn graph(
         colors: [color; 3],
         levels: [2.0, 2.0],
         style: glow(span),
+        clip: None,
     }
 }
 
@@ -2441,6 +2458,69 @@ fn draws_an_area_under_its_line() {
     assert_eq!((value(150, 4), value(150, 5)), (255, 255));
     assert!(value(150, 1) > 0);
     assert_eq!((value(150, 7), value(150, 19)), (0, 0));
+}
+
+// Exercises the clip of a graph.
+// Simulates two solid graphs in a row 10 px down the scene: one clipped
+// to its own box with corners of 8 px, as a graph that fills a card, and
+// one clipped to a smaller box without corners, compared with the
+// reference.
+#[test]
+fn clips_a_graph_to_a_rounded_box() {
+    let full = [1.0; 3];
+    let solid = GraphStyle::Area {
+        span: 3,
+        line: 0.0,
+        glow: 0.0,
+        fill_at_line: 1.0,
+        fill_at_base: 1.0,
+    };
+    let card = Graph {
+        style: solid,
+        clip: Some(Clip {
+            x: 0,
+            y: 0,
+            width: 40,
+            height: 20,
+            radius: 8,
+        }),
+        ..graph((0, 0, 40, 20), 0..3, 3, WHITE)
+    };
+    let boxed = Graph {
+        x: 40,
+        clip: Some(Clip {
+            x: 50,
+            y: 5,
+            width: 20,
+            height: 10,
+            radius: 0,
+        }),
+        ..card.clone()
+    };
+    let graphs = [card, boxed];
+    let row = graph_row(0, 10, true, (&graphs, &full));
+    let scene = charted((80, 30), BLACK, vec![row]);
+    let frame = renderer().draw(&scene).unwrap();
+    let value = |x, y| pixel(&frame, x, y)[1];
+    // The frame matches the reference.
+    assert_close(&frame, &scene);
+    // The corners of the first graph are cut round: the pixel in the
+    // corner is left out, the next one on the arc is covered in part, and
+    // the edges and the middle are covered whole.
+    assert_eq!((value(1, 11), value(38, 28)), (0, 0));
+    assert!(value(2, 12) > 0 && value(2, 12) < 255);
+    assert_eq!(
+        (value(0, 20), value(20, 10), value(20, 20)),
+        (255, 255, 255)
+    );
+    // The second graph shows only inside its clip, moved down with its
+    // row.
+    assert_eq!(
+        (value(60, 15), value(60, 24), value(50, 20)),
+        (255, 255, 255)
+    );
+    assert_eq!((value(60, 14), value(60, 25), value(49, 20)), (0, 0, 0));
+    assert_eq!(value(70, 20), 0);
 }
 
 // Exercises the place of graphs among the shapes and the glyphs of a row.

@@ -78,6 +78,12 @@ add to it.
   middle, whole when its middle lies under the sample of its column, and
   faint with the `unlit` alpha otherwise, a column without a sample
   included.
+- A graph with a clip multiplies the coverage of each pixel by that of
+  the clip, a box whose corners may be round: `0.5 - d` clamped to 0 and
+  1, where `d` is the signed distance of the center of the pixel to the
+  edge of the box, so that a round corner of the clip matches a corner
+  shape of the same radius. A graph without a clip is clipped to its own
+  box.
 - The renderer keeps the rows of the scene by their ids. Their instances
   stay in buffers on the GPU, and a table of row tops, which the vertex
   shaders read, puts them in place, so a row that is not damaged costs
