@@ -2,9 +2,9 @@ use rappel_sysmon::Card;
 use rappel_text::Error;
 
 use super::{
-    Font, Frame, Labels, Look, Out, TopStyle, Units, Values, after_line, cards, core_bars,
-    fit_labels, memory_parts, memory_text, mixed, names, pair, rank_hue, ring, room, swap_share,
-    top_frames, top_rows, top_share, used_parts, values,
+    Font, Frame, Labels, Line, LoadStyle, Look, Out, TopStyle, Units, Values, after_line, cards,
+    core_bars, fit_labels, load_text, memory_parts, memory_text, mixed, names, pair, rank_hue,
+    ring, room, swap_share, top_frames, top_rows, top_share, used_parts, values,
 };
 use crate::{FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
 
@@ -43,6 +43,11 @@ const SUB: Font = Font {
     mono: false,
     px: 10.5,
     style: FontStyle::Regular,
+};
+const LOAD_VALUE: Font = Font {
+    mono: false,
+    px: 12.0,
+    style: FontStyle::Bold,
 };
 const ROW: Font = Font {
     mono: false,
@@ -192,10 +197,16 @@ fn text(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) -> L
         let row = frame.rows(look.scale, (37.0, 12.0));
         sub = memory_text(look, out, (row, bounds), (SUB, look.shade(0.55)));
     }
+    let style = LoadStyle {
+        label: Some((LABEL, look.shade(0.4), LABEL.px * TRACKING * look.scale)),
+        value: LOAD_VALUE,
+    };
+    let load = load_text(look, out, card, (middle, bounds), style);
     Labels {
         long,
         short,
         value,
+        load,
         room: inner.right() - x,
         sub,
     }
@@ -251,14 +262,19 @@ fn compact_text(
     card: Card,
     frame: Frame,
     inner: Frame,
-) -> (Card, Frame, Frame, (usize, usize)) {
+) -> (Card, Frame, Frame, Line) {
     let middle = (frame.y, frame.height);
     let bounds = (inner.x, inner.right());
     let x = dot(look, out, card, (inner.x, middle));
     let label = label(look, out, names(look, card).1, x, (middle, bounds));
     let value = out.texts.run(x, false, middle, bounds);
     values(look, out, card, style(look, COMPACT_VALUE, Units::Brief));
-    (card, frame, inner, (label, value))
+    let style = LoadStyle {
+        label: None,
+        value: LOAD_VALUE,
+    };
+    let load = load_text(look, out, card, (middle, bounds), style);
+    (card, frame, inner, Line { label, value, load })
 }
 
 fn compact_shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, rest: Frame) {

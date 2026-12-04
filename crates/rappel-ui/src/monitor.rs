@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use rappel_sysmon::{Card, History, Memory, Options, Program, Ring};
+use rappel_sysmon::{Card, History, Load, Memory, Options, Program, Ring};
 use rappel_text::Error;
 
 use crate::{
@@ -33,6 +33,8 @@ const ITEMS: f64 = 7.0;
 const SEGMENTS: usize = 20;
 const TOP: usize = 3;
 const TIMES: &str = "\u{d7}";
+const LOAD: &str = "LOAD";
+const LOAD_GAP: f64 = 4.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MonitorTheme {
@@ -117,6 +119,7 @@ struct Data {
     span: u32,
     cpu: Vec<f32>,
     cores: Vec<f32>,
+    load: Option<Load>,
     network: Rates,
     disk: Rates,
     memory: Option<Memory>,
@@ -211,6 +214,13 @@ impl Look<'_> {
 
     fn shade(&self, alpha: f64) -> Rgba {
         faded(self.colors.shade, alpha)
+    }
+
+    fn load_color(&self, load: Load) -> Rgba {
+        match self.level(load.one / load.cpus.max(1) as f32) {
+            0 => self.colors.ink,
+            level => self.colors.cpu[level],
+        }
     }
 }
 
@@ -388,6 +398,7 @@ impl MonitorView {
             .extend(history.cores.iter().filter_map(Ring::last));
         data.network.set(&history.sent, &history.received);
         data.disk.set(&history.read, &history.written);
+        data.load = history.latest.load;
         data.memory = history.latest.memory;
         self.damaged = true;
     }
@@ -580,6 +591,16 @@ fn percent(share: Option<f32>) -> String {
     }
 }
 
+fn load_number(load: f32) -> String {
+    if load < 10.0 {
+        format!("{load:.2}")
+    } else if load < 100.0 {
+        format!("{load:.1}")
+    } else {
+        format!("{load:.0}")
+    }
+}
+
 fn scaled(value: f64) -> (f64, usize) {
     let mut value = value.max(0.0);
     let mut unit = 0;
@@ -718,9 +739,39 @@ struct Labels {
     long: usize,
     short: usize,
     value: usize,
+    load: Option<usize>,
     room: i32,
     sub: Option<(usize, usize)>,
 }
+
+#[derive(Clone, Copy)]
+struct LoadStyle {
+    label: Option<(Font, Rgba, f64)>,
+    value: Font,
+}
+
+fn load_text(
+    look: &Look,
+    out: &mut Out,
+    card: Card,
+    place: Place,
+    style: LoadStyle,
+) -> Option<usize> {
+    let load = look.data.load.filter(|_| card == Card::Cpu)?;
+    let ((middle, bounds), x) = (place, place.1.0);
+    let run = out.texts.run(x, false, middle, bounds);
+    let mut gap = 0.0;
+    if let Some((font, color, spacing)) = style.label {
+        out.texts.add(font, LOAD, color, (0.0, spacing));
+        gap = LOAD_GAP * look.scale;
+    }
+    let text = load_number(load.one);
+    out.texts
+        .add(style.value, &text, look.load_color(load), (gap, 0.0));
+    Some(run)
+}
+
+type Place = ((i32, i32), (i32, i32));
 
 fn names(look: &Look, card: Card) -> (&'static str, &'static str) {
     match card {
@@ -985,7 +1036,16 @@ fn memory_text(
 fn fit_labels(look: &Look, out: &mut Out, labels: &[Labels]) {
     for labels in labels {
         let values = out.texts.width(labels.value) + look.px(ITEMS);
-        if out.texts.width(labels.long) + values <= labels.room {
+        let long = out.texts.width(labels.long);
+        if let Some(load) = labels.load {
+            let width = out.texts.width(load) + look.px(ITEMS);
+            if long + width + values <= labels.room {
+                out.texts.runs[load].x = out.texts.runs[labels.long].x + long + look.px(ITEMS);
+            } else {
+                out.texts.hide(load);
+            }
+        }
+        if long + values <= labels.room {
             out.texts.hide(labels.short);
         } else {
             out.texts.hide(labels.long);
@@ -1003,11 +1063,28 @@ fn fit_labels(look: &Look, out: &mut Out, labels: &[Labels]) {
     }
 }
 
-fn after_line(look: &Look, out: &mut Out, (label, value): (usize, usize), inner: Frame) -> Frame {
-    let start = out.texts.runs[label].x;
-    let after_label = start + out.texts.width(label) + look.px(ITEMS);
-    out.texts.runs[value].x = after_label;
-    let after_value = after_label + out.texts.width(value) + look.px(ITEMS);
+#[derive(Clone, Copy)]
+struct Line {
+    label: usize,
+    value: usize,
+    load: Option<usize>,
+}
+
+fn after_line(look: &Look, out: &mut Out, line: Line, inner: Frame) -> Frame {
+    let start = out.texts.runs[line.label].x;
+    let after_label = start + out.texts.width(line.label) + look.px(ITEMS);
+    out.texts.runs[line.value].x = after_label;
+    let mut after_value = after_label + out.texts.width(line.value) + look.px(ITEMS);
+    if let Some(load) = line.load {
+        let width = out.texts.width(load);
+        let after_load = after_value + width + look.px(ITEMS);
+        if inner.right() - after_load >= width {
+            out.texts.runs[load].x = after_value;
+            after_value = after_load;
+        } else {
+            out.texts.hide(load);
+        }
+    }
     Frame {
         x: after_value,
         width: inner.right() - after_value,
@@ -1370,6 +1447,112 @@ mod tests {
         // From 1000 of a unit on, the top is 1 of the next.
         assert_eq!(scale_top(1010.0 * 1024.0), MIB);
         assert_eq!(scale_top(1.5 * 1024.0 * MIB), 2.0 * 1024.0 * MIB);
+    }
+
+    // Exercises the digits of a load.
+    // Simulates loads below 10, below 100 and from 100 up.
+    #[test]
+    fn writes_a_load_with_fewer_decimals_as_it_grows() {
+        assert_eq!(load_number(0.52), "0.52");
+        assert_eq!(load_number(3.617), "3.62");
+        assert_eq!(load_number(21.43), "21.4");
+        assert_eq!(load_number(123.4), "123");
+    }
+
+    // Exercises the load average in the CPU card of each theme.
+    // Simulates 22 CPUs busy at 50%, with a load that keeps all of them
+    // busy and one that keeps two busy, in a wide panel, a narrow one and
+    // compact ones from 300 to 1280 px wide; skipped when fontconfig is
+    // missing.
+    #[test]
+    fn shows_the_load_in_the_cpu_card() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let colors = colors(ColorScheme::Dark);
+        let load = |one: f32| Load {
+            one,
+            five: 18.9,
+            fifteen: 12.6,
+            running: 23,
+            threads: 1998,
+            cpus: 22,
+        };
+        let mut row_of = |theme: MonitorTheme, compact: bool, load: Option<Load>, width: u32| {
+            let mut history = history(&[0.5; 3], &[], GIB);
+            history.latest.load = load;
+            let look = MonitorLook {
+                theme,
+                compact,
+                ..MonitorLook::default()
+            };
+            let mut view = view(look, &history, &options(false));
+            let height = if compact { 32 } else { 64 };
+            let row = view
+                .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (width, height))
+                .unwrap();
+            let glyphs = row.glyphs.to_vec();
+            let graphs: Vec<(i32, u32)> = (row.graphs.iter())
+                .map(|graph| (graph.x, graph.width))
+                .collect();
+            let cpu = view.card_area(Card::Cpu).unwrap();
+            let inside = |x: &i32| (cpu.x..cpu.x + cpu.width as i32).contains(x);
+            let glyphs: Vec<Glyph> = (glyphs.into_iter())
+                .filter(|glyph| inside(&glyph.x))
+                .collect();
+            let graph = graphs.into_iter().filter(|(x, _)| inside(x)).max();
+            (glyphs, graph)
+        };
+        let red = colors.cpu[2];
+        for theme in [MonitorTheme::Glow, MonitorTheme::Led, MonitorTheme::Fill] {
+            // A load as large as the count of CPUs is written in red after
+            // the label, with LOAD before it.
+            let (without, _) = row_of(theme, false, None, 1280);
+            let (busy, _) = row_of(theme, false, Some(load(21.4)), 1280);
+            let reds = busy.iter().filter(|glyph| glyph.color == red).count();
+            assert_eq!(reds, 4, "{theme:?}");
+            assert_eq!(busy.len(), without.len() + "LOAD21.4".len(), "{theme:?}");
+            // A load of two CPUs takes the ink.
+            let (idle, _) = row_of(theme, false, Some(load(2.0)), 1280);
+            assert!(idle.iter().all(|glyph| glyph.color != red), "{theme:?}");
+            assert_eq!(idle.len(), busy.len(), "{theme:?}");
+            // A card with no room for it leaves the load out first.
+            let (without, _) = row_of(theme, false, None, 400);
+            let (narrow, _) = row_of(theme, false, Some(load(21.4)), 400);
+            assert_eq!(narrow.len(), without.len(), "{theme:?}");
+            assert!(!narrow.is_empty(), "{theme:?}");
+            // When compact, the load follows the value without LOAD, and
+            // the graph follows the load.
+            let (without, _) = row_of(theme, true, None, 1280);
+            let (compact, graph) = row_of(theme, true, Some(load(21.4)), 1280);
+            assert_eq!(compact.len(), without.len() + "21.4".len(), "{theme:?}");
+            let last = (compact.iter())
+                .filter(|glyph| glyph.color == red)
+                .map(|glyph| glyph.x)
+                .max()
+                .unwrap();
+            if theme == MonitorTheme::Fill {
+                continue;
+            }
+            assert!(graph.unwrap().0 > last, "{theme:?}");
+            // A compact card leaves the load out rather than leave the graph
+            // less room than the load takes.
+            let mut hidden = false;
+            for width in (300..=1280).step_by(20) {
+                let (glyphs, graph) = row_of(theme, true, Some(load(21.4)), width);
+                let reds = glyphs.iter().filter(|glyph| glyph.color == red);
+                let ends = reds.map(|glyph| (glyph.x, glyph.x + glyph.bitmap.width as i32));
+                let span = ends.reduce(|(left, right), (x, end)| (left.min(x), right.max(end)));
+                match span {
+                    Some((left, right)) => {
+                        let (_, room) = graph.unwrap();
+                        assert!(room as i32 >= right - left, "{theme:?} {width}");
+                    }
+                    None => hidden = true,
+                }
+            }
+            assert!(hidden, "{theme:?}");
+        }
     }
 
     // Exercises the values that the cards write.

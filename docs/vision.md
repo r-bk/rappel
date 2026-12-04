@@ -1152,7 +1152,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
 ## 13. System monitor
 
 - **Metrics:**
-  - CPU usage in total, with an optional per-core strip
+  - CPU usage in total, with an optional per-core strip, and the load
+    average
   - memory and swap
   - network receive and send rates, over interfaces backed by a device
     (`/sys/class/net/<if>/device` exists), so that bridges, veth pairs and

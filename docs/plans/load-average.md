@@ -28,7 +28,8 @@ One pull request:
    1-minute load follow the label. The load takes the ink, or the second
    or third color of CPU once its share of the CPUs reaches `warning` or
    `critical`. It is the first to go when the line has no room. When
-   compact, the load follows the value, without `LOAD`.
+   compact, the load follows the value, without `LOAD`, and goes when it
+   would leave the graph less room than itself.
 4. **ui: show the load average in the list of the CPU card.** On the CPU
    tab a block above the programs holds the load over 1, 5 and 15
    minutes, the count of CPUs and the threads that run now, as the
@@ -57,6 +58,9 @@ in the mockups.
 ## Hidden behaviour changes
 
 - The sampler reads one more file at each sample while CPU shows.
+- The CPU label of the fill theme goes from a card too narrow for it, as
+  the other labels do, since it is fitted with the load now. Until now
+  it stayed.
 - A list on its CPU tab samples the CPU share and the load though the
   CPU card does not show.
 
@@ -64,7 +68,7 @@ in the mockups.
 
 - [x] Plan
 - [x] The load read by the sampler
-- [ ] The load in the CPU card
+- [x] The load in the CPU card
 - [ ] The load in the list of the CPU card
 - [ ] The load sampled for the list
 - [ ] Changelog
