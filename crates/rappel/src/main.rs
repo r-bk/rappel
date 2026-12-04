@@ -2047,9 +2047,8 @@ fn run(
             let place = (area.x, area.y);
             let size = (area.width, area.height);
             let fonts = (&mut ui_fonts, &mut fonts);
-            scene
-                .strips
-                .push(monitor.view.row(fonts, scale, place, size)?);
+            monitor.view.lay_out(fonts, scale, place, size)?;
+            scene.strips.push(monitor.view.row());
         }
         let border = theme.tab_bar.line;
         let edges = frame.lines().map(|line| {
