@@ -4,9 +4,10 @@ use rappel_sysmon::Card;
 use rappel_text::Error;
 
 use super::{
-    Font, Frame, ITEMS, Labels, Look, Out, TopStyle, Units, Values, after_line, cards, core_bars,
-    faded, fit_labels, gib, memory_parts, memory_unit, mixed, names, pair, rank_hue, rate_in, ring,
-    room, swap_share, top_frames, top_rows, top_share, used_parts, values,
+    Font, Frame, ITEMS, Labels, Line, LoadStyle, Look, Out, Place, TopStyle, Units, Values,
+    after_line, cards, core_bars, faded, fit_labels, gib, load_text, memory_parts, memory_unit,
+    mixed, names, pair, rank_hue, rate_in, ring, room, swap_share, top_frames, top_rows, top_share,
+    used_parts, values,
 };
 use crate::{Clip, FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
 
@@ -61,6 +62,11 @@ const COMPACT_VALUE: Font = Font {
     style: FontStyle::Bold,
 };
 const ROW: Font = Font {
+    mono: false,
+    px: 10.5,
+    style: FontStyle::Bold,
+};
+const LOAD_VALUE: Font = Font {
     mono: false,
     px: 10.5,
     style: FontStyle::Bold,
@@ -395,8 +401,6 @@ fn label(look: &Look, out: &mut Out, text: &str, (x, right): (i32, bool), place:
     run
 }
 
-type Place = ((i32, i32), (i32, i32));
-
 fn big(look: &Look, out: &mut Out, card: Card, x: i32, place: Place) -> usize {
     let run = out.texts.run(x, false, place.0, place.1);
     let style = Values {
@@ -430,15 +434,29 @@ fn text(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) -> O
             long,
             short,
             value,
+            load: None,
             room: inner.width,
             sub: None,
         });
     }
     if card == Card::Cpu {
-        label(look, out, names(look, card).0, (inner.x, false), head);
+        let long = label(look, out, names(look, card).0, (inner.x, false), head);
+        let short = out.texts.run(inner.x, false, head.0, head.1);
+        let value = out.texts.run(inner.right(), true, head.0, head.1);
         let row = frame.rows(look.scale, (17.0, 26.0));
         big(look, out, card, inner.x, ((row.y, row.height), bounds));
-        return None;
+        let style = LoadStyle {
+            label: Some((LABEL, look.shade(0.6), LABEL.px * TRACKING * look.scale)),
+            value: LOAD_VALUE,
+        };
+        return Some(Labels {
+            long,
+            short,
+            value,
+            load: load_text(look, out, card, head, style),
+            room: inner.width,
+            sub: None,
+        });
     }
     let first = rate_rows(look, out, card, frame, inner);
     let (long, short) = names(look, card);
@@ -448,6 +466,7 @@ fn text(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) -> O
         long,
         short,
         value: first,
+        load: None,
         room: inner.width,
         sub: None,
     })
@@ -521,6 +540,7 @@ fn memory_text(look: &Look, out: &mut Out, frame: Frame, inner: Frame) -> Memory
             long,
             short,
             value: runs[0],
+            load: None,
             room: right - inner.x,
             sub: None,
         },
@@ -529,13 +549,7 @@ fn memory_text(look: &Look, out: &mut Out, frame: Frame, inner: Frame) -> Memory
     }
 }
 
-fn compact_text(
-    look: &Look,
-    out: &mut Out,
-    card: Card,
-    frame: Frame,
-    inner: Frame,
-) -> (usize, usize) {
+fn compact_text(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) -> Line {
     let place = ((frame.y, frame.height), (inner.x, inner.right()));
     let label = label(look, out, names(look, card).1, (inner.x, false), place);
     let value = out.texts.run(inner.x, false, place.0, place.1);
@@ -547,5 +561,10 @@ fn compact_text(
         marks: (4.0, 1.0),
     };
     values(look, out, card, style);
-    (label, value)
+    let style = LoadStyle {
+        label: None,
+        value: LOAD_VALUE,
+    };
+    let load = load_text(look, out, card, place, style);
+    Line { label, value, load }
 }

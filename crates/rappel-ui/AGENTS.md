@@ -273,7 +273,13 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   - CPU shows the share of busy time over the history, in the first color
     of `MonitorColors::cpu`, the second from `warning` up and the third
     from `critical` up, by the height in the graph; with `per-core`, a
-    strip of a bar per core, in the color of its load.
+    strip of a bar per core, in the color of its load. `LOAD` and the
+    load average over 1 minute follow the label, the load in the ink, or
+    in the second or third color once its share of the CPUs reaches
+    `warning` or `critical`, with two decimals below 10, one below 100
+    and none from there. The load is the first text to go when the line
+    has no room. When compact it follows the value, without `LOAD`, and
+    goes when it would leave the graph less room than itself.
   - Memory shows used over total in the unit of the total, a bar of used,
     of the cache that the kernel can give back (`MemAvailable` less
     `MemFree`) and of free, whose used part turns to the colors of the
@@ -318,10 +324,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     network and disk, 1.4 px with a glow of 3 px when compact, over a fill
     from 50% at the line to 6% at the base. Labels are 10.5 px bold,
     spaced by 0.08 em, at 60%, values 15 px bold in the ink, 13 px when
-    compact, units 11 px at 62%, and the text under the memory bars 10.5
-    px at 55%. The top card has a dot too, and rows of 10 px text, the
-    values bold, the counts at 50%, each over a bar of the hue at 40%
-    over the surface with corners of 2 px.
+    compact, units 11 px at 62%, the text under the memory bars 10.5 px
+    at 55%, and the load 12 px bold, its label at 40%. The top card has
+    a dot too, and rows of 10 px text, the values bold, the counts at
+    50%, each over a bar of the hue at 40% over the surface with corners
+    of 2 px.
   - `led`: cards sunk into the panel, the background darkened by 40%
     black, or by 6% of the ink in the light scheme, with corners of 6
     px, 5 px when compact. Graphs are cells of 4 by 2 px with gaps of 1
@@ -332,11 +339,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     of the levels past them, and a core lights its whole segment from
     10% up. Labels are 10 px bold, spaced by 0.12 em, at 50%, values in
     the monospace font 17 px bold, 14 px when compact, units 12 px at
-    60%, and the text under the memory bars 11.5 px at 55%. The top card
-    gives each program a meter of 10 segments, 54 by 6 px, between its
-    name and a value 36 px wide, in the monospace font at 11 px, and
-    leaves the meter out when it would leave the name less room than
-    itself.
+    60%, the text under the memory bars 11.5 px at 55%, and the load in
+    the monospace font 12 px bold, its label at 36%. The top card gives
+    each program a meter of 10 segments, 54 by 6 px, between its name
+    and a value 36 px wide, in the monospace font at 11 px, and leaves
+    the meter out when it would leave the name less room than itself.
   - `fill`: cards 6 px apart with corners of 10 px, 6 px when compact,
     tinted with the color of the metric at 12%, CPU with that of its
     level at 13%, or at 24% with an edge of 1.5 px at 75% from `critical`
@@ -357,9 +364,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     0.12 em, at 82%, the values of CPU and memory 22 px bold with units of
     13 px at 75%, those of network and disk 13.5 px bold on a line each
     with units of 10.5 px, the text on the right of memory 10 px bold at
-    85%, and compact values 12.5 px bold. The top card is tinted with
-    its hue, and its bars are solid graphs from its left edge at 75%,
-    under rows of 10.5 px bold text.
+    85%, compact values 12.5 px bold, and the load 10.5 px bold, its
+    label at 60%. The top card is tinted with its hue, and its bars are
+    solid graphs from its left edge at 75%, under rows of 10.5 px bold
+    text.
 - `MonitorListView` draws the list that a card opens
   (`docs/plans/sysmon.md`, step 8) as a popup of two rows, its frame and
   its content. The frame is 470 px wide with corners of 12 px, in the
