@@ -349,12 +349,16 @@ The binary (vision 6.1): it wires the library crates together. The root
   system monitor panel (`SystemMonitor` in `sysmon.rs`). The terminal
   gives the panel its room (`Frame::panel`) on the side that `side`
   names, by default on the anchored edge of the band and at the top of a
-  window, and the first and the minimum size of a window grow by it. The
-  main loop samples on a deadline that it adds to the others, only while
-  the panel shows and rappel is visible, or always with
-  `sample-while-hidden #true`, and draws again after a sample only while
-  the panel shows. Sampling that starts again after a pause clears the
-  history. The pointer does nothing over the panel.
+  window, and the first and the minimum size of a window grow by it. A
+  thread of its own samples (`Sampling` in `sampling.rs`), only while the
+  panel shows and rappel is visible, or always with
+  `sample-while-hidden #true`, and wakes the main loop with each sample,
+  which draws again only while the panel shows. Sampling that starts
+  again after a pause clears the history, resets the sampler and drops
+  the samples of before the pause that the main loop has not taken. A
+  change of the cards or of the cores samples at once, and a change of
+  the interval counts it from the last sample. The pointer does nothing
+  over the panel.
 - While Ctrl is held over the grid with no popup open, the link under the
   pointer (`Terminal::hover_link`) is underlined, the pointer turns into a
   hand, and an OSC 8 link shows its URI in a tooltip by the pointer

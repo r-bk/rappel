@@ -276,15 +276,21 @@ Until step 9 shows the top card, `cards` takes and prints the other four.
 
 ### Sampling
 
-- A deadline of the main loop, set only while the panel shows and rappel
-  is visible, or always with `sample-while-hidden #true`. A sample took
-  a median of 70 us over 2000 samples on the maintainer's machine, with
-  22 cores, in a release build, so it needs no thread of its own until
-  step 9, which moves it to the thread of the scan of the programs.
+- A thread of its own, from step 9, samples only while the panel shows
+  and rappel is visible, or always with `sample-while-hidden #true`, and
+  hands each reading to the main loop, which it wakes. While nothing is
+  sampled it waits without a timeout. Until step 9 the main loop sampled
+  on a deadline of its own: a sample took a median of 70 us over 2000
+  samples on the maintainer's machine, with 22 cores, in a release
+  build, which needed no thread before the scan of the programs (step
+  7).
 - Sampling that starts again after a pause clears the history, since a
   graph that joined the samples across the pause would show a time that
   was not measured. The first sample is taken at once; rates show from
-  the second one.
+  the second one. The main loop drops the readings of before the pause
+  that it had not taken yet.
+- A change of what to read, the cards or the cores, samples at once, and
+  a change of the interval counts it from the last sample.
 
 ## Top programs
 
@@ -321,7 +327,7 @@ opens its list like on any other card.
 | Hidden by default                                    | The maintainer's choice: an upgrade would otherwise shrink every terminal by the panel                                                                                                                                                                                                                                                                                                                                              |
 | One `system-monitor` group, at the top level         | Every setting of the panel is found in one place, its size and side included, rather than split between it and `appearance`                                                                                                                                                                                                                                                                                                         |
 | A graph shape of its own in `rappel-render`          | The maintainer's choice: vision 13 asks for a filled area under a line, and columns of rectangles would give a stepped edge                                                                                                                                                                                                                                                                                                         |
-| Sampling on the main thread until step 9             | A sample takes about 70 us; a thread would add a wakeup and a channel for it, which the scan of the programs needs from step 9                                                                                                                                                                                                                                                                                                      |
+| A change of what to read samples at once             | Memory then shows at once, and a share or a rate, which takes two samples, one interval later rather than up to two, which is up to two minutes                                                                                                                                                                                                                                                                                     |
 | No wakeups while hidden unless `sample-while-hidden` | Vision 17: a hidden rappel has no wakeups of its own                                                                                                                                                                                                                                                                                                                                                                                |
 | A pause clears the history                           | A graph that joined samples across a pause would show a time that was not measured                                                                                                                                                                                                                                                                                                                                                  |
 | Network over interfaces with a `device` link         | Vision 13: bridges, veth pairs and tunnels would count the same traffic again                                                                                                                                                                                                                                                                                                                                                       |
