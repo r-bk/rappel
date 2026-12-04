@@ -5,8 +5,8 @@ use rappel_text::Error;
 
 use super::{
     Font, Frame, ITEMS, Labels, Look, Out, TopStyle, Units, Values, after_line, cards, core_bars,
-    faded, fit_labels, gib, memory_parts, memory_unit, mixed, names, pair, rank_hue, rate, room,
-    swap_share, top_frames, top_rows, top_share, used_parts, values,
+    faded, fit_labels, gib, memory_parts, memory_unit, mixed, names, pair, rank_hue, rate, ring,
+    room, swap_share, top_frames, top_rows, top_share, used_parts, values,
 };
 use crate::{Clip, FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
 
@@ -109,6 +109,7 @@ pub(super) fn lay_out(
             },
             solid: solid.clone(),
         };
+        ring(look, out, card, frame, radius);
         surface(look, out, card, &plate, radius);
         let cores = shapes(look, out, card, &plate);
         if !matches!(card, Card::Memory | Card::Top) {

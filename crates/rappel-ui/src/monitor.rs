@@ -128,6 +128,7 @@ struct Shown {
     look: MonitorLook,
     colors: MonitorColors,
     side: MonitorSide,
+    open: Option<(Card, MonitorRank)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,6 +173,7 @@ struct Look<'a> {
     look: MonitorLook,
     colors: &'a MonitorColors,
     data: &'a Data,
+    open: Option<(Card, Rgba)>,
 }
 
 impl Look<'_> {
@@ -293,6 +295,7 @@ pub struct MonitorView {
     look: MonitorLook,
     colors: MonitorColors,
     side: MonitorSide,
+    open: Option<(Card, MonitorRank)>,
     data: Data,
     damaged: bool,
     shown: Option<Shown>,
@@ -306,6 +309,7 @@ impl MonitorView {
             look,
             colors,
             side: MonitorSide::Top,
+            open: None,
             data: Data::default(),
             damaged: true,
             shown: None,
@@ -332,6 +336,10 @@ impl MonitorView {
 
     pub fn set_side(&mut self, side: MonitorSide) {
         self.side = side;
+    }
+
+    pub fn set_open(&mut self, open: Option<(Card, MonitorRank)>) {
+        self.open = open;
     }
 
     pub fn card_at(&self, (x, y): (i32, i32)) -> Option<(Card, Area)> {
@@ -391,6 +399,7 @@ impl MonitorView {
             look: self.look,
             colors: self.colors,
             side: self.side,
+            open: self.open,
         };
         self.top = top;
         let damaged = self.damaged || self.shown != Some(shown);
@@ -452,6 +461,7 @@ impl MonitorView {
             look: self.look,
             colors: &self.colors,
             data: &self.data,
+            open: (self.open).map(|(card, tab)| (card, list_hue(&self.colors, card, tab))),
         };
         let panel = Frame {
             x: 0,
@@ -697,6 +707,23 @@ fn names(look: &Look, card: Card) -> (&'static str, &'static str) {
             MonitorRank::Disk => ("TOP \u{b7} DISK", "TOP"),
         },
     }
+}
+
+fn list_hue(colors: &MonitorColors, card: Card, tab: MonitorRank) -> Rgba {
+    match card {
+        Card::Network => colors.received,
+        _ => rank_hue(colors, tab),
+    }
+}
+
+fn ring(look: &Look, out: &mut Out, card: Card, frame: Frame, radius: i32) {
+    let Some((_, hue)) = look.open.filter(|&(open, _)| open == card) else {
+        return;
+    };
+    let line = look.px(LINE).max(1);
+    let at = (frame.x - line, frame.y - line);
+    let size = (frame.width + 2 * line, frame.height + 2 * line);
+    out.layer.rounded(at, size, radius + line, hue);
 }
 
 fn font_size(fonts: &Fonts, scale: f64, font: Font) -> f64 {
@@ -1560,6 +1587,65 @@ mod tests {
         );
     }
 
+    // Exercises the ring around the card whose list is open.
+    // Simulates the four cards in a panel 1280 px wide in each theme, with
+    // the list of the CPU card open on the CPU tab, then on the memory
+    // tab, then the list of the network card; skipped when fontconfig is
+    // missing.
+    #[test]
+    fn rings_the_open_card() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let colors = colors(ColorScheme::Dark);
+        let history = history(&[0.2, 0.5], &[], 8 * GIB);
+        let themes = [
+            (MonitorTheme::Glow, 10),
+            (MonitorTheme::Led, 6),
+            (MonitorTheme::Fill, 10),
+        ];
+        for (theme, radius) in themes {
+            let look = MonitorLook {
+                theme,
+                ..MonitorLook::default()
+            };
+            let mut view = view(look, &history, &options(false));
+            let mut fills = |view: &mut MonitorView, color: Rgba| {
+                let row = view
+                    .row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+                    .unwrap();
+                (row.damaged, fills_of(&row, color))
+            };
+            // The ring lies 1 px outside the card, its corners 1 px wider,
+            // so that the middle of its rounded box spans the full height.
+            let ring = |area: Area| {
+                let radius = radius + 1;
+                let x = area.x - 1 + radius;
+                let width = area.width + 2 - 2 * radius as u32;
+                (x, area.y - 1, width, area.height + 2)
+            };
+            // With no list open no card has a ring.
+            let (_, none) = fills(&mut view, colors.cpu[0]);
+            let (_, cpu) = view.card_at((20, 20)).unwrap();
+            let (_, network) = view.card_at((600, 20)).unwrap();
+            assert!(!none.contains(&ring(cpu)), "{theme:?}");
+            // The CPU card rings in teal on the CPU tab.
+            view.set_open(Some((Card::Cpu, MonitorRank::Cpu)));
+            let (damaged, teal) = fills(&mut view, colors.cpu[0]);
+            assert!(damaged);
+            assert!(teal.contains(&ring(cpu)), "{theme:?} {teal:?}");
+            // On the memory tab the ring turns violet.
+            view.set_open(Some((Card::Cpu, MonitorRank::Memory)));
+            let (_, violet) = fills(&mut view, colors.memory);
+            assert!(violet.contains(&ring(cpu)), "{theme:?} {violet:?}");
+            // The network card rings in the blue of received, whatever
+            // the tab.
+            view.set_open(Some((Card::Network, MonitorRank::Disk)));
+            let (_, blue) = fills(&mut view, colors.received);
+            assert!(blue.contains(&ring(network)), "{theme:?} {blue:?}");
+        }
+    }
+
     // Exercises the places of the cards along the panel.
     // Simulates the four cards in a panel 1280 px wide at scale 1, two
     // cards at scale 2, and a panel too short for them.
@@ -1576,6 +1662,7 @@ mod tests {
             look: MonitorLook::default(),
             colors: &colors,
             data: &data,
+            open: None,
         };
         let panel = Frame {
             x: 0,
