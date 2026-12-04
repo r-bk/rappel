@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 use crate::Options;
 
@@ -35,8 +35,23 @@ pub struct Reading {
     pub disk: Option<Io>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Program {
+    pub name: Arc<str>,
+    pub processes: u32,
+    pub cpu: Option<f32>,
+    pub memory: u64,
+    pub disk: Option<Io>,
+}
+
 pub trait Sampler {
     fn read(&mut self, options: &Options, now: Instant, reading: &mut Reading);
 
     fn reset(&mut self);
+
+    fn read_programs(&mut self, _now: Instant, programs: &mut Vec<Program>) {
+        programs.clear();
+    }
+
+    fn forget_programs(&mut self) {}
 }

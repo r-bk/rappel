@@ -9,7 +9,7 @@ use std::{
 
 use tracing::warn;
 
-use crate::{Card, Io, Memory, Options, Reading, Sampler, Traffic};
+use crate::{Card, Io, Memory, Options, Program, Reading, Sampler, Traffic, programs::Programs};
 
 const SECTOR: u64 = 512;
 const KIB: u64 = 1024;
@@ -28,6 +28,7 @@ pub struct LinuxSampler {
     cores: Vec<Ticks>,
     interfaces: Devices,
     disks: Devices,
+    programs: Programs,
 }
 
 impl LinuxSampler {
@@ -46,6 +47,7 @@ impl LinuxSampler {
             cores: Vec::new(),
             interfaces: Devices::new(sys.join("class/net")),
             disks: Devices::new(sys.join("block")),
+            programs: Programs::new(proc),
         }
     }
 
@@ -141,6 +143,18 @@ impl Sampler for LinuxSampler {
         self.cores.clear();
         self.interfaces.forget();
         self.disks.forget();
+        self.programs.forget();
+    }
+
+    fn read_programs(&mut self, now: Instant, programs: &mut Vec<Program>) {
+        let total = (self.stat.read(&mut self.buffer))
+            .and_then(|text| cpu_lines(text).next())
+            .map(|(_, ticks)| ticks.total);
+        self.programs.read(now, total, programs);
+    }
+
+    fn forget_programs(&mut self) {
+        self.programs.forget();
     }
 }
 
@@ -188,7 +202,7 @@ impl Source {
     }
 }
 
-fn read_all(file: &File, buffer: &mut Vec<u8>) -> std::io::Result<usize> {
+pub(crate) fn read_all(file: &File, buffer: &mut Vec<u8>) -> std::io::Result<usize> {
     let mut len = 0;
     loop {
         if len == buffer.len() {
@@ -304,17 +318,17 @@ fn disks(text: &[u8]) -> impl Iterator<Item = (&[u8], u64, u64)> + Clone {
     })
 }
 
-fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> + Clone {
+pub(crate) fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> + Clone {
     text.split(|&byte| byte == b'\n')
         .filter(|line| !line.is_empty())
 }
 
-fn words(text: &[u8]) -> impl Iterator<Item = &[u8]> + Clone {
+pub(crate) fn words(text: &[u8]) -> impl Iterator<Item = &[u8]> + Clone {
     text.split(u8::is_ascii_whitespace)
         .filter(|word| !word.is_empty())
 }
 
-fn number(word: &[u8]) -> Option<u64> {
+pub(crate) fn number(word: &[u8]) -> Option<u64> {
     if word.is_empty() {
         return None;
     }
@@ -707,6 +721,38 @@ docker0:  500000    10    0    0    0     0          0         0   500000     10
         );
         let network = reading.network.unwrap();
         assert_eq!((network.received, network.sent), (30.0, 10.0));
+    }
+
+    // Exercises the scan of programs through the sampler.
+    // Simulates a process scanned twice, then the sampler reset, as when
+    // sampling starts again after a pause, and the programs forgotten.
+    #[test]
+    fn scans_the_programs_until_a_reset() {
+        let tree = Tree::new("programs");
+        tree.write(
+            "proc/10/stat",
+            "10 (bash) S 1 1 1 0 -1 0 0 0 0 0 100 0 0 0 20 0 1 0 5 1000 1 0\n",
+        );
+        let mut sampler = tree.sampler();
+        let mut programs = Vec::new();
+        let start = Instant::now();
+        let mut scan = |sampler: &mut LinuxSampler, second: u64| {
+            sampler.read_programs(start + Duration::from_secs(second), &mut programs);
+            programs
+                .iter()
+                .map(|program| program.cpu)
+                .collect::<Vec<_>>()
+        };
+        // The second scan gives the share of the process.
+        assert_eq!(scan(&mut sampler, 0), [None]);
+        assert_eq!(scan(&mut sampler, 1), [Some(0.0)]);
+        // A reset forgets the processes, so the next scan has no share.
+        sampler.reset();
+        assert_eq!(scan(&mut sampler, 2), [None]);
+        assert_eq!(scan(&mut sampler, 3), [Some(0.0)]);
+        // So does forgetting the programs alone.
+        sampler.forget_programs();
+        assert_eq!(scan(&mut sampler, 4), [None]);
     }
 
     // Exercises the metrics that the options leave out.
