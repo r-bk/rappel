@@ -424,4 +424,5 @@ opens its list like on any other card.
 - [x] The sampler of programs
 - [x] The lists of the cards
 - [x] The top card and the lists in the app
+- [x] Changelog of the top card and the lists
 - [ ] Checked by hand

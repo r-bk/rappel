@@ -8,12 +8,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **System monitor panel.** A panel of live graphs of CPU, memory,
-  network and disk shows beside the terminal: by default between the
-  terminal and the edge of the screen that the band comes from, or at
-  the top of a window, and on the side that you choose otherwise.
-  `Ctrl+Shift+M` shows and hides it. It is hidden by default, and samples
-  only while it shows, in drop-down mode only while the band shows. Its
-  settings are in the `system-monitor` group, for example:
+  network and disk, and of the programs that use the most of them, shows
+  beside the terminal: by default between the terminal and the edge of
+  the screen that the band comes from, or at the top of a window, and on
+  the side that you choose otherwise. `Ctrl+Shift+M` shows and hides it.
+  It is hidden by default, and samples only while it shows, in drop-down
+  mode only while the band shows.
+
+  A click on a card opens a list by it: the programs that use the most
+  CPU, memory or disk, with tabs to switch between them and the columns
+  of `free` on the memory tab, or the traffic of each network interface
+  from the network card. A click outside the list or `Escape` closes it.
+  The top card shows the three programs that use the most of what you
+  last picked in its list, CPU at first. Disk counts only your own
+  programs, since Linux shows the disk use of a process only to those
+  allowed to trace it.
+
+  The settings of the panel are in the `system-monitor` group, for
+  example:
 
   ```kdl
   system-monitor {
@@ -29,7 +41,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `show` shows the panel at start, and a change of it in the file
     shows or hides it at once.
   - `cards` picks the cards and their order, from `cpu`, `memory`,
-    `network` and `disk`.
+    `network`, `disk` and `top`, all five by default.
   - `per-core` adds the load of each core under the CPU graph.
   - `interval` sets the seconds between samples, from `0.25` to `60`,
     and `history` how many samples a graph spans, from `10` to `600`.
