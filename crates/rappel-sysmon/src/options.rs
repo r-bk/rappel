@@ -7,6 +7,7 @@ const CARDS: &[(&str, Card)] = &[
     ("memory", Card::Memory),
     ("network", Card::Network),
     ("disk", Card::Disk),
+    ("top", Card::Top),
 ];
 const INTERVAL: RangeInclusive<f64> = 0.25..=60.0;
 const HISTORY: RangeInclusive<i64> = 10..=600;
@@ -94,7 +95,7 @@ fn cards(group: &Group<'_>) -> Option<Vec<Card>> {
     }
     if cards.is_empty() {
         if !rejected {
-            last.report("cards takes one or more of cpu, memory, network or disk");
+            last.report("cards takes one or more of cpu, memory, network, disk or top");
         }
         return None;
     }
@@ -118,34 +119,42 @@ mod tests {
     // Simulates a user who never set the system monitor.
     #[test]
     fn reads_the_defaults_from_an_empty_file() {
-        // Every card shows, once a second, over a minute.
+        // Every card shows, the top card last, once a second, over a
+        // minute.
         let (options, problems) = read("");
         assert_eq!(options, Options::default());
         assert!(problems.is_empty());
         assert_eq!(
             options.cards,
-            [Card::Cpu, Card::Memory, Card::Network, Card::Disk]
+            [
+                Card::Cpu,
+                Card::Memory,
+                Card::Network,
+                Card::Disk,
+                Card::Top
+            ]
         );
         assert_eq!(options.interval, Duration::from_secs(1));
         assert_eq!(options.history, 60);
     }
 
     // Exercises every setting of the group.
-    // Simulates a user who wants two cards in their own order, the
-    // cores, a faster sample over a longer history, and samples while
-    // hidden, given as child nodes and the scalars as properties too.
+    // Simulates a user who wants three cards in their own order, the
+    // top card among them, the cores, a faster sample over a longer
+    // history, and samples while hidden, given as child nodes and the
+    // scalars as properties too.
     #[test]
     fn reads_every_setting_in_either_form() {
         // Write the group as child nodes.
         let nested = "system-monitor {
-            cards \"disk\" \"cpu\"
+            cards \"disk\" \"top\" \"cpu\"
             per-core #true
             interval 0.5
             history 120
             sample-while-hidden #true
         }";
         let wanted = Options {
-            cards: vec![Card::Disk, Card::Cpu],
+            cards: vec![Card::Disk, Card::Top, Card::Cpu],
             per_core: true,
             interval: Duration::from_millis(500),
             history: 120,
@@ -155,7 +164,7 @@ mod tests {
         // Write the scalars as properties, with the list as a child node.
         let flat = "system-monitor per-core=#true interval=0.5 history=120 \\
             sample-while-hidden=#true {
-            cards \"disk\" \"cpu\"
+            cards \"disk\" \"top\" \"cpu\"
         }";
         assert_eq!(read(flat), (wanted, vec![]));
     }
@@ -175,7 +184,7 @@ mod tests {
         assert_eq!(options.cards, [Card::Cpu]);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
-            problems[0].contains("cpu, memory, network or disk"),
+            problems[0].contains("cpu, memory, network, disk or top"),
             "{problems:?}"
         );
         // A list given twice keeps the later one.

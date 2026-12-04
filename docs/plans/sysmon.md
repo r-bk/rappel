@@ -272,7 +272,7 @@ system-monitor {
 | `side`                | `"auto"`                                | `top`, `bottom`, `left` or `right`, where the cards stack in a column, in both modes; `auto` takes the anchored edge of the band (8.3) and the top of a window       |
 
 The action `toggle-system-monitor` is bound to `Ctrl+Shift+M` by default.
-Until step 9 shows the top card, `cards` takes and prints the other four.
+Until step 9 showed the top card, `cards` took and printed the other four.
 
 ### Sampling
 
@@ -289,8 +289,9 @@ Until step 9 shows the top card, `cards` takes and prints the other four.
   was not measured. The first sample is taken at once; rates show from
   the second one. The main loop drops the readings of before the pause
   that it had not taken yet.
-- A change of what to read, the cards or the cores, samples at once, and
-  a change of the interval counts it from the last sample.
+- A change of what to read, the cards, the cores or the scan of the
+  programs, samples at once, and a change of the interval counts it from
+  the last sample.
 
 ## Top programs
 
@@ -362,6 +363,8 @@ opens its list like on any other card.
 
 - `Ctrl+Shift+M` no longer reaches the program in the terminal: the
   default binding takes it. `unbind "Ctrl+Shift+M"` gives it back.
+- From step 9 a panel whose `cards` is not set shows the top card as
+  well, and scans the programs at each sample while it shows.
 - Showing or hiding the panel resizes the terminal, so its programs get
   `SIGWINCH`.
 

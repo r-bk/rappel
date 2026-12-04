@@ -1287,6 +1287,7 @@ mod tests {
 
     fn options(per_core: bool) -> Options {
         Options {
+            cards: vec![Card::Cpu, Card::Memory, Card::Network, Card::Disk],
             per_core,
             ..Options::default()
         }

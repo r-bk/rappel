@@ -356,9 +356,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   which draws again only while the panel shows. Sampling that starts
   again after a pause clears the history, resets the sampler and drops
   the samples of before the pause that the main loop has not taken. A
-  change of the cards or of the cores samples at once, and a change of
-  the interval counts it from the last sample. The pointer does nothing
-  over the panel.
+  change of the cards, of the cores or of the scan of the programs
+  samples at once, and a change of the interval counts it from the last
+  sample. While the top card shows
+  in a visible rappel, the thread scans the programs too at each sample,
+  and the main loop hands them to the view; a scan that stops makes the
+  sampler forget the last one. The pointer does nothing over the panel.
 - While Ctrl is held over the grid with no popup open, the link under the
   pointer (`Terminal::hover_link`) is underlined, the pointer turns into a
   hand, and an OSC 8 link shows its URI in a tooltip by the pointer

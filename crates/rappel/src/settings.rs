@@ -86,7 +86,7 @@ term "auto"
 log-level "warn"
 system-monitor {
     show #false
-    cards "cpu" "memory" "network" "disk"
+    cards "cpu" "memory" "network" "disk" "top"
     per-core #false
     interval 1.0
     history 60
