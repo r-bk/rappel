@@ -2,6 +2,7 @@ mod about;
 mod controls;
 mod fonts;
 mod mirror;
+mod monitor;
 mod palette;
 mod popover;
 mod question;
@@ -22,6 +23,7 @@ mod window;
 pub use about::{AboutLine, AboutView};
 pub use controls::{Control, ControlsView};
 pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
+pub use monitor::{MonitorLook, MonitorTheme, MonitorView};
 pub use palette::Palette;
 pub use question::{Question, QuestionHit, QuestionRow, QuestionView, Response};
 pub use scene::{
@@ -36,8 +38,8 @@ pub use tab_menu::{MenuAnchor, MenuHit, MenuItem, TabMenuView};
 pub use tab_name::{NameAnchor, TabNameView};
 pub use terminal::{TerminalView, row_offset};
 pub use theme::{
-    AboutColors, ButtonColors, QuestionColors, SearchColors, StripColors, TabBarColors,
-    TabListColors, Theme,
+    AboutColors, ButtonColors, MonitorColors, QuestionColors, SearchColors, StripColors,
+    TabBarColors, TabListColors, Theme,
 };
 pub use themes::ThemeName;
 pub use tooltip::TooltipView;

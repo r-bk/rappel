@@ -1439,6 +1439,7 @@ name = "rappel-ui"
 version = "0.10.0"
 dependencies = [
  "insta",
+ "rappel-sysmon",
  "rappel-text",
  "rappel-vt",
 ]

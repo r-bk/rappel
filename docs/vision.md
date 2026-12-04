@@ -1161,7 +1161,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
 - **Drawing:**
   - one card per metric, with a filled area under a line, the current value,
     and units that scale automatically
-  - graphs use the accent color
+  - a color per metric, and CPU turns amber and red at high loads
+  - built-in themes that set the look of the cards
   - only the panel is redrawn after a sample
 - **Layout:** in drop-down mode, a strip on the anchored-edge side of the
   band (8.3). In window mode, a configurable side or edge. A shortcut toggles

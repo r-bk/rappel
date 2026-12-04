@@ -6,8 +6,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 
 - No GPU, no windowing and no threads. The only IO is what `rappel-text`
   does to find and read fonts.
-- The workspace crates it depends on are `rappel-text`, `rappel-vt` and,
-  later, `rappel-sysmon` and `rappel-config` (vision 6.2).
+- The workspace crates it depends on are `rappel-text`, `rappel-vt` and
+  `rappel-sysmon`, and later `rappel-config` (vision 6.2).
 - The scene is in device pixels. Colors are straight, not premultiplied;
   `rappel-render` premultiplies them.
 - The scene holds rows, each with its top and the id of its row in the
@@ -250,6 +250,58 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   three shadows and an outline inside its edge. The card keeps only the
   ring of 1 px of its shadows, since only the frame of a popup casts
   shadows.
+- `MonitorView` lays out the panel of the system monitor
+  (`docs/plans/sysmon.md`, step 4) as one row of the scene, so that a
+  sample damages that row alone (vision 13). The binary gives it the
+  history and the options of `rappel-sysmon` after each sample, the look,
+  the colors of `Theme::monitor`, whether the panel lies below the
+  terminal, and two fonts, of the interface and monospace. The panel is 64
+  px tall, or 32 px when compact, with a line of 1 px in the border color
+  along the edge that meets the terminal, and draws no background of its
+  own, so that the background of the scene, which follows `opacity`,
+  shows through it. Its cards lie along it in the order of `cards`, 8 px
+  from its ends, memory half as wide as the others. Each card has its
+  label, its values and its graph or bars, all in one line when compact,
+  with the label shortened to CPU, MEM, NET or DISK and the graph in the
+  rest of the width; a label that leaves no room for the values is
+  shortened, and then left out. Text takes sizes in px of its own,
+  whatever the size of the fonts, and the view sets each size once per
+  layout, since `Fonts` keeps one size at a time.
+  - CPU shows the share of busy time over the history, in the first color
+    of `MonitorColors::cpu`, the second from `warning` up and the third
+    from `critical` up, by the height in the graph; with `per-core`, a
+    strip of a bar per core, in the color of its load.
+  - Memory shows used over total in the unit of the total, a bar of used,
+    of the cache that the kernel can give back (`MemAvailable` less
+    `MemFree`) and of free, whose used part turns to the colors of the
+    levels past them, a bar of used swap when there is swap, and the
+    available memory and the swap as text, the swap left out when the two
+    do not fit side by side.
+  - Network and disk show a mirrored graph: received or read grows up to
+    the middle, sent or written down from it, both up to the largest rate
+    of the history rounded up to 1, 2 or 5 of its unit, at least 1 KiB/s,
+    so that the scale moves in steps.
+  - Values scale in steps of 1024, B, KiB, MiB, GiB and TiB, whole in
+    bytes or from 10 up and with one decimal below, and a value that the
+    first sample lacks is a dash. A graph keeps 1 px above its top and
+    scales its levels alike.
+  - `glow`: cards with corners of 10 px, 7 px when compact, a surface of
+    the ink at 4% over the background of the palette, and a border of 1
+    px in the color of the metric at 28%, at 62% for CPU from `critical`
+    up. The CPU card and its dot take the color of the level of the
+    newest share. Lines are 1.8 px wide with a glow of 5 px, of 4 px for
+    network and disk, 1.4 px with a glow of 3 px when compact, over a fill
+    from 50% at the line to 6% at the base. Labels are 10.5 px bold,
+    spaced by 0.08 em, at 60%, values 15 px bold in the ink, 13 px when
+    compact, units 11 px at 62%, and the text under the memory bars 10.5
+    px at 55%.
+- `Theme::monitor` gives the panel a color per metric: teal for CPU,
+  amber and red for its levels, violet for memory, blue and orange for
+  received and sent, green and pink for read and written. The light
+  scheme takes darker steps of the same hues. Inside each card the colors
+  stay at least 12 apart in OKLab (x100) under simulated protanopia,
+  deuteranopia and tritanopia, and in the light scheme they keep a
+  contrast of 3:1 against the surface.
 - The tab bar and the tab list place no more of a title than fits, as the
   strip does, and a title cut short fades out over its last 18 px, as
   libadwaita's tabs do. They look at no more characters of a title than
