@@ -29,7 +29,9 @@ One pull request:
    or third color of CPU once its share of the CPUs reaches `warning` or
    `critical`. It is the first to go when the line has no room. When
    compact, the load follows the value, without `LOAD`, and goes when it
-   would leave the graph less room than itself.
+   would leave the graph less room than itself. A commit of its own adds
+   the load to the comment of `warning` and `critical` that
+   `rappel config defaults` prints.
 4. **ui: show the load average in the list of the CPU card.** On the CPU
    tab a block above the programs holds the load over 1, 5 and 15
    minutes, the count of CPUs and the threads that run now, as the

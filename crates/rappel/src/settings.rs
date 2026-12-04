@@ -195,8 +195,9 @@ system-monitor {
     // the card, with the value large over them.
     theme "glow"
 
-    // The percent of CPU, of a core or of used memory above which it
-    // turns amber and red, from 1 to 100, critical above warning.
+    // The percent of CPU, of a core, of used memory or of the load per
+    // CPU above which it turns amber and red, from 1 to 100, critical
+    // above warning.
     warning 70
     critical 90
 
