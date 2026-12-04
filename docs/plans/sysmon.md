@@ -15,7 +15,7 @@ hidden rappel samples nothing unless `sample-while-hidden` asks for it.
 
 ## What
 
-Ten steps in five pull requests, stacked.
+Ten steps in seven pull requests, stacked.
 
 1. **docs: add the plan.** This file. Vision 21 moves the panel from
    Later to M8.
@@ -24,7 +24,8 @@ Ten steps in five pull requests, stacked.
    history rings, and its own `AGENTS.md`. It depends on `rappel-config`
    for its options and on `tracing` for its warnings, and on nothing
    else: the standard library reads the files. Its options read `cards`
-   with the four cards of the machine; `top` joins them in step 7.
+   with the four cards of the machine; the top card joins them in step
+   8, and `cards` takes it in step 9.
    - The files open at their first read, and one that does not open is
      tried again at the next sample. Then they stay open and are read
      again with `FileExt::read_at` into a buffer of the sampler, which
@@ -169,16 +170,21 @@ Ten steps in five pull requests, stacked.
    `toggle-system-monitor` action. Vision 8.3, 13 and 15 change with it.
 6. **changelog: record the system monitor panel.**
 7. **sysmon: add the sampler of programs.** While the top card shows or
-   a list is open, it reads `stat`, `statm` and `io` of every
-   `/proc/<pid>` at each sample and groups the
+   a list is open, it reads `stat` of every `/proc/<pid>` at each
+   sample, and `io` of the user's own processes, and groups the
    processes by program name: CPU as a share of all cores between two
    scans, memory as the sum of their resident memory, disk as the rates
-   of read and written bytes, of the user's own processes only. The name
-   is left to this step: `comm` is cut at 15 bytes
+   of read and written bytes, of the user's own processes only. Kernel
+   threads stay out. A program takes the name `comm`, which the kernel
+   cuts at 15 bytes
    ([proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)).
-   A scan reads three files of every process, so this step measures it;
-   if it takes too long for the main thread, it moves to a thread of its
-   own.
+   Scans one second apart, as the panel takes them, took a median of 4.4
+   ms, 5.6 ms at the 90th percentile and 6.2 ms at most, over 90 scans of
+   523 processes, 334 of them kernel threads, on the maintainer's
+   machine, with 22 cores, in a release build; back to back, with the
+   caches warm, a median of 1.1 ms. So step 9 moves the sampler to a
+   thread of its own, which takes both the sample of the machine and the
+   scan (the maintainer, 2026-12-04).
 8. **ui: add the top card and the lists of the cards.** The top card
    shows the three programs that use the most CPU, memory or disk, each
    with a bar, in the look of the theme (the maintainer, 2026-12-04). A
@@ -188,12 +194,14 @@ Ten steps in five pull requests, stacked.
    The tab last picked in the list of the top card sets what the card
    ranks by, CPU at first.
 9. **app: show the top card and open the lists.** The `top` card, the
-   click, the scan while the top card shows or a list is open, and
-   closing the list.
+   click, and closing the list. The sampler moves to a thread of its
+   own, which samples the machine, scans the programs while the top card
+   shows or a list is open, and sends each reading to the main loop.
+   Vision 7 lists the thread.
 10. **changelog: record the top card and the lists of the cards.**
 
 Steps 1 and 2 are the first pull request, 3 the second, 4 the third, 5
-and 6 the fourth, and 7 to 10 the fifth.
+and 6 the fourth, 7 the fifth, 8 the sixth, and 9 and 10 the seventh.
 
 ### Settings
 
@@ -235,7 +243,8 @@ Until step 9 shows the top card, `cards` takes and prints the other four.
 - A deadline of the main loop, set only while the panel shows and rappel
   is visible, or always with `sample-while-hidden #true`. A sample took
   a median of 70 us over 2000 samples on the maintainer's machine, with
-  22 cores, in a release build, so it needs no thread of its own.
+  22 cores, in a release build, so it needs no thread of its own until
+  step 9, which moves it to the thread of the scan of the programs.
 - Sampling that starts again after a pause clears the history, since a
   graph that joined the samples across the pause would show a time that
   was not measured. The first sample is taken at once; rates show from
@@ -253,7 +262,9 @@ What Linux offers without privileges (verified):
   ([proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html));
   every `/proc/<pid>` is visible unless `/proc` is mounted with `hidepid`
   ([proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html)).
-- Memory: resident set size, field 2 of `/proc/<pid>/statm`, in pages
+- Memory: resident set size, field 24 of `/proc/<pid>/stat`, in pages
+  ([proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)),
+  as in field 2 of `statm`
   ([proc_pid_statm(5)](https://man7.org/linux/man-pages/man5/proc_pid_statm.5.html)).
 - Disk: `/proc/<pid>/io`, behind `PTRACE_MODE_READ_FSCREDS`
   ([proc_pid_io(5)](https://man7.org/linux/man-pages/man5/proc_pid_io.5.html)),
@@ -269,34 +280,38 @@ opens its list like on any other card.
 
 ## Decisions and their reasons
 
-| Decision                                             | Reason                                                                                                                                                                                                                                                                                                         |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hidden by default                                    | The maintainer's choice: an upgrade would otherwise shrink every terminal by the panel                                                                                                                                                                                                                         |
-| One `system-monitor` group, at the top level         | Every setting of the panel is found in one place, its size and side included, rather than split between it and `appearance`                                                                                                                                                                                    |
-| A graph shape of its own in `rappel-render`          | The maintainer's choice: vision 13 asks for a filled area under a line, and columns of rectangles would give a stepped edge                                                                                                                                                                                    |
-| Sampling on the main thread                          | A sample takes about 70 us; a thread would add a wakeup and a channel for it                                                                                                                                                                                                                                   |
-| No wakeups while hidden unless `sample-while-hidden` | Vision 17: a hidden rappel has no wakeups of its own                                                                                                                                                                                                                                                           |
-| A pause clears the history                           | A graph that joined samples across a pause would show a time that was not measured                                                                                                                                                                                                                             |
-| Network over interfaces with a `device` link         | Vision 13: bridges, veth pairs and tunnels would count the same traffic again                                                                                                                                                                                                                                  |
-| Disk over whole disks with a `device` link           | Partitions, device-mapper and md devices would count the I/O of their disks again                                                                                                                                                                                                                              |
-| Used memory is `MemTotal` minus `MemAvailable`       | The kernel's own estimate of what programs can still take ([proc_meminfo(5)](https://man7.org/linux/man-pages/man5/proc_meminfo.5.html))                                                                                                                                                                       |
-| Mirrored graphs for network and disk                 | Both directions show in one card, each in a color of its own                                                                                                                                                                                                                                                   |
-| A mirrored card as two graphs                        | A graph then needs one series and the edge it grows from, and each half keeps a color of its own                                                                                                                                                                                                               |
-| A color per metric                                   | The maintainer found one accent too plain (2026-12-03). The two colors inside each card must stay at least 12 apart in OKLab (x100) under simulated protanopia, deuteranopia and tritanopia, on the dark surface, and so must the darker steps of the light scheme, with a contrast of 3:1 against its surface |
-| CPU amber and red at a high load                     | CPU cannot pass 100%, so a high load shows as color, by the height in the graph                                                                                                                                                                                                                                |
-| Three built-in themes: `glow`, `led` and `fill`      | The maintainer's choice (2026-12-03), with more to come; all of them draw with the one graph shape                                                                                                                                                                                                             |
-| Themes built into rappel, none defined by users      | The maintainer's choice (2026-12-04): a new theme will likely need code of its own                                                                                                                                                                                                                             |
-| `theme` inside `system-monitor`                      | The top-level `theme` already names the palette of the terminal (vision 14.1); inside the group it names the look of the panel                                                                                                                                                                                 |
-| `glow` by default                                    | The maintainer's choice (2026-12-04)                                                                                                                                                                                                                                                                           |
-| Top programs in a list from a card                   | The maintainer's choice (2026-12-04) of the two options in the mockups                                                                                                                                                                                                                                         |
-| A top card as well                                   | The maintainer's choice (2026-12-04), after the mockups of A in the three themes                                                                                                                                                                                                                               |
-| `cards` rather than `metrics`                        | The top programs are not a measure of the machine, and the setting names what the panel shows                                                                                                                                                                                                                  |
-| The top card shown by default                        | The maintainer's choice (2026-12-04)                                                                                                                                                                                                                                                                           |
-| `warning` and `critical` as settings                 | The maintainer's choice (2026-12-04)                                                                                                                                                                                                                                                                           |
-| Memory laid out after `free`                         | The maintainer's choice (2026-12-03)                                                                                                                                                                                                                                                                           |
-| Units in steps of 1024                               | `/proc/meminfo` counts in KiB, and one rule for all cards reads the same everywhere                                                                                                                                                                                                                            |
-| `Ctrl+Shift+M` toggles the panel                     | Free among the default bindings, and M for monitor                                                                                                                                                                                                                                                             |
-| `side` in the band too                               | The maintainer asked for it (2026-12-04); `auto`, the default, keeps the panel on the anchored edge of the band, where vision 8.3 lays it out                                                                                                                                                                  |
+| Decision                                             | Reason                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hidden by default                                    | The maintainer's choice: an upgrade would otherwise shrink every terminal by the panel                                                                                                                                                                                                                                                                                                                                              |
+| One `system-monitor` group, at the top level         | Every setting of the panel is found in one place, its size and side included, rather than split between it and `appearance`                                                                                                                                                                                                                                                                                                         |
+| A graph shape of its own in `rappel-render`          | The maintainer's choice: vision 13 asks for a filled area under a line, and columns of rectangles would give a stepped edge                                                                                                                                                                                                                                                                                                         |
+| Sampling on the main thread until step 9             | A sample takes about 70 us; a thread would add a wakeup and a channel for it, which the scan of the programs needs from step 9                                                                                                                                                                                                                                                                                                      |
+| No wakeups while hidden unless `sample-while-hidden` | Vision 17: a hidden rappel has no wakeups of its own                                                                                                                                                                                                                                                                                                                                                                                |
+| A pause clears the history                           | A graph that joined samples across a pause would show a time that was not measured                                                                                                                                                                                                                                                                                                                                                  |
+| Network over interfaces with a `device` link         | Vision 13: bridges, veth pairs and tunnels would count the same traffic again                                                                                                                                                                                                                                                                                                                                                       |
+| Disk over whole disks with a `device` link           | Partitions, device-mapper and md devices would count the I/O of their disks again                                                                                                                                                                                                                                                                                                                                                   |
+| Used memory is `MemTotal` minus `MemAvailable`       | The kernel's own estimate of what programs can still take ([proc_meminfo(5)](https://man7.org/linux/man-pages/man5/proc_meminfo.5.html))                                                                                                                                                                                                                                                                                            |
+| Mirrored graphs for network and disk                 | Both directions show in one card, each in a color of its own                                                                                                                                                                                                                                                                                                                                                                        |
+| A mirrored card as two graphs                        | A graph then needs one series and the edge it grows from, and each half keeps a color of its own                                                                                                                                                                                                                                                                                                                                    |
+| A color per metric                                   | The maintainer found one accent too plain (2026-12-03). The two colors inside each card must stay at least 12 apart in OKLab (x100) under simulated protanopia, deuteranopia and tritanopia, on the dark surface, and so must the darker steps of the light scheme, with a contrast of 3:1 against its surface                                                                                                                      |
+| CPU amber and red at a high load                     | CPU cannot pass 100%, so a high load shows as color, by the height in the graph                                                                                                                                                                                                                                                                                                                                                     |
+| Three built-in themes: `glow`, `led` and `fill`      | The maintainer's choice (2026-12-03), with more to come; all of them draw with the one graph shape                                                                                                                                                                                                                                                                                                                                  |
+| Themes built into rappel, none defined by users      | The maintainer's choice (2026-12-04): a new theme will likely need code of its own                                                                                                                                                                                                                                                                                                                                                  |
+| `theme` inside `system-monitor`                      | The top-level `theme` already names the palette of the terminal (vision 14.1); inside the group it names the look of the panel                                                                                                                                                                                                                                                                                                      |
+| `glow` by default                                    | The maintainer's choice (2026-12-04)                                                                                                                                                                                                                                                                                                                                                                                                |
+| Top programs in a list from a card                   | The maintainer's choice (2026-12-04) of the two options in the mockups                                                                                                                                                                                                                                                                                                                                                              |
+| A top card as well                                   | The maintainer's choice (2026-12-04), after the mockups of A in the three themes                                                                                                                                                                                                                                                                                                                                                    |
+| `cards` rather than `metrics`                        | The top programs are not a measure of the machine, and the setting names what the panel shows                                                                                                                                                                                                                                                                                                                                       |
+| The top card shown by default                        | The maintainer's choice (2026-12-04)                                                                                                                                                                                                                                                                                                                                                                                                |
+| `warning` and `critical` as settings                 | The maintainer's choice (2026-12-04)                                                                                                                                                                                                                                                                                                                                                                                                |
+| Memory laid out after `free`                         | The maintainer's choice (2026-12-03)                                                                                                                                                                                                                                                                                                                                                                                                |
+| Units in steps of 1024                               | `/proc/meminfo` counts in KiB, and one rule for all cards reads the same everywhere                                                                                                                                                                                                                                                                                                                                                 |
+| `Ctrl+Shift+M` toggles the panel                     | Free among the default bindings, and M for monitor                                                                                                                                                                                                                                                                                                                                                                                  |
+| `side` in the band too                               | The maintainer asked for it (2026-12-04); `auto`, the default, keeps the panel on the anchored edge of the band, where vision 8.3 lays it out                                                                                                                                                                                                                                                                                       |
+| One thread for the sample and the scan               | The maintainer's choice (2026-12-04): a scan took a median of 4.4 ms and at most 6.2 ms (step 7), which a keypress would wait behind on the main thread. `LinuxSampler` holds both, so the thread that owns it needs no lock                                                                                                                                                                                                        |
+| Memory of a program from `stat`, not `statm`         | Field 24 of `stat` holds the resident pages too, so a process costs one file less; the page size comes from `AT_PAGESZ` in `/proc/self/auxv` ([getauxval(3)](https://man7.org/linux/man-pages/man3/getauxval.3.html)), which the standard library does not give, and which `rustix::param::page_size` reads too but panics when it cannot ([auxv.rs](https://docs.rs/rustix/1.1.6/src/rustix/backend/linux_raw/param/auxv.rs.html)) |
+| Kernel threads left out                              | They are no programs that the user runs or can stop. Remembering their pids, so that their `stat` is read once, halved the time of a scan                                                                                                                                                                                                                                                                                           |
+| `comm` as the name of a program, not `cmdline`       | Reading `cmdline` takes the lock of the memory map of the process (`get_mm_cmdline` in [base.c](https://github.com/torvalds/linux/blob/v6.12/fs/proc/base.c), `__access_remote_vm` in [memory.c](https://github.com/torvalds/linux/blob/v6.12/mm/memory.c)), so a process stuck with it would stall the scan, and a process sets its `cmdline` to any length                                                                        |
 
 ## Hidden behaviour changes
 
@@ -315,6 +330,14 @@ opens its list like on any other card.
   and disk show no traffic.
 - In window mode the panel samples while the window is minimized too,
   as the cursor blinks there: rappel does not track that state.
+- The memory of a program sums the resident memory of its processes, so
+  pages they share count once for each, and a program can show more
+  than it uses.
+- A process that starts and ends between two scans is not seen.
+- A kernel thread that ends while a new process takes its pid before
+  the next scan hides that process for as long as it runs, since the
+  scan does not read `stat` again for a pid it knows as a kernel thread.
+- A name cut at 15 bytes stays cut, such as `gnome-shell-cal`.
 
 ## To verify by hand
 
@@ -336,6 +359,6 @@ opens its list like on any other card.
 - [x] The panel
 - [x] The app
 - [x] Changelog
-- [ ] The sampler of programs
+- [x] The sampler of programs
 - [ ] The lists of the cards
 - [ ] Checked by hand

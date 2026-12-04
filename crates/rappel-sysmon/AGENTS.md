@@ -55,5 +55,39 @@ add to it.
 - A file that cannot be opened or read leaves its metric out, with one
   warning for the file. It is a value, not an error, so the crate has no
   error type.
+- `Sampler::read_programs` scans the processes and groups them by
+  program, and `Sampler::forget_programs` drops what an earlier scan
+  left, so that a scan after a pause starts over. Its first scan, and the
+  first after `forget_programs` or `reset`, gives no CPU and no disk.
+- A scan reads `/proc/stat` from the file that the CPU card reads, lists
+  `/proc`, and reads `stat` of every process, `io` of those whose `io`
+  opened at their first scan, which are the user's own
+  ([proc_pid_io(5)](https://man7.org/linux/man-pages/man5/proc_pid_io.5.html)).
+  It never reads `cmdline`, which takes the lock of the memory map of
+  the process (`get_mm_cmdline` in
+  [base.c](https://github.com/torvalds/linux/blob/v6.12/fs/proc/base.c),
+  `__access_remote_vm` in
+  [memory.c](https://github.com/torvalds/linux/blob/v6.12/mm/memory.c)),
+  so that a process stuck with that lock cannot stall a scan. The files of a process open at each scan, since processes come
+  and go, and a process whose `stat` cannot be read is left out without
+  a warning, since it may have ended.
+- Kernel threads, with `PF_KTHREAD` in the flags of `stat`
+  ([sched.h](https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h)),
+  are left out, and their pids are remembered while `/proc` lists them,
+  so that their `stat` is read only once.
+- A process counts as new when its pid is new or its start time, field
+  22 of `stat`, changed; a new process adds no CPU and no disk to its
+  first scan. CPU is the ticks of the process, fields 14 and 15, over
+  those of all CPUs in the `cpu` line of `/proc/stat` since the last
+  scan, and the sum of a program stops at 1, since the two counters are
+  read at different times. Memory is field 24 of `stat`, in pages of the size that
+  `AT_PAGESZ` gives in `/proc/self/auxv`
+  ([proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html),
+  [getauxval(3)](https://man7.org/linux/man-pages/man3/getauxval.3.html)).
+  Disk is the rates of `read_bytes` and `write_bytes` of `io`.
+- A program takes the name `comm`, cut at 15 bytes by the kernel, and a
+  process that renames itself moves to its new name at the next scan.
+- Names are `Arc<str>`, so that the binary may move the sampler to
+  another thread.
 - Tests lay out `/proc` and `/sys` under the temporary directory, one per
-  test, and remove them; one test reads the files of the running system.
+  test, and remove them; two tests read the files of the running system.
