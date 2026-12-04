@@ -34,9 +34,11 @@ One pull request:
    `rappel config defaults` prints.
 4. **ui: show the load average in the list of the CPU card.** On the CPU
    tab a block above the programs holds the load over 1, 5 and 15
-   minutes, the count of CPUs and the threads that run now, as the
-   Memory tab holds the columns of `free`. The note says what they
-   count.
+   minutes, the count of CPUs, the threads that run now and all threads,
+   as the Memory tab holds the columns of `free`. The note says what
+   they count. Two commits before it extract the table of the columns of
+   `free`, for both blocks to use, and move the check of the levels to
+   `MonitorLook`, for the list to color its load.
 5. **app: sample the load while a list shows its CPU tab**, though the
    CPU card does not show, as memory is for the Memory tab.
 6. **changelog: record the load average.**
@@ -56,6 +58,7 @@ in the mockups.
 | The load read with the CPU share                     | It shows with the CPU card, and a list on its CPU tab asks for both                                             |
 | The count of CPUs from `/proc/stat`                  | It lists the online CPUs, which the load shares, and the sampler reads it anyway; the per-core strip may be off |
 | No graph of the load                                 | The CPU graph shows the trend, and the load is an average already                                               |
+| All threads in a column of the list, not in the note | A count in the note would wrap it anew as it changes, and the list would change height                          |
 
 ## Hidden behaviour changes
 
@@ -71,6 +74,6 @@ in the mockups.
 - [x] Plan
 - [x] The load read by the sampler
 - [x] The load in the CPU card
-- [ ] The load in the list of the CPU card
+- [x] The load in the list of the CPU card
 - [ ] The load sampled for the list
 - [ ] Changelog

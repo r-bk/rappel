@@ -154,7 +154,7 @@ impl SystemMonitor {
             open: None,
             rank: MonitorRank::default(),
             view,
-            list: MonitorListView::new(colors),
+            list: MonitorListView::new(settings.look, colors),
         }
     }
 
@@ -190,6 +190,7 @@ impl SystemMonitor {
         self.reloaded |= read.options != self.settings.options;
         self.settings = read.clone();
         self.view.set_look(read.look);
+        self.list.set_look(read.look);
         self.view.set_history(&self.history, &self.settings.options);
         let gone = self.open.is_some_and(|card| !read.options.shows(card));
         if !self.shown || gone {
@@ -219,8 +220,12 @@ impl SystemMonitor {
         self.open = Some(card);
         self.list.open(card, tab);
         let latest = &self.history.latest;
-        self.list
-            .set_reading(latest.memory, &self.programs, &latest.interfaces);
+        self.list.set_reading(
+            latest.memory,
+            latest.load,
+            &self.programs,
+            &latest.interfaces,
+        );
         self.view.set_open(Some((card, tab)));
         true
     }
@@ -326,8 +331,12 @@ impl SystemMonitor {
             self.view.set_top(self.rank, &self.programs);
             if self.open.is_some() {
                 let latest = &self.history.latest;
-                self.list
-                    .set_reading(latest.memory, &self.programs, &latest.interfaces);
+                self.list.set_reading(
+                    latest.memory,
+                    latest.load,
+                    &self.programs,
+                    &latest.interfaces,
+                );
             }
         }
         taken

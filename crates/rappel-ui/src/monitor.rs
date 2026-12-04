@@ -2011,6 +2011,78 @@ mod tests {
         }
     }
 
+    // Exercises the load average in the list of the CPU card.
+    // Simulates a list under a panel at the top of a window 1280 by 800
+    // px, on 22 CPUs: a load that keeps them all busy, one under the
+    // warning level, one past it, lower levels, and the other tabs;
+    // skipped when fontconfig is missing.
+    #[test]
+    fn shows_the_load_in_the_list_of_the_cpu_card() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let colors = colors(ColorScheme::Dark);
+        let [amber, red] = [colors.cpu[1], colors.cpu[2]];
+        let place = ListPlace {
+            card: Area {
+                x: 8,
+                y: 6,
+                width: 354,
+                height: 52,
+            },
+            side: MonitorSide::Top,
+            bounds: Area {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 800,
+            },
+        };
+        let mut list = MonitorListView::new(MonitorLook::default(), colors);
+        list.open(Card::Cpu, MonitorRank::Cpu);
+        let mut lay_out = |list: &mut MonitorListView, one: f32| {
+            let load = Load {
+                one,
+                five: 18.9,
+                fifteen: 12.6,
+                running: 23,
+                threads: 1998,
+                cpus: 22,
+            };
+            let load = (one > 0.0).then_some(load);
+            list.set_reading(Some(memory(8 * GIB)), load, &programs(), &[]);
+            let popup = list.popup((&mut fonts, &mut mono), 1.0, place).unwrap();
+            let glyphs = &popup.rows[1].glyphs;
+            let count = |color| glyphs.iter().filter(|glyph| glyph.color == color).count();
+            (popup.frame.area.height, count(amber), count(red))
+        };
+        // Without a load the list has no block of it.
+        let (without, _, _) = lay_out(&mut list, 0.0);
+        // A load as large as the count of CPUs writes the 1-minute load in
+        // red, in a block that makes the list taller.
+        let (height, ambers, reds) = lay_out(&mut list, 21.4);
+        assert!(height > without);
+        assert_eq!((ambers, reds), (0, "21.4".len()));
+        // A load of 70% of the CPUs and up turns amber, and one below it
+        // takes the ink.
+        assert_eq!(lay_out(&mut list, 16.0).1, "16.0".len());
+        let (_, ambers, reds) = lay_out(&mut list, 15.0);
+        assert_eq!((ambers, reds), (0, 0));
+        // Lower levels color a lower load.
+        list.set_look(MonitorLook {
+            warning: 0.5,
+            critical: 0.6,
+            ..MonitorLook::default()
+        });
+        assert_eq!(lay_out(&mut list, 14.0).2, "14.0".len());
+        // The memory tab and the network list leave the load out.
+        list.set_tab(MonitorRank::Memory);
+        assert_eq!(lay_out(&mut list, 21.4).2, 0);
+        list.open(Card::Network, MonitorRank::Cpu);
+        let (network, _, reds) = lay_out(&mut list, 21.4);
+        assert_eq!((network, reds), (lay_out(&mut list, 0.0).0, 0));
+    }
+
     // Exercises the list that a card opens.
     // Simulates the list of the CPU card under a panel at the top of a
     // window 1280 by 800 px, its three tabs, the list of the network
@@ -2022,7 +2094,7 @@ mod tests {
             return;
         };
         let colors = colors(ColorScheme::Dark);
-        let mut list = MonitorListView::new(colors);
+        let mut list = MonitorListView::new(MonitorLook::default(), colors);
         let interfaces = [
             Interface {
                 name: "eth0".into(),
@@ -2036,7 +2108,7 @@ mod tests {
                 traffic: None,
             },
         ];
-        list.set_reading(Some(memory(8 * GIB)), &programs(), &interfaces);
+        list.set_reading(Some(memory(8 * GIB)), None, &programs(), &interfaces);
         list.open(Card::Cpu, MonitorRank::Cpu);
         assert_eq!(list.hit((100, 100)), None);
         let window = Area {

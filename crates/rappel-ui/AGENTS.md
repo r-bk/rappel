@@ -382,9 +382,12 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   share of the first program, and the other value, CPU and memory for
   each other, read and written for disk, whose bar splits into the two.
   The memory tab shows the columns of `free` first, in the unit of the
-  total. The network list shows up to eight of the interfaces that the
-  card counts. A note at the bottom, wrapped to the width, says what the
-  list counts. `hit` gives the tab under a point.
+  total, and the CPU tab the load over 1, 5 and 15 minutes, the count of
+  CPUs, the threads that run now and all threads, the 1-minute load in
+  the color that the CPU card gives it. The network list shows up to
+  eight of the interfaces that the card counts. A note at the bottom,
+  wrapped to the width, says what the list counts. `hit` gives the tab
+  under a point.
 - `Theme::monitor` gives the panel a color per metric: teal for CPU,
   amber and red for its levels, violet for memory, blue and orange for
   received and sent, green and pink for read and written. The light
