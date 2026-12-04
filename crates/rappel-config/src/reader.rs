@@ -298,6 +298,10 @@ impl<'a> Value<'a> {
         parsed.or_else(|| self.reject(wanted))
     }
 
+    pub fn report(&self, message: impl Into<String>) {
+        self.config.report(self.entry.span().offset(), message);
+    }
+
     fn reject<T>(&self, wanted: impl Display) -> Option<T> {
         let message = format!("{} takes {wanted}", self.name);
         self.config.report(self.entry.span().offset(), message);

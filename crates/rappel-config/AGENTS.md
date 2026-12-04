@@ -31,6 +31,9 @@ The config file, `config.kdl`, and the reader over its nodes (vision 6.1,
 - `Value::parsed` reads a string that the caller's parser accepts, and
   reports any other value at its place as the typed readers do, so that a
   crate can check a string that only it understands.
+- `Value::report` reports a problem at the place of a value that its
+  reader took, so that a caller can refuse a value for what it is beside
+  another, such as a level not above the one before it.
 - `Group::holds_value` tells whether the later of the nodes and properties
   of a name holds one value, so that a caller can read a name that takes
   either a value or settings as a setting or as a group.
