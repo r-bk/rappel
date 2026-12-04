@@ -3,7 +3,7 @@ use rappel_text::Error;
 
 use super::{
     Font, Frame, Labels, Look, Out, TopStyle, Units, Values, after_line, cards, core_bars,
-    fit_labels, memory_parts, memory_text, mixed, names, pair, rank_hue, room, swap_share,
+    fit_labels, memory_parts, memory_text, mixed, names, pair, rank_hue, ring, room, swap_share,
     top_frames, top_rows, top_share, used_parts, values,
 };
 use crate::{FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
@@ -74,6 +74,8 @@ pub(super) fn lay_out(
             continue;
         }
         out.cards.push((card, frame));
+        let radius = look.px(if compact { COMPACT_RADIUS } else { RADIUS });
+        ring(look, out, card, frame, radius);
         let inner = surface(look, out, card, frame);
         if compact {
             lines.push(compact_text(look, out, card, frame, inner));

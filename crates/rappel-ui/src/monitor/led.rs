@@ -3,7 +3,7 @@ use rappel_text::Error;
 
 use super::{
     Font, Frame, Labels, Look, Out, SEGMENTS, TopStyle, Units, Values, after_line, cards,
-    core_bars, fit_labels, memory_parts, memory_text, mixed, names, pair, rank_hue, segments,
+    core_bars, fit_labels, memory_parts, memory_text, mixed, names, pair, rank_hue, ring, segments,
     swap_share, top_frames, top_rows, top_share, values,
 };
 use crate::{FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
@@ -75,6 +75,7 @@ pub(super) fn lay_out(
         }
         out.cards.push((card, frame));
         let size = (frame.width, frame.height);
+        ring(look, out, card, frame, radius);
         out.layer
             .rounded((frame.x, frame.y), size, radius, look.colors.sunken);
         let inner = frame.inset((padding, 0), (padding, 0));
