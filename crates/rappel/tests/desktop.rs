@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 use common::{
     Band, changed, close, configure, default_band, lavapipe, logged_line, logs, rgb, session,
-    start_with, wait_for_hotkey,
+    sizes, start_with, wait_for_hotkey,
 };
 use rappel_harness::{Area, Session};
 
@@ -346,17 +346,6 @@ fn takes_the_color_scheme_of_the_config() {
     // one is the reply to the query.
     assert_eq!(reports(&schemes, b"\x1b[?997;2n"), 1);
     assert!(!rappel.has_exited(), "rappel exited");
-}
-
-fn sizes(path: &Path) -> Vec<(u32, u32)> {
-    fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| {
-            let (rows, cols) = line.split_once(' ')?;
-            Some((rows.parse().ok()?, cols.parse().ok()?))
-        })
-        .collect()
 }
 
 // Exercises the font that follows the desktop's monospace font and text

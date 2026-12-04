@@ -584,6 +584,7 @@ rappel keeps the keys of its bindings for itself (`KeyMap` in
 | Ctrl+Shift+Left      | `scroll-to-previous-prompt`      | scroll the view to the prompt above its top row |
 | Ctrl+Shift+Right     | `scroll-to-next-prompt`          | scroll the view to the prompt below its top row |
 | Ctrl+Shift+F         | `search`                         | open the search field                           |
+| Ctrl+Shift+M         | `toggle-system-monitor`          | show or hide the system monitor panel           |
 
 None of them, nor their repeats and their release, reaches the shell. The
 repeats of the keys that switch or move tabs or scroll the view act

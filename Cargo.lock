@@ -1294,6 +1294,7 @@ dependencies = [
  "rappel-pty",
  "rappel-render",
  "rappel-store",
+ "rappel-sysmon",
  "rappel-text",
  "rappel-ui",
  "rappel-vt",

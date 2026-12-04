@@ -1,5 +1,5 @@
 use rappel_linux::{Anchor, Edge, PointerEvent, PointerKind};
-use rappel_ui::{Area, TabBarView};
+use rappel_ui::{Area, MonitorSide, MonitorView, TabBarView};
 use rappel_vt::MouseButton;
 
 pub const REACH: u32 = 12;
@@ -45,6 +45,12 @@ pub enum Bar {
     Below,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Panel {
+    pub side: MonitorSide,
+    pub compact: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
     pub width: u32,
@@ -56,6 +62,7 @@ pub struct Frame {
     pub controls: (u32, u32),
     pub bar: Bar,
     pub lined: Lined,
+    pub panel: Option<Panel>,
 }
 
 impl Frame {
@@ -144,7 +151,7 @@ impl Frame {
         }
     }
 
-    pub fn terminal(&self) -> Area {
+    pub fn below_bar(&self) -> Area {
         let body = self.inner();
         let bar = self.bar().height;
         let above = match self.bar {
@@ -155,6 +162,54 @@ impl Frame {
             y: body.y + above as i32,
             height: body.height - bar,
             ..body
+        }
+    }
+
+    pub fn panel(&self) -> Option<Area> {
+        let panel = self.panel?;
+        let room = self.below_bar();
+        let height = MonitorView::height(self.scale, panel.compact).min(room.height);
+        let width = MonitorView::width(self.scale).min(room.width);
+        Some(match panel.side {
+            MonitorSide::Top => Area { height, ..room },
+            MonitorSide::Bottom => Area {
+                y: room.y + (room.height - height) as i32,
+                height,
+                ..room
+            },
+            MonitorSide::Left => Area { width, ..room },
+            MonitorSide::Right => Area {
+                x: room.x + (room.width - width) as i32,
+                width,
+                ..room
+            },
+        })
+    }
+
+    pub fn terminal(&self) -> Area {
+        let room = self.below_bar();
+        let (Some(panel), Some(area)) = (self.panel, self.panel()) else {
+            return room;
+        };
+        match panel.side {
+            MonitorSide::Top => Area {
+                y: room.y + area.height as i32,
+                height: room.height - area.height,
+                ..room
+            },
+            MonitorSide::Bottom => Area {
+                height: room.height - area.height,
+                ..room
+            },
+            MonitorSide::Left => Area {
+                x: room.x + area.width as i32,
+                width: room.width - area.width,
+                ..room
+            },
+            MonitorSide::Right => Area {
+                width: room.width - area.width,
+                ..room
+            },
         }
     }
 
@@ -172,6 +227,10 @@ impl Frame {
 
     pub fn in_bar(&self, x: f64, y: f64) -> bool {
         self.inside(self.bar(), x, y)
+    }
+
+    pub fn in_panel(&self, x: f64, y: f64) -> bool {
+        self.panel().is_some_and(|area| self.inside(area, x, y))
     }
 
     pub fn device_point(&self, x: f64, y: f64) -> (i32, i32) {
@@ -284,7 +343,92 @@ mod tests {
             controls: (0, 121),
             bar: Bar::Above,
             lined: Lined::default(),
+            panel: None,
         }
+    }
+
+    // Exercises the room that the system monitor panel takes.
+    // Simulates the panel in a band hanging from the top, compact too, in
+    // a band rising from the bottom, at the bottom and on the left of a
+    // band hanging from the top, and on the left and the right of a
+    // window.
+    #[test]
+    fn makes_room_for_the_system_monitor_panel() {
+        let panel = |side, compact| Some(Panel { side, compact });
+        let area = |x, y, width, height| Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        let band = Frame {
+            bar: Bar::Below,
+            lined: Lined::of(false, Anchor::Top, 0),
+            panel: panel(MonitorSide::Top, false),
+            ..window(0, false)
+        };
+        // In a band from the top the panel lies on the anchored edge, above
+        // the terminal, and the tab bar stays at the bottom.
+        assert_eq!(band.panel(), Some(area(1, 0, 398, 64)));
+        assert_eq!(band.terminal(), area(1, 64, 398, 194));
+        assert_eq!(band.bar().y, 258);
+        assert!(band.in_panel(10.0, 10.0) && !band.in_panel(10.0, 100.0));
+        // The popups of the tab bar keep the room of the panel too.
+        assert_eq!(band.below_bar(), area(1, 0, 398, 258));
+        // A compact panel is 32 px tall.
+        let compact = Frame {
+            panel: panel(MonitorSide::Top, true),
+            ..band
+        };
+        assert_eq!(compact.terminal(), area(1, 32, 398, 226));
+        // In a band from the bottom it lies at the bottom, under the
+        // terminal, with the tab bar above both.
+        let rising = Frame {
+            bar: Bar::Above,
+            lined: Lined::of(false, Anchor::Bottom, 0),
+            panel: panel(MonitorSide::Bottom, false),
+            ..band
+        };
+        assert_eq!(rising.panel(), Some(area(1, 236, 398, 64)));
+        assert_eq!(rising.terminal(), area(1, 42, 398, 194));
+        // A band from the top with the panel at the bottom puts it between
+        // the terminal and the tab bar.
+        let far = Frame {
+            panel: panel(MonitorSide::Bottom, false),
+            ..band
+        };
+        assert_eq!(far.panel(), Some(area(1, 194, 398, 64)));
+        assert_eq!(far.terminal(), area(1, 0, 398, 194));
+        assert_eq!(far.bar().y, 258);
+        // On the left of a band it is a column as tall as the terminal.
+        let beside = Frame {
+            panel: panel(MonitorSide::Left, false),
+            ..band
+        };
+        assert_eq!(beside.panel(), Some(area(1, 0, 240, 258)));
+        assert_eq!(beside.terminal(), area(241, 0, 158, 258));
+        // In a window it is a column on either side, under the tab bar.
+        let left = Frame {
+            panel: panel(MonitorSide::Left, false),
+            ..window(0, false)
+        };
+        assert_eq!(left.panel(), Some(area(0, 41, 240, 259)));
+        assert_eq!(left.terminal(), area(240, 41, 160, 259));
+        let right = Frame {
+            panel: panel(MonitorSide::Right, false),
+            ..left
+        };
+        assert_eq!(right.panel(), Some(area(160, 41, 240, 259)));
+        assert_eq!(right.terminal(), area(0, 41, 160, 259));
+        // Without the panel the terminal takes the room back.
+        assert_eq!(
+            Frame {
+                panel: None,
+                ..band
+            }
+            .terminal(),
+            area(1, 0, 398, 258)
+        );
     }
 
     // Exercises the padding around the grid of the terminal.

@@ -306,6 +306,7 @@ rappel (bin)
   |                   +-- rappel-text   glyph bitmaps
   +-- rappel-pty --+-- rappel-unsafe   close-on-exec in the child
   +-- rappel-store       the tabs of the band
+  +-- rappel-sysmon      the sampler of the system monitor
   +-- rappel-ui          scene types
   +-- rappel-config      read by every crate that has options, except rappel-vt
 
@@ -537,21 +538,22 @@ rappel places itself from defaults that the config can override:
 | `height`  | `80%`    | percent of the work area height                                                                 |
 | `align`   | `center` | `left`, `center`, `right`                                                                       |
 | `gap`     | `0`      | distance from the anchored edge, in logical pixels                                              |
-| `panel`   | visible  | the system monitor strip and its height (default height set with it)                            |
 
-The band is laid out from the anchored edge inward:
+The band is laid out from the anchored edge inward. While the system
+monitor panel (13) shows, it lies by default between the edge and the
+terminal, and its `side` setting can move it to any side of the terminal:
 
 ```
 edge = top                                  edge = bottom
 +--------- work area ----------+            +--------- work area ----------+
 |   +----------------------+   |            |                              |
-|   | system monitor strip |   |            |   +----------------------+   |
+|   | system monitor panel |   |            |   +----------------------+   |
 |   +----------------------+   |            |   | [bash] [vim] [+]     |   |
 |   | terminal             |   |            |   +----------------------+   |
 |   |                      |   |            |   | terminal             |   |
 |   +----------------------+   |            |   |                      |   |
 |   | [bash] [vim] [+]     |   |            |   +----------------------+   |
-|   +----------------------+   |            |   | system monitor strip |   |
+|   +----------------------+   |            |   | system monitor panel |   |
 |                              |            |   +----------------------+   |
 +------------------------------+            +------------------------------+
 ```
@@ -1164,9 +1166,12 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - a color per metric, and CPU turns amber and red at high loads
   - built-in themes that set the look of the cards
   - only the panel is redrawn after a sample
-- **Layout:** in drop-down mode, a strip on the anchored-edge side of the
-  band (8.3). In window mode, a configurable side or edge. A shortcut toggles
-  it.
+- **Layout:** a strip above or below the terminal, or a column on its
+  left or right, as `side` says, in both modes. By default the strip lies
+  between the anchored edge of the band and the terminal (8.3), and at
+  the top of a window. The strip is 64 logical pixels tall, 32 when
+  compact, and the column 240 wide. The panel is hidden by default;
+  `Ctrl+Shift+M` shows and hides it, and the terminal gives it the room.
 - macOS and Windows samplers come with those platforms.
 
 ## 14. Look and feel
@@ -1323,10 +1328,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   `serde_yml` is unsound and unmaintained
   ([RUSTSEC-2025-0068](https://rustsec.org/advisories/RUSTSEC-2025-0068.html)).
 - Settings are grouped by what they are about. `appearance` holds those of
-  the look: the placement (8.3), the opacity and the blur (5.6.1), the
-  color scheme and the themes (14.1) and the font (10.1). A setting of
-  another kind, such as `hide-on-focus-loss` (5.1) or `log-level` (16.1),
-  stays at the top level.
+  the look: the placement (8.3), the opacity and the blur (5.6.1), the color
+  scheme and the themes (14.1) and the font (10.1). `system-monitor` holds
+  those of the panel (13). A setting of another kind, such as
+  `hide-on-focus-loss` (5.1) or `log-level` (16.1), stays at the top level.
 - Every setting defaults to following the system; the file only overrides.
 - Changes apply live: rappel watches the file and reads it again whenever
   it changes. A file that does not parse keeps the settings in use, so

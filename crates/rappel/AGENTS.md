@@ -161,7 +161,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   the XDG path that cannot be read, and any file that does not parse,
   leaves every default, and a wrong value leaves the default of its
   setting. The `appearance` group holds the placement, the opacity, the
-  blur, the color scheme, the themes and the font, and
+  blur, the color scheme, the themes and the font, the `system-monitor`
+  group the settings of the panel (`MonitorSettings` in `sysmon.rs`), and
   `hide-on-focus-loss`, `confirm-close`, `notify-on-bell`,
   `notify-on-status-blocked`, `notify-on-status-done`,
   `notify-on-status-error`, `mark-claude-tabs`, `restore-tabs`,
@@ -180,8 +181,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   default. The band alone takes a new placement: it is laid out again,
   the tab bar moves to its free edge, and the main loop takes the new
   size before it draws, so that no frame shows at the old size. A new
-  monitor takes effect at the next show. New key bindings apply from the
-  next press, and a key held across the reload keeps its repeats and its
+  monitor takes effect at the next show. A new `system-monitor` group
+  applies at once: a new `history` keeps the newest samples, a new
+  `interval` counts from the last sample, and the panel shows or hides
+  only when `show` changes, so that a reload keeps what the key chose.
+  New key bindings apply from the next press, and a
+  key held across the reload keeps its repeats and its
   release from the shell. The themes and the font apply as
   a change of the desktop's settings does: the main loop handles the
   current `Desktop` once more, under the new settings. So a font that
@@ -340,6 +345,16 @@ The binary (vision 6.1): it wires the library crates together. The root
   still scrolls the view. A hide of the band, a switch of tabs and the
   question before closing busy tabs close it too, and closing it ends the
   search, which clears its marks.
+- `toggle-system-monitor`, Ctrl+Shift+M by default, shows and hides the
+  system monitor panel (`SystemMonitor` in `sysmon.rs`). The terminal
+  gives the panel its room (`Frame::panel`) on the side that `side`
+  names, by default on the anchored edge of the band and at the top of a
+  window, and the first and the minimum size of a window grow by it. The
+  main loop samples on a deadline that it adds to the others, only while
+  the panel shows and rappel is visible, or always with
+  `sample-while-hidden #true`, and draws again after a sample only while
+  the panel shows. Sampling that starts again after a pause clears the
+  history. The pointer does nothing over the panel.
 - While Ctrl is held over the grid with no popup open, the link under the
   pointer (`Terminal::hover_link`) is underlined, the pointer turns into a
   hand, and an OSC 8 link shows its URI in a tooltip by the pointer
