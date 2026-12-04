@@ -335,7 +335,7 @@ opens its list like on any other card.
 - [x] The graph shape
 - [x] The panel
 - [x] The app
-- [ ] Changelog
+- [x] Changelog
 - [ ] The sampler of programs
 - [ ] The lists of the cards
 - [ ] Checked by hand

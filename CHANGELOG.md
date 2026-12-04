@@ -3,6 +3,54 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **System monitor panel.** A panel of live graphs of CPU, memory,
+  network and disk shows beside the terminal: by default between the
+  terminal and the edge of the screen that the band comes from, or at
+  the top of a window, and on the side that you choose otherwise.
+  `Ctrl+Shift+M` shows and hides it. It is hidden by default, and samples
+  only while it shows, in drop-down mode only while the band shows. Its
+  settings are in the `system-monitor` group, for example:
+
+  ```kdl
+  system-monitor {
+      show #true
+      cards "cpu" "memory" "network"
+      per-core #true
+      theme "led"
+      compact #true
+      side "right"
+  }
+  ```
+
+  - `show` shows the panel at start, and a change of it in the file
+    shows or hides it at once.
+  - `cards` picks the cards and their order, from `cpu`, `memory`,
+    `network` and `disk`.
+  - `per-core` adds the load of each core under the CPU graph.
+  - `interval` sets the seconds between samples, from `0.25` to `60`,
+    and `history` how many samples a graph spans, from `10` to `600`.
+  - `sample-while-hidden #true` keeps sampling while the panel or rappel
+    is hidden. Otherwise the graphs start empty each time the panel
+    shows again.
+  - `compact #true` halves the height of the panel, with one line per
+    card.
+  - `theme` picks the look of the cards: `glow`, `led` or `fill`.
+  - `warning` and `critical` set the percent of CPU, of a core or of
+    used memory above which it turns amber and red, `70` and `90` by
+    default. `critical` has to be above `warning`, or rappel warns and
+    keeps both defaults.
+  - `side` places the panel: `top`, `bottom`, or `left` and `right`,
+    where the cards stack in a column. `auto`, the default, takes the
+    edge that the band comes from, and the top of a window.
+
+  `rappel config defaults` prints every setting with its default. To give
+  `Ctrl+Shift+M` back to the programs in the terminal, add
+  `unbind "Ctrl+Shift+M"` to the `keys` group.
+
 ## [0.10.0] - 2026-12-03
 
 ### Added
