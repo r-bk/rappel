@@ -283,7 +283,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   - Network and disk show a mirrored graph: received or read grows up to
     the middle, sent or written down from it, both up to the largest rate
     of the history rounded up to 1, 2 or 5 of its unit, at least 1 KiB/s,
-    so that the scale moves in steps.
+    so that the scale moves in steps. Both rates take the unit of that
+    largest rate, so that the unit does not change with every sample.
   - Values scale in steps of 1024, B, KiB, MiB, GiB and TiB, whole in
     bytes or from 10 up and with one decimal below, and a value that the
     first sample lacks is a dash. A graph keeps 1 px above its top and

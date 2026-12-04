@@ -5,7 +5,7 @@ use rappel_text::Error;
 
 use super::{
     Font, Frame, ITEMS, Labels, Look, Out, TopStyle, Units, Values, after_line, cards, core_bars,
-    faded, fit_labels, gib, memory_parts, memory_unit, mixed, names, pair, rank_hue, rate, ring,
+    faded, fit_labels, gib, memory_parts, memory_unit, mixed, names, pair, rank_hue, rate_in, ring,
     room, swap_share, top_frames, top_rows, top_share, used_parts, values,
 };
 use crate::{Clip, FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
@@ -466,7 +466,7 @@ fn rate_rows(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame)
         first.get_or_insert(run);
         out.texts.add(MID, mark, ink, (0.0, 0.0));
         let current = now.map(|now| if index == 0 { now.0 } else { now.1 });
-        let (number, long, _) = rate(current);
+        let (number, long, _) = rate_in(current, rates.unit);
         out.texts.add(MID, &number, ink, (3.0 * look.scale, 0.0));
         if !long.is_empty() {
             out.texts
