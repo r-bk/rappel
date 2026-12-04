@@ -1165,7 +1165,10 @@ impl Texts {
                 let left = pen.round() as i32;
                 for placed in &self.placed[piece.glyphs.clone()] {
                     let x = left + placed.x;
-                    let fits = x >= run.bounds.0 && x + placed.bitmap.width as i32 <= run.bounds.1;
+                    let fits = match run.right {
+                        true => x >= run.bounds.0,
+                        false => x + placed.bitmap.width as i32 <= run.bounds.1,
+                    };
                     if fits {
                         glyphs.push(Glyph {
                             x,
@@ -1184,8 +1187,10 @@ impl Texts {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use rappel_sysmon::{Interface, Io, Program, Reading, Traffic};
-    use rappel_text::{Discovery, RasterKind};
+    use rappel_text::{Bitmap, Discovery, Format, RasterKind};
     use rappel_vt::ColorScheme;
 
     use super::*;
@@ -1538,6 +1543,64 @@ mod tests {
             .unwrap();
         let lit = fills_of(&row, colors.cpu[0]);
         assert!(lit.iter().any(|fill| fill.3 == 6), "{lit:?}");
+    }
+
+    // Exercises where a text of a card is cut.
+    // Simulates glyphs 10 px apart and 11 px wide, as subpixel
+    // antialiasing widens them, whose edge reaches a pixel past their
+    // advance: on the left for a run from the left edge of its box, as
+    // in a C, and on the right for a run to its right edge. The box runs
+    // from 10 to 40.
+    #[test]
+    fn cuts_a_text_only_at_its_far_end() {
+        let font = Font {
+            mono: false,
+            px: 10.0,
+            style: FontStyle::Bold,
+        };
+        let color = Rgba::opaque(255, 255, 255);
+        let bitmap = Rc::new(Bitmap {
+            format: Format::Lcd,
+            width: 11,
+            height: 10,
+            left: 0,
+            top: 8,
+            data: vec![0; 11 * 10 * 3],
+        });
+        let mut texts = Texts::default();
+        let add = |texts: &mut Texts, count: i32, (x, right): (i32, bool), shift: i32| {
+            texts.run(x, right, (0, 20), (10, 40));
+            texts.add(font, "", color, (0.0, 0.0));
+            let start = texts.placed.len();
+            texts.placed.extend((0..count).map(|index| Placed {
+                x: index * 10 + shift,
+                y: 0,
+                key: None,
+                bitmap: bitmap.clone(),
+            }));
+            let piece = texts.pieces.last_mut().unwrap();
+            piece.width = f64::from(count * 10);
+            piece.cell = (12, 10);
+            piece.glyphs = start..texts.placed.len();
+        };
+        let drawn = |texts: &mut Texts| {
+            let mut glyphs = Vec::new();
+            texts.emit(&mut glyphs);
+            texts.clear();
+            glyphs.iter().map(|glyph| glyph.x).collect::<Vec<_>>()
+        };
+        // A run from the left edge keeps its first glyph, which reaches
+        // a pixel left of the edge, and drops the one past the right
+        // edge.
+        add(&mut texts, 4, (10, false), -1);
+        assert_eq!(drawn(&mut texts), [9, 19, 29]);
+        // A run to the right edge keeps its last glyph, which reaches a
+        // pixel right of the edge.
+        add(&mut texts, 3, (40, true), 0);
+        assert_eq!(drawn(&mut texts), [10, 20, 30]);
+        // A run too long for the box drops the glyph past the left edge.
+        add(&mut texts, 4, (40, true), 0);
+        assert_eq!(drawn(&mut texts), [10, 20, 30]);
     }
 
     // Exercises the cards under a point.
