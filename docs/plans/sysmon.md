@@ -147,9 +147,10 @@ Ten steps in five pull requests, stacked.
        per column, so the width of the card, not `history`, sets how many
        samples it shows; `history` only caps them.
      - `fill`: the graph fills the card edge to edge, the value large over
-       it on a dark scrim; memory as a level that fills the card from the
-       left; network and disk with each value in its own half; the CPU
-       card takes an amber or red tint with the load.
+       it on a scrim that fades out to the right; memory as a level that
+       fills the card from the left; network and disk with each value in
+       its own half; the CPU card takes an amber or red tint with the
+       load.
 
      One commit per theme: the panel with `glow`, then `led`, then `fill`.
    - The panel is one row of the scene, so a sample damages that row only
@@ -160,7 +161,9 @@ Ten steps in five pull requests, stacked.
    - `fill` draws its graphs edge to edge in cards with round corners,
      and a graph comes after the fills and corners of its row, so no
      shape can cut its corners: a graph takes a clip, a box with round
-     corners outside which it draws nothing.
+     corners outside which it draws nothing. For the same reason the
+     scrim, the tints of the halves of network and disk and the level of
+     memory are solid graphs, which draw over the graphs before them.
 5. **app: show the system monitor panel.** The `system-monitor` group,
    the layout in the band and in window mode, the sampling timer and the
    `toggle-system-monitor` action. Vision 8.3, 13 and 15 change with it.
@@ -327,7 +330,7 @@ opens its list like on any other card.
 - [x] Plan
 - [x] The sampler
 - [x] The graph shape
-- [ ] The panel
+- [x] The panel
 - [ ] The app
 - [ ] Changelog
 - [ ] The sampler of programs
