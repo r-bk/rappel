@@ -380,9 +380,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   to `toggle-system-monitor` still hides the panel and the list with it.
   A hide of the band, the question before closing busy tabs, a reload
   that drops the card, and a layout without room for it close it too.
-  While a list of programs shows, the thread scans the programs, and on
-  the memory tab reads memory as well, for the columns of `free`, when
-  the memory card does not show; either starts with a sample at once.
+  While a list of programs shows, the thread scans the programs. On the
+  memory tab it reads memory as well, for the columns of `free`, when
+  the memory card does not show, and on the CPU tab the CPU share, for
+  the load, without the cores, when the CPU card does not show. Each
+  starts with a sample at once.
 - While Ctrl is held over the grid with no popup open, the link under the
   pointer (`Terminal::hover_link`) is underlined, the pointer turns into a
   hand, and an OSC 8 link shows its URI in a tooltip by the pointer

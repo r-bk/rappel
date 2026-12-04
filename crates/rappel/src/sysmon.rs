@@ -117,6 +117,7 @@ fn share(percent: i64) -> f32 {
 struct Ask {
     programs: bool,
     memory: bool,
+    cpu: bool,
 }
 
 pub struct SystemMonitor {
@@ -272,9 +273,11 @@ impl SystemMonitor {
             .open
             .is_some_and(|card| showing && card != Card::Network);
         let memory = listed && self.list.tab() == MonitorRank::Memory;
+        let cpu = listed && self.list.tab() == MonitorRank::Cpu;
         (options.sample_while_hidden || showing).then_some(Ask {
             programs: listed || (showing && options.shows(Card::Top)),
             memory: memory && !options.shows(Card::Memory),
+            cpu: cpu && !options.shows(Card::Cpu),
         })
     }
 
@@ -282,6 +285,10 @@ impl SystemMonitor {
         let mut options = self.settings.options.clone();
         if ask.memory {
             options.cards.push(Card::Memory);
+        }
+        if ask.cpu {
+            options.cards.push(Card::Cpu);
+            options.per_core = false;
         }
         Wanted {
             options,
@@ -703,14 +710,21 @@ mod tests {
 
     // Exercises what an open list asks the sampler for.
     // Simulates a shown panel with the CPU card alone, its list on the CPU
-    // and memory tabs, a hidden rappel, a reload that drops the card, and
-    // the list of the network card; skipped when fontconfig is missing.
+    // and memory tabs, a hidden rappel, a reload that drops the card, the
+    // list of the network card, and the list of the memory card on its CPU
+    // tab with the cores on; skipped when fontconfig is missing.
     #[test]
     fn samples_what_the_open_list_shows() {
         let Some(mut monitor) = shown(&[Card::Cpu]) else {
             return;
         };
-        let ask = |programs, memory| Some(Ask { programs, memory });
+        let ask = |programs, memory| {
+            Some(Ask {
+                programs,
+                memory,
+                cpu: false,
+            })
+        };
         // Without a list, and without the top card, nothing scans.
         assert_eq!(monitor.ask(true), ask(false, false));
         // A list scans the programs.
@@ -724,7 +738,8 @@ mod tests {
             wanted,
             Ask {
                 programs: true,
-                memory: true
+                memory: true,
+                cpu: false
             }
         );
         assert_eq!(
@@ -744,5 +759,25 @@ mod tests {
         let mut monitor = shown(&[Card::Network]).unwrap();
         click(&mut monitor, Card::Network);
         assert_eq!(monitor.ask(true), ask(false, false));
+        // On its CPU tab a list reads the CPU share, and with it the load,
+        // which the panel does not show, and leaves the cores out.
+        let mut monitor = shown(&[Card::Memory]).unwrap();
+        let mut settings = monitor.settings.clone();
+        settings.options.per_core = true;
+        monitor.set_settings(&settings);
+        click(&mut monitor, Card::Memory);
+        monitor.pick(MonitorRank::Cpu);
+        let wanted = monitor.ask(true).unwrap();
+        assert_eq!(
+            wanted,
+            Ask {
+                programs: true,
+                memory: false,
+                cpu: true
+            }
+        );
+        let options = monitor.wanted(wanted).options;
+        assert_eq!(options.cards, [Card::Memory, Card::Cpu]);
+        assert!(!options.per_core);
     }
 }
