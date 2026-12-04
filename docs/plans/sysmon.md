@@ -196,10 +196,9 @@ Ten steps in seven pull requests, stacked.
      violet of memory or the green of read, and names it in its label.
      A bar of CPU is the share of all cores, as in the mockups; memory
      and disk have no such top, so their bars are shares of the first
-     program. Left out is a program without a value: for CPU every
-     program of the first scan, which has none before it to compare
-     with, and for disk one whose processes are all new since the last
-     scan or of another user.
+     program. Left out is a program without a value: every program of
+     the first scan, which has none before it to compare with, and for
+     disk one whose processes are all of another user.
    - When compact, the programs and their values follow the label on its
      one line, without bars; the mockups have no compact top card.
 

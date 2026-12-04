@@ -153,7 +153,7 @@ impl Programs {
         let cpu = span.map(|span| {
             let used = old
                 .as_ref()
-                .map_or(0, |old| ticks.saturating_sub(old.ticks));
+                .map_or(ticks, |old| ticks.saturating_sub(old.ticks));
             if span == 0 {
                 0.0
             } else {
@@ -161,7 +161,8 @@ impl Programs {
             }
         });
         let disk = (old.as_ref())
-            .and_then(|old| old.io.zip(io))
+            .map_or(Some((0, 0)), |old| old.io)
+            .zip(io)
             .zip(seconds.filter(|&seconds| seconds > 0.0))
             .map(|(((read, written), (now_read, now_written)), seconds)| Io {
                 read: now_read.saturating_sub(read) as f64 / seconds,
@@ -455,17 +456,43 @@ mod tests {
         let mut read = Vec::new();
         let start = Instant::now();
         programs.read(start, Some(1000), &mut read);
-        // A new process on pid 10 counts none of the ticks of the old one,
-        // and the ended one is gone.
+        // A new process on pid 10 counts all its own ticks and none of
+        // the old one, and the ended one is gone.
         tree.process(10, "bash", 0, (500, 9, 1));
         fs::remove_dir_all(tree.root.join("11")).unwrap();
         programs.read(start + Duration::from_secs(1), Some(2000), &mut read);
         assert_eq!(read.len(), 1);
-        assert_eq!(find(&read, "bash").unwrap().cpu, Some(0.0));
+        assert_eq!(find(&read, "bash").unwrap().cpu, Some(0.5));
         // After forgetting, the next scan has no share again.
         programs.forget();
         programs.read(start + Duration::from_secs(2), Some(2000), &mut read);
         assert_eq!(find(&read, "bash").unwrap().cpu, None);
+    }
+
+    // Exercises a process that starts between two scans, as a compiler
+    // does in a build.
+    // Simulates a shell, then a compiler that starts after the first scan
+    // and has run 300 ticks and read 4 KiB by the second, 2 s later,
+    // while the CPUs ran 1000 ticks.
+    #[test]
+    fn counts_a_new_process_from_its_start() {
+        let tree = Tree::new("new");
+        tree.process(10, "bash", 0, (100, 5, 1));
+        let mut programs = tree.programs();
+        let mut read = Vec::new();
+        let start = Instant::now();
+        programs.read(start, Some(1000), &mut read);
+        // The compiler counts all its ticks and bytes, since it spent
+        // them all after the first scan.
+        tree.process(10, "bash", 0, (150, 5, 1));
+        tree.process(20, "rustc", 0, (300, 50, 1));
+        tree.io(20, 4096, 2048);
+        programs.read(start + Duration::from_secs(2), Some(2000), &mut read);
+        assert_eq!(find(&read, "bash").unwrap().cpu, Some(0.05));
+        let rustc = find(&read, "rustc").unwrap();
+        assert_eq!(rustc.cpu, Some(0.3));
+        let disk = rustc.disk.unwrap();
+        assert_eq!((disk.read, disk.written), (2048.0, 1024.0));
     }
 
     // Exercises the scan of the running system.

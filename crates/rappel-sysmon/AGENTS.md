@@ -79,11 +79,12 @@ add to it.
   are left out, and their pids are remembered while `/proc` lists them,
   so that their `stat` is read only once.
 - A process counts as new when its pid is new or its start time, field
-  22 of `stat`, changed; a new process adds no CPU and no disk to its
-  first scan. CPU is the ticks of the process, fields 14 and 15, over
-  those of all CPUs in the `cpu` line of `/proc/stat` since the last
-  scan, and the sum of a program stops at 1, since the two counters are
-  read at different times. Memory is field 24 of `stat`, in pages of the size that
+  22 of `stat`, changed. A new process started after the last scan, so
+  it adds all its CPU and disk to its first scan. CPU is the ticks of
+  the process, fields 14 and 15, over those of all CPUs in the `cpu`
+  line of `/proc/stat` since the last scan, and the sum of a program
+  stops at 1, since the two counters are read at different times.
+  Memory is field 24 of `stat`, in pages of the size that
   `AT_PAGESZ` gives in `/proc/self/auxv`
   ([proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html),
   [getauxval(3)](https://man7.org/linux/man-pages/man3/getauxval.3.html)).
