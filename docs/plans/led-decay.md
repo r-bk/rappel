@@ -1,6 +1,6 @@
 # A led scale that decays
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -100,4 +100,4 @@ constants to try; no setting until the maintainer picks the behaviour.
 - [x] The unit
 - [x] The tail
 - [x] The decay
-- [ ] Changelog
+- [x] Changelog

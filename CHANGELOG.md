@@ -21,10 +21,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- In the led theme, the graphs of network and disk scale to the largest
-  rate that they show rather than to the largest of the whole `history`,
-  and any traffic lights their lowest cell, so that a quiet link no
-  longer looks idle after a peak.
+- In the led theme, the graphs of network and disk scale to their peak,
+  which lights every row. Once the peak leaves the graph, the scale comes
+  down a little with each sample, so that the bars grow slowly rather
+  than all at once. Any traffic lights their lowest cell, so that a quiet
+  link no longer looks idle after a peak.
+- The rates of network and disk take the unit of their two newest
+  samples. Until now a peak kept its unit for up to `history` samples, so
+  that the traffic after it read 0.0 MiB/s.
 
 ## [0.11.1] - 2026-12-04
 
