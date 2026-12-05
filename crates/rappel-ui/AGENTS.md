@@ -339,7 +339,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     px, 5 px when compact. Graphs are cells of 4 by 2 px with gaps of 1
     px, 3 by 1 px when compact, a column per sample from the right edge,
     as many as fit, and the cells above the sample at 12% of their
-    color; CPU lights each row in the color of the level of its height.
+    color; CPU lights each row in the color of the level of its height,
+    and network and disk light their lowest cell for any traffic.
     Memory and swap are rows of 20 segments, the used ones in the colors
     of the levels past them, and a core lights its whole segment from
     10% up. Labels are 10 px bold, spaced by 0.12 em, at 50%, values in

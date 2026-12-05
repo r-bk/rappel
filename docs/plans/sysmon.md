@@ -152,7 +152,8 @@ Ten steps in seven pull requests, stacked.
      - `led`: cells like a hardware meter, the values in the monospace
        font; memory and swap as rows of segments. A graph shows a sample
        per column, so the width of the card, not `history`, sets how many
-       samples it shows, and the history keeps as many
+       samples it shows, and the history keeps as many. Network and disk
+       light their lowest cell for any traffic
        (`docs/plans/led-columns.md`).
      - `fill`: the graph fills the card edge to edge, the value large over
        it on a scrim that fades out to the right; memory as a level that
