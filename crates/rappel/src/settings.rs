@@ -184,7 +184,8 @@ system-monitor {
     // The seconds between samples, from 0.25 to 60.
     interval 1.0
 
-    // How many samples a graph spans, from 10 to 600.
+    // How many samples the glow and fill graphs span, from 10 to 600. A
+    // led graph shows a sample per column, as many as fit.
     history 60
 
     // #true keeps sampling while the panel or rappel is hidden, so that

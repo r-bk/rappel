@@ -72,11 +72,12 @@ Ten steps in seven pull requests, stacked.
    - A file that cannot be opened or read leaves its metric out, with a
      warning logged once. That is a value, not an error, so the crate has
      no error type.
-   - Each series keeps its samples in a ring of `history` entries, and
-     starts over after a reading that lacks it, such as one taken while
-     its card was out of the panel, so that a graph never joins samples
-     across a gap. Memory keeps none, since its card shows the current
-     values only.
+   - Each series keeps its samples in a ring of `history` entries, or of
+     more for the columns of the led graphs (`docs/plans/led-columns.md`),
+     and starts over after a reading that lacks it, such as one taken
+     while its card was out of the panel, so that a graph never joins
+     samples across a gap. Memory keeps none, since its card shows the
+     current values only.
    - Tests lay out `/proc` and `/sys` in the documented formats under the
      temporary directory and sample them twice, and one test samples the
      running system.
@@ -151,7 +152,8 @@ Ten steps in seven pull requests, stacked.
      - `led`: cells like a hardware meter, the values in the monospace
        font; memory and swap as rows of segments. A graph shows a sample
        per column, so the width of the card, not `history`, sets how many
-       samples it shows; `history` only caps them.
+       samples it shows, and the history keeps as many
+       (`docs/plans/led-columns.md`).
      - `fill`: the graph fills the card edge to edge, the value large over
        it on a scrim that fades out to the right; memory as a level that
        fills the card from the left; network and disk with each value in
@@ -275,7 +277,7 @@ system-monitor {
 | `cards`               | `"cpu" "memory" "network" "disk" "top"` | the cards and their order; a name given twice keeps its first place, and an unknown one gets a warning                                                               |
 | `per-core`            | `#false`                                | adds the strip of cores to the CPU card                                                                                                                              |
 | `interval`            | `1.0`                                   | seconds between samples, from `0.25` to `60`                                                                                                                         |
-| `history`             | `60`                                    | samples a graph spans, from `10` to `600`                                                                                                                            |
+| `history`             | `60`                                    | samples a glow or fill graph spans, from `10` to `600`; a led graph shows one per column                                                                             |
 | `sample-while-hidden` | `#false`                                | keeps sampling while the panel or rappel is hidden, so that the graphs show no gap                                                                                   |
 | `compact`             | `#false`                                | halves the panel to 32 logical pixels, one line per card (the maintainer, 2026-12-03); otherwise 64                                                                  |
 | `theme`               | `"glow"`                                | the look of the panel: `glow`, `led` or `fill` (the maintainer, 2026-12-03); an unknown name gets a warning. The top-level `theme` stays the palette of the terminal |
