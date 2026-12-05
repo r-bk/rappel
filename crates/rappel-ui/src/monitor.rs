@@ -409,6 +409,14 @@ impl MonitorView {
         self.damaged = true;
     }
 
+    pub fn columns_shown(&self) -> usize {
+        let shown = self.shown.filter(|shown| shown.look == self.look);
+        let graphs = shown.map(|_| &self.out.graphs).into_iter().flatten();
+        let cells = graphs.filter(|graph| matches!(graph.style, GraphStyle::Cells { .. }));
+        let columns = cells.map(|graph| graph.style.span(graph.width) as usize);
+        columns.max().unwrap_or(0)
+    }
+
     pub fn set_top(&mut self, rank: MonitorRank, programs: &[Program]) {
         let data = &mut self.data;
         data.rank = rank;
@@ -2413,6 +2421,53 @@ mod tests {
             ..panel
         };
         assert!(cards(&look, panel, (6.0, 52.0), 8.0).is_empty());
+    }
+
+    // Exercises the count of the columns of the led graphs of the panel.
+    // Simulates a panel 1280 px wide at scale 1 before its first layout,
+    // in the glow theme, in the led theme, and in compact led before and
+    // after its first layout; skipped when fontconfig is missing.
+    #[test]
+    fn counts_the_columns_of_the_led_graphs() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let history = history(&[0.2, 0.5], &[], 8 * GIB);
+        let mut view = view(MonitorLook::default(), &history, &options(false));
+        let columns = |row: &Row| -> Vec<u32> {
+            (row.graphs.iter())
+                .map(|graph| graph.style.span(graph.width))
+                .collect()
+        };
+        // Nothing counts before the first layout.
+        assert_eq!(view.columns_shown(), 0);
+        // Glow has no columns.
+        view.lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        assert_eq!(view.columns_shown(), 0);
+        // Led shows a sample per column of 5 px, the most in the graphs of
+        // network, 339 px wide.
+        let led = MonitorLook {
+            theme: MonitorTheme::Led,
+            ..MonitorLook::default()
+        };
+        view.set_look(led);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        assert_eq!(columns(&row), [67, 68, 68, 67, 67]);
+        assert_eq!(view.columns_shown(), 68);
+        // A new look counts nothing until it is laid out.
+        view.set_look(MonitorLook {
+            compact: true,
+            ..led
+        });
+        assert_eq!(view.columns_shown(), 0);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
+            .unwrap();
+        let most = columns(&row).into_iter().max().unwrap() as usize;
+        assert_eq!(view.columns_shown(), most);
     }
 
     // Exercises the graphs and the shapes of the glow theme.
