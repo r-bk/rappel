@@ -73,8 +73,9 @@ Ten steps in seven pull requests, stacked.
      warning logged once. That is a value, not an error, so the crate has
      no error type.
    - Each series keeps its samples in a ring of `history` entries, or of
-     more for the columns of the led graphs (`docs/plans/led-columns.md`),
-     and starts over after a reading that lacks it, such as one taken
+     more for the columns of the led graphs and a tail past their left
+     edge (`docs/plans/led-columns.md`, `docs/plans/led-decay.md`), and
+     starts over after a reading that lacks it, such as one taken
      while its card was out of the panel, so that a graph never joins
      samples across a gap. Memory keeps none, since its card shows the
      current values only.

@@ -24,6 +24,7 @@ const SIDES: f64 = 8.0;
 const LINE: f64 = 1.0;
 const LEAST_TOP: f64 = 1024.0;
 const UNIT_SAMPLES: usize = 2;
+const TAIL: usize = 135;
 const STEPS: [f64; 3] = [1.0, 2.0, 5.0];
 const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
 const SHORT_UNITS: [&str; 5] = ["B", "K", "M", "G", "T"];
@@ -407,7 +408,14 @@ impl MonitorView {
         self.damaged = true;
     }
 
-    pub fn columns_shown(&self) -> usize {
+    pub fn samples_wanted(&self) -> usize {
+        match self.columns_shown() {
+            0 => 0,
+            columns => columns + TAIL,
+        }
+    }
+
+    fn columns_shown(&self) -> usize {
         let shown = self.shown.filter(|shown| shown.look == self.look);
         let graphs = shown.map(|_| &self.out.graphs).into_iter().flatten();
         let cells = graphs.filter(|graph| matches!(graph.style, GraphStyle::Cells { .. }));
@@ -2429,12 +2437,13 @@ mod tests {
         assert!(cards(&look, panel, (6.0, 52.0), 8.0).is_empty());
     }
 
-    // Exercises the count of the columns of the led graphs of the panel.
+    // Exercises the samples that the led graphs of the panel ask for: a
+    // sample per column and a tail past the left edge.
     // Simulates a panel 1280 px wide at scale 1 before its first layout,
     // in the glow theme, in the led theme, and in compact led before and
     // after its first layout; skipped when fontconfig is missing.
     #[test]
-    fn counts_the_columns_of_the_led_graphs() {
+    fn wants_a_sample_for_every_column_of_the_led_graphs_and_a_tail() {
         let Some((mut fonts, mut mono)) = fonts() else {
             return;
         };
@@ -2446,11 +2455,11 @@ mod tests {
                 .collect()
         };
         // Nothing counts before the first layout.
-        assert_eq!(view.columns_shown(), 0);
-        // Glow has no columns.
+        assert_eq!(view.samples_wanted(), 0);
+        // Glow has no columns, and wants no tail.
         view.lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
-        assert_eq!(view.columns_shown(), 0);
+        assert_eq!(view.samples_wanted(), 0);
         // Led shows a sample per column of 5 px, the most in the graphs of
         // network, 339 px wide.
         let led = MonitorLook {
@@ -2462,18 +2471,18 @@ mod tests {
             .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
         assert_eq!(columns(&row), [67, 68, 68, 67, 67]);
-        assert_eq!(view.columns_shown(), 68);
+        assert_eq!(view.samples_wanted(), 68 + TAIL);
         // A new look counts nothing until it is laid out.
         view.set_look(MonitorLook {
             compact: true,
             ..led
         });
-        assert_eq!(view.columns_shown(), 0);
+        assert_eq!(view.samples_wanted(), 0);
         let row = view
             .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
             .unwrap();
         let most = columns(&row).into_iter().max().unwrap() as usize;
-        assert_eq!(view.columns_shown(), most);
+        assert_eq!(view.samples_wanted(), most + TAIL);
     }
 
     // Exercises the span of the glow graphs.

@@ -98,6 +98,6 @@ constants to try; no setting until the maintainer picks the behaviour.
 
 - [x] Plan
 - [x] The unit
-- [ ] The tail
+- [x] The tail
 - [ ] The decay
 - [ ] Changelog
