@@ -272,7 +272,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   layout, since `Fonts` keeps one size at a time. `columns_shown` gives
   the most columns of a led graph of the last layout, and none after a
   change of the look until the next layout, so that the binary can keep
-  a sample for each.
+  a sample for each. The graphs of glow and fill span the `history`
+  setting, whatever the length of the history.
   - CPU shows the share of busy time over the history, in the first color
     of `MonitorColors::cpu`, the second from `warning` up and the third
     from `critical` up, by the height in the graph; with `per-core`, a

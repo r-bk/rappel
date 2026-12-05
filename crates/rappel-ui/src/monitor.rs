@@ -396,7 +396,7 @@ impl MonitorView {
         let data = &mut self.data;
         data.cards.clone_from(&options.cards);
         data.per_core = options.per_core;
-        data.span = history.capacity().try_into().unwrap_or(u32::MAX);
+        data.span = options.history.try_into().unwrap_or(u32::MAX);
         data.cpu.clear();
         data.cpu.extend(history.cpu.iter());
         data.cores.clear();
@@ -2468,6 +2468,24 @@ mod tests {
             .unwrap();
         let most = columns(&row).into_iter().max().unwrap() as usize;
         assert_eq!(view.columns_shown(), most);
+    }
+
+    // Exercises the span of the glow graphs.
+    // Simulates a history of 90 samples under the default setting of 60,
+    // as led leaves it until a switch to glow shrinks it; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn spans_the_glow_graphs_over_the_history_setting() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let mut view = view(MonitorLook::default(), &History::new(90), &options(false));
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        // Every graph spans the 60 samples of the setting.
+        let spans = row.graphs.iter().map(|graph| graph.style.span(graph.width));
+        assert_eq!(spans.collect::<Vec<_>>(), [60; 5]);
     }
 
     // Exercises the graphs and the shapes of the glow theme.

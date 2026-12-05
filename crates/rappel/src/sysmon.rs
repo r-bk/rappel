@@ -197,13 +197,17 @@ impl SystemMonitor {
         if switched || read.show != self.settings.show {
             self.shown = read.enabled && read.show;
         }
-        if read.options.history != self.settings.options.history {
-            self.history.resize(read.options.history);
-        }
+        let (old, new) = (self.settings.look, read.look);
+        let refit = (old.theme, old.compact) != (new.theme, new.compact)
+            || read.options.history != self.settings.options.history;
         self.reloaded |= read.options != self.settings.options;
         self.settings = read.clone();
         self.view.set_look(read.look);
         self.list.set_look(read.look);
+        if refit {
+            let columns = self.view.columns_shown();
+            self.history.resize(read.options.history.max(columns));
+        }
         self.view.set_history(&self.history, &self.settings.options);
         let gone = self.open.is_some_and(|card| !read.options.shows(card));
         if !self.shown || gone {
@@ -309,7 +313,15 @@ impl SystemMonitor {
         }
     }
 
+    fn fit_history(&mut self) {
+        let columns = self.view.columns_shown();
+        if columns > self.history.capacity() {
+            self.history.resize(columns);
+        }
+    }
+
     pub fn step(&mut self, visible: bool) -> bool {
+        self.fit_history();
         let ask = self.ask(visible);
         let again = ask.is_some() && self.asked.is_none();
         if ask != self.asked || self.reloaded {
@@ -374,6 +386,7 @@ mod tests {
     };
 
     use rappel_config::Config;
+    use rappel_sysmon::Reading;
     use rappel_text::{Discovery, RasterKind};
     use rappel_ui::{FontSpec, Fonts, Theme};
     use rappel_vt::ColorScheme;
@@ -595,6 +608,67 @@ mod tests {
         sample(&mut monitor, false);
         assert_eq!(monitor.history.cpu.len(), 2);
         assert_eq!(reads(&counted), (3, 2));
+    }
+
+    // Exercises the length of the history under each look.
+    // Simulates the four cards with graphs in a panel at scale 1 under the
+    // default history of 60: led 1280 px wide, where the widest graph has
+    // 68 columns, then 640 px wide, where it has 31, a new level, reloads
+    // to a history of 100 and back to 60, and glow; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn keeps_a_sample_for_every_column_of_the_led_graphs() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let mut settings = MonitorSettings {
+            show: true,
+            ..MonitorSettings::default()
+        };
+        settings.look.theme = MonitorTheme::Led;
+        settings.options.cards = vec![Card::Cpu, Card::Memory, Card::Network, Card::Disk];
+        let mut monitor = monitor(&settings);
+        let mut step = |monitor: &mut SystemMonitor, width: u32| {
+            let fonts = (&mut fonts, &mut mono);
+            let size = (width, 64);
+            monitor.view.lay_out(fonts, 1.0, (0, 0), size).unwrap();
+            monitor.step(false);
+            monitor.history.capacity()
+        };
+        let cpu = |monitor: &SystemMonitor| -> Vec<f32> { monitor.history.cpu.iter().collect() };
+        // Before the first layout the history keeps the setting.
+        assert_eq!(monitor.history.capacity(), 60);
+        // The first step after a layout grows it to the columns of the
+        // widest graph.
+        assert_eq!(step(&mut monitor, 1280), 68);
+        // Fill it, the newest last.
+        for index in 0..68 {
+            monitor.history.push(&Reading {
+                cpu: Some(index as f32 / 100.0),
+                ..Reading::default()
+            });
+        }
+        // A narrower panel keeps every sample, and so does a new level.
+        assert_eq!(step(&mut monitor, 640), 68);
+        settings.look.warning = 0.5;
+        monitor.set_settings(&settings);
+        assert_eq!(step(&mut monitor, 640), 68);
+        assert_eq!(cpu(&monitor).len(), 68);
+        // A reload to a larger history keeps more, and one back to 60
+        // keeps the larger of 60 and the 31 columns, the newest samples.
+        settings.options.history = 100;
+        monitor.set_settings(&settings);
+        assert_eq!(monitor.history.capacity(), 100);
+        settings.options.history = 60;
+        monitor.set_settings(&settings);
+        let kept = cpu(&monitor);
+        assert_eq!((kept.len(), kept[0], kept[59]), (60, 0.08, 0.67));
+        // Glow keeps the setting alone, also after led grew the history.
+        assert_eq!(step(&mut monitor, 1280), 68);
+        settings.look.theme = MonitorTheme::Glow;
+        monitor.set_settings(&settings);
+        assert_eq!(monitor.history.capacity(), 60);
+        assert_eq!(step(&mut monitor, 1280), 60);
     }
 
     // Exercises the switch of the panel and of its thread.
