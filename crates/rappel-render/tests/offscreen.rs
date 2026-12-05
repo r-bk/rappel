@@ -449,7 +449,7 @@ fn area_coverage(
 fn cell_at(
     graph: &Graph,
     samples: &[f32],
-    [width, height, gap]: [u32; 3],
+    ([width, height, gap], above_zero): ([u32; 3], bool),
     (x, y): (u32, u32),
 ) -> Option<(f64, bool)> {
     let (width, height) = (width.max(1), height.max(1));
@@ -471,7 +471,10 @@ fn cell_at(
     let middle = (f64::from(row) + 0.5) / f64::from(rows);
     let lit = (samples.len())
         .checked_sub(column as usize + 1)
-        .is_some_and(|newest| middle < share(samples[newest]));
+        .is_some_and(|newest| {
+            let sample = share(samples[newest]);
+            middle < sample || (above_zero && row == 0 && sample > 0.0)
+        });
     Some((middle, lit))
 }
 
@@ -498,7 +501,13 @@ fn graph_pixel(graph: &Graph, samples: &[f32], (x, y): (u32, u32)) -> (f64, f64)
             cell_height,
             gap,
             unlit,
-        } => match cell_at(graph, samples, [cell_width, cell_height, gap], (x, y)) {
+            lit_above_zero,
+        } => match cell_at(
+            graph,
+            samples,
+            ([cell_width, cell_height, gap], lit_above_zero),
+            (x, y),
+        ) {
             Some((middle, true)) => (middle, 1.0),
             Some((middle, false)) => (middle, share(unlit)),
             None => (0.0, 0.0),
@@ -2562,6 +2571,7 @@ fn draws_samples_out_of_range_as_the_nearest_share() {
         cell_height: 2,
         gap: 1,
         unlit: 0.15,
+        lit_above_zero: false,
     };
     for style in [glow(4), cells] {
         let draw = |samples: &[f32]| {
@@ -2666,21 +2676,25 @@ fn draws_more_samples_than_the_first_buffer_holds() {
 // Exercises graphs drawn as cells through the GPU.
 // Simulates the cards of the led theme: a CPU graph that turns amber and
 // red above its levels, the two halves of a network card, one that grows
-// up to the middle and one that grows down from it, and a graph with
-// fewer samples than columns, compared with the same graphs computed on
-// the CPU, at full opacity and faded.
+// up to the middle and one that grows down from it, a graph with fewer
+// samples than columns, and one whose samples above zero light its lowest
+// cells, compared with the same graphs computed on the CPU, at full
+// opacity and faded.
 #[test]
 fn draws_graphs_as_cells_like_the_reference() {
-    let led = GraphStyle::Cells {
+    let cells = |lit_above_zero| GraphStyle::Cells {
         cell_width: 3,
         cell_height: 2,
         gap: 1,
         unlit: 0.15,
+        lit_above_zero,
     };
+    let led = cells(false);
     let load: Vec<f32> = (0..30).map(|i| ((i * 37) % 101) as f32 / 100.0).collect();
     let received = [0.2, 0.85, 0.55, 0.05, 0.75];
     let sent = [0.6, 0.15, 0.35, 0.0, 0.45];
-    let (samples, series) = joined(&[&load, &received, &sent]);
+    let trickle = [0.01, 0.0, 0.08, 0.35, 0.004, -0.2];
+    let (samples, series) = joined(&[&load, &received, &sent, &trickle]);
     let mut cpu = graph((2, 2, 60, 28), series[0].clone(), 0, TEAL);
     cpu.colors = [TEAL, AMBER, RED];
     cpu.levels = [0.7, 0.9];
@@ -2691,7 +2705,9 @@ fn draws_graphs_as_cells_like_the_reference() {
     for graph in [&mut cpu, &mut up, &mut down, &mut few] {
         graph.style = led;
     }
-    let graphs = [cpu, up, down, few];
+    let mut low = graph((64, 34, 30, 14), series[3].clone(), 0, BLUE);
+    low.style = cells(true);
+    let graphs = [cpu, up, down, few, low];
     for opacity in [1.0, 0.5] {
         // Draw every graph in one row over a dark background.
         let row = graph_row(0, 0, true, (&graphs, &samples));
@@ -2700,6 +2716,57 @@ fn draws_graphs_as_cells_like_the_reference() {
         // Every channel is within one step of the reference.
         assert_close(&renderer().draw(&scene).unwrap(), &scene);
     }
+}
+
+// Exercises the lowest cells that samples above zero light.
+// Simulates white cells 3 by 2 px with gaps of 1 px in graphs 20 by 11 px
+// on black, five columns of four rows, whose pixels follow from the rules
+// rather than from the reference: samples of 0.6, below 0, not a number,
+// 0 and 0.01, with the lowest cells lit above zero and without, and 0.01
+// in a graph that grows down from the top.
+#[test]
+fn lights_the_lowest_cell_of_every_sample_above_zero() {
+    let trickle = [0.6, -0.5, f32::NAN, 0.0, 0.01];
+    let cells = |lit_above_zero| GraphStyle::Cells {
+        cell_width: 3,
+        cell_height: 2,
+        gap: 1,
+        unlit: 0.25,
+        lit_above_zero,
+    };
+    let (samples, series) = joined(&[&trickle, &[0.01]]);
+    let mut lit = graph((0, 0, 20, 11), series[0].clone(), 0, WHITE);
+    lit.style = cells(true);
+    let plain = Graph {
+        x: 20,
+        style: cells(false),
+        ..lit.clone()
+    };
+    let hanging = Graph {
+        x: 40,
+        samples: series[1].clone(),
+        base: GraphBase::Top,
+        ..lit.clone()
+    };
+    let graphs = [lit, plain, hanging];
+    let row = graph_row(0, 0, true, (&graphs, &samples));
+    let scene = charted((60, 11), BLACK, vec![row]);
+    let frame = renderer().draw(&scene).unwrap();
+    let value = |x, y| pixel(&frame, x, y)[1];
+    let column = |x| [10, 9, 7, 6, 4, 3, 1, 0].map(|y| value(x, y));
+    // 0.01, under the middle of the lowest row, lights it.
+    assert_eq!(column(18), [255, 255, 64, 64, 64, 64, 64, 64]);
+    // 0, NaN and a sample below 0 light nothing.
+    assert_eq!(column(14), [64; 8]);
+    assert_eq!(column(10), [64; 8]);
+    assert_eq!(column(6), [64; 8]);
+    // 0.6 lights the rows under it, as without the option.
+    assert_eq!(column(2), [255, 255, 255, 255, 64, 64, 64, 64]);
+    // Without the option 0.01 lights nothing.
+    assert_eq!(column(38), [64; 8]);
+    assert_eq!(column(22), [255, 255, 255, 255, 64, 64, 64, 64]);
+    // A graph that grows down from the top lights its top row.
+    assert_eq!((value(58, 0), value(58, 1), value(58, 3)), (255, 255, 64));
 }
 
 // Exercises the cells of a graph, pixel by pixel.
@@ -2716,6 +2783,7 @@ fn lights_the_cells_under_each_value() {
         cell_height: 2,
         gap: 1,
         unlit: 0.25,
+        lit_above_zero: false,
     };
     let (samples, series) = joined(&[&rising, &[0.3]]);
     let mut plain = graph((0, 0, 20, 11), series[0].clone(), 0, WHITE);

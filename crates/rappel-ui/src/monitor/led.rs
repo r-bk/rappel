@@ -274,6 +274,7 @@ fn cells(look: &Look, (width, height): (f64, f64)) -> GraphStyle {
         cell_height: look.px(height).max(1) as u32,
         gap: look.px(1.0).max(1) as u32,
         unlit: UNLIT,
+        lit_above_zero: false,
     }
 }
 

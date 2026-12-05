@@ -12,6 +12,7 @@ const GRAPH_WORDS: usize = 32;
 const FLOAT_WORDS: usize = 27;
 const FROM_TOP: u32 = 1;
 const CELLS: u32 = 2;
+const ABOVE_ZERO: u32 = 4;
 const SAMPLE_HEADROOM: usize = 32;
 const GRAPHS_SHADER: &str = concat!(
     include_str!("shaders/globals.wgsl"),
@@ -175,6 +176,7 @@ impl Graphs {
                 cell_height,
                 gap,
                 unlit,
+                ..
             } => [
                 cell_width.max(1) as f32,
                 cell_height.max(1) as f32,
@@ -188,7 +190,11 @@ impl Graphs {
         };
         let flags = match graph.style {
             GraphStyle::Area { .. } => base,
-            GraphStyle::Cells { .. } => base | CELLS,
+            GraphStyle::Cells {
+                lit_above_zero: false,
+                ..
+            } => base | CELLS,
+            GraphStyle::Cells { .. } => base | CELLS | ABOVE_ZERO,
         };
         let clip = graph.clip.unwrap_or(Clip {
             x: graph.x,
