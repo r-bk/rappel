@@ -205,8 +205,8 @@ impl SystemMonitor {
         self.view.set_look(read.look);
         self.list.set_look(read.look);
         if refit {
-            let columns = self.view.columns_shown();
-            self.history.resize(read.options.history.max(columns));
+            let wanted = self.view.samples_wanted();
+            self.history.resize(read.options.history.max(wanted));
         }
         self.view.set_history(&self.history, &self.settings.options);
         let gone = self.open.is_some_and(|card| !read.options.shows(card));
@@ -314,9 +314,9 @@ impl SystemMonitor {
     }
 
     fn fit_history(&mut self) {
-        let columns = self.view.columns_shown();
-        if columns > self.history.capacity() {
-            self.history.resize(columns);
+        let wanted = self.view.samples_wanted();
+        if wanted > self.history.capacity() {
+            self.history.resize(wanted);
         }
     }
 
@@ -613,9 +613,9 @@ mod tests {
     // Exercises the length of the history under each look.
     // Simulates the four cards with graphs in a panel at scale 1 under the
     // default history of 60: led 1280 px wide, where the widest graph has
-    // 68 columns, then 640 px wide, where it has 31, a new level, reloads
-    // to a history of 100 and back to 60, and glow; skipped when
-    // fontconfig is missing.
+    // 68 columns and asks for a tail of 135 samples more, then 640 px
+    // wide, where it has 31, a new level, reloads to a history of 300 and
+    // back to 60, and glow; skipped when fontconfig is missing.
     #[test]
     fn keeps_a_sample_for_every_column_of_the_led_graphs() {
         let Some((mut fonts, mut mono)) = fonts() else {
@@ -639,32 +639,33 @@ mod tests {
         // Before the first layout the history keeps the setting.
         assert_eq!(monitor.history.capacity(), 60);
         // The first step after a layout grows it to the columns of the
-        // widest graph.
-        assert_eq!(step(&mut monitor, 1280), 68);
+        // widest graph and the tail.
+        assert_eq!(step(&mut monitor, 1280), 203);
         // Fill it, the newest last.
-        for index in 0..68 {
+        for index in 0..203 {
             monitor.history.push(&Reading {
-                cpu: Some(index as f32 / 100.0),
+                cpu: Some(index as f32 / 1000.0),
                 ..Reading::default()
             });
         }
         // A narrower panel keeps every sample, and so does a new level.
-        assert_eq!(step(&mut monitor, 640), 68);
+        assert_eq!(step(&mut monitor, 640), 203);
         settings.look.warning = 0.5;
         monitor.set_settings(&settings);
-        assert_eq!(step(&mut monitor, 640), 68);
-        assert_eq!(cpu(&monitor).len(), 68);
+        assert_eq!(step(&mut monitor, 640), 203);
+        assert_eq!(cpu(&monitor).len(), 203);
         // A reload to a larger history keeps more, and one back to 60
-        // keeps the larger of 60 and the 31 columns, the newest samples.
-        settings.options.history = 100;
+        // keeps the larger of 60 and the 31 columns with the tail, the
+        // newest samples.
+        settings.options.history = 300;
         monitor.set_settings(&settings);
-        assert_eq!(monitor.history.capacity(), 100);
+        assert_eq!(monitor.history.capacity(), 300);
         settings.options.history = 60;
         monitor.set_settings(&settings);
         let kept = cpu(&monitor);
-        assert_eq!((kept.len(), kept[0], kept[59]), (60, 0.08, 0.67));
+        assert_eq!((kept.len(), kept[0], kept[165]), (166, 0.037, 0.202));
         // Glow keeps the setting alone, also after led grew the history.
-        assert_eq!(step(&mut monitor, 1280), 68);
+        assert_eq!(step(&mut monitor, 1280), 203);
         settings.look.theme = MonitorTheme::Glow;
         monitor.set_settings(&settings);
         assert_eq!(monitor.history.capacity(), 60);

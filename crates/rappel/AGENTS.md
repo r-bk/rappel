@@ -367,11 +367,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   the samples of before the pause that the main loop has not taken. A
   change of the cards, of the cores or of the scan of the programs
   samples at once, and a change of the interval counts it from the last
-  sample. Each step of the main loop grows the history to the columns of
-  the widest led graph of the last layout (`MonitorView::columns_shown`)
-  when it keeps fewer, so that a led graph, a sample per column, fills
-  its card, and only a change of the theme, of `compact` or of `history`
-  sets it back to the larger of `history` and those columns. A graph that
+  sample. Each step of the main loop grows the history to the samples
+  that the led graphs of the last layout ask for
+  (`MonitorView::samples_wanted`) when it keeps fewer, so that a led
+  graph, a sample per column, fills its card, and only a change of the
+  theme, of `compact` or of `history` sets it back to the larger of
+  `history` and those samples. A graph that
   narrows, as a compact one does when its value grows, keeps its
   samples. While the top card shows
   in a visible rappel, the thread scans the programs too at each sample,
