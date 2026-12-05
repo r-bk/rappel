@@ -96,7 +96,6 @@ impl Default for MonitorLook {
 struct Rates {
     upper: Vec<f32>,
     lower: Vec<f32>,
-    top: f64,
     unit: usize,
 }
 
@@ -112,8 +111,16 @@ impl Rates {
             .chain(&self.lower)
             .copied()
             .fold(0.0, f32::max);
-        self.top = scale_top(f64::from(most));
         self.unit = scaled(f64::from(most)).1;
+    }
+
+    fn top(&self, style: GraphStyle, width: i32) -> f64 {
+        let shown = style.span(width.max(0) as u32) as usize;
+        let newest = |series: &[f32]| series.len().saturating_sub(shown);
+        let upper = &self.upper[newest(&self.upper)..];
+        let lower = &self.lower[newest(&self.lower)..];
+        let most = upper.iter().chain(lower).copied().fold(0.0, f32::max);
+        scale_top(f64::from(most))
     }
 
     fn now(&self) -> Option<(f64, f64)> {
@@ -1618,6 +1625,104 @@ mod tests {
         assert_eq!(written(&rates), ["512", "0"]);
         // A missing rate stays a dash.
         assert_eq!(rate_in(None, 2), ("-".to_owned(), "", ""));
+    }
+
+    // Exercises the top of the scale of the samples that a graph shows.
+    // Simulates a history of six pairs whose oldest holds the peak, under
+    // led graphs of six, five and three columns and an area of three
+    // samples.
+    #[test]
+    fn scales_the_rates_to_the_samples_that_the_graph_shows() {
+        // Fill a history whose oldest sample is its peak, 3 MiB/s.
+        let (mut upper, mut lower) = (Ring::new(6), Ring::new(6));
+        let pairs = [
+            (3.0 * MIB, 0.0),
+            (0.0, 300.0 * 1024.0),
+            (0.0, 0.0),
+            (0.0, 0.0),
+            (100.0 * 1024.0, 0.0),
+            (0.0, 0.0),
+        ];
+        for (up, down) in pairs {
+            upper.push(up as f32);
+            lower.push(down as f32);
+        }
+        let mut rates = Rates::default();
+        rates.set(&upper, &lower);
+        let cells = GraphStyle::Cells {
+            cell_width: 4,
+            cell_height: 2,
+            gap: 1,
+            unlit: 0.12,
+        };
+        // Six columns or more show the peak, which sets the scale.
+        assert_eq!(rates.top(cells, 29), 5.0 * MIB);
+        assert_eq!(rates.top(cells, 300), 5.0 * MIB);
+        // Five columns leave it out, and the received 300 KiB/s set it.
+        assert_eq!(rates.top(cells, 24), 500.0 * 1024.0);
+        // Three columns show 100 KiB/s at most.
+        assert_eq!(rates.top(cells, 14), 100.0 * 1024.0);
+        // An area shows its span whatever its width.
+        let area = GraphStyle::Area {
+            span: 3,
+            line: 1.0,
+            glow: 0.0,
+            fill_at_line: 0.5,
+            fill_at_base: 0.0,
+        };
+        assert_eq!(rates.top(area, 1000), 100.0 * 1024.0);
+        // The unit still follows the whole history.
+        assert_eq!(UNITS[rates.unit], "MiB");
+    }
+
+    // Exercises the scale of the network graphs of a led row.
+    // Simulates a panel 1280 px wide at scale 1 with a history of 80
+    // samples, whose oldest received rate, 4 MiB/s, is the peak, and the
+    // others 250 KiB/s; skipped when fontconfig is missing.
+    #[test]
+    fn scales_the_led_graphs_to_the_samples_that_they_show() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        // Fill a history whose oldest received rate is the peak.
+        let mut history = History::new(100);
+        for index in 0..80 {
+            history.push(&Reading {
+                cpu: Some(0.5),
+                cores: Vec::new(),
+                load: None,
+                memory: Some(memory(GIB)),
+                network: Some(Traffic {
+                    received: if index == 0 {
+                        4.0 * MIB
+                    } else {
+                        250.0 * 1024.0
+                    },
+                    sent: 0.0,
+                }),
+                disk: Some(Io {
+                    read: 0.0,
+                    written: 0.0,
+                }),
+                interfaces: Vec::new(),
+            });
+        }
+        let look = MonitorLook {
+            theme: MonitorTheme::Led,
+            ..MonitorLook::default()
+        };
+        let mut view = view(look, &history, &options(false));
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
+            .unwrap();
+        // Received shows its newest 68 samples, without the peak, so
+        // 250 KiB/s fills half of a scale of 500 KiB/s, and the peak lies
+        // above it.
+        let down = &row.graphs[2];
+        assert_eq!(down.style.span(down.width), 68);
+        let samples = &row.samples[down.samples.clone()];
+        assert_eq!(samples[79], 0.5);
+        assert!(samples[0] > 1.0);
     }
 
     // Exercises the order of the programs in the top card and their values.
