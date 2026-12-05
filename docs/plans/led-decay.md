@@ -99,5 +99,5 @@ constants to try; no setting until the maintainer picks the behaviour.
 - [x] Plan
 - [x] The unit
 - [x] The tail
-- [ ] The decay
+- [x] The decay
 - [ ] Changelog
