@@ -2667,16 +2667,19 @@ mod tests {
                 (926, 42, 338, 12),
             ]
         );
-        // The graphs are cells of 4 by 2 px over the whole height, and the
+        // The graphs are cells of 4 by 2 px over the whole height, those
+        // of network and disk lit at the base by any traffic, and the
         // levels of CPU need no room above 100%.
-        let cells = GraphStyle::Cells {
+        let cells = |lit_above_zero| GraphStyle::Cells {
             cell_width: 4,
             cell_height: 2,
             gap: 1,
             unlit: 0.12,
-            lit_above_zero: false,
+            lit_above_zero,
         };
-        assert!(row.graphs.iter().all(|graph| graph.style == cells));
+        assert_eq!(row.graphs[0].style, cells(false));
+        let rates = row.graphs[1..].iter();
+        assert!(rates.clone().all(|graph| graph.style == cells(true)));
         let graph = &row.graphs[0];
         assert_eq!(row.samples[graph.samples.clone()], cpu);
         assert_eq!((graph.colors, graph.levels), (colors.cpu, [0.7, 0.9]));

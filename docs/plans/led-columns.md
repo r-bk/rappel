@@ -80,6 +80,6 @@ One pull request:
 - [x] The scale of the samples shown
 - [x] The samples shown by the panel
 - [x] The history of led
-- [ ] The lowest cell
+- [x] The lowest cell
 - [ ] Changelog
 - [ ] Dependencies

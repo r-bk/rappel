@@ -268,13 +268,13 @@ fn compact_shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, rest: Fr
     }
 }
 
-fn cells(look: &Look, (width, height): (f64, f64)) -> GraphStyle {
+fn cells(look: &Look, (width, height): (f64, f64), lit_above_zero: bool) -> GraphStyle {
     GraphStyle::Cells {
         cell_width: look.px(width).max(1) as u32,
         cell_height: look.px(height).max(1) as u32,
         gap: look.px(1.0).max(1) as u32,
         unlit: UNLIT,
-        lit_above_zero: false,
+        lit_above_zero,
     }
 }
 
@@ -283,7 +283,7 @@ fn cpu_cells(look: &Look, out: &mut Out, frame: Frame, cell: (f64, f64)) {
     let graph = out.graph(frame, samples, GraphBase::Bottom);
     graph.colors = look.colors.cpu;
     graph.levels = look.levels(1.0);
-    graph.style = cells(look, cell);
+    graph.style = cells(look, cell, false);
 }
 
 fn mirrored(
@@ -294,7 +294,7 @@ fn mirrored(
     cell: (f64, f64),
 ) {
     let (rates, _, colors) = pair(look, card);
-    let style = cells(look, cell);
+    let style = cells(look, cell, true);
     let top = rates.top(style, upper.width);
     for (index, (frame, base)) in [(upper, GraphBase::Bottom), (lower, GraphBase::Top)]
         .into_iter()
