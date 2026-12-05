@@ -25,6 +25,7 @@ const LINE: f64 = 1.0;
 const LEAST_TOP: f64 = 1024.0;
 const UNIT_SAMPLES: usize = 2;
 const TAIL: usize = 135;
+const DECAY: f64 = 0.95;
 const STEPS: [f64; 3] = [1.0, 2.0, 5.0];
 const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
 const SHORT_UNITS: [&str; 5] = ["B", "K", "M", "G", "T"];
@@ -119,7 +120,22 @@ impl Rates {
 
     fn top(&self, style: GraphStyle, width: i32) -> f64 {
         let shown = style.span(width.max(0) as u32) as usize;
-        scale_top(f64::from(self.most(shown)))
+        match style {
+            GraphStyle::Cells { .. } => self.held(shown).max(LEAST_TOP),
+            GraphStyle::Area { .. } => scale_top(f64::from(self.most(shown))),
+        }
+    }
+
+    fn held(&self, shown: usize) -> f64 {
+        let held = |series: &[f32]| {
+            let ages = series.iter().rev().enumerate();
+            let weighed = ages.map(|(age, &rate)| {
+                let past = i32::try_from((age + 1).saturating_sub(shown)).unwrap_or(i32::MAX);
+                f64::from(rate) * DECAY.powi(past)
+            });
+            weighed.fold(0.0, f64::max)
+        };
+        held(&self.upper).max(held(&self.lower))
     }
 
     fn now(&self) -> Option<(f64, f64)> {
@@ -1648,12 +1664,13 @@ mod tests {
         assert_eq!(rate_in(None, 2), ("-".to_owned(), "", ""));
     }
 
-    // Exercises the top of the scale of the samples that a graph shows.
+    // Exercises the top of the scale of the samples that a graph shows,
+    // and of those that left a led graph.
     // Simulates a history of six pairs whose oldest holds the peak, under
     // led graphs of six, five and three columns and an area of three
     // samples.
     #[test]
-    fn scales_the_rates_to_the_samples_that_the_graph_shows() {
+    fn scales_the_rates_to_the_samples_shown_and_those_that_left_led() {
         // Fill a history whose oldest sample is its peak, 3 MiB/s.
         let (mut upper, mut lower) = (Ring::new(6), Ring::new(6));
         let pairs = [
@@ -1677,14 +1694,16 @@ mod tests {
             unlit: 0.12,
             lit_above_zero: false,
         };
-        // Six columns or more show the peak, which sets the scale.
-        assert_eq!(rates.top(cells, 29), 5.0 * MIB);
-        assert_eq!(rates.top(cells, 300), 5.0 * MIB);
-        // Five columns leave it out, and the received 300 KiB/s set it.
-        assert_eq!(rates.top(cells, 24), 500.0 * 1024.0);
-        // Three columns show 100 KiB/s at most.
-        assert_eq!(rates.top(cells, 14), 100.0 * 1024.0);
-        // An area shows its span whatever its width.
+        // Six columns or more show the peak, which sets the scale as it
+        // is, with no step.
+        assert_eq!(rates.top(cells, 29), 3.0 * MIB);
+        assert_eq!(rates.top(cells, 300), 3.0 * MIB);
+        // Five columns leave it one column past the left edge, where it
+        // still weighs more than the received 300 KiB/s.
+        assert_eq!(rates.top(cells, 24), 3.0 * MIB * DECAY);
+        // Three columns leave it three columns past.
+        assert_eq!(rates.top(cells, 14), 3.0 * MIB * DECAY.powi(3));
+        // An area shows its span whatever its width, and keeps the steps.
         let area = GraphStyle::Area {
             span: 3,
             line: 1.0,
@@ -1697,12 +1716,72 @@ mod tests {
         assert_eq!(UNITS[rates.unit], "KiB");
     }
 
+    // Exercises the length of the tail against the decay: a sample at its
+    // far end weighs less than a thousandth.
+    // Simulates nothing; checks the two constants alone.
+    #[test]
+    fn keeps_a_tail_long_enough_for_the_decay() {
+        let tail = i32::try_from(TAIL).unwrap();
+        assert!(DECAY.powi(tail) < 0.001);
+    }
+
+    // Exercises the decay of the led scale after a peak leaves the graph.
+    // Simulates a led graph of 68 columns under a peak of 4 MiB/s sent and
+    // 250 KiB/s received after it, then a new peak of 1 MiB/s, and a link
+    // idle at 100 B/s.
+    #[test]
+    fn decays_the_led_scale_after_a_peak_leaves() {
+        let cells = GraphStyle::Cells {
+            cell_width: 4,
+            cell_height: 2,
+            gap: 1,
+            unlit: 0.12,
+            lit_above_zero: true,
+        };
+        let top = |upper: &Ring, lower: &Ring| {
+            let mut rates = Rates::default();
+            rates.set(upper, lower);
+            rates.top(cells, 339)
+        };
+        let push = |(upper, lower): (&mut Ring, &mut Ring), (up, down): (f64, f64), count| {
+            for _ in 0..count {
+                upper.push(up as f32);
+                lower.push(down as f32);
+            }
+        };
+        let (mut upper, mut lower) = (Ring::new(200), Ring::new(200));
+        let received = (0.0, 250.0 * 1024.0);
+        // The peak and 67 samples after it fill the 68 columns, and the
+        // peak sets the top as it is.
+        push((&mut upper, &mut lower), (4.0 * MIB, 0.0), 1);
+        push((&mut upper, &mut lower), received, 67);
+        assert_eq!(top(&upper, &lower), 4.0 * MIB);
+        // One more sample moves the peak a column past the left edge.
+        push((&mut upper, &mut lower), received, 1);
+        assert_eq!(top(&upper, &lower), 4.0 * MIB * DECAY);
+        // Fourteen columns past it weighs less than half.
+        push((&mut upper, &mut lower), received, 13);
+        assert_eq!(top(&upper, &lower), 4.0 * MIB * DECAY.powi(14));
+        assert!(top(&upper, &lower) < 2.0 * MIB);
+        // Fifty-five columns past it weighs less than the traffic on the
+        // graph, which then holds the top.
+        push((&mut upper, &mut lower), received, 41);
+        assert_eq!(top(&upper, &lower), 250.0 * 1024.0);
+        // A larger sample sets the top at once.
+        push((&mut upper, &mut lower), (MIB, 0.0), 1);
+        assert_eq!(top(&upper, &lower), MIB);
+        // An idle link keeps the least top.
+        let (mut upper, mut lower) = (Ring::new(200), Ring::new(200));
+        push((&mut upper, &mut lower), (100.0, 100.0), 10);
+        assert_eq!(top(&upper, &lower), LEAST_TOP);
+    }
+
     // Exercises the scale of the network graphs of a led row.
     // Simulates a panel 1280 px wide at scale 1 with a history of 80
     // samples, whose oldest received rate, 4 MiB/s, is the peak, and the
     // others 250 KiB/s; skipped when fontconfig is missing.
     #[test]
-    fn scales_the_led_graphs_to_the_samples_that_they_show() {
+    fn scales_the_led_graphs_to_their_decayed_peak() {
         let Some((mut fonts, mut mono)) = fonts() else {
             return;
         };
@@ -1737,13 +1816,14 @@ mod tests {
         let row = view
             .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 64))
             .unwrap();
-        // Received shows its newest 68 samples, without the peak, so
-        // 250 KiB/s fills half of a scale of 500 KiB/s, and the peak lies
-        // above it.
+        // Received shows its newest 68 samples, so the peak lies 12
+        // columns past the left edge, and the scale is the peak weighed
+        // 12 times, which 250 KiB/s fills a part of and the peak exceeds.
         let down = &row.graphs[2];
         assert_eq!(down.style.span(down.width), 68);
         let samples = &row.samples[down.samples.clone()];
-        assert_eq!(samples[79], 0.5);
+        let top = 4.0 * MIB * DECAY.powi(12);
+        assert_eq!(samples[79], (250.0 * 1024.0 / top) as f32);
         assert!(samples[0] > 1.0);
     }
 

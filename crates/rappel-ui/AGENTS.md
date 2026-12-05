@@ -294,11 +294,15 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   - Network and disk show a mirrored graph: sent or read grows up to the
     middle, received or written down from it, so that the arrows of sent
     and received point the way their graphs grow, and the values come in
-    that order. Both grow up to the largest rate of the samples that
-    their graph shows, rounded up to 1, 2 or 5 of its unit, at least 1
-    KiB/s, so that the scale moves in steps, and a peak sets it only
-    while it shows. Both rates take the unit of the largest rate of their
-    two newest samples, so that a past peak does not hold it.
+    that order. In glow and fill both grow up to the largest rate of the
+    samples that their graph shows, rounded up to 1, 2 or 5 of its unit,
+    at least 1 KiB/s, so that the scale moves in steps, and a peak sets
+    it only while it shows. In led both grow up to the largest rate, at
+    least 1 KiB/s, with a sample that has left the graph weighed by 0.95
+    for each column it is past the left edge, so that the peak lights
+    every row and the scale falls gradually after it. Both rates take
+    the unit of the largest rate of their two newest samples, so that a
+    past peak does not hold it.
   - Values scale in steps of 1024, B, KiB, MiB, GiB and TiB, whole in
     bytes or from 10 up and with one decimal below, and a value that the
     first sample lacks is a dash. A graph keeps 1 px above its top and

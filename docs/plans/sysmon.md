@@ -123,7 +123,10 @@ Ten steps in seven pull requests, stacked.
      that order. The top of the scale is the largest rate of the samples
      that the graph shows, rounded up to a step of 1, 2 or 5, so that it
      moves in steps and not with every sample, and at least 1 KiB/s, so
-     that a few bytes on an idle link do not fill the card.
+     that a few bytes on an idle link do not fill the card. In `led` it
+     takes no step, and a sample that has left the graph counts less for
+     each column past the left edge, so that the scale falls gradually
+     after a peak (`docs/plans/led-decay.md`).
    - Units scale in steps of 1024: B, KiB, MiB, GiB, TiB. Both rates of
      a network or disk card take the unit of the largest rate of their
      two newest samples, so that a past peak does not hold it (the
