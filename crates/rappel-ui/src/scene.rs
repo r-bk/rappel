@@ -100,6 +100,7 @@ pub enum GraphStyle {
         cell_height: u32,
         gap: u32,
         unlit: f32,
+        lit_above_zero: bool,
     },
 }
 

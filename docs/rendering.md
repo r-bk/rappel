@@ -960,7 +960,8 @@ rappel uses it). It is the only crate that talks to the GPU.
    cells, the pixels fall into cells of a given size with gaps between
    them, a column for each sample from the right edge, and the cells
    whose middle lies under the sample of their column light up, while the
-   others stay faint. The pixels outside the clip of a graph stay as they
+   others stay faint. A graph may also light its lowest cell under any
+   sample above zero. The pixels outside the clip of a graph stay as they
    were, and those on a round corner of the clip are covered in part, as
    by a corner.
 4. **Keep the rows.** The instances of each row stay in GPU memory from one

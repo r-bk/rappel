@@ -1662,6 +1662,7 @@ mod tests {
             cell_height: 2,
             gap: 1,
             unlit: 0.12,
+            lit_above_zero: false,
         };
         // Six columns or more show the peak, which sets the scale.
         assert_eq!(rates.top(cells, 29), 5.0 * MIB);
@@ -2673,6 +2674,7 @@ mod tests {
             cell_height: 2,
             gap: 1,
             unlit: 0.12,
+            lit_above_zero: false,
         };
         assert!(row.graphs.iter().all(|graph| graph.style == cells));
         let graph = &row.graphs[0];

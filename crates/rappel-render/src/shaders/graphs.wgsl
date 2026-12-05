@@ -1,5 +1,6 @@
 const FROM_TOP: u32 = 1u;
 const CELLS: u32 = 2u;
+const ABOVE_ZERO: u32 = 4u;
 
 @group(0) @binding(3) var<storage, read> samples: array<f32>;
 
@@ -127,8 +128,12 @@ fn cells(in: Varyings, local: vec2<f32>) -> vec4<f32> {
     }
     let middle = (f32(row) + 0.5) / f32(rows);
     let color = color_at(in, middle);
-    if column < in.series.y && middle < newest(in.series, column) {
-        return color;
+    if column < in.series.y {
+        let sample = newest(in.series, column);
+        let any = (in.series.w & ABOVE_ZERO) != 0u && row == 0u && sample > 0.0;
+        if middle < sample || any {
+            return color;
+        }
     }
     return color * in.style.w;
 }

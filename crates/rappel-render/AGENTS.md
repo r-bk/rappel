@@ -77,7 +77,8 @@ add to it.
   has columns, the newest at the right. A cell takes the color of its
   middle, whole when its middle lies under the sample of its column, and
   faint with the `unlit` alpha otherwise, a column without a sample
-  included.
+  included. With `lit_above_zero` the cell of the lowest row is whole
+  under any sample above zero too.
 - A graph with a clip multiplies the coverage of each pixel by that of
   the clip, a box whose corners may be round: `0.5 - d` clamped to 0 and
   1, where `d` is the signed distance of the center of the pixel to the
