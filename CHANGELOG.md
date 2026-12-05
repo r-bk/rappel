@@ -3,6 +3,29 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **Led graphs that fill their cards.** With the led theme, a graph shows
+  a sample in every column of its card. Until now it showed at most
+  `history` samples, 60 by default, and stopped short of the left edge of
+  a wide card. `history` now sets only how many samples the glow and fill
+  graphs span, here two minutes at the default `interval` of one second.
+
+  ```kdl
+  system-monitor {
+      history 120
+  }
+  ```
+
+### Fixed
+
+- In the led theme, the graphs of network and disk scale to the largest
+  rate that they show rather than to the largest of the whole `history`,
+  and any traffic lights their lowest cell, so that a quiet link no
+  longer looks idle after a peak.
+
 ## [0.11.1] - 2026-12-04
 
 ### Added
