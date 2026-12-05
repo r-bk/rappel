@@ -1,6 +1,6 @@
 # Led graphs that fill their cards
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -82,4 +82,4 @@ One pull request:
 - [x] The history of led
 - [x] The lowest cell
 - [x] Changelog
-- [ ] Dependencies
+- [x] Dependencies

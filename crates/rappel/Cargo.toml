@@ -15,7 +15,7 @@ freetype = ["rappel-text/freetype"]
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
 clap_complete = "4.6"
-parking_lot = "0.12"
+parking_lot = "0.13"
 rappel-config = { path = "../rappel-config" }
 rappel-linux = { path = "../rappel-linux" }
 rappel-pty = { path = "../rappel-pty" }

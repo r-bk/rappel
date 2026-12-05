@@ -859,9 +859,12 @@ rappel keeps that door open:
     ([adapter.rs](https://docs.rs/crate/wgpu-hal/30.0.1/source/src/gles/adapter.rs)).
 - **Present mode:** Mailbox when available, Fifo otherwise. Latency is
   measured, not assumed.
-- **Damage and timing:** wgpu 30 passes neither damage regions nor present
-  timing to Vulkan, so every frame damages the whole band, and rappel
-  cannot ask for a frame at a given time (ADR 0003).
+- **Damage and timing:** rappel passes no damage regions to Vulkan, so
+  every frame damages the whole band, though wgpu can pass them since
+  version 31 (`Queue::present_with_damage`,
+  [#10152](https://github.com/gfx-rs/wgpu/pull/10152)). wgpu passes no
+  present timing, so rappel cannot ask for a frame at a given time (ADR
+  0003).
 - **Device loss:** rappel recreates the GPU device after a loss, for example
   after suspend and resume.
 
