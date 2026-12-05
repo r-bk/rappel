@@ -296,8 +296,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     that order. Both grow up to the largest rate of the samples that
     their graph shows, rounded up to 1, 2 or 5 of its unit, at least 1
     KiB/s, so that the scale moves in steps, and a peak sets it only
-    while it shows. Both rates take the unit of the largest rate of the
-    history, so that the unit does not change with every sample.
+    while it shows. Both rates take the unit of the largest rate of their
+    two newest samples, so that a past peak does not hold it.
   - Values scale in steps of 1024, B, KiB, MiB, GiB and TiB, whole in
     bytes or from 10 up and with one decimal below, and a value that the
     first sample lacks is a dash. A graph keeps 1 px above its top and

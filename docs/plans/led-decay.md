@@ -97,7 +97,7 @@ constants to try; no setting until the maintainer picks the behaviour.
 ## Progress
 
 - [x] Plan
-- [ ] The unit
+- [x] The unit
 - [ ] The tail
 - [ ] The decay
 - [ ] Changelog
