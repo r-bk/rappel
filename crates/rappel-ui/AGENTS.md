@@ -269,7 +269,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   in the rest of the width; a label that leaves no room for the values is
   shortened, and then left out. Text takes sizes in px of its own,
   whatever the size of the fonts, and the view sets each size once per
-  layout, since `Fonts` keeps one size at a time.
+  layout, since `Fonts` keeps one size at a time. `columns_shown` gives
+  the most columns of a led graph of the last layout, and none after a
+  change of the look until the next layout, so that the binary can keep
+  a sample for each.
   - CPU shows the share of busy time over the history, in the first color
     of `MonitorColors::cpu`, the second from `warning` up and the third
     from `critical` up, by the height in the graph; with `per-core`, a

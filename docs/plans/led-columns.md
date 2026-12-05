@@ -78,7 +78,7 @@ One pull request:
 - [x] Plan
 - [x] The span in rappel-ui
 - [x] The scale of the samples shown
-- [ ] The samples shown by the panel
+- [x] The samples shown by the panel
 - [ ] The history of led
 - [ ] The lowest cell
 - [ ] Changelog
