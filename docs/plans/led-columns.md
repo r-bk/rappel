@@ -81,5 +81,5 @@ One pull request:
 - [x] The samples shown by the panel
 - [x] The history of led
 - [x] The lowest cell
-- [ ] Changelog
+- [x] Changelog
 - [ ] Dependencies
