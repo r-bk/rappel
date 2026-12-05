@@ -293,15 +293,17 @@ fn mirrored(
     cell: (f64, f64),
 ) {
     let (rates, _, colors) = pair(look, card);
+    let style = cells(look, cell);
+    let top = rates.top(style, upper.width);
     for (index, (frame, base)) in [(upper, GraphBase::Bottom), (lower, GraphBase::Top)]
         .into_iter()
         .enumerate()
     {
         let series = [&rates.upper, &rates.lower][index];
-        let samples = out.rates(series, rates.top, 1.0);
+        let samples = out.rates(series, top, 1.0);
         let graph = out.graph(frame, samples, base);
         graph.colors = [colors[index]; 3];
-        graph.style = cells(look, cell);
+        graph.style = style;
     }
 }
 
