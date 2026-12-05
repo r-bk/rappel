@@ -103,6 +103,17 @@ pub enum GraphStyle {
     },
 }
 
+impl GraphStyle {
+    pub fn span(self, width: u32) -> u32 {
+        match self {
+            GraphStyle::Area { span, .. } => span.max(2),
+            GraphStyle::Cells {
+                cell_width, gap, ..
+            } => width.saturating_add(gap) / cell_width.max(1).saturating_add(gap),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clip {
     pub x: i32,

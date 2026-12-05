@@ -222,7 +222,7 @@ impl Graphs {
         words[FLOAT_WORDS..].copy_from_slice(&[
             start,
             shown.len() as u32,
-            span(graph),
+            graph.style.span(graph.width),
             flags,
             slot,
         ]);
@@ -262,16 +262,8 @@ pub(crate) fn counts(graphs: &[Graph], samples: &[f32]) -> (usize, usize) {
 
 fn shown<'a>(graph: &Graph, samples: &'a [f32]) -> &'a [f32] {
     let samples = samples.get(graph.samples.clone()).unwrap_or_default();
-    &samples[samples.len().saturating_sub(span(graph) as usize)..]
-}
-
-fn span(graph: &Graph) -> u32 {
-    match graph.style {
-        GraphStyle::Area { span, .. } => span.max(2),
-        GraphStyle::Cells {
-            cell_width, gap, ..
-        } => graph.width.saturating_add(gap) / cell_width.max(1).saturating_add(gap),
-    }
+    let span = graph.style.span(graph.width) as usize;
+    &samples[samples.len().saturating_sub(span)..]
 }
 
 fn share(value: f32) -> f32 {
