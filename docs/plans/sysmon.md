@@ -124,9 +124,9 @@ Ten steps in seven pull requests, stacked.
      moves in steps and not with every sample, and at least 1 KiB/s, so
      that a few bytes on an idle link do not fill the card.
    - Units scale in steps of 1024: B, KiB, MiB, GiB, TiB. Both rates of
-     a network or disk card take the unit of the largest rate in the
-     history, so that the unit does not change with every sample (the
-     maintainer, 2026-12-04).
+     a network or disk card take the unit of the largest rate of their
+     two newest samples, so that a past peak does not hold it (the
+     maintainer, 2026-12-05).
    - With `compact #true` each card is one line: its label, shortened to
      CPU, MEM, NET or DISK, and its value, then the graph or the bars in
      the rest of the width.

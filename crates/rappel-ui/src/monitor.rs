@@ -23,6 +23,7 @@ const COLUMN: f64 = 240.0;
 const SIDES: f64 = 8.0;
 const LINE: f64 = 1.0;
 const LEAST_TOP: f64 = 1024.0;
+const UNIT_SAMPLES: usize = 2;
 const STEPS: [f64; 3] = [1.0, 2.0, 5.0];
 const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
 const SHORT_UNITS: [&str; 5] = ["B", "K", "M", "G", "T"];
@@ -105,13 +106,7 @@ impl Rates {
         self.upper.extend(upper.iter());
         self.lower.clear();
         self.lower.extend(lower.iter());
-        let most = self
-            .upper
-            .iter()
-            .chain(&self.lower)
-            .copied()
-            .fold(0.0, f32::max);
-        self.unit = scaled(f64::from(most)).1;
+        self.unit = scaled(f64::from(self.most(UNIT_SAMPLES))).1;
     }
 
     fn most(&self, newest: usize) -> f32 {
@@ -1607,9 +1602,10 @@ mod tests {
         assert_eq!(swap_share(&memory), Some(0.25));
     }
 
-    // Exercises the unit of the two rates of a network or disk card.
-    // Simulates a history whose largest rate, 2.4 MiB/s, came before a
-    // last pair of 300 KiB/s and 512 B/s, and then one of bytes alone.
+    // Exercises the unit of the two rates of a network or disk card, the
+    // unit of the largest rate of their two newest samples.
+    // Simulates a peak of 2.4 MiB/s followed by one and then two pairs of
+    // 300 KiB/s and 512 B/s, and then a history of bytes alone.
     #[test]
     fn writes_both_rates_of_a_card_in_the_unit_of_the_largest() {
         let rings = |pairs: &[(f64, f64)]| {
@@ -1626,10 +1622,16 @@ mod tests {
             let (up, down) = rates.now().unwrap();
             [Some(up), Some(down)].map(|rate| rate_in(rate, rates.unit).0)
         };
-        // Both rates take MiB, the unit of the largest in the history.
-        let rates = rings(&[(2.4 * MIB, 0.0), (300.0 * 1024.0, 512.0)]);
+        // Both rates take MiB from the peak one sample back.
+        let peak = (2.4 * MIB, 0.0);
+        let after = (300.0 * 1024.0, 512.0);
+        let rates = rings(&[peak, after]);
         assert_eq!(UNITS[rates.unit], "MiB");
         assert_eq!(written(&rates), ["0.3", "0.0"]);
+        // Two samples after the peak they take KiB.
+        let rates = rings(&[peak, after, after]);
+        assert_eq!(UNITS[rates.unit], "KiB");
+        assert_eq!(written(&rates), ["300", "0.5"]);
         // A history of bytes keeps them in bytes.
         let rates = rings(&[(800.0, 64.0), (512.0, 0.0)]);
         assert_eq!(UNITS[rates.unit], "B");
@@ -1683,8 +1685,8 @@ mod tests {
             fill_at_base: 0.0,
         };
         assert_eq!(rates.top(area, 1000), 100.0 * 1024.0);
-        // The unit still follows the whole history.
-        assert_eq!(UNITS[rates.unit], "MiB");
+        // The unit follows the two newest samples alone.
+        assert_eq!(UNITS[rates.unit], "KiB");
     }
 
     // Exercises the scale of the network graphs of a led row.
