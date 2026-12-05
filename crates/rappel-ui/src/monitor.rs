@@ -114,13 +114,16 @@ impl Rates {
         self.unit = scaled(f64::from(most)).1;
     }
 
+    fn most(&self, newest: usize) -> f32 {
+        let first = |series: &[f32]| series.len().saturating_sub(newest);
+        let upper = &self.upper[first(&self.upper)..];
+        let lower = &self.lower[first(&self.lower)..];
+        upper.iter().chain(lower).copied().fold(0.0, f32::max)
+    }
+
     fn top(&self, style: GraphStyle, width: i32) -> f64 {
         let shown = style.span(width.max(0) as u32) as usize;
-        let newest = |series: &[f32]| series.len().saturating_sub(shown);
-        let upper = &self.upper[newest(&self.upper)..];
-        let lower = &self.lower[newest(&self.lower)..];
-        let most = upper.iter().chain(lower).copied().fold(0.0, f32::max);
-        scale_top(f64::from(most))
+        scale_top(f64::from(self.most(shown)))
     }
 
     fn now(&self) -> Option<(f64, f64)> {
