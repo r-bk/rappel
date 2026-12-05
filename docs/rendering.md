@@ -1395,8 +1395,8 @@ flowchart LR
   right-to-left text after it lets the lock go. The lock is
   fair: when one thread lets it go while the other waits, it goes to the
   one that waits, so neither thread can keep it
-  ([FairMutex](https://docs.rs/parking_lot/0.12.5/parking_lot/type.FairMutex.html),
-  [fairness](https://docs.rs/parking_lot/0.12.5/parking_lot/type.Mutex.html#fairness)).
+  ([FairMutex](https://docs.rs/parking_lot/0.13.0/parking_lot/type.FairMutex.html),
+  [fairness](https://docs.rs/parking_lot/0.13.0/parking_lot/type.Mutex.html#fairness)).
 - **Keys do not wait for a frame.** The main thread encodes a key press and
   queues it for the IO thread at once.
 - **A search reads the scrollback in batches.** The main thread compiles

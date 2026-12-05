@@ -12,10 +12,10 @@ freetype = ["dep:freetype-rs"]
 [dependencies]
 fontconfig.workspace = true
 freetype-rs = { version = "0.38", optional = true }
-harfrust = "0.15"
+harfrust = "0.16"
 png.workspace = true
 rappel-unsafe = { path = "../rappel-unsafe", features = ["fontconfig"] }
-skrifa = "0.49"
+skrifa = "0.50"
 tighterror.workspace = true
 tracing.workspace = true
 zeno = "0.3"

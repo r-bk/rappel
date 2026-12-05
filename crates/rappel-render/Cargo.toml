@@ -13,9 +13,8 @@ rappel-ui = { path = "../rappel-ui" }
 raw-window-handle.workspace = true
 tighterror.workspace = true
 tracing.workspace = true
-wgpu = { version = "30", default-features = false, features = [
+wgpu = { version = "31", default-features = false, features = [
     "std",
-    "parking_lot",
     "vulkan",
     "wgsl",
 ] }

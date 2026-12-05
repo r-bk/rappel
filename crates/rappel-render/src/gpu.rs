@@ -199,6 +199,7 @@ impl Renderer {
             format: TARGET_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let clear = if scene.body.is_some() {
@@ -874,7 +875,7 @@ impl Gpu {
             });
         self.device
             .poll(wgpu::PollType::Wait {
-                submission_index: Some(submission),
+                submission_index: submission,
                 timeout: None,
             })
             .map_err(readback_failed)?;
@@ -1295,6 +1296,7 @@ fn atlas_texture(device: &wgpu::Device, format: wgpu::TextureFormat, size: u32) 
         format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 
