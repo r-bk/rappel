@@ -40,7 +40,11 @@ it.
 - Replies to the program, such as the answers to device queries, wait in
   a queue until the binary takes them and writes them to the PTY. Events
   for the binary, such as a new title, wait in a queue of their own,
-  which keeps only the newest event of each kind.
+  which keeps only the newest event of each kind. The reports of OSC
+  7577 are the exception: each stays, up to 16, since one can clear what
+  another set. The binary checks them, since it holds the token, and
+  they wait in the queue only once it asks for them, so that a tab
+  without a token spends nothing on them.
 - The terminal keeps the records of the Program Status Protocol (OSC
   7501) itself, since OSC 133 A and RIS end them in order with the
   output, and passes the binary only the record that shows, each time it

@@ -435,3 +435,47 @@ fn osc_9_4_reports_progress() {
     // Without a state, the 4 is the text of a notification.
     assert_eq!(events(&mut term, b"\x1b]9;4\x07"), [notify("", "4")]);
 }
+
+// Exercises OSC 7577: reports go nowhere until the binary asks for them,
+// then the body of each goes up as it arrived, ended by BEL or ST, the
+// query form `?` goes nowhere, reports between takes all stay, up to 16,
+// past which the oldest drop, and turning reports off drops those queued.
+// Simulates a program that reports how to resume it, then clears it, a
+// flood of reports that the binary does not take in time, and a reload
+// that turns program resume off.
+#[test]
+fn osc_7577_passes_the_reports_up() {
+    const REPORT: &[u8] = b"pid=74877:time=1795543200:argv=bnZpbQ==:mac=9dbb";
+    let mut term = Terminal::new(10, 3);
+    let resume = |body: &[u8]| Event::Resume(body.to_vec());
+    // Until the binary asks for reports, they go nowhere.
+    assert_eq!(events(&mut term, b"\x1b]7577;a\x07"), []);
+    term.set_resume_reports(true);
+    // A report ended by ST, then one ended by BEL.
+    let mut input = b"\x1b]7577;".to_vec();
+    input.extend_from_slice(REPORT);
+    input.extend_from_slice(b"\x1b\\");
+    assert_eq!(events(&mut term, &input), [resume(REPORT)]);
+    assert_eq!(
+        events(&mut term, b"\x1b]7577;pid=1:clear=1\x07"),
+        [resume(b"pid=1:clear=1")]
+    );
+    // The reserved body asks nothing, and an empty body is a report.
+    assert_eq!(events(&mut term, b"\x1b]7577;?\x07"), []);
+    assert_eq!(events(&mut term, b"\x1b]7577;\x07"), [resume(b"")]);
+    // A report and a clear between takes both stay, in order.
+    assert_eq!(
+        events(&mut term, b"\x1b]7577;a\x07\x1b]7577;b\x07"),
+        [resume(b"a"), resume(b"b")]
+    );
+    // Past 16 reports the oldest drop.
+    let flood: Vec<u8> = (0..20)
+        .flat_map(|n| format!("\x1b]7577;{n}\x07").into_bytes())
+        .collect();
+    let kept: Vec<Event> = (4..20).map(|n| resume(n.to_string().as_bytes())).collect();
+    assert_eq!(events(&mut term, &flood), kept);
+    // Turning reports off drops those not taken yet and those that follow.
+    term.advance(b"\x1b]7577;a\x07");
+    term.set_resume_reports(false);
+    assert_eq!(events(&mut term, b"\x1b]7577;b\x07"), []);
+}

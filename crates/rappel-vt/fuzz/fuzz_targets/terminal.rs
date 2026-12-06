@@ -233,6 +233,7 @@ fn check_output(term: &mut Terminal) {
                 }
             }
             Event::Program(program) => assert!(program.as_deref().is_none_or(is_app)),
+            Event::Resume(body) => assert_ne!(body, b"?"),
             Event::Copy { .. } | Event::Bell => {}
         }
     }
@@ -390,6 +391,7 @@ fuzz_target!(|data: &[u8]| {
     check_split(cols, rows, input, cut);
     let mut term = Terminal::new(cols, rows);
     term.set_scrollback_limit(usize::from(*limit) << 10);
+    term.set_resume_reports(true);
     let mut kept = Snapshot::default();
     for chunk in input.chunks(usize::from(*read) + 1) {
         // Feed one read, take its replies and events, make the call its

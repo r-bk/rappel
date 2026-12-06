@@ -1658,6 +1658,7 @@ fn run(
                                         None => tab.claude_session = None,
                                     }
                                 }
+                                rappel_vt::Event::Resume(_) => {}
                             }
                         }
                     }
