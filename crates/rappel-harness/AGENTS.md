@@ -34,3 +34,5 @@ invariants add to it.
   records each item that registers and each label that a menu's
   `ItemsPropertiesUpdated` carries. Dropping it gives the name up. The
   item methods of `Session` make the calls of the extension as a host.
+  `item_menu` names each item of a menu by its label, or by its type
+  where it has none, such as a separator.
