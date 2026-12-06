@@ -37,7 +37,13 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn spawn<I>(env: I, size: Size, dir: Option<&Path>, term: &str) -> Result<Self, Error>
+    pub fn spawn<I>(
+        env: I,
+        size: Size,
+        dir: Option<&Path>,
+        term: &str,
+        token: Option<&str>,
+    ) -> Result<Self, Error>
     where
         I: IntoIterator<Item = (OsString, OsString)>,
     {
@@ -50,7 +56,7 @@ impl Shell {
         set_up(&pty, size)?;
         let mut command = Command::new(&program)
             .env_clear()
-            .envs(env::child_env(env, &program, term));
+            .envs(env::child_env(env, &program, term, token));
         if let Some(dir) = dir {
             command = command.current_dir(dir);
         }
