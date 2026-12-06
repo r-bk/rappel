@@ -189,34 +189,37 @@ impl TooltipView {
 
     fn wrap(&mut self, fonts: &mut Fonts, scale: f64) {
         let room = f64::from(device(MAX_TEXT, scale));
-        let mut advances = Vec::with_capacity(self.text.len());
         let mut bytes = [0; 4];
-        for (at, ch) in self.text.char_indices() {
-            self.placed.clear();
+        let placed = &mut self.placed;
+        let advances = self.text.char_indices().map(|(at, ch)| {
+            placed.clear();
             let ch_text = ch.encode_utf8(&mut bytes);
             let advance = fonts
-                .place(
-                    scale,
-                    ch_text,
-                    FontStyle::Regular,
-                    (0.0, 0),
-                    &mut self.placed,
-                )
+                .place(scale, ch_text, FontStyle::Regular, (0.0, 0), placed)
                 .unwrap_or(0.0);
-            advances.push((at, advance));
-        }
+            (at, advance)
+        });
+        let (lines, width) = wrap(advances, self.text.len(), room, MAX_LINES);
         self.placed.clear();
-        let (lines, width) = wrap(&advances, self.text.len(), room, MAX_LINES);
         self.lines = lines;
         self.width = width.ceil() as i32;
     }
 }
 
-fn wrap(advances: &[(usize, f64)], len: usize, room: f64, most: usize) -> (Vec<Range<usize>>, f64) {
+fn wrap(
+    advances: impl IntoIterator<Item = (usize, f64)>,
+    len: usize,
+    room: f64,
+    most: usize,
+) -> (Vec<Range<usize>>, f64) {
     let mut lines = Vec::new();
     let (mut start, mut pen, mut widest) = (0, 0.0f64, 0.0f64);
-    for &(at, advance) in advances {
-        if pen + advance > room && at > start && lines.len() + 1 < most {
+    for (at, advance) in advances {
+        if pen + advance > room && at > start {
+            if lines.len() + 1 == most {
+                widest = room;
+                break;
+            }
             lines.push(start..at);
             widest = widest.max(pen);
             (start, pen) = (at, 0.0);
@@ -282,28 +285,34 @@ mod tests {
 
     // Exercises the lines of a long tooltip: the text breaks where a line
     // would pass 480 px, anywhere, since a URI has no spaces, into at most
-    // 12 lines, the last of which holds the rest.
+    // 12 lines, the last of which holds the rest, and no character is
+    // measured past the one that fills the last line.
     // Simulates characters of 10 px, a text that fits, one of two lines and
     // one far too long.
     #[test]
     fn wraps_a_long_text() {
-        let advances = |count: usize| (0..count).map(|at| (at, 10.0)).collect::<Vec<_>>();
+        let advances = |count: usize| (0..count).map(|at| (at, 10.0));
         // A text that fits takes one line.
-        let (lines, width) = wrap(&advances(30), 30, 480.0, 12);
+        let (lines, width) = wrap(advances(30), 30, 480.0, 12);
         assert_eq!(
             (lines.len(), lines.first().cloned(), width),
             (1, Some(0..30), 300.0)
         );
         // A longer one breaks at 480 px.
-        let (lines, width) = wrap(&advances(60), 60, 480.0, 12);
+        let (lines, width) = wrap(advances(60), 60, 480.0, 12);
         assert_eq!((lines, width), (vec![0..48, 48..60], 480.0));
-        // A far longer one takes 12 lines, the last with the rest.
-        let (lines, width) = wrap(&advances(1000), 1000, 480.0, 12);
+        // A far longer one takes 12 lines, the last with the rest, and
+        // only its first 577 characters are measured: 11 lines of 48, 48
+        // more and the one that passes the last line.
+        let mut measured = 0;
+        let counted = advances(1000).inspect(|_| measured += 1);
+        let (lines, width) = wrap(counted, 1000, 480.0, 12);
         assert_eq!(lines.len(), 12);
         assert_eq!(lines[11], 528..1000);
         assert_eq!(width, 480.0);
+        assert_eq!(measured, 577);
         // An empty text is one empty line.
-        let (lines, width) = wrap(&[], 0, 480.0, 12);
+        let (lines, width) = wrap([], 0, 480.0, 12);
         assert_eq!(
             (lines.len(), lines.first().cloned(), width),
             (1, Some(0..0), 0.0)
