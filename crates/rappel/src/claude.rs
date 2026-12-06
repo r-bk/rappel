@@ -73,7 +73,7 @@ pub fn resume_command(id: &str, prompt: Option<&str>) -> Option<String> {
     is_uuid(id).then(|| format!("{RESUME} {id}{}\r", prompt.unwrap_or_default()))
 }
 
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     let mut quoted = String::new();
     let mut open = false;
     for character in text.chars() {

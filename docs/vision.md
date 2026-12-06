@@ -198,6 +198,10 @@ Tabs behave like Guake's and look like Google Chrome's:
   Claude Code when rappel ended types `claude --resume` with its session
   once its shell waits for input, and `resume-claude-sessions-prompt`
   gives the session a first prompt.
+- With `resume-programs-on-start #true`, a restored tab whose program told
+  rappel through OSC 7577 how to resume it, such as Copilot CLI, runs that
+  command once its shell waits for input, in place of a Claude Code
+  session (`docs/plans/program-resume.md`).
 
 ### 5.4 Terminal
 
@@ -1070,6 +1074,7 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - xterm baseline, true color
   - kitty keyboard protocol
   - OSC 0, 2, 7, 8, 9, 22, 52, 133, 777
+  - OSC 7577 program resume (5.3)
   - OSC 4 palette queries, OSC 10 and 11 color queries, and mode 2031 dark
     and light notifications (14.1)
   - bracketed paste, focus events, SGR mouse reporting, alternate scroll
@@ -1151,9 +1156,10 @@ how much contrast and gamma correction changes the text, and keeps it off.
     ([DESKTOP_ENVIRONMENTS.md](https://github.com/systemd/systemd/blob/v259/docs/DESKTOP_ENVIRONMENTS.md#L49-L100)).
     `<shell>` is the file name of the shell, with every character but
     ASCII letters, digits, `_` and `.` replaced by `_`.
-- A crash of rappel itself still ends every shell in it. Restored tabs come
-  back with their names and directories, but not with their processes,
-  save a Claude Code session that they can resume (5.3).
+- A crash of rappel itself still ends every shell in it. Restored tabs
+  come back with their names and directories, but not with their
+  processes, save a Claude Code session or a program that told rappel how
+  to resume it (5.3).
 
 ## 13. System monitor
 
@@ -1440,6 +1446,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
     prints clap's error, such as
     `error: unexpected argument '--tabs' found`, and the usage, on
     stderr, and rappel exits with status 2
+  - `rappel resume-program <file>`, which a restored tab types, runs the
+    command of a program that rappel resumes. rappel reads it before clap,
+    since clap_complete puts even hidden commands in its scripts, so
+    neither the help nor the scripts offer it
 - **Development.** `cargo xtask install-dev` copies rappel to
   `~/.local/bin`, installs the `.desktop` file, the D-Bus service file, the
   systemd user unit and the icons into the user's data directory, and

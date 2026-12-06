@@ -1,16 +1,33 @@
 use std::{
     collections::HashMap,
-    fs,
-    path::PathBuf,
+    ffi::OsStr,
+    fs::{self, DirBuilder, OpenOptions},
+    io::Write,
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, OpenOptionsExt},
+        process::CommandExt,
+    },
+    path::{Path, PathBuf},
+    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use rappel_store::Resume;
 use rustix::{
     process::geteuid,
     rand::{GetRandomFlags, getrandom},
 };
 use sha2::{Digest, Sha256};
 
+use crate::{claude, errors::CommandError};
+
+const TOKEN_VARIABLE: &str = "OSC7577_TOKEN";
+const RUNTIME_VARIABLE: &str = "XDG_RUNTIME_DIR";
+const PWD_VARIABLE: &str = "PWD";
+const FILES: &str = "rappel";
+const FILE_PREFIX: &str = "resume-";
+pub const SUBCOMMAND: &str = "resume-program";
 const TOKEN_LENGTH: usize = 32;
 const TOKEN_CHARACTERS: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -218,7 +235,9 @@ fn stat_fields(stat: &[u8]) -> Option<Vec<String>> {
 
 fn user_of(pid: u32) -> Option<u32> {
     let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    let ids = status.lines().find_map(|line| line.strip_prefix(UID_LINE))?;
+    let ids = status
+        .lines()
+        .find_map(|line| line.strip_prefix(UID_LINE))?;
     ids.split_whitespace().nth(EFFECTIVE)?.parse().ok()
 }
 
@@ -229,6 +248,10 @@ fn now() -> u64 {
 }
 
 fn token(bytes: [u8; TOKEN_LENGTH]) -> String {
+    token_of(&bytes)
+}
+
+fn token_of(bytes: &[u8]) -> String {
     bytes
         .iter()
         .map(|&byte| char::from(TOKEN_CHARACTERS[usize::from(byte & 63)]))
@@ -330,8 +353,18 @@ fn runnable(program: &str) -> bool {
 
 fn text(encoded: &str) -> Option<String> {
     let text = String::from_utf8(decode(encoded.as_bytes())?).ok()?;
+    printable(&text).then_some(text)
+}
+
+fn printable(text: &str) -> bool {
     let control = |character: char| matches!(character, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}');
-    (!text.contains(control)).then_some(text)
+    !text.contains(control)
+}
+
+fn resumable(command: &[String]) -> bool {
+    command.first().is_some_and(|program| runnable(program))
+        && command.len() <= MOST_ELEMENTS
+        && command.iter().all(|element| printable(element))
 }
 
 fn number(digits: &[u8]) -> Option<u64> {
@@ -369,9 +402,220 @@ fn decode(text: &[u8]) -> Option<Vec<u8>> {
     rappel_vt::base64(&padded)
 }
 
+pub fn remove_files() {
+    let Some(dir) = files_dir() else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .as_bytes()
+            .starts_with(FILE_PREFIX.as_bytes())
+            && let Err(error) = fs::remove_file(entry.path())
+        {
+            tracing::warn!(path = %entry.path().display(), %error, "cannot remove the command of a resume that never ran");
+        }
+    }
+}
+
+pub fn prepare(resume: &Resume) -> Option<(String, PathBuf)> {
+    let exe = std::env::current_exe()
+        .inspect_err(|error| {
+            tracing::warn!(%error, "rappel cannot find its own program, so it resumes no program");
+        })
+        .ok()?;
+    prepare_in(resume, files_dir(), &exe, geteuid().as_raw())
+}
+
+fn prepare_in(
+    resume: &Resume,
+    dir: Option<PathBuf>,
+    exe: &Path,
+    user: u32,
+) -> Option<(String, PathBuf)> {
+    if resume.user != user || user == 0 {
+        tracing::info!(
+            "a restored tab holds the command of another user, so rappel does not resume it"
+        );
+        return None;
+    }
+    if !resumable(&resume.command) {
+        tracing::info!(
+            "a restored tab holds a command that rappel cannot run, so rappel does not resume it"
+        );
+        return None;
+    }
+    if resume.reported && !resume.directory.as_deref().is_some_and(Path::is_dir) {
+        tracing::info!(
+            "the directory of a program in a restored tab is gone, so rappel does not resume it"
+        );
+        return None;
+    }
+    let Some(dir) = dir else {
+        tracing::info!("XDG_RUNTIME_DIR names no directory, so rappel resumes no program");
+        return None;
+    };
+    let (Some(exe), Some(_)) = (exe.to_str(), dir.to_str()) else {
+        tracing::info!(
+            "the path of rappel or of XDG_RUNTIME_DIR is not UTF-8, so rappel resumes no program"
+        );
+        return None;
+    };
+    let file = write_file(&dir, resume)?;
+    let typed = typed_command(exe, &file.to_string_lossy());
+    tracing::info!("rappel resumes the program of a restored tab once its shell waits for input");
+    Some((typed, file))
+}
+
+pub fn run(file: &Path) -> Result<(), CommandError<'_>> {
+    let (directory, reported, command) = load(file)?;
+    let mut program = Command::new(&command[0]);
+    program.args(&command[1..]);
+    if let Some(directory) = &directory {
+        match std::env::set_current_dir(directory) {
+            Ok(()) => {
+                if let Ok(entered) = std::env::current_dir() {
+                    program.env(PWD_VARIABLE, entered);
+                }
+            }
+            Err(error) if reported => {
+                return CommandError::ResumeNoDirectory {
+                    dir: directory.clone(),
+                    error,
+                }
+                .into();
+            }
+            Err(_) => {}
+        }
+    }
+    if let Ok(token) = std::env::var(TOKEN_VARIABLE) {
+        let cwd = directory.filter(|_| reported);
+        let body = report(std::process::id(), now(), &command, cwd.as_deref(), &token);
+        if let Ok(mut terminal) = OpenOptions::new().write(true).open("/dev/tty") {
+            let _ = write!(terminal, "\x1b]7577;{body}\x1b\\");
+        }
+    }
+    let error = program.exec();
+    CommandError::ResumeFailed {
+        program: command[0].clone(),
+        error,
+    }
+    .into()
+}
+
+fn files_dir() -> Option<PathBuf> {
+    let runtime = PathBuf::from(std::env::var_os(RUNTIME_VARIABLE)?);
+    runtime.is_absolute().then(|| runtime.join(FILES))
+}
+
+fn write_file(dir: &Path, resume: &Resume) -> Option<PathBuf> {
+    let mut bytes = [0; 12];
+    getrandom(&mut bytes, GetRandomFlags::empty()).ok()?;
+    let path = dir.join(format!("{FILE_PREFIX}{}", token_of(&bytes)));
+    let written = DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .and_then(|()| {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+        })
+        .and_then(|mut file| file.write_all(&file_bytes(resume)));
+    match written {
+        Ok(()) => Some(path),
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "rappel cannot write the command of a program to resume");
+            None
+        }
+    }
+}
+
+fn file_bytes(resume: &Resume) -> Vec<u8> {
+    let directory = resume
+        .directory
+        .as_deref()
+        .map(|dir| dir.as_os_str().as_bytes());
+    let reported: &[u8] = if resume.reported { b"1" } else { b"0" };
+    [directory.unwrap_or_default(), reported]
+        .into_iter()
+        .chain(resume.command.iter().map(String::as_bytes))
+        .collect::<Vec<_>>()
+        .join(&0)
+}
+
+fn load(file: &Path) -> Result<(Option<PathBuf>, bool, Vec<String>), CommandError<'_>> {
+    let bytes =
+        fs::read(file).map_err(|error| CommandError::ResumeUnreadable { path: file, error })?;
+    fs::remove_file(file).map_err(|error| CommandError::ResumeUnremoved { path: file, error })?;
+    let mut parts = bytes.split(|&byte| byte == 0);
+    let directory = parts.next().filter(|dir| !dir.is_empty());
+    let reported = match parts.next() {
+        Some(b"1") => true,
+        Some(b"0") => false,
+        _ => return CommandError::ResumeBroken { path: file }.into(),
+    };
+    let command = parts
+        .map(|element| std::str::from_utf8(element).ok().map(str::to_owned))
+        .collect::<Option<Vec<_>>>()
+        .filter(|command| resumable(command))
+        .ok_or(CommandError::ResumeBroken { path: file })?;
+    let directory = directory.map(|dir| PathBuf::from(OsStr::from_bytes(dir)));
+    Ok((directory, reported, command))
+}
+
+fn typed_command(exe: &str, file: &str) -> String {
+    format!(
+        " {} {SUBCOMMAND} {}\r",
+        claude::quoted(exe),
+        claude::quoted(file)
+    )
+}
+
+fn report(pid: u32, time: u64, command: &[String], cwd: Option<&Path>, token: &str) -> String {
+    let argv: Vec<String> = command
+        .iter()
+        .map(|element| encode(element.as_bytes()))
+        .collect();
+    let mut body = format!("pid={pid}:time={time}:argv={}", argv.join(","));
+    if let Some(cwd) = cwd {
+        body.push_str(&format!(":cwd={}", encode(cwd.as_os_str().as_bytes())));
+    }
+    let digest = Sha256::new()
+        .chain_update(body.as_bytes())
+        .chain_update(b":")
+        .chain_update(token.as_bytes())
+        .finalize();
+    format!("{body}:mac={}", hex(&digest))
+}
+
+fn encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let bits = chunk.iter().enumerate().fold(0u32, |bits, (at, &byte)| {
+            bits | u32::from(byte) << (16 - 8 * at)
+        });
+        for at in 0..4 {
+            if at <= chunk.len() {
+                let index = (bits >> (18 - 6 * at)) & 63;
+                encoded.push(char::from(ALPHABET[index as usize]));
+            } else {
+                encoded.push('=');
+            }
+        }
+    }
+    encoded
+}
+
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::os::unix::fs::MetadataExt;
 
     use super::*;
 
@@ -717,6 +961,182 @@ mod tests {
         }
         assert_eq!(&token([0; TOKEN_LENGTH])[..2], "AA");
         assert_eq!(&token([255; TOKEN_LENGTH])[..2], "__");
+    }
+
+    fn resume(command: &[&str], directory: Option<&Path>, reported: bool) -> Resume {
+        Resume {
+            command: command.iter().map(|&element| element.to_owned()).collect(),
+            directory: directory.map(Path::to_owned),
+            reported,
+            user: 1000,
+        }
+    }
+
+    fn scratch(case: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rappel-resume-{}-{case}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    // Exercises what a restored tab types and the file it leaves for
+    // rappel resume-program.
+    // Simulates a restored tab of Neovim with a directory that is not
+    // UTF-8, which rappel resumes, and tabs that it does not resume: of
+    // another user, of root, with a directory from the report that is gone,
+    // with a command that is not runnable, without XDG_RUNTIME_DIR, and in
+    // a rappel whose path is not UTF-8.
+    #[test]
+    fn writes_the_command_of_a_restored_tab_to_a_file_of_its_own() {
+        let runtime = scratch("prepare");
+        let dir = runtime.join(FILES);
+        let exe = Path::new("/opt/rappel's/rappel");
+        let odd = PathBuf::from(OsStr::from_bytes(b"/tmp/\xff"));
+        let nvim = resume(&["nvim", "-S", ""], Some(&odd), false);
+        // The tab types the command with a space first, and the file holds
+        // the directory, whether it came from the report, and the command.
+        let (typed, file) = prepare_in(&nvim, Some(dir.clone()), exe, 1000).unwrap();
+        assert_eq!(file.parent(), Some(dir.as_path()));
+        let wanted = format!(
+            " '/opt/rappel'\\''s/rappel' resume-program '{}'\r",
+            file.display()
+        );
+        assert_eq!(typed, wanted);
+        let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
+        assert_eq!((mode(&dir), mode(&file)), (0o700, 0o600));
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            b"/tmp/\xff\x000\x00nvim\x00-S\x00"
+        );
+        // rappel resume-program reads it back and removes it.
+        assert_eq!(
+            load(&file).unwrap(),
+            (Some(odd), false, nvim.command.clone())
+        );
+        assert!(!file.exists());
+        // Another user, root, a gone directory from the report, a command
+        // that rappel cannot run, no runtime directory and a path of rappel
+        // that is not UTF-8 give nothing, and leave no file behind.
+        let gone = runtime.join("gone");
+        let refused = [
+            (nvim.clone(), Some(dir.clone()), 1001),
+            (
+                Resume {
+                    user: 0,
+                    ..nvim.clone()
+                },
+                Some(dir.clone()),
+                0,
+            ),
+            (
+                resume(&["nvim"], Some(&gone), true),
+                Some(dir.clone()),
+                1000,
+            ),
+            (resume(&["./nvim"], None, false), Some(dir.clone()), 1000),
+            (resume(&["nvim"], None, false), None, 1000),
+        ];
+        for (resume, dir, user) in refused {
+            assert_eq!(prepare_in(&resume, dir, exe, user), None, "{resume:?}");
+        }
+        let odd_exe = Path::new(OsStr::from_bytes(b"/opt/\xff/rappel"));
+        assert_eq!(prepare_in(&nvim, Some(dir.clone()), odd_exe, 1000), None);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        // A gone directory that came from the process is no reason to skip
+        // the resume.
+        assert!(
+            prepare_in(
+                &resume(&["nvim"], Some(&gone), false),
+                Some(dir.clone()),
+                exe,
+                1000
+            )
+            .is_some()
+        );
+        let _ = fs::remove_dir_all(runtime);
+    }
+
+    // Exercises the file that rappel resume-program reads.
+    // Simulates a file that is gone, one cut before its command, and one
+    // whose command rappel cannot run.
+    #[test]
+    fn reads_only_a_whole_file_with_a_runnable_command() {
+        let dir = scratch("load");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("resume-x");
+        // A file that is gone.
+        assert!(matches!(
+            load(&file),
+            Err(CommandError::ResumeUnreadable { .. })
+        ));
+        // A file without the flag of the directory, and one whose program
+        // is a relative path; both are removed all the same.
+        for bytes in [&b"/tmp"[..], b"\x001\x00./run.sh", b"\x001"] {
+            fs::write(&file, bytes).unwrap();
+            assert!(
+                matches!(load(&file), Err(CommandError::ResumeBroken { .. })),
+                "{bytes:?}"
+            );
+            assert!(!file.exists());
+        }
+        // A directory from the report with a command.
+        fs::write(&file, b"/srv\x001\x00lazygit").unwrap();
+        let loaded = (
+            Some(PathBuf::from("/srv")),
+            true,
+            vec!["lazygit".to_owned()],
+        );
+        assert_eq!(load(&file).unwrap(), loaded);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    // Exercises the report that rappel resume-program sends before it runs
+    // the command, so that the resumed program owns the record.
+    // Simulates a command with an empty argument and shell text, with and
+    // without the directory of the report.
+    #[test]
+    fn reports_the_command_again_as_the_spec_says() {
+        let command: Vec<String> = ["copilot", "", "$(reboot)"].map(str::to_owned).to_vec();
+        // Without a directory, the report checks out with the same command.
+        let body = report(4242, TIME, &command, None, TOKEN);
+        assert_eq!(
+            check(body.as_bytes(), TOKEN, TIME),
+            Checked::Signed {
+                pid: Some(4242),
+                time: TIME,
+                change: set(&["copilot", "", "$(reboot)"], None),
+            }
+        );
+        // With one, the report carries it.
+        let body = report(4242, TIME, &command, Some(Path::new("/home/user")), TOKEN);
+        assert!(body.contains(":cwd=L2hvbWUvdXNlcg==:"));
+        assert!(matches!(
+            check(body.as_bytes(), TOKEN, TIME),
+            Checked::Signed {
+                change: Some(Change::Set {
+                    directory: Some(_),
+                    ..
+                }),
+                ..
+            }
+        ));
+    }
+
+    // Exercises base64 as rappel writes it.
+    // Simulates texts of every length modulo 3, and every byte.
+    #[test]
+    fn encodes_base64_with_padding() {
+        assert_eq!(encode(b""), "");
+        assert_eq!(encode(b"a"), "YQ==");
+        assert_eq!(encode(b"ab"), "YWI=");
+        assert_eq!(encode(b"abc"), "YWJj");
+        let bytes: Vec<u8> = (0..=255).collect();
+        for length in 0..bytes.len() {
+            let encoded = encode(&bytes[..length]);
+            assert_eq!(
+                decode(encoded.as_bytes()).as_deref(),
+                Some(&bytes[..length])
+            );
+        }
     }
 
     // Exercises base64 as the spec reads it.

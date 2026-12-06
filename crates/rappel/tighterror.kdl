@@ -43,6 +43,30 @@ module errors {
             spec { format "rappel cannot wait for tic: {error}" }
             field error type="std::io::Error"
         }
+        error RESUME_UNREADABLE display="rappel cannot read the command to resume" {
+            spec { format "rappel cannot read {path:?}: {error}" }
+            field path type="&'a std::path::Path"
+            field error type="std::io::Error"
+        }
+        error RESUME_UNREMOVED display="rappel cannot remove the command to resume, so it does not run it" {
+            spec { format "rappel cannot remove {path:?}, so it does not run its command: {error}" }
+            field path type="&'a std::path::Path"
+            field error type="std::io::Error"
+        }
+        error RESUME_BROKEN display="the file holds no command that rappel can resume" {
+            spec { format "{path:?} holds no command that rappel can resume" }
+            field path type="&'a std::path::Path"
+        }
+        error RESUME_NO_DIRECTORY display="rappel cannot enter the directory of the command to resume" {
+            spec { format "rappel cannot enter {dir:?}: {error}" }
+            field dir type="std::path::PathBuf"
+            field error type="std::io::Error"
+        }
+        error RESUME_FAILED display="rappel cannot run the command to resume" {
+            spec { format "rappel cannot run {program}: {error}" }
+            field program type="String"
+            field error type="std::io::Error"
+        }
     }
     category Shell {
         error SHELL_EXITS_AT_ONCE display="the shell exits within a second of its start"

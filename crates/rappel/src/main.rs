@@ -34,6 +34,7 @@ mod errors {
 
 use std::{
     collections::VecDeque,
+    ffi::OsString,
     io::Write,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -167,7 +168,13 @@ enum AfterExit {
 }
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
+    let args: Vec<OsString> = std::env::args_os().collect();
+    if let [_, command, file] = args.as_slice()
+        && command == resume::SUBCOMMAND
+    {
+        return exit_code(resume::run(Path::new(file)));
+    }
+    let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(e) => return report(&e),
     };
@@ -188,6 +195,10 @@ fn main() -> ExitCode {
         } => print_defaults(),
         Command::Completions { shell } => print(&args::completions(*shell)),
     };
+    exit_code(done)
+}
+
+fn exit_code(done: Result<(), CommandError<'_>>) -> ExitCode {
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -2301,6 +2312,9 @@ fn first_tabs(
     links: (&Waker, &Scopes),
 ) -> Result<(Vec<Tab>, usize), Error> {
     let saved = saved.unwrap_or_default();
+    if programs {
+        resume::remove_files();
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut tabs = Vec::new();
     for kept in saved.tabs {
@@ -2323,6 +2337,13 @@ fn first_tabs(
             Ok(mut tab) => {
                 tab.id = kept.id;
                 tab.name = kept.name;
+                let program = kept.resume.as_ref().filter(|_| programs);
+                if let Some((command, file)) = program.and_then(resume::prepare) {
+                    let until = Instant::now() + claude::RESUME_WAIT;
+                    tab.io.type_at_prompt(&command, until, Some(file));
+                    tabs.push(tab);
+                    continue;
+                }
                 tab.claude_session = kept
                     .claude_session
                     .filter(|id| resume && claude::is_uuid(id) && claude::has_conversation(id));
@@ -2335,7 +2356,8 @@ fn first_tabs(
                         "rappel resumes the Claude Code session of a restored tab once its shell waits for input"
                     );
                     let now = Instant::now();
-                    tab.io.type_at_prompt(&command, now + claude::RESUME_WAIT);
+                    tab.io
+                        .type_at_prompt(&command, now + claude::RESUME_WAIT, None);
                     tab.resumes_until = Some(now + claude::RESUME_HOLD);
                 }
                 tabs.push(tab);

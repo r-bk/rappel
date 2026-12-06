@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+printf '%s %s\n' "$(pwd -P)" "$(printf '[%s]' "$@")" >>"$RESUMABLE_LOG"
+encode() {
+    printf '%s' "$1" | base64 | tr -d '\n'
+}
+argv=
+for element in resumable --resume 'two words' ''; do
+    argv="$argv,$(encode "$element")"
+done
+body="pid=$$:time=$(date +%s):argv=${argv#,}:cwd=$(encode "$RESUMABLE_DIR")"
+mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | sha256sum | cut -d ' ' -f 1)
+printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
+read -r _
