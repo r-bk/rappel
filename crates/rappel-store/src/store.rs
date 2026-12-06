@@ -14,7 +14,7 @@ use rusqlite::{Connection, ErrorCode, params};
 
 use crate::{Error, TabId, errors::kind::*};
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 const SCHEMA: &str = "
     CREATE TABLE tabs (
         id BLOB PRIMARY KEY NOT NULL,
@@ -22,11 +22,22 @@ const SCHEMA: &str = "
         name TEXT,
         directory BLOB,
         active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1)),
-        claude_session TEXT
+        claude_session TEXT,
+        resume_command TEXT,
+        resume_directory BLOB,
+        resume_reported INTEGER,
+        resume_user INTEGER
     ) STRICT;
     CREATE UNIQUE INDEX one_active ON tabs (active) WHERE active;
 ";
-const MIGRATIONS: [&str; 1] = ["ALTER TABLE tabs ADD COLUMN claude_session TEXT;"];
+const MIGRATIONS: [&str; 2] = [
+    "ALTER TABLE tabs ADD COLUMN claude_session TEXT;",
+    "ALTER TABLE tabs ADD COLUMN resume_command TEXT;
+     ALTER TABLE tabs ADD COLUMN resume_directory BLOB;
+     ALTER TABLE tabs ADD COLUMN resume_reported INTEGER;
+     ALTER TABLE tabs ADD COLUMN resume_user INTEGER;",
+];
+const SEPARATOR: &str = "\n";
 const BACKUP: &str = ".bak";
 const WAL: &str = "-wal";
 const SHARED: &str = "-shm";
@@ -37,6 +48,15 @@ pub struct SavedTab {
     pub name: Option<String>,
     pub directory: Option<PathBuf>,
     pub claude_session: Option<String>,
+    pub resume: Option<Resume>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resume {
+    pub command: Vec<String>,
+    pub directory: Option<PathBuf>,
+    pub reported: bool,
+    pub user: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -80,7 +100,11 @@ impl Store {
         };
         let mut statement = self
             .connection
-            .prepare("SELECT id, name, directory, active, claude_session FROM tabs ORDER BY place")
+            .prepare(
+                "SELECT id, name, directory, active, claude_session,
+                     resume_command, resume_directory, resume_reported, resume_user
+                 FROM tabs ORDER BY place",
+            )
             .map_err(read)?;
         let rows = statement
             .query_map([], |row| {
@@ -90,13 +114,19 @@ impl Store {
                     row.get::<_, Option<Vec<u8>>>(2)?,
                     row.get::<_, bool>(3)?,
                     row.get::<_, Option<String>>(4)?,
+                    (
+                        row.get::<_, Option<String>>(5)?,
+                        row.get::<_, Option<Vec<u8>>>(6)?,
+                        row.get::<_, Option<bool>>(7)?,
+                        row.get::<_, Option<u32>>(8)?,
+                    ),
                 ))
             })
             .map_err(read)?;
         let mut tabs = Vec::new();
         let mut active = None;
         for row in rows {
-            let (id, name, directory, flagged, claude_session) = row.map_err(read)?;
+            let (id, name, directory, flagged, claude_session, resume) = row.map_err(read)?;
             let Ok(id) = <[u8; 16]>::try_from(id) else {
                 tracing::warn!(
                     "the store holds a tab whose id is not 16 bytes, so rappel leaves it out"
@@ -110,8 +140,9 @@ impl Store {
             tabs.push(SavedTab {
                 id,
                 name,
-                directory: directory.map(|bytes| PathBuf::from(OsStr::from_bytes(&bytes))),
+                directory: directory.map(path),
                 claude_session,
+                resume: read_resume(resume),
             });
         }
         Ok(Session { tabs, active })
@@ -143,20 +174,26 @@ impl Store {
             .execute("UPDATE tabs SET active = 0 WHERE active", [])
             .map_err(write)?;
         for (place, tab) in session.tabs.iter().enumerate() {
-            let directory = tab
-                .directory
+            let directory = tab.directory.as_deref().map(bytes);
+            let resume = tab
+                .resume
                 .as_ref()
-                .map(|directory| directory.as_os_str().as_bytes());
+                .filter(|resume| storable(&resume.command));
             transaction
                 .execute(
-                    "INSERT INTO tabs (id, place, name, directory, active, claude_session)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                    "INSERT INTO tabs (id, place, name, directory, active, claude_session,
+                         resume_command, resume_directory, resume_reported, resume_user)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                      ON CONFLICT (id) DO UPDATE SET
                          place = excluded.place,
                          name = excluded.name,
                          directory = excluded.directory,
                          active = excluded.active,
-                         claude_session = excluded.claude_session",
+                         claude_session = excluded.claude_session,
+                         resume_command = excluded.resume_command,
+                         resume_directory = excluded.resume_directory,
+                         resume_reported = excluded.resume_reported,
+                         resume_user = excluded.resume_user",
                     params![
                         tab.id.to_bytes(),
                         i64::try_from(place).unwrap_or(i64::MAX),
@@ -164,6 +201,10 @@ impl Store {
                         directory,
                         session.active == Some(tab.id),
                         tab.claude_session,
+                        resume.map(|resume| resume.command.join(SEPARATOR)),
+                        resume.and_then(|resume| resume.directory.as_deref().map(bytes)),
+                        resume.map(|resume| resume.reported),
+                        resume.map(|resume| resume.user),
                     ],
                 )
                 .map_err(write)?;
@@ -171,6 +212,29 @@ impl Store {
         transaction.commit().map_err(write)?;
         Ok(())
     }
+}
+
+fn path(bytes: Vec<u8>) -> PathBuf {
+    PathBuf::from(OsStr::from_bytes(&bytes))
+}
+
+fn bytes(path: &Path) -> &[u8] {
+    path.as_os_str().as_bytes()
+}
+
+fn storable(command: &[String]) -> bool {
+    !command.is_empty() && command.iter().all(|element| !element.contains(SEPARATOR))
+}
+
+type ResumeColumns = (Option<String>, Option<Vec<u8>>, Option<bool>, Option<u32>);
+
+fn read_resume((command, directory, reported, user): ResumeColumns) -> Option<Resume> {
+    Some(Resume {
+        command: command?.split(SEPARATOR).map(str::to_owned).collect(),
+        directory: directory.map(path),
+        reported: reported?,
+        user: user?,
+    })
 }
 
 enum Opening {
@@ -287,6 +351,7 @@ mod tests {
             name: name.map(str::to_owned),
             directory: directory.map(PathBuf::from),
             claude_session: None,
+            resume: None,
         }
     }
 
@@ -507,6 +572,7 @@ mod tests {
             name: Some("logs".to_owned()),
             directory: None,
             claude_session: None,
+            resume: None,
         };
         let session = store.session().unwrap();
         assert_eq!(session.tabs, std::slice::from_ref(&kept));
@@ -523,6 +589,128 @@ mod tests {
                 ..kept
             }],
             active: Some(id),
+        };
+        store.save(&session).unwrap();
+        assert_eq!(store.session().unwrap(), session);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    // Exercises the resume command of a tab.
+    // Simulates a program that reported its command with an empty argument,
+    // in a directory that is not UTF-8, a second one without a directory,
+    // and a command that holds a newline, which rappel never keeps.
+    #[test]
+    fn keeps_the_resume_command_of_a_tab() {
+        let dir = scratch("resume");
+        let path = dir.join("rappel.db");
+        let mut store = Store::open(&path).unwrap();
+        let command =
+            |elements: &[&str]| elements.iter().map(|&element| element.to_owned()).collect();
+        // A command with an empty last argument, from the report, and one
+        // without a directory.
+        let mut first = tab(None, Some("/home"));
+        first.resume = Some(Resume {
+            command: command(&["nvim", "-S", ""]),
+            directory: Some(PathBuf::from(OsStr::from_bytes(b"/tmp/\xff"))),
+            reported: true,
+            user: 1000,
+        });
+        let mut second = tab(None, None);
+        second.resume = Some(Resume {
+            command: command(&["/usr/bin/copilot", "--resume"]),
+            directory: None,
+            reported: false,
+            user: 1001,
+        });
+        let saved = Session {
+            tabs: vec![first.clone(), second.clone()],
+            active: None,
+        };
+        store.save(&saved).unwrap();
+        // Both read back as they were saved.
+        assert_eq!(store.session().unwrap(), saved);
+        // A command with a newline in an argument is kept as none, and a
+        // tab without a command loses the one it had.
+        first.resume = Some(Resume {
+            command: command(&["sh", "a\nb"]),
+            directory: None,
+            reported: false,
+            user: 1000,
+        });
+        second.resume = None;
+        store
+            .save(&Session {
+                tabs: vec![first.clone(), second.clone()],
+                active: None,
+            })
+            .unwrap();
+        let read = store.session().unwrap();
+        assert_eq!(read.tabs[0].resume, None);
+        assert_eq!(read.tabs[1].resume, None);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    // Exercises a store of the second schema version.
+    // Simulates a store that a rappel without program resume wrote, with a
+    // tab that ran Claude Code, opened by a rappel that keeps the resume
+    // command of each tab.
+    #[test]
+    fn moves_a_store_of_version_2_to_this_version() {
+        let dir = scratch("version-2");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rappel.db");
+        // Write the schema of version 2 and a tab, as an older rappel did.
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE tabs (
+                     id BLOB PRIMARY KEY NOT NULL,
+                     place INTEGER NOT NULL,
+                     name TEXT,
+                     directory BLOB,
+                     active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1)),
+                     claude_session TEXT
+                 ) STRICT;
+                 CREATE UNIQUE INDEX one_active ON tabs (active) WHERE active;
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+        let id = TabId::new();
+        connection
+            .execute(
+                "INSERT INTO tabs (id, place, claude_session) VALUES (?1, 0, ?2)",
+                params![&id.to_bytes()[..], SESSION],
+            )
+            .unwrap();
+        drop(connection);
+        // Opening it keeps the tab and its session, without a resume
+        // command, and moves the store to the version of this schema.
+        let mut store = Store::open(&path).unwrap();
+        let kept = SavedTab {
+            id,
+            name: None,
+            directory: None,
+            claude_session: Some(SESSION.to_owned()),
+            resume: None,
+        };
+        assert_eq!(store.session().unwrap().tabs, std::slice::from_ref(&kept));
+        let version: i64 = Connection::open(&path)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, VERSION);
+        // The tab can keep a resume command now.
+        let session = Session {
+            tabs: vec![SavedTab {
+                resume: Some(Resume {
+                    command: vec!["lazygit".to_owned()],
+                    directory: Some(PathBuf::from("/home/user/src")),
+                    reported: true,
+                    user: 1000,
+                }),
+                ..kept
+            }],
+            active: None,
         };
         store.save(&session).unwrap();
         assert_eq!(store.session().unwrap(), session);
