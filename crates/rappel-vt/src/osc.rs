@@ -69,7 +69,7 @@ fn hex_digit(byte: u8) -> Option<u8> {
     u8::try_from(digit).ok()
 }
 
-pub(crate) fn base64(input: &[u8]) -> Option<Vec<u8>> {
+pub fn base64(input: &[u8]) -> Option<Vec<u8>> {
     let (quads, rest) = input.as_chunks::<4>();
     if !rest.is_empty() {
         return None;
