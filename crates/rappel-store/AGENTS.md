@@ -45,7 +45,12 @@ The store of rappel's state, a SQLite database (vision 6.1, 16, ADR
   place, the tabs that are gone removed, and the flag of the active tab. A
   directory is kept as the bytes of its path, so that one that is not UTF-8
   comes back as it was. The id of a tab's Claude Code session is kept as
-  text, as the binary gives it. `Store::session` reads the tabs by place,
-  and the one with the flag as the active tab.
+  text, as the binary gives it. The resume command of a tab is kept as
+  its elements joined by newlines, which the Program Resume Protocol
+  keeps out of every element, and a command without elements or with a
+  newline in one is kept as none. The command, its directory, whether the
+  directory came from the program and the user it ran as are kept
+  together or not at all. `Store::session` reads the tabs by place, and
+  the one with the flag as the active tab.
 - Tests make their databases under the temporary directory, one per test,
   and remove them.

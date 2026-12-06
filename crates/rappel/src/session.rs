@@ -127,6 +127,7 @@ fn session(tabs: &[Tab], active: Option<TabId>) -> Session {
                 name: tab.name.clone(),
                 directory: tab.known_directory.clone(),
                 claude_session: tab.claude_session.clone(),
+                resume: None,
             })
             .collect(),
         active,
@@ -205,12 +206,14 @@ mod tests {
                     name: Some("logs".to_owned()),
                     directory: Some(home.to_owned()),
                     claude_session: Some(SESSION.to_owned()),
+                    resume: None,
                 },
                 SavedTab {
                     id: two,
                     name: None,
                     directory: None,
                     claude_session: None,
+                    resume: None,
                 },
             ],
             active: Some(two),
@@ -261,6 +264,7 @@ mod tests {
             name: Some(name.to_owned()),
             directory: None,
             claude_session: None,
+            resume: None,
         };
         let last = Session {
             tabs: vec![tab("a"), tab("b")],

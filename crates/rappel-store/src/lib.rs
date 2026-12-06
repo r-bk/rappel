@@ -9,4 +9,4 @@ pub mod errors {
 pub use errors::Error;
 pub use id::TabId;
 pub use path::path;
-pub use store::{SavedTab, Session, Store};
+pub use store::{Resume, SavedTab, Session, Store};
