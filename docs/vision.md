@@ -35,8 +35,8 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 | Built in          | A GPU-drawn system monitor: CPU, memory, network, disk                                                                                                                                                                                                       | 13          |
 | Safety            | Rust, with unsafe code confined to one small crate. Dependencies checked for licenses and security advisories                                                                                                                                                | 6.3, 18     |
 
-Planned later: images through the kitty graphics protocol, screen reader
-support through AccessKit, and splits (21).
+Planned later: images through the kitty graphics protocol and iTerm2's
+inline images, screen reader support through AccessKit, and splits (21).
 
 ## 2. Principles
 
@@ -1517,7 +1517,7 @@ about 20 s after it starts in a session of the harness, a time that the
 ## 19. Accessibility
 
 Screen readers cannot read the terminal until rappel exposes its content
-through AccessKit (AT-SPI on Linux). That work comes right after M8. Until
+through AccessKit (AT-SPI on Linux). That work comes right after M9. Until
 then it is a known gap.
 
 ## 20. Testing
@@ -1549,7 +1549,8 @@ Fuzzing needs a nightly toolchain.
 | M6 Daily driver | search, asking before closing a busy tab, tabs restored after a restart (16), OSC 8, IME, color emoji, notifications, config reload, key bindings, blur                                                                                                                                                                                                                                                                                                                                                                                       | each feature of the scope is in, with its tests                                                                       |
 | M7 Unicode      | ucs-detect (23) run in the harness and compared with its published results for foot, Ghostty, Alacritty and GNOME Terminal, the Unicode cases of Ghostty's terminal tests adapted, golden images of CJK and emoji drawn from fallback fonts, a harness test that prints wide characters, emoji and combining marks through the PTY, right-to-left text shown as in 10.4, checked by golden images and a harness test                                                                                                                          | each failure that ucs-detect reports is fixed or recorded as deliberate, and right-to-left text shows as in 10.4      |
 | M8 Monitor      | the system monitor panel (13): the `/proc` sampler, a graph shape, cards for CPU, memory, network, disk and the top programs in three themes, a list that opens from each card, the `system-monitor` settings, a key that shows and hides it                                                                                                                                                                                                                                                                                                  | the graphs follow the machine live, every setting applies live, and a hidden rappel samples nothing                   |
-| Later           | `.deb` and `.rpm` packages, the checks of M4, M5 and M6 on Ubuntu 26.04, the first frame of the COLRv1 emoji of M6 measured, the check of M7 against Guake, a GitHub CI that runs the check, ucs-detect and the harness, accessibility, layer-shell backend, splits, kitty graphics, macOS, Windows                                                                                                                                                                                                                                           |                                                                                                                       |
+| M9 Agents       | the sequences that coding agents use and rappel lacked (`docs/plans/agent-sequences.md`): palette queries (OSC 4), alternate scroll (mode 1007), pointer shapes (OSC 22), program resume (OSC 7577), and images through the kitty graphics protocol and iTerm2's inline images, with the reports of the size in pixels                                                                                                                                                                                                                        | each feature of the scope is in, with its tests                                                                       |
+| Later           | `.deb` and `.rpm` packages, the checks of M4, M5 and M6 on Ubuntu 26.04, the first frame of the COLRv1 emoji of M6 measured, the check of M7 against Guake, a GitHub CI that runs the check, ucs-detect and the harness, accessibility, layer-shell backend, splits, macOS, Windows                                                                                                                                                                                                                                                           |                                                                                                                       |
 
 ## 22. Risks
 
