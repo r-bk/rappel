@@ -1393,9 +1393,11 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - **Session.** The open tabs, each with a random id that it keeps through
   moves and restarts, its place, the name that the user gave it, its
   directory and, with `resume-claude-sessions-on-start` on, the Claude
-  Code session that runs in it, and the active tab are written to a
-  SQLite database, `$XDG_STATE_HOME/rappel/rappel.db`, whenever they
-  change, so that they survive a crash, and restored at start (ADR 0005).
+  Code session that runs in it, and with `resume-programs-on-start` on,
+  the command that its program reported through OSC 7577 to resume it, and
+  the active tab are written to a SQLite database,
+  `$XDG_STATE_HOME/rappel/rappel.db`, whenever they change, so that they
+  survive a crash, and restored at start (ADR 0005).
   The band's process owns the database; a process in window mode keeps no
   session. The database is to hold the history of the tabs later,
   encrypted.

@@ -14,14 +14,15 @@ use rappel_vt::{Colors, Event, KeyEvent, PointerName, Snapshot, Terminal};
 use rustix::{
     buffer::spare_capacity,
     event::{
-        EventfdFlags,
+        EventfdFlags, Timespec,
         epoll::{self, CreateFlags, EventData, EventFlags},
         eventfd,
     },
     io::Errno,
+    process::{Pid, PidfdFlags, pidfd_open},
 };
 
-use crate::{Error, errors::kind::*};
+use crate::{Error, errors::kind::*, resume};
 
 const READ_SIZE: usize = 64 << 10;
 const READS_PER_WAKE: usize = 4;
@@ -29,6 +30,8 @@ const QUEUE_LIMIT: usize = 64 << 10;
 const WAKE: u64 = 0;
 const EXIT: u64 = 1;
 const MASTER: u64 = 2;
+const OWNER: u64 = 3;
+const OWNER_GRACE: Duration = Duration::from_secs(2);
 const HANG_UP_WAIT: Duration = Duration::from_secs(1);
 const PANIC_VARIABLE: &str = "RAPPEL_IO_PANIC";
 
@@ -43,6 +46,7 @@ pub struct State {
     pub pointer: Option<PointerName>,
     pub events: Vec<Event>,
     pub exited: Option<ExitStatus>,
+    pub gone: Option<u32>,
 }
 
 struct Shared {
@@ -55,6 +59,8 @@ struct Shared {
     woken: bool,
     visible: bool,
     exited: Option<ExitStatus>,
+    owner: Option<Option<(u32, u64)>>,
+    gone: Option<u32>,
     failed: Option<Error>,
     dropping: bool,
     closing: bool,
@@ -106,6 +112,8 @@ impl Shared {
             woken: false,
             visible: true,
             exited: None,
+            owner: None,
+            gone: None,
             failed: None,
             dropping: false,
             closing: false,
@@ -176,6 +184,7 @@ impl Io {
             pointer: shared.terminal.pointer_shape(),
             events,
             exited: shared.exited,
+            gone: shared.gone.take(),
         })
     }
 
@@ -192,6 +201,15 @@ impl Io {
     pub fn paste(&self, text: &str) -> bool {
         self.update(|terminal, input| encode_paste(terminal, text, input))
             .unwrap_or(false)
+    }
+
+    pub fn watch_owner(&self, owner: Option<(u32, u64)>) {
+        let Some(mut shared) = self.usable() else {
+            return;
+        };
+        shared.owner = Some(owner);
+        drop(shared);
+        self.notify();
     }
 
     pub fn type_at_prompt(&self, text: &str, until: Instant) {
@@ -385,10 +403,11 @@ fn serve(
     let mut output = Vec::new();
     let mut open = true;
     let mut writing = false;
-    let mut events = Vec::with_capacity(3);
+    let mut events = Vec::with_capacity(4);
+    let mut owner = None;
     let epoll = watch(wake, shell)?;
     loop {
-        let size = {
+        let (size, watched) = {
             let mut shared = lock(shared);
             if shared.closing {
                 return Ok(Ended::Closed);
@@ -397,10 +416,13 @@ fn serve(
             if output.is_empty() {
                 output.append(&mut shared.input);
             }
-            shared.size.take()
+            (shared.size.take(), shared.owner.take())
         };
         if let Some(size) = size {
             shell.resize(size)?;
+        }
+        if let Some(watched) = watched {
+            owner = watch_owner(&epoll, owner.take(), watched);
         }
         if !open {
             output.clear();
@@ -423,7 +445,11 @@ fn serve(
             )?;
         }
         events.clear();
-        match epoll::wait(&epoll, spare_capacity(&mut events), None) {
+        let timeout = owner
+            .as_ref()
+            .and_then(Owner::left)
+            .and_then(|left| Timespec::try_from(left).ok());
+        match epoll::wait(&epoll, spare_capacity(&mut events), timeout.as_ref()) {
             Ok(_) => {}
             Err(Errno::INTR) => continue,
             Err(error) => {
@@ -431,12 +457,13 @@ fn serve(
                 return POLL_FAILED.into();
             }
         }
-        let (mut woken, mut exited, mut readable) = (false, false, false);
+        let (mut woken, mut exited, mut readable, mut ended) = (false, false, false, false);
         for event in &events {
             let (flags, data) = (event.flags, event.data);
             match data.u64() {
                 WAKE => woken = flags.contains(EventFlags::IN),
                 EXIT => exited = !flags.is_empty(),
+                OWNER => ended = !flags.is_empty(),
                 _ => {
                     readable = flags.intersects(EventFlags::IN | EventFlags::HUP | EventFlags::ERR)
                 }
@@ -444,6 +471,14 @@ fn serve(
         }
         if woken {
             let _ = rustix::io::read(wake, &mut [0u8; 8]);
+        }
+        if ended && let Some(owner) = &mut owner {
+            owner.end(&epoll);
+        }
+        if let Some(pid) = owner.as_ref().and_then(Owner::gone) {
+            owner = None;
+            lock(shared).gone = Some(pid);
+            waker();
         }
         if exited && let Some(status) = shell.try_wait()? {
             if open {
@@ -479,6 +514,72 @@ fn type_at_prompt(shared: &mut Shared, shell: &Shell) {
         && let Some(typing) = shared.typing.take()
     {
         shared.input.extend_from_slice(&typing.text);
+    }
+}
+
+struct Owner {
+    pid: u32,
+    pidfd: Option<OwnedFd>,
+    ended: Option<Instant>,
+}
+
+impl Owner {
+    fn left(&self) -> Option<Duration> {
+        self.ended
+            .map(|ended| (ended + OWNER_GRACE).saturating_duration_since(Instant::now()))
+    }
+
+    fn gone(&self) -> Option<u32> {
+        self.left()
+            .is_some_and(|left| left.is_zero())
+            .then_some(self.pid)
+    }
+
+    fn end(&mut self, epoll: &OwnedFd) {
+        if let Some(pidfd) = self.pidfd.take() {
+            stop_watching(epoll, &pidfd);
+        }
+        self.ended.get_or_insert_with(Instant::now);
+    }
+}
+
+fn watch_owner(epoll: &OwnedFd, old: Option<Owner>, new: Option<(u32, u64)>) -> Option<Owner> {
+    if let Some(pidfd) = old.and_then(|old| old.pidfd) {
+        stop_watching(epoll, &pidfd);
+    }
+    let (pid, started) = new?;
+    let mut owner = Owner {
+        pid,
+        pidfd: None,
+        ended: Some(Instant::now()),
+    };
+    let opened = i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .map(|raw| pidfd_open(raw, PidfdFlags::empty()));
+    match opened {
+        Some(Ok(pidfd)) if resume::started(pid) == Some(started) => {
+            match epoll::add(epoll, &pidfd, EventData::new_u64(OWNER), EventFlags::IN) {
+                Ok(()) => {
+                    owner.pidfd = Some(pidfd);
+                    owner.ended = None;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "cannot wait for the program that a tab would resume, so rappel forgets how to resume it");
+                }
+            }
+        }
+        None | Some(Ok(_) | Err(Errno::SRCH)) => {}
+        Some(Err(error)) => {
+            tracing::warn!(%error, "cannot watch the program that a tab would resume, so rappel forgets how to resume it");
+        }
+    }
+    Some(owner)
+}
+
+fn stop_watching(epoll: &OwnedFd, pidfd: &OwnedFd) {
+    if let Err(error) = epoll::delete(epoll, pidfd) {
+        tracing::warn!(%error, "cannot stop waiting for the program that a tab would resume");
     }
 }
 
@@ -876,6 +977,61 @@ mod tests {
             assert!(Instant::now() < deadline, "no mouse tracking");
             assert!(running.woken.recv_timeout(WAIT).is_ok());
         }
+    }
+
+    // Exercises the watch of the program that a tab would resume: the main
+    // loop hears of its exit 2 s after it, not of a program that it stopped
+    // watching, and of a pid whose process has another start time as of
+    // one that exited.
+    // Simulates a program that reported its resume command and then exits,
+    // one that a later report replaced before it exited, a pid that names
+    // no process, and one that the kernel gave to a new process.
+    #[test]
+    fn tells_of_the_exit_of_the_owner_after_a_grace() {
+        let mut running = Running::start();
+        let start = |seconds: &str| {
+            std::process::Command::new("sleep")
+                .arg(seconds)
+                .spawn()
+                .unwrap()
+        };
+        let owner = |pid: u32| Some((pid, resume::started(pid).unwrap()));
+        // Watch a first program, then replace it with a second one, and
+        // end the first.
+        let mut first = start("30");
+        running.io.watch_owner(owner(first.id()));
+        let mut second = start("30");
+        running.io.watch_owner(owner(second.id()));
+        first.kill().unwrap();
+        first.wait().unwrap();
+        // End the second, which the main loop hears of no sooner than 2 s
+        // after.
+        let ended = Instant::now();
+        second.kill().unwrap();
+        second.wait().unwrap();
+        let pid = second.id();
+        let mut gone = Vec::new();
+        running.wait_for("the exit of the owner", |state, _| {
+            gone.extend(state.gone);
+            !gone.is_empty()
+        });
+        assert_eq!(gone, [pid]);
+        assert!(ended.elapsed() >= OWNER_GRACE);
+        // A pid that names no process is gone at once, after the grace.
+        running.io.watch_owner(Some((u32::MAX, 1)));
+        running.wait_for("the exit of a process that never was", |state, _| {
+            state.gone == Some(u32::MAX)
+        });
+        // A live process that started at another time than the owner is
+        // gone too.
+        let mut third = start("30");
+        let (pid, started) = owner(third.id()).unwrap();
+        running.io.watch_owner(Some((pid, started + 1)));
+        running.wait_for("the exit of an owner whose pid was given again", |state, _| {
+            state.gone == Some(pid)
+        });
+        third.kill().unwrap();
+        third.wait().unwrap();
     }
 
     // Exercises the wake for a program that sets the shape of the pointer.
