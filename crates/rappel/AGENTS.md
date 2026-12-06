@@ -414,7 +414,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   `Platform::open`, as in Ptyxis, and neither the press nor its release
   reaches the selection or a program that reads the mouse. A link that
   changed under the pointer since the last pass stays closed, so that a
-  click never opens another link than the one shown.
+  click never opens another link than the one shown. The hand shows over
+  a shape that a program set too.
 - While the pointer rests on a tab whose title the bar does not show
   whole (`TabBarView::cut_title`), the title shows in a tooltip
   (`TabTips` in `tips.rs`) after 500 ms, or after 60 ms while one shows
@@ -464,15 +465,16 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The IO thread wakes the main loop after a read while the band is
   visible, once until the main loop takes its next snapshot or has one
   held back; whenever an event of `rappel-vt`, such as a clipboard write,
-  waits, or a program starts or stops asking for the pointer; and always
-  when the shell exits or the thread fails. So the main loop takes a
-  snapshot after a wake while the band shows, or output wakes it no more.
-  A panic of the thread reaches the main loop as an error, as a failure
-  does. A panic while the thread holds the lock marks the terminal failed
-  before the lock goes (`Locked` in `io.rs`), and from then on the main
-  loop gets neither a snapshot nor a change of that terminal. The thread
-  then hangs up its shell, waits a second for it to exit, kills it if it
-  has not, and reaps it, as it does when the main loop drops its `Io`.
+  waits, or a program starts or stops asking for the pointer or changes
+  its shape; and always when the shell exits or the thread fails. So the
+  main loop takes a snapshot after a wake while the band shows, or output
+  wakes it no more. A panic of the thread reaches the main loop as an
+  error, as a failure does. A panic while the thread holds the lock marks
+  the terminal failed before the lock goes (`Locked` in `io.rs`), and from
+  then on the main loop gets neither a snapshot nor a change of that
+  terminal. The thread then hangs up its shell, waits a second for it to
+  exit, kills it if it has not, and reaps it, as it does when the main
+  loop drops its `Io`.
 - In debug builds, `RAPPEL_IO_PANIC` makes the IO thread panic, with the
   lock held, on a read that holds its value, so that the harness can test
   a panic. Release builds ignore it.

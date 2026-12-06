@@ -81,7 +81,9 @@ plan of their own, which splits them into pull requests.
    ([protocol](https://wayland.app/protocols/cursor-shape-v1)), which it
    already uses (vision 8.1), while the pointer is over the cells of the
    tab. A name that cursor-shape-v1 lacks is ignored, and a query of it
-   replies 0.
+   replies 0. The shape takes the place of the text cursor and of the
+   arrow that shows while a program takes the mouse, and the hand over a
+   link while Ctrl is held takes the place of the shape.
    - OpenTUI offers it to its programs
      ([ansi.zig](https://github.com/anomalyco/opentui/blob/7a04471bebac0fb6be29cad2243a88d6d28690e3/packages/native/src/ansi.zig#L305-L318)).
      Codex sends it only to kitty and Ghostty, which it knows by name
@@ -185,7 +187,9 @@ describe, and `CHANGELOG.md` records each feature.
 - Step 3: DECRQM of mode 1007 reports it set, where it reported an
   unknown mode. A program that resets it stops the keys of the wheel,
   which until now always came.
-- Step 4: a program can change the pointer over the cells of its tab.
+- Step 4: a program can change the pointer over the cells of its tab,
+  and a shape that it leaves set stays over the cells of its screen until
+  RIS.
 - Steps 5 and 6: their plans list them.
 - Step 7: a tooltip of a tab can cover rows of the terminal next to the
   tab bar while it shows.
@@ -218,7 +222,7 @@ last line of its tooltip, as a long URI is.
 - [x] Plan
 - [x] Palette queries
 - [x] Alternate scroll
-- [ ] Pointer shapes
+- [x] Pointer shapes
 - [ ] Program resume
 - [ ] Images
 - [x] Tab tooltips
