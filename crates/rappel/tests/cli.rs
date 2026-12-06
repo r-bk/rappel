@@ -1,4 +1,9 @@
-use std::{path::Path, process::Command};
+use std::{
+    fs,
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    process::{Command, Output},
+};
 
 use rappel_config::Config;
 
@@ -464,4 +469,77 @@ fn drops_a_token_that_is_not_utf8() {
         "{text}"
     );
     assert_eq!(lines.next(), None, "{text}");
+}
+
+// Exercises `rappel resume-program <file>`, which a restored tab types to
+// resume the program that ran in it.
+// Simulates the file of a program whose directory came from its report:
+// rappel removes the file, enters the directory, sets PWD to it and runs
+// the command in its own place, each element one argument. Then files
+// that are gone or cut short, and files that name a directory from the
+// report or a program that is gone: rappel names the error in one line and
+// exits with failure. A gone directory that came from the process is no
+// reason to fail.
+#[test]
+fn resumes_a_program_from_its_file() {
+    // A scratch directory holds the file and the directory of the program.
+    let scratch = std::env::temp_dir().join(format!("rappel-cli-resume-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    let dir = scratch.join("project");
+    fs::create_dir_all(&dir).unwrap();
+    let (dir, gone) = (dir.canonicalize().unwrap(), scratch.join("gone"));
+    let file = scratch.join("resume-x");
+    let write = |parts: &[&[u8]]| fs::write(&file, parts.join(&0)).unwrap();
+    let resume = || {
+        rappel()
+            .arg("resume-program")
+            .arg(&file)
+            .env_remove("OSC7577_TOKEN")
+            .env("PWD", "/")
+            .output()
+            .unwrap()
+    };
+    let printed = |output: Output| {
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let failed = |output: Output, start: &str| {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert!(text.starts_with(start), "{text}");
+        assert_eq!(text.lines().count(), 1, "{text}");
+    };
+    let at = dir.as_os_str().as_bytes();
+    // Each element reaches the program as one argument, the empty one too,
+    // and rappel removes the file.
+    write(&[at, b"1", b"printf", b"[%s]", b"a b", b""]);
+    assert_eq!(printed(resume()), "[a b][]");
+    assert!(!file.exists());
+    // The program runs in the directory, and PWD names it.
+    let wanted = format!("{}\n", dir.display());
+    write(&[at, b"1", b"pwd", b"-P"]);
+    assert_eq!(printed(resume()), wanted);
+    write(&[at, b"1", b"printenv", b"PWD"]);
+    assert_eq!(printed(resume()), wanted);
+    // A file that is gone.
+    failed(resume(), "rappel: rappel cannot read ");
+    // A file cut before its command, which rappel removes all the same.
+    write(&[at, b"1"]);
+    failed(resume(), &format!("rappel: {file:?} holds no command"));
+    assert!(!file.exists());
+    // A directory from the report that is gone.
+    let missing = gone.as_os_str().as_bytes();
+    write(&[missing, b"1", b"true"]);
+    failed(resume(), "rappel: rappel cannot enter ");
+    // A gone directory that came from the process.
+    write(&[missing, b"0", b"true"]);
+    assert_eq!(printed(resume()), "");
+    // A program that is gone.
+    write(&[at, b"0", b"rappel-no-such-program"]);
+    failed(
+        resume(),
+        "rappel: rappel cannot run rappel-no-such-program: ",
+    );
+    fs::remove_dir_all(scratch).unwrap();
 }

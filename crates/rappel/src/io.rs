@@ -2,6 +2,7 @@ use std::{
     ops::{Deref, DerefMut},
     os::fd::{AsFd, OwnedFd},
     panic::{self, AssertUnwindSafe},
+    path::PathBuf,
     process::ExitStatus,
     sync::Arc,
     thread,
@@ -69,6 +70,17 @@ struct Shared {
 struct Typing {
     text: Vec<u8>,
     until: Instant,
+    file: Option<PathBuf>,
+}
+
+impl Drop for Typing {
+    fn drop(&mut self) {
+        if let Some(file) = &self.file
+            && let Err(error) = std::fs::remove_file(file)
+        {
+            tracing::warn!(path = %file.display(), %error, "cannot remove the command of a resume that rappel does not type");
+        }
+    }
 }
 
 enum Ended {
@@ -212,13 +224,14 @@ impl Io {
         self.notify();
     }
 
-    pub fn type_at_prompt(&self, text: &str, until: Instant) {
+    pub fn type_at_prompt(&self, text: &str, until: Instant, file: Option<PathBuf>) {
         let Some(mut shared) = self.usable() else {
             return;
         };
         shared.typing = Some(Typing {
             text: text.as_bytes().to_vec(),
             until,
+            file,
         });
         drop(shared);
         self.notify();
@@ -511,9 +524,10 @@ fn type_at_prompt(shared: &mut Shared, shell: &Shell) {
     }
     if shared.terminal.bracketed_paste()
         && shell.in_foreground()
-        && let Some(typing) = shared.typing.take()
+        && let Some(mut typing) = shared.typing.take()
     {
         shared.input.extend_from_slice(&typing.text);
+        typing.file = None;
     }
 }
 
@@ -762,6 +776,12 @@ mod tests {
             .collect()
     }
 
+    fn command_file(case: &str) -> PathBuf {
+        let file = std::env::temp_dir().join(format!("rappel-io-{}-{case}", std::process::id()));
+        std::fs::write(&file, b"").unwrap();
+        file
+    }
+
     // Exercises the IO thread with a shell.
     // Simulates a user who types a command into /bin/sh and reads its
     // output, then types `exit 3`, which ends the shell.
@@ -790,12 +810,13 @@ mod tests {
     fn types_once_the_shell_waits_for_input() {
         let mut running = Running::start();
         running.wait_for_prompt();
+        let file = command_file("typed");
         // Turn bracketed paste on from a child shell, which holds the
         // foreground for half a second, and ask for the command meanwhile.
         running.type_text("sh -c \"printf '\\033[?2004h'; sleep 0.5\"\r");
         running
             .io
-            .type_at_prompt("echo resumed\r", Instant::now() + WAIT);
+            .type_at_prompt("echo resumed\r", Instant::now() + WAIT, Some(file.clone()));
         // The command comes only at the next prompt, where the shell holds
         // the foreground again, and runs.
         running.wait_for("the typed command", |_, snapshot| {
@@ -803,25 +824,34 @@ mod tests {
             lines.iter().any(|line| line == "$ echo resumed")
                 && lines.iter().any(|line| line == "resumed")
         });
+        // The file of the command stays for the command to read.
+        assert!(file.exists());
+        std::fs::remove_file(file).unwrap();
     }
 
-    // Exercises the command that a restored tab types, when it must not.
+    // Exercises the command that a restored tab types, when it must not,
+    // and the file of the command, which goes with it.
     // Simulates a user who types into the tab before its shell waits for
     // input, and a shell that waits for input only after the time given.
     #[test]
     fn types_nothing_after_the_user_or_too_late() {
         let mut running = Running::start();
         running.wait_for_prompt();
+        let (early, late) = (command_file("early"), command_file("late"));
         // A key of the user drops the command asked for before it.
         running
             .io
-            .type_at_prompt("echo early\r", Instant::now() + WAIT);
+            .type_at_prompt("echo early\r", Instant::now() + WAIT, Some(early.clone()));
         running.type_text("printf '\\033[?2004h'\r");
         running.wait_until_quiet();
         // A command whose time is over is dropped, though the shell waits
         // for input.
-        running.io.type_at_prompt("echo late\r", Instant::now());
+        running
+            .io
+            .type_at_prompt("echo late\r", Instant::now(), Some(late.clone()));
         running.wait_until_quiet();
+        // Both files of the commands are gone with them.
+        assert!(!early.exists() && !late.exists());
         // Neither reached the shell.
         assert!(running.io.snapshot(&mut running.snapshot, |_| true));
         let lines = lines(&running.snapshot);
@@ -1027,9 +1057,10 @@ mod tests {
         let mut third = start("30");
         let (pid, started) = owner(third.id()).unwrap();
         running.io.watch_owner(Some((pid, started + 1)));
-        running.wait_for("the exit of an owner whose pid was given again", |state, _| {
-            state.gone == Some(pid)
-        });
+        running.wait_for(
+            "the exit of an owner whose pid was given again",
+            |state, _| state.gone == Some(pid),
+        );
         third.kill().unwrap();
         third.wait().unwrap();
     }

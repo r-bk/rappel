@@ -352,6 +352,21 @@ The binary (vision 6.1): it wires the library crates together. The root
   does a pidfd that cannot open or be watched. A reload that turns the
   setting off drops the records of every tab. The token and the commands
   never reach the log.
+- A restored tab with a record of rappel's user, whose directory still
+  exists when it came from the report, resumes it in place of a Claude
+  Code session (`resume::prepare`). rappel writes the directory and the
+  command, split by NUL, to a file of its own in
+  `$XDG_RUNTIME_DIR/rappel`, with mode 0600, and types ` <rappel>
+  resume-program <file>` and Enter as the Claude Code resume types, with
+  the same 10 s. The IO thread removes the file when it drops what it
+  would type. The tab does not keep the record, so that a resume that
+  never started is not tried again. `main` reads `resume-program <file>`
+  before clap, since clap_complete puts even hidden commands in its
+  scripts. `resume::run` reads the file and removes it, enters the
+  directory and sets `PWD` to it, sends the report of the command for its
+  own pid to `/dev/tty` when `OSC7577_TOKEN` is set, and runs the command
+  in its own place, so the resumed program owns the record. A band that
+  starts with the setting on removes the files that it left.
 - `search`, Ctrl+Shift+F by default, opens the search field over the tab
   that shows (`Finder` in `finder.rs`), which searches the terminal of
   that tab whenever its text or its options change. The field opens with

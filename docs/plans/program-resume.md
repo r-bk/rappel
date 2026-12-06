@@ -173,5 +173,5 @@ describe.
 - [x] The token of each tab in the environment of its shell
 - [x] The resume command in the store
 - [x] The resume commands kept
-- [ ] The programs resumed
+- [x] The programs resumed
 - [ ] Checked by hand with Copilot CLI

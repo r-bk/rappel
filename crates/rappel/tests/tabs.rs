@@ -3,6 +3,7 @@ mod common;
 use std::{
     ffi::OsString,
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::ExitStatus,
     thread,
@@ -14,7 +15,7 @@ use common::{
     logs, rappel_window, rgb, run, session, start_with,
 };
 use rappel_harness::{Client, Frame, Session, TransientUnit};
-use rappel_store::Store;
+use rappel_store::{Resume, Store};
 
 const KEY_ESC: u32 = 1;
 const KEY_1: u32 = 2;
@@ -716,6 +717,95 @@ fn resumes_the_claude_code_session_of_a_restored_tab() {
     // The later reads, as the quit keeps the tabs, log it no more.
     let log = fs::read_to_string(session.dir().join("log/rappel")).unwrap();
     assert_eq!(log.matches("resumed its Claude Code session").count(), 1);
+}
+
+// Exercises the resume of a program through OSC 7577 after a restart, on
+// GNOME Shell.
+// Simulates a user who turns resume-programs-on-start on and runs a
+// program in a tab, here a script that reports, as Copilot CLI does, a
+// command that resumes it with arguments and a directory of its choice,
+// and quits, then a start of the user unit, hidden, whose restored tab
+// runs the command in that directory, each element one argument, once its
+// shell turns bracketed paste on, and keeps it again once the resumed
+// program reports it.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn resumes_the_program_of_a_restored_tab() {
+    logs();
+    let mut session = session(1);
+    configure(
+        &session,
+        "confirm-close #false\nresume-programs-on-start #true\n",
+    );
+    let log = session.dir().join("resumable.log");
+    let dir = session.dir().join("project");
+    fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let extra = [
+        ("RESUMABLE_LOG", log.clone().into_os_string()),
+        ("RESUMABLE_DIR", dir.clone().into_os_string()),
+        ("ENV", fixtures.join("bracketed.sh").into_os_string()),
+    ];
+    let reported = "a program in a tab tells rappel how to resume it";
+    let mut tabs = Tabs::start(&mut session, &extra);
+    let shell = tabs.ask(&mut session);
+    // Run the program, which reports how to resume it and waits for input.
+    type_text(&session, "resumable\n");
+    wait_busy(&mut session, shell.pid);
+    session
+        .wait_for("the report of the program", |session| {
+            Ok(logged(session.dir(), reported).then_some(()))
+        })
+        .unwrap();
+    // Quit: the store keeps the command of the tab.
+    let quit = |session: &mut Session, tabs: &mut Tabs, name: &str| {
+        assert!(run(session, name, &["quit"], None).success());
+        session
+            .wait_for("rappel to quit", |_| {
+                Ok(tabs.rappel.has_exited().then_some(()))
+            })
+            .unwrap();
+        let path = session.dir().join("state/rappel/rappel.db");
+        Store::open(&path).unwrap().session().unwrap().tabs[0]
+            .resume
+            .clone()
+    };
+    let wanted = Resume {
+        command: ["resumable", "--resume", "two words", ""]
+            .map(String::from)
+            .to_vec(),
+        directory: Some(dir.clone()),
+        reported: true,
+        user: fs::metadata(&dir).unwrap().uid(),
+    };
+    assert_eq!(quit(&mut session, &mut tabs, "quit"), Some(wanted.clone()));
+    // A hidden start restores the tab, which runs the command in its
+    // directory once its shell turned bracketed paste on.
+    let mut tabs = Tabs::start_hidden(&mut session, &extra);
+    let resumed = format!("{} [--resume][two words][]", dir.display());
+    session
+        .wait_for("the program to resume", |_| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            let text = fs::read_to_string(&log).unwrap_or_default();
+            Ok((text.lines().count() == 2).then_some(()))
+        })
+        .unwrap();
+    let text = fs::read_to_string(&log).unwrap();
+    assert_eq!(text.lines().last(), Some(resumed.as_str()), "{text}");
+    assert!(logged(
+        session.dir(),
+        "rappel resumes the program of a restored tab once its shell waits for input"
+    ));
+    // The resumed program reports again, so the store keeps its command
+    // through the next quit.
+    session
+        .wait_for("the report of the resumed program", |session| {
+            let log = fs::read_to_string(session.dir().join("log/rappel")).unwrap_or_default();
+            Ok((log.matches(reported).count() >= 2).then_some(()))
+        })
+        .unwrap();
+    assert_eq!(quit(&mut session, &mut tabs, "quit-again"), Some(wanted));
 }
 
 // Exercises a confirmed rappel restart on GNOME Shell.
