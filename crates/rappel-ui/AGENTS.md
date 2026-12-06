@@ -412,7 +412,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   strip does, and a title cut short fades out over its last 18 px, as
   libadwaita's tabs do. They look at no more characters of a title than
   the title has pixels of room, so that a title of characters that do not
-  advance stops too.
+  advance stops too. `TabBarView::cut_title` gives the title of a tab
+  that its last layout did not show whole, as that layout drew it: cut
+  at its end, starting left of a scrolled bar, or not shown at all.
 - Building a scene never panics, whatever a snapshot holds.
 - `Theme::gnome` builds rappel's own themes from GNOME's palette and the
   colors of libadwaita, for a color scheme, an accent and high contrast.
