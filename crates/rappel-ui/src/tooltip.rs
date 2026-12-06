@@ -109,13 +109,16 @@ impl TooltipView {
         }
     }
 
-    pub fn show(&mut self, text: &str, at: (i32, i32)) {
-        if self.text != text {
+    pub fn show(&mut self, text: &str, at: (i32, i32)) -> bool {
+        let renamed = self.text != text;
+        if renamed {
             text.clone_into(&mut self.text);
             self.wrapped = None;
         }
-        self.damaged |= self.at != at;
+        let moved = self.at != at;
+        self.damaged |= moved;
         self.at = at;
+        renamed || moved
     }
 
     pub fn popup(
