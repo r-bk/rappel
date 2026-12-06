@@ -41,8 +41,9 @@ M9 is done when each feature of the scope is in, with its tests.
 
 ## What
 
-Seven steps. Steps 1 to 4 and 7 are a pull request each. Steps 5 and 6
-start with a plan of their own, which splits them into pull requests.
+Seven steps. Steps 1 and 7 are a pull request each, and steps 2 to 4
+are one, each step in commits of its own. Steps 5 and 6 start with a
+plan of their own, which splits them into pull requests.
 
 1. **docs: add the plan.** This file. Vision 21 adds M9 and moves kitty
    graphics from Later to it, and the standards table of
@@ -156,7 +157,8 @@ describe, and `CHANGELOG.md` records each feature.
 | Decision                                                  | Reason                                                                                                                                                          |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | One milestone for the features                            | The maintainer chose all five after the survey, and added iTerm2's inline images                                                                                |
-| Steps 2 to 4 before 5 and 6                               | They are a pull request each, while steps 5 and 6 need plans of their own                                                                                       |
+| Steps 2 to 4 before 5 and 6                               | They need no plan of their own, unlike steps 5 and 6                                                                                                            |
+| Steps 2 to 4 in one pull request                          | The maintainer asked for them together                                                                                                                          |
 | Step 7 before the others                                  | The maintainer asked for it first                                                                                                                               |
 | OSC 4 drops requests to change a color                    | One rule for every color request: OSC 10 and 11 drop them too                                                                                                   |
 | Mode 1007 set by default                                  | It keeps what rappel does today, although xterm's `alternateScroll` resource defaults to false ([xterm](https://invisible-island.net/xterm/manpage/xterm.html)) |
