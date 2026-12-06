@@ -3,6 +3,14 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Tooltips of long tab titles.** When a tab's title does not fit, a
+  tooltip shows the whole title while the pointer rests on the tab. A
+  title longer than 12 lines is cut at the end of the last one.
+
 ## [0.12.0] - 2026-12-05
 
 ### Changed
