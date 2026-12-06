@@ -159,7 +159,8 @@ Tabs behave like Guake's and look like Google Chrome's:
   When the tabs do not fit, the widest shrink first, down to the width of
   libadwaita's tabs
   ([adw-tab.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-tab.c#L21)).
-  Past that the bar scrolls.
+  Past that the bar scrolls. A title cut short shows whole in a tooltip
+  while the pointer rests on its tab, as in GTK.
 - **Controls.** The new-tab button follows the last tab. Tabs have no close
   button, as Guake shows none by default
   ([org.guake.gschema.xml](https://github.com/Guake/guake/blob/df190991df7888c58e38ea5ea50e0524a438b599/guake/data/org.guake.gschema.xml#L329-L333)):

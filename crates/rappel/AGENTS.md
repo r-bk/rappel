@@ -415,6 +415,24 @@ The binary (vision 6.1): it wires the library crates together. The root
   reaches the selection or a program that reads the mouse. A link that
   changed under the pointer since the last pass stays closed, so that a
   click never opens another link than the one shown.
+- While the pointer rests on a tab whose title the bar does not show
+  whole (`TabBarView::cut_title`), the title shows in a tooltip
+  (`TabTips` in `tips.rs`) after 500 ms, or after 60 ms while one shows
+  or for 500 ms after one hid, as in GTK
+  ([delays](https://github.com/GNOME/gtk/blob/4.24.1/gtk/gtktooltip.c#L71-L73),
+  [browse mode](https://github.com/GNOME/gtk/blob/4.24.1/gtk/gtktooltip.c#L757-L833)).
+  Each motion before it shows starts the wait again. It stays where it
+  showed while the pointer moves on its tab, and hides when the pointer
+  leaves the tab, at a press of a button or a key and at a scroll, as in
+  GTK
+  ([events](https://github.com/GNOME/gtk/blob/4.24.1/gtk/gtktooltip.c#L965-L970)),
+  while a tab is held, when a popup opens and when the band hides. After
+  a hide, only a motion starts the wait again.
+- Each pass asks the bar which tab lies under the pointer, so that a tab
+  that closes, opens or moves under a still pointer never leaves the
+  title of another tab in the tooltip: it shows the title of the tab
+  under the pointer then, and hides once that title shows whole or no
+  tab lies there.
 - A press on a tab counts as a held pointer, so that a release over the
   margin of window mode still ends its drag. A drag ends with the release
   or a leave, and without a drop on any action on the tabs but the switch

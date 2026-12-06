@@ -23,6 +23,7 @@ mod strip;
 mod sysmon;
 mod tab;
 mod terminfo;
+mod tips;
 mod toggle;
 mod version;
 
@@ -80,6 +81,7 @@ use crate::{
     strip::{Action, Strip},
     sysmon::SystemMonitor,
     tab::Tab,
+    tips::TabTips,
     toggle::{Effect, Motion, Toggle},
 };
 
@@ -458,6 +460,7 @@ fn run(
     let mut closer = Closer::new(theme.question);
     let mut finder = Finder::new(theme.search);
     let mut linker = Linker::default();
+    let mut tips = TabTips::default();
     let mut notices = Notices::default();
     let mut rung = None;
     let mut dropped = None;
@@ -577,6 +580,7 @@ fn run(
                     .filter(|_| visible && stepping(&tabs)),
             )
             .chain(about.as_ref().and_then(About::deadline))
+            .chain(tips.deadline())
             .chain(finder.running().then_some(started));
         let timeout = timeout(
             started,
@@ -937,6 +941,9 @@ fn run(
                     }
                 }
                 Event::Key(event) => {
+                    if event.action == KeyAction::Press {
+                        pending |= tips.press(Instant::now());
+                    }
                     let Some(Tab { io, .. }) = tabs.get(active).filter(|_| !respawn) else {
                         continue;
                     };
@@ -1182,6 +1189,9 @@ fn run(
                         platform.start_resize(edge);
                     }
                     let edge = hit.edge.map(PointerShape::Resize);
+                    if leave || !hit.content {
+                        pending |= tips.leave(Instant::now());
+                    }
                     if !hit.content {
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
                         platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
@@ -1428,6 +1438,19 @@ fn run(
                         bar.set_hover(hover);
                         pending = true;
                     }
+                    let tipped = match hover {
+                        Some(TabHit::Tab(index)) if press.is_none() => device.map(|at| (index, at)),
+                        _ => None,
+                    };
+                    pending |= match event.kind {
+                        PointerKind::Enter | PointerKind::Motion => {
+                            tips.pointer(tipped, Instant::now())
+                        }
+                        PointerKind::Press(_)
+                        | PointerKind::Wheel { .. }
+                        | PointerKind::Scroll { .. } => tips.press(Instant::now()),
+                        PointerKind::Release(_) | PointerKind::Leave => false,
+                    };
                     chrome =
                         edge.or((on_title || on_bar || on_panel).then_some(PointerShape::Arrow));
                     platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
@@ -1935,7 +1958,15 @@ fn run(
         let overlaid = closer.is_asking() || finder.is_open() || naming.is_some();
         if overlaid || menu_tab.is_some() || listing || monitor.lists() || !visible {
             linker.set_at(None);
+            pending |= tips.leave(now);
         }
+        if toggle.is_hiding() {
+            pending |= tips.leave(now);
+        }
+        pending |= tips.step(now, |at| match bar.hit(at) {
+            Some(TabHit::Tab(index)) => bar.cut_title(index).map(|title| (index, title)),
+            _ => None,
+        });
         if hover_link(&mut linker, &tabs, active, (&pointer, &hostname)) {
             pending = true;
             let shape = pointer_shape(chrome, pointer.tracking());
@@ -2134,6 +2165,9 @@ fn run(
         }
         if scene.popup.is_none() {
             scene.popup = linker.popup(&mut ui_fonts, scale, frame.body())?;
+        }
+        if scene.popup.is_none() {
+            scene.popup = tips.popup(&mut ui_fonts, scale, frame.body())?;
         }
         if closer.is_asking() {
             closer.view.lay_out(&mut ui_fonts, scale, frame.body())?;
