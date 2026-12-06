@@ -34,7 +34,8 @@ const ROOT: i32 = 0;
 const SHOW_HIDE: i32 = 1;
 const QUIT: i32 = 2;
 const ABOUT: i32 = 3;
-const ITEMS: [i32; 4] = [ROOT, SHOW_HIDE, ABOUT, QUIT];
+const SEPARATOR: i32 = 4;
+const ITEMS: [i32; 5] = [ROOT, SHOW_HIDE, ABOUT, SEPARATOR, QUIT];
 const REVISION: u32 = 1;
 const MENU_VERSION: u32 = 2;
 
@@ -639,7 +640,7 @@ impl Item {
 
     fn children(&self, id: i32) -> Vec<i32> {
         match id {
-            ROOT => vec![SHOW_HIDE, ABOUT, QUIT],
+            ROOT => vec![SHOW_HIDE, ABOUT, SEPARATOR, QUIT],
             _ => Vec::new(),
         }
     }
@@ -650,6 +651,7 @@ impl Item {
             SHOW_HIDE if self.shown => ("label", "Hide"),
             SHOW_HIDE => ("label", "Show"),
             ABOUT => ("label", "About"),
+            SEPARATOR => ("type", "separator"),
             QUIT => ("label", "Quit"),
             _ => return None,
         };
@@ -734,7 +736,8 @@ mod tests {
             .into_iter()
             .map(|child| {
                 let (id, properties, _) = Entry::try_from(child).unwrap();
-                (id, text(&properties["label"]))
+                let name = properties.get("label").or_else(|| properties.get("type"));
+                (id, text(name.unwrap()))
             })
             .collect()
     }
@@ -865,12 +868,13 @@ mod tests {
     // menu lacks.
     #[test]
     fn lays_out_the_menu_as_the_band_is() {
-        // A hidden band offers Show, a shown one Hide, and both About and
-        // Quit.
+        // A hidden band offers Show, a shown one Hide, and both About and,
+        // below a separator, Quit.
         let menu = |label: &str| {
             [
                 (SHOW_HIDE, label.to_owned()),
                 (ABOUT, "About".to_owned()),
+                (SEPARATOR, "separator".to_owned()),
                 (QUIT, "Quit".to_owned()),
             ]
         };
@@ -882,13 +886,15 @@ mod tests {
         assert_eq!(id, ROOT);
         assert_eq!(text(&properties["children-display"]), "submenu");
         assert!(children.is_empty());
-        // Only the properties asked for come, here none of the items'.
+        // Only the properties asked for come, here of the items only the
+        // type of the separator.
         let (_, _, children) = layout(&mut shown, ROOT, 1, &["type", "children-display"]);
         for child in children {
             let (id, properties, children) = Entry::try_from(child).unwrap();
             assert!(children.is_empty());
             let names: Vec<&str> = properties.keys().map(String::as_str).collect();
-            assert!(names.is_empty(), "{id}: {names:?}");
+            let wanted: &[&str] = if id == SEPARATOR { &["type"] } else { &[] };
+            assert_eq!(names, wanted, "{id}");
         }
         // An item has no children.
         let (id, properties, children) = layout(&mut shown, QUIT, -1, &[]);
@@ -918,6 +924,11 @@ mod tests {
         };
         let ids: Vec<i32> = group(&[], &[]).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, ITEMS);
+        let separator = group(&[SEPARATOR], &[]);
+        assert_eq!(
+            (separator[0].0, text(&separator[0].1["type"])),
+            (SEPARATOR, "separator".to_owned())
+        );
         let quit = group(&[QUIT, 7], &["label"]);
         assert_eq!(quit.len(), 1);
         assert_eq!(
@@ -986,8 +997,15 @@ mod tests {
         assert!(reply.is_ok());
         let (_, request) = click(&mut hidden, ABOUT, "clicked");
         assert_eq!(request, Some((Order::About, Some("v".to_owned()))));
-        // Opening and closing the menu, and a click on its root, do nothing.
-        for (id, event) in [(ROOT, "opened"), (ROOT, "closed"), (ROOT, "clicked")] {
+        // Opening and closing the menu, and a click on its root or on the
+        // separator, do nothing.
+        let events = [
+            (ROOT, "opened"),
+            (ROOT, "closed"),
+            (ROOT, "clicked"),
+            (SEPARATOR, "clicked"),
+        ];
+        for (id, event) in events {
             let (reply, request) = click(&mut hidden, id, event);
             assert!(reply.is_ok());
             assert_eq!(request, None);

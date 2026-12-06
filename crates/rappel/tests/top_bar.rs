@@ -20,6 +20,7 @@ const STRIP: [u8; 3] = [0x2e, 0x2e, 0x32];
 const SHOW_HIDE: i32 = 1;
 const QUIT: i32 = 2;
 const ABOUT: i32 = 3;
+const SEPARATOR: i32 = 4;
 
 fn registered(session: &mut Session, watcher: &Watcher) -> StatusItem {
     session
@@ -31,6 +32,7 @@ fn menu(label: &str) -> Vec<(i32, String)> {
     vec![
         (SHOW_HIDE, label.to_owned()),
         (ABOUT, "About".to_owned()),
+        (SEPARATOR, "separator".to_owned()),
         (QUIT, "Quit".to_owned()),
     ]
 }
@@ -156,7 +158,8 @@ fn serves_its_icon_to_the_top_bar() {
     assert_eq!(property("Status"), "Active");
     let xml = session.introspect(&item.name, &item.path).unwrap();
     assert!(xml.contains("<method name=\"Activate\">"), "{xml}");
-    // The band shows, so the menu offers Hide, and About and Quit.
+    // The band shows, so the menu offers Hide, and About and, below a
+    // separator, Quit.
     assert_eq!(session.item_menu(&item).unwrap(), menu("Hide"));
     // Hide hides the band, and the menu then offers Show.
     session.click_item_menu(&item, SHOW_HIDE, None).unwrap();
