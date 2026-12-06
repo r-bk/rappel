@@ -270,7 +270,14 @@ mod tests {
             ("PATH".into(), "/usr/bin:/bin".into()),
             ("LANG".into(), "C.UTF-8".into()),
         ];
-        let shell = Shell::spawn(env, Size { cols: 80, rows: 24 }, None, "xterm-256color").unwrap();
+        let shell = Shell::spawn(
+            env,
+            Size { cols: 80, rows: 24 },
+            None,
+            "xterm-256color",
+            None,
+        )
+        .unwrap();
         let pid = shell.pid();
         let wait = |what: &str, done: &dyn Fn(Option<Busy>) -> bool| {
             let deadline = Instant::now() + WAIT;
@@ -320,8 +327,8 @@ mod tests {
             ]
         };
         let size = Size { cols: 80, rows: 24 };
-        let first = Shell::spawn(env(), size, None, "xterm-256color").unwrap();
-        let second = Shell::spawn(env(), size, None, "xterm-256color").unwrap();
+        let first = Shell::spawn(env(), size, None, "xterm-256color", None).unwrap();
+        let second = Shell::spawn(env(), size, None, "xterm-256color", None).unwrap();
         // Each shell has a terminal, and not the same one.
         let (one, two) = (terminal(first.pid()), terminal(second.pid()));
         assert!(one.is_some() && two.is_some(), "{one:?} {two:?}");

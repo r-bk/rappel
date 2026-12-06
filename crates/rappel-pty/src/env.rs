@@ -8,7 +8,9 @@ use nix::unistd::{Uid, User};
 const SET: [(&str, &str); 1] = [("COLORTERM", "truecolor")];
 const SYSTEM_TERMINFO: [&str; 3] = ["/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo"];
 
-const REMOVED: [&str; 32] = [
+const TOKEN: &str = "OSC7577_TOKEN";
+
+const REMOVED: [&str; 33] = [
     "XDG_ACTIVATION_TOKEN",
     "DESKTOP_STARTUP_ID",
     "TERM_PROGRAM",
@@ -41,6 +43,7 @@ const REMOVED: [&str; 32] = [
     "VTE_VERSION",
     "GNOME_TERMINAL_SERVICE",
     "GNOME_TERMINAL_SCREEN",
+    TOKEN,
 ];
 
 pub fn auto_term() -> &'static str {
@@ -58,12 +61,14 @@ pub(crate) fn child_env(
     env: Vec<(OsString, OsString)>,
     program: &Path,
     term: &str,
+    token: Option<&str>,
 ) -> Vec<(OsString, OsString)> {
     env.into_iter()
         .filter(|(name, _)| kept(name))
         .chain([("TERM".into(), term.into())])
         .chain(SET.map(|(name, value)| (name.into(), value.into())))
         .chain([("SHELL".into(), program.as_os_str().to_owned())])
+        .chain(token.map(|token| (TOKEN.into(), token.into())))
         .collect()
 }
 
@@ -187,7 +192,7 @@ mod tests {
             ("COLORTERM", "24bit"),
             ("SHELL", "/bin/sh"),
         ]);
-        let child = child_env(inherited, Path::new("/bin/sh"), "xterm-rappel");
+        let child = child_env(inherited, Path::new("/bin/sh"), "xterm-rappel", None);
         // Check that the variables of rappel replace the inherited ones,
         // and that the others stay.
         let expected = env(&[
@@ -212,7 +217,7 @@ mod tests {
             ("VTE_VERSION", "8401"),
             ("LANG", "C.UTF-8"),
         ]);
-        let child = child_env(env(&vars), Path::new("/bin/sh"), "xterm-256color");
+        let child = child_env(env(&vars), Path::new("/bin/sh"), "xterm-256color", None);
         // Check that only the kept variable and those of rappel are left.
         let expected = env(&[
             ("LANG", "C.UTF-8"),
@@ -221,6 +226,33 @@ mod tests {
             ("SHELL", "/bin/sh"),
         ]);
         assert_eq!(child, expected);
+    }
+
+    // Exercises the token of program resume. Simulates rappel started from
+    // a terminal that sets OSC7577_TOKEN, with a token of its own for the
+    // tab and without one.
+    #[test]
+    fn the_shell_gets_the_token_of_its_tab_alone() {
+        // Pass the token of the other terminal with a token of rappel.
+        let vars = env(&[("OSC7577_TOKEN", "other"), ("LANG", "C.UTF-8")]);
+        let child = child_env(
+            vars.clone(),
+            Path::new("/bin/sh"),
+            "xterm-256color",
+            Some("own"),
+        );
+        // Check that the shell gets rappel's token alone.
+        let expected = env(&[
+            ("LANG", "C.UTF-8"),
+            ("TERM", "xterm-256color"),
+            ("COLORTERM", "truecolor"),
+            ("SHELL", "/bin/sh"),
+            ("OSC7577_TOKEN", "own"),
+        ]);
+        assert_eq!(child, expected);
+        // Without a token of rappel the shell gets none.
+        let child = child_env(vars, Path::new("/bin/sh"), "xterm-256color", None);
+        assert!(child.iter().all(|(name, _)| name != "OSC7577_TOKEN"));
     }
 
     // Exercises the SHELL of the shell. Simulates environments in which
@@ -232,6 +264,7 @@ mod tests {
             env(&[("HOME", "/home/user")]),
             Path::new("/bin/bash"),
             "xterm-256color",
+            None,
         );
         let expected = env(&[
             ("HOME", "/home/user"),
@@ -245,6 +278,7 @@ mod tests {
             env(&[("SHELL", "")]),
             Path::new("/bin/bash"),
             "xterm-256color",
+            None,
         );
         let expected = env(&[
             ("TERM", "xterm-256color"),

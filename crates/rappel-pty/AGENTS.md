@@ -11,6 +11,9 @@ applies; these invariants add to it.
   that ncurses searches for every user, `/etc/terminfo`, `/lib/terminfo`
   or `/usr/share/terminfo`, and `xterm-256color` otherwise. `Shell::spawn`
   sets the TERM that it is given, whatever the TERM that rappel inherited.
+- The shell never gets the `OSC7577_TOKEN` that rappel inherited, only
+  the token of program resume that `Shell::spawn` is given, if any
+  (`docs/plans/program-resume.md`).
 - The master is non-blocking: `Shell::read` and `Shell::write` never wait.
   The caller polls `Shell::master` and writes again what the PTY did not
   take.
