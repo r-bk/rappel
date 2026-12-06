@@ -42,8 +42,9 @@ M9 is done when each feature of the scope is in, with its tests.
 ## What
 
 Seven steps. Steps 1 and 7 are a pull request each, and steps 2 to 4
-are one, each step in commits of its own. Steps 5 and 6 start with a
-plan of their own, which splits them into pull requests.
+are one, each step in commits of its own. Step 5 is one pull request,
+its plan included, and step 6 starts with a plan of its own, which
+splits it into pull requests.
 
 1. **docs: add the plan.** This file. Vision 21 adds M9 and moves kitty
    graphics from Later to it, and the standards table of
@@ -88,7 +89,7 @@ plan of their own, which splits them into pull requests.
      ([ansi.zig](https://github.com/anomalyco/opentui/blob/7a04471bebac0fb6be29cad2243a88d6d28690e3/packages/native/src/ansi.zig#L305-L318)).
      Codex sends it only to kitty and Ghostty, which it knows by name
      ([link_pointer.rs](https://github.com/openai/codex/blob/4a7cc49a2350e06aed1fcda8125a043bc18ed36b/codex-rs/tui/src/tui/link_pointer.rs#L82-L102)).
-5. **Program resume, OSC 7577.** First `docs/plans/program-resume.md`.
+5. **Program resume, OSC 7577.** Planned in `docs/plans/program-resume.md`.
    The Program Resume Protocol, revision 0.6 of 2026-12-01
    ([spec](https://www.superlogical.com/rex/docs/build/program-resume)),
    comes from the author of the Program Status Protocol that rappel
@@ -102,11 +103,11 @@ plan of their own, which splits them into pull requests.
      ([changelog](https://github.com/github/copilot-cli/blob/cacfc26a2e3196a4ac29c713859a020c8b9de518/changelog.md?plain=1#L111)).
      Claude Code names no OSC 7577 in its changelog, so the resume of
      Claude Code sessions (`docs/plans/resume-after-restart.md`) stays.
-   - Questions for its plan: how a restored tab runs the command, since
-     the spec forbids building shell text from it, unlike the typed
+   - Its plan answers how a restored tab runs the command, since the
+     spec forbids building shell text from it, unlike the typed
      `claude --resume`; the setting, and whether rappel asks before it
-     runs a command; the SHA-256 of the signature, which needs a new
-     dependency.
+     runs a command; and the SHA-256 of the signature, which needs a
+     new dependency.
 6. **Images.** First `docs/plans/images.md`. The kitty graphics
    protocol and iTerm2's inline images, with `CSI 14 t` and `CSI 16 t`
    and the size in pixels in the window size of the PTY, which rappel
@@ -171,6 +172,7 @@ describe, and `CHANGELOG.md` records each feature.
 | An empty OSC 22 name empties the stack                    | kitty's protocol resets the pointer with it, and leaves the stack open                                                                                          |
 | A stack of 16 shapes                                      | The least that kitty's protocol allows                                                                                                                          |
 | The resume of Claude Code sessions stays                  | Claude Code does not send OSC 7577                                                                                                                              |
+| Step 5 in one pull request with its plan                  | The maintainer asked for it                                                                                                                                     |
 | Kitty graphics and iTerm2's images in one step            | Both draw an image into the cells, so one plan covers what they share                                                                                           |
 | No `TERM_PROGRAM`                                         | No agent in the survey knows the name rappel, so it would turn nothing on                                                                                       |
 | The tooltips of tabs in M9                                | The maintainer asked to add them to this plan                                                                                                                   |
