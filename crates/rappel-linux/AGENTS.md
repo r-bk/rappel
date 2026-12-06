@@ -217,7 +217,9 @@ The root `AGENTS.md` applies; these invariants add to it.
   `activation_token`, so that the app that opens the link takes the
   focus; without the protocol, a toplevel or an input event it opens the
   link without one. It checks no scheme: the binary decides what opens.
-  The pointer takes the hand of `Shape::Pointer` for `PointerShape::Hand`.
+  The pointer takes the hand of `Shape::Pointer` for `PointerShape::Hand`,
+  and for `PointerShape::Named` the shape of cursor-shape-v1 with the same
+  name.
 - `ring_bell` rings the system bell through xdg-system-bell, with the
   toplevel's surface, or none while rappel has no toplevel, so that the
   compositor plays a sound or flashes as the desktop's settings say

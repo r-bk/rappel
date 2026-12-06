@@ -1,4 +1,4 @@
-use rappel_vt::{Mods, MouseButton};
+use rappel_vt::{Mods, MouseButton, PointerName};
 use smithay_client_toolkit::{
     reexports::client::protocol::wl_pointer::AxisSource,
     seat::pointer::{AxisScroll, BTN_EXTRA, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE},
@@ -32,6 +32,7 @@ pub enum PointerShape {
     Arrow,
     Hand,
     Resize(Edge),
+    Named(PointerName),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

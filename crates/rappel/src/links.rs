@@ -100,6 +100,8 @@ pub fn target(uri: &str, hostname: &str) -> Option<Target> {
 mod tests {
     use std::path::PathBuf;
 
+    use rappel_vt::PointerName;
+
     use super::*;
 
     // Exercises the links that rappel opens: web, ftp and mail links, and
@@ -157,6 +159,9 @@ mod tests {
         assert!(!linker.set_hovered(tab, Some((0, 1)), Some(link.clone())));
         assert!(linker.set_hovered(tab, Some((1, 1)), Some(link)));
         assert_eq!(linker.shape(PointerShape::Text), PointerShape::Hand);
+        // The hand shows over a shape that a program set too.
+        let wait = PointerShape::Named(PointerName::Wait);
+        assert_eq!(linker.shape(wait), PointerShape::Hand);
         // Once Ctrl is let go, the terminal is told that nothing is
         // hovered, once.
         linker.set_ctrl(false);
@@ -164,5 +169,6 @@ mod tests {
         assert!(linker.set_hovered(None, None, None));
         assert_eq!(linker.wanted(), None);
         assert_eq!(linker.shape(PointerShape::Text), PointerShape::Text);
+        assert_eq!(linker.shape(wait), wait);
     }
 }

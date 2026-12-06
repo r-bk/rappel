@@ -10,7 +10,7 @@ use std::{
 
 use parking_lot::{FairMutex, FairMutexGuard};
 use rappel_pty::{Output, Shell, Size};
-use rappel_vt::{Colors, Event, KeyEvent, Snapshot, Terminal};
+use rappel_vt::{Colors, Event, KeyEvent, PointerName, Snapshot, Terminal};
 use rustix::{
     buffer::spare_capacity,
     event::{
@@ -40,6 +40,7 @@ pub struct Io {
 pub struct State {
     pub damaged: bool,
     pub tracking: bool,
+    pub pointer: Option<PointerName>,
     pub events: Vec<Event>,
     pub exited: Option<ExitStatus>,
 }
@@ -172,6 +173,7 @@ impl Io {
         Ok(State {
             damaged: shared.damaged,
             tracking: shared.terminal.mouse_tracking(),
+            pointer: shared.terminal.pointer_shape(),
             events,
             exited: shared.exited,
         })
@@ -513,6 +515,7 @@ fn read(
         };
         let mut state = lock(shared);
         let tracking = state.terminal.mouse_tracking();
+        let pointer = state.terminal.pointer_shape();
         if state.terminal.has_running_status() && shell.in_foreground() {
             state.terminal.end_running_status();
         }
@@ -529,7 +532,8 @@ fn read(
         state.printed = true;
         let wake = (state.visible && !state.woken)
             || state.terminal.has_events()
-            || state.terminal.mouse_tracking() != tracking;
+            || state.terminal.mouse_tracking() != tracking
+            || state.terminal.pointer_shape() != pointer;
         state.woken |= wake;
         drop(state);
         if wake {
@@ -870,6 +874,30 @@ mod tests {
         let deadline = Instant::now() + WAIT;
         while !running.io.state().unwrap().tracking {
             assert!(Instant::now() < deadline, "no mouse tracking");
+            assert!(running.woken.recv_timeout(WAIT).is_ok());
+        }
+    }
+
+    // Exercises the wake for a program that sets the shape of the pointer.
+    // Simulates a program that sets the hand after its output woke the
+    // main loop, before the next snapshot: the main loop still learns it,
+    // so that the pointer changes while it rests.
+    #[test]
+    fn wakes_when_a_program_sets_the_pointer() {
+        let mut running = Running::start();
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        // Print a letter; its output wakes the main loop.
+        assert!(running.io.snapshot(&mut running.snapshot, |_| true));
+        running.type_text("printf x\r");
+        assert!(running.woken.recv_timeout(WAIT).is_ok());
+        // Set the hand without a snapshot in between.
+        running.type_text("printf '\\033]22;pointer\\033\\\\'\r");
+        assert!(running.woken.recv_timeout(WAIT).is_ok());
+        // The state shows the shape, at once or after the next wake.
+        let deadline = Instant::now() + WAIT;
+        while running.io.state().unwrap().pointer != Some(PointerName::Pointer) {
+            assert!(Instant::now() < deadline, "no pointer shape");
             assert!(running.woken.recv_timeout(WAIT).is_ok());
         }
     }

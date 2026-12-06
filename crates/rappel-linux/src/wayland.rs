@@ -7,7 +7,7 @@ use std::{
 };
 
 use rappel_unsafe::WaylandSurfaceHandle;
-use rappel_vt::{KeyEvent, Mods};
+use rappel_vt::{KeyEvent, Mods, PointerName};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
     data_device_manager::{
@@ -1704,6 +1704,7 @@ impl State {
                 PointerShape::Resize(Edge::TopRight) => Shape::NeResize,
                 PointerShape::Resize(Edge::BottomLeft) => Shape::SwResize,
                 PointerShape::Resize(Edge::BottomRight) => Shape::SeResize,
+                PointerShape::Named(name) => named_shape(name),
             },
         );
     }
@@ -2370,6 +2371,45 @@ fn corner_insets(radius: i32) -> Vec<i32> {
             (r - (r * r - dy * dy).max(0.0).sqrt()).round() as i32
         })
         .collect()
+}
+
+fn named_shape(name: PointerName) -> Shape {
+    match name {
+        PointerName::Default => Shape::Default,
+        PointerName::ContextMenu => Shape::ContextMenu,
+        PointerName::Help => Shape::Help,
+        PointerName::Pointer => Shape::Pointer,
+        PointerName::Progress => Shape::Progress,
+        PointerName::Wait => Shape::Wait,
+        PointerName::Cell => Shape::Cell,
+        PointerName::Crosshair => Shape::Crosshair,
+        PointerName::Text => Shape::Text,
+        PointerName::VerticalText => Shape::VerticalText,
+        PointerName::Alias => Shape::Alias,
+        PointerName::Copy => Shape::Copy,
+        PointerName::Move => Shape::Move,
+        PointerName::NoDrop => Shape::NoDrop,
+        PointerName::NotAllowed => Shape::NotAllowed,
+        PointerName::Grab => Shape::Grab,
+        PointerName::Grabbing => Shape::Grabbing,
+        PointerName::EResize => Shape::EResize,
+        PointerName::NResize => Shape::NResize,
+        PointerName::NeResize => Shape::NeResize,
+        PointerName::NwResize => Shape::NwResize,
+        PointerName::SResize => Shape::SResize,
+        PointerName::SeResize => Shape::SeResize,
+        PointerName::SwResize => Shape::SwResize,
+        PointerName::WResize => Shape::WResize,
+        PointerName::EwResize => Shape::EwResize,
+        PointerName::NsResize => Shape::NsResize,
+        PointerName::NeswResize => Shape::NeswResize,
+        PointerName::NwseResize => Shape::NwseResize,
+        PointerName::ColResize => Shape::ColResize,
+        PointerName::RowResize => Shape::RowResize,
+        PointerName::AllScroll => Shape::AllScroll,
+        PointerName::ZoomIn => Shape::ZoomIn,
+        PointerName::ZoomOut => Shape::ZoomOut,
+    }
 }
 
 fn fits(token: &str) -> bool {

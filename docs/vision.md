@@ -300,7 +300,7 @@ a second backend appears.
 ```
 rappel (bin)
   +-- rappel-linux --+-- rappel-unsafe
-  |                  +-- rappel-vt          KeyEvent
+  |                  +-- rappel-vt          KeyEvent, pointer names
   +-- rappel-render --+-- rappel-ui --+-- rappel-text --+-- rappel-unsafe   charsets
   |                   |               +-- rappel-vt       row snapshots
   |                   |               +-- rappel-sysmon   history
@@ -332,9 +332,10 @@ rappel-harness (developer tool)
   and `rappel-unsafe`, which marks the descriptors of the shell
   close-on-exec for `rappel-pty`, and reads the charsets and the yes/no
   values of fontconfig fonts for `rappel-text`.
-- A type that crosses crates lives in the crate that produces it: `KeyEvent`
-  and the row snapshot in `rappel-vt`, the history in `rappel-sysmon`. So
-  `rappel-linux` builds `KeyEvent`s directly, and `rappel-ui` reads snapshots
+- A type that crosses crates lives in the crate that produces it: `KeyEvent`,
+  the names of pointer shapes and the row snapshot in `rappel-vt`, the
+  history in `rappel-sysmon`. So `rappel-linux` builds `KeyEvent`s directly
+  and shows the shapes that programs name, and `rappel-ui` reads snapshots
   and history without a conversion step.
 - `rappel-render` depends on `rappel-ui` for the scene types and on
   `rappel-text` for glyph bitmaps; `rappel-ui` never depends on the GPU.

@@ -1,10 +1,10 @@
 use std::time::{Duration, Instant};
 
-use rappel_linux::{PointerEvent, PointerKind};
+use rappel_linux::{PointerEvent, PointerKind, PointerShape};
 use rappel_ui::row_offset;
 use rappel_vt::{
-    Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, MouseEvent, SelectionKind, Snapshot,
-    Terminal,
+    Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, MouseEvent, PointerName,
+    SelectionKind, Snapshot, Terminal,
 };
 
 const ROWS_PER_STEP: usize = 3;
@@ -18,6 +18,7 @@ pub struct Pointer {
     swipe: Swipe,
     held: Option<Held>,
     tracking: bool,
+    named: Option<PointerName>,
     clicks: Clicks,
     drag: Drag,
     double_click: Duration,
@@ -68,6 +69,7 @@ impl Pointer {
             swipe: Swipe::default(),
             held: None,
             tracking: false,
+            named: None,
             clicks: Clicks::default(),
             drag: Drag::Off,
             double_click,
@@ -87,8 +89,9 @@ impl Pointer {
         self.scale = scale;
     }
 
-    pub fn set_tracking(&mut self, tracking: bool) {
+    pub fn set_terminal(&mut self, tracking: bool, named: Option<PointerName>) {
         self.tracking = tracking;
+        self.named = named;
     }
 
     pub fn set_origin(&mut self, origin: (f64, f64)) {
@@ -99,8 +102,12 @@ impl Pointer {
         self.held.is_some()
     }
 
-    pub fn tracking(&self) -> bool {
-        self.tracking
+    pub fn shape(&self) -> PointerShape {
+        match self.named {
+            Some(name) => PointerShape::Named(name),
+            None if self.tracking => PointerShape::Arrow,
+            None => PointerShape::Text,
+        }
     }
 
     pub fn forget(&mut self) {
@@ -137,6 +144,7 @@ impl Pointer {
     ) -> Outcome {
         let cell = self.cell((event.x, event.y), terminal, shown);
         self.tracking = terminal.mouse_tracking();
+        self.named = terminal.pointer_shape();
         let reports = self.reports(event);
         let outcome = match event.kind {
             PointerKind::Press(MouseButton::Left) if !reports => {
@@ -1029,6 +1037,40 @@ mod tests {
         assert_eq!(sent(&mut pointer(), &mut terminal, &shift_early), "");
     }
 
+    // Exercises the shape of the pointer over the cells: the shape that a
+    // program sets, else the arrow while a program takes the mouse, else
+    // the text cursor.
+    // Simulates a program that takes the mouse, sets the hand over a link
+    // of its own, lets the mouse go and gives the pointer back, and then a
+    // shape that the IO thread reports for a tab that shows.
+    #[test]
+    fn shows_the_shape_that_a_program_sets_over_the_cells() {
+        let mut terminal = Terminal::new(10, 3);
+        let mut pointer = pointer();
+        let motion = [at(PointerKind::Motion, 1, 1, Mods::default())];
+        assert_eq!(pointer.shape(), PointerShape::Text);
+        // While the program takes the mouse, the arrow.
+        terminal.advance(b"\x1b[?1000h");
+        sent(&mut pointer, &mut terminal, &motion);
+        assert_eq!(pointer.shape(), PointerShape::Arrow);
+        // The shape that it sets shows instead, and stays once it lets the
+        // mouse go.
+        let hand = PointerShape::Named(PointerName::Pointer);
+        terminal.advance(b"\x1b]22;pointer\x1b\\");
+        sent(&mut pointer, &mut terminal, &motion);
+        assert_eq!(pointer.shape(), hand);
+        terminal.advance(b"\x1b[?1000l");
+        sent(&mut pointer, &mut terminal, &motion);
+        assert_eq!(pointer.shape(), hand);
+        // An empty name gives the text cursor back.
+        terminal.advance(b"\x1b]22;\x1b\\");
+        sent(&mut pointer, &mut terminal, &motion);
+        assert_eq!(pointer.shape(), PointerShape::Text);
+        // The state of the IO thread sets it too.
+        pointer.set_terminal(true, Some(PointerName::Wait));
+        assert_eq!(pointer.shape(), PointerShape::Named(PointerName::Wait));
+    }
+
     // Exercises the pointer events that need no terminal, and the leave,
     // which ends a gesture.
     // Simulates a drag over tmux when the band hides before the release,
@@ -1045,7 +1087,7 @@ mod tests {
         assert!(pointer.without_terminal(&at(PointerKind::Motion, 1, 1, none)));
         // While a program asks for it, a motion does.
         terminal.advance(b"\x1b[?1002h\x1b[?1006h");
-        pointer.set_tracking(true);
+        pointer.set_terminal(true, None);
         assert!(!pointer.without_terminal(&at(PointerKind::Motion, 1, 1, none)));
         // A press, then a leave, which ends the gesture.
         let press = [at(PointerKind::Press(left), 1, 1, none)];

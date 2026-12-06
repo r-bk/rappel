@@ -956,7 +956,7 @@ fn run(
                         && linker.set_ctrl(event.action != KeyAction::Release)
                     {
                         pending |= hover_link(&mut linker, &tabs, active, (&pointer, &hostname));
-                        let shape = pointer_shape(chrome, pointer.tracking());
+                        let shape = pointer_shape(chrome, &pointer);
                         platform.set_pointer_shape(linker.shape(shape));
                     }
                     if closed_by == Some(event.key) && event.action != KeyAction::Press {
@@ -1194,7 +1194,7 @@ fn run(
                     }
                     if !hit.content {
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
-                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        platform.set_pointer_shape(pointer_shape(chrome, &pointer));
                         continue;
                     }
                     if closer.is_asking() {
@@ -1236,7 +1236,7 @@ fn run(
                         closer.view.set_hover(over.filter(|_| !leave));
                         pending = true;
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
-                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        platform.set_pointer_shape(pointer_shape(chrome, &pointer));
                         continue;
                     }
                     let wheel = matches!(
@@ -1280,7 +1280,7 @@ fn run(
                         finder.view.set_hover(over.filter(|_| !leave));
                         pending = true;
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
-                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        platform.set_pointer_shape(pointer_shape(chrome, &pointer));
                         continue;
                     }
                     if let PointerKind::Press(_) = event.kind {
@@ -1301,7 +1301,7 @@ fn run(
                             }
                         }
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
-                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        platform.set_pointer_shape(pointer_shape(chrome, &pointer));
                         continue;
                     }
                     if menu_tab.is_some() {
@@ -1319,7 +1319,7 @@ fn run(
                         }
                         pending = true;
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
-                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        platform.set_pointer_shape(pointer_shape(chrome, &pointer));
                         continue;
                     }
                     if listing {
@@ -1339,7 +1339,7 @@ fn run(
                         }
                         pending = true;
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
-                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        platform.set_pointer_shape(pointer_shape(chrome, &pointer));
                         continue;
                     }
                     if monitor.lists() {
@@ -1349,7 +1349,7 @@ fn run(
                             pending = true;
                         }
                         chrome = Some(edge.unwrap_or(PointerShape::Arrow));
-                        platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                        platform.set_pointer_shape(pointer_shape(chrome, &pointer));
                         continue;
                     }
                     if let (Some(held), Some(at)) = (&mut press, device) {
@@ -1453,7 +1453,7 @@ fn run(
                     };
                     chrome =
                         edge.or((on_title || on_bar || on_panel).then_some(PointerShape::Arrow));
-                    platform.set_pointer_shape(pointer_shape(chrome, pointer.tracking()));
+                    platform.set_pointer_shape(pointer_shape(chrome, &pointer));
                     if on_title {
                         continue;
                     }
@@ -1511,22 +1511,20 @@ fn run(
                         taken_button = Some(button);
                         continue;
                     }
-                    let shape = pointer_shape(chrome, pointer.tracking());
+                    let shape = pointer_shape(chrome, &pointer);
                     platform.set_pointer_shape(linker.shape(shape));
                     if pointer.without_terminal(&event) {
                         continue;
                     }
                     if let Some(Tab { io, snapshot, .. }) = tabs.get(active) {
                         let handled = io.update(|terminal, input| {
-                            let outcome =
-                                pointer.handle(&event, Instant::now(), terminal, snapshot, input);
-                            (outcome, terminal.mouse_tracking())
+                            pointer.handle(&event, Instant::now(), terminal, snapshot, input)
                         });
-                        let Some((outcome, tracking)) = handled else {
+                        let Some(outcome) = handled else {
                             continue;
                         };
                         pending |= outcome.redraw;
-                        platform.set_pointer_shape(linker.shape(pointer_shape(chrome, tracking)));
+                        platform.set_pointer_shape(linker.shape(pointer_shape(chrome, &pointer)));
                         if let Some(text) = outcome.copy {
                             platform.copy(Selection::Primary, text);
                         }
@@ -1560,8 +1558,8 @@ fn run(
                         }
                         if shown {
                             pending |= state.damaged;
-                            pointer.set_tracking(state.tracking);
-                            let shape = pointer_shape(chrome, state.tracking);
+                            pointer.set_terminal(state.tracking, state.pointer);
+                            let shape = pointer_shape(chrome, &pointer);
                             platform.set_pointer_shape(linker.shape(shape));
                         }
                         for event in state.events {
@@ -1689,7 +1687,12 @@ fn run(
                                 press = None;
                             }
                             if closed == Some(true) {
-                                shown_tab(&tabs[active], window, &mut platform, &mut pointer);
+                                shown_tab(
+                                    &tabs[active],
+                                    window,
+                                    &mut platform,
+                                    (&mut pointer, chrome, &linker),
+                                );
                             }
                             pending = true;
                             continue;
@@ -1826,7 +1829,12 @@ fn run(
                         Some(switched) => {
                             moves.closed(index, Instant::now());
                             if switched {
-                                shown_tab(&tabs[active], window, &mut platform, &mut pointer);
+                                shown_tab(
+                                    &tabs[active],
+                                    window,
+                                    &mut platform,
+                                    (&mut pointer, chrome, &linker),
+                                );
                             }
                             pending = true;
                         }
@@ -1898,7 +1906,12 @@ fn run(
             if let Some(to) = to
                 && switch_tab(&mut tabs, &mut active, to, shown)
             {
-                shown_tab(&tabs[active], window, &mut platform, &mut pointer);
+                shown_tab(
+                    &tabs[active],
+                    window,
+                    &mut platform,
+                    (&mut pointer, chrome, &linker),
+                );
                 pending = true;
             }
         }
@@ -1969,7 +1982,7 @@ fn run(
         });
         if hover_link(&mut linker, &tabs, active, (&pointer, &hostname)) {
             pending = true;
-            let shape = pointer_shape(chrome, pointer.tracking());
+            let shape = pointer_shape(chrome, &pointer);
             platform.set_pointer_shape(linker.shape(shape));
         }
         pending |= moves.turn_to(listing, now);
@@ -2364,13 +2377,22 @@ fn close_tab(
     Some(was_active)
 }
 
-fn shown_tab(tab: &Tab, window: bool, platform: &mut Platform, pointer: &mut Pointer) {
+fn shown_tab(
+    tab: &Tab,
+    window: bool,
+    platform: &mut Platform,
+    (pointer, chrome, linker): (&mut Pointer, Option<PointerShape>, &Linker),
+) {
     pointer.forget();
     if window {
         platform.set_title(window_title(tab));
     }
-    let tracking = tab.io.update(|terminal, _| terminal.mouse_tracking());
-    pointer.set_tracking(tracking.unwrap_or(false));
+    let shown = tab
+        .io
+        .update(|terminal, _| (terminal.mouse_tracking(), terminal.pointer_shape()));
+    let (tracking, named) = shown.unwrap_or((false, None));
+    pointer.set_terminal(tracking, named);
+    platform.set_pointer_shape(linker.shape(pointer_shape(chrome, pointer)));
 }
 
 fn drag(
@@ -2725,12 +2747,8 @@ fn inside(area: Area, (x, y): (i32, i32)) -> bool {
     x >= area.x && y >= area.y && x < area.x + area.width as i32 && y < area.y + area.height as i32
 }
 
-fn pointer_shape(chrome: Option<PointerShape>, tracking: bool) -> PointerShape {
-    match chrome {
-        Some(shape) => shape,
-        None if tracking => PointerShape::Arrow,
-        None => PointerShape::Text,
-    }
+fn pointer_shape(chrome: Option<PointerShape>, pointer: &Pointer) -> PointerShape {
+    chrome.unwrap_or_else(|| pointer.shape())
 }
 
 fn background_alpha(renderer: &WindowRenderer, opacity: f64) -> u8 {
