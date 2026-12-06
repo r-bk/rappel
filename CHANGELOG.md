@@ -3,6 +3,13 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **Top-bar menu.** A line separates Quit from the other items of the
+  menu of the top-bar icon.
+
 ## [0.13.0] - 2026-12-06
 
 ### Added
