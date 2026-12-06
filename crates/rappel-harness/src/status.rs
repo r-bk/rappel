@@ -146,8 +146,9 @@ impl Session {
                     tracing::info!(%error, "a menu item is not an (ia{{sv}}av)");
                     BAD_REPLY
                 })?;
-                let label = properties.get("label").map(text).transpose()?;
-                Ok((id, label.unwrap_or_default()))
+                let name = properties.get("label").or_else(|| properties.get("type"));
+                let name = name.map(text).transpose()?;
+                Ok((id, name.unwrap_or_default()))
             })
             .collect()
     }
