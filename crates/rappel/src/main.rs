@@ -2587,6 +2587,7 @@ fn terminal_colors(theme: &Theme) -> Colors {
     Colors {
         foreground: rgb(theme.palette.foreground),
         background: rgb(theme.palette.background),
+        palette: theme.palette.colors.map(rgb),
         scheme: theme.scheme,
     }
 }

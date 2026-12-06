@@ -38,7 +38,7 @@ pub(crate) fn progress(state: &[u8], value: Option<&[u8]>) -> Option<Option<Prog
     })
 }
 
-fn number(bytes: &[u8]) -> Option<u64> {
+pub(crate) fn number(bytes: &[u8]) -> Option<u64> {
     if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_digit) {
         return None;
     }

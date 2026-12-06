@@ -55,7 +55,9 @@ plan of their own, which splits them into pull requests.
    several pairs
    ([ctlseqs](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)),
    and each `?` gets a reply of its own, in order. Requests to change a
-   color are dropped, as for OSC 10 and 11.
+   color are dropped, as for OSC 10 and 11, and an index that is not a
+   number from 0 to 255 ends the sequence. The binary hands `rappel-vt`
+   the 16 named colors of the theme with the default ones.
    - OpenTUI decides whether a terminal answers color queries by sending
      `OSC 4 ; 0 ; ?`
      ([terminal-palette.ts](https://github.com/anomalyco/opentui/blob/7a04471bebac0fb6be29cad2243a88d6d28690e3/packages/core/src/lib/terminal-palette.ts#L266)),
@@ -211,7 +213,7 @@ last line of its tooltip, as a long URI is.
 ## Progress
 
 - [x] Plan
-- [ ] Palette queries
+- [x] Palette queries
 - [ ] Alternate scroll
 - [ ] Pointer shapes
 - [ ] Program resume

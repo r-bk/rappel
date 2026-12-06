@@ -762,6 +762,7 @@ mod tests {
         running.io.set_colors(Colors {
             foreground: [0x33, 0x33, 0x38],
             background: [0xff, 0xff, 0xff],
+            palette: [[0x33, 0x33, 0x38]; 16],
             scheme: ColorScheme::Light,
         });
         running.wait_for("the echoed report", |_, snapshot| {

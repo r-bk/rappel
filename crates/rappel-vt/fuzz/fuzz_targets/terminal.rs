@@ -299,6 +299,7 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
         7 => term.set_colors(Colors {
             foreground: [arg(1), arg(2), arg(3)],
             background: [arg(3), arg(2), arg(1)],
+            palette: [[arg(2), arg(3), arg(1)]; 16],
             scheme: if arg(1) % 2 == 0 {
                 ColorScheme::Dark
             } else {

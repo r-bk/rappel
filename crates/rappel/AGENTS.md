@@ -87,7 +87,7 @@ The binary (vision 6.1): it wires the library crates together. The root
   of the style, the accent or the contrast that changes the theme recolors
   the terminal, the tab bar, the window buttons, the tab list and the About
   window, and gives the terminal its new colors, so that the replies to OSC
-  10 and 11 and the reports of mode 2031 follow. The harness tests start
+  4, 10 and 11 and the reports of mode 2031 follow. The harness tests start
   their session in the dark style, with Ubuntu Mono 13 in subpixel text.
 - The terminal draws the desktop's monospace font (`font::terminal`):
   `monospace-font-name`, read as a Pango font description, with the
