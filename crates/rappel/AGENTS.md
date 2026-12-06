@@ -456,7 +456,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   the cell under the pointer counts in the offset of the rows. A program
   on the alternate screen, or one that asks for the pointer, gets a key
   or a step of the wheel for each row of distance, since it moves its
-  rows by whole rows.
+  rows by whole rows. While mode 1007 is reset, the wheel and the
+  touchpad send no keys to a program on the alternate screen.
 - The bytes for the shell wait in a queue. A reply that would take it past
   `QUEUE_LIMIT` is dropped whole, so a program that prints queries and
   reads no input cannot fill the memory. Keys are never dropped.

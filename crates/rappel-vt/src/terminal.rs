@@ -144,6 +144,10 @@ impl Terminal {
         self.state.alternate_active
     }
 
+    pub fn alternate_scroll(&self) -> bool {
+        self.state.modes.alternate_scroll
+    }
+
     pub fn set_focus(&mut self, focused: bool) {
         if self.state.focused != focused {
             self.state.focused = focused;
@@ -293,6 +297,7 @@ struct Modes {
     synchronized: bool,
     column_switch: bool,
     swap_arrows: bool,
+    alternate_scroll: bool,
 }
 
 impl Default for Modes {
@@ -310,6 +315,7 @@ impl Default for Modes {
             synchronized: false,
             column_switch: false,
             swap_arrows: true,
+            alternate_scroll: true,
         }
     }
 }
@@ -516,6 +522,7 @@ impl State {
             1003 => self.mouse.tracking == Tracking::Motion,
             1004 => self.modes.focus_events,
             1006 => self.mouse.sgr,
+            1007 => self.modes.alternate_scroll,
             1035 => self.keys.numeric_keypad,
             1243 => self.modes.swap_arrows,
             2004 => self.modes.bracketed_paste,
@@ -1703,6 +1710,7 @@ impl State {
                 }
             }
             1006 => self.mouse.sgr = on,
+            1007 => self.modes.alternate_scroll = on,
             1035 => self.keys.numeric_keypad = on,
             1243 => self.modes.swap_arrows = on,
             2004 => self.modes.bracketed_paste = on,
@@ -2237,7 +2245,7 @@ fn default_tabs(cols: usize) -> Vec<bool> {
 }
 
 fn dec_default(mode: u16) -> bool {
-    matches!(mode, 7 | 25 | 1035 | 1243 | 2027)
+    matches!(mode, 7 | 25 | 1007 | 1035 | 1243 | 2027)
 }
 
 fn add_line_feeds(out: &mut Vec<u8>, start: usize) {

@@ -1071,7 +1071,7 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - OSC 0, 2, 7, 8, 9, 52, 133, 777
   - OSC 4 palette queries, OSC 10 and 11 color queries, and mode 2031 dark
     and light notifications (14.1)
-  - bracketed paste, focus events, SGR mouse reporting
+  - bracketed paste, focus events, SGR mouse reporting, alternate scroll
   - styled and colored underlines
   - reflow on resize
 
