@@ -214,4 +214,4 @@ last line of its tooltip, as a long URI is.
 - [ ] Pointer shapes
 - [ ] Program resume
 - [ ] Images
-- [ ] Tab tooltips
+- [x] Tab tooltips

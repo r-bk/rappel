@@ -5,11 +5,13 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::ExitStatus,
+    thread,
+    time::Duration,
 };
 
 use common::{
-    APP_ID, BAND_LINE, configure, default_band, focused, lavapipe, logged, logged_line, logs,
-    rappel_window, rgb, run, session, start_with,
+    APP_ID, BAND_LINE, close, configure, default_band, focused, lavapipe, logged, logged_line,
+    logs, rappel_window, rgb, run, session, start_with,
 };
 use rappel_harness::{Client, Frame, Session, TransientUnit};
 use rappel_store::Store;
@@ -50,6 +52,7 @@ const BUTTON: f64 = 28.0;
 const OVERLAP: f64 = 18.0;
 const STRIDE: f64 = 238.0;
 const MIN_STRIDE: f64 = 118.0;
+const TOOLTIP: [u8; 3] = [6, 6, 11];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Shell {
@@ -301,6 +304,17 @@ fn click(session: &Session, (x, y): (f64, f64), button: u32) {
     session.move_pointer(x, y).unwrap();
     session.hold_button(button).unwrap();
     session.release_button(button).unwrap();
+}
+
+// Counts the pixels of the band in the background of a tooltip, rgb(0, 0, 6)
+// at 80% over the dark background of the terminal.
+fn tooltip(session: &Session) -> usize {
+    let frame = session.frame().unwrap();
+    let [x, y, width, height] = default_band(session);
+    (y..y + height)
+        .flat_map(|row| (x..x + width).map(move |col| (col, row)))
+        .filter(|&(col, row)| close(rgb(frame.pixel(col as u32, row as u32)), TOOLTIP))
+        .count()
 }
 
 fn busctl(session: &mut Session, args: &[&str]) -> ExitStatus {
@@ -941,6 +955,72 @@ fn clicks_tabs_where_their_titles_put_them() {
     // opens a fourth tab.
     click(&session, bar.at(348.0 + BUTTON / 2.0), BTN_LEFT);
     tabs.wait_for_shells(&mut session, 4);
+}
+
+// Exercises the tooltip of a tab on GNOME Shell: the whole title of a tab
+// that cuts it shows while the pointer rests on the tab, a key press hides
+// it until the pointer moves again, and it goes when the pointer leaves
+// the tab.
+// Simulates a tab titled with a letter, which fits, a second one titled
+// too long for the widest tab, the pointer resting on each, a key typed
+// while the tooltip shows, a motion on the tab, and then a move into the
+// terminal.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn shows_the_whole_title_of_a_cut_tab_in_a_tooltip() {
+    logs();
+    let mut session = session(1);
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let bar = Bar::of(&session);
+    // Title the first tab with a letter, which gives it the narrowest tab,
+    // and open a second with a title too long for the widest tab, which
+    // starts at 46 px.
+    type_text(&session, "title.sh a\n");
+    tabs.ask(&mut session);
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    type_text(
+        &session,
+        "title.sh a-title-too-long-for-the-widest-tab-of-the-bar\n",
+    );
+    tabs.ask(&mut session);
+    // The pointer resting on the first tab shows no tooltip.
+    let (x, y) = bar.at(32.0);
+    session.move_pointer(x, y).unwrap();
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(tooltip(&session), 0);
+    // Resting on the second tab, it shows the whole title in a tooltip.
+    let (x, y) = bar.at(46.0 + 128.0);
+    session.move_pointer(x, y).unwrap();
+    session
+        .wait_for("the tooltip", |session| {
+            Ok((tooltip(session) > 50).then_some(()))
+        })
+        .unwrap();
+    // A key typed while it shows hides it, and it stays hidden while the
+    // pointer rests.
+    type_text(&session, "x");
+    session
+        .wait_for("no tooltip after a key", |session| {
+            Ok((tooltip(session) == 0).then_some(()))
+        })
+        .unwrap();
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(tooltip(&session), 0);
+    // A motion on the tab brings it back.
+    session.move_pointer(x + 4.0, y).unwrap();
+    session
+        .wait_for("the tooltip again", |session| {
+            Ok((tooltip(session) > 50).then_some(()))
+        })
+        .unwrap();
+    // Into the terminal the tooltip goes.
+    session.move_pointer(x, y - 100.0).unwrap();
+    session
+        .wait_for("no tooltip", |session| {
+            Ok((tooltip(session) == 0).then_some(()))
+        })
+        .unwrap();
 }
 
 // Exercises the tab list and the turn of the descender on its button on

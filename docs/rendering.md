@@ -902,12 +902,13 @@ classDiagram
   `question.rs`) is a popup too, in two rows and the frame of a
   libadwaita dialog: corners of 18 px, three shadows around it and an
   outline inside its edge. A strip under it dims the band, as libadwaita
-  dims a window under a dialog. The tooltip of an OSC 8 link
-  (`TooltipView` in `tooltip.rs`) is a popup too, in one row and the
-  frame of a libadwaita tooltip, when no other popup shows. The list of a
-  card of the system monitor (`MonitorListView` in `monitor/list.rs`) is
-  a popup too, in two rows, by the card that opened it, in a frame with
-  corners of 12 px, a border and a glow in the hue of the list.
+  dims a window under a dialog. The tooltip of an OSC 8 link or of a
+  cut tab title (`TooltipView` in `tooltip.rs`) is a popup too, in one
+  row and the frame of a libadwaita tooltip, when no other popup shows.
+  The list of a card of the system monitor (`MonitorListView` in
+  `monitor/list.rs`) is a popup too, in two rows, by the card that opened
+  it, in a frame with corners of 12 px, a border and a glow in the hue of
+  the list.
 
 The scene holds nothing of the GPU, so tests check it without one, and
 `rappel-ui` never depends on the GPU (vision 6.2).
