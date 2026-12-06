@@ -188,11 +188,11 @@ The root `AGENTS.md` applies; these invariants add to it.
   `claim` does, and hands a command to the main loop only after the reply.
 - `Activate` and `SecondaryActivate` of the icon are a `Toggle`. The menu
   offers Show or Hide, as the binary last said through `Icon::set_shown`,
-  About and Quit. A click on Show or Hide is that command, a click on Quit
-  an `Event::Quit` without a `Reply`, and a click on About
-  `Event::OpenAbout`. A token that
-  `ProvideXdgActivationToken` provides goes with the next command of the
-  icon only. `Scroll` does nothing, and does not fail.
+  About and, below a separator, Quit. A click on Show or Hide is that
+  command, a click on Quit an `Event::Quit` without a `Reply`, and a click
+  on About `Event::OpenAbout`. A token that `ProvideXdgActivationToken`
+  provides goes with the next command of the icon only. `Scroll` does
+  nothing, and does not fail.
 - The About window is a toplevel of its own, with a `wl_surface`, a
   viewport and a fractional scale of its own, which `close_about`
   destroys. Its minimum and maximum size are the size the binary gives,

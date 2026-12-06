@@ -276,6 +276,11 @@ Twelve steps, one pull request each, stacked where one builds on another:
       `LICENSE` from its "(c)" on, without the word Copyright. The build
       script of the binary reads them, and runs again when HEAD, the
       branch, the index or a file that `git status` looks at changes.
+    - A separator sets "Quit" apart from the other items, as the
+      maintainer asked: an item of type `separator`
+      ([dbus-menu.xml](https://git.launchpad.net/libdbusmenu/plain/libdbusmenu-glib/dbus-menu.xml)),
+      which the AppIndicator extension draws as a line
+      ([dbusMenu.js](https://github.com/ubuntu/gnome-shell-extension-appindicator/blob/fbc758a467d816ad5d6e9a81148ee7b6b7ba1287/dbusMenu.js#L593-L594)).
     - The About window closes on its close button, on Escape and on a
       close request, such as Alt+F4. A drag on its strip moves it, and a
       right click opens the window menu. It cannot be resized. While it
@@ -408,10 +413,11 @@ On a machine or a VM with Ubuntu 26.04 and GNOME 50, after step 12:
 8. Alt+F4 on the band hides it, and F12 shows it with its shell as it was.
 9. `exit` in the band hides it, and F12 shows a new prompt.
 10. The top-bar icon: a right click opens a menu with "Show" or "Hide",
-    "About" and "Quit", whose items work, and a double click toggles the
-    band. While the menu is open, the band stays shown with the focus.
-    About opens a window with the version, the commit and the copyright
-    notice, which its close button and Escape close.
+    "About" and, below a separator, "Quit", whose items work, and a
+    double click toggles the band. While the menu is open, the band stays
+    shown with the focus. About opens a window with the version, the
+    commit and the copyright notice, which its close button and Escape
+    close.
 11. A right click on rappel in the app grid, and in Ubuntu Dock once
     pinned, lists the actions to show or hide and to quit, and both work.
 12. rappel's icons look right in the app grid, the dock and the top bar, in
