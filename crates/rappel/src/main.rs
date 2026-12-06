@@ -16,6 +16,7 @@ mod marks;
 mod moves;
 mod notices;
 mod pointer;
+mod resume;
 mod sampling;
 mod session;
 mod settings;
@@ -537,7 +538,7 @@ fn run(
                 settings.resume_claude_sessions_on_start,
                 settings.resume_claude_sessions_prompt.as_deref(),
             ),
-            (grid, settings.term()),
+            (grid, settings.term(), programs(&settings, keeper.as_ref())),
             (colors, &theme, focused),
             links,
         )?;
@@ -827,6 +828,9 @@ fn run(
                             true => open_store().and_then(|store| Keeper::start(store, None)),
                             false => None,
                         };
+                    }
+                    if !programs(&read, keeper.as_ref()) {
+                        tabs.iter_mut().for_each(Tab::stop_keeping_resume);
                     }
                     if read.system_monitor != settings.system_monitor {
                         monitor.set_settings(&read.system_monitor);
@@ -1556,6 +1560,9 @@ fn run(
                         if let Some(status) = state.exited {
                             ended.push((index, Ok(status)));
                         }
+                        if let Some(pid) = state.gone {
+                            tab.resume_owner_gone(pid);
+                        }
                         if shown {
                             pending |= state.damaged;
                             pointer.set_terminal(state.tracking, state.pointer);
@@ -1658,7 +1665,7 @@ fn run(
                                         None => tab.claude_session = None,
                                     }
                                 }
-                                rappel_vt::Event::Resume(_) => {}
+                                rappel_vt::Event::Resume(body) => tab.take_resume_report(&body),
                             }
                         }
                     }
@@ -1756,7 +1763,7 @@ fn run(
                             settings.resume_claude_sessions_on_start,
                             settings.resume_claude_sessions_prompt.as_deref(),
                         ),
-                        (grid, settings.term()),
+                        (grid, settings.term(), programs(&settings, keeper.as_ref())),
                         (colors, &theme, focused),
                         links,
                     )?;
@@ -1788,8 +1795,9 @@ fn run(
                         continue;
                     };
                     let dir = tabs.get(active).and_then(Tab::working_directory);
+                    let programs = programs(&settings, keeper.as_ref());
                     let started = start_tab(
-                        (grid, dir.as_deref(), settings.term()),
+                        (grid, dir.as_deref(), settings.term(), programs),
                         colors,
                         &theme,
                         focused,
@@ -1800,7 +1808,8 @@ fn run(
                                 %error,
                                 "the new tab cannot start in the directory of the current one, so it starts in rappel's"
                             );
-                            start_tab((grid, None, settings.term()), colors, &theme, focused, links)
+                            let start = (grid, None, settings.term(), programs);
+                            start_tab(start, colors, &theme, focused, links)
                         });
                     match started {
                         Ok(started) => {
@@ -2021,7 +2030,12 @@ fn run(
         if let (true, false, Some(grid)) = (respawn, toggle.is_hiding(), cells) {
             let shown = !toggle.is_hidden();
             let started = start_tab(
-                (grid, None, settings.term()),
+                (
+                    grid,
+                    None,
+                    settings.term(),
+                    programs(&settings, keeper.as_ref()),
+                ),
                 colors,
                 &theme,
                 focused,
@@ -2246,8 +2260,12 @@ fn run(
     }
 }
 
+fn programs(settings: &Settings, keeper: Option<&Keeper>) -> bool {
+    settings.resume_programs_on_start && keeper.is_some()
+}
+
 fn start_tab(
-    start: (Size, Option<&Path>, &str),
+    start: (Size, Option<&Path>, &str, bool),
     colors: Colors,
     theme: &Theme,
     focused: bool,
@@ -2278,7 +2296,7 @@ fn read_session(store: &Store) -> Session {
 
 fn first_tabs(
     (saved, resume, prompt): (Option<Session>, bool, Option<&str>),
-    (grid, term): (Size, &str),
+    (grid, term, programs): (Size, &str, bool),
     (colors, theme, focused): (Colors, &Theme, bool),
     links: (&Waker, &Scopes),
 ) -> Result<(Vec<Tab>, usize), Error> {
@@ -2287,14 +2305,20 @@ fn first_tabs(
     let mut tabs = Vec::new();
     for kept in saved.tabs {
         let dir = session::restore_directory(kept.directory, home.clone());
-        let started = start_tab((grid, dir.as_deref(), term), colors, theme, focused, links)
-            .or_else(|error| {
-                tracing::info!(
-                    %error,
-                    "a restored tab cannot start in its directory, so it starts in rappel's"
-                );
-                start_tab((grid, None, term), colors, theme, focused, links)
-            });
+        let started = start_tab(
+            (grid, dir.as_deref(), term, programs),
+            colors,
+            theme,
+            focused,
+            links,
+        )
+        .or_else(|error| {
+            tracing::info!(
+                %error,
+                "a restored tab cannot start in its directory, so it starts in rappel's"
+            );
+            start_tab((grid, None, term, programs), colors, theme, focused, links)
+        });
         match started {
             Ok(mut tab) => {
                 tab.id = kept.id;
@@ -2320,7 +2344,7 @@ fn first_tabs(
         }
     }
     if tabs.is_empty() {
-        let tab = start_tab((grid, None, term), colors, theme, focused, links)?;
+        let tab = start_tab((grid, None, term, programs), colors, theme, focused, links)?;
         return Ok((vec![tab], 0));
     }
     tracing::info!(

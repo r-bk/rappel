@@ -169,9 +169,9 @@ describe.
 ## Progress
 
 - [x] Plan
-- [ ] The reports passed up by `rappel-vt`
-- [ ] The token of each tab in the environment of its shell
-- [ ] The resume command in the store
-- [ ] The resume commands kept
+- [x] The reports passed up by `rappel-vt`
+- [x] The token of each tab in the environment of its shell
+- [x] The resume command in the store
+- [x] The resume commands kept
 - [ ] The programs resumed
 - [ ] Checked by hand with Copilot CLI

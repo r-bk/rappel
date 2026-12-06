@@ -20,6 +20,7 @@ const NOTIFY_ON_STATUS_ERROR: bool = true;
 const MARK_CLAUDE_TABS: bool = true;
 const RESTORE_TABS: bool = true;
 const RESUME_CLAUDE_SESSIONS_ON_START: bool = false;
+const RESUME_PROGRAMS_ON_START: bool = false;
 const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
 pub const LOG_LEVEL: &str = "warn";
@@ -149,6 +150,10 @@ resume-claude-sessions-on-start #false
 // A first prompt for each Claude Code session that rappel resumes,
 // without control characters. Remove the /- to set it.
 /-resume-claude-sessions-prompt "continue"
+
+// #true lets the programs in the tabs, such as Copilot CLI, tell rappel
+// how to resume them. It needs restore-tabs #true.
+resume-programs-on-start #false
 
 // Text from input methods, such as IBus: "auto" takes it when the input
 // sources of the desktop hold an input method, #true always and #false
@@ -373,6 +378,7 @@ pub struct Settings {
     pub restore_tabs: bool,
     pub resume_claude_sessions_on_start: bool,
     pub resume_claude_sessions_prompt: Option<String>,
+    pub resume_programs_on_start: bool,
     pub input_method: InputMethod,
     pub term: Option<String>,
     pub themes: Themes,
@@ -398,6 +404,7 @@ impl Default for Settings {
             restore_tabs: RESTORE_TABS,
             resume_claude_sessions_on_start: RESUME_CLAUDE_SESSIONS_ON_START,
             resume_claude_sessions_prompt: None,
+            resume_programs_on_start: RESUME_PROGRAMS_ON_START,
             input_method: InputMethod::default(),
             term: None,
             themes: Themes::default(),
@@ -533,6 +540,10 @@ impl Settings {
                 .setting("resume-claude-sessions-prompt")
                 .and_then(|value| value.parsed(PROMPTS, prompt))
                 .unwrap_or_default(),
+            resume_programs_on_start: root
+                .setting("resume-programs-on-start")
+                .and_then(|value| value.boolean())
+                .unwrap_or(RESUME_PROGRAMS_ON_START),
             input_method: root
                 .setting("input-method")
                 .and_then(|value| {
@@ -985,6 +996,29 @@ mod tests {
         assert_eq!(
             problems,
             ["1:33: resume-claude-sessions-on-start takes #true or #false"]
+        );
+    }
+
+    // Exercises the setting that lets programs tell rappel how to resume
+    // them.
+    // Simulates a user who leaves the default, one who turns it on, and
+    // one who writes a value that is not a boolean.
+    #[test]
+    fn reads_resume_programs_on_start() {
+        // It is off by default.
+        let (settings, problems) = read("");
+        assert!(!settings.resume_programs_on_start);
+        assert_eq!(problems, Vec::<String>::new());
+        // #true turns it on, without a problem.
+        let (settings, problems) = read("resume-programs-on-start #true");
+        assert!(settings.resume_programs_on_start);
+        assert_eq!(problems, Vec::<String>::new());
+        // A number keeps it off, and is reported at its place.
+        let (settings, problems) = read("resume-programs-on-start 1");
+        assert!(!settings.resume_programs_on_start);
+        assert_eq!(
+            problems,
+            ["1:26: resume-programs-on-start takes #true or #false"]
         );
     }
 

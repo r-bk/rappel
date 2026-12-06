@@ -15,6 +15,7 @@ use crate::{
     claude,
     io::Io,
     marks::Marks,
+    resume::Records,
 };
 
 const UNTITLED: &str = "Terminal";
@@ -33,26 +34,30 @@ pub struct Tab {
     pub known_directory: Option<PathBuf>,
     pub claude_session: Option<String>,
     pub resumes_until: Option<Instant>,
+    pub records: Option<Records>,
     pub marks: Marks,
 }
 
 impl Tab {
     pub fn start(
-        (grid, dir, term): (Size, Option<&Path>, &str),
+        (grid, dir, term, programs): (Size, Option<&Path>, &str, bool),
         colors: Colors,
         theme: &Theme,
         focused: bool,
         scopes: &Scopes,
         waker: impl Fn() + Send + 'static,
     ) -> Result<Tab, Error> {
+        let records = programs.then(Records::new).flatten();
         let mut terminal = Terminal::new(grid.cols, grid.rows);
         terminal.set_colors(colors);
         terminal.set_focus(focused);
+        terminal.set_resume_reports(records.is_some());
         let size = Size {
             cols: terminal.cols(),
             rows: terminal.rows(),
         };
-        let shell = Shell::spawn(std::env::vars_os(), size, dir, term, None)?;
+        let token = records.as_ref().map(Records::token);
+        let shell = Shell::spawn(std::env::vars_os(), size, dir, term, token)?;
         let pid = shell.pid();
         tracing::info!(pid, cols = size.cols, rows = size.rows, "the shell started");
         scopes.add(pid, shell.program());
@@ -74,6 +79,7 @@ impl Tab {
                 .or_else(|| std::env::current_dir().ok()),
             claude_session: None,
             resumes_until: None,
+            records,
             marks: Marks::default(),
         })
     }
@@ -126,6 +132,28 @@ impl Tab {
         }
         let found = found.map(|found| found.id);
         self.claude_session = kept_session(found, self.claude_session.take(), resuming);
+    }
+
+    pub fn take_resume_report(&mut self, body: &[u8]) {
+        if let Some(records) = &mut self.records
+            && records.take_report(body, self.pid)
+        {
+            self.io.watch_owner(records.watched());
+        }
+    }
+
+    pub fn resume_owner_gone(&mut self, pid: u32) {
+        if let Some(records) = &mut self.records {
+            records.owner_exited(pid);
+        }
+    }
+
+    pub fn stop_keeping_resume(&mut self) {
+        if self.records.take().is_some() {
+            self.io.watch_owner(None);
+            self.io
+                .update(|terminal, _| terminal.set_resume_reports(false));
+        }
     }
 
     pub fn hide(&mut self) {

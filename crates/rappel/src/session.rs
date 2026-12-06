@@ -4,9 +4,9 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use rappel_store::{SavedTab, Session, Store, TabId};
+use rappel_store::{Resume, SavedTab, Session, Store, TabId};
 
-use crate::tab::Tab;
+use crate::{resume::Record, tab::Tab};
 
 pub struct Keeper {
     shared: Arc<Shared>,
@@ -127,14 +127,25 @@ fn session(tabs: &[Tab], active: Option<TabId>) -> Session {
                 name: tab.name.clone(),
                 directory: tab.known_directory.clone(),
                 claude_session: tab.claude_session.clone(),
-                resume: None,
+                resume: kept_resume(tab).map(|(record, user)| Resume {
+                    command: record.command.clone(),
+                    directory: record.directory.clone(),
+                    reported: record.reported,
+                    user,
+                }),
             })
             .collect(),
         active,
     }
 }
 
-type Parts<'a> = (TabId, Option<&'a str>, Option<&'a Path>, Option<&'a str>);
+type Parts<'a> = (
+    TabId,
+    Option<&'a str>,
+    Option<&'a Path>,
+    Option<&'a str>,
+    Option<(&'a Record, u32)>,
+);
 
 fn parts(tab: &Tab) -> Parts<'_> {
     (
@@ -142,7 +153,26 @@ fn parts(tab: &Tab) -> Parts<'_> {
         tab.name.as_deref(),
         tab.known_directory.as_deref(),
         tab.claude_session.as_deref(),
+        kept_resume(tab),
     )
+}
+
+fn kept_resume(tab: &Tab) -> Option<(&Record, u32)> {
+    let records = tab.records.as_ref()?;
+    Some((records.record()?, records.user()))
+}
+
+fn same_resume(saved: Option<&Resume>, kept: Option<(&Record, u32)>) -> bool {
+    match (saved, kept) {
+        (None, None) => true,
+        (Some(saved), Some((record, user))) => {
+            saved.command == record.command
+                && saved.directory == record.directory
+                && saved.reported == record.reported
+                && saved.user == user
+        }
+        _ => false,
+    }
 }
 
 fn same<'a>(
@@ -152,16 +182,15 @@ fn same<'a>(
 ) -> bool {
     last.tabs.len() == tabs.len()
         && last.active == active
-        && last
-            .tabs
-            .iter()
-            .zip(tabs)
-            .all(|(saved, (id, name, directory, claude_session))| {
+        && last.tabs.iter().zip(tabs).all(
+            |(saved, (id, name, directory, claude_session, resume))| {
                 saved.id == id
                     && saved.name.as_deref() == name
                     && saved.directory.as_deref() == directory
                     && saved.claude_session.as_deref() == claude_session
-            })
+                    && same_resume(saved.resume.as_ref(), resume)
+            },
+        )
 }
 
 #[cfg(test)]
@@ -193,8 +222,8 @@ mod tests {
 
     // Exercises when the main loop hands the session over.
     // Simulates the tabs as they were written, and then with another name,
-    // another directory, another Claude Code session, another tab, another
-    // order and another active tab.
+    // another directory, another Claude Code session, another resume
+    // command, another tab, another order and another active tab.
     #[test]
     fn tells_a_changed_session_from_the_one_written() {
         let (one, two) = (TabId::new(), TabId::new());
@@ -213,27 +242,62 @@ mod tests {
                     name: None,
                     directory: None,
                     claude_session: None,
-                    resume: None,
+                    resume: Some(Resume {
+                        command: vec!["copilot".to_owned()],
+                        directory: None,
+                        reported: false,
+                        user: 1000,
+                    }),
                 },
             ],
             active: Some(two),
-        }; // The tabs as they were written are the same session.
+        };
+        let record = Record {
+            owner: 42,
+            started: 7,
+            command: vec!["copilot".to_owned()],
+            directory: None,
+            reported: false,
+        };
+        // The tabs as they were written are the same session, whatever the
+        // process that reported the command.
         let written = [
-            (one, Some("logs"), Some(home), Some(SESSION)),
-            (two, None, None, None),
+            (one, Some("logs"), Some(home), Some(SESSION), None),
+            (two, None, None, None, Some((&record, 1000))),
         ];
         assert!(same(&last, written.iter().copied(), Some(two)));
         // Each change makes another one.
-        let renamed = [(one, Some("build"), Some(home), Some(SESSION)), written[1]];
+        let renamed = [
+            (one, Some("build"), Some(home), Some(SESSION), None),
+            written[1],
+        ];
         assert!(!same(&last, renamed.iter().copied(), Some(two)));
         let moved = [
-            (one, Some("logs"), Some(Path::new("/tmp")), Some(SESSION)),
+            (
+                one,
+                Some("logs"),
+                Some(Path::new("/tmp")),
+                Some(SESSION),
+                None,
+            ),
             written[1],
         ];
         assert!(!same(&last, moved.iter().copied(), Some(two)));
-        let ended = [(one, Some("logs"), Some(home), None), written[1]];
+        let ended = [(one, Some("logs"), Some(home), None, None), written[1]];
         assert!(!same(&last, ended.iter().copied(), Some(two)));
-        let opened = [written[0], written[1], (TabId::new(), None, None, None)];
+        let other = Record {
+            command: vec!["copilot".to_owned(), "--resume".to_owned()],
+            ..record.clone()
+        };
+        for resume in [None, Some((&other, 1000)), Some((&record, 1001))] {
+            let changed = [written[0], (two, None, None, None, resume)];
+            assert!(!same(&last, changed.iter().copied(), Some(two)));
+        }
+        let opened = [
+            written[0],
+            written[1],
+            (TabId::new(), None, None, None, None),
+        ];
         assert!(!same(&last, opened.iter().copied(), Some(two)));
         let reordered = [written[1], written[0]];
         assert!(!same(&last, reordered.iter().copied(), Some(two)));

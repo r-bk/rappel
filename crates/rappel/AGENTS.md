@@ -167,11 +167,11 @@ The binary (vision 6.1): it wires the library crates together. The root
   `notify-on-status-blocked`, `notify-on-status-done`,
   `notify-on-status-error`, `mark-claude-tabs`, `restore-tabs`,
   `resume-claude-sessions-on-start`, `resume-claude-sessions-prompt`,
-  `input-method`, `term` and `log-level` stay at the top level (vision
-  15). `term` reaches the shells of the tabs opened after it changes, and
-  `auto` leaves the TERM to `rappel_pty::auto_term`. The opacity and the
-  blur apply in both modes, the placement and `hide-on-focus-loss` to the
-  band alone.
+  `resume-programs-on-start`, `input-method`, `term` and `log-level`
+  stay at the top level (vision 15). `term` reaches the shells of the tabs
+  opened after it changes, and `auto` leaves the TERM to
+  `rappel_pty::auto_term`. The opacity and the blur apply in both modes,
+  the placement and `hide-on-focus-loss` to the band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
@@ -337,6 +337,21 @@ The binary (vision 6.1): it wires the library crates together. The root
   Claude Code wrote its file keeps it. The first read that finds the
   restored session ends the 30 s and logs the session with the `name` of
   its file, which the tab does not keep.
+- With `resume-programs-on-start` on and a keeper, each tab that starts
+  makes a token of 32 characters from `getrandom`, which its shell gets in
+  `OSC7577_TOKEN`, and keeps the records of the Program Resume Protocol
+  (`Records` in `resume.rs`, `docs/plans/program-resume.md`). rappel as
+  root makes none. Only such a tab has its terminal pass up the reports
+  of OSC 7577 (`Terminal::set_resume_reports`). The main loop checks each
+  `Event::Resume` of the tab against the token, the clock, and the `stat`
+  and `status` of the reporting process in `/proc`, and keeps the last
+  report accepted. The tab's IO thread watches the owner of the record
+  with a pidfd (`Io::watch_owner`), and passes its pid in `State::gone`
+  2 s after it exits, which drops the record. A pid that has another
+  start time than the owner when the pidfd opens counts as exited, and so
+  does a pidfd that cannot open or be watched. A reload that turns the
+  setting off drops the records of every tab. The token and the commands
+  never reach the log.
 - `search`, Ctrl+Shift+F by default, opens the search field over the tab
   that shows (`Finder` in `finder.rs`), which searches the terminal of
   that tab whenever its text or its options change. The field opens with
