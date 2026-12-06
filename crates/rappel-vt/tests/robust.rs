@@ -69,6 +69,8 @@ const FRAGMENTS: &[&str] = &[
     "\x1b]7501;id=a/b:state=working:progress=50\x1b\\",
     "\x1b]7501;?\x07",
     "\x1b]7501;state=clear\x07",
+    "\x1b]7577;pid=1:time=1:argv=bnZpbQ==:mac=00\x07",
+    "\x1b]7577;?\x1b\\",
     "\x1b]10;?\x07",
     "\x1b]4;1;?;300;?\x07",
     "\x1b]22;>wait,hand2,text\x07",
@@ -385,6 +387,7 @@ fn random_calls_keep_the_invariants() {
     let mut kept = Snapshot::default();
     let mut term = Terminal::new(10, 4);
     term.set_scrollback_limit(4096);
+    term.set_resume_reports(true);
     for _ in 0..2000 {
         // Feed a short chunk of fragments and random bytes.
         let mut chunk = Vec::new();
@@ -479,6 +482,7 @@ fn random_calls_keep_the_invariants() {
                 Event::Program(program) => {
                     assert!(program.is_none_or(|app| !app.is_empty() && app.len() <= 32));
                 }
+                Event::Resume(body) => assert_ne!(body, b"?"),
                 Event::Copy { .. } | Event::Bell => {}
             }
         }

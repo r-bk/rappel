@@ -12,6 +12,7 @@ pub enum Event {
     Progress(Option<Progress>),
     Status(Option<ProgramStatus>),
     Program(Option<String>),
+    Resume(Vec<u8>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +43,7 @@ impl Event {
     pub(crate) fn supersedes(&self, older: &Event) -> bool {
         match (self, older) {
             (Event::Copy { target, .. }, Event::Copy { target: older, .. }) => target == older,
+            (Event::Resume(_), _) => false,
             _ => mem::discriminant(self) == mem::discriminant(older),
         }
     }

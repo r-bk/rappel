@@ -79,6 +79,8 @@
 "\x1b]11;?"
 "\x1b]133;A"
 "\x1b]7501;"
+"\x1b]7577;"
+":mac="
 "state=working"
 "state=blocked"
 "state=clear"

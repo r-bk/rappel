@@ -29,6 +29,7 @@ use std::{
 
 const MIN_COLS: usize = 2;
 const TAB_WIDTH: usize = 8;
+const RESUME_EVENTS: usize = 16;
 const ALTERNATE_FIRST_ID: u64 = 1 << 63;
 const ROW_PARTS: i128 = 1 << 16;
 
@@ -166,6 +167,15 @@ impl Terminal {
         let old = self.state.colors.replace(colors);
         if self.state.modes.report_scheme && old.map(|c| c.scheme) != Some(colors.scheme) {
             self.state.report_scheme();
+        }
+    }
+
+    pub fn set_resume_reports(&mut self, on: bool) {
+        self.state.resume_reports = on;
+        if !on {
+            self.state
+                .events
+                .retain(|event| !matches!(event, Event::Resume(_)));
         }
     }
 
@@ -367,6 +377,7 @@ struct State {
     capability_query: Option<Vec<u8>>,
     events: Vec<Event>,
     statuses: Records,
+    resume_reports: bool,
     colors: Option<Colors>,
     focused: bool,
     keys: KeyModes,
@@ -413,6 +424,7 @@ impl State {
             capability_query: None,
             events: Vec::new(),
             statuses: Records::default(),
+            resume_reports: false,
             colors: None,
             focused: true,
             keys: KeyModes::default(),
@@ -554,6 +566,13 @@ impl State {
 
     fn push_event(&mut self, event: Event) {
         self.events.retain(|older| !event.supersedes(older));
+        let is_report = |older: &Event| matches!(older, Event::Resume(_));
+        if is_report(&event)
+            && self.events.iter().filter(|older| is_report(older)).count() >= RESUME_EVENTS
+            && let Some(oldest) = self.events.iter().position(is_report)
+        {
+            self.events.remove(oldest);
+        }
         self.events.push(event);
     }
 
@@ -2138,6 +2157,9 @@ impl Actions for State {
             (b"7501", _) if string.len() <= status::LONGEST => {
                 self.statuses.report(rest);
                 self.status_changed();
+            }
+            (b"7577", _) if self.resume_reports && rest != b"?" => {
+                self.push_event(Event::Resume(rest.to_vec()));
             }
             (b"7", _) => {
                 if let Some((host, path)) = osc::file_uri(rest) {
