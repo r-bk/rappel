@@ -53,8 +53,9 @@ it.
 - A paste never carries `ESC`, nor a control that the TTY acts on, such
   as `^C`: they become spaces, so that pasted text cannot end a
   bracketed paste, start a sequence or send a signal (vision 18).
-- Each screen keeps its own stack of kitty keyboard flags, across
-  switches of screens, as the protocol asks.
+- Each screen keeps its own stack of kitty keyboard flags, and its own
+  stack of pointer shapes, across switches of screens, as the protocols
+  ask.
 - A character takes the width that unicode-width gives it, at most two
   cells, except the characters of `ONE_CELL`, to which glibc's `wcwidth`
   gives one cell and unicode-width another: they take one cell. `Chars`

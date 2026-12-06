@@ -12,6 +12,7 @@ use crate::{
     osc,
     parser::{Actions, Params, Parser},
     paste,
+    pointer::{PointerName, PointerStack},
     reflow::{Point, reflow},
     scrollback::Scrollback,
     search::{Match, Query, Search, SearchState, Seen, Text},
@@ -146,6 +147,10 @@ impl Terminal {
 
     pub fn alternate_scroll(&self) -> bool {
         self.state.modes.alternate_scroll
+    }
+
+    pub fn pointer_shape(&self) -> Option<PointerName> {
+        self.state.pointers().current()
     }
 
     pub fn set_focus(&mut self, focused: bool) {
@@ -366,6 +371,7 @@ struct State {
     focused: bool,
     keys: KeyModes,
     kitty: [FlagStack; 2],
+    pointers: [PointerStack; 2],
     mouse: Mouse,
 }
 
@@ -411,6 +417,7 @@ impl State {
             focused: true,
             keys: KeyModes::default(),
             kitty: [FlagStack::default(); 2],
+            pointers: [PointerStack::default(); 2],
             mouse: Mouse::default(),
         }
     }
@@ -597,6 +604,60 @@ impl State {
 
     fn kitty_mut(&mut self) -> &mut FlagStack {
         &mut self.kitty[usize::from(self.alternate_active)]
+    }
+
+    fn pointers(&self) -> &PointerStack {
+        &self.pointers[usize::from(self.alternate_active)]
+    }
+
+    fn pointers_mut(&mut self) -> &mut PointerStack {
+        &mut self.pointers[usize::from(self.alternate_active)]
+    }
+
+    fn pointer_shapes(&mut self, request: &[u8], bell_terminated: bool) {
+        let (operation, names) = match request.split_first() {
+            Some((&operation @ (b'=' | b'>' | b'<' | b'?'), names)) => (operation, names),
+            _ => (b'=', request),
+        };
+        let mut list = names.split(|&byte| byte == b',');
+        match operation {
+            b'=' if names.is_empty() => self.pointers_mut().clear(),
+            b'=' => {
+                if let Some(name) = PointerName::parse(names) {
+                    self.pointers_mut().set(name);
+                }
+            }
+            b'>' => {
+                for name in list.filter_map(PointerName::parse) {
+                    self.pointers_mut().push(name);
+                }
+            }
+            b'<' => self.pointers_mut().pop(),
+            _ => {
+                let current = self.pointers().current();
+                self.reply(format_args!("\x1b]22;"));
+                if let Some(first) = list.next() {
+                    self.reply_pointer(first, current);
+                }
+                for name in list {
+                    self.reply(format_args!(","));
+                    self.reply_pointer(name, current);
+                }
+                let end = if bell_terminated { "\x07" } else { "\x1b\\" };
+                self.reply(format_args!("{end}"));
+            }
+        }
+    }
+
+    fn reply_pointer(&mut self, name: &[u8], current: Option<PointerName>) {
+        let answer = match name {
+            b"__current__" => current.map_or("0", PointerName::name),
+            b"__default__" => PointerName::Text.name(),
+            b"__grabbed__" => PointerName::Default.name(),
+            _ if PointerName::parse(name).is_some() => "1",
+            _ => "0",
+        };
+        self.reply(format_args!("{answer}"));
     }
 
     fn grid(&mut self) -> &mut Grid {
@@ -1848,6 +1909,7 @@ impl State {
         self.saved_modes = SavedModes::default();
         self.keys = KeyModes::default();
         self.kitty = [FlagStack::default(); 2];
+        self.pointers = [PointerStack::default(); 2];
         self.mouse = Mouse::default();
         self.shape = CursorShape::default();
         self.blink = CursorBlink::default();
@@ -2047,6 +2109,7 @@ impl Actions for State {
         match (command, split_part(rest)) {
             (b"0" | b"2", _) => self.set_title(rest),
             (b"4", _) => self.report_palette(rest, bell_terminated),
+            (b"22", _) => self.pointer_shapes(rest, bell_terminated),
             (b"10", (b"?", None)) => self.report_color(10, bell_terminated),
             (b"11", (b"?", None)) => self.report_color(11, bell_terminated),
             (b"52", (targets, Some(data))) if !data.contains(&b';') => self.copy(targets, data),
