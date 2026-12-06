@@ -3,6 +3,21 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Palette queries.** Programs can ask rappel for the colors of its
+  palette. opencode, for one, builds its `system` theme from them.
+- **Alternate scroll.** A program on the alternate screen, such as a
+  pager, can turn off the arrow keys that the wheel sends it, and turn
+  them on again. If it exits without turning them on, `reset` brings
+  them back.
+- **Pointer shapes.** A program can change the pointer over its tab, for
+  example to a hand over a link of its own. While Ctrl is held over a
+  link that rappel opens, the pointer is still the hand. A shape that a
+  program leaves behind stays until `reset`.
+
 ## [0.13.1] - 2026-12-06
 
 ### Changed
