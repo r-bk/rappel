@@ -585,6 +585,7 @@ fn radii(width: i32, scale: f64) -> (i32, i32) {
 
 pub struct TabBarView {
     titles: Vec<String>,
+    cut: Vec<String>,
     texts: Vec<Option<i32>>,
     contents: Vec<Option<i32>>,
     measured: Option<(u64, u64)>,
@@ -616,6 +617,7 @@ impl TabBarView {
     pub fn new(colors: TabBarColors) -> Self {
         TabBarView {
             titles: Vec::new(),
+            cut: Vec::new(),
             texts: Vec::new(),
             contents: Vec::new(),
             measured: None,
@@ -794,6 +796,13 @@ impl TabBarView {
         self.colors = colors;
     }
 
+    pub fn cut_title(&self, tab: usize) -> Option<&str> {
+        self.cut
+            .get(tab)
+            .map(String::as_str)
+            .filter(|title| !title.is_empty())
+    }
+
     pub fn hit(&self, (x, y): (i32, i32)) -> Option<TabHit> {
         let (left, top) = self.at;
         self.geometry.as_ref()?.hit((x - left, y - top))
@@ -943,6 +952,10 @@ impl TabBarView {
 
     fn place(&mut self, fonts: &mut Fonts, scale: f64) {
         self.glyphs.clear();
+        self.cut.resize_with(self.titles.len(), String::new);
+        for (cut, title) in self.cut.iter_mut().zip(&self.titles) {
+            cut.clone_from(title);
+        }
         let fade = device(FADE, scale).max(1);
         for title in &self.layout.titles {
             let line = Line {
@@ -952,13 +965,17 @@ impl TabBarView {
                 color: title.color,
                 fade,
             };
-            line.place(
+            let pen = line.place(
                 fonts,
                 scale,
                 &self.titles[title.index],
                 &mut self.placed,
                 &mut self.glyphs,
             );
+            let whole = title.x >= 0 && pen <= f64::from(title.end - title.x);
+            if let (true, Some(cut)) = (whole, self.cut.get_mut(title.index)) {
+                cut.clear();
+            }
         }
     }
 
@@ -2136,6 +2153,42 @@ mod tests {
         view.set_titles(["ab", &accents]);
         view.rows(&mut fonts, 1.0, (0, 0), 800).unwrap();
         assert!(view.placed.capacity() < 1000);
+    }
+
+    // Exercises the titles that the bar reports cut, those it does not
+    // show whole, as its last layout drew them: one that fades out before
+    // the end of its tab, one that starts left of a scrolled bar and one of
+    // a tab out of view, and not one that shows whole.
+    // Simulates a short title and a title of 100,000 letters, then the long
+    // title replaced by a short one, before and after the bar is laid out
+    // again, then twenty tabs that scroll the bar.
+    #[test]
+    fn reports_the_titles_that_it_cuts() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let long = "a".repeat(100_000);
+        let mut bar = view(&["ab", &long], 0, false);
+        // The long title is cut and the short one is not; past the last tab
+        // there is no title.
+        bar.rows(&mut fonts, 1.0, (0, 0), 800).unwrap();
+        assert_eq!(bar.cut_title(0), None);
+        assert_eq!(bar.cut_title(1), Some(long.as_str()));
+        assert_eq!(bar.cut_title(2), None);
+        // A short title takes the place of the long one: until the bar is
+        // laid out again, it reports the long title it drew, and then none.
+        bar.set_titles(["ab", "cd"]);
+        assert_eq!(bar.cut_title(1), Some(long.as_str()));
+        bar.rows(&mut fonts, 1.0, (0, 0), 800).unwrap();
+        assert_eq!(bar.cut_title(1), None);
+        // In a scrolled bar the first tab in view starts left of the bar
+        // and the first tab is out of view, so both are cut, while the
+        // last one shows whole.
+        let mut scrolled = view(&["tab"; 20], 19, false);
+        scrolled.rows(&mut fonts, 1.0, (0, 0), 800).unwrap();
+        assert_eq!(scrolled.cut_title(13), Some("tab"));
+        assert_eq!(scrolled.cut_title(0), Some("tab"));
+        assert_eq!(scrolled.cut_title(19), None);
     }
 
     // Exercises when the bar is laid out again.
