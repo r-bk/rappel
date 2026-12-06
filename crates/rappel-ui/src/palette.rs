@@ -1,8 +1,6 @@
-use rappel_vt::Color;
+use rappel_vt::{Color, fixed_color};
 
 use crate::Rgba;
-
-const CUBE: [u8; 6] = [0, 95, 135, 175, 215, 255];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Palette {
@@ -21,16 +19,9 @@ impl Palette {
     }
 
     fn indexed(&self, index: u8) -> Rgba {
-        match index {
-            0..=15 => self.colors[usize::from(index)],
-            16..=231 => {
-                let cube = usize::from(index - 16);
-                Rgba::opaque(CUBE[cube / 36], CUBE[cube / 6 % 6], CUBE[cube % 6])
-            }
-            232..=255 => {
-                let level = 8 + 10 * (index - 232);
-                Rgba::opaque(level, level, level)
-            }
+        match fixed_color(index) {
+            Some([r, g, b]) => Rgba::opaque(r, g, b),
+            None => self.colors[usize::from(index)],
         }
     }
 }
