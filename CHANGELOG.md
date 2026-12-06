@@ -17,6 +17,33 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   example to a hand over a link of its own. While Ctrl is held over a
   link that rappel opens, the pointer is still the hand. A shape that a
   program leaves behind stays until `reset`.
+- **Programs resumed after a restart.** A program that supports the
+  Program Resume Protocol, such as Copilot CLI, can tell rappel how to
+  bring it back, and a tab restored after a restart or a crash runs it
+  again. It is off by default, since a restored tab then runs a command
+  without a keypress; to turn it on, set:
+
+  ```kdl
+  resume-programs-on-start #true
+  ```
+
+  It needs `restore-tabs`, which is on by default, and a shell that turns
+  bracketed paste on at its prompt, as bash, zsh and fish do. Typing in
+  the tab before the prompt shows cancels it, and so does a shell that
+  takes more than 10 s to show it. The tab shows the `rappel
+  resume-program` line that runs the program. It starts with a space, so
+  bash with `ignorespace`, zsh with `HIST_IGNORE_SPACE`, and fish keep it
+  out of their history. In a tab that ran such a program, it comes back
+  in place of a Claude Code session. A program is not resumed when the
+  directory it asked for is gone.
+
+  Every program in a tab can tell rappel how to resume it, a program in
+  a sandbox too, and its command then runs outside the sandbox.
+
+### Changed
+
+- Once this version has run, an older rappel cannot read the tabs it
+  keeps, and starts with one tab.
 
 ## [0.13.1] - 2026-12-06
 
