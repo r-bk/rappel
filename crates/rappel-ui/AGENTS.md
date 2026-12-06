@@ -81,8 +81,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   of them, the last of which holds the rest, cut with a fade, with 10 px
   at the sides and 6 px above and below, on rgb(0, 0, 6) at 80%, with
   corners of 9 px, an outline of 1 px of white at 10% and no shadow. It
-  hangs below a box of 16 px whose corner lies 4 px above and left of the
-  pointer, centered on it, as GTK places a tooltip under the pointer
+  measures no more characters than those lines hold, since a tab title
+  may be 64 KiB long. It hangs below a box of 16 px whose corner lies
+  4 px above and left of the pointer, centered on it, as GTK places a
+  tooltip under the pointer
   ([gtktooltip.c](https://github.com/GNOME/gtk/blob/4.24.1/gtk/gtktooltip.c)),
   above the pointer where there is no room below, and inside the bounds that
   the binary gives.
