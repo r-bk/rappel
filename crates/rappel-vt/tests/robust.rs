@@ -70,6 +70,7 @@ const FRAGMENTS: &[&str] = &[
     "\x1b]7501;?\x07",
     "\x1b]7501;state=clear\x07",
     "\x1b]10;?\x07",
+    "\x1b]4;1;?;300;?\x07",
     "$",
     "=",
     "n",
@@ -415,6 +416,7 @@ fn random_calls_keep_the_invariants() {
             7 => term.set_colors(Colors {
                 foreground: [a as u8, b as u8, 0],
                 background: [b as u8, a as u8, 0],
+                palette: [[a as u8, 0, b as u8]; 16],
                 scheme: [ColorScheme::Dark, ColorScheme::Light][usize::from(b % 2)],
             }),
             8 => term.scroll_view_to_previous_prompt(),

@@ -10,7 +10,14 @@ pub enum ColorScheme {
 pub struct Colors {
     pub foreground: [u8; 3],
     pub background: [u8; 3],
+    pub palette: [[u8; 3]; 16],
     pub scheme: ColorScheme,
+}
+
+impl Colors {
+    pub(crate) fn indexed(&self, index: u8) -> [u8; 3] {
+        fixed_color(index).unwrap_or_else(|| self.palette[usize::from(index)])
+    }
 }
 
 pub fn fixed_color(index: u8) -> Option<[u8; 3]> {

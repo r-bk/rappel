@@ -89,6 +89,24 @@ fn mode_requests_report_the_state_of_modes() {
 const DARK: Colors = Colors {
     foreground: [0xd0, 0xcf, 0xcc],
     background: [0x17, 0x14, 0x21],
+    palette: [
+        [0x2e, 0x34, 0x36],
+        [0xcc, 0x00, 0x00],
+        [0x4e, 0x9a, 0x06],
+        [0xc4, 0xa0, 0x00],
+        [0x34, 0x65, 0xa4],
+        [0x75, 0x50, 0x7b],
+        [0x06, 0x98, 0x9a],
+        [0xd3, 0xd7, 0xcf],
+        [0x55, 0x57, 0x53],
+        [0xef, 0x29, 0x29],
+        [0x8a, 0xe2, 0x34],
+        [0xfc, 0xe9, 0x4f],
+        [0x72, 0x9f, 0xcf],
+        [0xad, 0x7f, 0xa8],
+        [0x34, 0xe2, 0xe2],
+        [0xee, 0xee, 0xec],
+    ],
     scheme: ColorScheme::Dark,
 };
 
@@ -108,6 +126,50 @@ fn color_queries_give_the_default_colors() {
         "\x1b]10;rgb:d0d0/cfcf/cccc\x07\x1b]11;rgb:1717/1414/2121\x1b\\"
     );
     assert_eq!(replies(&mut term, "\x1b]10;#ffffff\x07\x1b]10;?;?\x07"), "");
+}
+
+// Exercises OSC 4 queries: each `?` gets the color that the binary draws
+// for its index, once the binary has set the colors, ended as the query
+// was; requests to change a color are dropped, and an index that is not a
+// number up to 255, or a pair without a color, ends the sequence.
+// Simulates OpenTUI, which asks for color 0 to learn whether the terminal
+// answers color queries, and opencode, which reads the 16 named colors to
+// build its system theme.
+#[test]
+fn palette_queries_give_the_colors_of_the_indexes() {
+    let mut term = Terminal::new(10, 3);
+    // Before the binary sets the colors, nothing is known.
+    assert_eq!(replies(&mut term, "\x1b]4;0;?\x07"), "");
+    term.set_colors(DARK);
+    // A named color, ended as the query was.
+    assert_eq!(
+        replies(&mut term, "\x1b]4;0;?\x07\x1b]4;15;?\x1b\\"),
+        "\x1b]4;0;rgb:2e2e/3434/3636\x07\x1b]4;15;rgb:eeee/eeee/ecec\x1b\\"
+    );
+    // Several pairs get a reply each, in order: a named color, a color of
+    // the cube and a gray. The request between them changes nothing.
+    assert_eq!(
+        replies(
+            &mut term,
+            "\x1b]4;1;?;21;#ffffff;67;?;255;?\x07\x1b]4;21;?\x07"
+        ),
+        concat!(
+            "\x1b]4;1;rgb:cccc/0000/0000\x07",
+            "\x1b]4;67;rgb:5f5f/8787/afaf\x07",
+            "\x1b]4;255;rgb:eeee/eeee/eeee\x07",
+            "\x1b]4;21;rgb:0000/0000/ffff\x07",
+        )
+    );
+    // An index past 255 or that is not a number ends the sequence, after
+    // the replies to the pairs before it.
+    assert_eq!(
+        replies(&mut term, "\x1b]4;2;?;256;?;3;?\x07"),
+        "\x1b]4;2;rgb:4e4e/9a9a/0606\x07"
+    );
+    assert_eq!(replies(&mut term, "\x1b]4;x;?;3;?\x07"), "");
+    assert_eq!(replies(&mut term, "\x1b]4;-1;?\x07\x1b]4;;?\x07"), "");
+    // A pair without a color asks nothing.
+    assert_eq!(replies(&mut term, "\x1b]4;3\x07\x1b]4\x07"), "");
 }
 
 // Exercises mode 2031 and the query of the color scheme: the query is

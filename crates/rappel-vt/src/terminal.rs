@@ -445,14 +445,34 @@ impl State {
         let Some(colors) = self.colors else {
             return;
         };
-        let [r, g, b] = if code == 10 {
+        let color = if code == 10 {
             colors.foreground
         } else {
             colors.background
         };
+        self.reply_color(format_args!("{code}"), color, bell_terminated);
+    }
+
+    fn report_palette(&mut self, pairs: &[u8], bell_terminated: bool) {
+        let Some(colors) = self.colors else {
+            return;
+        };
+        let mut parts = pairs.split(|&byte| byte == b';');
+        while let (Some(index), Some(spec)) = (parts.next(), parts.next()) {
+            let Some(index) = osc::number(index).and_then(|index| u8::try_from(index).ok()) else {
+                return;
+            };
+            if spec == b"?" {
+                let color = colors.indexed(index);
+                self.reply_color(format_args!("4;{index}"), color, bell_terminated);
+            }
+        }
+    }
+
+    fn reply_color(&mut self, head: fmt::Arguments<'_>, [r, g, b]: [u8; 3], bell_terminated: bool) {
         let end = if bell_terminated { "\x07" } else { "\x1b\\" };
         self.reply(format_args!(
-            "\x1b]{code};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}{end}"
+            "\x1b]{head};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}{end}"
         ));
     }
 
@@ -2018,6 +2038,7 @@ impl Actions for State {
         };
         match (command, split_part(rest)) {
             (b"0" | b"2", _) => self.set_title(rest),
+            (b"4", _) => self.report_palette(rest, bell_terminated),
             (b"10", (b"?", None)) => self.report_color(10, bell_terminated),
             (b"11", (b"?", None)) => self.report_color(11, bell_terminated),
             (b"52", (targets, Some(data))) if !data.contains(&b';') => self.copy(targets, data),

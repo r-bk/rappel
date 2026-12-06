@@ -29,7 +29,7 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 | Clipboard         | OSC 52 writes, primary selection, bracketed paste                                                                                                                                                                                                            | 11, 18      |
 | Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress and OSC 7501 program status on the tab, the bell as a desktop notification while hidden                                                                                                            | 5.5         |
 | Output            | True color, styled and colored underlines, synchronized output (mode 2026)                                                                                                                                                                                   | 7, 11       |
-| Dark and light    | Follows the system live, and tells programs through OSC 10/11 and mode 2031                                                                                                                                                                                  | 14.1        |
+| Dark and light    | Follows the system live, and tells programs through OSC 4, OSC 10/11 and mode 2031                                                                                                                                                                           | 14.1        |
 | Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, presentation-time, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                                                | 8.1         |
 | Desktop           | The Settings portal (theme, accent, contrast, reduced motion, fonts), the GlobalShortcuts portal, a systemd scope per tab                                                                                                                                    | 8.5, 12, 14 |
 | Built in          | A GPU-drawn system monitor: CPU, memory, network, disk                                                                                                                                                                                                       | 13          |
@@ -1069,8 +1069,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - xterm baseline, true color
   - kitty keyboard protocol
   - OSC 0, 2, 7, 8, 9, 52, 133, 777
-  - OSC 10 and 11 color queries, and mode 2031 dark and light notifications
-    (14.1)
+  - OSC 4 palette queries, OSC 10 and 11 color queries, and mode 2031 dark
+    and light notifications (14.1)
   - bracketed paste, focus events, SGR mouse reporting
   - styled and colored underlines
   - reflow on resize
@@ -1299,7 +1299,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   case whatever the preference. The accent and high contrast follow the
   system in every case.
 - Programs inside the terminal learn about the switch too:
-  - they can query the current colors with OSC 10 and OSC 11
+  - they can query the current colors with OSC 4, OSC 10 and OSC 11
   - after enabling mode 2031 (`CSI ? 2031 h`), they get `CSI ? 997 ; 1 n`
     for dark or `CSI ? 997 ; 2 n` for light whenever the scheme changes, and
     the same reply to the query `CSI ? 996 n`
