@@ -29,7 +29,7 @@ pub use event::{CopyTarget, Event, Progress};
 pub use keys::{Key, KeyAction, KeyEvent, KeypadKey, MediaKey, ModifierKey};
 pub use mods::Mods;
 pub use mouse::{MouseAction, MouseButton, MouseEvent};
-pub use osc::file_uri;
+pub use osc::{base64, file_uri};
 pub use parser::{Actions, Params, ParamsIter, Parser, StringKind};
 pub use pointer::PointerName;
 pub use search::{Found, Query, SearchOptions, SearchState};
