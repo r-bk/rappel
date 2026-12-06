@@ -155,7 +155,7 @@
     and their handling of a zero thickness, are adapted in
     `crates/rappel-text/src/metrics.rs`.
   - `src/terminal/color.zig`. Its 6x6x6 cube and gray ramp are copied to
-    `crates/rappel-ui/src/palette.rs`.
+    `crates/rappel-vt/src/colors.rs`.
   - `src/renderer/generic.zig`. Its rules for the colors of cells and of
     the cursor are adapted in `crates/rappel-ui/src/terminal.rs`.
   - `src/font/sprite/draw/special.zig`. Its placement of underlines,

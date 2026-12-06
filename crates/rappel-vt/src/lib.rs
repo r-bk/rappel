@@ -23,7 +23,7 @@ mod terminfo;
 
 pub use bidi::Joins;
 pub use cell::{Attrs, Cell, CellWidth, Color, Style, Underline};
-pub use colors::{ColorScheme, Colors};
+pub use colors::{ColorScheme, Colors, fixed_color};
 pub use event::{CopyTarget, Event, Progress};
 pub use keys::{Key, KeyAction, KeyEvent, KeypadKey, MediaKey, ModifierKey};
 pub use mods::Mods;
