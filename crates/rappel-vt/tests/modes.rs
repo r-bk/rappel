@@ -113,8 +113,8 @@ fn saves_and_restores_several_modes_in_one_sequence() {
 #[test]
 fn restoring_without_a_save_gives_the_default() {
     for mode in [
-        1, 5, 6, 7, 25, 40, 47, 66, 1000, 1002, 1003, 1004, 1006, 1035, 1047, 1049, 1243, 2004,
-        2026, 2027, 2031,
+        1, 5, 6, 7, 25, 40, 47, 66, 1000, 1002, 1003, 1004, 1006, 1007, 1035, 1047, 1049, 1243,
+        2004, 2026, 2027, 2031,
     ] {
         let mut term = Terminal::new(10, 3);
         let query = format!("\x1b[?{mode}$p");
@@ -249,5 +249,37 @@ fn a_restore_acts_as_decset_and_decrst_do() {
     assert_eq!(
         dump(&mut term),
         "size 10x3\ncursor 0,3 visible Block\n 0|          |\n 1|          |\n 2|          |\n"
+    );
+}
+
+// Exercises mode 1007: it is set in a new terminal, DECRQM reports it,
+// XTSAVE and XTRESTORE keep it, DECSTR leaves it alone, and RIS sets it
+// again. The binary reads it to decide whether the wheel sends cursor keys
+// on the alternate screen.
+// Simulates Codex, which asks for the mode at start, resets it while it
+// takes the pointer, and puts back the value it found when it leaves.
+#[test]
+fn alternate_scroll_is_set_until_a_program_resets_it() {
+    let mut term = Terminal::new(10, 3);
+    let query = "\x1b[?1007$p";
+    // A new terminal has it set.
+    assert_eq!(replies(&mut term, query), "\x1b[?1007;1$y");
+    assert!(term.alternate_scroll());
+    // Save it, reset it: the binary sees it reset.
+    assert_eq!(
+        replies(&mut term, &format!("\x1b[?1007s\x1b[?1007l{query}")),
+        "\x1b[?1007;2$y"
+    );
+    assert!(!term.alternate_scroll());
+    // DECSTR leaves it reset, and a restore sets it again.
+    assert_eq!(
+        replies(&mut term, &format!("\x1b[!p{query}\x1b[?1007r{query}")),
+        "\x1b[?1007;2$y\x1b[?1007;1$y"
+    );
+    assert!(term.alternate_scroll());
+    // RIS sets it after a reset.
+    assert_eq!(
+        replies(&mut term, &format!("\x1b[?1007l\x1bc{query}")),
+        "\x1b[?1007;1$y"
     );
 }

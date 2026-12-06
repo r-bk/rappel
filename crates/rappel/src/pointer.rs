@@ -227,6 +227,7 @@ impl Pointer {
         input: &mut Vec<u8>,
     ) -> bool {
         let alternate = terminal.alternate_screen();
+        let arrows = terminal.alternate_scroll();
         let mut report = |action, button| {
             let mouse = MouseEvent {
                 action,
@@ -267,6 +268,7 @@ impl Pointer {
                 }
                 false
             }
+            PointerKind::Wheel { .. } if alternate && !arrows => false,
             PointerKind::Wheel { y, .. } if alternate => {
                 let key = if y < 0 { Key::Up } else { Key::Down };
                 for _ in 0..rows(y) {
@@ -290,6 +292,7 @@ impl Pointer {
                 }
                 false
             }
+            PointerKind::Scroll { .. } if alternate && !arrows => false,
             PointerKind::Scroll { x, y } if alternate => {
                 let (_, steps) = self.swipe.steps(false, (x, y), self.cell);
                 let key = if steps < 0 { Key::Up } else { Key::Down };
@@ -623,6 +626,50 @@ mod tests {
         assert_eq!(
             sent(&mut pointer, &mut terminal, &[wheel(-1)]),
             "\x1bOA\x1bOA\x1bOA"
+        );
+    }
+
+    // Exercises mode 1007 on the alternate screen: while it is reset, the
+    // wheel and the touchpad send no cursor keys and leave the view where
+    // it is, a program that asks for the pointer still gets the wheel, and
+    // setting the mode again brings the keys back.
+    // Simulates a program that resets the mode and then asks for the
+    // pointer, as Codex does, under steps of the wheel and two fingers that
+    // scroll a row.
+    #[test]
+    fn sends_no_keys_for_the_wheel_while_alternate_scroll_is_reset() {
+        let mut terminal = Terminal::new(10, 3);
+        let mut pointer = pointer();
+        for line in 1..=10 {
+            terminal.advance(format!("{line}\r\n").as_bytes());
+        }
+        terminal.advance(b"\x1b[?1049h\x1b[?1007l");
+        // The wheel and the touchpad send nothing, and ask for no frame.
+        let mut input = Vec::new();
+        for event in [wheel(1), wheel(-1), swipe(20.0)] {
+            let outcome = handle(
+                &mut pointer,
+                &event,
+                Instant::now(),
+                &mut terminal,
+                &mut input,
+            );
+            assert!(!outcome.redraw);
+        }
+        assert!(input.is_empty());
+        assert_eq!(terminal.view_offset(), 0);
+        // A program that asks for the pointer still gets the steps.
+        terminal.advance(b"\x1b[?1000h\x1b[?1006h");
+        assert_eq!(
+            sent(&mut pointer, &mut terminal, &[wheel(1)]),
+            "\x1b[<65;1;1M"
+        );
+        // Once the program lets the pointer go and sets the mode again, the
+        // keys come back.
+        terminal.advance(b"\x1b[?1000l\x1b[?1007h");
+        assert_eq!(
+            sent(&mut pointer, &mut terminal, &[wheel(1)]),
+            "\x1b[B\x1b[B\x1b[B"
         );
     }
 
