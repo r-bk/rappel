@@ -378,6 +378,7 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   - the rest of Warp, AGPL-3.0
     ([licensing](https://github.com/warpdotdev/warp#licensing))
   - [kitty](https://github.com/kovidgoyal/kitty/blob/master/LICENSE), GPL-3.0
+  - [iTerm2](https://github.com/gnachman/iTerm2/blob/master/LICENSE), GPL-2.0
 - The [`vte`](https://crates.io/crates/vte) crate is the exception on the
   Alacritty side: the project publishes it separately under MIT OR
   Apache-2.0, and rappel used it as its parser until ADR 0006. It may be
