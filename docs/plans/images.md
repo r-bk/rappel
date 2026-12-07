@@ -110,9 +110,9 @@ reply.
 8. **render: draw images.** `rappel-render` keeps a texture for each
    image that the scene draws, and drops it at the first frame that does
    not draw it. Images draw in three passes: before the cell
-   backgrounds, between them and the glyphs, and after the decorations,
-   before the cursor shapes. Their colors are premultiplied, and scaled
-   with linear filtering.
+   backgrounds, between the graphs and the glyphs, and after the
+   decorations, before the cursor shapes. Their colors are
+   premultiplied, and scaled with linear filtering.
 9. **app: show the images of the kitty graphics protocol.** The binary
    gives each terminal and its PTY the size of a cell and of the text
    area in device pixels.
@@ -228,6 +228,6 @@ describe.
 - [x] The images kept by `rappel-vt`
 - [x] The placements
 - [x] The scene
-- [ ] The drawing
+- [x] The drawing
 - [ ] The binary
 - [ ] Checked by hand

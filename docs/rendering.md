@@ -976,7 +976,17 @@ rappel uses it). It is the only crate that talks to the GPU.
    sample above zero. The pixels outside the clip of a graph stay as they
    were, and those on a round corner of the clip are covered in part, as
    by a corner.
-4. **Keep the rows.** The instances of each row stay in GPU memory from one
+4. **Draw the images from textures.** Each image that the scene shows is
+   copied into a texture of its own in GPU memory at the first frame that
+   draws it, and dropped at the first frame that does not. Each placement
+   is a rectangle of a fourth shader, which reads its part of the texture
+   with a linear filter, so that a placement larger or smaller than its
+   image mixes the nearest pixels, but never those outside that part
+   (`shaders/images.wgsl`, `crates/rappel-render/src/images.rs`). The
+   pixels are already premultiplied, and the shader scales them by the
+   opacity of the scene. The rectangles of the images are copied again at
+   each frame, with the offset of the scene taken off their tops.
+5. **Keep the rows.** The instances of each row stay in GPU memory from one
    frame to the next, and a table in GPU memory holds the top of each row,
    which the vertex shaders read (`crates/rappel-render/src/rows.rs`). The
    samples of the graphs of a row stay there too. Only the instances and
@@ -988,27 +998,28 @@ rappel uses it). It is the only crate that talks to the GPU.
    copied again, into buffers twice as large as the frame needs. The
    buffer of samples is 32 times as large, since the system monitor
    copies all the samples of its graphs again at each sample.
-5. **Draw in passes.** The cell backgrounds come first, then the graphs,
-   the glyphs, the decorations and the cursor shapes (vision 9). A glyph
-   can reach into the next row, such as the tail of a g, so the fills of
-   every row are drawn before any glyph. An underline crosses that tail,
-   and a bar cursor stays visible on an underlined cell. The passes draw
-   only inside the area of the scene, which a scissor rectangle cuts out,
-   while the background covers the whole image. A scene with a body clears
-   the image to transparent instead, and draws the background over the body
-   as a fill, first. The strips come next, over the whole image, in the
-   same order of fills, graphs, glyphs and decorations, then the shadows of
-   the popup, drawn as those of the frame below, and its rows. The frame of
-   a window comes last (`crates/rappel-render/src/window_frame.rs`): its
-   corners clear what lies outside their arcs, then its shadows and its
-   outline cover each pixel by its distance from the rounded box of the
-   window, a signed distance field. A shadow takes the error function of
-   that distance, which is what blurring a straight edge by a Gaussian
-   gives, so it needs no blurred image, and it is drawn only outside the
-   box, as CSS draws a shadow. A shadow that falls down, as those of the
-   popup do, is cast by the box moved down, and still drawn only outside
-   the box itself.
-6. **Blend.** The GPU mixes that color into the image that is already
+6. **Draw in passes.** The images under the backgrounds come first, then
+   the cell backgrounds, the graphs, the images under the text, the glyphs,
+   the decorations, the images over the text and the cursor shapes
+   (vision 9). A glyph can reach into the next row, such as the tail of a
+   g, so the fills of every row are drawn before any glyph. An underline
+   crosses that tail, and a bar cursor stays visible on an underlined cell.
+   The passes draw only inside the area of the scene, which a scissor
+   rectangle cuts out, while the background covers the whole image. A scene
+   with a body clears the image to transparent instead, and draws the
+   background over the body as a fill, first. The strips come next, over
+   the whole image, in the same order of fills, graphs, glyphs and
+   decorations, then the shadows of the popup, drawn as those of the frame
+   below, and its rows. The frame of a window comes last
+   (`crates/rappel-render/src/window_frame.rs`): its corners clear what
+   lies outside their arcs, then its shadows and its outline cover each
+   pixel by its distance from the rounded box of the window, a signed
+   distance field. A shadow takes the error function of that distance,
+   which is what blurring a straight edge by a Gaussian gives, so it needs
+   no blurred image, and it is drawn only outside the box, as CSS draws a
+   shadow. A shadow that falls down, as those of the popup do, is cast by
+   the box moved down, and still drawn only outside the box itself.
+7. **Blend.** The GPU mixes that color into the image that is already
    there: new = color x coverage + old x (1 - alpha x coverage). Glyphs are
    drawn in the order of the scene, so a glyph drawn over another covers
    it.
@@ -1023,7 +1034,7 @@ rappel uses it). It is the only crate that talks to the GPU.
      Dual-source blending lets the fragment shader return the color and a
      separate coverage for each channel (`shaders/lcd.wgsl`). A GPU without
      it gets grayscale text.
-7. **Zoom.** A scene with a zoom below 1 is drawn into an image of its
+8. **Zoom.** A scene with a zoom below 1 is drawn into an image of its
    own first, which stays until a frame comes without a zoom. One more
    pass clears the target and draws that image onto it, as large as the
    zoom says and centered, with a linear filter that mixes the four
@@ -1273,6 +1284,7 @@ flowchart LR
         layouts["row layouts"]
         scene["scene"]
         lists["instance lists"]
+        pixels["image pixels"]
     end
     subgraph gpu["GPU memory"]
         direction TB
@@ -1280,6 +1292,7 @@ flowchart LR
         atlases["atlases"]
         buffers["instance buffers"]
         tops["row tops"]
+        textures["image textures"]
         images["swapchain images of the band"]
     end
     shell["GNOME Shell"]
@@ -1293,9 +1306,14 @@ flowchart LR
     staging -->|GPU copy| atlases
     staging -->|GPU copy| buffers
     staging -->|GPU copy| tops
+    pixels -.->|pointed to| term
+    pixels -.->|pointed to| scene
+    pixels -->|copy| staging
+    staging -->|GPU copy| textures
     atlases -->|read by the shaders| images
     buffers -->|read by the shaders| images
     tops -->|read by the shaders| images
+    textures -->|read by the shaders| images
     images -.->|shared as dma-bufs| shell
 ```
 
@@ -1303,6 +1321,7 @@ flowchart LR
 | ---------------- | --------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | terminal state   | `Terminal`, `rappel-vt`     | heap                                | the IO thread writes it                                                                                                             |
 | snapshot         | `Snapshot`, `rappel-vt`     | heap                                | the rows copied, with those of their paragraphs around the view, up to 499 rows above and 499 below; rows that left, kept for reuse |
+| image pixels     | `Pixels`, `rappel-vt`       | heap                                | 4 bytes a pixel, up to 128 MiB for each screen of a tab; shared by the terminal state, the snapshot and the scene                   |
 | font files       | `Face`, `rappel-text`       | heap                                | read whole; the rasterizer reads the font there                                                                                     |
 | glyph bitmaps    | `GlyphCache`, `rappel-text` | heap                                | up to 32 MiB                                                                                                                        |
 | row layouts      | `TerminalView`, `rappel-ui` | heap                                | rows of the last frame by id, and rows that left                                                                                    |
@@ -1312,6 +1331,7 @@ flowchart LR
 | atlases          | `Pass`, `rappel-render`     | GPU memory                          | 1 to 16 MiB gray, 4 to 64 MiB subpixel, 0.25 to 64 MiB color from the first emoji                                                   |
 | instance buffers | `Layer`, `rappel-render`    | GPU memory                          | kept; room for twice the instances of the band                                                                                      |
 | row tops         | `Slots`, `rappel-render`    | GPU memory                          | 4 bytes per row, written on each frame                                                                                              |
+| image textures   | `Images`, `rappel-render`   | GPU memory                          | 4 bytes a pixel, for the images of the last frame only                                                                              |
 | swapchain images | Mesa, asked by wgpu         | GPU memory, shared with GNOME Shell | three or four, at 4 bytes a pixel                                                                                                   |
 
 - **An upload copies twice.** `write_texture` copies a bitmap from the
@@ -1321,8 +1341,8 @@ flowchart LR
   ([Queue](https://docs.rs/wgpu/30.0.1/wgpu/struct.Queue.html#method.write_buffer)).
 - **The scene is not copied.** It points to the row layouts that the
   terminal view keeps, which point to the bitmaps in the glyph cache
-  (part 4), and `rappel-render` turns its damaged rows into instance
-  lists.
+  (part 4), and to the pixels of the images, and `rappel-render` turns its
+  damaged rows into instance lists.
 - **The finished image never comes back to the heap.** The GPU draws it in
   GPU memory, and GNOME Shell reads it there. Only `Renderer`, for the
   tests and `rappel-textlab`, copies a frame back (part 5).

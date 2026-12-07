@@ -36,8 +36,10 @@ add to it.
   bitmap is the `NO_DUAL_SOURCE` error.
 - Subpixel coverage blends into the target as component alpha, the alpha
   channel included, so it stays subpixel over a translucent background.
-- A frame draws the cell backgrounds and the corners of each row, then
-  the graphs, the glyphs, the decorations and the cursor shapes.
+- A frame draws the images under the backgrounds, the cell backgrounds
+  and the corners of each row, the graphs, the images under the text, the
+  glyphs, the decorations, the images over the text and the cursor
+  shapes.
   Backgrounds, corners, decorations and cursor shapes go through one
   pipeline, which covers the box of each by its style:
   - a fill or a single line: the whole box;
@@ -85,6 +87,14 @@ add to it.
   edge of the box, so that a round corner of the clip matches a corner
   shape of the same radius. A graph without a clip is clipped to its own
   box.
+- Images are instances of a pipeline of their own, made when the first
+  image comes. The renderer keeps a texture for each `Pixels` by its id,
+  made at the first frame that draws it and dropped at the first frame
+  that does not. A placement samples the part of its image that it shows
+  with linear filtering, clamped half a texel inside that part, so that
+  it never blends in pixels from outside it. The pixels are premultiplied,
+  and the opacity of the scene scales them. An image larger than the
+  device allows is not drawn.
 - The renderer keeps the rows of the scene by their ids. Their instances
   stay in buffers on the GPU, and a table of row tops, which the vertex
   shaders read, puts them in place, so a row that is not damaged costs
@@ -92,7 +102,8 @@ add to it.
   drawn in the order of the scene. A row with a glyph placed for its
   frame only is placed again on every frame.
 - The offset of a scene moves its rows and its cursor shapes up through
-  the table of tops, so a scroll by pixels uploads no row. A frame draws
+  the table of tops, so a scroll by pixels uploads no row, and its images
+  in their instances, which are written at each frame. A frame draws
   them only inside the area of the scene, clipped by a scissor; the
   background covers the whole frame.
 - The body of a scene, when it has one, is the only part of the frame

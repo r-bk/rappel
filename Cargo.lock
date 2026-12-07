@@ -1484,6 +1484,7 @@ dependencies = [
  "rappel-text",
  "rappel-ui",
  "rappel-unsafe",
+ "rappel-vt",
  "raw-window-handle",
  "tighterror",
  "tighterror-build",
