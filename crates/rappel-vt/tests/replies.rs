@@ -469,6 +469,20 @@ fn unhex(hex: &str) -> Vec<u8> {
         .collect()
 }
 
+fn request_and_pattern(term: &mut Terminal, names: [&str; 2]) -> (String, regex::Regex) {
+    let answer = replies(term, &query(&names));
+    let values: Vec<String> = answer
+        .split("\x1b\\")
+        .filter_map(|reply| reply.split_once('=').map(|(_, value)| unhex(value)))
+        .map(|value| String::from_utf8(value).unwrap())
+        .collect();
+    let [request, pattern] = values.as_slice() else {
+        panic!("{answer:?}");
+    };
+    let pattern = regex::Regex::new(&format!("^{pattern}$")).unwrap();
+    (request.clone(), pattern)
+}
+
 // Exercises XTVERSION: rappel answers with its name and version, and
 // ignores a query with a parameter other than 0. The XR and xr of its
 // terminfo entry give the query and a pattern that matches the answer.
@@ -483,19 +497,24 @@ fn version_query_names_rappel() {
     // A parameter other than 0 asks for nothing.
     assert_eq!(replies(&mut term, "\x1b[>1q"), "");
     // Read XR and xr from the entry through XTGETTCAP.
-    let answer = replies(&mut term, &query(&["XR", "xr"]));
-    let values: Vec<Vec<u8>> = answer
-        .split("\x1b\\")
-        .filter_map(|reply| reply.split_once('=').map(|(_, value)| unhex(value)))
-        .collect();
-    let [ask, pattern] = values.as_slice() else {
-        panic!("{answer:?}");
-    };
+    let (request, pattern) = request_and_pattern(&mut term, ["XR", "xr"]);
     // Send XR, and match the answer against xr, whole: the version is its
     // first group.
-    let answer = replies(&mut term, std::str::from_utf8(ask).unwrap());
-    let pattern = format!("^{}$", std::str::from_utf8(pattern).unwrap());
-    let pattern = regex::Regex::new(&pattern).unwrap();
+    let answer = replies(&mut term, &request);
     let groups = pattern.captures(&answer).expect(&answer);
     assert_eq!(&groups[1], env!("CARGO_PKG_VERSION"));
+}
+
+// Exercises the RV and rv of rappel's terminfo entry: RV asks for the
+// secondary attributes, and rv matches the answer.
+// Simulates a program that takes the request and the pattern from
+// terminfo, as tack does.
+#[test]
+fn secondary_attributes_match_the_entry() {
+    let mut term = Terminal::new(10, 3);
+    // Read RV and rv from the entry through XTGETTCAP.
+    let (request, pattern) = request_and_pattern(&mut term, ["RV", "rv"]);
+    // Send RV, and match the answer against rv, whole.
+    let answer = replies(&mut term, &request);
+    assert!(pattern.is_match(&answer), "{answer:?}");
 }

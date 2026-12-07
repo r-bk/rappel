@@ -53,6 +53,7 @@ fn describes_what_rappel_supports() {
         Some(b"\x1b[58:2::255:0:128m".to_vec())
     );
     assert_eq!(tput(&dir, &["Smol"]), Some(b"\x1b[53m".to_vec()));
+    assert_eq!(tput(&dir, &["Rmol"]), Some(b"\x1b[55m".to_vec()));
     assert_eq!(tput(&dir, &["Sync", "1"]), Some(b"\x1b[?2026h".to_vec()));
     assert_eq!(tput(&dir, &["Sync", "2"]), Some(b"\x1b[?2026l".to_vec()));
     assert_eq!(tput(&dir, &["Tc"]), Some(vec![]));
@@ -70,13 +71,22 @@ fn describes_what_rappel_supports() {
         tput(&dir, &["xr"]),
         Some(b"\x1bP>\\|rappel ([0-9]+\\.[0-9]+\\.[0-9]+)\x1b\\\\".to_vec())
     );
+    // The secondary attributes are asked as xterm asks them, and the
+    // pattern of the answer is rappel's.
+    assert_eq!(tput(&dir, &["RV"]), Some(b"\x1b[>c".to_vec()));
+    assert_eq!(tput(&dir, &["rv"]), Some(b"\x1b\\[>1;0;0c".to_vec()));
+    // The title line writes the title through OSC 2, and dsl empties it.
+    assert_eq!(tput(&dir, &["hs"]), Some(vec![]));
+    assert_eq!(tput(&dir, &["tsl"]), Some(b"\x1b]2;".to_vec()));
+    assert_eq!(tput(&dir, &["TS"]), Some(b"\x1b]2;".to_vec()));
+    assert_eq!(tput(&dir, &["fsl"]), Some(b"\x07".to_vec()));
+    assert_eq!(tput(&dir, &["dsl"]), Some(b"\x1b]2;\x07".to_vec()));
     // What xterm-256color declares and rappel lacks is gone: changes of
     // the colors and of the cursor color, left and right margins, the
-    // printer, memory lock, the meta mode and xterm's secondary
-    // attributes.
+    // printer, memory lock and the meta mode.
     for cap in [
         "ccc", "initc", "oc", "Cs", "Cr", "smglp", "smglr", "smgrp", "mgc", "mc0", "mc4", "mc5",
-        "mc5i", "meml", "memu", "km", "smm", "rmm", "RV", "rv",
+        "mc5i", "meml", "memu", "km", "smm", "rmm",
     ] {
         assert_eq!(tput(&dir, &[cap]), None, "{cap}");
     }
