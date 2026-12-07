@@ -118,10 +118,12 @@ splits it into pull requests.
    ([images](https://iterm2.com/documentation-images.html)).
    - OpenTUI asks whether the terminal supports kitty graphics
      ([ansi.zig](https://github.com/anomalyco/opentui/blob/7a04471bebac0fb6be29cad2243a88d6d28690e3/packages/native/src/ansi.zig#L349)),
-     so opencode would draw images in rappel. Codex
-     ([images.rs](https://github.com/openai/codex/blob/4a7cc49a2350e06aed1fcda8125a043bc18ed36b/codex-rs/tui/src/terminal_capabilities/images.rs#L102))
-     and Claude Code, for the `Image` of a mod, choose by the name of the
-     terminal, and Copilot CLI's changelog does not say how it chooses.
+     so opencode would draw images in rappel. Codex chooses by the name
+     of the terminal
+     ([images.rs](https://github.com/openai/codex/blob/4a7cc49a2350e06aed1fcda8125a043bc18ed36b/codex-rs/tui/src/terminal_capabilities/images.rs#L102)).
+     The changelogs of Claude Code, for the `Image` of a mod
+     ([CHANGELOG.md](https://github.com/anthropics/claude-code/blob/2bc9f90a9b120b87be901fc32c371b59728655ce/CHANGELOG.md?plain=1#L3476)),
+     and of Copilot CLI do not say how they choose.
    - No agent in the survey is known to send iTerm2's protocol. Claude
      Code's changelog says that the `Image` of a mod draws in iTerm2 3.5
      and later (2.1.305), but not through which protocol, and iTerm2
