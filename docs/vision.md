@@ -28,15 +28,15 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 | Shell integration | Working directory (OSC 7), prompt marks (OSC 133), hyperlinks (OSC 8)                                                                                                                                                                                        | 11, 12      |
 | Clipboard         | OSC 52 writes, primary selection, bracketed paste                                                                                                                                                                                                            | 11, 18      |
 | Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress and OSC 7501 program status on the tab, the bell as a desktop notification while hidden                                                                                                            | 5.5         |
-| Output            | True color, styled and colored underlines, synchronized output (mode 2026)                                                                                                                                                                                   | 7, 11       |
+| Output            | True color, styled and colored underlines, synchronized output (mode 2026), images through the kitty graphics protocol                                                                                                                                       | 7, 11       |
 | Dark and light    | Follows the system live, and tells programs through OSC 4, OSC 10/11 and mode 2031                                                                                                                                                                           | 14.1        |
 | Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, presentation-time, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                                                | 8.1         |
 | Desktop           | The Settings portal (theme, accent, contrast, reduced motion, fonts), the GlobalShortcuts portal, a systemd scope per tab                                                                                                                                    | 8.5, 12, 14 |
 | Built in          | A GPU-drawn system monitor: CPU, memory, network, disk                                                                                                                                                                                                       | 13          |
 | Safety            | Rust, with unsafe code confined to one small crate. Dependencies checked for licenses and security advisories                                                                                                                                                | 6.3, 18     |
 
-Planned later: images through the kitty graphics protocol and iTerm2's
-inline images, screen reader support through AccessKit, and splits (21).
+Planned later: iTerm2's inline images, screen reader support through
+AccessKit, and splits (21).
 
 ## 2. Principles
 
@@ -253,7 +253,8 @@ Tabs behave like Guake's and look like Google Chrome's:
   shares, and to the system monitor panel, in drop-down mode and in window
   mode.
 - The tab bar and the header bar stay opaque.
-- Text, the cursor and the selection always stay fully opaque.
+- Text, the cursor and the selection always stay fully opaque, and images
+  keep the alpha of their own pixels.
 - Backgrounds that programs set (SGR colors) stay opaque by default, so
   status lines and editor themes keep their contrast. A setting makes them
   follow `opacity` as well.
@@ -1077,6 +1078,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
 - **Supported:**
   - xterm baseline, true color
   - kitty keyboard protocol
+  - kitty graphics protocol: images sent in the sequences, and their
+    placements (`docs/plans/images.md`)
   - OSC 0, 2, 7, 8, 9, 22, 52, 133, 777
   - OSC 7577 program resume (5.3)
   - OSC 4 palette queries, OSC 10 and 11 color queries, and mode 2031 dark
@@ -1530,6 +1533,9 @@ about 20 s after it starts in a session of the harness, a time that the
 - Pasted text is sanitized, and bracketed paste is honored.
 - OSC 8 links open only on Ctrl+click, and only for allowed schemes.
 - The D-Bus interface lives on the user's session bus only.
+- A program may place images over the text (kitty graphics protocol),
+  which can hide or fake what the screen shows, such as a prompt. No
+  setting turns them off.
 - Dependencies are checked against the RustSec advisory database.
 
 ## 19. Accessibility

@@ -47,7 +47,6 @@ use rappel_linux::{
     PointerKind, PointerShape, Preedit, Request, Requests, Scopes, Selection, Shortcut, TextInput,
     TitlebarAction, Waker, Watch,
 };
-use rappel_pty::Size;
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
 use rappel_store::{Session, Store, TabId};
 use rappel_sysmon::LinuxSampler;
@@ -72,6 +71,7 @@ use crate::{
     errors::{CommandError, Error, kind::*},
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, Panel, REACH, padded},
+    io::Grid,
     links::Linker,
     logging::Logging,
     marks::Spin,
@@ -1787,7 +1787,7 @@ fn run(
                         "the tabs take a new grid"
                     );
                     for tab in &tabs {
-                        tab.io.resize(grid.cols, grid.rows);
+                        tab.io.resize(grid);
                     }
                 }
             }
@@ -2276,7 +2276,7 @@ fn programs(settings: &Settings, keeper: Option<&Keeper>) -> bool {
 }
 
 fn start_tab(
-    start: (Size, Option<&Path>, &str, bool),
+    start: (Grid, Option<&Path>, &str, bool),
     colors: Colors,
     theme: &Theme,
     focused: bool,
@@ -2307,7 +2307,7 @@ fn read_session(store: &Store) -> Session {
 
 fn first_tabs(
     (saved, resume, prompt): (Option<Session>, bool, Option<&str>),
-    (grid, term, programs): (Size, &str, bool),
+    (grid, term, programs): (Grid, &str, bool),
     (colors, theme, focused): (Colors, &Theme, bool),
     links: (&Waker, &Scopes),
 ) -> Result<(Vec<Tab>, usize), Error> {
@@ -2701,15 +2701,15 @@ fn panel_size(panel: Option<Panel>) -> (u32, u32) {
     }
 }
 
-fn grid_size(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
+fn grid_size(fonts: &mut Fonts, frame: Frame) -> Result<Grid, Error> {
     let cell = fonts.cell(frame.scale)?;
     let area = frame.grid();
     let count = |pixels: u32, cell: u32| u16::try_from(pixels / cell.max(1)).unwrap_or(u16::MAX);
-    Ok(Size {
+    let side = |pixels: u32| u16::try_from(pixels).unwrap_or(u16::MAX);
+    Ok(Grid {
         cols: count(area.width, cell.width),
         rows: count(area.height, cell.height),
-        width: 0,
-        height: 0,
+        cell: (side(cell.width), side(cell.height)),
     })
 }
 

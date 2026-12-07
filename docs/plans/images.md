@@ -177,15 +177,17 @@ describe.
 
 ## Hidden behaviour changes
 
-- Step 2: programs read the size of the terminal in pixels from the PTY,
-  where they read 0 before.
-- Step 3: `CSI 14 t` and `CSI 16 t` get replies.
 - Step 5: `APC G` strings get replies, and the images they carry take
   memory, up to 128 MiB for each screen of a tab. The IO thread decodes
   them, PNG and zlib. SOS, PM and APC strings end the text before them,
   so a combining mark after one no longer joins the character before
-  it.
+  it. The replies to the sequences after a transmission or a query wait
+  until its image decodes.
 - Step 6: a display moves the cursor, and `clear` frees the images.
+- Step 9: programs read the size of the terminal in pixels from the PTY,
+  where they read 0 before, and a change of scale that keeps the columns
+  and the rows resizes the PTY too. `CSI 14 t` and `CSI 16 t` get
+  replies.
 
 ## Limits
 
@@ -229,5 +231,5 @@ describe.
 - [x] The placements
 - [x] The scene
 - [x] The drawing
-- [ ] The binary
+- [x] The binary
 - [ ] Checked by hand
