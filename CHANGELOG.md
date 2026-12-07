@@ -39,6 +39,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
   Every program in a tab can tell rappel how to resume it, a program in
   a sandbox too, and its command then runs outside the sandbox.
+- **Images.** Programs that draw images through the kitty graphics
+  protocol, such as those built on OpenTUI, show them in rappel: PNG,
+  RGB and RGBA images sent in the output, under or over the text. They
+  scroll with the text, and `clear` removes them. Images sent as files,
+  images inside tmux and animations do not show, and a restored tab
+  comes back without its images. Codex chooses how to draw images by
+  the name of the terminal, so it draws none in rappel. Programs can
+  also ask for the size of the terminal and of a cell in pixels.
 
 ### Changed
 
