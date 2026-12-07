@@ -36,8 +36,13 @@ the XTGETTCAP replies, which cannot drift apart.
 5. **`rappel-vt`: XTVERSION**, `CSI > q` and `CSI > 0 q`, answered with
    `DCS > | rappel X.Y.Z ST`. The entry gets `XR`, the query, and an `xr`
    that matches the answer.
+6. **The entry: the title line, `Rmol`, `RV` and `rv`.** rappel handles
+   OSC 2, SGR 55 and DA2, and the entries of Ghostty and WezTerm declare
+   all three.
 
-Steps 1 to 3 are one pull request, steps 4 and 5 the next.
+Steps 1 to 3 are one pull request, steps 4 and 5 the next. Step 6 goes
+with the pull request of iTerm2's inline images, as the maintainer
+asked.
 
 ## Decisions and their reasons
 
@@ -63,6 +68,8 @@ Steps 1 to 3 are one pull request, steps 4 and 5 the next.
 | Give no answer to a query that `CAN` or `SUB` cancels           | They cancel the sequence being parsed, and rappel already drops an OSC string that they end (`docs/sequences.md`, conflicts)                                                                                                                                                                                                                                                            |
 | Answer XTVERSION with `rappel X.Y.Z`                            | Chosen by the maintainer: the first line of `rappel version`, as Ghostty answers `ghostty X.Y.Z`. `rappel-vt` takes its version from the workspace, as every crate does                                                                                                                                                                                                                 |
 | Add `XR` and an `xr` for rappel to the entry                    | Asked by the maintainer once rappel answers XTVERSION: 0.3.1 cancelled both, since it did not. ncurses gives `XR` as the query of the version and `xr` as a regular expression for the answer ([terminfo.src](https://github.com/ThomasDickey/ncurses-snapshots/blob/v6_6_20260608/misc/terminfo.src#L25915-L25916))                                                                    |
+| Take the title line from `xterm+sl-twm` of ncurses              | As kitty and Ghostty do: OSC 2 ended by BEL, with `TS` for programs that pass no column ([terminfo.src](https://github.com/ThomasDickey/ncurses-snapshots/blob/v6_6_20261205/misc/terminfo.src#L6004-L6005), lines 8228, 8933 and 26133)                                                                                                                                                |
+| Add back `RV`, with an `rv` that matches rappel's answer        | 0.3.1 cancelled both, though rappel answered DA2: the `rv` of `xterm-256color` matches only xterm's `CSI > 41 ; ...` (terminfo.src, line 5273). ncurses gives `RV` as the request of DA2 and `rv` as a regular expression for the answer ([terminfo.src](https://github.com/ThomasDickey/ncurses-snapshots/blob/v6_6_20261205/misc/terminfo.src#L26127-L26128))                         |
 
 ## Hidden behaviour changes
 
@@ -85,8 +92,15 @@ Steps 1 to 3 are one pull request, steps 4 and 5 the next.
   It enables OSC 52 from the 52 in DA1 before it tries XTGETTCAP
   ([osc52.lua](https://github.com/neovim/neovim/blob/ca379703e51ce2f4386c142bdded84657bc45ee8/runtime/plugin/osc52.lua#L35-L60)),
   so that does not change.
+- Step 6: a program that finds the title line in the entry can now set
+  the title through it, and `dsl` empties the title, which a tab without
+  a name of its own shows as `Terminal`. vim 9.2 asks for DA2 and sets
+  the title with or without them (`vim --clean`), so it does not change.
+  An installed entry changes only when `rappel terminfo install` runs
+  again.
 
 ## Progress
 
 - Steps 1 to 3: #255.
 - Steps 4 and 5: #256, stacked on #255.
+- Step 6: #328.
