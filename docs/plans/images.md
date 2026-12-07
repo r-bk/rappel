@@ -78,17 +78,23 @@ reply.
 6. **vt: support the placements of kitty images.** `rappel-vt` places
    images at the cursor (`a=T`, `a=p`):
    - a placement is anchored at the line and the column of its first
-     cell, and takes the columns and rows that `c` and `r` give, or else
-     those that the part of the image it shows (`x`, `y`, `w`, `h`) and
-     the offset in its first cell (`X`, `Y`) take at the size of a cell
-   - the cursor then moves right by its columns and down by its rows,
-     unless `C=1`
+     cell, and takes the columns and rows that `c` and `r` give, the
+     image centered within both, or else those that the part of the
+     image it shows (`x`, `y`, `w`, `h`) and the offset in its first cell
+     (`X`, `Y`) take at the size of a cell
+   - the cursor then moves right by its columns and down to its last
+     row, or to the start of the next row when it reaches the right
+     edge, unless `C=1`
    - a placement scrolls with the text, into the scrollback too. Within
      margins only the placements entirely between them scroll, cut at
      the margins, as the spec asks ([other actions][actions])
-   - ED 2 deletes the placements on the screen, ED 3 those in the
-     scrollback, a switch to the alternate screen its images, and RIS
-     the images of both screens
+   - ED 2 deletes the placements on the screen and frees the images left
+     without one, ED 3 deletes the placements entirely in the scrollback
+     and frees the images it leaves without one, a switch to the
+     alternate screen its images, and RIS the images of both screens
+   - the quota counts 4 KiB for each placement too: a placement that
+     passes it pushes out other images, and gets `ENOSPC` when its own
+     image and placements alone pass it
    - `a=d` deletes by every key of the spec but `f`, the frames of an
      animation, and its capital form frees the images that are left
      without a placement ([deleting][delete])
@@ -129,11 +135,17 @@ describe.
 | Replies after a transmission or a query wait until its image decodes   | Programs rely on the order of the replies, as the check of a query followed by DA1 does ([querying][query])                                                                                            |
 | The `png` crate for PNG, `flate2` for `o=z`                            | `rappel-text` already decodes PNG with `png`, which already brings `flate2` in ([png][png-deps])                                                                                                       |
 | A quota of 128 MiB for each screen                                     | The spec asks for room for a few images as large as the screen ([quotas][quota]): an image as large as a 4K monitor takes about 32 MiB. kitty keeps 320 MB for each screen, but rappel keeps every tab |
-| 4 KiB in the quota for each image                                      | It bounds the number of images, and so the memory of their records, also when they are tiny                                                                                                            |
+| 4 KiB in the quota for each image and each placement                   | It bounds the number of images and placements, and so the memory of their records, also when the images are tiny                                                                                       |
 | No image over 10000 pixels on a side                                   | It bounds the time and the memory that one image takes, as in Ghostty ([graphics_image.zig][ghostty-max])                                                                                              |
 | Only a transmission in the sequences continues a load in chunks        | Only those come in chunks, as in Ghostty ([graphics_exec.zig][ghostty-chunks]), and a query after a cut transmission then gets its reply                                                               |
 | Sizes in device pixels                                                 | An image sized for the cells then draws one pixel of its own per pixel of the monitor                                                                                                                  |
 | A placement keeps its columns and rows                                 | When the size of a cell changes, such as with the scale or the font, an image scales with the text around it                                                                                           |
+| Placements anchored at absolute lines                                  | A line keeps its number in the scrollback, so a scroll of the whole screen, the path that output takes most, moves no placement. Each other path that moves rows moves the placements itself           |
+| `c` and `r` together center the image                                  | The spec boxes the image to keep its aspect but names no alignment ([display][display])                                                                                                                |
+| The cursor ends on the last row of a placement                         | Ghostty does so, as kitty does, and scrolls the screen for the rows that pass its bottom ([graphics_exec.zig][ghostty-cursor])                                                                         |
+| ED 2 frees the images left without a placement                         | The spec asks ED 2 to clear all images, so that `clear` works, and Ghostty frees them too ([graphics_storage.zig][ghostty-clear])                                                                      |
+| ED 3 frees the images it leaves without a placement                    | `clear` erases the scrollback after the screen ([clear_cmd.c][clear]), so ED 2 still sees the placements there and keeps their images                                                                  |
+| No placement without the size of a cell                                | A placement is sized in cells, and the binary gives the size before any output                                                                                                                         |
 | Within margins only the placements between them scroll                 | The spec asks for it, and Ghostty does the same ([graphics_storage.zig][ghostty-margins])                                                                                                              |
 | A placement leaves the scrollback with its last row                    | While a row of it is there, scrolling back shows the part of it that is left                                                                                                                           |
 | Three passes for images                                                | Below `-1073741824` an image draws under the cell backgrounds, below 0 under the text, and else over it ([display][display])                                                                           |
@@ -159,6 +171,9 @@ describe.
 [ghostty-max]: https://github.com/ghostty-org/ghostty/blob/e92100b9874c33aa8a1d6b27304a19758ca42e04/src/terminal/kitty/graphics_image.zig#L20
 [ghostty-chunks]: https://github.com/ghostty-org/ghostty/blob/e92100b9874c33aa8a1d6b27304a19758ca42e04/src/terminal/kitty/graphics_exec.zig#L76-L86
 [ghostty-margins]: https://github.com/ghostty-org/ghostty/blob/e92100b9874c33aa8a1d6b27304a19758ca42e04/src/terminal/kitty/graphics_storage.zig#L574-L582
+[ghostty-cursor]: https://github.com/ghostty-org/ghostty/blob/e92100b9874c33aa8a1d6b27304a19758ca42e04/src/terminal/kitty/graphics_exec.zig#L396-L445
+[ghostty-clear]: https://github.com/ghostty-org/ghostty/blob/e92100b9874c33aa8a1d6b27304a19758ca42e04/src/terminal/kitty/graphics_storage.zig#L1367-L1393
+[clear]: https://github.com/ThomasDickey/ncurses-snapshots/blob/6041783de0187d84801ada80dbfc6a8d44dbe886/progs/clear_cmd.c#L56-L61
 
 ## Hidden behaviour changes
 
@@ -170,6 +185,7 @@ describe.
   them, PNG and zlib. SOS, PM and APC strings end the text before them,
   so a combining mark after one no longer joins the character before
   it.
+- Step 6: a display moves the cursor, and `clear` frees the images.
 
 ## Limits
 
@@ -185,7 +201,9 @@ describe.
 - Codex chooses how to draw images by the name of the terminal
   ([images.rs][codex-images]), so it draws none in rappel.
 - A reflow moves a placement with its first cell but keeps its width, so
-  a narrower terminal cuts it at the right edge.
+  a narrower terminal cuts it at the right edge. A line keeps its blank
+  cells up to the first cell of a placement on it, as it does up to the
+  cursor, so it may wrap past its text.
 - Images are not kept with the tabs, so a restored tab comes back
   without them. They are not copied with a selection.
 
@@ -208,7 +226,7 @@ describe.
 - [x] The reports of the size in pixels
 - [x] Cancelled strings passed up
 - [x] The images kept by `rappel-vt`
-- [ ] The placements
+- [x] The placements
 - [ ] The scene
 - [ ] The drawing
 - [ ] The binary

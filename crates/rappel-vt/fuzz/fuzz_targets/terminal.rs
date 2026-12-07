@@ -88,6 +88,20 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
     assert_eq!(fresh.rows().len(), rows);
     let cursor = kept.cursor();
     assert!(usize::from(cursor.row) < rows && usize::from(cursor.col) < cols);
+    assert_eq!(kept.images().len(), fresh.images().len());
+    assert!(kept.images().windows(2).all(|pair| pair[0].z <= pair[1].z));
+    for (image, other) in kept.images().iter().zip(fresh.images()) {
+        assert_eq!(image.pixels.id(), other.pixels.id());
+        assert_eq!(image.source, other.source);
+        assert_eq!(image.cells, other.cells);
+        assert_eq!(image.z, other.z);
+        let (source, cells) = (image.source, image.cells);
+        assert!(cells.width > 0.0 && cells.height > 0.0);
+        assert!(source.width > 0.0 && source.height > 0.0);
+        assert!(source.x >= 0.0 && source.y >= 0.0);
+        assert!(source.x + source.width <= image.pixels.width() as f32 + 0.01);
+        assert!(source.y + source.height <= image.pixels.height() as f32 + 0.01);
+    }
     for (row, other) in kept.rows().iter().zip(fresh.rows()) {
         assert_eq!(row.id(), other.id());
         assert_eq!(row.wrapped(), other.wrapped());
@@ -140,9 +154,11 @@ fn decode_images(term: &mut Terminal) {
     }
 }
 
-fn check_split(cols: u16, rows: u16, input: &[u8], cut: usize) {
+fn check_split(cols: u16, rows: u16, cell: (u16, u16), input: &[u8], cut: usize) {
     let mut whole = Terminal::new(cols, rows);
     let mut split = Terminal::new(cols, rows);
+    whole.set_cell_size(cell.0, cell.1);
+    split.set_cell_size(cell.0, cell.1);
     whole.advance(input);
     let (first, second) = input.split_at(cut);
     split.advance(first);
@@ -371,8 +387,9 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
 // invariants: whole rows, one more row and a fraction below one row while
 // the view is scrolled back and no fraction at the bottom, wide cells
 // followed by their tails, an order that shows each cell once and a wide
-// cell before its tail, the cursor on the screen, clusters under their cap
-// and selections inside the rows,
+// cell before its tail, the cursor on the screen, clusters under their cap,
+// selections inside the rows, and images in the order of their z-index,
+// each with a part of its pixels that is not empty,
 // replies are ASCII, titles hold no controls, working directories are
 // absolute and hold no NUL, keys are UTF-8, mouse reports have one of their
 // forms, and pastes hold no ESC nor a control that the TTY acts on. The
@@ -380,7 +397,8 @@ fn call(term: &mut Terminal, chunk: &[u8]) {
 // replies and events, as the input read whole.
 // Simulates a program that writes anything, read from the PTY in chunks of 1
 // to 256 bytes, one length per input, on screens from the smallest rappel
-// allows up to 127 by 63 cells, under a scrollback limit of up to 255 KiB,
+// allows up to 127 by 63 cells of 1 by 1 to 16 by 32 pixels, under a
+// scrollback limit of up to 255 KiB,
 // while the user resizes the window, scrolls back by rows and by fractions
 // of a row, jumps between prompts, selects, moves the focus, switches
 // between dark and light, types, uses the mouse and pastes. The same
@@ -394,10 +412,12 @@ fuzz_target!(|data: &[u8]| {
     };
     let (cols, rows) = (u16::from(cols % 128), u16::from(rows % 64));
     // The length of a read and the scrollback limit pick where to cut the
-    // input in two.
+    // input in two, and the size of a cell.
     let cut = usize::from(u16::from_le_bytes([*read, *limit])) % (input.len() + 1);
-    check_split(cols, rows, input, cut);
+    let cell = (u16::from(*read % 16) + 1, u16::from(*limit % 32) + 1);
+    check_split(cols, rows, cell, input, cut);
     let mut term = Terminal::new(cols, rows);
+    term.set_cell_size(cell.0, cell.1);
     term.set_scrollback_limit(usize::from(*limit) << 10);
     term.set_resume_reports(true);
     let mut kept = Snapshot::default();

@@ -27,6 +27,9 @@ impl Line {
 pub(crate) fn reflow(mut rows: Vec<Row>, cols: usize, points: &mut [Point]) -> Vec<Line> {
     let mut out = Vec::with_capacity(rows.len());
     let old = points.to_vec();
+    let mut order: Vec<usize> = (0..old.len()).collect();
+    order.sort_by_key(|&p| old[p].row);
+    let mut next = order.iter().peekable();
     let mut marks = Vec::new();
     let mut first = 0;
     while first < rows.len() {
@@ -40,10 +43,11 @@ pub(crate) fn reflow(mut rows: Vec<Row>, cols: usize, points: &mut [Point]) -> V
         marks.clear();
         for (r, row) in rows.iter_mut().enumerate().take(last + 1).skip(first) {
             prompt |= row.prompt;
-            for (p, point) in old.iter().enumerate() {
-                if point.row == r {
-                    marks.push((p, cells.len() + point.col));
-                }
+            while let Some(&&p) = next.peek()
+                && old[p].row == r
+            {
+                marks.push((p, cells.len() + old[p].col));
+                next.next();
             }
             let mut row_cells = std::mem::take(&mut row.cells);
             if r < last && row_cells.last().map(Cell::width) == Some(CellWidth::WrapPad) {

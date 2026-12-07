@@ -2,6 +2,7 @@ use crate::{
     bidi::{self, Bidi, Joins, Key, Scratch},
     cell::{Attrs, Cell, CellWidth, Style, Underline},
     cluster::{Clusters, MAX_CLUSTER_CHARS, cluster_width},
+    graphics::SnapshotImage,
     grid::Row,
     search::Found,
 };
@@ -177,6 +178,7 @@ pub struct Snapshot {
     cursor_in_view: bool,
     reverse_video: bool,
     fraction: f32,
+    images: Vec<SnapshotImage>,
 }
 
 impl Snapshot {
@@ -194,6 +196,14 @@ impl Snapshot {
 
     pub fn fraction(&self) -> f32 {
         self.fraction
+    }
+
+    pub fn images(&self) -> &[SnapshotImage] {
+        &self.images
+    }
+
+    pub(crate) fn images_mut(&mut self) -> &mut Vec<SnapshotImage> {
+        &mut self.images
     }
 
     pub(crate) fn update<'a, 'b>(
