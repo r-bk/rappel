@@ -29,7 +29,7 @@ pub trait Actions {
 
     fn string_put(&mut self, _bytes: &[u8]) {}
 
-    fn string_end(&mut self) {}
+    fn string_end(&mut self, _cancelled: bool) {}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -492,7 +492,7 @@ impl Parser {
                 actions.osc_dispatch(&self.osc, self.ignore, byte == 0x07);
             }
             State::DcsPassthrough => actions.unhook(matches!(byte, 0x18 | 0x1a)),
-            State::String => actions.string_end(),
+            State::String => actions.string_end(matches!(byte, 0x18 | 0x1a)),
             _ => {}
         }
     }
@@ -712,7 +712,7 @@ mod tests {
         Unhook(bool),
         Start(StringKind),
         StringPut(Vec<u8>),
-        End,
+        End(bool),
     }
 
     use Action::{End, Execute, Print, Put, Start, StringPut, Unhook};
@@ -777,8 +777,8 @@ mod tests {
             }
         }
 
-        fn string_end(&mut self) {
-            self.0.push(End);
+        fn string_end(&mut self, cancelled: bool) {
+            self.0.push(End(cancelled));
         }
     }
 
@@ -1093,9 +1093,9 @@ mod tests {
             (S::OscString, 0x9c, S::OscString, vec![]),
             (S::OscString, 0xa9, S::OscString, vec![]),
             (S::String, b'\n', S::String, vec![string_put(b'\n')]),
-            (S::String, 0x18, S::Ground, vec![End, Execute(0x18)]),
-            (S::String, 0x1a, S::Ground, vec![End, Execute(0x1a)]),
-            (S::String, 0x1b, S::Escape, vec![End]),
+            (S::String, 0x18, S::Ground, vec![End(true), Execute(0x18)]),
+            (S::String, 0x1a, S::Ground, vec![End(true), Execute(0x1a)]),
+            (S::String, 0x1b, S::Escape, vec![End(false)]),
             (S::String, b'1', S::String, vec![string_put(b'1')]),
             (S::String, 0x7f, S::String, vec![]),
             (S::String, 0x9c, S::String, vec![string_put(0x9c)]),
@@ -1631,7 +1631,8 @@ mod tests {
     }
 
     // Exercises SOS, PM and APC strings: each is handed over with its
-    // kind, its payload, 0x9C included, and its end.
+    // kind, its payload, 0x9C included, and its end, which says whether
+    // CAN or SUB cancelled it.
     // Simulates a kitty graphics command, and strings cut by CAN.
     #[test]
     fn hands_over_sos_pm_and_apc_strings() {
@@ -1641,7 +1642,7 @@ mod tests {
             [
                 Start(StringKind::Apc),
                 StringPut(b"Gf=1;AAAA".to_vec()),
-                End,
+                End(false),
                 esc(b"", b'\\'),
             ]
         );
@@ -1651,14 +1652,14 @@ mod tests {
             [
                 Start(StringKind::Sos),
                 StringPut(b"a\x9cb".to_vec()),
-                End,
+                End(true),
                 Execute(0x18),
             ]
         );
         // An empty PM.
         assert_eq!(
             parse(b"\x1b^\x1b\\"),
-            [Start(StringKind::Pm), End, esc(b"", b'\\')]
+            [Start(StringKind::Pm), End(false), esc(b"", b'\\')]
         );
     }
 

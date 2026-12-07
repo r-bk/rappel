@@ -196,7 +196,7 @@ describe.
 - [x] Plan
 - [x] The size in pixels in the PTY
 - [x] The reports of the size in pixels
-- [ ] Cancelled strings passed up
+- [x] Cancelled strings passed up
 - [ ] The images kept by `rappel-vt`
 - [ ] The placements
 - [ ] The scene
