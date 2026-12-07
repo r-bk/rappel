@@ -1,6 +1,6 @@
 # Program resume through OSC 7577
 
-Status: in progress.
+Status: done.
 
 Step 5 of M9 (`docs/plans/agent-sequences.md`).
 
@@ -164,6 +164,8 @@ describe.
 
 ## To verify by hand
 
+Vision 21 leaves this check for later.
+
 - Copilot CLI comes back after `rappel restart`.
 
 ## Progress
@@ -174,4 +176,3 @@ describe.
 - [x] The resume command in the store
 - [x] The resume commands kept
 - [x] The programs resumed
-- [ ] Checked by hand with Copilot CLI
