@@ -829,15 +829,19 @@ rappel keeps that door open:
   ([instance.rs](https://github.com/gfx-rs/wgpu/blob/v30.0.1/wgpu-core/src/instance.rs#L570-L620)).
   `DRI_PRIME=1` or `MESA_VK_DEVICE_SELECT` picks another one.
 - **Passes**, in order:
-  1. cell backgrounds, with the selection and a block cursor already applied
+  1. images that go under the cell backgrounds, by their z-index in the
+     kitty graphics protocol
+  2. cell backgrounds, with the selection and a block cursor already applied
      as cell colors
-  2. graphs of the system monitor: anti-aliased lines over filled areas,
+  3. graphs of the system monitor: anti-aliased lines over filled areas,
      or cells
-  3. glyphs, as instanced quads, in the colors those cells now have
-  4. decorations: underline styles, strikethrough
-  5. cursor shapes that do not fill the cell: a beam, an underline, and the
+  4. images that go under the text
+  5. glyphs, as instanced quads, in the colors those cells now have
+  6. decorations: underline styles, strikethrough
+  7. images that go over the text
+  8. cursor shapes that do not fill the cell: a beam, an underline, and the
      hollow box of an unfocused window
-  6. UI primitives: rounded rectangles and shadows from signed distance
+  9. UI primitives: rounded rectangles and shadows from signed distance
      fields, and window button icons drawn in code
 - **Uploads:** only damaged rows go to the GPU.
 - **Glyph atlases:**

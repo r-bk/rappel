@@ -21,6 +21,7 @@ wgpu = { version = "31", default-features = false, features = [
 
 [dev-dependencies]
 rappel-unsafe = { path = "../rappel-unsafe", features = ["wayland"] }
+rappel-vt = { path = "../rappel-vt" }
 wayland-client.workspace = true
 wayland-server.workspace = true
 

@@ -8,7 +8,9 @@ use std::{
 };
 
 use rappel_text::{Bitmap, Format, GlyphKey};
-use rappel_ui::{Area, Corner, Decoration, LineStyle, Quadrant, Rect, Rgba, Row, Scene};
+use rappel_ui::{
+    Area, Corner, Decoration, ImageLayer, LineStyle, Quadrant, Rect, Rgba, Row, Scene,
+};
 
 use crate::{
     Correction, Error,
@@ -16,6 +18,7 @@ use crate::{
     errors::kind::*,
     faded,
     graphs::{self, Graphs},
+    images::Images,
     opacity, premultiplied,
     rows::{Draws, Held, INSTANCE_WORDS, Kind, Layer, Runs, Slots},
     window_frame::FramePass,
@@ -139,6 +142,7 @@ pub(crate) struct Gpu {
     color: Option<Pass>,
     shapes: Shapes,
     graphs: Option<Graphs>,
+    images: Option<Images>,
     frames: FramePass,
     slots: Slots,
     held: HashMap<(Part, u64), Held>,
@@ -303,6 +307,7 @@ impl Gpu {
             color: None,
             shapes,
             graphs: None,
+            images: None,
             frames,
             slots,
             held: HashMap::new(),
@@ -383,6 +388,14 @@ impl Gpu {
         if let Some(graphs) = self.graphs.as_mut() {
             let buffers = (&self.globals, self.slots.buffer());
             graphs.upload(&self.device, &self.queue, buffers);
+        }
+        if !scene.images.is_empty() && self.images.is_none() {
+            self.images = Some(Images::new(&self.device, self.target_format));
+        }
+        if let Some(images) = self.images.as_mut() {
+            let gpu = (&self.device, &self.queue);
+            let limits = (shift(scene), self.max_size);
+            images.prepare(gpu, &self.globals, scene.images, limits);
         }
         let ratios = self.correction.ratios();
         let globals: [f32; GLOBALS_FLOATS] = [
@@ -787,7 +800,11 @@ impl Gpu {
             let [x, y, width, height] = draws.clip;
             if width > 0 && height > 0 {
                 render.set_scissor_rect(x, y, width, height);
-                self.draw_runs(&mut render, &draws.rows);
+                self.draw_images(&mut render, ImageLayer::UnderBackgrounds);
+                self.draw_fills(&mut render, &draws.rows);
+                self.draw_images(&mut render, ImageLayer::UnderText);
+                self.draw_text(&mut render, &draws.rows);
+                self.draw_images(&mut render, ImageLayer::OverText);
                 self.shapes
                     .draw(&mut render, &self.shapes.cursor, &[draws.cursor]);
             }
@@ -802,10 +819,24 @@ impl Gpu {
     }
 
     fn draw_runs(&self, render: &mut wgpu::RenderPass<'_>, runs: &Runs) {
+        self.draw_fills(render, runs);
+        self.draw_text(render, runs);
+    }
+
+    fn draw_images(&self, render: &mut wgpu::RenderPass<'_>, layer: ImageLayer) {
+        if let Some(images) = &self.images {
+            images.draw(render, layer);
+        }
+    }
+
+    fn draw_fills(&self, render: &mut wgpu::RenderPass<'_>, runs: &Runs) {
         self.shapes.draw(render, &self.shapes.under, &runs.under);
         if let Some(graphs) = &self.graphs {
             graphs.draw(render, &runs.graphs);
         }
+    }
+
+    fn draw_text(&self, render: &mut wgpu::RenderPass<'_>, runs: &Runs) {
         let mut bound = None;
         for (kind, range) in &runs.glyphs {
             let pass = match kind {
