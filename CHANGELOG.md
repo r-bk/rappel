@@ -53,6 +53,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   also when sent in parts. A GIF shows its first frame. Text written
   over such an image takes the place of the part under it, and the rest
   of the image stays. A file sent to be downloaded is not saved.
+- **Terminfo capabilities.** rappel's terminfo entry tells programs how
+  to set the title of a tab, how to end overline and how to ask for the
+  device attributes of the terminal. To update an installed entry, run
+  `rappel terminfo install` again.
 
 ### Changed
 
