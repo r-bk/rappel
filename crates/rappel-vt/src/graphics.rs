@@ -652,39 +652,75 @@ impl Placement {
         (self.col..self.col + self.cols).contains(&col)
     }
 
-    fn cut_top(&mut self, count: usize) -> bool {
-        if count >= self.rows {
-            return false;
+    fn part(&self, rows: Range<usize>, cols: Range<usize>) -> Option<Placement> {
+        let rows = rows.start..rows.end.min(self.rows);
+        let cols = cols.start..cols.end.min(self.cols);
+        if rows.is_empty() || cols.is_empty() {
+            return None;
         }
-        let rows = count as f32;
-        let cut = (rows - self.cells.y).max(0.0);
-        if cut >= self.cells.height {
-            return false;
-        }
-        let part = self.source.height * cut / self.cells.height;
-        self.source.y += part;
-        self.source.height -= part;
-        self.cells.y = (self.cells.y - rows).max(0.0);
-        self.cells.height -= cut;
-        self.line += count as u64;
-        self.rows -= count;
-        true
+        let (x, source_x) = clip(
+            (self.cells.x, self.cells.width),
+            (self.source.x, self.source.width),
+            &cols,
+            self.cols,
+        )?;
+        let (y, source_y) = clip(
+            (self.cells.y, self.cells.height),
+            (self.source.y, self.source.height),
+            &rows,
+            self.rows,
+        )?;
+        Some(Placement {
+            line: self.line + rows.start as u64,
+            col: self.col + cols.start,
+            cols: cols.len(),
+            rows: rows.len(),
+            cells: ImageRect {
+                x: x.0,
+                y: y.0,
+                width: x.1,
+                height: y.1,
+            },
+            source: ImageRect {
+                x: source_x.0,
+                y: source_y.0,
+                width: source_x.1,
+                height: source_y.1,
+            },
+            ..*self
+        })
     }
+}
 
-    fn cut_bottom(&mut self, keep: usize) -> bool {
-        if keep >= self.rows {
-            return true;
+fn clip(
+    cells: (f32, f32),
+    source: (f32, f32),
+    kept: &Range<usize>,
+    whole: usize,
+) -> Option<((f32, f32), (f32, f32))> {
+    let ((mut at, mut len), (mut source_at, mut source_len)) = (cells, source);
+    if kept.start > 0 {
+        let from = kept.start as f32;
+        let cut = (from - at).max(0.0);
+        if cut >= len {
+            return None;
         }
-        let rows = keep as f32;
-        if self.cells.y >= rows {
-            return false;
-        }
-        let height = (rows - self.cells.y).min(self.cells.height);
-        self.source.height *= height / self.cells.height;
-        self.cells.height = height;
-        self.rows = keep;
-        true
+        let part = source_len * cut / len;
+        source_at += part;
+        source_len -= part;
+        at = (at - from).max(0.0);
+        len -= cut;
     }
+    if kept.end < whole {
+        let room = kept.len() as f32;
+        if at >= room {
+            return None;
+        }
+        let fit = (room - at).min(len);
+        source_len *= fit / len;
+        len = fit;
+    }
+    Some(((at, len), (source_at, source_len)))
 }
 
 pub(crate) struct At {
@@ -1212,15 +1248,25 @@ impl Graphics {
             }
             if up {
                 let cut = (region.start + count).saturating_sub(placement.line) as usize;
-                if cut > 0 && !placement.cut_top(cut) {
-                    return false;
+                if cut > 0 {
+                    let Some(kept) = placement.part(cut..placement.rows, 0..placement.cols) else {
+                        return false;
+                    };
+                    *placement = kept;
                 }
                 placement.line -= count;
                 return true;
             }
             placement.line += count;
-            placement.line < region.end
-                && placement.cut_bottom((region.end - placement.line) as usize)
+            if placement.line >= region.end {
+                return false;
+            }
+            let keep = (region.end - placement.line) as usize;
+            let Some(kept) = placement.part(0..keep, 0..placement.cols) else {
+                return false;
+            };
+            *placement = kept;
+            true
         });
     }
 
