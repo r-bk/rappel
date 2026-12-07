@@ -1,6 +1,7 @@
 use std::{
     fmt::{self, Write},
     io::{Cursor, Read},
+    num::NonZeroU64,
     ops::Range,
     str,
     sync::{
@@ -10,6 +11,14 @@ use std::{
 };
 
 use flate2::read::ZlibDecoder;
+use tiff::{
+    ColorType,
+    decoder::{Decoder as TiffDecoder, DecodingResult, Limits as TiffLimits},
+};
+use zune_jpeg::{
+    JpegDecoder,
+    zune_core::{colorspace::ColorSpace, options::DecoderOptions},
+};
 
 use crate::{osc::base64_into, reflow::Point};
 
@@ -49,13 +58,16 @@ enum Format {
     Rgb,
     Rgba,
     Png,
+    Jpeg,
+    Gif,
+    Tiff,
 }
 
 impl Format {
     fn channels(self) -> usize {
         match self {
             Format::Rgb => 3,
-            Format::Rgba | Format::Png => 4,
+            Format::Rgba | Format::Png | Format::Jpeg | Format::Gif | Format::Tiff => 4,
         }
     }
 }
@@ -351,6 +363,9 @@ fn pixels(image: PendingImage) -> Result<Vec<u8>, &'static str> {
             Ok(rgba(data, channels, area))
         }
         Format::Png => decode_png(data, width, height),
+        Format::Jpeg => decode_jpeg(&data, width, height),
+        Format::Gif => decode_gif(&data, width, height),
+        Format::Tiff => decode_tiff(&data, width, height),
     }
 }
 
@@ -410,6 +425,106 @@ fn decode_png(data: Vec<u8>, width: u32, height: u32) -> Result<Vec<u8>, &'stati
         buffer.copy_within(at * info.line_size..at * info.line_size + row, at * row);
     }
     Ok(rgba(buffer, channels, width as usize * height as usize))
+}
+
+fn decode_jpeg(data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, &'static str> {
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
+    let mut decoder = JpegDecoder::new_with_options(Cursor::new(data), options);
+    let pixels = decoder.decode().map_err(|_| NO_DECODE)?;
+    let info = decoder.info().ok_or(NO_DECODE)?;
+    let area = width as usize * height as usize;
+    if (u32::from(info.width), u32::from(info.height)) != (width, height) || pixels.len() < area * 3
+    {
+        return Err(NO_DECODE);
+    }
+    Ok(rgba(pixels, 3, area))
+}
+
+fn decode_gif(data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, &'static str> {
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let limit = NonZeroU64::new(QUOTA as u64).ok_or(NO_DECODE)?;
+    options.set_memory_limit(gif::MemoryLimit::Bytes(limit));
+    let mut decoder = options.read_info(data).map_err(|_| NO_DECODE)?;
+    if (u32::from(decoder.width()), u32::from(decoder.height())) != (width, height) {
+        return Err(NO_DECODE);
+    }
+    let frame = decoder
+        .read_next_frame()
+        .map_err(|_| NO_DECODE)?
+        .ok_or(NO_DECODE)?;
+    let (width, height) = (width as usize, height as usize);
+    let mut canvas = vec![0; width * height * 4];
+    let (left, top) = (usize::from(frame.left), usize::from(frame.top));
+    let row = usize::from(frame.width) * 4;
+    let shown = row.min(width.saturating_sub(left) * 4);
+    if shown > 0 {
+        let rows = frame.buffer.chunks_exact(row);
+        for (y, pixels) in rows.take(height.saturating_sub(top)).enumerate() {
+            let at = ((top + y) * width + left) * 4;
+            canvas[at..at + shown].copy_from_slice(&pixels[..shown]);
+        }
+    }
+    Ok(rgba(canvas, 4, width * height))
+}
+
+fn decode_tiff(data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, &'static str> {
+    let mut limits = TiffLimits::default();
+    limits.decoding_buffer_size = QUOTA;
+    let mut decoder = TiffDecoder::new(Cursor::new(data))
+        .map_err(|_| NO_DECODE)?
+        .with_limits(limits);
+    if decoder.dimensions().map_err(|_| NO_DECODE)? != (width, height) {
+        return Err(NO_DECODE);
+    }
+    let channels = match decoder.colortype().map_err(|_| NO_DECODE)? {
+        ColorType::Gray(8 | 16) => 1,
+        ColorType::GrayA(8 | 16) => 2,
+        ColorType::RGB(8 | 16) => 3,
+        ColorType::RGBA(8 | 16) => 4,
+        _ => return Err(NO_DECODE),
+    };
+    let samples = match decoder.read_image().map_err(|_| NO_DECODE)? {
+        DecodingResult::U8(samples) => samples,
+        DecodingResult::U16(samples) => samples.iter().map(|sample| (sample >> 8) as u8).collect(),
+        _ => return Err(NO_DECODE),
+    };
+    drop(decoder);
+    let area = width as usize * height as usize;
+    if samples.len() < area * channels {
+        return Err(NO_DECODE);
+    }
+    Ok(rgba(samples, channels, area))
+}
+
+fn sniff(data: &[u8]) -> Option<(Format, u32, u32)> {
+    if data.starts_with(PNG_SIGNATURE) {
+        let (width, height) = png_size(data, false)?;
+        return Some((Format::Png, width, height));
+    }
+    if data.starts_with(b"\xff\xd8\xff") {
+        let mut decoder = JpegDecoder::new(Cursor::new(data));
+        decoder.decode_headers().ok()?;
+        let info = decoder.info()?;
+        return Some((Format::Jpeg, u32::from(info.width), u32::from(info.height)));
+    }
+    if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+        let side = |at: usize| {
+            Some(u32::from(u16::from_le_bytes([
+                *data.get(at)?,
+                *data.get(at + 1)?,
+            ])))
+        };
+        return Some((Format::Gif, side(6)?, side(8)?));
+    }
+    if data.starts_with(b"II") || data.starts_with(b"MM") {
+        let (width, height) = TiffDecoder::new(Cursor::new(data))
+            .ok()?
+            .dimensions()
+            .ok()?;
+        return Some((Format::Tiff, width, height));
+    }
+    None
 }
 
 fn png_size(data: &[u8], compressed: bool) -> Option<(u32, u32)> {
@@ -524,6 +639,160 @@ impl Loading {
             self.base64.feed(bytes);
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Side {
+    Auto,
+    Cells(u32),
+    Pixels(u32),
+    Percent(u32),
+}
+
+impl Side {
+    fn parse(value: &[u8]) -> Side {
+        let side = if let Some(pixels) = value.strip_suffix(b"px") {
+            number(pixels).map(Side::Pixels)
+        } else if let Some(percent) = value.strip_suffix(b"%") {
+            number(percent).map(Side::Percent)
+        } else {
+            number(value).map(Side::Cells)
+        };
+        side.unwrap_or(Side::Auto)
+    }
+
+    fn pixels(self, cell: u16, cells: usize) -> Option<f64> {
+        let cell = f64::from(cell);
+        match self {
+            Side::Auto => None,
+            Side::Cells(count) => Some(f64::from(count) * cell),
+            Side::Pixels(pixels) => Some(f64::from(pixels)),
+            Side::Percent(percent) => {
+                Some(f64::from(percent.min(100)) * cells as f64 * cell / 100.0)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Args {
+    inline: bool,
+    width: Side,
+    height: Side,
+    keep_aspect: bool,
+    stay: bool,
+}
+
+impl Args {
+    fn parse(args: &[u8]) -> Args {
+        let mut parsed = Args {
+            inline: false,
+            width: Side::Auto,
+            height: Side::Auto,
+            keep_aspect: true,
+            stay: false,
+        };
+        for pair in args.split(|&byte| byte == b';') {
+            let Some(equals) = pair.iter().position(|&byte| byte == b'=') else {
+                continue;
+            };
+            let (key, value) = (&pair[..equals], &pair[equals + 1..]);
+            match key {
+                b"inline" => parsed.inline = value == b"1",
+                b"width" => parsed.width = Side::parse(value),
+                b"height" => parsed.height = Side::parse(value),
+                b"preserveAspectRatio" => parsed.keep_aspect = value != b"0",
+                b"doNotMoveCursor" => parsed.stay = value == b"1",
+                _ => {}
+            }
+        }
+        parsed
+    }
+
+    fn fit(&self, width: u32, height: u32, cell: (u16, u16), at: &At) -> Option<Geometry> {
+        let (image_width, image_height) = (f64::from(width), f64::from(height));
+        let within = |room_width: f64, room_height: f64| {
+            if room_width / image_width <= room_height / image_height {
+                (room_width, room_width * image_height / image_width)
+            } else {
+                (room_height * image_width / image_height, room_height)
+            }
+        };
+        let given = (
+            self.width.pixels(cell.0, at.cols),
+            self.height.pixels(cell.1, at.rows),
+        );
+        let (shown_width, shown_height) = match given {
+            (None, None) => {
+                let area_width = at.cols as f64 * f64::from(cell.0);
+                let area_height = at.rows as f64 * f64::from(cell.1);
+                if image_width <= area_width && image_height <= area_height {
+                    (image_width, image_height)
+                } else {
+                    within(area_width, area_height)
+                }
+            }
+            (Some(shown_width), None) => (shown_width, shown_width * image_height / image_width),
+            (None, Some(shown_height)) => (shown_height * image_width / image_height, shown_height),
+            (Some(shown_width), Some(shown_height)) if self.keep_aspect => {
+                within(shown_width, shown_height)
+            }
+            (Some(shown_width), Some(shown_height)) => (shown_width, shown_height),
+        };
+        let (cols, rows) = (
+            shown_width / f64::from(cell.0),
+            shown_height / f64::from(cell.1),
+        );
+        let cells = 1.0..=f64::from(MAX_CELLS);
+        if !cells.contains(&cols.ceil()) || !cells.contains(&rows.ceil()) {
+            return None;
+        }
+        Some(Geometry {
+            cols: cols.ceil() as usize,
+            rows: rows.ceil() as usize,
+            cells: ImageRect {
+                x: 0.0,
+                y: 0.0,
+                width: cols as f32,
+                height: rows as f32,
+            },
+            source: ImageRect {
+                x: 0.0,
+                y: 0.0,
+                width: width as f32,
+                height: height as f32,
+            },
+        })
+    }
+}
+
+struct File {
+    args: Args,
+    base64: Base64,
+}
+
+impl File {
+    fn new(args: &[u8]) -> File {
+        File {
+            args: Args::parse(args),
+            base64: Base64::new(None),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Iterm {
+    File,
+    Multipart,
+    Part,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Inline {
+    pub(crate) cols: usize,
+    pub(crate) rows: usize,
+    pub(crate) stay: bool,
 }
 
 enum Apc {
@@ -744,6 +1013,7 @@ struct Image {
     pixels: Option<Arc<Pixels>>,
     reply: Option<(Reply, usize)>,
     placements: Vec<Placement>,
+    bound: bool,
 }
 
 impl Image {
@@ -892,20 +1162,23 @@ impl Store {
         self.images.iter().flat_map(|image| &image.placements)
     }
 
-    fn retain_placements(&mut self, mut keep: impl FnMut(&mut Placement) -> bool) {
-        for image in &mut self.images {
-            let before = image.placements.len();
+    fn retain_placements(
+        &mut self,
+        pending: &mut Vec<PendingImage>,
+        mut keep: impl FnMut(&mut Placement) -> bool,
+    ) {
+        self.retain_images(pending, |image| {
             image.placements.retain_mut(&mut keep);
-            self.used -= (before - image.placements.len()) * PLACEMENT_COST;
-        }
+            !(image.bound && image.placements.is_empty())
+        });
     }
 
-    fn prune(&mut self, first: u64) {
+    fn prune(&mut self, first: u64, pending: &mut Vec<PendingImage>) {
         if first <= self.pruned {
             return;
         }
         self.pruned = first;
-        self.retain_placements(|placement| placement.end() > first);
+        self.retain_placements(pending, |placement| placement.end() > first);
     }
 
     fn delete_placements(
@@ -915,6 +1188,9 @@ impl Store {
         mut hit: impl FnMut(&Placement) -> bool,
     ) {
         self.retain_images(pending, |image| {
+            if image.bound {
+                return true;
+            }
             let before = image.placements.len();
             image.placements.retain(|placement| !hit(placement));
             !(free && before > 0 && image.placements.is_empty())
@@ -929,7 +1205,7 @@ impl Store {
         mut target: impl FnMut(&Image) -> bool,
     ) {
         self.retain_images(pending, |image| {
-            if !target(image) {
+            if image.bound || !target(image) {
                 return true;
             }
             let before = image.placements.len();
@@ -953,6 +1229,9 @@ impl Store {
 pub(crate) struct Graphics {
     apc: Option<Apc>,
     loading: Option<Loading>,
+    iterm: Option<Iterm>,
+    file: Option<File>,
+    multipart: Option<File>,
     screens: [Store; 2],
     pending: Vec<PendingImage>,
     queries: Vec<Query>,
@@ -1006,6 +1285,114 @@ impl Graphics {
             return None;
         }
         self.run(at, replies)
+    }
+
+    pub(crate) fn iterm_start(&mut self, string: &[u8]) {
+        let (key, value) = match string.iter().position(|&byte| byte == b'=') {
+            Some(equals) => (&string[..equals], &string[equals + 1..]),
+            None => (string, &string[string.len()..]),
+        };
+        self.iterm = match key {
+            b"File" => value.iter().position(|&byte| byte == b':').map(|colon| {
+                let mut file = File::new(&value[..colon]);
+                file.base64.feed(&value[colon + 1..]);
+                self.file = Some(file);
+                Iterm::File
+            }),
+            b"MultipartFile" => {
+                self.multipart = Some(File::new(value));
+                Some(Iterm::Multipart)
+            }
+            b"FilePart" => self.multipart.as_mut().map(|file| {
+                file.base64.feed(value);
+                Iterm::Part
+            }),
+            b"FileEnd" => Some(Iterm::End),
+            _ => None,
+        };
+    }
+
+    pub(crate) fn iterm_put(&mut self, bytes: &[u8]) {
+        let file = match self.iterm {
+            Some(Iterm::File) => &mut self.file,
+            Some(Iterm::Part) => &mut self.multipart,
+            _ => return,
+        };
+        if let Some(file) = file {
+            file.base64.feed(bytes);
+        }
+    }
+
+    pub(crate) fn iterm_end(&mut self, cancelled: bool, at: &At) -> Option<Inline> {
+        let iterm = self.iterm.take()?;
+        let file = match iterm {
+            Iterm::File => self.file.take(),
+            Iterm::End => self.multipart.take(),
+            Iterm::Multipart | Iterm::Part => None,
+        };
+        if cancelled {
+            if iterm != Iterm::File {
+                self.multipart = None;
+            }
+            return None;
+        }
+        self.show_file(file?, at)
+    }
+
+    fn show_file(&mut self, file: File, at: &At) -> Option<Inline> {
+        let File { args, mut base64 } = file;
+        base64.finish();
+        if !args.inline || base64.failure.is_some() {
+            return None;
+        }
+        let data = base64.data;
+        let (format, width, height) = sniff(&data)?;
+        if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+            return None;
+        }
+        let size = width as usize * height as usize * 4 + IMAGE_COST;
+        if size + PLACEMENT_COST > QUOTA {
+            return None;
+        }
+        let geometry = args.fit(width, height, at.cell?, at)?;
+        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
+        let image = Image {
+            serial,
+            id: 0,
+            number: 0,
+            width,
+            height,
+            size,
+            pixels: None,
+            reply: None,
+            placements: vec![Placement {
+                id: 0,
+                line: at.line + at.row as u64,
+                col: at.col,
+                cols: geometry.cols,
+                rows: geometry.rows,
+                z: 0,
+                cells: geometry.cells,
+                source: geometry.source,
+            }],
+            bound: true,
+        };
+        let store = &mut self.screens[at.screen];
+        store.prune(at.first, &mut self.pending);
+        store.add(image, &mut self.pending);
+        self.pending.push(PendingImage {
+            serial,
+            format,
+            compressed: false,
+            width,
+            height,
+            data,
+        });
+        Some(Inline {
+            cols: geometry.cols,
+            rows: geometry.rows,
+            stay: args.stay,
+        })
     }
 
     fn begin(&mut self, control: &[u8]) {
@@ -1118,7 +1505,7 @@ impl Graphics {
             return Ok(None);
         }
         let store = &mut self.screens[at.screen];
-        store.prune(at.first);
+        store.prune(at.first, &mut self.pending);
         if command.id != 0 {
             store.remove_id(command.id, &mut self.pending);
         } else if command.number != 0 {
@@ -1135,6 +1522,7 @@ impl Graphics {
             pixels: None,
             reply: reply.heard().then_some((reply, held)),
             placements: Vec::new(),
+            bound: false,
         };
         let moved = geometry.and_then(|geometry| image.place(&command, geometry, at));
         store.add(image, &mut self.pending);
@@ -1240,7 +1628,7 @@ impl Graphics {
         count: usize,
     ) {
         let count = (count as u64).min(region.end - region.start);
-        self.screens[screen].retain_placements(|placement| {
+        self.screens[screen].retain_placements(&mut self.pending, |placement| {
             let inside = (region.start..region.end).contains(&placement.line)
                 && (open || placement.end() <= region.end);
             if !inside {
@@ -1271,7 +1659,7 @@ impl Graphics {
     }
 
     pub(crate) fn hold_below(&mut self, screen: usize, start: u64, end: u64, count: u64) {
-        self.screens[screen].retain_placements(|placement| {
+        self.screens[screen].retain_placements(&mut self.pending, |placement| {
             if placement.line >= start && placement.end() > end {
                 placement.line += count;
             }
@@ -1289,8 +1677,11 @@ impl Graphics {
     }
 
     pub(crate) fn clear_history(&mut self, screen: usize, line: u64) {
-        self.screens[screen]
-            .delete_placements(true, &mut self.pending, |placement| placement.end() <= line);
+        self.screens[screen].retain_images(&mut self.pending, |image| {
+            let before = image.placements.len();
+            image.placements.retain(|placement| placement.end() > line);
+            !(before > 0 && image.placements.is_empty())
+        });
     }
 
     pub(crate) fn anchors(&self, screen: usize, start: u64, out: &mut Vec<Point>) {
@@ -1306,7 +1697,7 @@ impl Graphics {
 
     pub(crate) fn reanchor(&mut self, screen: usize, start: u64, end: u64, points: &[Point]) {
         let mut points = points.iter();
-        self.screens[screen].retain_placements(|placement| {
+        self.screens[screen].retain_placements(&mut self.pending, |placement| {
             if placement.line < start {
                 return true;
             }
@@ -1329,7 +1720,7 @@ impl Graphics {
     ) {
         out.clear();
         let store = &mut self.screens[screen];
-        store.prune(first);
+        store.prune(first, &mut self.pending);
         for image in &store.images {
             let Some(pixels) = &image.pixels else {
                 continue;
@@ -1435,6 +1826,9 @@ impl Graphics {
 
     pub(crate) fn reset(&mut self) {
         self.loading = None;
+        self.iterm = None;
+        self.file = None;
+        self.multipart = None;
         self.pending.clear();
         self.queries.clear();
         self.screens.iter_mut().for_each(Store::clear);
@@ -1466,6 +1860,7 @@ mod tests {
             pixels: None,
             reply: None,
             placements: if placed { vec![placement] } else { Vec::new() },
+            bound: false,
         }
     }
 

@@ -223,10 +223,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   takes the lock only briefly: to encode keys and pastes, handle the
   pointer, take the selected text, set the focus and the visibility,
   resize the grid, read the state of the thread and take snapshots.
-- The IO thread decodes the images of the kitty graphics protocol that a
-  read completes once it has let the lock go, and hands them back to the
-  terminal under the lock before it queues the replies, since the replies
-  to what follows an image wait for it.
+- The IO thread decodes the images of the kitty graphics protocol and of
+  iTerm2 that a read completes once it has let the lock go, and hands them
+  back to the terminal under the lock before it queues the replies, since
+  the replies to what follows an image wait for it.
 - The grid of the tabs (`Grid` in `io.rs`) holds the size of a cell in
   device pixels with the columns and the rows. Each terminal gets it, and
   its PTY the size of the text area in device pixels, so a change of

@@ -8,15 +8,22 @@ publish.workspace = true
 
 [dependencies]
 flate2 = "1.1"
+gif = { version = "0.14", default-features = false, features = ["std"] }
 memchr = "2.8"
 png.workspace = true
 regex = "1.13"
+tiff = { version = "0.11", default-features = false, features = [
+    "deflate",
+    "jpeg",
+    "lzw",
+] }
 unicode-bidi = { version = "0.3", default-features = false, features = [
     "hardcoded-data",
 ] }
 unicode-joining-type = "1.0"
 unicode-segmentation = "1.13"
 unicode-width = { version = "0.2", default-features = false }
+zune-jpeg = "0.5"
 
 [dev-dependencies]
 divan = "0.1"

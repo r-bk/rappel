@@ -287,15 +287,16 @@ at 48 KiB.
     - each image anonymous in the store of its screen, with a placement
       at z-index 0 over the cells it covers. It scrolls, reflows, counts
       in the quota and goes with ED 2, ED 3, RIS and the alternate screen
-      as kitty's images do, but no command of kitty's protocol deletes it
+      as kitty's images do, but no command of kitty's protocol deletes it,
+      and once no cell shows it, it is freed
     - the cells under the image on the screen are erased
     - the cursor ends on the last row of the image, in the column after
       it, or in the last column with a pending wrap when the image
       reaches the right edge, as after text. `doNotMoveCursor=1` leaves it
       in place
     - the parts of a multipart file are one base64 string, cut anywhere.
-      A new `MultipartFile` drops an unfinished one, and so does a part
-      that CAN or SUB cuts. A part without one is ignored
+      A new `MultipartFile` drops an unfinished one, and so do RIS and a
+      part that CAN or SUB cuts. A part without one is ignored
 16. **vt: remove the parts of iTerm2 images that text covers.** Text, an
     erase, ICH, DCH, DECALN and a new iTerm2 image remove from an iTerm2
     image the part in the cells that they change, and leave the rest of
@@ -405,7 +406,7 @@ describe.
 - [x] iTerm2: base64 loading extracted
 - [x] iTerm2: clipping of placements extracted
 - [x] iTerm2: long OSC strings streamed
-- [ ] iTerm2: the images
+- [x] iTerm2: the images
 - [ ] iTerm2: the parts under text removed
 - [ ] iTerm2: changelog
 - [ ] iTerm2: checked by hand

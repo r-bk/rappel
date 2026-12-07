@@ -48,12 +48,13 @@ it.
   another set. The binary checks them, since it holds the token, and
   they wait in the queue only once it asks for them, so that a tab
   without a token spends nothing on them.
-- The terminal keeps the images of the kitty graphics protocol for each
-  screen, under a quota of 128 MiB (`Graphics` in `graphics.rs`). The
-  quota counts 4 bytes a pixel, `IMAGE_COST` for each image and
-  `PLACEMENT_COST` for each placement, so that it bounds their number
-  too. Under the lock it reads only the size of an image, from its keys
-  or from the header of its PNG. The binary takes the data with
+- The terminal keeps the images of the kitty graphics protocol and the
+  inline images of iTerm2 for each screen, under a quota of 128 MiB
+  (`Graphics` in `graphics.rs`). The quota counts 4 bytes a pixel,
+  `IMAGE_COST` for each image and `PLACEMENT_COST` for each placement, so
+  that it bounds their number too. Under the lock it reads only the size
+  of an image, from its keys or from the header of its PNG, JPEG, GIF or
+  TIFF. The binary takes the data with
   `take_pending_images`, decodes it outside the lock with
   `PendingImage::decode`, and hands the result back with
   `put_decoded_image`, which replies to the program. A query takes the
@@ -61,6 +62,10 @@ it.
   holds back the replies that came after the image, so that they keep
   the order of the sequences. An image dropped in the meantime drops its
   data and its reply, and its result is ignored.
+- An image of iTerm2 is bound to its cells (`bound` on `Image`): it has
+  no id, no command of kitty's protocol deletes it, and it goes with its
+  last placement. So every path that drops placements goes through
+  `retain_images`, which frees it and drops its data.
 - A placement of an image is anchored at the line of its first row, the
   line number that the selection uses on the primary screen and the row
   on the alternate one, so a scroll of the whole primary screen moves no
