@@ -925,7 +925,12 @@ mod tests {
     fn takes_an_owner_only_in_the_session_of_the_tab() {
         // The shell of a tab is in the session that its pid names.
         let env = [("SHELL", "/bin/sh"), ("PATH", "/usr/bin:/bin")];
-        let size = rappel_pty::Size { cols: 80, rows: 24 };
+        let size = rappel_pty::Size {
+            cols: 80,
+            rows: 24,
+            width: 0,
+            height: 0,
+        };
         let shell = rappel_pty::Shell::spawn(
             env.map(|(name, value)| (name.into(), value.into())),
             size,

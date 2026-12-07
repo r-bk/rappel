@@ -14,9 +14,15 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     pipe::{PipeFlags, pipe_with},
     process::{Pid, PidfdFlags, pidfd_open},
+    termios::tcgetwinsize,
 };
 
-const SIZE: Size = Size { cols: 80, rows: 24 };
+const SIZE: Size = Size {
+    cols: 80,
+    rows: 24,
+    width: 800,
+    height: 480,
+};
 const TIMEOUT: Duration = Duration::from_secs(10);
 const KILL: i32 = 9;
 
@@ -85,14 +91,17 @@ fn expect(shell: &Shell, needle: &str) {
 }
 
 // Exercises the start of a shell. Simulates a shell that asks its terminal
-// for its size.
+// for its size, and a program that reads the size in pixels.
 #[test]
 fn the_shell_starts_on_a_pty_of_the_given_size() {
-    // Start /bin/sh on a PTY of 80 columns and 24 rows.
+    // Start /bin/sh on a PTY of 80 columns and 24 rows, 800 by 480 pixels.
     let shell = spawn();
     // Print the size of the terminal, rows first.
     type_line(&shell, r#"echo "<$(stty size)>""#);
     expect(&shell, "<24 80>");
+    // Read the size in pixels from the window size of the PTY.
+    let size = tcgetwinsize(shell.master()).unwrap();
+    assert_eq!((size.ws_xpixel, size.ws_ypixel), (800, 480));
 }
 
 // Exercises the foreground of the PTY: the shell holds it at its prompt,
@@ -127,16 +136,21 @@ fn tells_whether_the_shell_holds_the_foreground() {
 #[test]
 fn a_resize_reaches_the_shell() {
     let shell = spawn();
-    // Give the PTY 100 columns and 30 rows.
+    // Give the PTY 100 columns and 30 rows, 1000 by 600 pixels.
     shell
         .resize(Size {
             cols: 100,
             rows: 30,
+            width: 1000,
+            height: 600,
         })
         .unwrap();
     // Check that the shell sees the new size.
     type_line(&shell, r#"echo "<$(stty size)>""#);
     expect(&shell, "<30 100>");
+    // Check the new size in pixels too.
+    let size = tcgetwinsize(shell.master()).unwrap();
+    assert_eq!((size.ws_xpixel, size.ws_ypixel), (1000, 600));
 }
 
 // Exercises the modes of a new PTY. Simulates a shell that reads them, as
