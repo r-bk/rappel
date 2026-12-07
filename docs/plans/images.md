@@ -232,4 +232,4 @@ describe.
 - [x] The scene
 - [x] The drawing
 - [x] The binary
-- [ ] Checked by hand
+- [x] Checked by hand
