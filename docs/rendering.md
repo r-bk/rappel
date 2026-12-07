@@ -871,7 +871,8 @@ classDiagram
   whose corners may be round, so that it can fill a card with round
   corners.
 - `images` are the images that programs show through the kitty graphics
-  protocol (`docs/plans/images.md`), in the order of their z-index. Each
+  protocol and iTerm2's inline images (`docs/plans/images.md`), in the
+  order of their z-index. Each
   one is a rectangle of the frame, the part of the image that shows in
   it, and its layer: under the cell backgrounds, between them and the
   text, or over the text. The pixels stay where `rappel-vt` decoded them,
@@ -1430,9 +1431,10 @@ flowchart LR
   ([FairMutex](https://docs.rs/parking_lot/0.13.0/parking_lot/type.FairMutex.html),
   [fairness](https://docs.rs/parking_lot/0.13.0/parking_lot/type.Mutex.html#fairness)).
 - **Images decode outside the lock.** The IO thread takes the images of
-  the kitty graphics protocol that a read completed, lets the lock go
-  while it decodes their pixels, then hands them back to the terminal
-  (`PendingImage::decode`), so that a large image holds up no frame.
+  the kitty graphics protocol and of iTerm2 that a read completed, lets
+  the lock go while it decodes their pixels, then hands them back to the
+  terminal (`PendingImage::decode`), so that a large image holds up no
+  frame.
 - **Keys do not wait for a frame.** The main thread encodes a key press and
   queues it for the IO thread at once.
 - **A search reads the scrollback in batches.** The main thread compiles

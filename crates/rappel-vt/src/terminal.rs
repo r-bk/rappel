@@ -5,7 +5,7 @@ use crate::{
     cluster::{self, Chars, Class, Clusters, MAX_CLUSTER_CHARS},
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
-    graphics::{At, DecodedImage, Graphics, PendingImage},
+    graphics::{At, DecodedImage, Graphics, Inline, PendingImage},
     grid::{Grid, split_wide},
     keys::{self, FlagStack, Key, KeyEvent, KeyModes, KeypadKey},
     links::{self, Links},
@@ -1613,6 +1613,34 @@ impl State {
         }
     }
 
+    fn end_iterm(&mut self, cancelled: bool) {
+        let at = self.images_at();
+        if let Some(inline) = self.graphics.iterm_end(cancelled, &at) {
+            self.put_inline(inline);
+        }
+    }
+
+    fn put_inline(&mut self, inline: Inline) {
+        let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
+        let end = col.saturating_add(inline.cols);
+        let rows = row..row.saturating_add(inline.rows).min(self.rows);
+        let (grid, clusters) = self.grid_and_clusters();
+        for row in rows {
+            grid.erase(row, col, end, erased, clusters);
+        }
+        if inline.stay {
+            return;
+        }
+        self.index_through_image(inline.rows.saturating_sub(1));
+        if end < self.cols {
+            self.cursor.col = end;
+            self.cursor.wrap_next = false;
+        } else {
+            self.cursor.col = self.cols - 1;
+            self.cursor.wrap_next = self.modes.autowrap;
+        }
+    }
+
     fn carriage_return(&mut self) {
         self.cursor.col = 0;
         self.cursor.wrap_next = false;
@@ -2254,8 +2282,19 @@ impl Actions for State {
         }
     }
 
-    fn osc_start(&mut self, _string: &[u8]) {
+    fn osc_start(&mut self, string: &[u8]) {
         self.end_text();
+        if let (b"1337", Some(rest)) = split_part(string) {
+            self.graphics.iterm_start(rest);
+        }
+    }
+
+    fn osc_put(&mut self, bytes: &[u8]) {
+        self.graphics.iterm_put(bytes);
+    }
+
+    fn osc_end(&mut self, cancelled: bool) {
+        self.end_iterm(cancelled);
     }
 
     fn osc_dispatch(&mut self, string: &[u8], bell_terminated: bool) {
@@ -2303,6 +2342,10 @@ impl Actions for State {
                 if let Some((host, path)) = osc::file_uri(rest) {
                     self.push_event(Event::WorkingDirectory { host, path });
                 }
+            }
+            (b"1337", _) => {
+                self.graphics.iterm_start(rest);
+                self.end_iterm(false);
             }
             _ => {}
         }

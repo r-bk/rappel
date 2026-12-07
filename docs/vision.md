@@ -28,15 +28,15 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 | Shell integration | Working directory (OSC 7), prompt marks (OSC 133), hyperlinks (OSC 8)                                                                                                                                                                                        | 11, 12      |
 | Clipboard         | OSC 52 writes, primary selection, bracketed paste                                                                                                                                                                                                            | 11, 18      |
 | Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress and OSC 7501 program status on the tab, the bell as a desktop notification while hidden                                                                                                            | 5.5         |
-| Output            | True color, styled and colored underlines, synchronized output (mode 2026), images through the kitty graphics protocol                                                                                                                                       | 7, 11       |
+| Output            | True color, styled and colored underlines, synchronized output (mode 2026), images through the kitty graphics protocol and iTerm2's inline images                                                                                                            | 7, 11       |
 | Dark and light    | Follows the system live, and tells programs through OSC 4, OSC 10/11 and mode 2031                                                                                                                                                                           | 14.1        |
 | Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, presentation-time, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                                                | 8.1         |
 | Desktop           | The Settings portal (theme, accent, contrast, reduced motion, fonts), the GlobalShortcuts portal, a systemd scope per tab                                                                                                                                    | 8.5, 12, 14 |
 | Built in          | A GPU-drawn system monitor: CPU, memory, network, disk                                                                                                                                                                                                       | 13          |
 | Safety            | Rust, with unsafe code confined to one small crate. Dependencies checked for licenses and security advisories                                                                                                                                                | 6.3, 18     |
 
-Planned later: iTerm2's inline images, screen reader support through
-AccessKit, and splits (21).
+Planned later: screen reader support through AccessKit, and splits
+(21).
 
 ## 2. Principles
 
@@ -1067,7 +1067,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
     numbers, as xterm does, and ignores the rest.
   - An OSC string reaches its handler whole, up to 64 KiB, and a longer
     one in pieces. DCS, SOS, PM and APC payloads reach rappel too, and
-    APC carries the kitty graphics protocol (`docs/plans/images.md`).
+    APC carries the kitty graphics protocol, as OSC 1337 carries the
+    inline images of iTerm2 (`docs/plans/images.md`).
   - rappel dispatches control sequences itself, which keeps the kitty
     keyboard protocol, mode 2027 and the other extensions under its own
     control.
@@ -1080,7 +1081,9 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - kitty keyboard protocol
   - kitty graphics protocol: images sent in the sequences, and their
     placements (`docs/plans/images.md`)
-  - OSC 0, 2, 7, 8, 9, 22, 52, 133, 777
+  - iTerm2's inline images: files in PNG, JPEG, GIF and TIFF, whole or in
+    parts (`docs/plans/images.md`)
+  - OSC 0, 2, 7, 8, 9, 22, 52, 133, 777, 1337
   - OSC 7577 program resume (5.3)
   - OSC 4 palette queries, OSC 10 and 11 color queries, and mode 2031 dark
     and light notifications (14.1)
@@ -1533,9 +1536,11 @@ about 20 s after it starts in a session of the harness, a time that the
 - Pasted text is sanitized, and bracketed paste is honored.
 - OSC 8 links open only on Ctrl+click, and only for allowed schemes.
 - The D-Bus interface lives on the user's session bus only.
-- A program may place images over the text (kitty graphics protocol),
-  which can hide or fake what the screen shows, such as a prompt. No
-  setting turns them off.
+- A program may place images over the text (kitty graphics protocol,
+  iTerm2's inline images), which can hide or fake what the screen shows,
+  such as a prompt. No setting turns them off. Their files are decoded
+  by Rust crates outside the lock, under a quota of 128 MiB of pixels a
+  screen.
 - Dependencies are checked against the RustSec advisory database.
 
 ## 19. Accessibility
