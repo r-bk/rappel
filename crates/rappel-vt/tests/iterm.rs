@@ -83,6 +83,14 @@ fn cells(term: &mut Terminal) -> Vec<ImageRect> {
         .collect()
 }
 
+fn sources(term: &mut Terminal) -> Vec<ImageRect> {
+    snapshot(term)
+        .images()
+        .iter()
+        .map(|image| image.source)
+        .collect()
+}
+
 fn pixels(term: &mut Terminal) -> Vec<Vec<u8>> {
     snapshot(term)
         .images()
@@ -407,4 +415,178 @@ fn an_image_that_no_cell_shows_is_freed() {
     let mut term = screen(8, 4);
     term.advance(format!("{}\r\n\n\n\n", file("inline=1", &red(10, 20))).as_bytes());
     assert_eq!(decode(&mut term), 1);
+}
+
+// Exercises text over an image of iTerm2: the part under the cells it
+// writes goes, and the rest stays in pieces above, left, right and below,
+// each showing its own part of the image.
+// Simulates a shell that prints over an image that `imgcat` showed.
+#[test]
+fn text_removes_the_part_of_an_image_under_it() {
+    // Show an image of 4 columns and 3 rows, then write two letters in
+    // the middle of its second row.
+    let mut term = screen(8, 4);
+    term.advance(file("inline=1", &red(40, 60)).as_bytes());
+    decode(&mut term);
+    term.advance(b"\x1b[2;2Hab");
+    assert_eq!(
+        cells(&mut term),
+        [
+            rect(0.0, 0.0, 4.0, 1.0),
+            rect(0.0, 1.0, 1.0, 1.0),
+            rect(3.0, 1.0, 1.0, 1.0),
+            rect(0.0, 2.0, 4.0, 1.0),
+        ]
+    );
+    assert_eq!(
+        sources(&mut term),
+        [
+            rect(0.0, 0.0, 40.0, 20.0),
+            rect(0.0, 20.0, 10.0, 20.0),
+            rect(30.0, 20.0, 10.0, 20.0),
+            rect(0.0, 40.0, 40.0, 20.0),
+        ]
+    );
+}
+
+// Exercises the erases and edits over an image of iTerm2: each removes the
+// part in the cells it changes, ICH, DCH and insert mode up to the end of
+// the row, since they move its cells.
+// Simulates a shell that edits its command line over an image, and a
+// full-screen program that clears parts of the screen.
+#[test]
+fn erases_and_edits_remove_the_part_under_them() {
+    let above = rect(0.0, 0.0, 4.0, 1.0);
+    let left = rect(0.0, 1.0, 1.0, 1.0);
+    let below = rect(0.0, 2.0, 4.0, 1.0);
+    // Each sequence, sent at row 2 and column 2, and the pieces left.
+    let cases = [
+        ("\x1b[K", vec![above, left, below]),
+        ("\x1b[1K", vec![above, rect(2.0, 1.0, 2.0, 1.0), below]),
+        ("\x1b[2K", vec![above, below]),
+        (
+            "\x1b[2X",
+            vec![above, left, rect(3.0, 1.0, 1.0, 1.0), below],
+        ),
+        ("\x1b[@", vec![above, left, below]),
+        ("\x1b[P", vec![above, left, below]),
+        ("\x1b[4hx", vec![above, left, below]),
+        ("\x1b[J", vec![above, left]),
+        ("\x1b[1J", vec![rect(2.0, 1.0, 2.0, 1.0), below]),
+        ("\x1b#8", vec![]),
+    ];
+    for (sequence, pieces) in cases {
+        // Show an image of 4 columns and 3 rows, then send the sequence.
+        let mut term = screen(8, 4);
+        term.advance(file("inline=1", &red(40, 60)).as_bytes());
+        decode(&mut term);
+        term.advance(format!("\x1b[2;2H{sequence}").as_bytes());
+        assert_eq!(cells(&mut term), pieces, "{sequence:?}");
+    }
+}
+
+// Exercises an image of iTerm2 over another: the new one takes the cells
+// of the old one, which keeps the rest, while an image of kitty under text
+// stays whole.
+// Simulates chafa drawing images over each other, and a program of kitty's
+// protocol whose image text covers.
+#[test]
+fn a_new_image_removes_the_part_of_an_old_one_under_it() {
+    // An image of 4 columns and 3 rows, then one of 2 columns and 1 row
+    // at row 2 and column 3.
+    let mut term = screen(8, 4);
+    term.advance(file("inline=1", &red(40, 60)).as_bytes());
+    term.advance(format!("\x1b[2;3H{}", file("inline=1", &red(20, 20))).as_bytes());
+    decode(&mut term);
+    assert_eq!(
+        cells(&mut term),
+        [
+            rect(0.0, 0.0, 4.0, 1.0),
+            rect(0.0, 1.0, 2.0, 1.0),
+            rect(0.0, 2.0, 4.0, 1.0),
+            rect(2.0, 1.0, 2.0, 1.0),
+        ]
+    );
+    // An image of kitty's protocol, then text over it.
+    let mut term = screen(8, 4);
+    let kitty = format!("\x1b_Ga=T,f=100;{}\x1b\\", base64(&red(20, 20)));
+    term.advance(format!("{kitty}\x1b[Hab").as_bytes());
+    decode(&mut term);
+    assert_eq!(cells(&mut term), [rect(0.0, 0.0, 2.0, 1.0)]);
+}
+
+// Exercises the scrolls that move only some lines: an image of iTerm2 is
+// first cut at the margins of the region, and at the bottom margin of a
+// scroll into the scrollback, so that its part outside them stays with
+// the text there.
+// Simulates a full-screen program that scrolls a region over an image,
+// and a shell under a status line held by a bottom margin.
+#[test]
+fn scrolls_within_margins_cut_an_image_at_them() {
+    let tall = file("inline=1", &red(10, 80));
+    // An image of 4 rows from row 1 across the top margin of a region of
+    // rows 2 to 5, then SU.
+    let mut term = screen(8, 6);
+    term.advance(format!("{tall}\x1b[2;5r\x1b[S").as_bytes());
+    decode(&mut term);
+    assert_eq!(
+        cells(&mut term),
+        [rect(0.0, 0.0, 1.0, 1.0), rect(0.0, 1.0, 1.0, 2.0)]
+    );
+    assert_eq!(
+        sources(&mut term),
+        [rect(0.0, 0.0, 10.0, 20.0), rect(0.0, 40.0, 10.0, 40.0)]
+    );
+    // On the alternate screen, which has no scrollback, an image of 4 rows
+    // from row 1 across the bottom margin of a region of rows 1 to 3, then
+    // SU.
+    let mut term = screen(8, 6);
+    term.advance(format!("\x1b[?1049h{tall}\x1b[1;3r\x1b[S").as_bytes());
+    decode(&mut term);
+    assert_eq!(
+        cells(&mut term),
+        [rect(0.0, 0.0, 1.0, 2.0), rect(0.0, 3.0, 1.0, 1.0)]
+    );
+    assert_eq!(
+        sources(&mut term),
+        [rect(0.0, 20.0, 10.0, 40.0), rect(0.0, 60.0, 10.0, 20.0)]
+    );
+    // An image of 4 rows from row 3 across a bottom margin at row 4, then
+    // a line feed at the margin that scrolls into the scrollback.
+    let mut term = screen(8, 6);
+    term.advance(format!("\x1b[3;1H{tall}\x1b[1;4r\x1b[4;1H\n").as_bytes());
+    decode(&mut term);
+    assert_eq!(
+        cells(&mut term),
+        [rect(0.0, 1.0, 1.0, 2.0), rect(0.0, 4.0, 1.0, 2.0)]
+    );
+    assert_eq!(
+        sources(&mut term),
+        [rect(0.0, 0.0, 10.0, 40.0), rect(0.0, 40.0, 10.0, 40.0)]
+    );
+}
+
+// Exercises ED 2 and ED 3 over an image of iTerm2 that spans the
+// scrollback and the screen: each removes its part where it acts and
+// keeps the other.
+// Simulates `clear` after an image scrolled half off the screen.
+#[test]
+fn ed_2_and_ed_3_keep_the_part_outside_them() {
+    // An image of 4 rows from row 2, then two line feeds that scroll its
+    // first two rows into the scrollback.
+    let tall = format!("\x1b[2;1H{}\n\n", file("inline=1", &red(10, 80)));
+    // ED 3 keeps the part on the screen.
+    let mut term = screen(8, 4);
+    term.advance(format!("{tall}\x1b[3J").as_bytes());
+    decode(&mut term);
+    assert_eq!(cells(&mut term), [rect(0.0, 0.0, 1.0, 2.0)]);
+    assert_eq!(sources(&mut term), [rect(0.0, 40.0, 10.0, 40.0)]);
+    // ED 2 keeps the part in the scrollback, which the view shows.
+    let mut term = screen(8, 4);
+    term.advance(format!("{tall}\x1b[2J").as_bytes());
+    decode(&mut term);
+    assert!(cells(&mut term).is_empty());
+    term.scroll_view_up(3);
+    assert_eq!(cells(&mut term), [rect(0.0, 1.0, 1.0, 2.0)]);
+    assert_eq!(sources(&mut term), [rect(0.0, 0.0, 10.0, 40.0)]);
 }

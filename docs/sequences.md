@@ -357,6 +357,13 @@ from `OSC 1337 ; File=args : data ST`, whose arguments are pairs such as
   in the quota, scrolls, reflows and goes with ED 2, ED 3, RIS and the
   alternate screen as the images of kitty do, but no command of kitty's
   protocol deletes it, and once no cell shows it any more it is freed.
+- Text, the erases, ICH, DCH, DECALN and a new image of iTerm2 remove
+  from an image of iTerm2 the part in the cells that they change, up to
+  the end of the row for ICH, DCH and insert mode, which move the cells.
+  The rest stays in up to four pieces around them. A scroll within
+  margins or above a bottom margin, ED 2 and ED 3 first cut it at the
+  lines where they act, so that its part outside them stays, as the text
+  there does. The images of kitty stay whole under text.
 - `CAN` and `SUB` drop the file they cut, and a file in parts with it.
   RIS drops a file in parts too. A file passes the limit of an OSC string
   ([Parsing](#parsing)), and its data takes at most 128 MiB.

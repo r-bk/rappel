@@ -1052,12 +1052,14 @@ pub(crate) struct Store {
     used: usize,
     next_id: u32,
     pruned: u64,
+    bound: usize,
 }
 
 impl Store {
     fn add(&mut self, image: Image, pending: &mut Vec<PendingImage>) {
         let serial = image.serial;
         self.used += image.cost();
+        self.bound += usize::from(image.bound);
         self.images.push(image);
         self.evict(serial, pending);
     }
@@ -1096,14 +1098,15 @@ impl Store {
         mut keep: impl FnMut(&mut Image) -> bool,
     ) {
         let mut gone = Vec::new();
-        let used = &mut self.used;
+        let (used, bound) = (&mut self.used, &mut self.bound);
         self.images.retain_mut(|image| {
             let before = image.cost();
             if keep(image) {
-                *used -= before - image.cost();
+                *used = *used + image.cost() - before;
                 return true;
             }
             *used -= before;
+            *bound -= usize::from(image.bound);
             gone.push(image.serial);
             false
         });
@@ -1149,6 +1152,7 @@ impl Store {
             Err(error) => {
                 let old = self.images.remove(at);
                 self.used -= old.cost();
+                self.bound -= usize::from(old.bound);
                 Err(error)
             }
         };
@@ -1170,6 +1174,67 @@ impl Store {
         self.retain_images(pending, |image| {
             image.placements.retain_mut(&mut keep);
             !(image.bound && image.placements.is_empty())
+        });
+    }
+
+    fn replace<const N: usize>(
+        &mut self,
+        pending: &mut Vec<PendingImage>,
+        hit: impl Fn(&Placement) -> bool,
+        pieces: impl Fn(&Placement) -> [Option<Placement>; N],
+    ) {
+        let hits = |image: &Image| image.bound && image.placements.iter().any(&hit);
+        if self.bound == 0 || !self.images.iter().any(hits) {
+            return;
+        }
+        self.retain_images(pending, |image| {
+            if !hits(image) {
+                return true;
+            }
+            for placement in std::mem::take(&mut image.placements) {
+                match hit(&placement) {
+                    true => image
+                        .placements
+                        .extend(pieces(&placement).into_iter().flatten()),
+                    false => image.placements.push(placement),
+                }
+            }
+            !image.placements.is_empty()
+        });
+        if self.used > QUOTA {
+            self.evict(0, pending);
+        }
+    }
+
+    fn cover(&mut self, lines: Range<u64>, cols: Range<usize>, pending: &mut Vec<PendingImage>) {
+        let hit = |placement: &Placement| {
+            placement.line < lines.end
+                && placement.end() > lines.start
+                && placement.col < cols.end
+                && placement.col + placement.cols > cols.start
+        };
+        self.replace(pending, hit, |placement| {
+            let top = lines.start.saturating_sub(placement.line) as usize;
+            let bottom = (lines.end - placement.line).min(placement.rows as u64) as usize;
+            let left = cols.start.saturating_sub(placement.col);
+            let right = cols.end - placement.col;
+            [
+                placement.part(0..top, 0..placement.cols),
+                placement.part(top..bottom, 0..left),
+                placement.part(top..bottom, right..placement.cols),
+                placement.part(bottom..placement.rows, 0..placement.cols),
+            ]
+        });
+    }
+
+    fn split_at(&mut self, line: u64, pending: &mut Vec<PendingImage>) {
+        let crosses = |placement: &Placement| placement.line < line && placement.end() > line;
+        self.replace(pending, crosses, |placement| {
+            let cut = (line - placement.line) as usize;
+            [
+                placement.part(0..cut, 0..placement.cols),
+                placement.part(cut..placement.rows, 0..placement.cols),
+            ]
         });
     }
 
@@ -1222,6 +1287,7 @@ impl Store {
     pub(crate) fn clear(&mut self) {
         self.images.clear();
         self.used = 0;
+        self.bound = 0;
     }
 }
 
@@ -1379,6 +1445,9 @@ impl Graphics {
         };
         let store = &mut self.screens[at.screen];
         store.prune(at.first, &mut self.pending);
+        let line = at.line + at.row as u64;
+        let cols = at.col..at.col.saturating_add(geometry.cols);
+        store.cover(line..line + geometry.rows as u64, cols, &mut self.pending);
         store.add(image, &mut self.pending);
         self.pending.push(PendingImage {
             serial,
@@ -1619,6 +1688,14 @@ impl Graphics {
         self.screens[screen].placements().next().is_some()
     }
 
+    pub(crate) fn has_bound(&self, screen: usize) -> bool {
+        self.screens[screen].bound > 0
+    }
+
+    pub(crate) fn cover(&mut self, screen: usize, lines: Range<u64>, cols: Range<usize>) {
+        self.screens[screen].cover(lines, cols, &mut self.pending);
+    }
+
     pub(crate) fn scroll(
         &mut self,
         screen: usize,
@@ -1628,7 +1705,12 @@ impl Graphics {
         count: usize,
     ) {
         let count = (count as u64).min(region.end - region.start);
-        self.screens[screen].retain_placements(&mut self.pending, |placement| {
+        let store = &mut self.screens[screen];
+        store.split_at(region.start, &mut self.pending);
+        if !open {
+            store.split_at(region.end, &mut self.pending);
+        }
+        store.retain_placements(&mut self.pending, |placement| {
             let inside = (region.start..region.end).contains(&placement.line)
                 && (open || placement.end() <= region.end);
             if !inside {
@@ -1659,7 +1741,9 @@ impl Graphics {
     }
 
     pub(crate) fn hold_below(&mut self, screen: usize, start: u64, end: u64, count: u64) {
-        self.screens[screen].retain_placements(&mut self.pending, |placement| {
+        let store = &mut self.screens[screen];
+        store.split_at(end, &mut self.pending);
+        store.retain_placements(&mut self.pending, |placement| {
             if placement.line >= start && placement.end() > end {
                 placement.line += count;
             }
@@ -1668,7 +1752,10 @@ impl Graphics {
     }
 
     pub(crate) fn clear_screen(&mut self, screen: usize, lines: Range<u64>) {
-        self.screens[screen].retain_images(&mut self.pending, |image| {
+        let store = &mut self.screens[screen];
+        store.split_at(lines.start, &mut self.pending);
+        store.split_at(lines.end, &mut self.pending);
+        store.retain_images(&mut self.pending, |image| {
             image
                 .placements
                 .retain(|placement| placement.line >= lines.end || placement.end() <= lines.start);
@@ -1677,7 +1764,9 @@ impl Graphics {
     }
 
     pub(crate) fn clear_history(&mut self, screen: usize, line: u64) {
-        self.screens[screen].retain_images(&mut self.pending, |image| {
+        let store = &mut self.screens[screen];
+        store.split_at(line, &mut self.pending);
+        store.retain_images(&mut self.pending, |image| {
             let before = image.placements.len();
             image.placements.retain(|placement| placement.end() > line);
             !(before > 0 && image.placements.is_empty())
@@ -1909,5 +1998,47 @@ mod tests {
         // A third image pushes out the second, not the oldest.
         store.add(image(3, false), &mut pending);
         assert!(store.holds(1) && !store.holds(2) && store.holds(3));
+    }
+
+    // Exercises the quota when text cuts an image of iTerm2: each piece
+    // counts in it, and pieces that pass it push out the oldest image.
+    // Simulates a program that writes into the middle of an image while
+    // the images of the screen fill the quota.
+    #[test]
+    fn pieces_that_pass_the_quota_push_out_the_oldest_image() {
+        let mut store = Store::default();
+        let mut pending = Vec::new();
+        // Add an image of half the quota, and its data waiting.
+        store.add(image(1, true), &mut pending);
+        pending.push(waiting(1));
+        // Add an image of iTerm2 over 3 by 3 cells that fills the rest.
+        let mut bound = image(2, true);
+        bound.bound = true;
+        let placement = &mut bound.placements[0];
+        (placement.cols, placement.rows) = (3, 3);
+        placement.cells = ImageRect {
+            x: 0.0,
+            y: 0.0,
+            width: 3.0,
+            height: 3.0,
+        };
+        placement.source = ImageRect {
+            x: 0.0,
+            y: 0.0,
+            width: 30.0,
+            height: 30.0,
+        };
+        store.add(bound, &mut pending);
+        assert_eq!(store.used, QUOTA);
+        // Cover its middle cell, which leaves four pieces around it.
+        store.cover(1..2, 1..2, &mut pending);
+        // The three pieces it gained pushed out the first image, with its
+        // data.
+        assert!(!store.holds(1) && store.holds(2));
+        assert!(pending.is_empty());
+        assert_eq!(store.images[0].placements.len(), 4);
+        // The quota counts what the pieces cost.
+        assert_eq!(store.used, QUOTA / 2 + 3 * PLACEMENT_COST);
+        assert_eq!(store.used, store.images.iter().map(Image::cost).sum());
     }
 }

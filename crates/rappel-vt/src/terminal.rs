@@ -1338,6 +1338,7 @@ impl State {
             self.wrap();
         }
         let (row, col) = (self.cursor.row, self.cursor.col);
+        self.cover(row, col..col + 1);
         let pen = self.cursor.pen;
         let (grid, clusters) = self.grid_and_clusters();
         let cells = &mut grid.row_mut_until(row, col + 1).cells;
@@ -1355,6 +1356,7 @@ impl State {
         }
         let (row, col) = (self.cursor.row, self.cursor.col);
         let (now, rest) = text.split_at(text.len().min(self.cols - col));
+        self.cover(row, col..col + now.len());
         let pen = self.cursor.pen;
         let (grid, clusters) = self.grid_and_clusters();
         let cells = &mut grid.row_mut_until(row, col + now.len()).cells;
@@ -1430,6 +1432,12 @@ impl State {
 
     fn widen(&mut self, row: usize, col: usize) {
         if col + 1 < self.cols {
+            let end = if self.modes.insert {
+                self.cols
+            } else {
+                col + 2
+            };
+            self.cover(row, col + 1..end);
             if self.modes.insert {
                 let erased = self.erased();
                 let (grid, clusters) = self.grid_and_clusters();
@@ -1449,6 +1457,7 @@ impl State {
             cell.set_width(CellWidth::Wide);
             let style = *cell.style();
             let (row, col) = (self.cursor.row, self.cursor.col);
+            self.cover(row, col..col + 2);
             let (grid, clusters) = self.grid_and_clusters();
             let cells = &mut grid.row_mut(row).cells;
             split_wide(cells, col, col + 2, clusters);
@@ -1469,6 +1478,7 @@ impl State {
             }
             let pad = Cell::new(' ', self.erased(), CellWidth::WrapPad);
             let (row, col) = (self.cursor.row, self.cursor.col);
+            self.cover(row, col..col + 1);
             let (grid, clusters) = self.grid_and_clusters();
             let cells = &mut grid.row_mut(row).cells;
             split_wide(cells, col, col + 1, clusters);
@@ -1476,6 +1486,12 @@ impl State {
             self.wrap();
         }
         let (row, col) = (self.cursor.row, self.cursor.col);
+        let end = if self.modes.insert {
+            self.cols
+        } else {
+            col + width
+        };
+        self.cover(row, col..end);
         let pen = self.cursor.pen;
         if self.modes.insert {
             let erased = self.erased();
@@ -1505,6 +1521,20 @@ impl State {
         } else {
             self.cursor.col = col;
         }
+    }
+
+    fn cover(&mut self, row: usize, cols: Range<usize>) {
+        self.cover_rows(row..row + 1, cols);
+    }
+
+    fn cover_rows(&mut self, rows: Range<usize>, cols: Range<usize>) {
+        let screen = usize::from(self.alternate_active);
+        if rows.is_empty() || cols.is_empty() || !self.graphics.has_bound(screen) {
+            return;
+        }
+        let line = self.screen_line();
+        let lines = line + rows.start as u64..line + rows.end as u64;
+        self.graphics.cover(screen, lines, cols);
     }
 
     fn wrap(&mut self) {
@@ -1722,6 +1752,17 @@ impl State {
             self.erased(),
         );
         self.cursor.wrap_next = false;
+        match mode {
+            0 => {
+                self.cover(row, col..cols);
+                self.cover_rows(row + 1..rows, 0..cols);
+            }
+            1 => {
+                self.cover_rows(0..row, 0..cols);
+                self.cover(row, 0..col + 1);
+            }
+            _ => {}
+        }
         let (grid, clusters) = self.grid_and_clusters();
         match mode {
             0 => {
@@ -1757,6 +1798,12 @@ impl State {
     fn erase_line(&mut self, mode: u16) {
         let (row, col, cols, erased) = (self.cursor.row, self.cursor.col, self.cols, self.erased());
         self.cursor.wrap_next = false;
+        match mode {
+            0 => self.cover(row, col..cols),
+            1 => self.cover(row, 0..col + 1),
+            2 => self.cover(row, 0..cols),
+            _ => {}
+        }
         let (grid, clusters) = self.grid_and_clusters();
         match mode {
             0 => {
@@ -1776,6 +1823,7 @@ impl State {
     fn erase_chars(&mut self, n: usize) {
         let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
         self.cursor.wrap_next = false;
+        self.cover(row, col..col.saturating_add(n).min(self.cols));
         let (grid, clusters) = self.grid_and_clusters();
         grid.erase(row, col, col.saturating_add(n), erased, clusters);
     }
@@ -1783,6 +1831,7 @@ impl State {
     fn insert_cells(&mut self, n: usize) {
         let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
         self.cursor.wrap_next = false;
+        self.cover(row, col..self.cols);
         let (grid, clusters) = self.grid_and_clusters();
         grid.insert_cells(row, col, n, erased, clusters);
     }
@@ -1790,6 +1839,7 @@ impl State {
     fn delete_cells(&mut self, n: usize) {
         let (row, col, erased) = (self.cursor.row, self.cursor.col, self.erased());
         self.cursor.wrap_next = false;
+        self.cover(row, col..self.cols);
         let (grid, clusters) = self.grid_and_clusters();
         grid.delete_cells(row, col, n, erased, clusters);
     }
@@ -2025,6 +2075,7 @@ impl State {
             ..Style::default()
         };
         let fill = Cell::new('E', self.cursor.pen, CellWidth::Narrow);
+        self.cover_rows(0..self.rows, 0..self.cols);
         for row in 0..self.rows {
             let grid = self.grid();
             grid.row_mut(row).cells.fill(fill);
