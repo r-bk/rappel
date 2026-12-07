@@ -3,8 +3,9 @@
 Status: in progress.
 
 Step 6 of M9 (`docs/plans/agent-sequences.md`). This plan covers the
-kitty graphics protocol, in one pull request. iTerm2's inline images
-follow in a pull request of their own, which adds its part to this plan.
+kitty graphics protocol, in one pull request, and iTerm2's inline images,
+in a pull request of its own
+([iTerm2's inline images](#iterm2s-inline-images)).
 
 ## Why
 
@@ -221,6 +222,170 @@ describe.
 - Smooth scrolling with an image on the screen.
 - An image under the cell backgrounds in window mode.
 
+## iTerm2's inline images
+
+### Why
+
+The maintainer wants iTerm2's inline images in M9 too
+(`docs/plans/agent-sequences.md`). Programs that draw images through
+them, such as chafa ([chafa][chafa-format]) and iTerm2's `imgcat`
+([images][iterm2-images]), then draw them in rappel.
+
+Until now rappel dropped an OSC string longer than 64 KiB
+(`docs/sequences.md`, Parsing), and an image in base64 passes that size
+at 48 KiB.
+
+### The protocol
+
+- A program sends a whole file in `ESC ] 1337 ; File = args : data BEL`,
+  or with ST in place of BEL, where the data is the file in base64
+  ([images][iterm2-images]).
+- From iTerm2 3.5 on it may send `MultipartFile = args`, then
+  `FilePart = data` any number of times, then `FileEnd`, which split the
+  one large sequence into smaller ones that tmux passes on
+  ([images][iterm2-images]).
+- The arguments are `key=value` pairs separated by `;`. `inline=1` shows
+  the file, which is otherwise downloaded. `width` and `height` take a
+  number of cells (`N`), of pixels (`Npx`), a percentage of the session
+  (`N%`) or `auto`. `preserveAspectRatio=0` lets the image stretch to
+  them, and else it fills them as much as it can without stretching.
+  `name` and `size` serve downloads ([images][iterm2-images]).
+- WezTerm adds `doNotMoveCursor=1`, which leaves the cursor where it was
+  ([osc.rs][wezterm-args]), and Rio reads it too
+  ([iterm2_image_protocol.rs][rio-iterm]).
+- The terminal sends no reply.
+
+### What
+
+11. **docs: plan iTerm2's inline images.** This part.
+12. **vt: coding: extract the base64 loading of images.** `Loading`
+    keeps its command and leaves the base64 to a `Base64` of its own,
+    which the files of iTerm2 use too.
+13. **vt: coding: extract the clipping of placements.**
+    `Placement::part` keeps what a placement shows in a range of its
+    rows and its columns. `cut_top` and `cut_bottom` did it for rows,
+    and the pieces of iTerm2's images need columns too.
+14. **vt: stream OSC strings longer than their limit.** Past 64 KiB the
+    parser hands the string over in pieces: its first 64 KiB to
+    `Actions::osc_start`, the rest to `osc_put` as it comes, and its end
+    to `osc_end`, which says whether CAN or SUB cut it. `osc_dispatch`
+    loses its `ignore` flag, which only a string past the limit set.
+15. **vt: support iTerm2's inline images.** `rappel-vt` reads `File=`,
+    `MultipartFile=`, `FilePart=` and `FileEnd` of `OSC 1337`:
+    - a file with `inline=1` in PNG, JPEG, GIF or TIFF, whose format and
+      size it reads from its header at once, while its pixels wait for
+      the IO thread, as those of kitty's images do. Of a GIF it shows the
+      first frame
+    - the size: with both sides `auto`, missing or not valid, the size of
+      the image, shrunk to fit the text area; with one side given, the
+      other from the aspect of the image; with both, the largest size
+      that fits them, or exactly them with `preserveAspectRatio=0`.
+      Pixels are device pixels, and percentages are of the text area,
+      up to 100
+    - each image anonymous in the store of its screen, with a placement
+      at z-index 0 over the cells it covers. It scrolls, reflows, counts
+      in the quota and goes with ED 2, ED 3, RIS and the alternate screen
+      as kitty's images do, but no command of kitty's protocol deletes it
+    - the cells under the image on the screen are erased
+    - the cursor ends on the last row of the image, in the column after
+      it, or in the last column with a pending wrap when the image
+      reaches the right edge, as after text. `doNotMoveCursor=1` leaves it
+      in place
+    - the parts of a multipart file are one base64 string, cut anywhere.
+      A new `MultipartFile` drops an unfinished one, and so does a part
+      that CAN or SUB cuts. A part without one is ignored
+16. **vt: remove the parts of iTerm2 images that text covers.** Text, an
+    erase, ICH, DCH, DECALN and a new iTerm2 image remove from an iTerm2
+    image the part in the cells that they change, and leave the rest of
+    it in up to four pieces around them. Scrolling within margins, ED 2
+    and ED 3 first cut an iTerm2 image at the lines where they act, so
+    that its part outside them stays, as the text there does.
+17. **changelog: record iTerm2's inline images.**
+
+The vision (1, 11, 18), `docs/sequences.md`, `docs/rendering.md` and the
+`AGENTS.md` of `rappel-vt` change with the step that changes what they
+describe.
+
+### Decisions and their reasons
+
+| Decision                                                                                                        | Reason                                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan and code in one pull request                                                                               | The maintainer asked for it                                                                                                                         |
+| A part of an iTerm2 image goes when text, an erase or another iTerm2 image covers its cells, and the rest stays | The maintainer chose it. WezTerm keeps a part of the image in the attributes of each cell ([image.rs][wezterm-cells])                               |
+| Kitty's placements stay apart from the text                                                                     | The maintainer chose it, as kitty's spec has them ([other actions][actions])                                                                        |
+| PNG, JPEG, GIF and TIFF                                                                                         | The maintainer chose them. chafa sends TIFF (`chafa -f iterm`, 1.18.2)                                                                              |
+| Of a GIF only the first frame                                                                                   | rappel draws no animation, of kitty's protocol neither                                                                                              |
+| `zune-jpeg` for JPEG, `gif` for GIF and `tiff` for TIFF                                                         | They are Rust crates under licenses that `deny.toml` allows, and the `image` crate decodes these formats with them ([Cargo.toml][image-deps])       |
+| `gif` with its feature `std` alone                                                                              | Its other default features serve its encoder                                                                                                        |
+| `tiff` with its compressions deflate, LZW and JPEG alone                                                        | They need no crate but `flate2`, `weezl` and `zune-jpeg`, which rappel then has, while its default `fax` brings a crate more                        |
+| The format from the header of the file                                                                          | `name` is optional and serves downloads                                                                                                             |
+| Each image anonymous in the store of its screen                                                                 | It then scrolls, reflows, counts in the quota and goes with the erases, RIS and the alternate screen through the code that kitty's images have      |
+| No command of kitty's protocol deletes an iTerm2 image                                                          | A program of kitty's protocol knows nothing of it, and only its cells decide what stays of it                                                       |
+| The cells under an image are erased                                                                             | The cells hold the image as they would hold text: a selection and a search find no text hidden under it, and its transparent parts show no old text |
+| Both sides `auto`: the size of the image, shrunk to the text area                                               | WezTerm does so ([iterm.rs][wezterm-size]), so that a large photo shows whole                                                                       |
+| A side missing or not valid is `auto`                                                                           | WezTerm reads it so ([osc.rs][wezterm-args])                                                                                                        |
+| Both sides given: the largest size that fits them                                                               | iTerm2 fills them as much as it can without stretching ([images][iterm2-images]). WezTerm uses the width alone ([iterm.rs][wezterm-size])           |
+| The image takes the cells it covers, not those of both sides                                                    | The cursor then ends right after what shows, as with the other sizes                                                                                |
+| Pixels are device pixels                                                                                        | As for kitty's images, one pixel of the image falls on one of the monitor, as iTerm2 draws them at Retina resolution ([images][iterm2-images])      |
+| A percentage above 100 counts as 100                                                                            | WezTerm reads it so ([osc.rs][wezterm-percent]). A size in cells or pixels has no cap but the 65535 cells of a side                                 |
+| The cursor ends on the last row of the image, in the column after it                                            | WezTerm and Rio leave it there ([image.rs][wezterm-cursor], [iterm2_image_protocol.rs][rio-iterm])                                                  |
+| A pending wrap at the right edge                                                                                | The text after the image then starts the next row, rather than taking the last cell of the image                                                    |
+| `doNotMoveCursor=1`                                                                                             | Programs that draw on the bottom row use it ([iterm2_image_protocol.rs][rio-iterm])                                                                 |
+| The parts of a multipart file are one base64 string                                                             | iTerm2 splits one large sequence into smaller ones ([images][iterm2-images])                                                                        |
+| OSC strings past 64 KiB streamed, not kept                                                                      | An image passes 64 KiB at 48 KiB. The parser stays free of protocols, and the first 64 KiB hold the arguments of any file                           |
+| No downloads, and nothing for `inline=0`                                                                        | rappel saves no file that a program sends                                                                                                           |
+| A count of iTerm2 images for each screen                                                                        | A write checks it first, so that a write over no iTerm2 image costs one comparison                                                                  |
+
+[iterm2-images]: https://iterm2.com/documentation-images.html
+[iterm2-escapes]: https://iterm2.com/documentation-escape-codes.html
+[iterm2-features]: https://iterm2.com/feature-reporting/
+[chafa-format]: https://hpjansson.org/chafa/man/
+[image-deps]: https://docs.rs/crate/image/0.25.8/source/Cargo.toml
+[wezterm-args]: https://github.com/wezterm/wezterm/blob/c2c5f3edfa21106c9f2a96d7da6bacf5f214f165/wezterm-escape-parser/src/osc.rs#L1026-L1047
+[wezterm-size]: https://github.com/wezterm/wezterm/blob/c2c5f3edfa21106c9f2a96d7da6bacf5f214f165/term/src/terminalstate/iterm.rs#L62-L102
+[wezterm-percent]: https://github.com/wezterm/wezterm/blob/c2c5f3edfa21106c9f2a96d7da6bacf5f214f165/wezterm-escape-parser/src/osc.rs#L1162-L1172
+[wezterm-cells]: https://github.com/wezterm/wezterm/blob/c2c5f3edfa21106c9f2a96d7da6bacf5f214f165/term/src/terminalstate/image.rs#L236-L241
+[wezterm-cursor]: https://github.com/wezterm/wezterm/blob/c2c5f3edfa21106c9f2a96d7da6bacf5f214f165/term/src/terminalstate/image.rs#L261-L276
+[rio-iterm]: https://github.com/raphamorim/rio/blob/dfe1937abd9303349435f254583a2a32c619265c/rio-vt/src/ansi/iterm2_image_protocol.rs#L20-L25
+
+### Hidden behaviour changes
+
+- Step 14: an OSC string longer than 64 KiB reaches the terminal in
+  pieces, rather than whole and marked to be ignored. The terminal
+  ignores it unless it carries a file of iTerm2.
+- Step 15: `OSC 1337 ; File=` and the multipart files show images, which
+  erase the cells under them, move the cursor and take memory under the
+  quota of each screen. The IO thread decodes JPEG, GIF and TIFF.
+- Step 16: text, erases, ICH, DCH and DECALN change the iTerm2 images
+  under them, and scrolling within margins, ED 2 and ED 3 keep the parts
+  of an iTerm2 image outside the lines where they act.
+
+### Limits
+
+- No downloads, and none of the text files that iTerm2 shows.
+- No feature reports of iTerm2 (`OSC 1337 ; Capabilities`,
+  `TERM_FEATURES`, [feature reporting][iterm2-features]) and no
+  `OSC 1337 ; ReportCellSize` ([escape codes][iterm2-escapes]), so a
+  program learns of the support only from its user or from the name of
+  the terminal.
+- A GIF shows its first frame, and a JPEG ignores the orientation that
+  its EXIF data gives.
+- A TIFF shows its first image, in gray, gray and alpha, RGB or RGBA of
+  8 or 16 bits, and not when compressed with fax, zstd or WebP.
+- A reflow moves each piece of an image with its first cell, so it may
+  pull an image apart.
+
+### To verify by hand
+
+- `chafa -f iterm` with a PNG, a JPEG, a GIF and a TIFF, at scales 1
+  and 2.
+- `width` and `height` in cells, pixels and percentages,
+  `preserveAspectRatio=0` and `doNotMoveCursor=1`.
+- A multipart file.
+- Text, an erase and another image over an image, then scrolling,
+  `clear`, a full-screen program, scrolling within margins and a resize
+  that reflows.
+
 ## Progress
 
 - [x] Plan
@@ -233,3 +398,11 @@ describe.
 - [x] The drawing
 - [x] The binary
 - [x] Checked by hand
+- [x] iTerm2: plan
+- [ ] iTerm2: base64 loading extracted
+- [ ] iTerm2: clipping of placements extracted
+- [ ] iTerm2: long OSC strings streamed
+- [ ] iTerm2: the images
+- [ ] iTerm2: the parts under text removed
+- [ ] iTerm2: changelog
+- [ ] iTerm2: checked by hand
