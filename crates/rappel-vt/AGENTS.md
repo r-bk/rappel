@@ -21,8 +21,11 @@ it.
   marker included, and a sequence with more reaches `Actions` marked to
   be ignored. An OSC string goes into a buffer on the heap that the
   parser keeps between strings, and one that passes 64 KiB, its
-  semicolons included, reaches `Actions` marked to be ignored, since
-  part of it is lost. Each handler splits its string itself.
+  semicolons included, reaches `Actions` in pieces: its first 64 KiB in
+  `osc_start`, the rest in `osc_put` as it comes, and its end in
+  `osc_end`. A string that CAN or SUB cuts reaches `osc_end` marked
+  cancelled, and a shorter one first reaches `osc_start` whole. Each
+  handler splits its string itself.
 - `docs/sequences.md` lists every sequence that the dispatch handles,
   with what it does in rappel and a link to its documentation, sums up
   each standard, indexes the sequences by the standard that defines

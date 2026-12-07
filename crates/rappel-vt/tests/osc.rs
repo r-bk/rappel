@@ -1,3 +1,6 @@
+mod common;
+
+use common::screen;
 use rappel_vt::{CopyTarget, Event, Progress, Terminal};
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
 
@@ -42,6 +45,26 @@ fn can_and_sub_cancel_an_osc_string() {
     assert_eq!(events(&mut term, b"\x1b]2;b\x1a"), []);
     // A title ended by BEL.
     assert_eq!(events(&mut term, b"\x1b]2;c\x07"), [title("c")]);
+}
+
+// Exercises an OSC string past 64 KiB, which reaches the terminal in
+// pieces: such a title sets nothing, ended or cancelled, and a mark after it
+// joins no letter, as after a short string.
+// Simulates a program that sends a title of more than 64 KiB.
+#[test]
+fn a_title_past_64_kib_sets_nothing() {
+    let mut term = Terminal::new(10, 3);
+    let long = [b"\x1b]2;".as_slice(), &[b'a'; 65536]].concat();
+    // A long title ended by BEL, then one cancelled by CAN.
+    assert_eq!(events(&mut term, &[long.as_slice(), b"\x07"].concat()), []);
+    assert_eq!(events(&mut term, &[long.as_slice(), b"\x18"].concat()), []);
+    // A title ended by BEL.
+    assert_eq!(events(&mut term, b"\x1b]2;c\x07"), [title("c")]);
+    // A mark after a long title and after a short one.
+    let mark = "\u{301}".as_bytes();
+    let after_long = [b"e".as_slice(), &long, b"\x07", mark].concat();
+    let after_short = [b"e\x1b]2;a\x07".as_slice(), mark].concat();
+    assert_eq!(screen(10, 1, &after_long), screen(10, 1, &after_short));
 }
 
 // Exercises the queue of events: a new title replaces one that waits, so

@@ -268,8 +268,10 @@ at 48 KiB.
 14. **vt: stream OSC strings longer than their limit.** Past 64 KiB the
     parser hands the string over in pieces: its first 64 KiB to
     `Actions::osc_start`, the rest to `osc_put` as it comes, and its end
-    to `osc_end`, which says whether CAN or SUB cut it. `osc_dispatch`
-    loses its `ignore` flag, which only a string past the limit set.
+    to `osc_end`, which says whether CAN or SUB cut it. A shorter string
+    that CAN or SUB cuts comes to `osc_start` and `osc_end` too, so that
+    a cut part of a file reaches the terminal. `osc_dispatch` loses its
+    `ignore` flag, which only a string past the limit set.
 15. **vt: support iTerm2's inline images.** `rappel-vt` reads `File=`,
     `MultipartFile=`, `FilePart=` and `FileEnd` of `OSC 1337`:
     - a file with `inline=1` in PNG, JPEG, GIF or TIFF, whose format and
@@ -351,8 +353,9 @@ describe.
 ### Hidden behaviour changes
 
 - Step 14: an OSC string longer than 64 KiB reaches the terminal in
-  pieces, rather than whole and marked to be ignored. The terminal
-  ignores it unless it carries a file of iTerm2.
+  pieces, rather than whole and marked to be ignored, and a string that
+  CAN or SUB cuts reaches it marked cancelled, rather than not at all.
+  The terminal ignores both unless they carry a file of iTerm2.
 - Step 15: `OSC 1337 ; File=` and the multipart files show images, which
   erase the cells under them, move the cursor and take memory under the
   quota of each screen. The IO thread decodes JPEG, GIF and TIFF.
@@ -401,7 +404,7 @@ describe.
 - [x] iTerm2: plan
 - [x] iTerm2: base64 loading extracted
 - [x] iTerm2: clipping of placements extracted
-- [ ] iTerm2: long OSC strings streamed
+- [x] iTerm2: long OSC strings streamed
 - [ ] iTerm2: the images
 - [ ] iTerm2: the parts under text removed
 - [ ] iTerm2: changelog
