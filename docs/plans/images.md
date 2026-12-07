@@ -399,7 +399,7 @@ describe.
 - [x] The binary
 - [x] Checked by hand
 - [x] iTerm2: plan
-- [ ] iTerm2: base64 loading extracted
+- [x] iTerm2: base64 loading extracted
 - [ ] iTerm2: clipping of placements extracted
 - [ ] iTerm2: long OSC strings streamed
 - [ ] iTerm2: the images
