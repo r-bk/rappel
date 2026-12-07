@@ -428,8 +428,7 @@ fn png_size(data: &[u8], compressed: bool) -> Option<(u32, u32)> {
     Some((side(16), side(20)))
 }
 
-struct Loading {
-    command: Command,
+struct Base64 {
     data: Vec<u8>,
     partial: [u8; 4],
     partial_len: usize,
@@ -437,10 +436,9 @@ struct Loading {
     failure: Option<&'static str>,
 }
 
-impl Loading {
-    fn new(command: Command, failure: Option<&'static str>) -> Loading {
-        Loading {
-            command,
+impl Base64 {
+    fn new(failure: Option<&'static str>) -> Base64 {
+        Base64 {
             data: Vec::new(),
             partial: [0; 4],
             partial_len: 0,
@@ -450,7 +448,7 @@ impl Loading {
     }
 
     fn feed(&mut self, mut bytes: &[u8]) {
-        if self.failure.is_some() || !self.command.transmits() {
+        if self.failure.is_some() {
             return;
         }
         if self.partial_len > 0 {
@@ -505,6 +503,26 @@ impl Loading {
     fn fail(&mut self, failure: &'static str) {
         self.failure = Some(failure);
         self.data = Vec::new();
+    }
+}
+
+struct Loading {
+    command: Command,
+    base64: Base64,
+}
+
+impl Loading {
+    fn new(command: Command, failure: Option<&'static str>) -> Loading {
+        Loading {
+            command,
+            base64: Base64::new(failure),
+        }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) {
+        if self.command.transmits() {
+            self.base64.feed(bytes);
+        }
     }
 }
 
@@ -984,10 +1002,12 @@ impl Graphics {
         {
             return None;
         }
-        let mut loading = self.loading.take()?;
-        loading.finish();
-        let command = loading.command;
-        let outcome = match loading.failure {
+        let Loading {
+            command,
+            mut base64,
+        } = self.loading.take()?;
+        base64.finish();
+        let outcome = match base64.failure {
             Some(failure) => Err(failure),
             None => match command.action {
                 b'p' => self.place(&command, at, replies),
@@ -995,7 +1015,7 @@ impl Graphics {
                     self.delete(&command, at);
                     Ok(None)
                 }
-                _ => self.load(command, loading.data, at, replies.len()),
+                _ => self.load(command, base64.data, at, replies.len()),
             },
         };
         outcome.unwrap_or_else(|failure| {
