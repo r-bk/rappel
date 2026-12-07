@@ -58,18 +58,23 @@ reply.
    - the transmission in the sequences themselves (`t=d`), whole or in
      chunks, of RGB, RGBA or PNG (`f=24`, `32`, `100`), compressed with
      zlib or not (`o=z`), and the ids and numbers of images (`i`, `I`)
-   - the query action (`a=q`), which checks an image and keeps nothing
-   - the replies, which `q` silences
+   - a transmission in chunks continued only by the next transmission
+     in the sequences, and dropped by any other command
+   - the query action (`a=q`), which checks and decodes an image as a
+     transmission does and keeps nothing but its reply
+   - the replies, which `q` silences, in the order of the sequences:
+     those after a transmission or a query wait until its image decodes
    - the size of a PNG read from its header at once, while the pixels
-     wait for the binary to decode them outside the lock
-     (`PendingImage::decode`)
-   - a quota of 128 MiB of pixels for each screen: a new image that
-     passes it pushes out the images without a placement first, then
-     the oldest
+     wait for the IO thread of the binary to decode them once it has let
+     the lock go (`PendingImage::decode`)
+   - a quota of 128 MiB for each screen, which counts 4 bytes a pixel
+     and 4 KiB for each image: a new image that passes it pushes out the
+     images without a placement first, then the oldest
    - the reply `EINVAL` to an image wider or higher than 10000 pixels,
      to the other media (`t=f`, `t`, `s`), to a format other than 24,
      32 and 100, to Unicode placeholders (`U=1`), to relative placements
-     (`P`) and to animation (`a=f`, `a`, `c`)
+     (`P`), to animation (`a=f`, `a`, `c`) and to a key or a value that
+     is not valid
 6. **vt: support the placements of kitty images.** `rappel-vt` places
    images at the cursor (`a=T`, `a=p`):
    - a placement is anchored at the line and the column of its first
@@ -104,9 +109,7 @@ reply.
    with linear filtering.
 9. **app: show the images of the kitty graphics protocol.** The binary
    gives each terminal and its PTY the size of a cell and of the text
-   area in device pixels, decodes the pixels of each new image on the IO
-   thread once it has let the lock go, has `rappel-vt` reply with an
-   error for an image that does not decode, and wakes the main loop.
+   area in device pixels.
 10. **changelog: record images.**
 
 The vision (9, 11, 21), `docs/sequences.md`, `docs/rendering.md` and the
@@ -122,9 +125,13 @@ describe.
 | Transmission in the sequences only                                     | `rappel-vt` does no IO, and the other media make rappel open a file or shared memory by a name that the program gives, also a program on another host behind ssh                                       |
 | `EINVAL` to what rappel leaves out                                     | The program learns at once that the command failed and can fall back, as OpenTUI falls back from files to the sequences ([kitty-transport.zig][opentui-transport])                                     |
 | The size of a PNG from its header, its pixels decoded outside the lock | The cursor moves by the size of a placement in order with the output, while decoding a large image under the lock would hold up the frames that wait for it                                            |
+| A query decodes its image as a transmission does                       | Its reply tells whether the image decodes, and decoding a large one under the lock would hold up the frames                                                                                            |
+| Replies after a transmission or a query wait until its image decodes   | Programs rely on the order of the replies, as the check of a query followed by DA1 does ([querying][query])                                                                                            |
 | The `png` crate for PNG, `flate2` for `o=z`                            | `rappel-text` already decodes PNG with `png`, which already brings `flate2` in ([png][png-deps])                                                                                                       |
-| A quota of 128 MiB of pixels for each screen                           | The spec asks for room for a few images as large as the screen ([quotas][quota]): an image as large as a 4K monitor takes about 32 MiB. kitty keeps 320 MB for each screen, but rappel keeps every tab |
+| A quota of 128 MiB for each screen                                     | The spec asks for room for a few images as large as the screen ([quotas][quota]): an image as large as a 4K monitor takes about 32 MiB. kitty keeps 320 MB for each screen, but rappel keeps every tab |
+| 4 KiB in the quota for each image                                      | It bounds the number of images, and so the memory of their records, also when they are tiny                                                                                                            |
 | No image over 10000 pixels on a side                                   | It bounds the time and the memory that one image takes, as in Ghostty ([graphics_image.zig][ghostty-max])                                                                                              |
+| Only a transmission in the sequences continues a load in chunks        | Only those come in chunks, as in Ghostty ([graphics_exec.zig][ghostty-chunks]), and a query after a cut transmission then gets its reply                                                               |
 | Sizes in device pixels                                                 | An image sized for the cells then draws one pixel of its own per pixel of the monitor                                                                                                                  |
 | A placement keeps its columns and rows                                 | When the size of a cell changes, such as with the scale or the font, an image scales with the text around it                                                                                           |
 | Within margins only the placements between them scroll                 | The spec asks for it, and Ghostty does the same ([graphics_storage.zig][ghostty-margins])                                                                                                              |
@@ -150,6 +157,7 @@ describe.
 [opentui-transport]: https://github.com/anomalyco/opentui/blob/7a04471bebac0fb6be29cad2243a88d6d28690e3/packages/native/src/kitty-transport.zig#L208-L216
 [png-deps]: https://docs.rs/crate/png/0.18.1/source/Cargo.toml
 [ghostty-max]: https://github.com/ghostty-org/ghostty/blob/e92100b9874c33aa8a1d6b27304a19758ca42e04/src/terminal/kitty/graphics_image.zig#L20
+[ghostty-chunks]: https://github.com/ghostty-org/ghostty/blob/e92100b9874c33aa8a1d6b27304a19758ca42e04/src/terminal/kitty/graphics_exec.zig#L76-L86
 [ghostty-margins]: https://github.com/ghostty-org/ghostty/blob/e92100b9874c33aa8a1d6b27304a19758ca42e04/src/terminal/kitty/graphics_storage.zig#L574-L582
 
 ## Hidden behaviour changes
@@ -158,8 +166,10 @@ describe.
   where they read 0 before.
 - Step 3: `CSI 14 t` and `CSI 16 t` get replies.
 - Step 5: `APC G` strings get replies, and the images they carry take
-  memory, up to 128 MiB for each screen of a tab.
-- Step 9: the IO thread decodes the images, PNG and zlib.
+  memory, up to 128 MiB for each screen of a tab. The IO thread decodes
+  them, PNG and zlib. SOS, PM and APC strings end the text before them,
+  so a combining mark after one no longer joins the character before
+  it.
 
 ## Limits
 
@@ -197,7 +207,7 @@ describe.
 - [x] The size in pixels in the PTY
 - [x] The reports of the size in pixels
 - [x] Cancelled strings passed up
-- [ ] The images kept by `rappel-vt`
+- [x] The images kept by `rappel-vt`
 - [ ] The placements
 - [ ] The scene
 - [ ] The drawing

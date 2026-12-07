@@ -70,11 +70,17 @@ fn hex_digit(byte: u8) -> Option<u8> {
 }
 
 pub fn base64(input: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() / 4 * 3);
+    base64_into(input, &mut out)?;
+    Some(out)
+}
+
+pub(crate) fn base64_into(input: &[u8], out: &mut Vec<u8>) -> Option<bool> {
     let (quads, rest) = input.as_chunks::<4>();
     if !rest.is_empty() {
         return None;
     }
-    let mut out = Vec::with_capacity(quads.len() * 3);
+    out.reserve(quads.len() * 3);
     for (i, quad) in quads.iter().enumerate() {
         let pad = quad.iter().rev().take_while(|&&b| b == b'=').count();
         if pad > 2 || (pad > 0 && i + 1 != quads.len()) {
@@ -87,7 +93,7 @@ pub fn base64(input: &[u8]) -> Option<Vec<u8>> {
         value <<= 6 * pad;
         out.extend_from_slice(&value.to_be_bytes()[1..4 - pad]);
     }
-    Some(out)
+    Some(quads.last().is_some_and(|quad| quad[3] == b'='))
 }
 
 fn sextet(byte: u8) -> Option<u8> {

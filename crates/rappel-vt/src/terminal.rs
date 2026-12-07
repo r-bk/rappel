@@ -5,12 +5,13 @@ use crate::{
     cluster::{self, Chars, Class, Clusters, MAX_CLUSTER_CHARS},
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
+    graphics::{DecodedImage, Graphics, PendingImage},
     grid::{Grid, split_wide},
     keys::{self, FlagStack, Key, KeyEvent, KeyModes, KeypadKey},
     links::{self, Links},
     mouse::{Mouse, MouseEvent, Tracking},
     osc,
-    parser::{Actions, Params, Parser},
+    parser::{Actions, Params, Parser, StringKind},
     paste,
     pointer::{PointerName, PointerStack},
     reflow::{Point, reflow},
@@ -82,8 +83,26 @@ impl Terminal {
     }
 
     pub fn take_replies(&mut self, out: &mut Vec<u8>) {
-        out.extend_from_slice(self.state.replies.as_bytes());
-        self.state.replies.clear();
+        let state = &mut self.state;
+        let end = state
+            .graphics
+            .held()
+            .map_or(state.replies.len(), |held| held.min(state.replies.len()));
+        out.extend_from_slice(&state.replies.as_bytes()[..end]);
+        state.replies.drain(..end);
+        state.graphics.taken(end);
+    }
+
+    pub fn take_pending_images(&mut self, out: &mut Vec<PendingImage>) {
+        self.state.graphics.take_pending(out);
+    }
+
+    pub fn has_pending_images(&self) -> bool {
+        self.state.graphics.has_pending()
+    }
+
+    pub fn put_decoded_image(&mut self, image: DecodedImage) {
+        self.state.graphics.decoded(image, &mut self.state.replies);
     }
 
     pub fn take_events(&mut self, out: &mut Vec<Event>) {
@@ -384,6 +403,7 @@ struct State {
     resume_reports: bool,
     colors: Option<Colors>,
     cell: Option<(u16, u16)>,
+    graphics: Graphics,
     focused: bool,
     keys: KeyModes,
     kitty: [FlagStack; 2],
@@ -432,6 +452,7 @@ impl State {
             resume_reports: false,
             colors: None,
             cell: None,
+            graphics: Graphics::default(),
             focused: true,
             keys: KeyModes::default(),
             kitty: [FlagStack::default(); 2],
@@ -1734,6 +1755,7 @@ impl State {
             let (rows, erased) = (self.rows, self.erased());
             self.alternate
                 .erase_rows(0, rows, erased, &mut self.clusters);
+            self.graphics.clear(1);
         }
     }
 
@@ -1745,6 +1767,7 @@ impl State {
             let (rows, erased) = (self.rows, self.erased());
             self.alternate
                 .erase_rows(0, rows, erased, &mut self.clusters);
+            self.graphics.clear(1);
         }
         self.alternate_active = false;
         self.selection = None;
@@ -1956,6 +1979,7 @@ impl State {
         self.last_char = None;
         self.statuses.clear();
         self.status_changed();
+        self.graphics.reset();
     }
 
     fn set_bidi(&mut self, bidi: Bidi) {
@@ -2136,6 +2160,22 @@ impl Actions for State {
         {
             terminfo::answer(&query, &mut self.replies);
         }
+    }
+
+    fn string_start(&mut self, kind: StringKind) {
+        self.end_text();
+        self.graphics.start(kind == StringKind::Apc);
+    }
+
+    fn string_put(&mut self, bytes: &[u8]) {
+        self.end_text();
+        self.graphics.put(bytes);
+    }
+
+    fn string_end(&mut self, cancelled: bool) {
+        self.end_text();
+        let screen = usize::from(self.alternate_active);
+        self.graphics.end(cancelled, screen, &mut self.replies);
     }
 
     fn osc_dispatch(&mut self, string: &[u8], ignore: bool, bell_terminated: bool) {
