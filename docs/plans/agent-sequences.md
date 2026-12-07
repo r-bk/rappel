@@ -227,6 +227,6 @@ last line of its tooltip, as a long URI is.
 - [x] Palette queries
 - [x] Alternate scroll
 - [x] Pointer shapes
-- [ ] Program resume
+- [x] Program resume
 - [ ] Images
 - [x] Tab tooltips
