@@ -65,7 +65,12 @@ it.
 - An image of iTerm2 is bound to its cells (`bound` on `Image`): it has
   no id, no command of kitty's protocol deletes it, and it goes with its
   last placement. So every path that drops placements goes through
-  `retain_images`, which frees it and drops its data.
+  `retain_images`, which frees it and drops its data. A path that writes
+  or erases cells calls `cover` first, and one that moves only some lines
+  cuts the images at their edges with `split_at` first, so that an image
+  of iTerm2 keeps only the cells that still show it. A new path does the
+  same. `has_bound` makes that one comparison while a screen holds no
+  image of iTerm2.
 - A placement of an image is anchored at the line of its first row, the
   line number that the selection uses on the primary screen and the row
   on the alternate one, so a scroll of the whole primary screen moves no

@@ -300,9 +300,10 @@ at 48 KiB.
 16. **vt: remove the parts of iTerm2 images that text covers.** Text, an
     erase, ICH, DCH, DECALN and a new iTerm2 image remove from an iTerm2
     image the part in the cells that they change, and leave the rest of
-    it in up to four pieces around them. Scrolling within margins, ED 2
-    and ED 3 first cut an iTerm2 image at the lines where they act, so
-    that its part outside them stays, as the text there does.
+    it in up to four pieces around them. A scroll within margins or above
+    a bottom margin, ED 2 and ED 3 first cut an iTerm2 image at the lines
+    where they act, so that its part outside them stays, as the text
+    there does.
 17. **changelog: record iTerm2's inline images.**
 
 The vision (1, 11, 18), `docs/sequences.md`, `docs/rendering.md` and the
@@ -361,8 +362,9 @@ describe.
   erase the cells under them, move the cursor and take memory under the
   quota of each screen. The IO thread decodes JPEG, GIF and TIFF.
 - Step 16: text, erases, ICH, DCH and DECALN change the iTerm2 images
-  under them, and scrolling within margins, ED 2 and ED 3 keep the parts
-  of an iTerm2 image outside the lines where they act.
+  under them, and a scroll within margins or above a bottom margin, ED 2
+  and ED 3 keep the parts of an iTerm2 image outside the lines where they
+  act.
 
 ### Limits
 
@@ -407,6 +409,6 @@ describe.
 - [x] iTerm2: clipping of placements extracted
 - [x] iTerm2: long OSC strings streamed
 - [x] iTerm2: the images
-- [ ] iTerm2: the parts under text removed
+- [x] iTerm2: the parts under text removed
 - [ ] iTerm2: changelog
 - [ ] iTerm2: checked by hand
