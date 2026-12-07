@@ -47,6 +47,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   comes back without its images. Codex chooses how to draw images by
   the name of the terminal, so it draws none in rappel. Programs can
   also ask for the size of the terminal and of a cell in pixels.
+- **iTerm2's inline images.** Programs that draw images the way iTerm2
+  does, such as chafa with `-f iterm` and iTerm2's `imgcat`, show them
+  in rappel too: PNG, JPEG, GIF and TIFF, at the size they ask for,
+  also when sent in parts. A GIF shows its first frame. Text written
+  over such an image takes the place of the part under it, and the rest
+  of the image stays. A file sent to be downloaded is not saved.
 
 ### Changed
 
