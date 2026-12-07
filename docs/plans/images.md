@@ -227,7 +227,7 @@ describe.
 - [x] Cancelled strings passed up
 - [x] The images kept by `rappel-vt`
 - [x] The placements
-- [ ] The scene
+- [x] The scene
 - [ ] The drawing
 - [ ] The binary
 - [ ] Checked by hand

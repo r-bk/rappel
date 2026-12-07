@@ -295,6 +295,7 @@ pub fn scene((width, height): (u32, u32), background: Rgba, glyphs: &[Glyph]) ->
             graphs: &[],
             samples: &[],
         }],
+        images: &[],
         cursor: &[],
         strips: Vec::new(),
         popup: None,

@@ -13,9 +13,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The scene holds rows, each with its top and the id of its row in the
   snapshot, which stays the same while the row scrolls. What a row holds
   is placed from its top, so that a scrolled row keeps its content. Only
-  the cursor shapes lie outside the rows. The offset of the scene moves
-  the rows and the cursor shapes up, and its area clips them, so that
-  `rappel-render` applies both without the rows changing. The strips of
+  the images and the cursor shapes lie outside the rows. The offset of
+  the scene moves the rows, the images and the cursor shapes up, and its
+  area clips them, so that `rappel-render` applies both without the rows
+  changing. The strips of
   the scene are rows that neither touches, drawn over the terminal. A
   body, when the scene has one, is the only part that its background
   covers, as the window of window mode inside its margin. The frame of a
@@ -44,6 +45,14 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   same `Snapshot`. The binary gives it the phase of the blinking with
   `set_cursor_shown`: in the off phase a focused cursor is not drawn, and
   the hollow box of an unfocused one still is.
+- The terminal view lays out the images of the snapshot in its order, at
+  their cells in device pixels, rounded to whole pixels and cut at the
+  right edge of the columns, with the part of the image that is left. An
+  image goes under the cell backgrounds below a z-index of `i32::MIN / 2`,
+  under the text below 0, and else over it (`ImageLayer`), as the kitty
+  graphics protocol asks
+  ([graphics-protocol.rst](https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst?plain=1#L689-L698)).
+  The pixels are premultiplied, and shared with the snapshot.
 - The terminal view lays the matches of a search on `Theme::found` over
   the background of their cells, as the selection, and the current match
   in the colors of the block cursor.

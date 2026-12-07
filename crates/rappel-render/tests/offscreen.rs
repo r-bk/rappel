@@ -81,6 +81,7 @@ impl Drawing {
                 graphs: &[],
                 samples: &[],
             }],
+            images: &[],
             cursor: &self.cursor,
             strips: Vec::new(),
             popup: None,
@@ -121,6 +122,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
                 samples: &[],
             })
             .collect(),
+        images: &[],
         cursor: &[],
         strips: Vec::new(),
         popup: None,

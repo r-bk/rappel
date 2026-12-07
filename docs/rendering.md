@@ -713,6 +713,7 @@ classDiagram
         +u32 offset
         +Option~Area~ area
         +Vec~Row~ rows
+        +Image[] images
         +Rect[] cursor
         +Vec~Row~ strips
         +Option~Popup~ popup
@@ -803,6 +804,7 @@ classDiagram
     WindowFrame *-- Shadow
     Scene *-- Rect
     Scene *-- Area
+    Scene *-- Image
     Row *-- Rect
     Row *-- Corner
     Row *-- Glyph
@@ -868,6 +870,14 @@ classDiagram
   a hardware meter. A graph with a `clip` draws nothing outside that box,
   whose corners may be round, so that it can fill a card with round
   corners.
+- `images` are the images that programs show through the kitty graphics
+  protocol (`docs/plans/images.md`), in the order of their z-index. Each
+  one is a rectangle of the frame, the part of the image that shows in
+  it, and its layer: under the cell backgrounds, between them and the
+  text, or over the text. The pixels stay where `rappel-vt` decoded them,
+  and the image only points to them. They lie outside the rows, so the
+  terminal view places them again at each frame; the offset moves them
+  and the area cuts them as it does the rows.
 - `cursor` holds the cursor shapes that do not fill a cell: a beam, an
   underline, and the hollow box of a window without the focus. They are
   placed in the band, outside the rows. While the cursor blinks, the main

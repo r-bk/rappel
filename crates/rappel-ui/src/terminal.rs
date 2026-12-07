@@ -1,14 +1,15 @@
-use std::{collections::HashMap, f64::consts::PI, ops::Range};
+use std::{collections::HashMap, f64::consts::PI, ops::Range, sync::Arc};
 
 use rappel_text::{CellMetrics, Error, Joins, Strokes};
 use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, SnapshotRow, Style, Underline};
 
 use crate::{
-    Area, Decoration, FontStyle, Fonts, Glyph, LineStyle, Palette, Placed, Rect, Rgba, Row, Scene,
-    Theme, mirror, theme::over,
+    Area, Decoration, FontStyle, Fonts, Glyph, Image, ImageLayer, LineStyle, Palette, Placed, Rect,
+    Rgba, Row, Scene, Theme, mirror, theme::over,
 };
 
 const FAINT_ALPHA: u8 = 128;
+const UNDER_BACKGROUNDS: i32 = i32::MIN / 2;
 
 pub struct TerminalView {
     theme: Theme,
@@ -25,6 +26,7 @@ struct Layout {
     background: Rgba,
     offset: u32,
     rows: Vec<RowLayout>,
+    images: Vec<Image>,
     cursor: Vec<Rect>,
     kept: HashMap<u64, RowLayout>,
     spare: Vec<RowLayout>,
@@ -208,6 +210,7 @@ impl TerminalView {
                     samples: &[],
                 })
                 .collect(),
+            images: &layout.images,
             cursor: &layout.cursor,
             strips: Vec::new(),
             popup: None,
@@ -240,6 +243,7 @@ impl Layout {
         };
         self.background = defaults.background;
         self.offset = row_offset(snapshot.fraction(), cell.height);
+        place_images(snapshot, cell, (left, top), &mut self.images);
         let context = Context {
             fonts,
             cell,
@@ -528,6 +532,51 @@ fn colors(
     (color, fill)
 }
 
+fn place_images(
+    snapshot: &Snapshot,
+    cell: CellMetrics,
+    (left, top): (i32, i32),
+    out: &mut Vec<Image>,
+) {
+    out.clear();
+    let (width, height) = (f64::from(cell.width), f64::from(cell.height));
+    let cols = snapshot.rows().first().map_or(0, |row| row.cells().len());
+    let right = cols as f64 * width;
+    for shown in snapshot.images() {
+        let cells = shown.cells;
+        let (start, end) = (
+            f64::from(cells.x) * width,
+            f64::from(cells.x + cells.width) * width,
+        );
+        let (above, below) = (
+            f64::from(cells.y) * height,
+            f64::from(cells.y + cells.height) * height,
+        );
+        let mut source = shown.source;
+        if end > right {
+            source.width *= ((right - start) / (end - start)).max(0.0) as f32;
+        }
+        let (start, end) = (start.round(), end.min(right).round());
+        let (above, below) = (above.round(), below.round());
+        if end <= start || below <= above || source.width <= 0.0 {
+            continue;
+        }
+        out.push(Image {
+            pixels: Arc::clone(&shown.pixels),
+            source,
+            x: left.saturating_add(start as i32),
+            y: top.saturating_add(above as i32),
+            width: (end - start) as u32,
+            height: (below - above) as u32,
+            layer: match shown.z {
+                z if z < UNDER_BACKGROUNDS => ImageLayer::UnderBackgrounds,
+                z if z < 0 => ImageLayer::UnderText,
+                _ => ImageLayer::OverText,
+            },
+        });
+    }
+}
+
 pub fn row_offset(fraction: f32, row_height: u32) -> u32 {
     (fraction.clamp(0.0, 1.0) * row_height as f32).round() as u32
 }
@@ -655,6 +704,46 @@ mod tests {
             );
             self.layout.rows.iter().map(|row| row.damaged).collect()
         }
+    }
+
+    // Exercises the layout of images: each lies at its cells in device
+    // pixels from the origin of the view, cut at the right edge of the
+    // columns, in the layer of its z-index.
+    // Simulates a program that shows an image under the cell backgrounds,
+    // one under the text, and one over the text that passes the right edge.
+    #[test]
+    fn images_lie_at_their_cells_in_their_layers() {
+        let mut term = Terminal::new(4, 3);
+        term.set_cell_size(10, 20);
+        // Send an image of 20 by 20 pixels and decode it.
+        let data = "A".repeat(20 * 20 * 3 / 3 * 4);
+        term.advance(format!("\x1b_Ga=t,i=1,f=24,s=20,v=20;{data}\x1b\\").as_bytes());
+        let mut pending = Vec::new();
+        term.take_pending_images(&mut pending);
+        for image in pending {
+            term.put_decoded_image(image.decode());
+        }
+        // Show it at three cells with three z-indexes.
+        term.advance(b"\x1b_Ga=p,i=1,C=1,z=-1073741825\x1b\\");
+        term.advance(b"\x1b[2;2H\x1b_Ga=p,i=1,C=1,z=-1\x1b\\");
+        term.advance(b"\x1b[3;4H\x1b_Ga=p,i=1,C=1\x1b\\");
+        let (_, layout) = lay_out_at(&mut term, true, (5, 7));
+        let images: Vec<_> = layout
+            .images
+            .iter()
+            .map(|image| {
+                let size = (image.x, image.y, image.width, image.height);
+                (size, image.source.width, image.layer)
+            })
+            .collect();
+        assert_eq!(
+            images,
+            [
+                ((5, 7, 20, 20), 20.0, ImageLayer::UnderBackgrounds),
+                ((15, 27, 20, 20), 20.0, ImageLayer::UnderText),
+                ((35, 47, 10, 20), 10.0, ImageLayer::OverText),
+            ]
+        );
     }
 
     fn lay_out(term: &mut Terminal, focused: bool) -> (Snapshot, Layout) {
