@@ -64,8 +64,7 @@ follows where two of them disagree.
 - A sequence keeps its first 30 numbers, subparameters included, and
   ignores the rest ([Conflicts](#conflicts)).
 - An OSC string keeps up to 64 KiB, its semicolons included, and any
-  number of parameters. A longer string is dropped, since part of it is
-  lost.
+  number of parameters. A longer string is dropped.
 
 ## Controls
 

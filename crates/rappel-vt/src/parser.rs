@@ -17,7 +17,13 @@ pub trait Actions {
 
     fn csi_dispatch(&mut self, _params: &Params, _intermediates: &[u8], _ignore: bool, _byte: u8) {}
 
-    fn osc_dispatch(&mut self, _string: &[u8], _ignore: bool, _bell: bool) {}
+    fn osc_dispatch(&mut self, _string: &[u8], _bell: bool) {}
+
+    fn osc_start(&mut self, _string: &[u8]) {}
+
+    fn osc_put(&mut self, _bytes: &[u8]) {}
+
+    fn osc_end(&mut self, _cancelled: bool) {}
 
     fn hook(&mut self, _params: &Params, _intermediates: &[u8], _ignore: bool, _byte: u8) {}
 
@@ -142,6 +148,7 @@ enum State {
     DcsIgnore,
     DcsPassthrough,
     OscString,
+    OscStream,
     String,
 }
 
@@ -180,7 +187,7 @@ impl Parser {
             at += match self.state {
                 State::Ground => self.ground(actions, rest),
                 State::DcsPassthrough | State::String => self.payload(actions, rest),
-                State::OscString => self.osc_string(actions, rest),
+                State::OscString | State::OscStream => self.osc_string(actions, rest),
                 State::CsiEntry | State::CsiParam => self.csi_param(actions, rest),
                 _ => {
                     self.control(actions, rest[0]);
@@ -302,7 +309,7 @@ impl Parser {
     #[inline(never)]
     fn osc_string<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) -> usize {
         let end = next_control(bytes);
-        self.osc_put(&bytes[..end]);
+        self.osc_push(actions, &bytes[..end]);
         match bytes.get(end) {
             None => end,
             Some(&byte) => {
@@ -464,13 +471,13 @@ impl Parser {
                 0x40..=0x7e => self.hook(actions, byte),
                 _ => {}
             },
-            State::OscString => match byte {
+            State::OscString | State::OscStream => match byte {
                 0x07 => {
                     self.leave(actions, byte);
                     self.state = State::Ground;
                 }
                 0x00..=0x1f => {}
-                _ => self.osc_put(&[byte]),
+                _ => self.osc_push(actions, &[byte]),
             },
             State::Ground | State::DcsIgnore | State::DcsPassthrough | State::String => {}
         }
@@ -489,8 +496,13 @@ impl Parser {
     fn leave<A: Actions>(&mut self, actions: &mut A, byte: u8) {
         match self.state {
             State::OscString if matches!(byte, 0x07 | 0x1b) => {
-                actions.osc_dispatch(&self.osc, self.ignore, byte == 0x07);
+                actions.osc_dispatch(&self.osc, byte == 0x07);
             }
+            State::OscString => {
+                actions.osc_start(&self.osc);
+                actions.osc_end(true);
+            }
+            State::OscStream => actions.osc_end(matches!(byte, 0x18 | 0x1a)),
             State::DcsPassthrough => actions.unhook(matches!(byte, 0x18 | 0x1a)),
             State::String => actions.string_end(matches!(byte, 0x18 | 0x1a)),
             _ => {}
@@ -554,17 +566,23 @@ impl Parser {
         self.state = State::String;
     }
 
-    fn osc_put(&mut self, bytes: &[u8]) {
-        if self.ignore {
+    fn osc_push<A: Actions>(&mut self, actions: &mut A, bytes: &[u8]) {
+        if self.state == State::OscStream {
+            if !bytes.is_empty() {
+                actions.osc_put(bytes);
+            }
             return;
         }
         let room = OSC_LIMIT - self.osc.len();
-        if bytes.len() > room {
-            self.osc.extend_from_slice(&bytes[..room]);
-            self.ignore = true;
-        } else {
+        if bytes.len() <= room {
             self.osc.extend_from_slice(bytes);
+            return;
         }
+        self.osc.extend_from_slice(&bytes[..room]);
+        actions.osc_start(&self.osc);
+        self.osc.clear();
+        actions.osc_put(&bytes[room..]);
+        self.state = State::OscStream;
     }
 }
 
@@ -706,7 +724,10 @@ mod tests {
         Execute(u8),
         Esc(Vec<u8>, bool, u8),
         Csi(String, Vec<u8>, bool, u8),
-        Osc(Vec<u8>, bool, bool),
+        Osc(Vec<u8>, bool),
+        OscStart(Vec<u8>),
+        OscPut(Vec<u8>),
+        OscEnd(bool),
         Hook(String, Vec<u8>, bool, u8),
         Put(Vec<u8>),
         Unhook(bool),
@@ -715,7 +736,7 @@ mod tests {
         End(bool),
     }
 
-    use Action::{End, Execute, Print, Put, Start, StringPut, Unhook};
+    use Action::{End, Execute, OscEnd, OscPut, OscStart, Print, Put, Start, StringPut, Unhook};
 
     #[derive(Default)]
     struct Recorder(Vec<Action>);
@@ -745,8 +766,23 @@ mod tests {
                 .push(Action::Csi(params, intermediates.to_vec(), ignore, byte));
         }
 
-        fn osc_dispatch(&mut self, string: &[u8], ignore: bool, bell: bool) {
-            self.0.push(Action::Osc(string.to_vec(), ignore, bell));
+        fn osc_dispatch(&mut self, string: &[u8], bell: bool) {
+            self.0.push(Action::Osc(string.to_vec(), bell));
+        }
+
+        fn osc_start(&mut self, string: &[u8]) {
+            self.0.push(OscStart(string.to_vec()));
+        }
+
+        fn osc_put(&mut self, bytes: &[u8]) {
+            match self.0.last_mut() {
+                Some(OscPut(last)) => last.extend_from_slice(bytes),
+                _ => self.0.push(OscPut(bytes.to_vec())),
+            }
+        }
+
+        fn osc_end(&mut self, cancelled: bool) {
+            self.0.push(OscEnd(cancelled));
         }
 
         fn hook(&mut self, params: &Params, intermediates: &[u8], ignore: bool, byte: u8) {
@@ -856,7 +892,7 @@ mod tests {
     }
 
     fn osc(string: &[u8], bell: bool) -> Action {
-        Action::Osc(string.to_vec(), false, bell)
+        Action::Osc(string.to_vec(), bell)
     }
 
     fn texts(text: &str) -> Vec<Action> {
@@ -875,7 +911,8 @@ mod tests {
     #[test]
     fn follows_the_transitions_of_the_description() {
         use State as S;
-        let prefixes: [(State, &[u8]); 14] = [
+        let long = [b"\x1b]".as_slice(), &[b'A'; 65537]].concat();
+        let prefixes: [(State, &[u8]); 15] = [
             (S::Ground, b""),
             (S::Escape, b"\x1b"),
             (S::EscapeIntermediate, b"\x1b("),
@@ -889,6 +926,7 @@ mod tests {
             (S::DcsIgnore, b"\x1bP1?"),
             (S::DcsPassthrough, b"\x1bPq"),
             (S::OscString, b"\x1b]"),
+            (S::OscStream, &long),
             (S::String, b"\x1b_"),
         ];
         let fffd = Print('\u{fffd}');
@@ -1084,14 +1122,43 @@ mod tests {
             (S::DcsPassthrough, 0xa9, S::DcsPassthrough, vec![put(0xa9)]),
             (S::OscString, b'\n', S::OscString, vec![]),
             (S::OscString, 0x07, S::Ground, vec![osc_end(true)]),
-            (S::OscString, 0x18, S::Ground, vec![Execute(0x18)]),
-            (S::OscString, 0x1a, S::Ground, vec![Execute(0x1a)]),
+            (
+                S::OscString,
+                0x18,
+                S::Ground,
+                vec![OscStart(vec![]), OscEnd(true), Execute(0x18)],
+            ),
+            (
+                S::OscString,
+                0x1a,
+                S::Ground,
+                vec![OscStart(vec![]), OscEnd(true), Execute(0x1a)],
+            ),
             (S::OscString, 0x1b, S::Escape, vec![osc_end(false)]),
             (S::OscString, b' ', S::OscString, vec![]),
             (S::OscString, b';', S::OscString, vec![]),
             (S::OscString, 0x7f, S::OscString, vec![]),
             (S::OscString, 0x9c, S::OscString, vec![]),
             (S::OscString, 0xa9, S::OscString, vec![]),
+            (S::OscStream, b'\n', S::OscStream, vec![]),
+            (S::OscStream, 0x07, S::Ground, vec![OscEnd(false)]),
+            (
+                S::OscStream,
+                0x18,
+                S::Ground,
+                vec![OscEnd(true), Execute(0x18)],
+            ),
+            (
+                S::OscStream,
+                0x1a,
+                S::Ground,
+                vec![OscEnd(true), Execute(0x1a)],
+            ),
+            (S::OscStream, 0x1b, S::Escape, vec![OscEnd(false)]),
+            (S::OscStream, b' ', S::OscStream, vec![OscPut(vec![b' '])]),
+            (S::OscStream, 0x7f, S::OscStream, vec![OscPut(vec![0x7f])]),
+            (S::OscStream, 0x9c, S::OscStream, vec![OscPut(vec![0x9c])]),
+            (S::OscStream, 0xa9, S::OscStream, vec![OscPut(vec![0xa9])]),
             (S::String, b'\n', S::String, vec![string_put(b'\n')]),
             (S::String, 0x18, S::Ground, vec![End(true), Execute(0x18)]),
             (S::String, 0x1a, S::Ground, vec![End(true), Execute(0x1a)]),
@@ -1487,7 +1554,7 @@ mod tests {
 
     // Exercises OSC strings: BEL and ST end them, C0 controls inside are
     // dropped, DEL and bytes above 0x7F are kept, and CAN and SUB cancel
-    // the string.
+    // the string, which comes as a start and an end marked cancelled.
     // Simulates titles set by a shell, with a newline, an accent and a CAN
     // inside.
     #[test]
@@ -1505,37 +1572,59 @@ mod tests {
             [osc("0;\u{e9}\x7f".as_bytes(), true)]
         );
         // CAN cancels the string, and the letter after it prints.
-        assert_eq!(parse(b"\x1b]0;t\x18x"), [Execute(0x18), Print('x')]);
+        assert_eq!(
+            parse(b"\x1b]0;t\x18x"),
+            [
+                OscStart(b"0;t".to_vec()),
+                OscEnd(true),
+                Execute(0x18),
+                Print('x')
+            ]
+        );
         // An empty string.
         assert_eq!(parse(b"\x1b]\x07"), [osc(b"", true)]);
     }
 
     // Exercises the limit of an OSC string: 64 KiB with its semicolons, of
     // any number, whether one read holds the string or two. A string that
-    // passes it is handed over marked to be ignored.
-    // Simulates an OSC 8 link with many semicolons and a long OSC 52 copy.
+    // passes it is handed over in pieces: its first 64 KiB, the rest as it
+    // comes, and its end, marked cancelled when CAN cuts it.
+    // Simulates an OSC 8 link with many semicolons, a long OSC 52 copy and
+    // a long string that CAN cuts.
     #[test]
-    fn ignores_osc_strings_over_their_limits() {
-        let ignored = |actions: Vec<Action>| matches!(&actions[..], [Action::Osc(_, true, true)]);
-        // 100 parts are kept.
-        let parts = |n: usize| format!("\x1b]8{}\x07", ";".repeat(n - 1));
-        assert!(!ignored(parse(parts(100).as_bytes())));
-        // 65536 bytes, the semicolons included, are kept, and 65537 are not.
-        let long = |n: usize| format!("\x1b]52;c;{}\x07", "A".repeat(n - 5));
-        assert!(!ignored(parse(long(65536).as_bytes())));
-        assert!(ignored(parse(long(65537).as_bytes())));
-        // Split both strings in two at each byte around the limit.
-        for (len, over) in [(65536, false), (65537, true)] {
-            let input = long(len);
+    fn streams_osc_strings_past_their_limit() {
+        // 100 parts come whole.
+        let parts = format!("8{}", ";".repeat(99));
+        let input = format!("\x1b]{parts}\x07");
+        assert_eq!(parse(input.as_bytes()), [osc(parts.as_bytes(), true)]);
+        // 65536 bytes, the semicolons included, come whole, and 65537 in
+        // pieces.
+        let string = |len: usize| format!("52;c;{}", "A".repeat(len - 5));
+        let expected = |string: &str| match string.as_bytes().split_at_checked(65536) {
+            Some((start, rest)) if !rest.is_empty() => {
+                vec![
+                    OscStart(start.to_vec()),
+                    OscPut(rest.to_vec()),
+                    OscEnd(false),
+                ]
+            }
+            _ => vec![osc(string.as_bytes(), true)],
+        };
+        for len in [65536, 65537] {
+            let string = string(len);
+            let input = format!("\x1b]{string}\x07");
+            assert_eq!(parse(input.as_bytes()), expected(&string), "{len}");
+            // Split the string in two at each byte around the limit.
             for at in 65530..input.len() {
                 let (first, second) = input.as_bytes().split_at(at);
-                assert_eq!(
-                    ignored(parse_pieces(&[first, second])),
-                    over,
-                    "{len} at {at}"
-                );
+                let actions = parse_pieces(&[first, second]);
+                assert_eq!(actions, expected(&string), "{len} at {at}");
             }
         }
+        // CAN cuts a string in pieces, and the letter after it prints.
+        let input = format!("\x1b]{}\x18x", string(65537));
+        let actions = parse(input.as_bytes());
+        assert_eq!(actions[2..], [OscEnd(true), Execute(0x18), Print('x')]);
     }
 
     // Exercises DCS strings: the parameters and the final byte go to hook,

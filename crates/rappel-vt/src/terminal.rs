@@ -2251,11 +2251,12 @@ impl Actions for State {
         }
     }
 
-    fn osc_dispatch(&mut self, string: &[u8], ignore: bool, bell_terminated: bool) {
+    fn osc_start(&mut self, _string: &[u8]) {
         self.end_text();
-        if ignore {
-            return;
-        }
+    }
+
+    fn osc_dispatch(&mut self, string: &[u8], bell_terminated: bool) {
+        self.end_text();
         let (command, Some(rest)) = split_part(string) else {
             return;
         };
