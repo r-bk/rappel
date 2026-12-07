@@ -47,16 +47,24 @@ it.
   without a token spends nothing on them.
 - The terminal keeps the images of the kitty graphics protocol for each
   screen, under a quota of 128 MiB (`Graphics` in `graphics.rs`). The
-  quota counts 4 bytes a pixel and `IMAGE_COST` for each image, so that
-  it bounds the number of images too. Under the lock it reads only the
-  size of an image, from its keys or from the header of its PNG. The
-  binary takes the data with `take_pending_images`, decodes it outside
-  the lock with `PendingImage::decode`, and hands the result back with
+  quota counts 4 bytes a pixel, `IMAGE_COST` for each image and
+  `PLACEMENT_COST` for each placement, so that it bounds their number
+  too. Under the lock it reads only the size of an image, from its keys
+  or from the header of its PNG. The binary takes the data with
+  `take_pending_images`, decodes it outside the lock with
+  `PendingImage::decode`, and hands the result back with
   `put_decoded_image`, which replies to the program. A query takes the
   same way and keeps nothing but its reply. Until then `take_replies`
   holds back the replies that came after the image, so that they keep
   the order of the sequences. An image dropped in the meantime drops its
   data and its reply, and its result is ignored.
+- A placement of an image is anchored at the line of its first row, the
+  line number that the selection uses on the primary screen and the row
+  on the alternate one, so a scroll of the whole primary screen moves no
+  placement. Every other path that moves rows moves the placements
+  itself: the scrolls of a region (`scroll_images`), a scroll into the
+  scrollback above a bottom margin (`hold_below`), and the reflow
+  (`anchors` and `reanchor`). A new path that moves rows does the same.
 - The terminal keeps the records of the Program Status Protocol (OSC
   7501) itself, since OSC 133 A and RIS end them in order with the
   output, and passes the binary only the record that shows, each time it

@@ -5,7 +5,7 @@ use crate::{
     cluster::{self, Chars, Class, Clusters, MAX_CLUSTER_CHARS},
     colors::{ColorScheme, Colors},
     event::{CopyTarget, Event},
-    graphics::{DecodedImage, Graphics, PendingImage},
+    graphics::{At, DecodedImage, Graphics, PendingImage},
     grid::{Grid, split_wide},
     keys::{self, FlagStack, Key, KeyEvent, KeyModes, KeypadKey},
     links::{self, Links},
@@ -1041,6 +1041,8 @@ impl State {
                 .resize(cols, rows, self.cursor.row, &mut self.clusters);
             self.cursor.row = self.cursor.row.saturating_sub(removed);
             self.cursor = clamp(self.cursor, cols, rows);
+            let region = 0..self.rows.max(rows) as u64;
+            self.graphics.scroll(1, region, true, true, removed);
         } else {
             self.alternate.resize(cols, rows, 0, &mut self.clusters);
         }
@@ -1067,6 +1069,7 @@ impl State {
             usize::MAX
         };
         let mut all = self.scrollback.take_back(keep);
+        let first = self.scrollback.evicted() + self.scrollback.len() as u64;
         let base = all.len();
         all.append(&mut self.primary.rows);
         let (cursor, saved) = if self.alternate_active {
@@ -1080,7 +1083,7 @@ impl State {
                 col: c.col,
             })
         };
-        let mut points = [
+        let mut points = vec![
             Point { row: base, col: 0 },
             Point {
                 row: base.saturating_sub(self.view),
@@ -1089,6 +1092,7 @@ impl State {
             at(cursor),
             at(saved),
         ];
+        self.graphics.anchors(0, first, &mut points);
         let mut lines = reflow(all, cols, &mut points);
         let mut start = points[TOP].row;
         let mut end = lines.len();
@@ -1111,6 +1115,8 @@ impl State {
             self.scrollback.push(&mut row, &self.clusters);
         }
         self.primary.rebuild(cols, rows, screen);
+        let end = first + (start + rows) as u64;
+        self.graphics.reanchor(0, first, end, &points[SAVED + 1..]);
         self.set_view(if self.view == 0 {
             0
         } else if self.view > base {
@@ -1259,6 +1265,14 @@ impl State {
                 .map(columns);
             snap.update(rows, clusters, cols, cursor, reverse_video, fraction);
         }
+        let screen = usize::from(self.alternate_active);
+        let first = match self.alternate_active {
+            true => 0,
+            false => self.scrollback.evicted(),
+        };
+        let lines = top..top + rows as u64;
+        self.graphics
+            .show(screen, first, lines, cols, snap.images_mut());
         snap.set_cursor_in_view(row < rows);
         snap.set_long(long);
     }
@@ -1531,10 +1545,17 @@ impl State {
         let (top, bottom, erased) = (self.top, self.bottom, self.erased());
         if self.alternate_active || top > 0 {
             self.grid().scroll_up(top, bottom, n, erased, None);
+            self.scroll_images(top, bottom, n, true);
             return;
         }
+        let line = self.screen_line();
         let history = Some((&mut self.scrollback, &self.clusters));
         self.primary.scroll_up(top, bottom, n, erased, history);
+        if bottom + 1 < self.rows && self.graphics.has_placements(0) {
+            let end = line + bottom as u64 + 1;
+            let count = n.min(bottom + 1) as u64;
+            self.graphics.hold_below(0, line, end, count);
+        }
         if self.view > 0 {
             self.view = self.view.saturating_add(n.min(bottom + 1));
             self.clamp_view();
@@ -1544,6 +1565,49 @@ impl State {
     fn scroll_down(&mut self, n: usize) {
         let (top, bottom, erased) = (self.top, self.bottom, self.erased());
         self.grid().scroll_down(top, bottom, n, erased);
+        self.scroll_images(top, bottom, n, false);
+    }
+
+    fn scroll_images(&mut self, top: usize, bottom: usize, n: usize, up: bool) {
+        let screen = usize::from(self.alternate_active);
+        if !self.graphics.has_placements(screen) {
+            return;
+        }
+        let line = self.screen_line();
+        let region = line + top as u64..line + bottom as u64 + 1;
+        let open = bottom + 1 == self.rows;
+        self.graphics.scroll(screen, region, open, up, n);
+    }
+
+    fn images_at(&self) -> At {
+        At {
+            screen: usize::from(self.alternate_active),
+            first: match self.alternate_active {
+                true => 0,
+                false => self.scrollback.evicted(),
+            },
+            line: self.screen_line(),
+            rows: self.rows,
+            cols: self.cols,
+            row: self.cursor.row,
+            col: self.cursor.col,
+            cell: self.cell,
+        }
+    }
+
+    fn move_past_image(&mut self, cols: usize, rows: usize) {
+        let target = self.cursor.col.saturating_add(cols);
+        let wraps = target >= self.cols;
+        let wanted = rows.saturating_sub(1) + usize::from(wraps);
+        let before = match (self.top..=self.bottom).contains(&self.cursor.row) {
+            true => self.bottom - self.cursor.row,
+            false => 0,
+        };
+        for _ in 0..wanted.min(before + self.rows) {
+            self.index();
+        }
+        self.cursor.wrap_next = false;
+        self.cursor.col = if wraps { 0 } else { target };
     }
 
     fn carriage_return(&mut self) {
@@ -1638,11 +1702,16 @@ impl State {
                 grid.erase_rows(0, row, erased, clusters);
                 grid.erase(row, 0, col + 1, erased, clusters);
             }
-            2 => grid.erase_rows(0, rows, erased, clusters),
+            2 => {
+                grid.erase_rows(0, rows, erased, clusters);
+                let (screen, line) = (usize::from(self.alternate_active), self.screen_line());
+                self.graphics.clear_screen(screen, line..line + rows as u64);
+            }
             3 if !self.alternate_active => {
                 self.scrollback.clear();
                 self.collect_clusters();
                 self.set_view(0);
+                self.graphics.clear_history(0, self.screen_line());
             }
             _ => {}
         }
@@ -1700,6 +1769,7 @@ impl State {
             return;
         }
         self.grid().scroll_down(row, bottom, n, erased);
+        self.scroll_images(row, bottom, n, false);
         self.carriage_return();
     }
 
@@ -1709,6 +1779,7 @@ impl State {
             return;
         }
         self.grid().scroll_up(row, bottom, n, erased, None);
+        self.scroll_images(row, bottom, n, true);
         self.carriage_return();
     }
 
@@ -2174,8 +2245,10 @@ impl Actions for State {
 
     fn string_end(&mut self, cancelled: bool) {
         self.end_text();
-        let screen = usize::from(self.alternate_active);
-        self.graphics.end(cancelled, screen, &mut self.replies);
+        let at = self.images_at();
+        if let Some((cols, rows)) = self.graphics.end(cancelled, &at, &mut self.replies) {
+            self.move_past_image(cols, rows);
+        }
     }
 
     fn osc_dispatch(&mut self, string: &[u8], ignore: bool, bell_terminated: bool) {

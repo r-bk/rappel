@@ -1,6 +1,7 @@
 use std::{
-    fmt::Write,
+    fmt::{self, Write},
     io::{Cursor, Read},
+    ops::Range,
     str,
     sync::{
         Arc,
@@ -10,11 +11,13 @@ use std::{
 
 use flate2::read::ZlibDecoder;
 
-use crate::osc::base64_into;
+use crate::{osc::base64_into, reflow::Point};
 
 pub(crate) const QUOTA: usize = 128 << 20;
 pub(crate) const IMAGE_COST: usize = 4 << 10;
+pub(crate) const PLACEMENT_COST: usize = 4 << 10;
 pub(crate) const MAX_SIDE: u32 = 10_000;
+const MAX_CELLS: u32 = u16::MAX as u32;
 const MAX_CONTROL: usize = 1024;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const PNG_HEADER: usize = 24;
@@ -36,6 +39,10 @@ const TOO_LARGE: &str = "ENOSPC:the image is larger than the quota";
 const TOO_SHORT: &str = "EINVAL:the data is shorter than the image";
 const NO_DECODE: &str = "EINVAL:the image does not decode";
 const MALFORMED: &str = "EINVAL:a key or its value is not valid";
+const NOT_FOUND: &str = "ENOENT:no image has this id or number";
+const NO_CELL: &str = "EINVAL:the size of a cell is unknown";
+const EMPTY: &str = "EINVAL:the part of the image to show is empty";
+const NO_ROOM: &str = "ENOSPC:the image and its placements pass the quota";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Format {
@@ -69,6 +76,17 @@ struct Command {
     virtual_placement: bool,
     parent: u32,
     malformed: bool,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    offset_x: u32,
+    offset_y: u32,
+    cols: u32,
+    rows: u32,
+    stay: bool,
+    z: i32,
+    delete: u8,
 }
 
 impl Command {
@@ -77,6 +95,7 @@ impl Command {
             action: b't',
             format: 32,
             medium: b'd',
+            delete: b'a',
             ..Command::default()
         };
         for pair in control.split(|&byte| byte == b',') {
@@ -101,6 +120,17 @@ impl Command {
                 b'm' => number(value).map(|value| command.more = value == 1),
                 b'U' => number(value).map(|value| command.virtual_placement = value == 1),
                 b'P' => number(value).map(|value| command.parent = value),
+                b'x' => number(value).map(|value| command.x = value),
+                b'y' => number(value).map(|value| command.y = value),
+                b'w' => number(value).map(|value| command.w = value),
+                b'h' => number(value).map(|value| command.h = value),
+                b'X' => number(value).map(|value| command.offset_x = value),
+                b'Y' => number(value).map(|value| command.offset_y = value),
+                b'c' => number(value).map(|value| command.cols = value),
+                b'r' => number(value).map(|value| command.rows = value),
+                b'C' => number(value).map(|value| command.stay = value == 1),
+                b'z' => signed(value).map(|value| command.z = value),
+                b'd' => letter(value).map(|value| command.delete = value),
                 _ => Some(()),
             };
             command.malformed |= parsed.is_none();
@@ -170,6 +200,15 @@ fn number(value: &[u8]) -> Option<u32> {
     str::from_utf8(value).ok()?.parse().ok()
 }
 
+fn signed(value: &[u8]) -> Option<i32> {
+    let (negative, digits) = match value {
+        [b'-', digits @ ..] => (true, digits),
+        _ => (false, value),
+    };
+    let magnitude = i64::from(number(digits)?);
+    i32::try_from(if negative { -magnitude } else { magnitude }).ok()
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Reply {
     id: u32,
@@ -217,6 +256,16 @@ pub struct Pixels {
     width: u32,
     height: u32,
     data: Vec<u8>,
+}
+
+impl fmt::Debug for Pixels {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pixels")
+            .field("id", &self.id)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Pixels {
@@ -401,7 +450,7 @@ impl Loading {
     }
 
     fn feed(&mut self, mut bytes: &[u8]) {
-        if self.failure.is_some() {
+        if self.failure.is_some() || !self.command.transmits() {
             return;
         }
         if self.partial_len > 0 {
@@ -465,11 +514,206 @@ enum Apc {
     Ignored,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ImageRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct SnapshotImage {
+    pub pixels: Arc<Pixels>,
+    pub source: ImageRect,
+    pub cells: ImageRect,
+    pub z: i32,
+    image: u32,
+}
+
+struct Geometry {
+    cols: usize,
+    rows: usize,
+    cells: ImageRect,
+    source: ImageRect,
+}
+
+impl Geometry {
+    fn new(
+        command: &Command,
+        width: u32,
+        height: u32,
+        cell: (u16, u16),
+    ) -> Result<Geometry, &'static str> {
+        let (x, y) = (command.x.min(width), command.y.min(height));
+        let part = |given: u32, whole: u32, start: u32| match given {
+            0 => whole - start,
+            given => given.min(whole - start),
+        };
+        let (shown_width, shown_height) = (part(command.w, width, x), part(command.h, height, y));
+        if shown_width == 0 || shown_height == 0 {
+            return Err(EMPTY);
+        }
+        let (cell_width, cell_height) = (f64::from(cell.0), f64::from(cell.1));
+        let left = f64::from(command.offset_x.min(u32::from(cell.0) - 1));
+        let top = f64::from(command.offset_y.min(u32::from(cell.1) - 1));
+        let (source_width, source_height) = (f64::from(shown_width), f64::from(shown_height));
+        let (cols, rows) = (command.cols.min(MAX_CELLS), command.rows.min(MAX_CELLS));
+        let room_width = f64::from(cols) * cell_width - left;
+        let room_height = f64::from(rows) * cell_height - top;
+        let (left, top, width, height) = match (cols, rows) {
+            (0, 0) => (left, top, source_width, source_height),
+            (_, 0) => (
+                left,
+                top,
+                room_width,
+                room_width * source_height / source_width,
+            ),
+            (0, _) => (
+                left,
+                top,
+                room_height * source_width / source_height,
+                room_height,
+            ),
+            _ => {
+                let scale = (room_width / source_width).min(room_height / source_height);
+                let (width, height) = (source_width * scale, source_height * scale);
+                let left = left + (room_width - width) / 2.0;
+                (left, top + (room_height - height) / 2.0, width, height)
+            }
+        };
+        let span = |given: u32, end: f64, cell: f64| match given {
+            0 => (end / cell).ceil().clamp(1.0, f64::from(MAX_CELLS)) as usize,
+            given => given as usize,
+        };
+        Ok(Geometry {
+            cols: span(cols, left + width, cell_width),
+            rows: span(rows, top + height, cell_height),
+            cells: ImageRect {
+                x: (left / cell_width) as f32,
+                y: (top / cell_height) as f32,
+                width: (width / cell_width) as f32,
+                height: (height / cell_height) as f32,
+            },
+            source: ImageRect {
+                x: x as f32,
+                y: y as f32,
+                width: shown_width as f32,
+                height: shown_height as f32,
+            },
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Placement {
+    id: u32,
+    line: u64,
+    col: usize,
+    cols: usize,
+    rows: usize,
+    z: i32,
+    cells: ImageRect,
+    source: ImageRect,
+}
+
+impl Placement {
+    fn end(&self) -> u64 {
+        self.line + self.rows as u64
+    }
+
+    fn covers(&self, line: u64, col: usize) -> bool {
+        self.covers_line(line) && self.covers_col(col)
+    }
+
+    fn covers_line(&self, line: u64) -> bool {
+        (self.line..self.end()).contains(&line)
+    }
+
+    fn covers_col(&self, col: usize) -> bool {
+        (self.col..self.col + self.cols).contains(&col)
+    }
+
+    fn cut_top(&mut self, count: usize) -> bool {
+        if count >= self.rows {
+            return false;
+        }
+        let rows = count as f32;
+        let cut = (rows - self.cells.y).max(0.0);
+        if cut >= self.cells.height {
+            return false;
+        }
+        let part = self.source.height * cut / self.cells.height;
+        self.source.y += part;
+        self.source.height -= part;
+        self.cells.y = (self.cells.y - rows).max(0.0);
+        self.cells.height -= cut;
+        self.line += count as u64;
+        self.rows -= count;
+        true
+    }
+
+    fn cut_bottom(&mut self, keep: usize) -> bool {
+        if keep >= self.rows {
+            return true;
+        }
+        let rows = keep as f32;
+        if self.cells.y >= rows {
+            return false;
+        }
+        let height = (rows - self.cells.y).min(self.cells.height);
+        self.source.height *= height / self.cells.height;
+        self.cells.height = height;
+        self.rows = keep;
+        true
+    }
+}
+
+pub(crate) struct At {
+    pub(crate) screen: usize,
+    pub(crate) first: u64,
+    pub(crate) line: u64,
+    pub(crate) rows: usize,
+    pub(crate) cols: usize,
+    pub(crate) row: usize,
+    pub(crate) col: usize,
+    pub(crate) cell: Option<(u16, u16)>,
+}
+
 struct Image {
     serial: u64,
     id: u32,
+    number: u32,
+    width: u32,
+    height: u32,
     size: usize,
+    pixels: Option<Arc<Pixels>>,
     reply: Option<(Reply, usize)>,
+    placements: Vec<Placement>,
+}
+
+impl Image {
+    fn cost(&self) -> usize {
+        self.size + self.placements.len() * PLACEMENT_COST
+    }
+
+    fn place(&mut self, command: &Command, geometry: Geometry, at: &At) -> Option<(usize, usize)> {
+        let id = if self.id == 0 { 0 } else { command.placement };
+        if id != 0 {
+            self.placements.retain(|placement| placement.id != id);
+        }
+        self.placements.push(Placement {
+            id,
+            line: at.line + at.row as u64,
+            col: at.col,
+            cols: geometry.cols,
+            rows: geometry.rows,
+            z: command.z,
+            cells: geometry.cells,
+            source: geometry.source,
+        });
+        (!command.stay).then_some((geometry.cols, geometry.rows))
+    }
 }
 
 struct Query {
@@ -483,12 +727,13 @@ pub(crate) struct Store {
     images: Vec<Image>,
     used: usize,
     next_id: u32,
+    pruned: u64,
 }
 
 impl Store {
     fn add(&mut self, image: Image, pending: &mut Vec<PendingImage>) {
         let serial = image.serial;
-        self.used += image.size;
+        self.used += image.cost();
         self.images.push(image);
         self.evict(serial, pending);
     }
@@ -496,12 +741,20 @@ impl Store {
     fn evict(&mut self, keep: u64, pending: &mut Vec<PendingImage>) {
         let mut over = self.used.saturating_sub(QUOTA);
         let mut gone = Vec::new();
-        for image in &self.images {
+        let unplaced = self
+            .images
+            .iter()
+            .filter(|image| image.placements.is_empty());
+        let placed = self
+            .images
+            .iter()
+            .filter(|image| !image.placements.is_empty());
+        for image in unplaced.chain(placed) {
             if over == 0 {
                 break;
             }
             if image.serial != keep {
-                over = over.saturating_sub(image.size);
+                over = over.saturating_sub(image.cost());
                 gone.push(image.serial);
             }
         }
@@ -516,21 +769,31 @@ impl Store {
     fn retain_images(
         &mut self,
         pending: &mut Vec<PendingImage>,
-        mut keep: impl FnMut(&Image) -> bool,
+        mut keep: impl FnMut(&mut Image) -> bool,
     ) {
         let mut gone = Vec::new();
         let used = &mut self.used;
-        self.images.retain(|image| {
+        self.images.retain_mut(|image| {
+            let before = image.cost();
             if keep(image) {
+                *used -= before - image.cost();
                 return true;
             }
-            *used -= image.size;
+            *used -= before;
             gone.push(image.serial);
             false
         });
         if !gone.is_empty() {
             gone.sort_unstable();
             pending.retain(|waiting| gone.binary_search(&waiting.serial).is_err());
+        }
+    }
+
+    fn find(&self, command: &Command) -> Option<usize> {
+        match (command.id, command.number) {
+            (0, 0) => None,
+            (0, number) => self.images.iter().rposition(|image| image.number == number),
+            (id, _) => self.images.iter().position(|image| image.id == id),
         }
     }
 
@@ -554,15 +817,76 @@ impl Store {
             .iter()
             .position(|stored| stored.serial == image.serial)?;
         let reply = self.images[at].reply.take();
-        let outcome = image.result.map(|_| ());
-        if outcome.is_err() {
-            let old = self.images.remove(at);
-            self.used -= old.size;
-        }
+        let outcome = match image.result {
+            Ok(pixels) => {
+                self.images[at].pixels = Some(pixels);
+                Ok(())
+            }
+            Err(error) => {
+                let old = self.images.remove(at);
+                self.used -= old.cost();
+                Err(error)
+            }
+        };
         let (reply, held) = reply?;
         let mut text = String::new();
         reply.send(outcome, &mut text);
         Some((held, text))
+    }
+
+    fn placements(&self) -> impl Iterator<Item = &Placement> {
+        self.images.iter().flat_map(|image| &image.placements)
+    }
+
+    fn retain_placements(&mut self, mut keep: impl FnMut(&mut Placement) -> bool) {
+        for image in &mut self.images {
+            let before = image.placements.len();
+            image.placements.retain_mut(&mut keep);
+            self.used -= (before - image.placements.len()) * PLACEMENT_COST;
+        }
+    }
+
+    fn prune(&mut self, first: u64) {
+        if first <= self.pruned {
+            return;
+        }
+        self.pruned = first;
+        self.retain_placements(|placement| placement.end() > first);
+    }
+
+    fn delete_placements(
+        &mut self,
+        free: bool,
+        pending: &mut Vec<PendingImage>,
+        mut hit: impl FnMut(&Placement) -> bool,
+    ) {
+        self.retain_images(pending, |image| {
+            let before = image.placements.len();
+            image.placements.retain(|placement| !hit(placement));
+            !(free && before > 0 && image.placements.is_empty())
+        });
+    }
+
+    fn delete_images(
+        &mut self,
+        free: bool,
+        placement: u32,
+        pending: &mut Vec<PendingImage>,
+        mut target: impl FnMut(&Image) -> bool,
+    ) {
+        self.retain_images(pending, |image| {
+            if !target(image) {
+                return true;
+            }
+            let before = image.placements.len();
+            if placement == 0 {
+                image.placements.clear();
+            } else {
+                image.placements.retain(|kept| kept.id != placement);
+            }
+            let hit = placement == 0 || image.placements.len() < before;
+            !(free && hit && image.placements.is_empty())
+        });
     }
 
     pub(crate) fn clear(&mut self) {
@@ -608,7 +932,12 @@ impl Graphics {
         }
     }
 
-    pub(crate) fn end(&mut self, cancelled: bool, screen: usize, replies: &mut String) {
+    pub(crate) fn end(
+        &mut self,
+        cancelled: bool,
+        at: &At,
+        replies: &mut String,
+    ) -> Option<(usize, usize)> {
         let mut apc = self.apc.take();
         if let Some(Apc::Control(control)) = &apc {
             let control = control.clone();
@@ -616,13 +945,13 @@ impl Graphics {
             apc = self.apc.take();
         }
         if !matches!(apc, Some(Apc::Payload)) {
-            return;
+            return None;
         }
         if cancelled {
             self.loading = None;
-            return;
+            return None;
         }
-        self.run(screen, replies);
+        self.run(at, replies)
     }
 
     fn begin(&mut self, control: &[u8]) {
@@ -630,7 +959,8 @@ impl Graphics {
             self.apc = Some(Apc::Ignored);
             return;
         };
-        let command = Command::parse(control);
+        let mut command = Command::parse(control);
+        command.more &= command.transmits();
         self.apc = Some(Apc::Payload);
         if let Some(loading) = &mut self.loading {
             if command.continues() {
@@ -643,41 +973,44 @@ impl Graphics {
             self.loading = None;
         }
         let failure = command.check().err();
-        if command.transmits() || failure.is_some() {
-            self.loading = Some(Loading::new(command, failure));
-        }
+        self.loading = Some(Loading::new(command, failure));
     }
 
-    fn run(&mut self, screen: usize, replies: &mut String) {
+    fn run(&mut self, at: &At, replies: &mut String) -> Option<(usize, usize)> {
         if self
             .loading
             .as_ref()
             .is_none_or(|loading| loading.command.more)
         {
-            return;
+            return None;
         }
-        let Some(mut loading) = self.loading.take() else {
-            return;
-        };
+        let mut loading = self.loading.take()?;
         loading.finish();
         let command = loading.command;
-        match loading.failure {
-            Some(failure) => Reply::of(&command).send(Err(failure), replies),
-            None => {
-                if let Err(failure) = self.load(command, loading.data, screen, replies.len()) {
-                    Reply::of(&command).send(Err(failure), replies);
+        let outcome = match loading.failure {
+            Some(failure) => Err(failure),
+            None => match command.action {
+                b'p' => self.place(&command, at, replies),
+                b'd' => {
+                    self.delete(&command, at);
+                    Ok(None)
                 }
-            }
-        }
+                _ => self.load(command, loading.data, at, replies.len()),
+            },
+        };
+        outcome.unwrap_or_else(|failure| {
+            Reply::of(&command).send(Err(failure), replies);
+            None
+        })
     }
 
     fn load(
         &mut self,
         mut command: Command,
         data: Vec<u8>,
-        screen: usize,
+        at: &At,
         held: usize,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Option<(usize, usize)>, &'static str> {
         let format = command.format();
         let compressed = command.compression == b'z';
         let (width, height) = match format {
@@ -691,13 +1024,23 @@ impl Graphics {
             return Err(TOO_WIDE);
         }
         let size = width as usize * height as usize * 4 + IMAGE_COST;
-        if size > QUOTA {
+        let placed = usize::from(command.action == b'T') * PLACEMENT_COST;
+        if size + placed > QUOTA {
             return Err(TOO_LARGE);
         }
         let area = width as usize * height as usize;
         if !compressed && format != Format::Png && data.len() < area * format.channels() {
             return Err(TOO_SHORT);
         }
+        let geometry = match command.action {
+            b'T' => Some(Geometry::new(
+                &command,
+                width,
+                height,
+                at.cell.ok_or(NO_CELL)?,
+            )?),
+            _ => None,
+        };
         let pending = PendingImage {
             serial: SERIAL.fetch_add(1, Ordering::Relaxed),
             format,
@@ -716,24 +1059,237 @@ impl Graphics {
                 });
                 self.pending.push(pending);
             }
-            return Ok(());
+            return Ok(None);
         }
-        let store = &mut self.screens[screen];
+        let store = &mut self.screens[at.screen];
+        store.prune(at.first);
         if command.id != 0 {
             store.remove_id(command.id, &mut self.pending);
         } else if command.number != 0 {
             command.id = store.free_id();
         }
         let reply = Reply::of(&command);
-        let image = Image {
+        let mut image = Image {
             serial: pending.serial,
             id: command.id,
+            number: command.number,
+            width,
+            height,
             size,
+            pixels: None,
             reply: reply.heard().then_some((reply, held)),
+            placements: Vec::new(),
         };
+        let moved = geometry.and_then(|geometry| image.place(&command, geometry, at));
         store.add(image, &mut self.pending);
         self.pending.push(pending);
-        Ok(())
+        Ok(moved)
+    }
+
+    fn place(
+        &mut self,
+        command: &Command,
+        at: &At,
+        replies: &mut String,
+    ) -> Result<Option<(usize, usize)>, &'static str> {
+        let store = &mut self.screens[at.screen];
+        let found = store.find(command).ok_or(NOT_FOUND)?;
+        let image = &mut store.images[found];
+        let geometry = Geometry::new(command, image.width, image.height, at.cell.ok_or(NO_CELL)?)?;
+        let before = image.cost();
+        let moved = image.place(command, geometry, at);
+        if image.cost() > QUOTA {
+            image.placements.pop();
+            return Err(NO_ROOM);
+        }
+        let reply = Reply {
+            id: image.id,
+            ..Reply::of(command)
+        };
+        let serial = image.serial;
+        store.used = store.used + image.cost() - before;
+        store.evict(serial, &mut self.pending);
+        reply.send(Ok(()), replies);
+        Ok(moved)
+    }
+
+    fn delete(&mut self, command: &Command, at: &At) {
+        let free = command.delete.is_ascii_uppercase();
+        let store = &mut self.screens[at.screen];
+        let pending = &mut self.pending;
+        let screen = at.line..at.line + at.rows as u64;
+        let cell = |x: u32, y: u32| {
+            let (col, row) = (x.checked_sub(1)? as usize, y.checked_sub(1)? as usize);
+            (col < at.cols && row < at.rows).then_some((at.line + row as u64, col))
+        };
+        let (cursor, z) = ((at.line + at.row as u64, at.col), command.z);
+        match command.delete.to_ascii_lowercase() {
+            b'a' => store.delete_placements(free, pending, |placement| {
+                placement.line < screen.end && placement.end() > screen.start
+            }),
+            b'i' if command.id != 0 => {
+                store.delete_images(free, command.placement, pending, |image| {
+                    image.id == command.id
+                });
+            }
+            b'n' if command.number != 0 => {
+                let target = Command { id: 0, ..*command };
+                if let Some(found) = store.find(&target) {
+                    let serial = store.images[found].serial;
+                    store.delete_images(free, command.placement, pending, |image| {
+                        image.serial == serial
+                    });
+                }
+            }
+            b'c' => store.delete_placements(free, pending, |placement| {
+                placement.covers(cursor.0, cursor.1)
+            }),
+            b'p' | b'q' => {
+                let Some((line, col)) = cell(command.x, command.y) else {
+                    return;
+                };
+                let any_z = command.delete.eq_ignore_ascii_case(&b'p');
+                store.delete_placements(free, pending, |placement| {
+                    placement.covers(line, col) && (any_z || placement.z == z)
+                });
+            }
+            b'r' => store.delete_images(free, 0, pending, |image| {
+                (command.x..=command.y).contains(&image.id)
+            }),
+            b'x' => {
+                if let Some((_, col)) = cell(command.x, 1) {
+                    store.delete_placements(free, pending, |placement| placement.covers_col(col));
+                }
+            }
+            b'y' => {
+                if let Some((line, _)) = cell(1, command.y) {
+                    store.delete_placements(free, pending, |placement| placement.covers_line(line));
+                }
+            }
+            b'z' => store.delete_placements(free, pending, |placement| placement.z == z),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn has_placements(&self, screen: usize) -> bool {
+        self.screens[screen].placements().next().is_some()
+    }
+
+    pub(crate) fn scroll(
+        &mut self,
+        screen: usize,
+        region: Range<u64>,
+        open: bool,
+        up: bool,
+        count: usize,
+    ) {
+        let count = (count as u64).min(region.end - region.start);
+        self.screens[screen].retain_placements(|placement| {
+            let inside = (region.start..region.end).contains(&placement.line)
+                && (open || placement.end() <= region.end);
+            if !inside {
+                return true;
+            }
+            if up {
+                let cut = (region.start + count).saturating_sub(placement.line) as usize;
+                if cut > 0 && !placement.cut_top(cut) {
+                    return false;
+                }
+                placement.line -= count;
+                return true;
+            }
+            placement.line += count;
+            placement.line < region.end
+                && placement.cut_bottom((region.end - placement.line) as usize)
+        });
+    }
+
+    pub(crate) fn hold_below(&mut self, screen: usize, start: u64, end: u64, count: u64) {
+        self.screens[screen].retain_placements(|placement| {
+            if placement.line >= start && placement.end() > end {
+                placement.line += count;
+            }
+            true
+        });
+    }
+
+    pub(crate) fn clear_screen(&mut self, screen: usize, lines: Range<u64>) {
+        self.screens[screen].retain_images(&mut self.pending, |image| {
+            image
+                .placements
+                .retain(|placement| placement.line >= lines.end || placement.end() <= lines.start);
+            !image.placements.is_empty()
+        });
+    }
+
+    pub(crate) fn clear_history(&mut self, screen: usize, line: u64) {
+        self.screens[screen]
+            .delete_placements(true, &mut self.pending, |placement| placement.end() <= line);
+    }
+
+    pub(crate) fn anchors(&self, screen: usize, start: u64, out: &mut Vec<Point>) {
+        for placement in self.screens[screen].placements() {
+            if placement.line >= start {
+                out.push(Point {
+                    row: (placement.line - start) as usize,
+                    col: placement.col,
+                });
+            }
+        }
+    }
+
+    pub(crate) fn reanchor(&mut self, screen: usize, start: u64, end: u64, points: &[Point]) {
+        let mut points = points.iter();
+        self.screens[screen].retain_placements(|placement| {
+            if placement.line < start {
+                return true;
+            }
+            let Some(point) = points.next() else {
+                return true;
+            };
+            placement.line = start + point.row as u64;
+            placement.col = point.col;
+            placement.line < end
+        });
+    }
+
+    pub(crate) fn show(
+        &mut self,
+        screen: usize,
+        first: u64,
+        lines: Range<u64>,
+        cols: usize,
+        out: &mut Vec<SnapshotImage>,
+    ) {
+        out.clear();
+        let store = &mut self.screens[screen];
+        store.prune(first);
+        for image in &store.images {
+            let Some(pixels) = &image.pixels else {
+                continue;
+            };
+            for placement in &image.placements {
+                if placement.line >= lines.end
+                    || placement.end() <= lines.start
+                    || placement.col >= cols
+                {
+                    continue;
+                }
+                let row = placement.line.wrapping_sub(lines.start) as i64;
+                out.push(SnapshotImage {
+                    pixels: Arc::clone(pixels),
+                    source: placement.source,
+                    cells: ImageRect {
+                        x: placement.col as f32 + placement.cells.x,
+                        y: row as f32 + placement.cells.y,
+                        ..placement.cells
+                    },
+                    z: placement.z,
+                    image: image.id,
+                });
+            }
+        }
+        out.sort_by_key(|shown| (shown.z, shown.image));
     }
 
     pub(crate) fn take_pending(&mut self, out: &mut Vec<PendingImage>) {
@@ -823,6 +1379,41 @@ impl Graphics {
 mod tests {
     use super::*;
 
+    fn image(serial: u64, placed: bool) -> Image {
+        let placement = Placement {
+            id: 0,
+            line: 0,
+            col: 0,
+            cols: 1,
+            rows: 1,
+            z: 0,
+            cells: ImageRect::default(),
+            source: ImageRect::default(),
+        };
+        Image {
+            serial,
+            id: serial as u32,
+            number: 0,
+            width: 1,
+            height: 1,
+            size: QUOTA / 2 - PLACEMENT_COST,
+            pixels: None,
+            reply: None,
+            placements: if placed { vec![placement] } else { Vec::new() },
+        }
+    }
+
+    fn waiting(serial: u64) -> PendingImage {
+        PendingImage {
+            serial,
+            format: Format::Rgba,
+            compressed: false,
+            width: 1,
+            height: 1,
+            data: Vec::new(),
+        }
+    }
+
     // Exercises the quota: an image that would pass it pushes out the oldest
     // images first, and drops the data that waits for them to decode.
     // Simulates a program that sends more images than the quota holds.
@@ -832,21 +1423,8 @@ mod tests {
         let mut pending = Vec::new();
         for serial in 1..=3 {
             // Add an image of half the quota, and its data waiting.
-            let image = Image {
-                serial,
-                id: serial as u32,
-                size: QUOTA / 2,
-                reply: None,
-            };
-            store.add(image, &mut pending);
-            pending.push(PendingImage {
-                serial,
-                format: Format::Rgba,
-                compressed: false,
-                width: 1,
-                height: 1,
-                data: Vec::new(),
-            });
+            store.add(image(serial, true), &mut pending);
+            pending.push(waiting(serial));
         }
         // The third image pushed the first out, with its data.
         assert!(!store.holds(1));
@@ -854,5 +1432,21 @@ mod tests {
         let waiting: Vec<u64> = pending.iter().map(|image| image.serial).collect();
         assert_eq!(waiting, [2, 3]);
         assert_eq!(store.used, QUOTA);
+    }
+
+    // Exercises the order of the quota: an image without a placement goes
+    // before an older one that a placement shows.
+    // Simulates a program that keeps an image on the screen and sends
+    // others that it does not show yet.
+    #[test]
+    fn the_quota_pushes_out_images_without_placements_first() {
+        let mut store = Store::default();
+        let mut pending = Vec::new();
+        // Add a shown image, then one that no placement shows.
+        store.add(image(1, true), &mut pending);
+        store.add(image(2, false), &mut pending);
+        // A third image pushes out the second, not the oldest.
+        store.add(image(3, false), &mut pending);
+        assert!(store.holds(1) && !store.holds(2) && store.holds(3));
     }
 }
