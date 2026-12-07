@@ -1598,16 +1598,19 @@ impl State {
     fn move_past_image(&mut self, cols: usize, rows: usize) {
         let target = self.cursor.col.saturating_add(cols);
         let wraps = target >= self.cols;
-        let wanted = rows.saturating_sub(1) + usize::from(wraps);
+        self.index_through_image(rows.saturating_sub(1) + usize::from(wraps));
+        self.cursor.wrap_next = false;
+        self.cursor.col = if wraps { 0 } else { target };
+    }
+
+    fn index_through_image(&mut self, rows: usize) {
         let before = match (self.top..=self.bottom).contains(&self.cursor.row) {
             true => self.bottom - self.cursor.row,
             false => 0,
         };
-        for _ in 0..wanted.min(before + self.rows) {
+        for _ in 0..rows.min(before + self.rows) {
             self.index();
         }
-        self.cursor.wrap_next = false;
-        self.cursor.col = if wraps { 0 } else { target };
     }
 
     fn carriage_return(&mut self) {
