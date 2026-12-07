@@ -4,16 +4,16 @@ use std::{
 };
 
 use rappel_linux::Scopes;
-use rappel_pty::{Shell, Size};
+use rappel_pty::Shell;
 use rappel_store::TabId;
 use rappel_ui::{TerminalView, Theme};
-use rappel_vt::{Colors, Snapshot, Terminal};
+use rappel_vt::{Colors, Snapshot};
 
 use crate::{
     Error,
     busy::{self, Busy, Ringer},
     claude,
-    io::Io,
+    io::{self, Grid, Io},
     marks::Marks,
     resume::Records,
 };
@@ -40,7 +40,7 @@ pub struct Tab {
 
 impl Tab {
     pub fn start(
-        (grid, dir, term, programs): (Size, Option<&Path>, &str, bool),
+        (grid, dir, term, programs): (Grid, Option<&Path>, &str, bool),
         colors: Colors,
         theme: &Theme,
         focused: bool,
@@ -48,16 +48,11 @@ impl Tab {
         waker: impl Fn() + Send + 'static,
     ) -> Result<Tab, Error> {
         let records = programs.then(Records::new).flatten();
-        let mut terminal = Terminal::new(grid.cols, grid.rows);
+        let mut terminal = grid.terminal();
         terminal.set_colors(colors);
         terminal.set_focus(focused);
         terminal.set_resume_reports(records.is_some());
-        let size = Size {
-            cols: terminal.cols(),
-            rows: terminal.rows(),
-            width: 0,
-            height: 0,
-        };
+        let size = io::pty_size(&terminal, grid.cell);
         let token = records.as_ref().map(Records::token);
         let shell = Shell::spawn(std::env::vars_os(), size, dir, term, token)?;
         let pid = shell.pid();

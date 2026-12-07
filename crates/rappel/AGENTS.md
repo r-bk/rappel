@@ -227,6 +227,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   read completes once it has let the lock go, and hands them back to the
   terminal under the lock before it queues the replies, since the replies
   to what follows an image wait for it.
+- The grid of the tabs (`Grid` in `io.rs`) holds the size of a cell in
+  device pixels with the columns and the rows. Each terminal gets it, and
+  its PTY the size of the text area in device pixels, so a change of
+  scale that keeps the columns and the rows resizes the PTY too.
 - The pointer finds the cell of the text that shows under it through the
   order of the snapshot that the tab drew last (`SnapshotRow::text_col`),
   so that a click, a drag, a mouse report and a hovered link go to that

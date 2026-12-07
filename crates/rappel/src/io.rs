@@ -41,6 +41,21 @@ pub struct Io {
     wake: Arc<OwnedFd>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grid {
+    pub cols: u16,
+    pub rows: u16,
+    pub cell: (u16, u16),
+}
+
+impl Grid {
+    pub fn terminal(self) -> Terminal {
+        let mut terminal = Terminal::new(self.cols, self.rows);
+        terminal.set_cell_size(self.cell.0, self.cell.1);
+        terminal
+    }
+}
+
 pub struct State {
     pub damaged: bool,
     pub tracking: bool,
@@ -287,17 +302,13 @@ impl Io {
         self.shared.lock().visible = visible;
     }
 
-    pub fn resize(&self, cols: u16, rows: u16) {
+    pub fn resize(&self, grid: Grid) {
         let Some(mut shared) = self.usable() else {
             return;
         };
-        shared.terminal.resize(cols, rows);
-        shared.size = Some(Size {
-            cols: shared.terminal.cols(),
-            rows: shared.terminal.rows(),
-            width: 0,
-            height: 0,
-        });
+        shared.terminal.resize(grid.cols, grid.rows);
+        shared.terminal.set_cell_size(grid.cell.0, grid.cell.1);
+        shared.size = Some(pty_size(&shared.terminal, grid.cell));
         drop(shared);
         self.notify();
     }
@@ -332,6 +343,16 @@ impl Drop for Io {
     fn drop(&mut self) {
         self.shared.lock().closing = true;
         self.notify();
+    }
+}
+
+pub fn pty_size(terminal: &Terminal, (width, height): (u16, u16)) -> Size {
+    let (cols, rows) = (terminal.cols(), terminal.rows());
+    Size {
+        cols,
+        rows,
+        width: cols.saturating_mul(width),
+        height: rows.saturating_mul(height),
     }
 }
 
@@ -973,10 +994,104 @@ mod tests {
         // Type only once the shell shows its first prompt.
         running.wait_for_prompt();
         // Resize the grid, then ask the shell for the size of its terminal.
-        running.io.resize(100, 30);
+        running.io.resize(Grid {
+            cols: 100,
+            rows: 30,
+            cell: (10, 20),
+        });
         running.type_text("stty size\r");
         running.wait_for("the new size", |_, snapshot| {
             snapshot.rows().len() == 30 && lines(snapshot).iter().any(|line| line == "30 100")
+        });
+    }
+
+    // Exercises a resize that keeps the columns and the rows but changes
+    // the size of a cell: the PTY takes the new size in pixels, so the
+    // shell gets SIGWINCH.
+    // Simulates a change of scale, such as a move of the window to a
+    // monitor of another scale.
+    #[test]
+    fn resizes_the_pty_when_only_the_cell_changes() {
+        let mut running = Running::start();
+        // Type only once the shell shows its first prompt.
+        running.wait_for_prompt();
+        // Have the shell print a line at SIGWINCH while it waits.
+        running.type_text("trap 'echo winch; kill $!' WINCH; echo set; sleep 5 & wait\r");
+        running.wait_for("the trap", |_, snapshot| {
+            lines(snapshot).iter().any(|line| line == "set")
+        });
+        // Keep the 80 columns and 24 rows, with cells of 10 by 20 pixels.
+        running.io.resize(Grid {
+            cols: 80,
+            rows: 24,
+            cell: (10, 20),
+        });
+        running.wait_for("SIGWINCH", |_, snapshot| {
+            lines(snapshot).iter().any(|line| line == "winch")
+        });
+    }
+
+    // Exercises the size of the PTY in pixels.
+    // Simulates grids of cells 10 by 20 device pixels, one of them too
+    // large for the 16 bits of the window size, and one narrower than the
+    // terminal allows.
+    #[test]
+    fn sizes_the_pty_in_device_pixels() {
+        // The text area is as large as its cells.
+        let grid = Grid {
+            cols: 80,
+            rows: 24,
+            cell: (10, 20),
+        };
+        let size = pty_size(&grid.terminal(), grid.cell);
+        assert_eq!(
+            (size.cols, size.rows, size.width, size.height),
+            (80, 24, 800, 480)
+        );
+        // A side over 65535 pixels stops there.
+        let grid = Grid {
+            cols: 7000,
+            rows: 24,
+            cell: (10, 20),
+        };
+        let size = pty_size(&grid.terminal(), grid.cell);
+        assert_eq!((size.width, size.height), (u16::MAX, 480));
+        // The width follows the columns that the terminal keeps.
+        let grid = Grid {
+            cols: 0,
+            rows: 0,
+            cell: (10, 20),
+        };
+        let terminal = grid.terminal();
+        let size = pty_size(&terminal, grid.cell);
+        assert_eq!(size.width, terminal.cols() * 10);
+        assert_eq!(size.height, 20);
+    }
+
+    // Exercises the images of the kitty graphics protocol through the IO
+    // thread: it decodes their pixels, and the snapshot then shows them.
+    // Simulates a program that prints a 10 by 40 pixel RGB image, silenced
+    // with q=2, in a terminal of cells 10 by 20 pixels.
+    #[test]
+    fn decodes_the_images_that_programs_print() {
+        let mut running = Running::start();
+        running.io.resize(Grid {
+            cols: 80,
+            rows: 24,
+            cell: (10, 20),
+        });
+        // Type only once the shell shows its first prompt.
+        running.wait_for_prompt();
+        // Print the image from the shell, its 1200 zero bytes in base64.
+        running.type_text(
+            "printf '\\033_Ga=T,q=2,f=24,s=10,v=40;%s\\033\\\\' \"$(head -c 1200 /dev/zero | base64 -w0)\"\r",
+        );
+        // The image shows once decoded, one column wide and two rows high.
+        running.wait_for("the image", |_, snapshot| {
+            snapshot
+                .images()
+                .first()
+                .is_some_and(|image| (image.cells.width, image.cells.height) == (1.0, 2.0))
         });
     }
 
