@@ -11,7 +11,7 @@ use std::{
 
 use parking_lot::{FairMutex, FairMutexGuard};
 use rappel_pty::{Output, Shell, Size};
-use rappel_vt::{Colors, Event, KeyEvent, PointerName, Snapshot, Terminal};
+use rappel_vt::{Colors, Event, KeyEvent, PendingImage, PointerName, Snapshot, Terminal};
 use rustix::{
     buffer::spare_capacity,
     event::{
@@ -644,6 +644,16 @@ fn read(
         {
             panic!("the output of the shell holds the value of {PANIC_VARIABLE}");
         }
+        if state.terminal.has_pending_images() {
+            let mut pending = Vec::new();
+            state.terminal.take_pending_images(&mut pending);
+            drop(state);
+            let decoded: Vec<_> = pending.into_iter().map(PendingImage::decode).collect();
+            state = lock(shared);
+            for image in decoded {
+                state.terminal.put_decoded_image(image);
+            }
+        }
         state.queue_replies();
         state.damaged = true;
         state.printed = true;
@@ -884,6 +894,25 @@ mod tests {
             lines(snapshot)
                 .iter()
                 .any(|line| line.contains("^[[?62;22;52c"))
+        });
+    }
+
+    // Exercises the images of the kitty graphics protocol through the IO
+    // thread: it decodes their pixels, so that the reply to an image and
+    // the replies held back behind it reach the shell.
+    // Simulates a program that sends a one-pixel RGB image with an id and
+    // then queries the device attributes, as programs do to learn when the
+    // terminal has read their images.
+    #[test]
+    fn decodes_images_and_writes_their_replies_in_order() {
+        let mut running = Running::start();
+        // Print the image and the query of the primary device attributes.
+        running.type_text("printf '\\033_Ga=t,i=1,f=24,s=1,v=1;AAAA\\033\\\\\\033[c'\r");
+        // Both replies come back as input, the image's first.
+        running.wait_for("the echoed replies", |_, snapshot| {
+            lines(snapshot)
+                .iter()
+                .any(|line| line.contains("^[_Gi=1;OK^[\\^[[?62;22;52c"))
         });
     }
 

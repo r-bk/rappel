@@ -21,7 +21,7 @@ follows where two of them disagree.
 | aixterm ([xterm][x1250])             | The 8 bright colors of SGR                                                                                                                                                                                                                                                                                 |                                                         |
 | ISO 8613-6 ([xterm][x1278])          | 256 colors and true colors in SGR                                                                                                                                                                                                                                                                          |                                                         |
 | [fixterms][fixterms]                 | The CSI u form of Ctrl combinations without a legacy form                                                                                                                                                                                                                                                  |                                                         |
-| kitty                                | The [keyboard protocol][kitty-keyboard], the styles and color of underlines ([kitty][kitty-underlines]), and pointer shapes ([kitty][kitty-pointer])                                                                                                                                                       | The graphics protocol, M9 (vision 21)                   |
+| kitty                                | The [keyboard protocol][kitty-keyboard], the styles and color of underlines ([kitty][kitty-underlines]), pointer shapes ([kitty][kitty-pointer]), and the transmission of images of the [graphics protocol][kg-code]                                                                                       | The placements of the graphics protocol, M9 (vision 21) |
 | iTerm2                               |                                                                                                                                                                                                                                                                                                            | Inline images ([iTerm2][iterm2-images]), M9 (vision 21) |
 | Contour                              | Synchronized output ([contour][contour-2026]), color scheme reports ([contour][contour-2031]), and grapheme clusters ([terminal-unicode-core][unicode-core])                                                                                                                                               |                                                         |
 | [Semantic prompts][semantic-prompts] | Prompt marks (OSC 133 A)                                                                                                                                                                                                                                                                                   |                                                         |
@@ -52,8 +52,9 @@ follows where two of them disagree.
 - Only 7-bit controls work. A C1 control, whether the byte 0x9b or the
   character U+009B, does nothing, so it starts no sequence. Bytes that
   are not UTF-8 print as U+FFFD, and `DEL` is ignored.
-- `SOS`, `PM` and `APC` strings are read and ignored, and so are `DCS`
-  strings other than XTGETTCAP ([Reports](#reports)). An XTGETTCAP query
+- `SOS` and `PM` strings are read and ignored, and so are `APC` strings
+  other than those of the kitty graphics protocol ([Graphics](#graphics))
+  and `DCS` strings other than XTGETTCAP ([Reports](#reports)). An XTGETTCAP query
   keeps up to 4 KiB, and a longer one is dropped. While 32 KiB of replies
   wait for the binary to take them, its names get no reply.
 - The directional formatting characters U+061C, U+200E, U+200F, U+202A
@@ -299,6 +300,39 @@ parameters with colons, such as `4:3`, are one parameter.
 | `OSC 7501 ; key=value : key=value ST` | Program status       | Keeps the record that the report names, or the root without `id`. `state` idle, working, done, blocked or error replaces the record whole, and clear removes it and the records below it, or all of them without `id`. `kind` counts only with blocked, `progress` from 0 to 100 only with working and blocked, `app` only in its grammar, and `title` and `msg` are base64 of UTF-8, with or without padding. A pair without `=`, with a key that is not lowercase letters or with a byte outside the values is skipped, and an unknown key is ignored. A report without a known state, with a bad `id`, a key past 16 bytes, an `app` past 32, a text that is not base64 or UTF-8, holds a control or passes its cap, or a sequence past 4096 bytes, is ignored whole. Bidi controls and invisible formatting leave the texts. Keeps 256 records and drops the one updated longest ago. Passes the record that shows to the binary when it changes: the root, unless a part is blocked and the root is not, or else the most urgent of blocked, error, working, done and idle, the newest of equals, with the `app` of its nearest parent when it has none. Passes the `app` of the root record to the binary as the program that runs, until a clear leaves no record, and the binary marks the tab of `claude-code` with a sparkle, unless `mark-claude-tabs` is `#false`. OSC 133 A drops the working and blocked records and ends the program, and RIS drops all of them. The binary drops the working and blocked records and ends the program when the tab prints with its shell back in the foreground, and posts a notification when the record turns blocked, done or error while the user is elsewhere, unless `notify-on-status-blocked`, `notify-on-status-done` or `notify-on-status-error` is `#false` | [Program status][program-status]                           |
 | `OSC 7577 ; key=value : mac=hex ST`   | Program resume       | Passes the body to the binary, which checks it against the token that it puts in `OSC7577_TOKEN` of each shell with `resume-programs-on-start #true`, and of none as root. A report whose mac, the SHA-256 of the body before `:mac=`, a `:` and the token, does not match, without a time within 60 s of the clock, or older than the last one accepted for its pid, is ignored. One that breaks the syntax, passes 4096 bytes or 64 elements, names a command that is neither a bare name nor an absolute path, a `cwd` that is not absolute, a key in `need` that rappel lacks, or, with a command, a process that is not alive, of the user and in the session of the tab's shell, is rejected and removes the record of its pid. The tab keeps the last report accepted, with the directory of `cwd` or else of the process, until a `clear` of its pid, a rejected report of it, or 2 s after the process exits. A tab restored with a record runs its command when its shell waits for input. A body of `?` is ignored                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | [Program resume][program-resume]                           |
 
+## Graphics
+
+rappel reads the kitty graphics protocol from `APC G keys ; payload ST`,
+whose keys are pairs such as `a=t` separated by commas, and whose payload
+is in base64 ([kitty][kg-code]).
+
+| Sequence              | Name                 | What rappel does                                                                                                                                                                                                                                                                                                                                                                                                                                         | Reference            |
+| --------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `APC G a=t ; data ST` | Transmit             | Keeps the image for the active screen, under its id `i`, or under a free id for an image number `I`, in place of an image with the same id. The data comes in the sequence itself (`t=d`), whole or in chunks that `m=1` continues, as RGB, RGBA or PNG (`f=24`, `32`, `100`), raw or compressed with zlib (`o=z`), at most 10000 pixels a side. Once the binary has decoded it, outside the lock, rappel replies `OK`, or an error that drops the image | [kitty][kg-transmit] |
+| `APC G a=T ; data ST` | Transmit and display | Transmits the image as `a=t` does                                                                                                                                                                                                                                                                                                                                                                                                                        | [kitty][kg-display]  |
+| `APC G a=q ; data ST` | Query                | Checks the image as a transmission does, decoding included, and replies once the binary has decoded it, without keeping it                                                                                                                                                                                                                                                                                                                               | [kitty][kg-query]    |
+
+- A reply is `APC G i=id ; OK ST`, or the code and a message of an error,
+  with `I` and `p` when the command had them. A command without `i` and
+  `I` gets none, `q=1` drops the `OK` replies and `q=2` all of them
+  ([kitty][kg-quiet]). The replies to the sequences after a transmission
+  or a query wait until its image is decoded, so that they keep their
+  order.
+- The other media (`t=f`, `t`, `s`), a format other than `f=24`, `32` and
+  `100`, animation (`a=f`, `a`, `c`), Unicode placeholders (`U=1`) and
+  relative placements (`P`) get the reply `EINVAL`, and so does a command
+  with both `i` and `I` or with a key or a value that is not valid. The
+  keys of other actions and of features (`e`) are ignored.
+- The images of a screen take at most 128 MiB: 4 bytes a pixel and 4 KiB
+  for each image. A new image that passes it pushes out the oldest ones
+  ([kitty][kg-quota]).
+- `CAN` and `SUB` drop the command they cut ([kitty][kg-abort]). While a
+  transmission in chunks has not ended, a transmission in the sequences
+  continues it, as in Ghostty ([graphics_exec.zig][ghostty-chunks]). Any
+  other command drops it.
+- RIS drops every image, and entering or leaving the alternate screen
+  while clearing it drops the images of that screen ([kitty][kg-actions]).
+
 ## Input
 
 What rappel sends to the program when the user pastes, uses the mouse
@@ -492,6 +526,7 @@ The sequences of each standard, by the section that describes them.
 |                    | [Resets and modes](#resets-and-modes)                       | `CSI = Pf ; Pm u`, `CSI > Pf u`, `CSI < Ps u`                                    |
 |                    | [Graphic rendition](#graphic-rendition)                     | 4:0 to 4:5, 58, 59                                                               |
 |                    | [Operating system commands](#operating-system-commands)     | OSC 22                                                                           |
+|                    | [Graphics](#graphics)                                       | `APC G` with `a=t`, `a=T` and `a=q`                                              |
 |                    | [The kitty keyboard protocol](#the-kitty-keyboard-protocol) | The forms of keys under any flag                                                 |
 | Contour            | [Reports](#reports)                                         | `CSI ? 996 n`                                                                    |
 |                    | [Modes](#modes)                                             | 2026, 2027, 2031                                                                 |
@@ -561,6 +596,7 @@ same input different forms, and what rappel does.
 [foot-osc9]: https://codeberg.org/dnkl/foot/src/tag/1.28.0/osc.c#L1383-L1397
 [foot-params]: https://codeberg.org/dnkl/foot/src/tag/1.28.0/vt.c#L315-L341
 [foot-xtgettcap]: https://codeberg.org/dnkl/foot/src/tag/1.28.0/dcs.c#L111-L227
+[ghostty-chunks]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/kitty/graphics_exec.zig#L77-L87
 [ghostty-deccolm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/Terminal.zig#L4076-L4099
 [ghostty-lnm]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/Exec.zig#L403-L469
 [ghostty-mouse]: https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/stream_handler.zig#L776-L802
@@ -574,6 +610,14 @@ same input different forms, and what rappel does.
 [hyperlinks]: https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda
 [iterm2]: https://iterm2.com/documentation-escape-codes.html
 [iterm2-images]: https://iterm2.com/documentation-images.html
+[kg-abort]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst?plain=1#L940-L945
+[kg-actions]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst?plain=1#L1320-L1337
+[kg-code]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst?plain=1#L251-L270
+[kg-display]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst?plain=1#L612-L665
+[kg-query]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst?plain=1#L500-L546
+[kg-quiet]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst?plain=1#L955-L965
+[kg-quota]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst?plain=1#L1193-L1203
+[kg-transmit]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/graphics-protocol.rst?plain=1#L272-L443
 [kitty-all]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L408-L425
 [kitty-alternates]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L394-L404
 [kitty-codes]: https://github.com/kovidgoyal/kitty/blob/v0.50.0/docs/keyboard-protocol.rst?plain=1#L148-L180

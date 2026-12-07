@@ -1061,8 +1061,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - A parameter keeps whether it was given. A sequence keeps up to 30
     numbers, as xterm does, and ignores the rest.
   - An OSC string reaches its handler whole, up to 64 KiB, and a longer
-    one is dropped. DCS, SOS, PM and APC payloads reach rappel too, so
-    that the kitty graphics protocol can come later.
+    one is dropped. DCS, SOS, PM and APC payloads reach rappel too, and
+    APC carries the kitty graphics protocol (`docs/plans/images.md`).
   - rappel dispatches control sequences itself, which keeps the kitty
     keyboard protocol, mode 2027 and the other extensions under its own
     control.

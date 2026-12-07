@@ -1399,6 +1399,10 @@ flowchart LR
   one that waits, so neither thread can keep it
   ([FairMutex](https://docs.rs/parking_lot/0.13.0/parking_lot/type.FairMutex.html),
   [fairness](https://docs.rs/parking_lot/0.13.0/parking_lot/type.Mutex.html#fairness)).
+- **Images decode outside the lock.** The IO thread takes the images of
+  the kitty graphics protocol that a read completed, lets the lock go
+  while it decodes their pixels, then hands them back to the terminal
+  (`PendingImage::decode`), so that a large image holds up no frame.
 - **Keys do not wait for a frame.** The main thread encodes a key press and
   queues it for the IO thread at once.
 - **A search reads the scrollback in batches.** The main thread compiles

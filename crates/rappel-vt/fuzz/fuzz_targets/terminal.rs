@@ -132,6 +132,14 @@ fn check(term: &Terminal, kept: &Snapshot, fresh: &Snapshot) {
     }
 }
 
+fn decode_images(term: &mut Terminal) {
+    let mut pending = Vec::new();
+    term.take_pending_images(&mut pending);
+    for image in pending {
+        term.put_decoded_image(image.decode());
+    }
+}
+
 fn check_split(cols: u16, rows: u16, input: &[u8], cut: usize) {
     let mut whole = Terminal::new(cols, rows);
     let mut split = Terminal::new(cols, rows);
@@ -394,10 +402,12 @@ fuzz_target!(|data: &[u8]| {
     term.set_resume_reports(true);
     let mut kept = Snapshot::default();
     for chunk in input.chunks(usize::from(*read) + 1) {
-        // Feed one read, take its replies and events, make the call its
-        // first bytes pick, update the kept snapshot as the renderer would,
-        // and take a second one from scratch to compare with it.
+        // Feed one read, decode the images it completed as the IO thread
+        // would, take its replies and events, make the call its first
+        // bytes pick, update the kept snapshot as the renderer would, and
+        // take a second one from scratch to compare with it.
         term.advance(chunk);
+        decode_images(&mut term);
         check_output(&mut term);
         call(&mut term, chunk);
         check_output(&mut term);

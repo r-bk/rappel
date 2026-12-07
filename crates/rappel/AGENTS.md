@@ -223,6 +223,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   takes the lock only briefly: to encode keys and pastes, handle the
   pointer, take the selected text, set the focus and the visibility,
   resize the grid, read the state of the thread and take snapshots.
+- The IO thread decodes the images of the kitty graphics protocol that a
+  read completes once it has let the lock go, and hands them back to the
+  terminal under the lock before it queues the replies, since the replies
+  to what follows an image wait for it.
 - The pointer finds the cell of the text that shows under it through the
   order of the snapshot that the tab drew last (`SnapshotRow::text_col`),
   so that a click, a drag, a mouse report and a hovered link go to that
