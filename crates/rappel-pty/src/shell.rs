@@ -20,6 +20,8 @@ use crate::{Error, env, errors::kind::*};
 pub struct Size {
     pub cols: u16,
     pub rows: u16,
+    pub width: u16,
+    pub height: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,5 +213,5 @@ fn set_up(pty: &Pty, size: Size) -> Result<(), Error> {
 }
 
 fn winsize(size: Size) -> pty_process::Size {
-    pty_process::Size::new(size.rows, size.cols)
+    pty_process::Size::new_with_pixel(size.rows, size.cols, size.width, size.height)
 }

@@ -194,7 +194,7 @@ describe.
 ## Progress
 
 - [x] Plan
-- [ ] The size in pixels in the PTY
+- [x] The size in pixels in the PTY
 - [ ] The reports of the size in pixels
 - [ ] Cancelled strings passed up
 - [ ] The images kept by `rappel-vt`

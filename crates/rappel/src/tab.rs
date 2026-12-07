@@ -55,6 +55,8 @@ impl Tab {
         let size = Size {
             cols: terminal.cols(),
             rows: terminal.rows(),
+            width: 0,
+            height: 0,
         };
         let token = records.as_ref().map(Records::token);
         let shell = Shell::spawn(std::env::vars_os(), size, dir, term, token)?;

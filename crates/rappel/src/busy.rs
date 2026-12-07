@@ -272,7 +272,12 @@ mod tests {
         ];
         let shell = Shell::spawn(
             env,
-            Size { cols: 80, rows: 24 },
+            Size {
+                cols: 80,
+                rows: 24,
+                width: 0,
+                height: 0,
+            },
             None,
             "xterm-256color",
             None,
@@ -326,7 +331,12 @@ mod tests {
                 ("PATH".into(), "/usr/bin:/bin".into()),
             ]
         };
-        let size = Size { cols: 80, rows: 24 };
+        let size = Size {
+            cols: 80,
+            rows: 24,
+            width: 0,
+            height: 0,
+        };
         let first = Shell::spawn(env(), size, None, "xterm-256color", None).unwrap();
         let second = Shell::spawn(env(), size, None, "xterm-256color", None).unwrap();
         // Each shell has a terminal, and not the same one.

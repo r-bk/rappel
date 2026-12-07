@@ -2708,6 +2708,8 @@ fn grid_size(fonts: &mut Fonts, frame: Frame) -> Result<Size, Error> {
     Ok(Size {
         cols: count(area.width, cell.width),
         rows: count(area.height, cell.height),
+        width: 0,
+        height: 0,
     })
 }
 
