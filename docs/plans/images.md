@@ -410,5 +410,5 @@ describe.
 - [x] iTerm2: long OSC strings streamed
 - [x] iTerm2: the images
 - [x] iTerm2: the parts under text removed
-- [ ] iTerm2: changelog
+- [x] iTerm2: changelog
 - [ ] iTerm2: checked by hand
