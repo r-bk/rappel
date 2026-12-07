@@ -170,6 +170,10 @@ impl Terminal {
         }
     }
 
+    pub fn set_cell_size(&mut self, width: u16, height: u16) {
+        self.state.cell = (width > 0 && height > 0).then_some((width, height));
+    }
+
     pub fn set_resume_reports(&mut self, on: bool) {
         self.state.resume_reports = on;
         if !on {
@@ -379,6 +383,7 @@ struct State {
     statuses: Records,
     resume_reports: bool,
     colors: Option<Colors>,
+    cell: Option<(u16, u16)>,
     focused: bool,
     keys: KeyModes,
     kitty: [FlagStack; 2],
@@ -426,6 +431,7 @@ impl State {
             statuses: Records::default(),
             resume_reports: false,
             colors: None,
+            cell: None,
             focused: true,
             keys: KeyModes::default(),
             kitty: [FlagStack::default(); 2],
@@ -447,6 +453,21 @@ impl State {
                 let col = self.cursor.col + 1;
                 self.reply(format_args!("\x1b[{row};{col}R"));
             }
+            _ => {}
+        }
+    }
+
+    fn report_size(&mut self, params: &Params) {
+        let Some((width, height)) = self.cell else {
+            return;
+        };
+        let (width, height) = (usize::from(width), usize::from(height));
+        match (params.get(0), params.len()) {
+            (14, 1) => {
+                let (width, height) = (width * self.cols, height * self.rows);
+                self.reply(format_args!("\x1b[4;{height};{width}t"));
+            }
+            (16, 1) => self.reply(format_args!("\x1b[6;{height};{width}t")),
             _ => {}
         }
     }
@@ -2234,6 +2255,7 @@ impl Actions for State {
             ([], 'n') => self.device_status(params.get(0)),
             ([b'?'], 'n') if params.get(0) == 996 => self.report_scheme(),
             ([], 'r') => self.set_margins(params.get(0), params.get(1)),
+            ([], 't') => self.report_size(params),
             ([], 's') => self.save_cursor(),
             ([], 'u') => self.restore_cursor(),
             ([b'?'], 'u') => {

@@ -52,6 +52,31 @@ fn status_reports_give_the_cursor_position() {
     assert_eq!(replies(&mut term, "\x1b[7n\x1b[n"), "");
 }
 
+// Exercises the reports of the size in pixels: CSI 14 t gives the text
+// area and CSI 16 t the cell, once the binary has set the size of a cell,
+// and both follow a resize. Other window operations get no reply.
+// Simulates a program that sizes the images it sends to the cells, as the
+// kitty graphics protocol tells programs to.
+#[test]
+fn size_reports_give_the_pixels_of_the_cells() {
+    let mut term = Terminal::new(10, 3);
+    // Ask before the binary has set the size of a cell: no reply.
+    assert_eq!(replies(&mut term, "\x1b[14t\x1b[16t"), "");
+    // Set cells of 9 by 18 pixels, then ask again.
+    term.set_cell_size(9, 18);
+    assert_eq!(replies(&mut term, "\x1b[14t"), "\x1b[4;54;90t");
+    assert_eq!(replies(&mut term, "\x1b[16t"), "\x1b[6;18;9t");
+    // Grow the terminal: the text area grows with it.
+    term.resize(20, 5);
+    assert_eq!(replies(&mut term, "\x1b[14t"), "\x1b[4;90;180t");
+    // The window size, the size in characters and other operations get
+    // no reply, nor does a report with a second parameter.
+    assert_eq!(replies(&mut term, "\x1b[14;2t\x1b[18t\x1b[t\x1b[22;0t"), "");
+    // A size of 0 forgets the size of a cell.
+    term.set_cell_size(0, 18);
+    assert_eq!(replies(&mut term, "\x1b[16t"), "");
+}
+
 // Exercises DECRQM for the ANSI and the DEC modes: a known mode reports
 // whether it is set, and an unknown one that it is not recognized.
 // Simulates programs that check for a mode before they use it, such as
