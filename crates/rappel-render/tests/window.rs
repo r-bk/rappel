@@ -406,6 +406,7 @@ fn scene(width: u32, height: u32, glyphs: &[Glyph]) -> Scene<'_> {
             graphs: &[],
             samples: &[],
         }],
+        images: &[],
         cursor: &[],
         strips: Vec::new(),
         popup: None,

@@ -1,6 +1,7 @@
-use std::{ops::Range, rc::Rc};
+use std::{ops::Range, rc::Rc, sync::Arc};
 
 use rappel_text::{Bitmap, GlyphKey};
+use rappel_vt::{ImageRect, Pixels};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rgba {
@@ -32,6 +33,24 @@ pub struct Rect {
     pub width: u32,
     pub height: u32,
     pub color: Rgba,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageLayer {
+    UnderBackgrounds,
+    UnderText,
+    OverText,
+}
+
+#[derive(Clone, Debug)]
+pub struct Image {
+    pub pixels: Arc<Pixels>,
+    pub source: ImageRect,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub layer: ImageLayer,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -183,6 +202,7 @@ pub struct Scene<'a> {
     pub offset: u32,
     pub area: Option<Area>,
     pub rows: Vec<Row<'a>>,
+    pub images: &'a [Image],
     pub cursor: &'a [Rect],
     pub strips: Vec<Row<'a>>,
     pub popup: Option<Popup<'a>>,
@@ -201,6 +221,7 @@ impl Default for Scene<'_> {
             offset: 0,
             area: None,
             rows: Vec::new(),
+            images: &[],
             cursor: &[],
             strips: Vec::new(),
             popup: None,
