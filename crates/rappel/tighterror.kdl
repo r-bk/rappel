@@ -67,6 +67,16 @@ module errors {
             field program type="String"
             field error type="std::io::Error"
         }
+        error CLAUDE_UNREADABLE display="rappel cannot read the report of Claude Code" {
+            spec { format "rappel cannot read the report of Claude Code: {error}" }
+            field error type="std::io::Error"
+        }
+        error CLAUDE_BROKEN display="the report of Claude Code is not a JSON object"
+        error CLAUDE_UNKEPT display="rappel cannot keep the report of Claude Code" {
+            spec { format "rappel cannot keep the report of Claude Code in {path:?}: {error}" }
+            field path type="std::path::PathBuf"
+            field error type="rappel_store::Error"
+        }
     }
     category Shell {
         error SHELL_EXITS_AT_ONCE display="the shell exits within a second of its start"

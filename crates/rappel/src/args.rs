@@ -43,6 +43,11 @@ pub enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    #[command(about = "Commands for Claude Code")]
+    Claude {
+        #[command(subcommand)]
+        command: ClaudeCommand,
+    },
     #[command(about = "Print the completion script of a shell")]
     Completions {
         #[arg(value_name = "SHELL", help = "The shell to print the script for")]
@@ -67,6 +72,14 @@ pub enum TerminfoCommand {
 pub enum ConfigCommand {
     #[command(about = "Print every setting with its default")]
     Defaults,
+}
+
+#[derive(Clone, Debug, PartialEq, Subcommand)]
+pub enum ClaudeCommand {
+    #[command(
+        about = "Keep a report of a hook or of the status line of Claude Code, read from stdin"
+    )]
+    Report,
 }
 
 #[derive(Args, Clone, Debug, Default, PartialEq)]
@@ -438,6 +451,31 @@ mod tests {
         for args in extra {
             assert!(cli(args).is_err(), "{args:?}");
         }
+    }
+
+    // Exercises the commands of rappel claude.
+    // Simulates the hooks and the status line of Claude Code, which run
+    // rappel claude report, a user who types claude alone, a misspelled
+    // command, an argument after report, and claude after an option.
+    #[test]
+    fn reads_the_claude_commands() {
+        // report keeps a report.
+        assert_eq!(
+            command(&["claude", "report"]),
+            Command::Claude {
+                command: ClaudeCommand::Report,
+            }
+        );
+        // claude alone asks for its command with the help of claude.
+        assert_eq!(
+            kind(&["claude"]),
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        // A misspelled command is unknown, and an argument after report or
+        // claude after an option is a mistake.
+        assert_eq!(kind(&["claude", "reports"]), ErrorKind::InvalidSubcommand);
+        assert_eq!(invalid(&["claude", "report", "now"]), "now");
+        assert!(cli(&["--window", "claude", "report"]).is_err());
     }
 
     // Exercises the commands of rappel terminfo.
