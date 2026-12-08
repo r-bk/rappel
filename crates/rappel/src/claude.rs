@@ -11,6 +11,9 @@ use serde_json::Value;
 
 use crate::busy;
 
+pub mod report;
+mod running;
+
 const CONFIG_VARIABLE: &str = "CLAUDE_CONFIG_DIR";
 const CONFIG: &str = ".claude";
 const SESSIONS: &str = "sessions";

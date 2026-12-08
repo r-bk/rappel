@@ -375,6 +375,26 @@ The binary (vision 6.1): it wires the library crates together. The root
   own pid to `/dev/tty` when `OSC7577_TOKEN` is set, and runs the command
   in its own place, so the resumed program owns the record. A band that
   starts with the setting on removes the files that it left.
+- `rappel claude report` keeps what the hooks and the status line of
+  Claude Code report on stdin (`claude/report.rs`,
+  `docs/plans/claude-card.md`) in the store of `rappel-store` at
+  `$XDG_RUNTIME_DIR/rappel/claude.db`, and keeps nothing when
+  `XDG_RUNTIME_DIR` is not absolute. `SubagentStart` adds the subagent,
+  and `SubagentStop` and `TeammateIdle` remove it. `SessionEnd` removes
+  the subagents of its session, and `SessionStart` those of the sessions
+  that no sessions file names, unless a sessions file does not read or
+  parse, since it may name one (`claude/running.rs`). Any other report
+  is taken for the status line, whose `rate_limits` replace the limits: the windows `five_hour` and `seven_day` that have a
+  `used_percentage` of 0 or more and a whole `resets_at`. A report
+  without `rate_limits` leaves them, so that the other events of hooks
+  change nothing. A session id that is not a UUID and an agent id that
+  is not 1 to 64 letters, digits, `-` or `_` are ignored, and open no
+  store. The command prints nothing, since
+  what the status line command prints is the status line, and what a
+  `SessionStart` hook prints goes to Claude's context. It fails only when
+  its input is not a JSON object or the store cannot be written, with
+  exit 1 and never 2, which would keep a subagent or a teammate from
+  stopping.
 - `search`, Ctrl+Shift+F by default, opens the search field over the tab
   that shows (`Finder` in `finder.rs`), which searches the terminal of
   that tab whenever its text or its options change. The field opens with

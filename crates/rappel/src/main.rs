@@ -61,7 +61,7 @@ use rappel_vt::{Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButt
 
 use crate::{
     about::About,
-    args::{Cli, Command, ConfigCommand, Options, TerminfoCommand},
+    args::{ClaudeCommand, Cli, Command, ConfigCommand, Options, TerminfoCommand},
     bindings::{
         Binding, Bindings, ListKey, QuestionKey, Taken, list_key, question_key, scroll, search_key,
     },
@@ -193,6 +193,9 @@ fn main() -> ExitCode {
         Command::Config {
             command: ConfigCommand::Defaults,
         } => print_defaults(),
+        Command::Claude {
+            command: ClaudeCommand::Report,
+        } => claude::report::run(),
         Command::Completions { shell } => print(&args::completions(*shell)),
     };
     exit_code(done)
