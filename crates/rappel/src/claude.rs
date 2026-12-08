@@ -36,14 +36,7 @@ pub fn session(shell: u32) -> Option<Session> {
     let start = start_time(&fs::read(format!("/proc/{leader}/stat")).ok()?)?;
     let dir = config_dir(std::env::var_os(CONFIG_VARIABLE), std::env::var_os("HOME"))?;
     let path = dir.join(SESSIONS).join(format!("{leader}.json"));
-    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = File::from(rustix::fs::open(&path, flags, Mode::empty()).ok()?);
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(FILE_LIMIT).read_to_end(&mut bytes).ok()?;
-    let found = session_in(&bytes, leader, start);
+    let found = session_in(&read_small(&path)?, leader, start);
     if found.is_none() {
         tracing::info!(
             path = %path.display(),
@@ -114,10 +107,28 @@ fn config_dir(variable: Option<OsString>, home: Option<OsString>) -> Option<Path
     }
 }
 
+fn read_small(path: &Path) -> Option<Vec<u8>> {
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = File::from(rustix::fs::open(path, flags, Mode::empty()).ok()?);
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(FILE_LIMIT).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 fn start_time(stat: &[u8]) -> Option<u64> {
     let stat = String::from_utf8_lossy(stat);
     let (_, fields) = stat.rsplit_once(')')?;
     fields.split_whitespace().nth(START_FIELD)?.parse().ok()
+}
+
+fn proc_start(file: &Value) -> Option<u64> {
+    match file.get("procStart")? {
+        Value::String(text) => text.parse().ok(),
+        number => number.as_u64(),
+    }
 }
 
 fn conversation_in(projects: &Path, id: &str) -> bool {
@@ -129,10 +140,7 @@ fn conversation_in(projects: &Path, id: &str) -> bool {
 
 fn session_in(file: &[u8], pid: u32, start: u64) -> Option<Session> {
     let file: Value = serde_json::from_slice(file).ok()?;
-    let started = match file.get("procStart")? {
-        Value::String(text) => text.parse().ok()?,
-        number => number.as_u64()?,
-    };
+    let started = proc_start(&file)?;
     let id = file.get("sessionId")?.as_str()?;
     let found = file.get("pid")?.as_u64()? == u64::from(pid)
         && started == start
