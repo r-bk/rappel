@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::busy;
 
+pub mod activity;
 pub mod report;
 mod running;
 pub mod settings;

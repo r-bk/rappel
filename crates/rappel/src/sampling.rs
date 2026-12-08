@@ -2,10 +2,12 @@ use std::{
     collections::VecDeque,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use rappel_sysmon::{Options, Program, Reading, Sampler};
+
+use crate::claude::activity::{Activity, Watch};
 
 pub struct Sampling {
     shared: Arc<Shared>,
@@ -16,6 +18,7 @@ pub struct Sampling {
 pub struct Wanted {
     pub options: Options,
     pub programs: bool,
+    pub claude: bool,
 }
 
 #[derive(Default)]
@@ -23,6 +26,7 @@ pub struct Sample {
     pub reading: Reading,
     pub programs: Vec<Program>,
     pub scanned: bool,
+    pub claude: Option<Activity>,
     run: u64,
 }
 
@@ -57,13 +61,14 @@ impl Shared {
 impl Sampling {
     pub fn start(
         sampler: impl Sampler + Send + 'static,
+        mut watch: Watch,
         wake: impl Fn() + Send + 'static,
     ) -> Option<Sampling> {
         let shared = Arc::new(Shared::default());
         let kept = shared.clone();
         let spawned = thread::Builder::new()
             .name("sysmon".to_owned())
-            .spawn(move || sample(sampler, &kept, &wake));
+            .spawn(move || sample(sampler, &mut watch, &kept, &wake));
         match spawned {
             Ok(thread) => Some(Sampling {
                 shared,
@@ -119,6 +124,7 @@ impl Schedule {
             old_options.cards == new_options.cards
                 && old_options.per_core == new_options.per_core
                 && old.programs == new.programs
+                && old.claude == new.claude
         };
         if !old.zip(new).is_some_and(alike) {
             self.at = None;
@@ -140,7 +146,7 @@ impl Schedule {
     }
 }
 
-fn sample(mut sampler: impl Sampler, shared: &Shared, wake: &impl Fn()) {
+fn sample(mut sampler: impl Sampler, watch: &mut Watch, shared: &Shared, wake: &impl Fn()) {
     let mut wanted: Option<Wanted> = None;
     let mut seen = 0;
     let mut schedule = Schedule::default();
@@ -155,7 +161,12 @@ fn sample(mut sampler: impl Sampler, shared: &Shared, wake: &impl Fn()) {
             schedule.change(wanted.as_ref(), state.wanted.as_ref());
             wanted.clone_from(&state.wanted);
         }
-        let Some(Wanted { options, programs }) = &wanted else {
+        let Some(Wanted {
+            options,
+            programs,
+            claude,
+        }) = &wanted
+        else {
             state = shared
                 .changed
                 .wait(state)
@@ -190,6 +201,7 @@ fn sample(mut sampler: impl Sampler, shared: &Shared, wake: &impl Fn()) {
         }
         sample.scanned = *programs;
         scanned = *programs;
+        sample.claude = claude.then(|| watch.read(SystemTime::now()));
         sample.run = run;
         state = shared.lock();
         if state.run == run {
@@ -203,8 +215,13 @@ fn sample(mut sampler: impl Sampler, shared: &Shared, wake: &impl Fn()) {
 
 #[cfg(test)]
 pub mod tests {
-    use std::sync::mpsc::{self, Receiver};
+    use std::{
+        fs,
+        path::PathBuf,
+        sync::mpsc::{self, Receiver},
+    };
 
+    use rappel_store::{ClaudeLimits, ClaudeStore, ClaudeWindow};
     use rappel_sysmon::Card;
 
     use super::*;
@@ -270,7 +287,12 @@ pub mod tests {
                 ..Options::default()
             },
             programs: false,
+            claude: false,
         }
+    }
+
+    fn unwatched() -> Watch {
+        Watch::at(PathBuf::from("/proc"), None, None)
     }
 
     fn counts(counts: &Arc<Mutex<Counts>>) -> (usize, usize) {
@@ -286,7 +308,7 @@ pub mod tests {
     fn samples_at_once_when_what_to_read_changes() {
         let (counter, counted) = counted();
         let (wake, woken) = woken();
-        let sampling = Sampling::start(counter, wake).unwrap();
+        let sampling = Sampling::start(counter, unwatched(), wake).unwrap();
         // The first sample comes at once, after a reset of the sampler,
         // and wakes the main loop.
         let mut wanted = hourly();
@@ -321,7 +343,7 @@ pub mod tests {
     fn drops_the_samples_of_an_earlier_run() {
         let (counter, _) = counted();
         let (wake, woken) = woken();
-        let sampling = Sampling::start(counter, wake).unwrap();
+        let sampling = Sampling::start(counter, unwatched(), wake).unwrap();
         // A sample waits for the main loop.
         sampling.want(Some(&hourly()));
         woken.recv_timeout(WAIT).unwrap();
@@ -338,7 +360,7 @@ pub mod tests {
     fn scans_the_programs_only_while_asked() {
         let (counter, counted) = counted();
         let (wake, woken) = woken();
-        let sampling = Sampling::start(counter, wake).unwrap();
+        let sampling = Sampling::start(counter, unwatched(), wake).unwrap();
         // A sample that asks for the programs scans them too.
         let mut wanted = Wanted {
             programs: true,
@@ -362,6 +384,58 @@ pub mod tests {
         assert_eq!((counts.scans, counts.forgets), (1, 1));
     }
 
+    // Exercises the reading of Claude Code.
+    // Simulates a sample every hour that asks for it, with limits that
+    // the status line reported, then one that no longer does, in the
+    // sample that the main loop gave back.
+    #[test]
+    fn reads_claude_code_only_while_asked() {
+        let dir =
+            std::env::temp_dir().join(format!("rappel-sampling-claude-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let resets = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 3600;
+        let path = dir.join("claude.db");
+        ClaudeStore::open(&path)
+            .unwrap()
+            .set_limits(ClaudeLimits {
+                five_hour: Some(ClaudeWindow {
+                    used: 42.0,
+                    resets_at: resets,
+                }),
+                seven_day: None,
+            })
+            .unwrap();
+        let (counter, _) = counted();
+        let (wake, woken) = woken();
+        let watch = Watch::at(PathBuf::from("/proc"), None, Some(path));
+        let sampling = Sampling::start(counter, watch, wake).unwrap();
+        // A sample that asks for Claude Code reads its limits.
+        let mut wanted = Wanted {
+            claude: true,
+            ..hourly()
+        };
+        sampling.want(Some(&wanted));
+        woken.recv_timeout(WAIT).unwrap();
+        let sample = sampling.take().unwrap();
+        let used = sample
+            .claude
+            .and_then(|claude| claude.five_hour)
+            .map(|limit| limit.used);
+        assert_eq!(used, Some(42.0));
+        sampling.give_back(sample);
+        // One that no longer asks comes at once, without them.
+        wanted.claude = false;
+        sampling.want(Some(&wanted));
+        woken.recv_timeout(WAIT).unwrap();
+        assert_eq!(sampling.take().unwrap().claude, None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     // Exercises when the next sample is due.
     // Simulates a first sample, a change of the interval alone, a change
     // of the cards, of the cores and of the scan, a pause, and a new run.
@@ -370,7 +444,11 @@ pub mod tests {
         let start = Instant::now();
         let second = Duration::from_secs(1);
         let mut schedule = Schedule::default();
-        let wanted = |options: Options, programs| Wanted { options, programs };
+        let wanted = |options: Options, programs| Wanted {
+            options,
+            programs,
+            claude: false,
+        };
         let options = Options::default();
         let first = wanted(options.clone(), false);
         // Before the first sample, the next one is due at once, and it is
@@ -389,8 +467,8 @@ pub mod tests {
         schedule.change(Some(&first), Some(&wanted(quicker, false)));
         assert_eq!(schedule.due(0, second / 4, start), start + second / 4);
         assert!(!schedule.sampled(0, start + second / 4));
-        // A change of the cards, of the cores or of the scan samples at
-        // once.
+        // A change of the cards, of the cores, of the scan or of the
+        // reading of Claude Code samples at once.
         let now = start + second / 2;
         let fewer = Options {
             cards: vec![Card::Cpu],
@@ -400,10 +478,15 @@ pub mod tests {
             per_core: true,
             ..options.clone()
         };
+        let claude = Wanted {
+            claude: true,
+            ..first.clone()
+        };
         for changed in [
             wanted(fewer, false),
             wanted(cores, false),
             wanted(options.clone(), true),
+            claude,
         ] {
             schedule.change(Some(&first), Some(&changed));
             assert_eq!(schedule.due(0, second, now), now);
