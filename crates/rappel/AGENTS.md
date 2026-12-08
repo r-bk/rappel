@@ -459,6 +459,25 @@ The binary (vision 6.1): it wires the library crates together. The root
   key does nothing. A reload that turns it off ends the thread, which
   finishes its sample first, and one that turns it on starts the thread
   with a new sampler and shows the panel as `show` says.
+- When the thread is asked for Claude Code (`Wanted::claude`), each
+  sample reads it too (`Watch` in `claude/activity.rs`): the sessions
+  files of `<config>/sessions` (`claude/running.rs`), and from the store
+  of `rappel claude report` the subagents and the limits. A session runs
+  when its file names its own pid, a UUID and the `procStart` that
+  `/proc/<pid>/stat` gives, and it is busy when its `status` is `busy`.
+  A spare session that the daemon of agent view keeps ready, whose file
+  has `spare` set, runs but is not counted.
+  Only the subagents of running sessions count, and a window of the
+  limits counts until its `resets_at`. The store removes the subagents
+  of the sessions that do not run, which covers a session killed before
+  it reported their stop, but only when every sessions file read and
+  parsed, since Claude Code may be writing one. The thread opens the
+  store at each sample, and never makes it, so that it follows a store
+  that uninstall removed or a report made again. A sample that cannot
+  open, keep or read the store counts what the last one read, and the
+  samples of the next minute leave the store alone, so that a store that
+  keeps failing, such as one of a newer rappel, warns once a minute. No
+  setting asks for it yet.
 - A left press on a card of the panel opens its list (`MonitorListView`)
   by the card, on the tab of the card's measure, CPU for the network
   card, which has no tabs, and for the top card on the tab picked last

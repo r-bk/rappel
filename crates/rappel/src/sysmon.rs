@@ -10,6 +10,7 @@ use rappel_ui::{
 use rappel_vt::MouseButton;
 
 use crate::{
+    claude::activity::Watch,
     frame::Panel,
     sampling::{Sampling, Wanted},
 };
@@ -149,7 +150,7 @@ impl SystemMonitor {
         let mut view = MonitorView::new(settings.look, colors);
         let history = History::new(settings.options.history);
         view.set_history(&history, &settings.options);
-        let start = move || Sampling::start(sampler(), wake.clone());
+        let start = move || Sampling::start(sampler(), Watch::new(), wake.clone());
         SystemMonitor {
             settings: settings.clone(),
             shown: settings.enabled && settings.show,
@@ -310,6 +311,7 @@ impl SystemMonitor {
         Wanted {
             options,
             programs: ask.programs,
+            claude: false,
         }
     }
 
