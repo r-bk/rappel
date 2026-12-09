@@ -336,8 +336,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     value. When compact, the programs and their values follow the label
     on its one line, without bars.
   - The cards of Claude Code (`docs/plans/claude-card.md`) show what
-    `MonitorView::set_claude` gives, in indigo, and have no list. Both
-    are labeled `CLAUDE`. Usage has the label over the 5-hour and the
+    `MonitorView::set_claude` gives, in indigo. Both are labeled
+    `CLAUDE`. Usage has the label over the 5-hour and the
     weekly limit, `5H` and `7D`, the tag in the color of the level of
     its share, indigo below `warning`, and the share in the ink. Both
     take one row, the shares 17 px, when the row clears the dial, or
@@ -366,8 +366,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   - `card_at` gives the card under a point of the window and its box,
     and `card_area` the box of a card, both from the last layout.
   - `set_open` rings the card whose list is open, 1 px out, in the hue
-    of the list: that of its tab, or the blue of received for the
-    network card.
+    of the list: that of its tab, the blue of received for the network
+    card, or the indigo of Claude Code for its cards.
   - `glow`: cards with corners of 10 px, 7 px when compact, a surface of
     the ink at 4% over the background of the palette, and a border of 1
     px in the color of the metric at 28%, at 62% for CPU from `critical`
@@ -437,7 +437,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   its content. The frame is 470 px wide with corners of 12 px, in the
   popup color of `Theme::monitor`, with a border of 1 px in the hue of
   the list at 45% and a glow of 18 px at 18%. The hue is that of the
-  tab, or the blue of received for the network list. The list lies 6 px
+  tab, the blue of received for the network list, or the indigo of
+  Claude Code for its lists. The list lies 6 px
   from the card: under it when the panel is above the terminal, above it
   when below, beside it in a column, and always inside its bounds. A list
   of programs has three tabs, CPU, Memory and Disk, each with a dot in
@@ -449,7 +450,17 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   total, and the CPU tab the load over 1, 5 and 15 minutes, the count of
   CPUs, the threads that run now and all threads, the 1-minute load in
   the color that the CPU card gives it. The network list shows up to
-  eight of the interfaces that the card counts. A note at the bottom,
+  eight of the interfaces that the card counts. The usage list of Claude
+  Code has a row per limit, `5 hours` and `7 days`: the share used, bold
+  in the color of its level as on the card, the day and the time it
+  resets, such as `today at 14:30`, `tomorrow at 01:15` or `Fri 12 Dec
+  at 09:00`, and the time left in whole minutes rounded up, without the
+  minutes past a day. A limit without a reading has dashes.
+  `MonitorListView::set_claude` gives the day and the time in the local
+  time zone, so that the crate needs none. The sessions list shows up to
+  eight sessions, the busy ones first, then those with the most
+  subagents, then by name: the name, `busy` in bold amber or `idle` in
+  gray, and the subagents, amber unless none. A note at the bottom,
   wrapped to the width, says what the list counts. `hit` gives the tab
   under a point.
 - `Theme::monitor` gives the panel a color per metric: teal for CPU,

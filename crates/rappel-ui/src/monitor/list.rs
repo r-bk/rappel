@@ -2,9 +2,9 @@ use rappel_sysmon::{Card, Interface, Load, Memory, Program};
 use rappel_text::Error;
 
 use super::{
-    Font, Frame, MonitorLook, MonitorRank, MonitorSide, NONE, TIMES, Texts, UNITS, Units, amount,
-    amount_text, faded, font_size, gib, list_hue, load_color, load_number, memory_unit, mixed,
-    rank_hue, ranked, rate,
+    Font, Frame, MonitorDay, MonitorLook, MonitorRank, MonitorSession, MonitorSide, MonitorWindow,
+    NONE, TIMES, Texts, UNITS, Units, amount, amount_text, faded, font_size, gib, list_hue,
+    load_color, load_number, memory_unit, mixed, percent, rank_hue, ranked, rate,
 };
 use crate::{
     Area, FontStyle, Fonts, Glyph, MonitorColors, Placed, Popup, Rgba, Row, Shadow, WindowFrame,
@@ -53,6 +53,16 @@ const TABS_OF: [(MonitorRank, &str); 3] = [
 ];
 const FREE_COLUMNS: [&str; 6] = ["total", "used", "free", "shared", "buff/cache", "available"];
 const LOAD_COLUMNS: [&str; 6] = ["1 min", "5 min", "15 min", "cores", "running", "threads"];
+const LIMITS: [&str; 2] = ["5 hours", "7 days"];
+const LIMIT_NAME: f64 = 64.0;
+const USED: f64 = 44.0;
+const RESETS_GAP: f64 = 24.0;
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const USAGE_NOTE: &str = "Claude Code reports the limits after the first reply of a session, and only to Pro, Max and Ultra subscribers. The times are local.";
+const SESSIONS_NOTE: &str = "Your Claude Code sessions on this machine, the busy ones first. A subagent counts from its start to its stop, and a teammate until it goes idle.";
 const LOAD_NOTE: &str = "The load counts the threads that run, wait to run or wait for the disk, averaged over 1, 5 and 15 minutes. The running column counts those that run or wait to run now.";
 const TEXT: Font = Font {
     mono: false,
@@ -139,7 +149,12 @@ impl Builder<'_> {
         run
     }
 
-    fn header(&mut self, y: i32, names: [(&str, i32, bool); 3], (left, right): (i32, i32)) {
+    fn header<const N: usize>(
+        &mut self,
+        y: i32,
+        names: [(&str, i32, bool); N],
+        (left, right): (i32, i32),
+    ) {
         let middle = (y, self.px(HEAD));
         let spacing = HEADER.px * TRACKING * self.scale;
         let color = self.shade(0.6);
@@ -431,6 +446,93 @@ impl Builder<'_> {
         y
     }
 
+    fn limits(
+        &mut self,
+        (windows, look): ([Option<MonitorWindow>; 2], MonitorLook),
+        (left, right): (i32, i32),
+        mut y: i32,
+    ) -> i32 {
+        let names = left + self.px(LIMIT_NAME);
+        let used = names + self.px(USED);
+        let resets = used + self.px(RESETS_GAP);
+        let heads = [
+            ("LIMIT", left, false),
+            ("USED", used, true),
+            ("RESETS", resets, false),
+            ("LEFT", right, true),
+        ];
+        self.header(y, heads, (left, right));
+        y += self.px(HEAD);
+        let ink = self.colors.ink;
+        let dim = self.shade(0.8);
+        for (name, window) in LIMITS.into_iter().zip(windows) {
+            let middle = (y, self.px(NET_ROW));
+            self.text((left, false), middle, (left, names), (TEXT, name, ink));
+            let (share, color, when, left_text) = match window {
+                Some(window) => {
+                    let color = match look.level(window.used) {
+                        0 => self.colors.claude,
+                        level => self.colors.cpu[level],
+                    };
+                    let share = format!("{}%", percent(Some(window.used)));
+                    (share, color, resets_text(window), left_of(window.left))
+                }
+                None => (NONE.to_owned(), dim, NONE.to_owned(), NONE.to_owned()),
+            };
+            self.text((used, true), middle, (names, used), (BOLD, &share, color));
+            self.text((resets, false), middle, (resets, right), (TEXT, &when, ink));
+            self.text(
+                (right, true),
+                middle,
+                (resets, right),
+                (TEXT, &left_text, dim),
+            );
+            y += self.px(NET_ROW);
+        }
+        y
+    }
+
+    fn sessions(
+        &mut self,
+        sessions: &[MonitorSession],
+        (left, right): (i32, i32),
+        mut y: i32,
+    ) -> i32 {
+        let column = self.px(COLUMN);
+        let gap = self.px(COLUMN_GAP);
+        let second = right;
+        let first = second - column - gap;
+        let names = first - column - gap;
+        let heads = [
+            ("SESSION", left, false),
+            ("STATUS", first, true),
+            ("SUBAGENTS", second, true),
+        ];
+        self.header(y, heads, (left, right));
+        y += self.px(HEAD);
+        let (ink, amber, gray) = (self.colors.ink, self.colors.cpu[1], self.shade(0.55));
+        for session in sessions.iter().take(ROWS) {
+            let middle = (y, self.px(NET_ROW));
+            let name = (TEXT, session.name.as_str(), ink);
+            self.text((left, false), middle, (left, names), name);
+            let status = match session.busy {
+                true => (BOLD, "busy", amber),
+                false => (TEXT, "idle", gray),
+            };
+            self.text((first, true), middle, (names, first), status);
+            let color = if session.subagents > 0 { amber } else { gray };
+            let count = session.subagents.to_string();
+            self.text(
+                (second, true),
+                middle,
+                (first, second),
+                (BOLD, &count, color),
+            );
+            y += self.px(NET_ROW);
+        }
+        y
+    }
+
     fn note(&mut self, lines: &[String], (left, right): (i32, i32), mut y: i32) -> i32 {
         y += self.px(NOTE_TOP);
         let color = self.shade(0.6);
@@ -452,6 +554,8 @@ pub struct MonitorListView {
     load: Option<Load>,
     programs: Vec<Program>,
     interfaces: Vec<Interface>,
+    windows: [Option<MonitorWindow>; 2],
+    sessions: Vec<MonitorSession>,
     damaged: bool,
     shown: Option<Shown>,
     frame: Option<Frame>,
@@ -481,6 +585,8 @@ impl MonitorListView {
             load: None,
             programs: Vec::new(),
             interfaces: Vec::new(),
+            windows: [None; 2],
+            sessions: Vec::new(),
             damaged: true,
             shown: None,
             frame: None,
@@ -537,6 +643,18 @@ impl MonitorListView {
         self.programs.extend_from_slice(programs);
         self.interfaces.clear();
         self.interfaces.extend_from_slice(interfaces);
+        self.damaged = true;
+    }
+
+    pub fn set_claude(&mut self, windows: [Option<MonitorWindow>; 2], sessions: &[MonitorSession]) {
+        self.windows = windows;
+        self.sessions.clear();
+        self.sessions.extend_from_slice(sessions);
+        self.sessions.sort_by(|one, two| {
+            (two.busy.cmp(&one.busy))
+                .then(two.subagents.cmp(&one.subagents))
+                .then(one.name.cmp(&two.name))
+        });
         self.damaged = true;
     }
 
@@ -626,8 +744,21 @@ impl MonitorListView {
         })
     }
 
+    #[cfg(test)]
+    pub(super) fn shown(&self) -> Vec<String> {
+        let texts = &self.texts;
+        let run = |(start, end): (usize, usize)| {
+            let pieces = texts.pieces[start..end].iter();
+            pieces
+                .map(|piece| &texts.text[piece.text.clone()])
+                .collect()
+        };
+        texts.runs.iter().map(|shown| run(shown.pieces)).collect()
+    }
+
     fn shown_load(&self) -> Option<Load> {
-        (self.load).filter(|_| self.card != Card::Network && self.tab == MonitorRank::Cpu)
+        let tabbed = matches!(self.card, Card::Cpu | Card::Memory | Card::Disk | Card::Top);
+        (self.load).filter(|_| tabbed && self.tab == MonitorRank::Cpu)
     }
 
     fn note(&self) -> String {
@@ -643,6 +774,8 @@ impl MonitorListView {
             (Card::Network, _) => {
                 "Linux counts traffic per interface, not per program, so the list shows the interfaces that the card counts."
             }
+            (Card::ClaudeUsage, _) => USAGE_NOTE,
+            (Card::ClaudeSessions, _) => SESSIONS_NOTE,
             (_, MonitorRank::Cpu) => {
                 "Programs group their processes by name. CPU is a share of all cores, and memory the resident memory of the processes, summed."
             }
@@ -686,6 +819,10 @@ impl MonitorListView {
         let mut tabs = Vec::new();
         if self.card == Card::Network {
             y = builder.interfaces(&self.interfaces, text, y);
+        } else if self.card == Card::ClaudeUsage {
+            y = builder.limits((self.windows, self.look), text, y);
+        } else if self.card == Card::ClaudeSessions {
+            y = builder.sessions(&self.sessions, text, y);
         } else {
             tabs = builder.tabs(self.tab, boxed, y);
             y += builder.px(TABS) + builder.px(SPACE);
@@ -744,6 +881,38 @@ impl MonitorListView {
         );
         self.frame = Some(frame);
         Ok(())
+    }
+}
+
+pub(super) fn resets_text(window: MonitorWindow) -> String {
+    let day = match window.resets {
+        MonitorDay::Today => "today".to_owned(),
+        MonitorDay::Tomorrow => "tomorrow".to_owned(),
+        MonitorDay::On {
+            weekday,
+            day,
+            month,
+        } => {
+            let weekday = WEEKDAYS.get(usize::from(weekday)).unwrap_or(&"");
+            let month = month
+                .checked_sub(1)
+                .and_then(|month| MONTHS.get(usize::from(month)));
+            format!("{weekday} {day} {}", month.unwrap_or(&""))
+        }
+    };
+    let (hour, minute) = window.at;
+    format!("{day} at {hour:02}:{minute:02}")
+}
+
+pub(super) fn left_of(seconds: u64) -> String {
+    let minutes = seconds.div_ceil(60);
+    let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else {
+        format!("{minutes}m")
     }
 }
 
