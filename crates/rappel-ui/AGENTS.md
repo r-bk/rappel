@@ -273,7 +273,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   its own, so that the background of the scene, which follows `opacity`,
   shows through it. Its cards lie along it in the order of `cards`, 8 px
   from its ends, memory and the cards of Claude Code half as wide as the
-  others. Beside the terminal it
+  others, and disk too when the cards would otherwise take more than the
+  4.5 widths of the five default cards. Beside the terminal it
   is a column 240 px wide, with the line down its edge, whose cards keep
   their height and stack from its top, each as wide as the column less 8
   px at its sides, and a card that does not fit is left out. Each card has

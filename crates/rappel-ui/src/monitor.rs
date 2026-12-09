@@ -39,6 +39,7 @@ const TOP: usize = 3;
 const TIMES: &str = "\u{d7}";
 const LOAD: &str = "LOAD";
 const LOAD_GAP: f64 = 4.0;
+const CROWDED: f64 = 4.5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MonitorTheme {
@@ -593,9 +594,14 @@ fn cards(look: &Look, panel: Frame, (top, height): (f64, f64), gap: f64) -> Vec<
             .take_while(|(_, frame)| frame.bottom() <= panel.bottom())
             .collect();
     }
-    let weight = |card: Card| match card {
+    let full = |card: Card| match card {
         Card::Memory | Card::ClaudeUsage | Card::ClaudeSessions => 0.5,
         Card::Cpu | Card::Network | Card::Disk | Card::Top => 1.0,
+    };
+    let crowded = cards.iter().map(|&card| full(card)).sum::<f64>() > CROWDED;
+    let weight = |card: Card| match card {
+        Card::Disk if crowded => 0.5,
+        card => full(card),
     };
     let total: f64 = cards.iter().map(|&card| weight(card)).sum();
     let gap = look.px(gap);
@@ -2537,6 +2543,37 @@ mod tests {
                 (Card::Cpu, 8, 624),
                 (Card::ClaudeUsage, 640, 312),
                 (Card::ClaudeSessions, 960, 312),
+            ]
+        );
+        // Cards that would take more than the five default cards do, 4.5
+        // widths, halve disk too.
+        let crowded = Data {
+            cards: vec![
+                Card::Cpu,
+                Card::Memory,
+                Card::Network,
+                Card::Disk,
+                Card::Top,
+                Card::ClaudeUsage,
+                Card::ClaudeSessions,
+            ],
+            ..Data::default()
+        };
+        look.data = &crowded;
+        let laid: Vec<_> = cards(&look, panel, (6.0, 52.0), 8.0)
+            .into_iter()
+            .map(|(card, frame)| (card, frame.x, frame.width))
+            .collect();
+        assert_eq!(
+            laid,
+            [
+                (Card::Cpu, 8, 243),
+                (Card::Memory, 259, 122),
+                (Card::Network, 389, 243),
+                (Card::Disk, 640, 122),
+                (Card::Top, 770, 243),
+                (Card::ClaudeUsage, 1021, 121),
+                (Card::ClaudeSessions, 1150, 122),
             ]
         );
         // At scale 2 every size doubles.

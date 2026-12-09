@@ -280,6 +280,6 @@ all that rappel does with Claude Code.
 - [x] The reading of the sessions and the reports
 - [x] Rings
 - [x] The cards
-- [ ] Disk at half a width
+- [x] Disk at half a width
 - [ ] The cards in `cards`
 - [ ] The lists of the cards of Claude Code
