@@ -52,5 +52,24 @@ The store of rappel's state, a SQLite database (vision 6.1, 16, ADR
   directory came from the program and the user it ran as are kept
   together or not at all. `Store::session` reads the tabs by place, and
   the one with the flag as the active tab.
+- `ClaudeStore` keeps what the hooks and the status line of Claude Code
+  report, the subagents of each session and the usage limits, in a
+  database of its own at a path that the caller names. Its data lasts as
+  long as the sessions, so it keeps the rollback journal, one file at
+  rest, with `synchronous` at `OFF`, which risks the database only when
+  the system crashes
+  ([pragma](https://www.sqlite.org/pragma.html#pragma_synchronous)).
+  A connection waits up to 1 s for a lock, and a transaction that writes
+  starts with `BEGIN IMMEDIATE`, since SQLite does not wait for one that
+  read first and then writes
+  ([busy handler](https://www.sqlite.org/c3ref/busy_handler.html)). A
+  database without this version, or of an older one, gets this schema
+  with its data gone, since the hooks report again. One of a newer
+  version is left alone, and opening it fails with `NEWER_STORE`. A file
+  that SQLite cannot read as a database is removed with its journal, and
+  a new store starts. `ClaudeStore::remove` removes both, for
+  `rappel claude uninstall`.
+- A subagent is kept once per session and agent id, since `SubagentStart`
+  fires again when a subagent resumes.
 - Tests make their databases under the temporary directory, one per test,
   and remove them.

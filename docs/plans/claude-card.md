@@ -249,7 +249,7 @@ all that rappel does with Claude Code.
 ## Progress
 
 - [x] Plan
-- [ ] The store of the reports
+- [x] The store of the reports
 - [ ] `rappel claude report`
 - [ ] `rappel claude`, `install` and `uninstall`
 - [ ] The reading of the sessions and the reports
