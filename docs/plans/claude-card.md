@@ -152,9 +152,10 @@ Checked against Claude Code 2.1.339, its docs and this machine:
    minute, so that a database that keeps failing, such as one of a newer
    rappel, logs a warning a minute rather than a second. Step 10 asks
    for it while a card of Claude Code shows.
-7. **render: draw arcs.** A row gains arcs: a part of a ring, given by
-   its box, its thickness, the turns where it starts and ends, and its
-   color, which the GPU and the CPU paint with smooth edges.
+7. **render: draw rings.** A row gains rings: the part of the band
+   inside a circle, given by its box, its thickness, the turn where it
+   starts and the turn it sweeps, and its color, which the GPU and the
+   CPU paint with smooth edges.
 8. **ui: add the cards of Claude Code**, each half as wide as a card of
    CPU, as memory is, and without a list:
    - The usage card: `USAGE` over the rows `5H` and `7D` with their
@@ -253,7 +254,7 @@ all that rappel does with Claude Code.
 - [x] `rappel claude report`
 - [x] `rappel claude`, `install` and `uninstall`
 - [x] The reading of the sessions and the reports
-- [ ] Arcs
+- [x] Rings
 - [ ] The cards
 - [ ] Disk at half a width
 - [ ] The cards in `cards`

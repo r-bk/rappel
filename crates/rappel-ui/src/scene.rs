@@ -69,6 +69,17 @@ pub enum Quadrant {
     BottomRight,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ring {
+    pub x: i32,
+    pub y: i32,
+    pub size: u32,
+    pub thickness: u32,
+    pub start: f32,
+    pub sweep: f32,
+    pub color: Rgba,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Corner {
     pub x: i32,
@@ -185,6 +196,7 @@ pub struct Row<'a> {
     pub damaged: bool,
     pub backgrounds: &'a [Rect],
     pub corners: &'a [Corner],
+    pub rings: &'a [Ring],
     pub glyphs: &'a [Glyph],
     pub decorations: &'a [Decoration],
     pub graphs: &'a [Graph],

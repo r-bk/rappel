@@ -31,7 +31,7 @@ pub use palette::Palette;
 pub use question::{Question, QuestionHit, QuestionRow, QuestionView, Response};
 pub use scene::{
     Area, Clip, Corner, Decoration, Glyph, Graph, GraphBase, GraphStyle, Image, ImageLayer,
-    LineStyle, Popup, Quadrant, Rect, Rgba, Row, Scene, Shadow, WindowFrame,
+    LineStyle, Popup, Quadrant, Rect, Rgba, Ring, Row, Scene, Shadow, WindowFrame,
 };
 pub use search::{SearchButton, SearchHit, SearchToggle, SearchView};
 pub use strip::StripView;

@@ -182,6 +182,7 @@ impl TooltipView {
                 damaged,
                 backgrounds: &self.layer.fills,
                 corners: &self.layer.corners,
+                rings: &self.layer.rings,
                 glyphs: &self.glyphs,
                 decorations: &[],
                 graphs: &[],

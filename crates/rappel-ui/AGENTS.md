@@ -23,8 +23,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   window, when the scene has one, gives the box of the window, the radius
   of its corners, its shadows and the outline inside its edge, all in
   device pixels, which `rappel-render` draws over everything else. The
-  corners of a row, quarters of a disc or the rest of their box, are drawn
-  after its fills, so a view that needs a fill over a corner puts it in a
+  corners of a row, quarters of a disc or the rest of their box, and then
+  its rings, parts of the band inside a circle, are drawn after its
+  fills, so a view that needs a fill over a corner or a ring puts it in a
   row of its own.
 - The terminal view lays the terminal out at the place in the scene that
   the binary gives it. It gives the scene the fraction of a row by which

@@ -502,6 +502,7 @@ impl MonitorView {
             damaged: self.fresh,
             backgrounds: &out.layer.fills,
             corners: &out.layer.corners,
+            rings: &out.layer.rings,
             glyphs: &out.glyphs,
             decorations: &[],
             graphs: &out.graphs,

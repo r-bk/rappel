@@ -7,7 +7,7 @@ use rappel_text::{
 };
 use rappel_ui::{
     Area, Clip, Corner, Decoration, Glyph, Graph, GraphBase, GraphStyle, LineStyle, Popup,
-    Quadrant, Rect, Rgba, Row, Scene, Shadow, WindowFrame,
+    Quadrant, Rect, Rgba, Ring, Row, Scene, Shadow, WindowFrame,
 };
 
 const ADWAITA_MONO: &str = concat!(
@@ -53,6 +53,7 @@ struct Drawing {
     opacity: f32,
     backgrounds: Vec<Rect>,
     corners: Vec<Corner>,
+    rings: Vec<Ring>,
     glyphs: Vec<Glyph>,
     decorations: Vec<Decoration>,
     cursor: Vec<Rect>,
@@ -76,6 +77,7 @@ impl Drawing {
                 damaged: true,
                 backgrounds: &self.backgrounds,
                 corners: &self.corners,
+                rings: &self.rings,
                 glyphs: &self.glyphs,
                 decorations: &self.decorations,
                 graphs: &[],
@@ -116,6 +118,7 @@ fn band(rows: &[Content]) -> Scene<'_> {
                 damaged: row.damaged,
                 backgrounds: &row.backgrounds,
                 corners: &[],
+                rings: &[],
                 glyphs: &row.glyphs,
                 decorations: &[],
                 graphs: &[],
@@ -250,6 +253,7 @@ fn drawing(glyphs: Vec<Glyph>, background: Rgba) -> Drawing {
         opacity: 1.0,
         backgrounds: Vec::new(),
         corners: Vec::new(),
+        rings: Vec::new(),
         glyphs,
         decorations: Vec::new(),
         cursor: Vec::new(),
@@ -344,6 +348,43 @@ fn blend_line(pixels: &mut [u8], scene: &Scene, line: &Decoration) {
                 continue;
             }
             let coverage = line_coverage(line, i64::from(x), f64::from(y) + 0.5);
+            let dst = ((ty as u32 * scene.width + tx as u32) * 4) as usize;
+            for c in 0..4 {
+                let old = f64::from(pixels[dst + c]) / 255.0;
+                let new = color[c] * coverage + old * (1.0 - color[3] * coverage);
+                pixels[dst + c] = (new * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+fn blend_ring(pixels: &mut [u8], scene: &Scene, ring: &Ring, top: i32) {
+    let color = faded(ring.color, scene);
+    let radius = f64::from(ring.size) / 2.0;
+    let thickness = f64::from(ring.thickness);
+    let span = 2.0 * PI * (radius - thickness / 2.0).max(1.0);
+    // The GPU takes the turns in steps of 1/4095.
+    let turns = |share: f32| f64::from((share * 4095.0).round()) / 4095.0;
+    let (start, sweep) = (turns(ring.start), turns(ring.sweep));
+    for y in 0..ring.size as i32 {
+        for x in 0..ring.size as i32 {
+            let (tx, ty) = (ring.x + x, top + ring.y + y);
+            if tx < 0 || ty < 0 || tx >= scene.width as i32 || ty >= scene.height as i32 {
+                continue;
+            }
+            let (dx, dy) = (f64::from(x) + 0.5 - radius, f64::from(y) + 0.5 - radius);
+            let d = (dx * dx + dy * dy).sqrt();
+            let band = (radius - d + 0.5).clamp(0.0, 1.0)
+                * (d - (radius - thickness) + 0.5).clamp(0.0, 1.0);
+            let coverage = if sweep >= 1.0 {
+                band
+            } else {
+                let mut t = (dx.atan2(-dy) / (2.0 * PI) - start).rem_euclid(1.0);
+                if t > (sweep + 1.0) / 2.0 {
+                    t -= 1.0;
+                }
+                band * (t * span + 0.5).clamp(0.0, 1.0) * ((sweep - t) * span + 0.5).clamp(0.0, 1.0)
+            };
             let dst = ((ty as u32 * scene.width + tx as u32) * 4) as usize;
             for c in 0..4 {
                 let old = f64::from(pixels[dst + c]) / 255.0;
@@ -687,6 +728,9 @@ fn paint(pixels: &mut [u8], scene: &Scene, rows: &[Row], shift: i32, blend: &Ble
         }
         for corner in row.corners {
             blend_corner(pixels, scene, corner, row.y + shift);
+        }
+        for ring in row.rings {
+            blend_ring(pixels, scene, ring, row.y + shift);
         }
     }
     for row in rows {
@@ -1120,6 +1164,48 @@ fn draws_the_corners_of_a_row_under_the_glyphs() {
         assert_eq!(pixel(&frame, 42, 16), [255; 4]);
         assert_eq!(pixel(&frame, 53, 27), [0xcc, 0x66, 0x66, 255]);
     }
+}
+
+// Exercises the rings of a row, which draw the dials of the system
+// monitor.
+// Simulates a whole ring, the part of a ring that starts at the top and
+// runs 42 percent of a turn clockwise, and inside it a part that runs
+// across the top, over a dark background.
+#[test]
+fn draws_the_rings_of_a_row() {
+    let red = Rgba::opaque(0xcc, 0x66, 0x66);
+    let ring = |x, size, thickness, (start, sweep), color| Ring {
+        x,
+        y: 2,
+        size,
+        thickness,
+        start,
+        sweep,
+        color,
+    };
+    let mut drawing = drawing(Vec::new(), DARK);
+    drawing.rings = vec![
+        ring(2, 28, 5, (0.0, 1.0), WHITE),
+        ring(34, 28, 5, (0.0, 0.42), red),
+        Ring {
+            y: 7,
+            ..ring(39, 18, 4, (0.9, 0.2), WHITE)
+        },
+    ];
+    let scene = drawing.scene();
+    let frame = renderer().draw(&scene).unwrap();
+    // The frame matches the reference.
+    assert_close(&frame, &scene);
+    // The whole ring covers its band and leaves its center.
+    assert_eq!(pixel(&frame, 16, 4), [255; 4]);
+    assert_eq!(pixel(&frame, 16, 16), [0x30, 0x30, 0x30, 255]);
+    // The part covers its band at the right, a quarter of a turn from
+    // the top, and leaves it at the left.
+    assert_eq!(pixel(&frame, 58, 16), [0xcc, 0x66, 0x66, 255]);
+    assert_eq!(pixel(&frame, 36, 16), [0x30, 0x30, 0x30, 255]);
+    // The inner part covers the top and leaves the bottom.
+    assert_eq!(pixel(&frame, 48, 9), [255; 4]);
+    assert_eq!(pixel(&frame, 48, 23), [0x30, 0x30, 0x30, 255]);
 }
 
 // Exercises the five styles of lines over the glyphs.
@@ -1556,6 +1642,7 @@ fn draws_strips_where_they_are_over_the_whole_frame() {
             damaged: row.damaged,
             backgrounds: &row.backgrounds,
             corners: &[],
+            rings: &[],
             glyphs: &row.glyphs,
             decorations: &[],
             graphs: &[],
@@ -1616,6 +1703,7 @@ fn draws_the_background_only_inside_the_body() {
             damaged,
             backgrounds: fills,
             corners: &[],
+            rings: &[],
             glyphs: &[],
             decorations: &[],
             graphs: &[],
@@ -1733,6 +1821,7 @@ fn places_strips_again_with_the_rows_in_larger_buffers() {
                 damaged: strip.damaged,
                 backgrounds: &strip.backgrounds,
                 corners: &[],
+                rings: &[],
                 glyphs: &strip.glyphs,
                 decorations: &[],
                 graphs: &[],
@@ -2022,6 +2111,7 @@ fn draws_the_frame_smaller_around_its_middle_at_a_zoom() {
             damaged: true,
             backgrounds: &backgrounds,
             corners: &[],
+            rings: &[],
             glyphs: &[],
             decorations: &[],
             graphs: &[],
@@ -2108,6 +2198,7 @@ fn framed(fills: &[Rect]) -> Scene<'_> {
             damaged: true,
             backgrounds: fills,
             corners: &[],
+            rings: &[],
             glyphs: &[],
             decorations: &[],
             graphs: &[],
@@ -2230,6 +2321,7 @@ fn draws_a_popup_over_the_strips_with_its_shadow() {
         damaged: true,
         backgrounds: &bar,
         corners: &[],
+        rings: &[],
         glyphs: &[],
         decorations: &[],
         graphs: &[],
@@ -2253,6 +2345,7 @@ fn draws_a_popup_over_the_strips_with_its_shadow() {
                 damaged: true,
                 backgrounds: &fills,
                 corners: &[],
+                rings: &[],
                 glyphs: &glyph,
                 decorations: &[],
                 graphs: &[],
@@ -2330,6 +2423,7 @@ fn graph_row<'a>(id: u64, y: i32, damaged: bool, (graphs, samples): Graphed<'a>)
         damaged,
         backgrounds: &[],
         corners: &[],
+        rings: &[],
         glyphs: &[],
         decorations: &[],
         graphs,

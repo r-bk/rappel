@@ -728,6 +728,7 @@ classDiagram
         +bool damaged
         +Rect[] backgrounds
         +Corner[] corners
+        +Ring[] rings
         +Glyph[] glyphs
         +Decoration[] decorations
         +Graph[] graphs
@@ -751,6 +752,15 @@ classDiagram
         +u32 radius
         +Quadrant center
         +bool outside
+        +Rgba color
+    }
+    class Ring {
+        +i32 x
+        +i32 y
+        +u32 size
+        +u32 thickness
+        +f32 start
+        +f32 sweep
         +Rgba color
     }
     class Rect {
@@ -807,6 +817,7 @@ classDiagram
     Scene *-- Image
     Row *-- Rect
     Row *-- Corner
+    Row *-- Ring
     Row *-- Glyph
     Row *-- Decoration
     Row *-- Graph
@@ -852,6 +863,12 @@ classDiagram
   rectangles make a rounded rectangle, and the rest of a box makes the
   inward curve where a tab meets the terminal. They are drawn after the
   backgrounds of their row.
+- `rings` draw the dials of the system monitor. A ring is a square box
+  with its `size` as its side, and covers the band of the given
+  `thickness` inside the edge of the circle in the box, from the turn
+  `start` clockwise for the turn `sweep`, a turn being 1 and the top 0.
+  The GPU takes both in steps of 1/4095 of a turn. They are drawn after
+  the corners of their row.
 - `glyphs` say where each bitmap goes and in which color, with its glyph
   key. The bitmap itself stays in the glyph cache; the glyph only points
   to it, and the scene points to the glyphs that the terminal view keeps.
