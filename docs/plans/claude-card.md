@@ -251,7 +251,7 @@ all that rappel does with Claude Code.
 - [x] Plan
 - [x] The store of the reports
 - [x] `rappel claude report`
-- [ ] `rappel claude`, `install` and `uninstall`
+- [x] `rappel claude`, `install` and `uninstall`
 - [ ] The reading of the sessions and the reports
 - [ ] Arcs
 - [ ] The cards

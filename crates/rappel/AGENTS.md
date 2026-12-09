@@ -395,6 +395,25 @@ The binary (vision 6.1): it wires the library crates together. The root
   its input is not a JSON object or the store cannot be written, with
   exit 1 and never 2, which would keep a subagent or a teammate from
   stopping.
+- `rappel claude install` adds the status line and the hooks
+  `SubagentStart`, `SubagentStop`, `TeammateIdle`, `SessionStart` and
+  `SessionEnd` to `<config>/settings.json` (`claude/settings.rs`),
+  `<config>` being `CLAUDE_CONFIG_DIR` or `~/.claude`, each with the
+  command `'<rappel>' claude report || true`, which `rappel claude`
+  prints. `<rappel>` is the absolute path of the rappel that runs, quoted
+  like a resumed prompt. A command of rappel is a quoted absolute path
+  followed by ` claude report || true`: install replaces those, and
+  `rappel claude uninstall` removes them, with their groups, events and
+  `hooks` left empty, and the store of the reports. Install fails without
+  an executable `claude` in `PATH`, with a status line of another command,
+  and with settings that do not parse, are not an object, or have `hooks`
+  or one of the five events in another shape. Both keep the order of the
+  keys, since serde_json's `preserve_order` is on, so they use
+  `shift_remove` and never `remove`, which swaps the last key into the
+  place of the removed one. They write nothing when nothing changes.
+  Otherwise they write a temporary file next to the file that a link
+  points to, with the mode of the old file or 0600, and rename it over
+  that file, so that the link stays.
 - `search`, Ctrl+Shift+F by default, opens the search field over the tab
   that shows (`Finder` in `finder.rs`), which searches the terminal of
   that tab whenever its text or its options change. The field opens with

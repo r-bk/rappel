@@ -43,10 +43,10 @@ pub enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
-    #[command(about = "Commands for Claude Code")]
+    #[command(about = "Print the settings that rappel adds to Claude Code")]
     Claude {
         #[command(subcommand)]
-        command: ClaudeCommand,
+        command: Option<ClaudeCommand>,
     },
     #[command(about = "Print the completion script of a shell")]
     Completions {
@@ -76,6 +76,12 @@ pub enum ConfigCommand {
 
 #[derive(Clone, Debug, PartialEq, Subcommand)]
 pub enum ClaudeCommand {
+    #[command(about = "Add the hooks and the status line of rappel to the settings of Claude Code")]
+    Install,
+    #[command(
+        about = "Remove the hooks and the status line of rappel from the settings of Claude Code"
+    )]
+    Uninstall,
     #[command(
         about = "Keep a report of a hook or of the status line of Claude Code, read from stdin"
     )]
@@ -455,26 +461,32 @@ mod tests {
 
     // Exercises the commands of rappel claude.
     // Simulates the hooks and the status line of Claude Code, which run
-    // rappel claude report, a user who types claude alone, a misspelled
-    // command, an argument after report, and claude after an option.
+    // rappel claude report, a user who prints the settings, installs and
+    // uninstalls them, a misspelled command, an argument after a command,
+    // and claude after an option.
     #[test]
     fn reads_the_claude_commands() {
-        // report keeps a report.
+        let claude = |command| Command::Claude { command };
+        // claude alone prints the settings.
+        assert_eq!(command(&["claude"]), claude(None));
+        // install and uninstall change them, and report keeps a report.
+        assert_eq!(
+            command(&["claude", "install"]),
+            claude(Some(ClaudeCommand::Install))
+        );
+        assert_eq!(
+            command(&["claude", "uninstall"]),
+            claude(Some(ClaudeCommand::Uninstall))
+        );
         assert_eq!(
             command(&["claude", "report"]),
-            Command::Claude {
-                command: ClaudeCommand::Report,
-            }
+            claude(Some(ClaudeCommand::Report))
         );
-        // claude alone asks for its command with the help of claude.
-        assert_eq!(
-            kind(&["claude"]),
-            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
-        );
-        // A misspelled command is unknown, and an argument after report or
-        // claude after an option is a mistake.
+        // A misspelled command is unknown, and an argument after a command
+        // or claude after an option is a mistake.
         assert_eq!(kind(&["claude", "reports"]), ErrorKind::InvalidSubcommand);
         assert_eq!(invalid(&["claude", "report", "now"]), "now");
+        assert_eq!(invalid(&["claude", "install", "now"]), "now");
         assert!(cli(&["--window", "claude", "report"]).is_err());
     }
 
