@@ -19,6 +19,7 @@ architecture and the roadmap.
 | `docs/sequences.md`  | the escape sequences that rappel handles       |
 | `docs/rendering.md`  | how rappel draws, for beginners                |
 | `docs/keyboard.md`   | how rappel reads the keyboard, for beginners   |
+| `docs/claude.md`     | what rappel does with Claude Code              |
 | `xtask/`             | the local check pipeline, run as `cargo xtask` |
 | `.githooks/`         | git hooks, enabled by `cargo xtask hooks`      |
 | `deny.toml`          | dependency policy, checked by cargo-deny       |
@@ -412,6 +413,10 @@ The fast path skipped C1 controls inside UTF-8 sequences.
   today. A change to what it describes, such as the keymap, compose, the
   repeats, the key events, their encoding or the hotkey, updates it in the
   same pull request.
+- `docs/claude.md` describes what rappel does with Claude Code: the
+  settings and commands, the files of Claude Code that rappel reads and
+  writes, and the database that `rappel claude report` keeps. A change to
+  any of these updates it in the same pull request.
 
 ## Changelog
 
