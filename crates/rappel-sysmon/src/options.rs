@@ -19,6 +19,8 @@ pub enum Card {
     Network,
     Disk,
     Top,
+    ClaudeUsage,
+    ClaudeSessions,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -129,6 +129,7 @@ pub struct MonitorColors {
     pub sent: Rgba,
     pub read: Rgba,
     pub written: Rgba,
+    pub claude: Rgba,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -405,12 +406,15 @@ fn monitor(scheme: ColorScheme, background: Rgba, line: Rgba) -> MonitorColors {
         sent,
         read,
         written,
+        claude,
     ] = match scheme {
         ColorScheme::Dark => [
             0x0fae9c, 0xfbb315, 0xdc3c3d, 0xa855f7, 0x0ea5e9, 0xf06a12, 0x65a30d, 0xe0408f,
+            0x818cf8,
         ],
         ColorScheme::Light => [
             0x0d9488, 0xc26a00, 0x991b1b, 0x7e22ce, 0x0369a1, 0xc2410c, 0x3f6212, 0xdb2777,
+            0x4f46e5,
         ],
     }
     .map(hex);
@@ -435,6 +439,7 @@ fn monitor(scheme: ColorScheme, background: Rgba, line: Rgba) -> MonitorColors {
         sent,
         read,
         written,
+        claude,
     }
 }
 
@@ -1117,6 +1122,7 @@ mod tests {
                 vec![colors.memory, warning, critical],
                 vec![colors.received, colors.sent],
                 vec![colors.read, colors.written],
+                vec![colors.claude, warning, critical],
             ];
             // Every two colors of a card stay 12 apart in OKLab (x100)
             // under each kind of color blindness.

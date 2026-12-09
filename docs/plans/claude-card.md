@@ -158,21 +158,27 @@ Checked against Claude Code 2.1.339, its docs and this machine:
    CPU paint with smooth edges.
 8. **ui: add the cards of Claude Code**, each half as wide as a card of
    CPU, as memory is, and without a list:
-   - The usage card: `USAGE` over the rows `5H` and `7D` with their
-     shares, and at the right a dial whose outer ring is the 5-hour
+   - The usage card: `CLAUDE` over `5H` and `7D` with their shares,
+     side by side and larger when the card has room for them beside the
+     dial, else one over the other, and at the right a dial whose outer ring is the 5-hour
      limit and whose inner ring is the weekly one. A ring is indigo up
      to `warning`, then amber, then red past `critical`, as the bars
-     are. In led a ring is 20 segments.
-   - The sessions card: the captions `BUSY/SESS` and `SUB`, under them
+     are, and a mark across it stands at the share of its window that
+     has passed, so that usage past the mark runs ahead of time. In led
+     a ring is 20 segments. The dial goes when the card is too narrow
+     for it beside the text.
+   - The sessions card: the captions `CLAUDE` and `SUB`, under them
      the busy sessions over all sessions, and at the right the
      subagents, in seven-segment digits of one size. Each count has two
      places, and a count above 99 shows 99 in red. The busy and the
      subagent counts are amber, since both mean work going on, and gray
      at zero; the sessions are indigo. Led shows the unlit segments
      faintly, glow gives the digits a halo, and fill writes the counts
-     in its font.
+     in its font, the sessions in the ink on its indigo card. Digits
+     that do not fit get smaller.
    - `compact` writes the same values as text in the same colors,
-     without the dial and the segments.
+     without the dial and the segments, and leaves the label out when
+     the values need its room.
    The maintainer reviewed their look in mockups.
 9. **ui: halve the disk card when the cards need the room.** Disk takes
    half a width when the cards shown would take more than the five
@@ -182,7 +188,20 @@ Checked against Claude Code 2.1.339, its docs and this machine:
 10. **app: offer the Claude Code cards in the cards setting.** `cards`
     takes `claude-usage` and `claude-sessions`, which are not among its
     defaults, and `DEFAULTS` names them. The thread reads Claude Code
-    while either shows in a visible rappel.
+    while either shows in a visible rappel. The binary gives the usage
+    card the share of each window that has passed, from its `resets_at`
+    and its length, 5 hours or 7 days.
+11. **Open a list from each card of Claude Code**, in a pull request of
+    its own stacked on this one. A left press on a card opens a list by
+    it, as on the other cards:
+    - The usage list has a row per limit: its share, when it resets in
+      the local time zone on a 24-hour clock, such as `today at 14:30`,
+      `tomorrow at 01:15` or `Fri 12 Dec at 09:00`, and the time left.
+      chrono gives the local time zone, which the standard library does
+      not.
+    - The sessions list has a row per running session: its name, whether
+      it is busy, and how many subagents it runs. The thread keeps each
+      session for it, not only the counts.
 
 `docs/vision.md` (13) changes with step 10, and the `AGENTS.md` of each
 crate with the step that changes what it describes. A commit records the
@@ -191,30 +210,35 @@ all that rappel does with Claude Code.
 
 ## Decisions and their reasons
 
-| Decision                                                                | Reason                                                                                                                                                                    |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Count the subagents through hooks                                       | Nothing else that is documented lists them. The maintainer chose hooks over reading the transcripts, which are internal and large: one live transcript here holds 233 MB  |
-| Take the limits from the status line                                    | The only documented source of them                                                                                                                                        |
-| `rappel claude report` writes a database rather than messages to rappel | A hook that runs while rappel does not, before it starts or while it restarts, is not lost, and a hook never starts rappel or waits on it                                 |
-| A SQLite database rather than a file per subagent                       | Chosen by the maintainer: one file holds all of it, and the end of a session removes its subagents in one statement. `rappel-store` builds SQLite already                 |
-| Keep the database in `$XDG_RUNTIME_DIR/rappel`                          | rappel keeps the files of resume there already. The directory is a tmpfs that logout empties, so no subagent outlives the session of the user                             |
-| The rollback journal rather than WAL                                    | WAL keeps a `-wal` and a `-shm` file next to the database ([WAL](https://www.sqlite.org/wal.html)). The writes are a few rows, so a reader holds them up for microseconds |
-| `synchronous` at `OFF`                                                  | It risks the database only when the system crashes ([pragma](https://www.sqlite.org/pragma.html#pragma_synchronous)), which empties the tmpfs anyway                      |
-| Remove the subagents at `SessionEnd` and prune at `SessionStart`        | The thread of the system monitor prunes only while a card shows, and a stop that never came, such as of a killed subagent, would otherwise keep a count                   |
-| Run the hooks without `async`                                           | The start and the stop of a short subagent could otherwise run out of order and leave its file behind. The command takes milliseconds                                     |
-| Append `\|\| true` to the commands                                      | Exit 2 keeps a subagent or a teammate from stopping, and a mistake on rappel's command line exits 2, as an older rappel without `claude report` would                     |
-| Take the sessions from the sessions files                               | rappel reads them already, without a process per sample. `claude agents --json` would cost 0.05 s and about 105 MB at each call                                           |
-| Count every session of the user on this machine                         | Chosen by the maintainer. The limits are the account's in any case                                                                                                        |
-| Fail when another `statusLine` is set                                   | Chosen by the maintainer. Claude Code runs one status line command, and rappel does not take another's place                                                              |
-| Name rappel by its absolute path                                        | Chosen by the maintainer, as `cargo xtask install-dev` points its files at its copy. The hooks then do not depend on the `PATH` that Claude Code runs with                |
-| `rappel claude install`, which first checks that `claude` is in `PATH`  | Asked by the maintainer, like `rappel terminfo install`                                                                                                                   |
-| Two half cards, without the time left until a reset                     | Chosen by the maintainer in mockups: five numbers, in two cards that each fit half a width                                                                                |
-| A dial with a ring per limit, and seven-segment digits for the counts   | Chosen by the maintainer in mockups                                                                                                                                       |
-| Amber for the busy sessions and the subagents                           | Both mean work going on: a subagent counts from its start to its stop, and a teammate until it goes idle                                                                  |
-| Halve Disk only when the cards need the room                            | Chosen by the maintainer: the default cards keep their look, and later kinds of cards make room the same way                                                              |
-| Leave the Claude Code cards out of the default `cards`                  | Without the settings of step 5 they have nothing to show                                                                                                                  |
-| Indigo for the card rather than the orange of Claude                    | The orange stays less than 12 apart from the amber and the red of the levels in OKLab under color blindness, which the cards keep (`crates/rappel-ui/AGENTS.md`)          |
-| Write where a link to the settings points                               | Settings are often kept in a dotfiles directory behind a link, and a rename over the link would replace it with a file                                                    |
+| Decision                                                                | Reason                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Count the subagents through hooks                                       | Nothing else that is documented lists them. The maintainer chose hooks over reading the transcripts, which are internal and large: one live transcript here holds 233 MB                                                             |
+| Take the limits from the status line                                    | The only documented source of them                                                                                                                                                                                                   |
+| `rappel claude report` writes a database rather than messages to rappel | A hook that runs while rappel does not, before it starts or while it restarts, is not lost, and a hook never starts rappel or waits on it                                                                                            |
+| A SQLite database rather than a file per subagent                       | Chosen by the maintainer: one file holds all of it, and the end of a session removes its subagents in one statement. `rappel-store` builds SQLite already                                                                            |
+| Keep the database in `$XDG_RUNTIME_DIR/rappel`                          | rappel keeps the files of resume there already. The directory is a tmpfs that logout empties, so no subagent outlives the session of the user                                                                                        |
+| The rollback journal rather than WAL                                    | WAL keeps a `-wal` and a `-shm` file next to the database ([WAL](https://www.sqlite.org/wal.html)). The writes are a few rows, so a reader holds them up for microseconds                                                            |
+| `synchronous` at `OFF`                                                  | It risks the database only when the system crashes ([pragma](https://www.sqlite.org/pragma.html#pragma_synchronous)), which empties the tmpfs anyway                                                                                 |
+| Remove the subagents at `SessionEnd` and prune at `SessionStart`        | The thread of the system monitor prunes only while a card shows, and a stop that never came, such as of a killed subagent, would otherwise keep a count                                                                              |
+| Run the hooks without `async`                                           | The start and the stop of a short subagent could otherwise run out of order and leave its file behind. The command takes milliseconds                                                                                                |
+| Append `\|\| true` to the commands                                      | Exit 2 keeps a subagent or a teammate from stopping, and a mistake on rappel's command line exits 2, as an older rappel without `claude report` would                                                                                |
+| Take the sessions from the sessions files                               | rappel reads them already, without a process per sample. `claude agents --json` would cost 0.05 s and about 105 MB at each call                                                                                                      |
+| Count every session of the user on this machine                         | Chosen by the maintainer. The limits are the account's in any case                                                                                                                                                                   |
+| Fail when another `statusLine` is set                                   | Chosen by the maintainer. Claude Code runs one status line command, and rappel does not take another's place                                                                                                                         |
+| Name rappel by its absolute path                                        | Chosen by the maintainer, as `cargo xtask install-dev` points its files at its copy. The hooks then do not depend on the `PATH` that Claude Code runs with                                                                           |
+| `rappel claude install`, which first checks that `claude` is in `PATH`  | Asked by the maintainer, like `rappel terminfo install`                                                                                                                                                                              |
+| Two half cards, without the time left until a reset                     | Chosen by the maintainer in mockups: five numbers, in two cards that each fit half a width                                                                                                                                           |
+| A mark on each ring where its window stands                             | Chosen by the maintainer in mockups over the time left as text, which fits only a wider card. The limits are the account's, so each has one reset                                                                                    |
+| `CLAUDE` as the label of both cards                                     | Asked by the maintainer, so that the cards say whose they are; chosen in mockups over the sparkle of the tabs                                                                                                                        |
+| Lists of the limits and of the sessions that a press opens              | Chosen by the maintainer over a tooltip: the cards have no room for them, the other cards open a list on a press, and the panel takes no motions of the pointer                                                                      |
+| jiff for the local time zone                                            | Chosen by the maintainer over chrono, which is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)) and fails cargo-deny. In a trial jiff added about 400 KB to a release binary, chrono about 95 KB |
+| The shares side by side when they clear the dial                        | Chosen by the maintainer in mockups over larger stacked shares alone: with the seven cards the usage card has the room on screens 1920 px wide and more                                                                              |
+| A dial with a ring per limit, and seven-segment digits for the counts   | Chosen by the maintainer in mockups                                                                                                                                                                                                  |
+| Amber for the busy sessions and the subagents                           | Both mean work going on: a subagent counts from its start to its stop, and a teammate until it goes idle                                                                                                                             |
+| Halve Disk only when the cards need the room                            | Chosen by the maintainer: the default cards keep their look, and later kinds of cards make room the same way                                                                                                                         |
+| Leave the Claude Code cards out of the default `cards`                  | Without the settings of step 5 they have nothing to show                                                                                                                                                                             |
+| Indigo for the card rather than the orange of Claude                    | The orange stays less than 12 apart from the amber and the red of the levels in OKLab under color blindness, which the cards keep (`crates/rappel-ui/AGENTS.md`)                                                                     |
+| Write where a link to the settings points                               | Settings are often kept in a dotfiles directory behind a link, and a rename over the link would replace it with a file                                                                                                               |
 
 ## Hidden behaviour changes
 
@@ -255,6 +279,7 @@ all that rappel does with Claude Code.
 - [x] `rappel claude`, `install` and `uninstall`
 - [x] The reading of the sessions and the reports
 - [x] Rings
-- [ ] The cards
+- [x] The cards
 - [ ] Disk at half a width
 - [ ] The cards in `cards`
+- [ ] The lists of the cards of Claude Code

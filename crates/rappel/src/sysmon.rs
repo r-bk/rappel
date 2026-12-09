@@ -234,6 +234,7 @@ impl SystemMonitor {
             Card::Disk => MonitorRank::Disk,
             Card::Top => self.rank,
             Card::Cpu | Card::Network => MonitorRank::Cpu,
+            Card::ClaudeUsage | Card::ClaudeSessions => return false,
         };
         self.open = Some(card);
         self.list.open(card, tab);
@@ -803,6 +804,21 @@ mod tests {
         sample(&mut monitor, true);
         assert!(monitor.programs.is_empty());
         assert_eq!(scans(&counted), (2, 2));
+    }
+
+    // Exercises a click on the cards of Claude Code, which have no list.
+    // Simulates a left press on each card in a shown panel; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn opens_no_list_for_the_claude_code_cards() {
+        let cards = [Card::ClaudeUsage, Card::ClaudeSessions];
+        let Some(mut monitor) = shown(&cards) else {
+            return;
+        };
+        for card in cards {
+            assert!(!click(&mut monitor, card));
+            assert!(!monitor.lists());
+        }
     }
 
     // Exercises the list that a click on a card opens.

@@ -5,9 +5,9 @@ use rappel_text::Error;
 
 use super::{
     Font, Frame, ITEMS, Labels, Line, LoadStyle, Look, Out, Place, TopStyle, Units, Values,
-    after_line, cards, core_bars, faded, fit_labels, gib, load_text, memory_parts, memory_unit,
-    mixed, names, pair, rank_hue, rate_in, ring, room, swap_share, top_frames, top_rows, top_share,
-    used_parts, values,
+    after_line, cards, claude, core_bars, faded, fit_labels, gib, load_text, memory_parts,
+    memory_unit, mixed, names, pair, rank_hue, rate_in, ring, room, swap_share, top_frames,
+    top_rows, top_share, used_parts, values,
 };
 use crate::{Clip, FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
 
@@ -73,6 +73,17 @@ const LOAD_VALUE: Font = Font {
 };
 const ROWS: (f64, f64, f64) = (18.0, 10.0, 11.0);
 const BAR: f32 = 0.75;
+const TAG: Font = Font {
+    mono: false,
+    px: 9.0,
+    style: FontStyle::Bold,
+};
+const SHARE: Font = Font {
+    mono: false,
+    px: 14.0,
+    style: FontStyle::Bold,
+};
+const TAG_TRACKING: f64 = 0.08;
 
 struct Plate {
     frame: Frame,
@@ -118,7 +129,7 @@ pub(super) fn lay_out(
         ring(look, out, card, frame, radius);
         surface(look, out, card, &plate, radius);
         let cores = shapes(look, out, card, &plate);
-        if !matches!(card, Card::Memory | Card::Top) {
+        if !matches!(card, Card::Memory | Card::Top) && !claude::holds(card) {
             let height = if cores { look.px(41.0) } else { frame.height };
             scrim(look, out, &plate, height);
         }
@@ -131,12 +142,22 @@ pub(super) fn lay_out(
             let inner = frame.inset((padding, 0), (padding, 0));
             match card {
                 Card::Memory => memories.push(memory_text(look, out, frame, inner)),
+                Card::ClaudeUsage | Card::ClaudeSessions => {
+                    let style = claude::Style {
+                        head: frame.rows(look.scale, (5.0, 12.0)),
+                        caption: (LABEL, look.shade(0.82), LABEL.px * TRACKING * look.scale),
+                        tag: (TAG, TAG.px * TAG_TRACKING * look.scale),
+                        share: SHARE,
+                    };
+                    claude::card(look, out, card, (frame, inner), style);
+                }
                 _ => labels.extend(text(look, out, card, frame, inner)),
             }
         }
     }
     out.texts.measure(fonts, look.scale)?;
     fit_labels(look, out, &labels);
+    claude::fit(look, out, None);
     for memory in memories {
         fit_labels(look, out, std::slice::from_ref(&memory.labels));
         let side = memory
@@ -195,10 +216,11 @@ fn surface(look: &Look, out: &mut Out, card: Card, plate: &Plate, radius: i32) {
                 out.layer.rounded((frame.x, frame.y), size, radius, tint);
             }
         }
-        Card::Memory | Card::Top => {
+        Card::Memory | Card::Top | Card::ClaudeUsage | Card::ClaudeSessions => {
             let hue = match card {
                 Card::Memory => look.colors.memory,
-                _ => rank_hue(look.colors, look.data.rank),
+                Card::Top => rank_hue(look.colors, look.data.rank),
+                _ => look.colors.claude,
             };
             let tint = mixed(hue, TINT, background);
             out.layer.rounded((frame.x, frame.y), size, radius, tint);
@@ -263,6 +285,7 @@ fn shapes(look: &Look, out: &mut Out, card: Card, plate: &Plate) -> bool {
             false
         }
         Card::Top if compact => false,
+        Card::ClaudeUsage | Card::ClaudeSessions => false,
         Card::Top => {
             let hue = rank_hue(look.colors, look.data.rank);
             for (program, row) in look
@@ -568,5 +591,10 @@ fn compact_text(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Fra
         value: LOAD_VALUE,
     };
     let load = load_text(look, out, card, place, style);
-    Line { label, value, load }
+    Line {
+        label,
+        value,
+        load,
+        spare: claude::holds(card),
+    }
 }
