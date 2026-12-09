@@ -200,6 +200,12 @@ fn uninstall_dev() -> Result<(), String> {
     if installed {
         run(Command::new("systemctl").args(["--user", "disable", &unit]))?;
     }
+    let rappel = bin.join("rappel");
+    if rappel.is_file()
+        && let Err(err) = run(Command::new(&rappel).args(["claude", "uninstall"]))
+    {
+        eprintln!("xtask: {err}, so the settings of Claude Code may still name rappel");
+    }
     let scripts: Vec<PathBuf> = completion_files(&data, env::var_os("BASH_COMPLETION_USER_DIR"))
         .map(|(_, dest)| dest)
         .collect();

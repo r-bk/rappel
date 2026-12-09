@@ -79,11 +79,13 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   `BASH_COMPLETION_USER_DIR`, or of `bash-completion` in the data
   directory, and for fish in `fish/vendor_completions.d` of the data
   directory (`docs/plans/completions.md`).
-- `cargo xtask uninstall-dev` disables the unit, removes what
+- `cargo xtask uninstall-dev` disables the unit, runs
+  `rappel claude uninstall` of the copy in `~/.local/bin`, removes what
   `install-dev` installed, the scripts of both shells included, and
-  reloads systemd. When it removes an icon, it updates the time of the
-  icon theme's directory too. It leaves a running rappel, the directories
-  and the build alone.
+  reloads systemd. A failed `rappel claude uninstall` only warns, since
+  the hooks end in `|| true` and a missing rappel fails nothing. When it
+  removes an icon, it updates the time of the icon theme's directory
+  too. It leaves a running rappel, the directories and the build alone.
 - `cargo xtask fuzz [option...]` runs the fuzz target of `rappel-vt` with
   cargo-fuzz on the nightly toolchain, until it finds a crash or is
   stopped. The options go to libFuzzer, such as `-max_total_time=600`.
