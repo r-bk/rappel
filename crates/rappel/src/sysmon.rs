@@ -3,12 +3,14 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use jiff::{Timestamp, tz::TimeZone};
 use rappel_config::Group;
 use rappel_linux::Anchor;
 use rappel_sysmon::{Card, History, Options, Program, Sampler};
 use rappel_ui::{
-    Area, ListPlace, MonitorClaude, MonitorColors, MonitorLimit, MonitorListHit, MonitorListView,
-    MonitorLook, MonitorRank, MonitorSide, MonitorTheme, MonitorView,
+    Area, ListPlace, MonitorClaude, MonitorColors, MonitorDay, MonitorLimit, MonitorListHit,
+    MonitorListView, MonitorLook, MonitorRank, MonitorSession, MonitorSide, MonitorTheme,
+    MonitorView, MonitorWindow,
 };
 use rappel_vt::MouseButton;
 
@@ -142,6 +144,7 @@ pub struct SystemMonitor {
     programs: Vec<Program>,
     open: Option<Card>,
     rank: MonitorRank,
+    claude: Option<Activity>,
     pub view: MonitorView,
     pub list: MonitorListView,
 }
@@ -168,6 +171,7 @@ impl SystemMonitor {
             programs: Vec::new(),
             open: None,
             rank: MonitorRank::default(),
+            claude: None,
             view,
             list: MonitorListView::new(settings.look, colors),
         }
@@ -239,8 +243,9 @@ impl SystemMonitor {
             Card::Memory => MonitorRank::Memory,
             Card::Disk => MonitorRank::Disk,
             Card::Top => self.rank,
-            Card::Cpu | Card::Network => MonitorRank::Cpu,
-            Card::ClaudeUsage | Card::ClaudeSessions => return false,
+            Card::Cpu | Card::Network | Card::ClaudeUsage | Card::ClaudeSessions => {
+                MonitorRank::Cpu
+            }
         };
         self.open = Some(card);
         self.list.open(card, tab);
@@ -251,8 +256,17 @@ impl SystemMonitor {
             &self.programs,
             &latest.interfaces,
         );
+        self.list_claude();
         self.view.set_open(Some((card, tab)));
         true
+    }
+
+    fn list_claude(&mut self) {
+        let activity = self.claude.as_ref();
+        let (windows, sessions) = activity.map_or_else(Default::default, |activity| {
+            claude_list(activity, SystemTime::now(), &TimeZone::system())
+        });
+        self.list.set_claude(windows, &sessions);
     }
 
     pub fn press_list(&mut self, at: Option<(i32, i32)>, button: MouseButton) {
@@ -293,9 +307,9 @@ impl SystemMonitor {
     fn ask(&self, visible: bool) -> Option<Ask> {
         let options = &self.settings.options;
         let showing = self.shown && visible;
-        let listed = self
-            .open
-            .is_some_and(|card| showing && card != Card::Network);
+        let listed = self.open.is_some_and(|card| {
+            showing && matches!(card, Card::Cpu | Card::Memory | Card::Disk | Card::Top)
+        });
         let memory = listed && self.list.tab() == MonitorRank::Memory;
         let cpu = listed && self.list.tab() == MonitorRank::Cpu;
         let sampled = options.sample_while_hidden || showing;
@@ -342,6 +356,7 @@ impl SystemMonitor {
                 self.view.set_history(&self.history, &self.settings.options);
                 self.view.set_top(self.rank, &self.programs);
                 self.view.set_claude(None);
+                self.claude = None;
             }
             if let Some(sampling) = &self.sampling {
                 if again {
@@ -363,7 +378,7 @@ impl SystemMonitor {
         let mut claude = None;
         while let Some(mut sample) = sampling.take() {
             self.history.push(&sample.reading);
-            claude = sample.claude;
+            claude = sample.claude.take();
             if sample.scanned {
                 std::mem::swap(&mut self.programs, &mut sample.programs);
             } else {
@@ -377,7 +392,8 @@ impl SystemMonitor {
             self.view.set_top(self.rank, &self.programs);
             let now = SystemTime::now();
             self.view
-                .set_claude(claude.map(|claude| claude_reading(claude, now)));
+                .set_claude(claude.as_ref().map(|claude| claude_reading(claude, now)));
+            self.claude = claude;
             if self.open.is_some() {
                 let latest = &self.history.latest;
                 self.list.set_reading(
@@ -386,13 +402,14 @@ impl SystemMonitor {
                     &self.programs,
                     &latest.interfaces,
                 );
+                self.list_claude();
             }
         }
         taken
     }
 }
 
-fn claude_reading(activity: Activity, now: SystemTime) -> MonitorClaude {
+fn claude_reading(activity: &Activity, now: SystemTime) -> MonitorClaude {
     let now = now
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |since| since.as_secs_f64());
@@ -416,6 +433,61 @@ fn claude_reading(activity: Activity, now: SystemTime) -> MonitorClaude {
     }
 }
 
+fn claude_list(
+    activity: &Activity,
+    now: SystemTime,
+    zone: &TimeZone,
+) -> ([Option<MonitorWindow>; 2], Vec<MonitorSession>) {
+    let now = now
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let window = |limit: Option<Limit>| {
+        let limit = limit?;
+        let (resets, at) = reset_day(zone, now, limit.resets_at)?;
+        Some(MonitorWindow {
+            used: (limit.used / 100.0) as f32,
+            resets,
+            at,
+            left: limit.resets_at.saturating_sub(now),
+        })
+    };
+    let sessions = activity.live.iter().map(|live| MonitorSession {
+        name: live.name.clone(),
+        busy: live.busy,
+        subagents: live.subagents,
+    });
+    (
+        [window(activity.five_hour), window(activity.seven_day)],
+        sessions.collect(),
+    )
+}
+
+fn reset_day(zone: &TimeZone, now: u64, at: u64) -> Option<(MonitorDay, (u8, u8))> {
+    let local = |seconds: u64| {
+        let seconds = i64::try_from(seconds).ok()?;
+        Some(zone.to_datetime(Timestamp::from_second(seconds).ok()?))
+    };
+    let today = local(now)?.date();
+    let at = local(at)?;
+    let date = at.date();
+    let resets = if date == today {
+        MonitorDay::Today
+    } else if today.tomorrow().ok() == Some(date) {
+        MonitorDay::Tomorrow
+    } else {
+        MonitorDay::On {
+            weekday: u8::try_from(date.weekday().to_monday_zero_offset()).ok()?,
+            day: u8::try_from(date.day()).ok()?,
+            month: u8::try_from(date.month()).ok()?,
+        }
+    };
+    let time = (
+        u8::try_from(at.hour()).ok()?,
+        u8::try_from(at.minute()).ok()?,
+    );
+    Some((resets, time))
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -426,6 +498,7 @@ mod tests {
         time::Duration,
     };
 
+    use jiff::tz::Offset;
     use rappel_config::Config;
     use rappel_sysmon::Reading;
     use rappel_text::{Discovery, RasterKind};
@@ -433,7 +506,10 @@ mod tests {
     use rappel_vt::ColorScheme;
 
     use super::*;
-    use crate::sampling::tests::{Counts, counted, woken};
+    use crate::{
+        claude::activity::LiveSession,
+        sampling::tests::{Counts, counted, woken},
+    };
 
     const HOUR: Duration = Duration::from_secs(3600);
 
@@ -543,8 +619,9 @@ mod tests {
                 used: 80.0,
                 resets_at: 1_765_086_400,
             }),
+            live: Vec::new(),
         };
-        let reading = claude_reading(activity, now);
+        let reading = claude_reading(&activity, now);
         assert_eq!(
             (reading.sessions, reading.busy, reading.subagents),
             (4, 1, 2)
@@ -565,15 +642,84 @@ mod tests {
         );
         // A limit that the status line did not report has no reading.
         activity.seven_day = None;
-        assert_eq!(claude_reading(activity, now).limits[1], None);
+        assert_eq!(claude_reading(&activity, now).limits[1], None);
         // A reset time that has passed leaves the whole window gone.
         let later = now + Duration::from_secs(6000);
-        let gone = claude_reading(activity, later).limits[0].map(|limit| limit.gone);
+        let gone = claude_reading(&activity, later).limits[0].map(|limit| limit.gone);
         assert_eq!(gone, Some(1.0));
         // One further than a window away leaves nothing gone.
         let earlier = now - Duration::from_secs(20_000);
-        let gone = claude_reading(activity, earlier).limits[0].map(|limit| limit.gone);
+        let gone = claude_reading(&activity, earlier).limits[0].map(|limit| limit.gone);
         assert_eq!(gone, Some(0.0));
+    }
+
+    // Exercises what the lists of the Claude Code cards get: the day and
+    // the time at which each limit resets, in a time zone, and the
+    // sessions.
+    // Simulates a 5-hour limit that resets in 90 minutes and a weekly one
+    // in four days and an hour, in UTC and 18 hours east of it, where the
+    // 90 minutes cross midnight, a busy session, and no reading.
+    #[test]
+    fn hands_the_lists_the_local_resets_and_the_sessions() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_765_000_000);
+        let live = LiveSession {
+            name: "rappel".to_owned(),
+            busy: true,
+            subagents: 3,
+        };
+        let activity = Activity {
+            five_hour: Some(Limit {
+                used: 42.5,
+                resets_at: 1_765_005_400,
+            }),
+            seven_day: Some(Limit {
+                used: 80.0,
+                resets_at: 1_765_349_200,
+            }),
+            live: vec![live],
+            ..Activity::default()
+        };
+        // In UTC, on Saturday 6 December at 05:46, the 5-hour limit resets
+        // today, and the weekly one on Wednesday.
+        let (windows, sessions) = claude_list(&activity, now, &TimeZone::UTC);
+        assert_eq!(
+            windows,
+            [
+                Some(MonitorWindow {
+                    used: 0.425,
+                    resets: MonitorDay::Today,
+                    at: (7, 16),
+                    left: 5400,
+                }),
+                Some(MonitorWindow {
+                    used: 0.8,
+                    resets: MonitorDay::On {
+                        weekday: 2,
+                        day: 10,
+                        month: 12,
+                    },
+                    at: (6, 46),
+                    left: 349_200,
+                }),
+            ]
+        );
+        assert_eq!(
+            sessions,
+            [MonitorSession {
+                name: "rappel".to_owned(),
+                busy: true,
+                subagents: 3,
+            }]
+        );
+        // 18 hours east it is 23:46, so the 5-hour limit resets tomorrow.
+        let east = TimeZone::fixed(Offset::constant(18));
+        let (windows, _) = claude_list(&activity, now, &east);
+        let day = windows[0].map(|window| (window.resets, window.at));
+        assert_eq!(day, Some((MonitorDay::Tomorrow, (1, 16))));
+        // No reading gives no limits and no sessions.
+        let (windows, sessions) = claude_list(&Activity::default(), now, &TimeZone::UTC);
+        assert_eq!(windows, [None; 2]);
+        assert!(sessions.is_empty());
     }
 
     // Exercises the settings of the panel that the binary reads.
@@ -928,18 +1074,57 @@ mod tests {
         assert_eq!(scans(&counted), (2, 2));
     }
 
-    // Exercises a click on the cards of Claude Code, which have no list.
-    // Simulates a left press on each card in a shown panel; skipped when
+    // Exercises a click on the cards of Claude Code.
+    // Simulates a left press on each card in a shown panel without other
+    // cards, with three sessions read and with none; skipped when
     // fontconfig is missing.
     #[test]
-    fn opens_no_list_for_the_claude_code_cards() {
+    fn opens_the_lists_of_the_claude_code_cards() {
         let cards = [Card::ClaudeUsage, Card::ClaudeSessions];
         let Some(mut monitor) = shown(&cards) else {
             return;
         };
+        let (mut fonts, mut mono) = fonts().unwrap();
+        let bounds = Area {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 800,
+        };
+        let live = |name: &str| LiveSession {
+            name: name.to_owned(),
+            busy: false,
+            subagents: 0,
+        };
         for card in cards {
-            assert!(!click(&mut monitor, card));
-            assert!(!monitor.lists());
+            // A press opens the list of the card, which asks the thread for
+            // neither the programs nor the CPU.
+            monitor.claude = Some(Activity {
+                live: vec![live("api"), live("rappel"), live("spire")],
+                ..Activity::default()
+            });
+            assert!(click(&mut monitor, card));
+            assert!(monitor.lists());
+            assert_eq!(monitor.list.card(), card);
+            let ask = monitor.ask(true).unwrap();
+            assert!(!ask.programs && !ask.cpu && !ask.memory && ask.claude);
+            let place = monitor.list_place(MonitorSide::Top, bounds).unwrap();
+            let mut height = |monitor: &mut SystemMonitor| {
+                let popup = monitor.list.popup((&mut fonts, &mut mono), 1.0, place);
+                popup.unwrap().frame.area.height
+            };
+            let read = height(&mut monitor);
+            // Without a reading the sessions list has no rows, and the
+            // usage list keeps its two.
+            monitor.close_list();
+            monitor.claude = None;
+            assert!(click(&mut monitor, card));
+            let none = height(&mut monitor);
+            match card {
+                Card::ClaudeSessions => assert!(none < read),
+                _ => assert_eq!(none, read),
+            }
+            monitor.close_list();
         }
     }
 

@@ -466,7 +466,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   when its file names its own pid, a UUID and the `procStart` that
   `/proc/<pid>/stat` gives, and it is busy when its `status` is `busy`.
   A spare session that the daemon of agent view keeps ready, whose file
-  has `spare` set, runs but is not counted.
+  has `spare` set, runs but is not counted. Each counted session comes
+  with its subagents and its name for the sessions list: `name`, else
+  the last part of `cwd`, else the first 8 characters of its id, without
+  control characters.
   Only the subagents of running sessions count, and a window of the
   limits counts until its `resets_at`. The store removes the subagents
   of the sessions that do not run, which covers a session killed before
@@ -481,15 +484,18 @@ The binary (vision 6.1): it wires the library crates together. The root
   rappel, whatever `sample-while-hidden` says. The main loop hands the
   cards the counts, the share used of each limit, and the share of its
   window that has passed, from its `resets_at` and its length, 5 hours
-  or 7 days. A start over clears the reading of the cards, as it clears
-  the history.
+  or 7 days. It hands their lists the sessions, and for each limit the
+  share used, the time left and the day and the time of its
+  `resets_at` in the local time zone, through jiff, as today,
+  tomorrow, or a weekday and a date. A start over clears the reading of
+  the cards, as it clears the history.
 - A left press on a card of the panel opens its list (`MonitorListView`)
   by the card, on the tab of the card's measure, CPU for the network
   card, which has no tabs, and for the top card on the tab picked last
   in its list, which also sets what the top card ranks by. The cards of
-  Claude Code have no list, and a press on them does nothing. While the
-  list shows it takes every press and every key, as the menu of a tab
-  does: a left press on a tab picks it, a press outside the list closes
+  Claude Code open their lists, which have no tabs. While the list
+  shows it takes every press and every key, as the menu of a tab does:
+  a left press on a tab picks it, a press outside the list closes
   it and reaches nothing else, and Escape closes it, while the key bound
   to `toggle-system-monitor` still hides the panel and the list with it.
   A hide of the band, the question before closing busy tabs, a reload

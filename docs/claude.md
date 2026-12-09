@@ -45,6 +45,11 @@ What rappel takes from them was seen with Claude Code 2.1.334 to 2.1.340
   as not busy.
 - `spare`, set in the file of a spare session that the daemon of agent
   view keeps ready for the next dispatch. The cards do not count it.
+- `name`, the name of the session, whose first 64 characters the
+  sessions list shows.
+  Without one the list shows the last part of `cwd`, the directory of
+  the session, and without either the first 8 characters of
+  `sessionId`.
 
 ## The status of a session
 
@@ -96,7 +101,7 @@ a Claude Code session (`docs/plans/program-resume.md`).
 The cards show what rappel reads of Claude Code, in indigo, each half as
 wide as the CPU card (`crates/rappel-ui/AGENTS.md`). Both are labeled
 `CLAUDE`, and a compact panel leaves the label out when the values need
-its room. A press on either does nothing.
+its room. A left press on either opens its list by it.
 
 - The usage card shows the share used of the 5-hour and the weekly usage
   limits, `5H` and `7D`, as text and on a dial with a ring per limit, the
@@ -113,6 +118,16 @@ its room. A press on either does nothing.
 - Before the first reading the counts are dashes. A limit that no report
   gave, or whose window has reset, shows a dash and a bare ring.
 - When the cards need the room, the disk card takes half a width.
+- The usage list has a row per limit: the share used, the day and the
+  time it resets in the local time zone on a 24-hour clock, such as
+  `today at 14:30`, `tomorrow at 01:15` or `Fri 12 Dec at 09:00`, and the
+  time left, such as `2h 10m` or `2d 18h`. The local time zone comes
+  from `TZ`, else from `/etc/localtime`, and is UTC when neither gives
+  one
+  ([TimeZone::system](https://docs.rs/jiff/1.1.1/jiff/tz/struct.TimeZone.html#method.system)).
+- The sessions list shows up to eight of the sessions that the card
+  counts, the busy ones first, then those with the most subagents, then
+  by name: the name, whether it is busy, and its subagents.
 
 Claude Code gives no list of the subagents and no source of the limits
 other than its hooks
@@ -232,7 +247,9 @@ either card shows in a visible rappel, and never otherwise:
   that removal until the next sample.
 - A window of `limits` counts while its `resets_at` is ahead. The share
   of the window that has passed comes from its `resets_at` and its
-  length, 5 hours or 7 days.
+  length, 5 hours or 7 days, and the time left and the day and time of
+  the reset in the usage list from its `resets_at` in the local time
+  zone.
 - A sample that finds the database locked past its wait, or cannot read
   it, counts what the last one read, and the samples of the next minute
   leave the database alone.

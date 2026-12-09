@@ -1,4 +1,4 @@
-use std::{fs, io::ErrorKind, path::Path};
+use std::{ffi::OsStr, fs, io::ErrorKind, path::Path};
 
 use serde_json::Value;
 
@@ -8,6 +8,10 @@ pub(super) const PROC: &str = "/proc";
 const SESSION_FILE: &str = ".json";
 const BUSY: &str = "busy";
 const SPARE: &str = "spare";
+const NAME: &str = "name";
+const CWD: &str = "cwd";
+const SHORT_ID: usize = 8;
+const NAME_LIMIT: usize = 64;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Running {
@@ -20,6 +24,7 @@ pub(super) struct Live {
     pub(super) id: String,
     pub(super) busy: bool,
     pub(super) spare: bool,
+    pub(super) name: String,
 }
 
 enum Found {
@@ -87,7 +92,26 @@ fn session(proc: &Path, path: &Path, pid: u32) -> Found {
         id: id.to_owned(),
         busy: file.get("status").and_then(Value::as_str) == Some(BUSY),
         spare: file.get(SPARE).and_then(Value::as_bool) == Some(true),
+        name: name_of(&file, id),
     })
+}
+
+fn name_of(file: &Value, id: &str) -> String {
+    let text = |key: &str| {
+        let text = file.get(key).and_then(Value::as_str);
+        text.filter(|text| {
+            text.chars()
+                .any(|ch| !ch.is_control() && !ch.is_whitespace())
+        })
+    };
+    let folder = text(CWD)
+        .and_then(|cwd| Path::new(cwd).file_name())
+        .and_then(OsStr::to_str);
+    let name = text(NAME).or(folder).unwrap_or(&id[..SHORT_ID]);
+    name.chars()
+        .filter(|ch| !ch.is_control())
+        .take(NAME_LIMIT)
+        .collect()
 }
 
 #[cfg(test)]
@@ -172,6 +196,30 @@ pub(super) mod tests {
             .collect();
         ids.sort_unstable();
         ids
+    }
+
+    // Exercises the name that a session shows under in its list.
+    // Simulates a file with a name, one with a blank name, one whose
+    // folder is the root, one whose name is not text, a name with an
+    // escape sequence, and a long name.
+    #[test]
+    fn names_a_session_by_its_name_or_its_folder() {
+        let name = |json: &str| name_of(&serde_json::from_str(json).unwrap(), ONE);
+        // The name wins over the folder.
+        assert_eq!(
+            name(r#"{"name":"rappel-dc","cwd":"/home/me/rappel"}"#),
+            "rappel-dc"
+        );
+        // A blank name gives way to the last part of the folder.
+        assert_eq!(name(r#"{"name":" ","cwd":"/home/me/rappel"}"#), "rappel");
+        // Without either, the session shows the start of its id.
+        assert_eq!(name(r#"{"cwd":"/"}"#), "0b6f3c1e");
+        assert_eq!(name(r#"{"name":7}"#), "0b6f3c1e");
+        // Control characters do not reach the list.
+        assert_eq!(name(r#"{"name":"a\u001b[31mb"}"#), "a[31mb");
+        // A long name keeps its first 64 characters.
+        let long = format!(r#"{{"name":"{}"}}"#, "x".repeat(100));
+        assert_eq!(name(&long), "x".repeat(64));
     }
 
     // Exercises the sessions that run.
