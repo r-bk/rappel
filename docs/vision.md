@@ -1472,7 +1472,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   because the portal Registry needs it (8.5); the rest comes in M4, with
   `cargo xtask uninstall-dev`, which removes all of it. `install-dev` also
   installs the completion script of the shell that runs it, when that is
-  bash or fish, and `uninstall-dev` removes it too.
+  bash or fish, and `uninstall-dev` removes it too. `uninstall-dev` also
+  runs `rappel claude uninstall` of the copy that it removes, so that no
+  hook of Claude Code names a missing rappel.
 
 ### 16.1 Logging and profiling
 
