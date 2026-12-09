@@ -3,6 +3,39 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Claude Code cards.** The system monitor can show two cards for
+  Claude Code. The usage card shows how much of the 5-hour and the
+  weekly usage limits is used, on a dial with a ring per limit and a
+  mark on each ring where its window stands, so that usage past the mark
+  runs ahead of time. A ring turns amber and red past `warning` and
+  `critical`, as CPU and memory do. The sessions card shows how many
+  Claude Code sessions of the user on this machine are busy, how many
+  run, and how many subagents they run. Claude Code reports the limits
+  only to Pro, Max and Ultra subscribers, after the first reply of a
+  session ([statusline](https://code.claude.com/docs/en/statusline.md)).
+  The cards need the status line and the hooks that `rappel claude
+  install` adds to the settings of Claude Code, and show only when
+  `cards` names them:
+
+  ```kdl
+  system-monitor {
+      cards "cpu" "memory" "network" "disk" "top" "claude-usage" "claude-sessions"
+  }
+  ```
+
+  Next to the five default cards, the disk card then takes half a
+  width, as memory does. `rappel claude` prints what install adds, and
+  `rappel claude uninstall` removes it. The status line of rappel prints
+  nothing, so the status line of Claude Code is empty, and Claude Code
+  then hides some hints of its footer, such as `? for shortcuts`.
+  Install refuses settings that set another status line. When install
+  or uninstall changes the settings, it writes the whole file again with
+  an indent of 2 spaces.
+
 ## [0.14.0] - 2026-12-07
 
 ### Added
