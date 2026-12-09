@@ -13,6 +13,7 @@ use crate::busy;
 
 pub mod report;
 mod running;
+pub mod settings;
 
 const CONFIG_VARIABLE: &str = "CLAUDE_CONFIG_DIR";
 const CONFIG: &str = ".claude";

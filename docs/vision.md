@@ -1442,6 +1442,11 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel terminfo` prints rappel's terminfo entry
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given
+  - `rappel claude` prints the hooks and the status line that rappel adds
+    to the settings of Claude Code, `rappel claude install` adds them, and
+    `rappel claude uninstall` removes them (`docs/plans/claude-card.md`)
+  - `rappel claude report`, which those hooks and that status line run,
+    keeps what Claude Code reports on stdin for the system monitor
   - `rappel completions <shell>` prints the completion script of bash,
     zsh, fish, elvish or PowerShell, which clap_complete
     ([docs](https://docs.rs/clap_complete/4.6.12/clap_complete/)) builds

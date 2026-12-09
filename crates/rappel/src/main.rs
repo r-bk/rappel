@@ -193,8 +193,15 @@ fn main() -> ExitCode {
         Command::Config {
             command: ConfigCommand::Defaults,
         } => print_defaults(),
+        Command::Claude { command: None } => claude::settings::print(),
         Command::Claude {
-            command: ClaudeCommand::Report,
+            command: Some(ClaudeCommand::Install),
+        } => claude::settings::install(),
+        Command::Claude {
+            command: Some(ClaudeCommand::Uninstall),
+        } => claude::settings::uninstall(),
+        Command::Claude {
+            command: Some(ClaudeCommand::Report),
         } => claude::report::run(),
         Command::Completions { shell } => print(&args::completions(*shell)),
     };

@@ -77,6 +77,40 @@ module errors {
             field path type="std::path::PathBuf"
             field error type="rappel_store::Error"
         }
+        error CLAUDE_STORE_UNREMOVED display="rappel cannot remove the store of Claude Code" {
+            spec { format "rappel cannot remove the store of Claude Code in {path:?}: {error}" }
+            field path type="std::path::PathBuf"
+            field error type="std::io::Error"
+        }
+        error CLAUDE_ABSENT display="Claude Code is not installed: no claude in PATH"
+        error CLAUDE_NO_HOME display="rappel finds no settings of Claude Code: neither CLAUDE_CONFIG_DIR nor HOME is an absolute path"
+        error CLAUDE_UNPLACED display="rappel cannot find its own file" {
+            spec { format "rappel cannot find its own file: {error}" }
+            field error type="std::io::Error"
+        }
+        error CLAUDE_UNNAMED display="the path of rappel is not UTF-8, which the settings of Claude Code need" {
+            spec { format "the path {path:?} of rappel is not UTF-8, which the settings of Claude Code need" }
+            field path type="std::path::PathBuf"
+        }
+        error CLAUDE_SETTINGS_UNREADABLE display="rappel cannot read the settings of Claude Code" {
+            spec { format "rappel cannot read {path:?}: {error}" }
+            field path type="std::path::PathBuf"
+            field error type="std::io::Error"
+        }
+        error CLAUDE_SETTINGS_BROKEN display="the settings of Claude Code are not what rappel can change" {
+            spec { format "rappel cannot change {path:?}: {problem}" }
+            field path type="std::path::PathBuf"
+            field problem type="String"
+        }
+        error CLAUDE_STATUS_LINE_TAKEN display="the settings of Claude Code have a status line of another command" {
+            spec { format "{path:?} has a status line of another command, and Claude Code runs only one" }
+            field path type="std::path::PathBuf"
+        }
+        error CLAUDE_SETTINGS_UNWRITTEN display="rappel cannot write the settings of Claude Code" {
+            spec { format "rappel cannot write {path:?}: {error}" }
+            field path type="std::path::PathBuf"
+            field error type="std::io::Error"
+        }
     }
     category Shell {
         error SHELL_EXITS_AT_ONCE display="the shell exits within a second of its start"
