@@ -3,7 +3,7 @@ use rappel_text::Error;
 
 use super::{
     Font, Frame, Labels, Line, LoadStyle, Look, Out, SEGMENTS, TopStyle, Units, Values, after_line,
-    cards, core_bars, fit_labels, load_text, memory_parts, memory_text, mixed, names, pair,
+    cards, claude, core_bars, fit_labels, load_text, memory_parts, memory_text, mixed, names, pair,
     rank_hue, ring, segments, swap_share, top_frames, top_rows, top_share, values,
 };
 use crate::{FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
@@ -61,6 +61,16 @@ const TOP_BAR: (f64, f64) = (54.0, 6.0);
 const TOP_VALUE: f64 = 36.0;
 const TOP_GAP: f64 = 6.0;
 const TOP_SEGMENTS: usize = 10;
+const TAG: Font = Font {
+    mono: true,
+    px: 9.0,
+    style: FontStyle::Bold,
+};
+const SHARE: Font = Font {
+    mono: true,
+    px: 14.0,
+    style: FontStyle::Bold,
+};
 
 pub(super) fn lay_out(
     look: &Look,
@@ -87,6 +97,14 @@ pub(super) fn lay_out(
         if compact {
             let line = compact_text(look, out, card, frame, inner);
             lines.push((card, frame, inner, line));
+        } else if claude::holds(card) {
+            let style = claude::Style {
+                head: frame.rows(look.scale, (4.0, 16.0)),
+                caption: (LABEL, look.shade(0.5), LABEL.px * TRACKING * look.scale),
+                tag: (TAG, 0.0),
+                share: SHARE,
+            };
+            claude::card(look, out, card, (frame, inner), style);
         } else {
             labels.push(text(look, out, card, frame, inner));
             shapes(look, out, card, frame, inner);
@@ -94,6 +112,7 @@ pub(super) fn lay_out(
     }
     out.texts.measure(fonts, look.scale)?;
     fit_labels(look, out, &labels);
+    claude::fit(look, out, None);
     for (card, frame, inner, line) in lines {
         let rest = after_line(look, out, line, inner);
         if rest.width > 0 {
@@ -200,6 +219,7 @@ fn shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) {
             mirrored(look, out, card, halves, CELL);
         }
         Card::Top => top_segments(look, out, frame, inner),
+        Card::ClaudeUsage | Card::ClaudeSessions => {}
     }
 }
 
@@ -245,7 +265,12 @@ fn compact_text(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Fra
         value: LOAD_VALUE,
     };
     let load = load_text(look, out, card, (middle, bounds), style);
-    Line { label, value, load }
+    Line {
+        label,
+        value,
+        load,
+        spare: claude::holds(card),
+    }
 }
 
 fn compact_shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, rest: Frame) {
@@ -264,7 +289,7 @@ fn compact_shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, rest: Fr
             let halves = (graph(4.0, 7.0), graph(13.0, 7.0));
             mirrored(look, out, card, halves, COMPACT_CELL);
         }
-        Card::Top => {}
+        Card::Top | Card::ClaudeUsage | Card::ClaudeSessions => {}
     }
 }
 

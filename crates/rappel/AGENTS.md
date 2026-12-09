@@ -481,7 +481,8 @@ The binary (vision 6.1): it wires the library crates together. The root
 - A left press on a card of the panel opens its list (`MonitorListView`)
   by the card, on the tab of the card's measure, CPU for the network
   card, which has no tabs, and for the top card on the tab picked last
-  in its list, which also sets what the top card ranks by. While the
+  in its list, which also sets what the top card ranks by. The cards of
+  Claude Code have no list, and a press on them does nothing. While the
   list shows it takes every press and every key, as the menu of a tab
   does: a left press on a tab picks it, a press outside the list closes
   it and reaches nothing else, and Escape closes it, while the key bound

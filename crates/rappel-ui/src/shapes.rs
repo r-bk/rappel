@@ -46,6 +46,27 @@ impl Layer {
         }
     }
 
+    pub(crate) fn ring(
+        &mut self,
+        (x, y): (i32, i32),
+        size: i32,
+        thickness: i32,
+        (start, sweep): (f32, f32),
+        color: Rgba,
+    ) {
+        if size > 0 && thickness > 0 && sweep > 0.0 {
+            self.rings.push(Ring {
+                x,
+                y,
+                size: size as u32,
+                thickness: thickness.min(size / 2) as u32,
+                start: start.rem_euclid(1.0),
+                sweep: sweep.min(1.0),
+                color,
+            });
+        }
+    }
+
     pub(crate) fn rounded(
         &mut self,
         (x, y): (i32, i32),

@@ -3,8 +3,8 @@ use rappel_text::Error;
 
 use super::{
     Font, Frame, Labels, Line, LoadStyle, Look, Out, TopStyle, Units, Values, after_line, cards,
-    core_bars, fit_labels, load_text, memory_parts, memory_text, mixed, names, pair, rank_hue,
-    ring, room, swap_share, top_frames, top_rows, top_share, used_parts, values,
+    claude, core_bars, fit_labels, load_text, memory_parts, memory_text, mixed, names, pair,
+    rank_hue, ring, room, swap_share, top_frames, top_rows, top_share, used_parts, values,
 };
 use crate::{FontStyle, Fonts, GraphBase, GraphStyle, Rgba};
 
@@ -63,6 +63,16 @@ const ROWS: (f64, f64, f64) = (17.0, 10.0, 11.0);
 const ROW_PADDING: f64 = 3.0;
 const BAR: f64 = 0.4;
 const BAR_RADIUS: f64 = 2.0;
+const TAG: Font = Font {
+    mono: false,
+    px: 9.0,
+    style: FontStyle::Bold,
+};
+const SHARE: Font = Font {
+    mono: false,
+    px: 14.0,
+    style: FontStyle::Bold,
+};
 
 pub(super) fn lay_out(
     look: &Look,
@@ -84,6 +94,14 @@ pub(super) fn lay_out(
         let inner = surface(look, out, card, frame);
         if compact {
             lines.push(compact_text(look, out, card, frame, inner));
+        } else if claude::holds(card) {
+            let style = claude::Style {
+                head: frame.rows(look.scale, (4.0, 16.0)),
+                caption: (LABEL, look.shade(0.6), LABEL.px * TRACKING * look.scale),
+                tag: (TAG, TAG.px * TRACKING * look.scale),
+                share: SHARE,
+            };
+            claude::card(look, out, card, (frame, inner), style);
         } else {
             labels.push(text(look, out, card, frame, inner));
             shapes(look, out, card, frame, inner);
@@ -91,6 +109,8 @@ pub(super) fn lay_out(
     }
     out.texts.measure(fonts, look.scale)?;
     fit_labels(look, out, &labels);
+    let dot = (look.px(DOT).max(2), look.px(AFTER_DOT));
+    claude::fit(look, out, Some(dot));
     for (card, frame, inner, line) in lines {
         let rest = after_line(look, out, line, inner);
         if rest.width > 0 {
@@ -107,6 +127,7 @@ fn accent(look: &Look, card: Card) -> Rgba {
         Card::Network => look.colors.received,
         Card::Disk => look.colors.read,
         Card::Top => rank_hue(look.colors, look.data.rank),
+        Card::ClaudeUsage | Card::ClaudeSessions => look.colors.claude,
     }
 }
 
@@ -241,6 +262,7 @@ fn shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, inner: Frame) {
             mirrored(look, out, card, (upper, lower), (1.8, 4.0));
         }
         Card::Top => top_bars(look, out, top_frames(look, frame, inner, ROWS)),
+        Card::ClaudeUsage | Card::ClaudeSessions => {}
     }
 }
 
@@ -274,7 +296,13 @@ fn compact_text(
         value: LOAD_VALUE,
     };
     let load = load_text(look, out, card, (middle, bounds), style);
-    (card, frame, inner, Line { label, value, load })
+    let line = Line {
+        label,
+        value,
+        load,
+        spare: claude::holds(card),
+    };
+    (card, frame, inner, line)
 }
 
 fn compact_shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, rest: Frame) {
@@ -298,7 +326,7 @@ fn compact_shapes(look: &Look, out: &mut Out, card: Card, frame: Frame, rest: Fr
                 (1.4, 3.0),
             );
         }
-        Card::Top => {}
+        Card::Top | Card::ClaudeUsage | Card::ClaudeSessions => {}
     }
 }
 

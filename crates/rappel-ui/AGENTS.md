@@ -272,7 +272,8 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   color along the edge that meets the terminal, and draws no background of
   its own, so that the background of the scene, which follows `opacity`,
   shows through it. Its cards lie along it in the order of `cards`, 8 px
-  from its ends, memory half as wide as the others. Beside the terminal it
+  from its ends, memory and the cards of Claude Code half as wide as the
+  others. Beside the terminal it
   is a column 240 px wide, with the line down its edge, whose cards keep
   their height and stack from its top, each as wide as the column less 8
   px at its sides, and a card that does not fit is left out. Each card has
@@ -333,6 +334,34 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     show, the first row holds a dash. The name stops 7 px before the
     value. When compact, the programs and their values follow the label
     on its one line, without bars.
+  - The cards of Claude Code (`docs/plans/claude-card.md`) show what
+    `MonitorView::set_claude` gives, in indigo, and have no list. Both
+    are labeled `CLAUDE`. Usage has the label over the 5-hour and the
+    weekly limit, `5H` and `7D`, the tag in the color of the level of
+    its share, indigo below `warning`, and the share in the ink. Both
+    take one row, the shares 17 px, when the row clears the dial, or
+    when the dial goes anyway and the row fits the card; otherwise each
+    takes a row, the share 14 px. On the right is a dial: the
+    5-hour ring 44 px across and 5 px wide, the weekly one 30 px across
+    inside it, each indigo up to `warning`, then amber, then red past
+    `critical`, with a mark 2 px wide across it in the ink at the share
+    of its window that has passed. The dial goes when a text would come
+    within 2 px of its circle; the dot of glow goes first when that
+    alone keeps the dial. Sessions has the label and the caption
+    `SUB`, both left out when they do not fit side by side, and under
+    them the busy sessions over all sessions, and on the right the
+    subagents, each count in two places, and past 99 as 99 in red. The
+    busy sessions and the subagents are amber, and gray at zero, the
+    sessions indigo. Led and glow draw the counts in seven-segment digits
+    26 px tall and 13, 12, 11 or 10 px wide, the largest that fits, and
+    smaller whole below that, with a slash between the first two; fill
+    writes them in its font, bold at 22, 20, 18, 16 or 14 px, the largest
+    that fits, the sessions in the ink. Without a reading the counts are
+    gray dashes and the rings bare tracks. When compact, each share
+    follows its tag, and the counts and `sub` follow the label on its one
+    line, without dial or digits; the label goes when it leaves the
+    values no room. A reading lays the panel out again only when it
+    differs from the last.
   - `card_at` gives the card under a point of the window and its box,
     and `card_area` the box of a card, both from the last layout.
   - `set_open` rings the card whose list is open, 1 px out, in the hue
@@ -350,7 +379,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     at 55%, and the load 12 px bold, its label at 40%. The top card has
     a dot too, and rows of 10 px text, the values bold, the counts at
     50%, each over a bar of the hue at 40% over the surface with corners
-    of 2 px.
+    of 2 px. The cards of Claude Code have the dot when their captions
+    leave it room, their rings a track of the ink at 10% and a halo of 1
+    px at 30% under their parts, and the lit segments of their digits a
+    halo of 1 px at 30%. Their tags are 9 px bold and their shares 11 px
+    bold.
   - `led`: cards sunk into the panel, the background darkened by 40%
     black, or by 6% of the ink in the light scheme, with corners of 6
     px, 5 px when compact. Graphs are cells of 4 by 2 px with gaps of 1
@@ -367,6 +400,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     each program a meter of 10 segments, 54 by 6 px, between its name
     and a value 36 px wide, in the monospace font at 11 px, and leaves
     the meter out when it would leave the name less room than itself.
+    A ring of Claude Code is 20 segments with gaps of 3 degrees, lit up to
+    the share in the color of the level of their middle and the rest at
+    14% over the card, and the unlit segments of the digits stay at 10%
+    of the color of their count, or at 6% of the ink for a gray one. The
+    tags are 9 px bold and the shares 11 px bold, in the monospace font.
   - `fill`: cards 6 px apart with corners of 10 px, 6 px when compact,
     tinted with the color of the metric at 12%, CPU with that of its
     level at 13%, or at 24% with an edge of 1.5 px at 75% from `critical`
@@ -390,7 +428,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
     85%, compact values 12.5 px bold, and the load 10.5 px bold, its
     label at 60%. The top card is tinted with its hue, and its bars are
     solid graphs from its left edge at 75%, under rows of 10.5 px bold
-    text.
+    text. The cards of Claude Code are tinted indigo, without a scrim,
+    their rings a track of the ink at 16% under parts at 90%, their tags
+    9 px bold and their shares 11 px bold.
 - `MonitorListView` draws the list that a card opens
   (`docs/plans/sysmon.md`, step 8) as a popup of two rows, its frame and
   its content. The frame is 470 px wide with corners of 12 px, in the
@@ -413,11 +453,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   under a point.
 - `Theme::monitor` gives the panel a color per metric: teal for CPU,
   amber and red for its levels, violet for memory, blue and orange for
-  received and sent, green and pink for read and written. The light
-  scheme takes darker steps of the same hues. Inside each card the colors
-  stay at least 12 apart in OKLab (x100) under simulated protanopia,
-  deuteranopia and tritanopia, and in the light scheme they keep a
-  contrast of 3:1 against the surface.
+  received and sent, green and pink for read and written, and indigo for
+  Claude Code. The light scheme takes darker steps of the same hues.
+  Inside each card the colors stay at least 12 apart in OKLab (x100)
+  under simulated protanopia, deuteranopia and tritanopia, and in the
+  light scheme they keep a contrast of 3:1 against the surface.
 - The tab bar and the tab list place no more of a title than fits, as the
   strip does, and a title cut short fades out over its last 18 px, as
   libadwaita's tabs do. They look at no more characters of a title than

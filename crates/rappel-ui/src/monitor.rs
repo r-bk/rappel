@@ -9,6 +9,7 @@ use crate::{
     theme::over,
 };
 
+mod claude;
 mod fill;
 mod glow;
 mod led;
@@ -95,6 +96,20 @@ impl Default for MonitorLook {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MonitorClaude {
+    pub sessions: usize,
+    pub busy: usize,
+    pub subagents: usize,
+    pub limits: [Option<MonitorLimit>; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MonitorLimit {
+    pub used: f32,
+    pub gone: f32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Rates {
     upper: Vec<f32>,
@@ -159,6 +174,7 @@ struct Data {
     memory: Option<Memory>,
     rank: MonitorRank,
     top: Vec<Program>,
+    claude: Option<MonitorClaude>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -253,6 +269,7 @@ struct Out {
     texts: Texts,
     glyphs: Vec<Glyph>,
     tops: Vec<(usize, usize)>,
+    claude: claude::Pending,
     cards: Vec<(Card, Frame)>,
 }
 
@@ -264,6 +281,7 @@ impl Out {
         self.texts.clear();
         self.glyphs.clear();
         self.tops.clear();
+        self.claude.clear();
         self.cards.clear();
     }
 
@@ -449,6 +467,13 @@ impl MonitorView {
         self.damaged = true;
     }
 
+    pub fn set_claude(&mut self, claude: Option<MonitorClaude>) {
+        if self.data.claude != claude {
+            self.data.claude = claude;
+            self.damaged = true;
+        }
+    }
+
     pub fn lay_out(
         &mut self,
         (fonts, mono): (&mut Fonts, &mut Fonts),
@@ -568,7 +593,10 @@ fn cards(look: &Look, panel: Frame, (top, height): (f64, f64), gap: f64) -> Vec<
             .take_while(|(_, frame)| frame.bottom() <= panel.bottom())
             .collect();
     }
-    let weight = |card: Card| if card == Card::Memory { 0.5 } else { 1.0 };
+    let weight = |card: Card| match card {
+        Card::Memory | Card::ClaudeUsage | Card::ClaudeSessions => 0.5,
+        Card::Cpu | Card::Network | Card::Disk | Card::Top => 1.0,
+    };
     let total: f64 = cards.iter().map(|&card| weight(card)).sum();
     let gap = look.px(gap);
     let count = cards.len() as i32;
@@ -832,6 +860,7 @@ fn names(look: &Look, card: Card) -> (&'static str, &'static str) {
             MonitorRank::Memory => ("TOP \u{b7} MEMORY", "TOP"),
             MonitorRank::Disk => ("TOP \u{b7} DISK", "TOP"),
         },
+        Card::ClaudeUsage | Card::ClaudeSessions => ("CLAUDE", "CLAUDE"),
     }
 }
 
@@ -1032,6 +1061,7 @@ fn values(look: &Look, out: &mut Out, card: Card, style: Values) {
                 out.texts.add(value, NONE, ink, (0.0, 0.0));
             }
         }
+        Card::ClaudeUsage | Card::ClaudeSessions => claude::values(look, out, card, style),
         Card::Network | Card::Disk => {
             let (rates, marks, colors) = pair(look, card);
             let now = rates.now();
@@ -1116,11 +1146,16 @@ struct Line {
     label: usize,
     value: usize,
     load: Option<usize>,
+    spare: bool,
 }
 
 fn after_line(look: &Look, out: &mut Out, line: Line, inner: Frame) -> Frame {
     let start = out.texts.runs[line.label].x;
-    let after_label = start + out.texts.width(line.label) + look.px(ITEMS);
+    let mut after_label = start + out.texts.width(line.label) + look.px(ITEMS);
+    if line.spare && after_label + out.texts.width(line.value) > inner.right() {
+        out.texts.hide(line.label);
+        after_label = start;
+    }
     out.texts.runs[line.value].x = after_label;
     let mut after_value = after_label + out.texts.width(line.value) + look.px(ITEMS);
     if let Some(load) = line.load {
@@ -2486,6 +2521,24 @@ mod tests {
                 (Card::Disk, 918, 354, 6, 52),
             ]
         );
+        // The cards of Claude Code are half as wide too.
+        let claude = Data {
+            cards: vec![Card::Cpu, Card::ClaudeUsage, Card::ClaudeSessions],
+            ..Data::default()
+        };
+        look.data = &claude;
+        let laid: Vec<_> = cards(&look, panel, (6.0, 52.0), 8.0)
+            .into_iter()
+            .map(|(card, frame)| (card, frame.x, frame.width))
+            .collect();
+        assert_eq!(
+            laid,
+            [
+                (Card::Cpu, 8, 624),
+                (Card::ClaudeUsage, 640, 312),
+                (Card::ClaudeSessions, 960, 312),
+            ]
+        );
         // At scale 2 every size doubles.
         let data = Data {
             cards: vec![Card::Disk, Card::Cpu],
@@ -3216,5 +3269,393 @@ mod tests {
         assert_eq!(row.graphs.len(), 5);
         assert!(row.samples.is_empty());
         assert!(!row.glyphs.is_empty());
+    }
+
+    fn claude() -> MonitorClaude {
+        let limit = |used, gone| Some(MonitorLimit { used, gone });
+        MonitorClaude {
+            sessions: 5,
+            busy: 2,
+            subagents: 3,
+            limits: [limit(0.42, 0.57), limit(0.93, 0.69)],
+        }
+    }
+
+    fn claude_view(theme: MonitorTheme, compact: bool) -> MonitorView {
+        let history = history(&[0.2, 0.5], &[], 8 * GIB);
+        let options = Options {
+            cards: vec![Card::ClaudeUsage, Card::ClaudeSessions],
+            ..Options::default()
+        };
+        let look = MonitorLook {
+            theme,
+            compact,
+            ..MonitorLook::default()
+        };
+        let mut view = view(look, &history, &options);
+        view.set_claude(Some(claude()));
+        view
+    }
+
+    type RingShape = (i32, i32, u32, u32, i32, i32, Rgba);
+
+    fn rings_of(row: &Row) -> Vec<RingShape> {
+        let turns = |turn: f32| (turn * 1000.0).round() as i32;
+        let rings = row.rings.iter();
+        rings
+            .map(|ring| {
+                let (start, sweep) = (turns(ring.start), turns(ring.sweep));
+                (
+                    ring.x,
+                    ring.y,
+                    ring.size,
+                    ring.thickness,
+                    start,
+                    sweep,
+                    ring.color,
+                )
+            })
+            .collect()
+    }
+
+    fn pills(row: &Row, color: Rgba) -> usize {
+        row.corners
+            .iter()
+            .filter(|corner| corner.color == color)
+            .count()
+            / 4
+    }
+
+    // Exercises the dial of the usage card of Claude Code in every theme.
+    // Simulates a 5-hour limit at 42% with 57% of its window gone, below
+    // warning, and a weekly one at 93% with 69% gone, past critical, on
+    // a panel 1280 px wide, the same panel 10 px from the left edge of
+    // the window, then no reading and a narrow panel; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn draws_the_dial_of_the_usage_card() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let colors = colors(ColorScheme::Dark);
+        let [_, warning, critical] = colors.cpu;
+        let (claude, ink) = (colors.claude, colors.ink);
+        let size = (1280, 64);
+        // In glow the dial sits at the right of the card, the 5-hour ring
+        // 44 px across and the weekly one 30 px inside it, each a track,
+        // the parts of its levels over a halo, and a mark across the
+        // ring 2 px wide where its window stands.
+        let mut view = claude_view(MonitorTheme::Glow, false);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), size)
+            .unwrap();
+        let halo = |color| faded(color, 0.3);
+        assert_eq!(
+            rings_of(&row),
+            [
+                (583, 10, 44, 5, 0, 1000, faded(colors.shade, 0.1)),
+                (582, 9, 46, 7, 0, 420, halo(claude)),
+                (583, 10, 44, 5, 0, 420, claude),
+                (582, 9, 46, 7, 562, 16, ink),
+                (590, 17, 30, 5, 0, 1000, faded(colors.shade, 0.1)),
+                (589, 16, 32, 7, 0, 930, halo(claude)),
+                (589, 16, 32, 7, 700, 230, halo(warning)),
+                (589, 16, 32, 7, 900, 30, halo(critical)),
+                (590, 17, 30, 5, 0, 930, claude),
+                (590, 17, 30, 5, 700, 230, warning),
+                (590, 17, 30, 5, 900, 30, critical),
+                (589, 16, 32, 7, 677, 25, ink),
+            ]
+        );
+        // A panel 10 px from the left edge of the window moves every ring
+        // with it.
+        let placed = rings_of(&row);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (10, 0), size)
+            .unwrap();
+        let moved: Vec<_> = placed
+            .iter()
+            .map(|&(x, y, size, width, start, sweep, color)| {
+                (x + 10, y, size, width, start, sweep, color)
+            })
+            .collect();
+        assert_eq!(rings_of(&row), moved);
+        // In fill the parts are a little translucent over a darker track.
+        let mut view = claude_view(MonitorTheme::Fill, false);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), size)
+            .unwrap();
+        let colors_of = |row: &Row| row.rings.iter().map(|ring| ring.color).collect::<Vec<_>>();
+        let part = |color| faded(color, 0.9);
+        let track = faded(colors.shade, 0.16);
+        assert_eq!(
+            colors_of(&row),
+            [
+                track,
+                part(claude),
+                ink,
+                track,
+                part(claude),
+                part(warning),
+                part(critical),
+                ink
+            ]
+        );
+        // In led each ring is 20 segments, lit up to its share in the
+        // color of the level of their middle, the rest faint.
+        let mut view = claude_view(MonitorTheme::Led, false);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), size)
+            .unwrap();
+        let lit = |size, color| {
+            let rings = row.rings.iter();
+            rings
+                .filter(|ring| ring.size == size && ring.color == color)
+                .count()
+        };
+        assert_eq!(row.rings.len(), 42);
+        assert_eq!(lit(44, claude), 8);
+        assert_eq!(
+            [lit(30, claude), lit(30, warning), lit(30, critical)],
+            [14, 4, 1]
+        );
+        assert_eq!([lit(46, ink), lit(32, ink)], [1, 1]);
+        let first = rings_of(&row)[0];
+        assert_eq!((first.4, first.5), (8, 42));
+        // Without a reading the rings are bare tracks.
+        let mut view = claude_view(MonitorTheme::Glow, false);
+        view.set_claude(None);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), size)
+            .unwrap();
+        let tracks = rings_of(&row)
+            .iter()
+            .map(|ring| (ring.2, ring.5))
+            .collect::<Vec<_>>();
+        assert_eq!(tracks, [(44, 1000), (30, 1000)]);
+        // A card too narrow for the dial beside its text leaves it out.
+        let mut view = claude_view(MonitorTheme::Glow, false);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (200, 64))
+            .unwrap();
+        assert!(row.rings.is_empty());
+        assert!(!row.glyphs.is_empty());
+    }
+
+    // Exercises where the usage card of Claude Code writes its shares.
+    // Simulates the two cards of Claude Code on panels 1280, 270 and 200
+    // px wide, so that the usage card is 628, 123 and 88 px wide;
+    // skipped when fontconfig is missing.
+    #[test]
+    fn puts_the_shares_on_one_row_when_the_usage_card_has_room() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let mut shares_at = |width| {
+            // Lay the cards out, and note whether the dial shows.
+            let mut view = claude_view(MonitorTheme::Glow, false);
+            let row = view
+                .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (width, 64))
+                .unwrap();
+            let dial = !row.rings.is_empty();
+            // Take the size of each share that shows.
+            let texts = &view.out.texts;
+            let sizes: Vec<f64> = (texts.runs.iter())
+                .flat_map(|run| &texts.pieces[run.pieces.0..run.pieces.1])
+                .filter(|piece| texts.text[piece.text.clone()].ends_with('%'))
+                .map(|piece| piece.font.px)
+                .collect();
+            (sizes, dial)
+        };
+        // A wide card holds both shares on one row of 17 px beside the
+        // dial.
+        assert_eq!(shares_at(1280), (vec![17.0, 17.0], true));
+        // A narrow one stacks them in rows of 14 px beside the dial.
+        assert_eq!(shares_at(270), (vec![14.0, 14.0], true));
+        // One too narrow for the dial stacks them alone.
+        assert_eq!(shares_at(200), (vec![14.0, 14.0], false));
+    }
+
+    // Exercises the counts of the sessions card of Claude Code.
+    // Simulates 2 busy sessions of 5 with 3 subagents, then 140
+    // subagents, on a panel 1280 px wide in each theme, and a compact
+    // card; skipped when fontconfig is missing.
+    #[test]
+    fn draws_the_counts_of_the_sessions_card() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let colors = colors(ColorScheme::Dark);
+        let [_, warning, critical] = colors.cpu;
+        let size = (1280, 64);
+        // In led the digits are 13 px wide and 26 px tall, 18 px down the
+        // card: the top segment of the busy 2, the second digit from the
+        // left edge of the card, is a bar of 3 px with round ends.
+        let mut view = claude_view(MonitorTheme::Led, false);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), size)
+            .unwrap();
+        assert!(fills_of(&row, warning).contains(&(671, 24, 7, 3)));
+        // The busy 2 and the 3 subagents light five segments each in
+        // amber, the 5 sessions five in indigo, and every other segment
+        // of the two places of a count is faint in its color.
+        assert_eq!([pills(&row, warning), pills(&row, colors.claude)], [10, 5]);
+        let ghost = |color| mixed(color, 0.1, colors.sunken);
+        assert_eq!(
+            [
+                pills(&row, ghost(warning)),
+                pills(&row, ghost(colors.claude))
+            ],
+            [18, 9]
+        );
+        // The slash between them is shade, its edges in part.
+        let slash = fills_of(&row, faded(colors.shade, 0.4));
+        assert!(!slash.is_empty());
+        // Glow leaves the unlit segments out and gives the lit ones a
+        // halo.
+        let mut view = claude_view(MonitorTheme::Glow, false);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), size)
+            .unwrap();
+        assert_eq!(pills(&row, ghost(warning)), 0);
+        assert_eq!(
+            [pills(&row, warning), pills(&row, faded(warning, 0.3))],
+            [10, 10]
+        );
+        // A count past 99 shows 99 in red.
+        let mut busier = claude();
+        busier.subagents = 140;
+        view.set_claude(Some(busier));
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), size)
+            .unwrap();
+        assert_eq!([pills(&row, critical), pills(&row, warning)], [12, 5]);
+        // Fill writes the counts in its font, the subagents at the right
+        // edge of the card, 10 px in.
+        let mut view = claude_view(MonitorTheme::Fill, false);
+        let row = view
+            .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), size)
+            .unwrap();
+        assert_eq!(pills(&row, warning), 0);
+        let amber = row.glyphs.iter().filter(|glyph| glyph.color == warning);
+        let right = amber
+            .map(|glyph| glyph.x + glyph.bitmap.width as i32)
+            .max()
+            .unwrap();
+        assert!((1250..=1262).contains(&right), "{right}");
+        // A compact card holds text alone.
+        for theme in [MonitorTheme::Glow, MonitorTheme::Led, MonitorTheme::Fill] {
+            let mut view = claude_view(theme, true);
+            let row = view
+                .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (1280, 32))
+                .unwrap();
+            assert!(row.rings.is_empty());
+            assert_eq!(pills(&row, warning), 0);
+            assert!(row.glyphs.iter().any(|glyph| glyph.color == warning));
+        }
+    }
+
+    // Exercises when a reading of Claude Code lays the panel out again.
+    // Simulates the same reading twice, then another; skipped when
+    // fontconfig is missing.
+    #[test]
+    fn lays_out_again_only_for_another_reading_of_claude_code() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let mut view = claude_view(MonitorTheme::Glow, false);
+        let mut damaged = |view: &mut MonitorView| {
+            let row = view
+                .lay_out_row((&mut fonts, &mut mono), 1.0, (0, 0), (800, 64))
+                .unwrap();
+            row.damaged
+        };
+        assert!(damaged(&mut view));
+        // The same reading changes nothing.
+        view.set_claude(Some(claude()));
+        assert!(!damaged(&mut view));
+        // Another lays the panel out again.
+        let mut busier = claude();
+        busier.busy = 3;
+        view.set_claude(Some(busier));
+        assert!(damaged(&mut view));
+    }
+
+    // Exercises the labels of the cards of Claude Code, full and compact.
+    // Simulates both cards on a panel 1280 px wide, where every label
+    // fits; skipped when fontconfig is missing.
+    #[test]
+    fn labels_both_cards_of_claude_code() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        for compact in [false, true] {
+            // Lay the two cards out.
+            let mut view = claude_view(MonitorTheme::Glow, compact);
+            let size = (1280, MonitorView::height(1.0, compact));
+            view.lay_out((&mut fonts, &mut mono), 1.0, (0, 0), size)
+                .unwrap();
+            // Both cards name Claude, and neither names what it counts.
+            let texts = &view.out.texts;
+            let shown: Vec<&str> = (texts.runs.iter())
+                .flat_map(|run| &texts.pieces[run.pieces.0..run.pieces.1])
+                .map(|piece| &texts.text[piece.text.clone()])
+                .collect();
+            let named = |name: &str| shown.iter().filter(|&&text| text == name).count();
+            assert_eq!(named("CLAUDE"), 2, "compact {compact}: {shown:?}");
+            for name in ["USAGE", "BUSY/SESS", "SESS"] {
+                assert_eq!(named(name), 0, "compact {compact}: {shown:?}");
+            }
+        }
+    }
+
+    // Exercises the label of a compact line that may give way.
+    // Simulates a label 40 px wide and values 50 px wide in a card 80 px
+    // wide, with a label that may go and one that may not.
+    #[test]
+    fn drops_a_spare_label_from_a_full_line() {
+        let data = Data::default();
+        let colors = colors(ColorScheme::Dark);
+        let look = Look {
+            scale: 1.0,
+            column: false,
+            look: MonitorLook::default(),
+            colors: &colors,
+            data: &data,
+            open: None,
+        };
+        let font = Font {
+            mono: false,
+            px: 10.0,
+            style: FontStyle::Regular,
+        };
+        let inner = Frame {
+            x: 10,
+            y: 0,
+            width: 80,
+            height: 20,
+        };
+        let line = |spare| {
+            let mut out = Out::default();
+            let label = out.texts.run(10, false, (0, 20), (10, 90));
+            out.texts.add(font, "LABEL", colors.ink, (0.0, 0.0));
+            let value = out.texts.run(10, false, (0, 20), (10, 90));
+            out.texts.add(font, "VALUE", colors.ink, (0.0, 0.0));
+            // Give the texts the widths that measuring them would.
+            out.texts.pieces[0].width = 40.0;
+            out.texts.pieces[1].width = 50.0;
+            let line = Line {
+                label,
+                value,
+                load: None,
+                spare,
+            };
+            after_line(&look, &mut out, line, inner);
+            (out.texts.width(label), out.texts.runs[value].x)
+        };
+        // A spare label goes, and the values take its place.
+        assert_eq!(line(true), (0, 10));
+        // Another stays, and the values follow it.
+        assert_eq!(line(false), (40, 57));
     }
 }
