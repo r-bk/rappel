@@ -1,6 +1,6 @@
 # Claude Code cards in the system monitor
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -192,16 +192,25 @@ Checked against Claude Code 2.1.339, its docs and this machine:
     card the share of each window that has passed, from its `resets_at`
     and its length, 5 hours or 7 days.
 11. **Open a list from each card of Claude Code**, in a pull request of
-    its own stacked on this one. A left press on a card opens a list by
-    it, as on the other cards:
+    its own stacked on this one: `ui: add the lists of the Claude Code
+    cards`, then `app: open the lists of the Claude Code cards`. A left
+    press on a card opens a list by it, as on the other cards, in indigo
+    and without tabs:
     - The usage list has a row per limit: its share, when it resets in
       the local time zone on a 24-hour clock, such as `today at 14:30`,
-      `tomorrow at 01:15` or `Fri 12 Dec at 09:00`, and the time left.
-      chrono gives the local time zone, which the standard library does
-      not.
-    - The sessions list has a row per running session: its name, whether
-      it is busy, and how many subagents it runs. The thread keeps each
-      session for it, not only the counts.
+      `tomorrow at 01:15` or `Fri 12 Dec at 09:00`, and the time left,
+      such as `2h 10m` or `2d 18h`. jiff gives the local time zone,
+      which the standard library does not. The binary turns `resets_at`
+      into a day and a time, and `rappel-ui` writes the words, so that
+      the crate and its tests need no time zone.
+    - The sessions list has a row per counted session, eight at most,
+      the busy ones first, then those with the most subagents, then by
+      name: its name, whether it is busy, and how many subagents it
+      runs. The name is `name` of the sessions file, else the last part
+      of `cwd`, else the start of the session id, up to 64 characters.
+      The thread keeps each session for it, not only the counts.
+    - Neither list asks the thread for the programs, the memory or the
+      CPU, as the network list does not.
 
 `docs/vision.md` (13) changes with step 10, and the `AGENTS.md` of each
 crate with the step that changes what it describes. A commit records the
@@ -270,6 +279,9 @@ all that rappel does with Claude Code.
   goes.
 - A hook waits up to 1 s for the lock of the database, and Claude waits
   for the hook.
+- The usage list shows the times in UTC when neither `TZ` nor
+  `/etc/localtime` gives a time zone
+  ([TimeZone::system](https://docs.rs/jiff/1.1.1/jiff/tz/struct.TimeZone.html#method.system)).
 
 ## Progress
 
@@ -282,4 +294,4 @@ all that rappel does with Claude Code.
 - [x] The cards
 - [x] Disk at half a width
 - [x] The cards in `cards`
-- [ ] The lists of the cards of Claude Code
+- [x] The lists of the cards of Claude Code

@@ -14,13 +14,21 @@ use crate::claude::{
 
 const RETRY: Duration = Duration::from_secs(60);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Activity {
     pub sessions: usize,
     pub busy: usize,
     pub subagents: usize,
     pub five_hour: Option<Limit>,
     pub seven_day: Option<Limit>,
+    pub live: Vec<LiveSession>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveSession {
+    pub name: String,
+    pub busy: bool,
+    pub subagents: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,6 +85,12 @@ impl Watch {
                 })
         };
         let sessions = running.sessions.iter().filter(|live| !live.spare);
+        let subagents = |id: &str| self.last.subagents.get(id).copied().unwrap_or(0);
+        let shown = sessions.clone().map(|live| LiveSession {
+            name: live.name.clone(),
+            busy: live.busy,
+            subagents: subagents(&live.id),
+        });
         Activity {
             sessions: sessions.clone().count(),
             busy: sessions.filter(|live| live.busy).count(),
@@ -86,6 +100,7 @@ impl Watch {
                 .sum(),
             five_hour: limit(self.last.limits.five_hour),
             seven_day: limit(self.last.limits.seven_day),
+            live: shown.collect(),
         }
     }
 
@@ -186,6 +201,16 @@ mod tests {
             (activity.sessions, activity.busy, activity.subagents),
             (2, 1, 3)
         );
+        // The sessions come one by one for the list, named by the folder
+        // they run in, with their subagents.
+        let mut live = activity.live;
+        live.sort_by_key(|live| live.subagents);
+        let session = |busy, subagents| LiveSession {
+            name: "me".to_owned(),
+            busy,
+            subagents,
+        };
+        assert_eq!(live, [session(false, 1), session(true, 2)]);
     }
 
     // Exercises the removal of the subagents of sessions that ended.

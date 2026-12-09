@@ -422,8 +422,7 @@ pub mod tests {
         sampling.want(Some(&wanted));
         woken.recv_timeout(WAIT).unwrap();
         let sample = sampling.take().unwrap();
-        let used = sample
-            .claude
+        let used = (sample.claude.as_ref())
             .and_then(|claude| claude.five_hour)
             .map(|limit| limit.used);
         assert_eq!(used, Some(42.0));

@@ -280,6 +280,7 @@ mod tests {
                     id: (*id).to_owned(),
                     busy: false,
                     spare: false,
+                    name: String::new(),
                 })
                 .collect();
             move || Running {
