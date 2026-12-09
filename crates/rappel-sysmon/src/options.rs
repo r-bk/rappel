@@ -8,6 +8,15 @@ const CARDS: &[(&str, Card)] = &[
     ("network", Card::Network),
     ("disk", Card::Disk),
     ("top", Card::Top),
+    ("claude-usage", Card::ClaudeUsage),
+    ("claude-sessions", Card::ClaudeSessions),
+];
+const DEFAULT_CARDS: [Card; 5] = [
+    Card::Cpu,
+    Card::Memory,
+    Card::Network,
+    Card::Disk,
+    Card::Top,
 ];
 const INTERVAL: RangeInclusive<f64> = 0.25..=60.0;
 const HISTORY: RangeInclusive<i64> = 10..=600;
@@ -35,7 +44,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
-            cards: CARDS.iter().map(|&(_, card)| card).collect(),
+            cards: DEFAULT_CARDS.to_vec(),
             per_core: false,
             interval: Duration::from_secs(1),
             history: 60,
@@ -97,7 +106,10 @@ fn cards(group: &Group<'_>) -> Option<Vec<Card>> {
     }
     if cards.is_empty() {
         if !rejected {
-            last.report("cards takes one or more of cpu, memory, network, disk or top");
+            last.report(
+                "cards takes one or more of cpu, memory, network, disk, top, claude-usage or \
+                 claude-sessions",
+            );
         }
         return None;
     }
@@ -171,6 +183,23 @@ mod tests {
         assert_eq!(read(flat), (wanted, vec![]));
     }
 
+    // Exercises the cards of Claude Code, which only a list that names
+    // them shows.
+    // Simulates a user who adds them after the CPU card, and one who
+    // keeps the defaults.
+    #[test]
+    fn shows_the_claude_code_cards_only_when_named() {
+        let (options, problems) =
+            read("system-monitor { cards \"cpu\" \"claude-usage\" \"claude-sessions\"; }");
+        assert_eq!(
+            options.cards,
+            [Card::Cpu, Card::ClaudeUsage, Card::ClaudeSessions]
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        let defaults = Options::default();
+        assert!(!defaults.shows(Card::ClaudeUsage) && !defaults.shows(Card::ClaudeSessions));
+    }
+
     // Exercises lists of cards that are not plain.
     // Simulates a card named twice, a misspelled one, a list given
     // twice, a list with nothing in it, and one with no valid name.
@@ -186,7 +215,7 @@ mod tests {
         assert_eq!(options.cards, [Card::Cpu]);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
-            problems[0].contains("cpu, memory, network, disk or top"),
+            problems[0].contains("top, claude-usage or claude-sessions"),
             "{problems:?}"
         );
         // A list given twice keeps the later one.

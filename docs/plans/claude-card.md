@@ -281,5 +281,5 @@ all that rappel does with Claude Code.
 - [x] Rings
 - [x] The cards
 - [x] Disk at half a width
-- [ ] The cards in `cards`
+- [x] The cards in `cards`
 - [ ] The lists of the cards of Claude Code
