@@ -2248,6 +2248,7 @@ fn run(
             damaged: moved,
             backgrounds: &lines,
             corners: &[],
+            rings: &[],
             glyphs: &[],
             decorations: &[],
             graphs: &[],

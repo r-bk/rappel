@@ -9,7 +9,7 @@ use std::{
 
 use rappel_text::{Bitmap, Format, GlyphKey};
 use rappel_ui::{
-    Area, Corner, Decoration, ImageLayer, LineStyle, Quadrant, Rect, Rgba, Row, Scene,
+    Area, Corner, Decoration, ImageLayer, LineStyle, Quadrant, Rect, Rgba, Ring, Row, Scene,
 };
 
 use crate::{
@@ -38,6 +38,8 @@ const CURLY: u32 = 2;
 const DOTTED: u32 = 3;
 const DASHED: u32 = 4;
 const CORNER: u32 = 5;
+const RING: u32 = 6;
+const TURN_STEPS: f32 = 4095.0;
 const GLOBALS_FLOATS: usize = 8;
 const GRAY_SHADER: &str = concat!(
     include_str!("shaders/globals.wgsl"),
@@ -453,6 +455,7 @@ impl Gpu {
             damaged: self.body != body,
             backgrounds: fill.as_slice(),
             corners: &[],
+            rings: &[],
             glyphs: &[],
             decorations: &[],
             graphs: &[],
@@ -544,6 +547,10 @@ impl Gpu {
                 (CORNER, corner_bits(corner)),
                 slot,
             );
+        }
+        for ring in row.rings {
+            let bounds = (ring.x, ring.y, ring.size, ring.size);
+            push_shape(under, bounds, ring.color, (RING, ring_bits(ring)), slot);
         }
         let under = start..under.len();
         let graphs = match self.graphs.as_mut() {
@@ -945,7 +952,7 @@ impl Counts {
             over: 0,
         };
         for row in rows {
-            counts.under += row.backgrounds.len() + row.corners.len();
+            counts.under += row.backgrounds.len() + row.corners.len() + row.rings.len();
             counts.over += row.decorations.len();
             let (graphs, samples) = graphs::counts(row.graphs, row.samples);
             counts.graphs += graphs;
@@ -1236,6 +1243,11 @@ fn corner_bits(corner: &Corner) -> u32 {
     center | u32::from(corner.outside) << 2
 }
 
+fn ring_bits(ring: &Ring) -> u32 {
+    let turns = |share: f32| (share.clamp(0.0, 1.0) * TURN_STEPS).round() as u32;
+    ring.thickness.min(0xff) | turns(ring.start) << 8 | turns(ring.sweep) << 20
+}
+
 fn line_bounds(line: &Decoration) -> (i32, i32, u32, u32) {
     (line.x, line.y, line.width, line.height)
 }
@@ -1458,6 +1470,7 @@ mod tests {
             damaged: true,
             backgrounds: &[],
             corners: &[],
+            rings: &[],
             glyphs,
             decorations: &[],
             graphs: &[],
@@ -1581,6 +1594,7 @@ mod tests {
                     damaged: damaged[row],
                     backgrounds: &fills,
                     corners: &[],
+                    rings: &[],
                     glyphs: &glyphs,
                     decorations: &[],
                     graphs: &[],

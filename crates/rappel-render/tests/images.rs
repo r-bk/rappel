@@ -204,6 +204,7 @@ fn draws_images_between_the_passes_of_the_rows() {
         damaged: true,
         backgrounds: &backgrounds,
         corners: &[],
+        rings: &[],
         glyphs: &[],
         decorations: &decorations,
         graphs: &[],

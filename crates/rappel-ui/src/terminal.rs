@@ -204,6 +204,7 @@ impl TerminalView {
                     damaged: row.damaged,
                     backgrounds: &row.backgrounds,
                     corners: &[],
+                    rings: &[],
                     glyphs: &row.glyphs,
                     decorations: &row.decorations,
                     graphs: &[],

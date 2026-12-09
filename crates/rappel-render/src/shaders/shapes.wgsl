@@ -3,6 +3,7 @@ const CURLY: u32 = 2u;
 const DOTTED: u32 = 3u;
 const DASHED: u32 = 4u;
 const CORNER: u32 = 5u;
+const RING: u32 = 6u;
 const PI: f32 = 3.14159265358979;
 
 struct Shape {
@@ -46,9 +47,31 @@ fn corner(local: vec2<f32>, radius: f32, bits: u32) -> f32 {
     return select(inside, 1.0 - inside, (bits & 4u) != 0u);
 }
 
+fn ring(local: vec2<f32>, size: f32, bits: u32) -> f32 {
+    let radius = size / 2.0;
+    let thickness = f32(bits & 0xffu);
+    let start = f32((bits >> 8u) & 0xfffu) / 4095.0;
+    let sweep = f32((bits >> 20u) & 0xfffu) / 4095.0;
+    let p = local - vec2<f32>(radius, radius);
+    let d = length(p);
+    let band = saturate(radius - d + 0.5) * saturate(d - (radius - thickness) + 0.5);
+    if sweep >= 1.0 {
+        return band;
+    }
+    let span = 2.0 * PI * max(radius - thickness / 2.0, 1.0);
+    var t = fract(atan2(p.x, -p.y) / (2.0 * PI) - start + 2.0);
+    if t > (sweep + 1.0) / 2.0 {
+        t = t - 1.0;
+    }
+    return band * saturate(t * span + 0.5) * saturate((sweep - t) * span + 0.5);
+}
+
 fn coverage(local: vec2<f32>, size: vec2<f32>, style: u32, extra: u32) -> f32 {
     if style == CORNER {
         return corner(local, size.x, extra);
+    }
+    if style == RING {
+        return ring(local, size.x, extra);
     }
     let strokes = max(extra, 1u);
     let thickness = f32(strokes);

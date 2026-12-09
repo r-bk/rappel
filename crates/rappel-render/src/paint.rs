@@ -1,5 +1,7 @@
+use std::f32::consts::PI;
+
 use rappel_text::Format;
-use rappel_ui::{Area, Corner, Quadrant, Rgba, Row, Shadow, WindowFrame};
+use rappel_ui::{Area, Corner, Quadrant, Rgba, Ring, Row, Shadow, WindowFrame};
 
 use crate::{premultiplied, window_frame};
 
@@ -78,6 +80,9 @@ fn paint_row(target: &mut Target<'_>, row: &Row<'_>) {
     }
     for corner in row.corners {
         paint_corner(target, row.y, corner);
+    }
+    for ring in row.rings {
+        paint_ring(target, row.y, ring);
     }
     for glyph in row.glyphs {
         let color = premultiplied(glyph.color);
@@ -341,6 +346,37 @@ fn paint_corner(target: &mut Target<'_>, top: i32, corner: &Corner) {
     }
 }
 
+fn paint_ring(target: &mut Target<'_>, top: i32, ring: &Ring) {
+    let color = premultiplied(ring.color);
+    let radius = ring.size as f32 / 2.0;
+    let thickness = ring.thickness as f32;
+    let span = 2.0 * PI * (radius - thickness / 2.0).max(1.0);
+    let top = top.saturating_add(ring.y);
+    for y in 0..ring.size {
+        for x in 0..ring.size {
+            let (dx, dy) = (x as f32 + 0.5 - radius, y as f32 + 0.5 - radius);
+            let d = dx.hypot(dy);
+            let band = (radius - d + 0.5).clamp(0.0, 1.0)
+                * (d - (radius - thickness) + 0.5).clamp(0.0, 1.0);
+            let coverage = if ring.sweep >= 1.0 {
+                band
+            } else {
+                let mut t = (dx.atan2(-dy) / (2.0 * PI) - ring.start).rem_euclid(1.0);
+                if t > (ring.sweep + 1.0) / 2.0 {
+                    t -= 1.0;
+                }
+                band * (t * span + 0.5).clamp(0.0, 1.0)
+                    * ((ring.sweep - t) * span + 0.5).clamp(0.0, 1.0)
+            };
+            let at = (
+                ring.x.saturating_add_unsigned(x),
+                top.saturating_add_unsigned(y),
+            );
+            target.blend(at, color, [coverage; 3]);
+        }
+    }
+}
+
 struct Target<'a> {
     canvas: &'a mut [u8],
     width: u32,
@@ -436,6 +472,7 @@ mod tests {
             damaged: true,
             backgrounds: &backgrounds,
             corners: &[],
+            rings: &[],
             glyphs: &glyphs,
             decorations: &[],
             graphs: &[],
@@ -505,6 +542,7 @@ mod tests {
             damaged: true,
             backgrounds,
             corners: &[],
+            rings: &[],
             glyphs: &[],
             decorations: &[],
             graphs: &[],
@@ -546,6 +584,56 @@ mod tests {
         assert_eq!(pixel(&canvas, small.0, 10, 5), [255; 4]);
     }
 
+    // Exercises the rings of a row on the CPU.
+    // Simulates a white ring 12 px across and 3 px thick whose part runs
+    // from the top a quarter turn clockwise, on a row 2 px down, over
+    // black, and a whole ring of the same size beside it.
+    #[test]
+    fn paints_rings_by_their_distance_and_their_turn() {
+        let (width, height) = (24, 14);
+        let mut canvas = vec![0; 24 * 14 * 4];
+        let ring = |x, sweep| Ring {
+            x,
+            y: 0,
+            size: 12,
+            thickness: 3,
+            start: 0.0,
+            sweep,
+            color: WHITE,
+        };
+        let rings = [ring(0, 0.25), ring(12, 1.0)];
+        let rows = [Row {
+            id: 0,
+            y: 2,
+            damaged: true,
+            backgrounds: &[],
+            corners: &[],
+            rings: &rings,
+            glyphs: &[],
+            decorations: &[],
+            graphs: &[],
+            samples: &[],
+        }];
+        Painter::default().paint(&mut canvas, (width, height), BLACK, None, &rows);
+        // The part covers the band halfway along it, and leaves the band
+        // at its left and its bottom, and its center, bare.
+        assert_eq!(pixel(&canvas, width, 9, 4), [255, 255, 255, 255]);
+        assert_eq!(pixel(&canvas, width, 1, 8), [0, 0, 0, 255]);
+        assert_eq!(pixel(&canvas, width, 6, 12), [0, 0, 0, 255]);
+        assert_eq!(pixel(&canvas, width, 6, 8), [0, 0, 0, 255]);
+        // At the top, where the part starts, it covers the pixel right of
+        // the line of its start and leaves the one left of it.
+        let (left, right) = (
+            pixel(&canvas, width, 5, 3)[0],
+            pixel(&canvas, width, 6, 3)[0],
+        );
+        assert!(left < 50 && right > 200, "{left} {right}");
+        // The whole ring covers its band on every side.
+        for (x, y) in [(18, 3), (22, 8), (18, 12), (13, 8)] {
+            assert_eq!(pixel(&canvas, width, x, y), [255, 255, 255, 255], "{x} {y}");
+        }
+    }
+
     // Exercises the corners of a row on the CPU.
     // Simulates a white quarter of a disc of radius 4 whose center is the
     // top left corner of its box, and the rest of a box of radius 4 whose
@@ -578,6 +666,7 @@ mod tests {
             damaged: true,
             backgrounds: &[],
             corners: &corners,
+            rings: &[],
             glyphs: &[],
             decorations: &[],
             graphs: &[],

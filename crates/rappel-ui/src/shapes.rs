@@ -1,15 +1,17 @@
-use crate::{Corner, FontStyle, Fonts, Glyph, Placed, Quadrant, Rect, Rgba};
+use crate::{Corner, FontStyle, Fonts, Glyph, Placed, Quadrant, Rect, Rgba, Ring};
 
 #[derive(Default)]
 pub(crate) struct Layer {
     pub(crate) fills: Vec<Rect>,
     pub(crate) corners: Vec<Corner>,
+    pub(crate) rings: Vec<Ring>,
 }
 
 impl Layer {
     pub(crate) fn clear(&mut self) {
         self.fills.clear();
         self.corners.clear();
+        self.rings.clear();
     }
 
     pub(crate) fn fill(&mut self, (x, y): (i32, i32), (width, height): (i32, i32), color: Rgba) {
@@ -71,6 +73,10 @@ impl Layer {
         for rect in &mut self.fills {
             rect.y = height - rect.y - rect.height as i32;
         }
+        for ring in &mut self.rings {
+            ring.y = height - ring.y - ring.size as i32;
+            ring.start = (0.5 - ring.start - ring.sweep).rem_euclid(1.0);
+        }
         for corner in &mut self.corners {
             corner.y = height - corner.y - corner.radius as i32;
             corner.center = match corner.center {
@@ -88,6 +94,9 @@ impl Layer {
         }
         for corner in &mut self.corners {
             corner.x += left;
+        }
+        for ring in &mut self.rings {
+            ring.x += left;
         }
     }
 }
