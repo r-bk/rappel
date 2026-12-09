@@ -111,6 +111,28 @@ pub struct MonitorLimit {
     pub gone: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonitorDay {
+    Today,
+    Tomorrow,
+    On { weekday: u8, day: u8, month: u8 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MonitorWindow {
+    pub used: f32,
+    pub resets: MonitorDay,
+    pub at: (u8, u8),
+    pub left: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorSession {
+    pub name: String,
+    pub busy: bool,
+    pub subagents: usize,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Rates {
     upper: Vec<f32>,
@@ -873,6 +895,7 @@ fn names(look: &Look, card: Card) -> (&'static str, &'static str) {
 fn list_hue(colors: &MonitorColors, card: Card, tab: MonitorRank) -> Rgba {
     match card {
         Card::Network => colors.received,
+        Card::ClaudeUsage | Card::ClaudeSessions => colors.claude,
         _ => rank_hue(colors, tab),
     }
 }
@@ -3644,6 +3667,181 @@ mod tests {
                 assert_eq!(named(name), 0, "compact {compact}: {shown:?}");
             }
         }
+    }
+
+    // Exercises the words for when a limit of Claude Code resets.
+    // Simulates resets today, tomorrow and on a later day, a day or month
+    // out of range, and the time left from none to days.
+    #[test]
+    fn words_when_the_limits_of_claude_code_reset() {
+        let window = |resets: MonitorDay, at: (u8, u8)| MonitorWindow {
+            used: 0.5,
+            resets,
+            at,
+            left: 0,
+        };
+        // The day comes in words, then the time on a 24-hour clock.
+        assert_eq!(
+            list::resets_text(window(MonitorDay::Today, (14, 30))),
+            "today at 14:30"
+        );
+        assert_eq!(
+            list::resets_text(window(MonitorDay::Tomorrow, (1, 5))),
+            "tomorrow at 01:05"
+        );
+        let friday = MonitorDay::On {
+            weekday: 4,
+            day: 12,
+            month: 12,
+        };
+        assert_eq!(
+            list::resets_text(window(friday, (9, 0))),
+            "Fri 12 Dec at 09:00"
+        );
+        // A weekday or a month out of range leaves its name out.
+        let wrong = MonitorDay::On {
+            weekday: 7,
+            day: 1,
+            month: 0,
+        };
+        assert_eq!(list::resets_text(window(wrong, (9, 0))), " 1  at 09:00");
+        // The time left counts whole minutes, rounded up, and drops the
+        // minutes past a day.
+        let left = [
+            (0, "0m"),
+            (59, "1m"),
+            (3600, "1h 0m"),
+            (2 * 3600 + 10 * 60 + 30, "2h 11m"),
+            (86_399, "1d 0h"),
+            (2 * 86_400 + 18 * 3600, "2d 18h"),
+        ];
+        for (seconds, text) in left {
+            assert_eq!(list::left_of(seconds), text, "{seconds} s");
+        }
+    }
+
+    // Exercises the lists that the cards of Claude Code open.
+    // Simulates a 5-hour limit at 42% that resets today and a weekly one
+    // at 93% that resets on a Friday, then no limits, and ten sessions,
+    // busy and idle, with and without subagents, in a list under a panel
+    // at the top of a window 1280 by 800 px; skipped when fontconfig is
+    // missing.
+    #[test]
+    fn opens_the_lists_of_the_claude_code_cards() {
+        let Some((mut fonts, mut mono)) = fonts() else {
+            return;
+        };
+        let colors = colors(ColorScheme::Dark);
+        let place = ListPlace {
+            card: Area {
+                x: 640,
+                y: 6,
+                width: 160,
+                height: 52,
+            },
+            side: MonitorSide::Top,
+            bounds: Area {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 800,
+            },
+        };
+        let windows = [
+            Some(MonitorWindow {
+                used: 0.42,
+                resets: MonitorDay::Today,
+                at: (14, 30),
+                left: 2 * 3600 + 10 * 60 + 30,
+            }),
+            Some(MonitorWindow {
+                used: 0.93,
+                resets: MonitorDay::On {
+                    weekday: 4,
+                    day: 12,
+                    month: 12,
+                },
+                at: (9, 0),
+                left: 2 * 86_400 + 18 * 3600,
+            }),
+        ];
+        let session = |name: &str, busy, subagents| MonitorSession {
+            name: name.to_owned(),
+            busy,
+            subagents,
+        };
+        let mut sessions = vec![
+            session("spire", false, 0),
+            session("rappel", true, 3),
+            session("api", false, 2),
+            session("zed", true, 0),
+        ];
+        sessions.extend((0..6).map(|index| session(&format!("idle-{index}"), false, 0)));
+        let mut list = MonitorListView::new(MonitorLook::default(), colors);
+        list.set_reading(Some(memory(8 * GIB)), None, &programs(), &[]);
+        list.set_claude(windows, &sessions);
+        let mut popup = |list: &mut MonitorListView| {
+            let popup = list.popup((&mut fonts, &mut mono), 1.0, place).unwrap();
+            let border = popup.rows[0].backgrounds.iter().map(|fill| fill.color);
+            let borders: Vec<Rgba> = border.collect();
+            let red = colors.cpu[2];
+            let glyphs = popup.rows[1].glyphs.iter();
+            let reds = glyphs.filter(|glyph| glyph.color == red).count();
+            (borders, reds)
+        };
+        // The usage list, bordered in indigo, has a row per limit with its
+        // share, the day and time it resets and the time left, and no tabs.
+        list.open(Card::ClaudeUsage, MonitorRank::Cpu);
+        let (borders, reds) = popup(&mut list);
+        assert!(borders.contains(&mixed(colors.claude, 0.45, colors.popup)));
+        let shown = list.shown();
+        assert_eq!(
+            shown[..12],
+            [
+                "LIMIT",
+                "USED",
+                "RESETS",
+                "LEFT",
+                "5 hours",
+                "42%",
+                "today at 14:30",
+                "2h 11m",
+                "7 days",
+                "93%",
+                "Fri 12 Dec at 09:00",
+                "2d 18h",
+            ]
+        );
+        // A note under the rows says where the limits come from.
+        assert!(
+            shown[12..]
+                .join(" ")
+                .starts_with("Claude Code reports the limits")
+        );
+        // The share past critical is red.
+        assert_eq!(reds, "93%".len());
+        assert_eq!(list.hit((700, 80)), Some(MonitorListHit::Inside));
+        // Without a reading each limit has dashes.
+        list.set_claude([None; 2], &sessions);
+        popup(&mut list);
+        let shown = list.shown();
+        assert_eq!(
+            shown[4..12],
+            ["5 hours", "-", "-", "-", "7 days", "-", "-", "-"]
+        );
+        // The sessions list has the busy ones first, then those with the
+        // most subagents, then by name, eight at most.
+        list.open(Card::ClaudeSessions, MonitorRank::Cpu);
+        popup(&mut list);
+        let shown = list.shown();
+        assert_eq!(shown[..3], ["SESSION", "STATUS", "SUBAGENTS"]);
+        let rows: Vec<&[String]> = shown[3..27].chunks(3).collect();
+        assert_eq!(rows[0], ["rappel", "busy", "3"]);
+        assert_eq!(rows[1], ["zed", "busy", "0"]);
+        assert_eq!(rows[2], ["api", "idle", "2"]);
+        assert_eq!(rows[3], ["idle-0", "idle", "0"]);
+        assert_eq!(rows[7], ["idle-4", "idle", "0"]);
+        assert!(shown[27].starts_with("Your Claude Code sessions"));
     }
 
     // Exercises the label of a compact line that may give way.

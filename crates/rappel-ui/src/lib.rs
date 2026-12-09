@@ -24,8 +24,9 @@ pub use about::{AboutLine, AboutView};
 pub use controls::{Control, ControlsView};
 pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use monitor::{
-    ListPlace, MonitorClaude, MonitorLimit, MonitorListHit, MonitorListView, MonitorLook,
-    MonitorRank, MonitorSide, MonitorTheme, MonitorView,
+    ListPlace, MonitorClaude, MonitorDay, MonitorLimit, MonitorListHit, MonitorListView,
+    MonitorLook, MonitorRank, MonitorSession, MonitorSide, MonitorTheme, MonitorView,
+    MonitorWindow,
 };
 pub use palette::Palette;
 pub use question::{Question, QuestionHit, QuestionRow, QuestionView, Response};
