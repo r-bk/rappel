@@ -476,8 +476,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   that uninstall removed or a report made again. A sample that cannot
   open, keep or read the store counts what the last one read, and the
   samples of the next minute leave the store alone, so that a store that
-  keeps failing, such as one of a newer rappel, warns once a minute. No
-  setting asks for it yet.
+  keeps failing, such as one of a newer rappel, warns once a minute. The
+  thread is asked for it while a card of Claude Code shows in a visible
+  rappel, whatever `sample-while-hidden` says. The main loop hands the
+  cards the counts, the share used of each limit, and the share of its
+  window that has passed, from its `resets_at` and its length, 5 hours
+  or 7 days. A start over clears the reading of the cards, as it clears
+  the history.
 - A left press on a card of the panel opens its list (`MonitorListView`)
   by the card, on the tab of the card's measure, CPU for the network
   card, which has no tabs, and for the top card on the tab picked last

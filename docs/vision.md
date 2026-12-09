@@ -1184,12 +1184,19 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - the programs that use the most CPU, memory or disk, grouped by name,
     with the processes of other users left out of disk, since the kernel
     keeps their I/O counters from them
+  - Claude Code, on two cards that `cards` shows only when it names them:
+    the share used of the 5-hour and the weekly usage limits, and the
+    sessions of the user on this machine, how many are busy, and their
+    subagents (`docs/plans/claude-card.md`)
 - **Sources:** `/proc/stat`, `/proc/loadavg`, `/proc/meminfo`,
   `/proc/net/dev`, `/proc/diskstats`, and `/sys/block` to filter devices.
   The files stay open and are reread with `pread`, without allocating.
   The programs come from `stat` and `io` of each `/proc/<pid>`, which
   open at each scan, since processes come and go; the scan runs only
-  while the top card shows or a list of a card is open.
+  while the top card shows or a list of a card is open. Claude Code comes
+  from its sessions files and from what its hooks and its status line
+  report through `rappel claude report`, which `rappel claude install`
+  adds to its settings; they are read only while one of its cards shows.
 - **Sampling:**
   - once per second by default
   - only while both the panel and rappel are visible; sampling while hidden
@@ -1204,10 +1211,11 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - a color per metric, and CPU turns amber and red at high loads
   - built-in themes that set the look of the cards
   - only the panel is redrawn after a sample
-- **Lists:** a click on a card opens a list by it: the programs by CPU,
-  memory or disk, with tabs to switch between them, the load average with
-  CPU and the columns of `free` with memory, or the network interfaces
-  that the card counts. A click outside it or Escape closes it.
+- **Lists:** a click on a card other than those of Claude Code opens a
+  list by it: the programs by CPU, memory or disk, with tabs to switch
+  between them, the load average with CPU and the columns of `free` with
+  memory, or the network interfaces that the card counts. A click outside
+  it or Escape closes it.
 - **Layout:** a strip above or below the terminal, or a column on its
   left or right, as `side` says, in both modes. By default the strip lies
   between the anchored edge of the band and the terminal (8.3), and at

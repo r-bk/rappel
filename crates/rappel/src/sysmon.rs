@@ -1,16 +1,19 @@
-use std::ops::RangeInclusive;
+use std::{
+    ops::RangeInclusive,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use rappel_config::Group;
 use rappel_linux::Anchor;
 use rappel_sysmon::{Card, History, Options, Program, Sampler};
 use rappel_ui::{
-    Area, ListPlace, MonitorColors, MonitorListHit, MonitorListView, MonitorLook, MonitorRank,
-    MonitorSide, MonitorTheme, MonitorView,
+    Area, ListPlace, MonitorClaude, MonitorColors, MonitorLimit, MonitorListHit, MonitorListView,
+    MonitorLook, MonitorRank, MonitorSide, MonitorTheme, MonitorView,
 };
 use rappel_vt::MouseButton;
 
 use crate::{
-    claude::activity::Watch,
+    claude::activity::{Activity, Limit, Watch},
     frame::Panel,
     sampling::{Sampling, Wanted},
 };
@@ -21,6 +24,8 @@ const COMPACT: bool = false;
 const WARNING: i64 = 70;
 const CRITICAL: i64 = 90;
 const LEVELS: RangeInclusive<i64> = 1..=100;
+const FIVE_HOURS: f64 = 5.0 * 3600.0;
+const SEVEN_DAYS: f64 = 7.0 * 24.0 * 3600.0;
 const THEMES: &[(&str, MonitorTheme)] = &[
     ("glow", MonitorTheme::Glow),
     ("led", MonitorTheme::Led),
@@ -123,6 +128,7 @@ struct Ask {
     programs: bool,
     memory: bool,
     cpu: bool,
+    claude: bool,
 }
 
 pub struct SystemMonitor {
@@ -297,6 +303,8 @@ impl SystemMonitor {
             programs: listed || (showing && options.shows(Card::Top)),
             memory: memory && !options.shows(Card::Memory),
             cpu: cpu && !options.shows(Card::Cpu),
+            claude: showing
+                && (options.shows(Card::ClaudeUsage) || options.shows(Card::ClaudeSessions)),
         })
     }
 
@@ -312,7 +320,7 @@ impl SystemMonitor {
         Wanted {
             options,
             programs: ask.programs,
-            claude: false,
+            claude: ask.claude,
         }
     }
 
@@ -333,6 +341,7 @@ impl SystemMonitor {
                 self.programs.clear();
                 self.view.set_history(&self.history, &self.settings.options);
                 self.view.set_top(self.rank, &self.programs);
+                self.view.set_claude(None);
             }
             if let Some(sampling) = &self.sampling {
                 if again {
@@ -351,8 +360,10 @@ impl SystemMonitor {
             return false;
         };
         let mut taken = false;
+        let mut claude = None;
         while let Some(mut sample) = sampling.take() {
             self.history.push(&sample.reading);
+            claude = sample.claude;
             if sample.scanned {
                 std::mem::swap(&mut self.programs, &mut sample.programs);
             } else {
@@ -364,6 +375,9 @@ impl SystemMonitor {
         if taken {
             self.view.set_history(&self.history, &self.settings.options);
             self.view.set_top(self.rank, &self.programs);
+            let now = SystemTime::now();
+            self.view
+                .set_claude(claude.map(|claude| claude_reading(claude, now)));
             if self.open.is_some() {
                 let latest = &self.history.latest;
                 self.list.set_reading(
@@ -375,6 +389,30 @@ impl SystemMonitor {
             }
         }
         taken
+    }
+}
+
+fn claude_reading(activity: Activity, now: SystemTime) -> MonitorClaude {
+    let now = now
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64());
+    let limit = |limit: Option<Limit>, window: f64| {
+        limit.map(|limit| {
+            let left = (limit.resets_at as f64 - now).clamp(0.0, window);
+            MonitorLimit {
+                used: (limit.used / 100.0) as f32,
+                gone: (1.0 - left / window) as f32,
+            }
+        })
+    };
+    MonitorClaude {
+        sessions: activity.sessions,
+        busy: activity.busy,
+        subagents: activity.subagents,
+        limits: [
+            limit(activity.five_hour, FIVE_HOURS),
+            limit(activity.seven_day, SEVEN_DAYS),
+        ],
     }
 }
 
@@ -452,6 +490,90 @@ mod tests {
     fn reads(counted: &Mutex<Counts>) -> (usize, usize) {
         let counts = counted.lock().unwrap();
         (counts.reads, counts.resets)
+    }
+
+    // Exercises when the thread reads Claude Code.
+    // Simulates a panel with either card of Claude Code that samples
+    // while hidden, in a visible rappel and a hidden one, a hidden
+    // panel, and a panel without the cards.
+    #[test]
+    fn reads_claude_code_while_its_cards_show() {
+        for card in [Card::ClaudeUsage, Card::ClaudeSessions] {
+            let mut settings = MonitorSettings {
+                show: true,
+                ..MonitorSettings::default()
+            };
+            settings.options.cards = vec![Card::Cpu, card];
+            settings.options.sample_while_hidden = true;
+            let mut monitor = monitor(&settings);
+            let claude =
+                |monitor: &SystemMonitor, visible| monitor.ask(visible).map(|ask| ask.claude);
+            // The card in a visible rappel asks for Claude Code, and in a
+            // hidden rappel the thread samples the rest alone.
+            assert_eq!(claude(&monitor, true), Some(true));
+            assert_eq!(claude(&monitor, false), Some(false));
+            // So does a hidden panel.
+            monitor.toggle();
+            assert_eq!(claude(&monitor, true), Some(false));
+            // Without the cards nothing asks for it.
+            settings.options.cards = vec![Card::Cpu];
+            monitor.set_settings(&settings);
+            monitor.toggle();
+            assert_eq!(claude(&monitor, true), Some(false));
+        }
+    }
+
+    // Exercises the reading of Claude Code that the cards show.
+    // Simulates the 5-hour limit at 42.5% with 90 minutes left, the
+    // weekly limit at 80% with a day left, then the weekly limit that the
+    // status line did not report, a reset time that has just passed, and
+    // one further than a window away.
+    #[test]
+    fn hands_the_cards_the_shares_used_and_gone() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_765_000_000);
+        let mut activity = Activity {
+            sessions: 4,
+            busy: 1,
+            subagents: 2,
+            five_hour: Some(Limit {
+                used: 42.5,
+                resets_at: 1_765_005_400,
+            }),
+            seven_day: Some(Limit {
+                used: 80.0,
+                resets_at: 1_765_086_400,
+            }),
+        };
+        let reading = claude_reading(activity, now);
+        assert_eq!(
+            (reading.sessions, reading.busy, reading.subagents),
+            (4, 1, 2)
+        );
+        // 90 minutes of 5 hours are left, and a day of 7.
+        assert_eq!(
+            reading.limits,
+            [
+                Some(MonitorLimit {
+                    used: 0.425,
+                    gone: 0.7,
+                }),
+                Some(MonitorLimit {
+                    used: 0.8,
+                    gone: 6.0 / 7.0,
+                }),
+            ]
+        );
+        // A limit that the status line did not report has no reading.
+        activity.seven_day = None;
+        assert_eq!(claude_reading(activity, now).limits[1], None);
+        // A reset time that has passed leaves the whole window gone.
+        let later = now + Duration::from_secs(6000);
+        let gone = claude_reading(activity, later).limits[0].map(|limit| limit.gone);
+        assert_eq!(gone, Some(1.0));
+        // One further than a window away leaves nothing gone.
+        let earlier = now - Duration::from_secs(20_000);
+        let gone = claude_reading(activity, earlier).limits[0].map(|limit| limit.gone);
+        assert_eq!(gone, Some(0.0));
     }
 
     // Exercises the settings of the panel that the binary reads.
@@ -919,6 +1041,7 @@ mod tests {
                 programs,
                 memory,
                 cpu: false,
+                claude: false,
             })
         };
         // Without a list, and without the top card, nothing scans.
@@ -935,7 +1058,8 @@ mod tests {
             Ask {
                 programs: true,
                 memory: true,
-                cpu: false
+                cpu: false,
+                claude: false,
             }
         );
         assert_eq!(
@@ -969,7 +1093,8 @@ mod tests {
             Ask {
                 programs: true,
                 memory: false,
-                cpu: true
+                cpu: true,
+                claude: false,
             }
         );
         let options = monitor.wanted(wanted).options;

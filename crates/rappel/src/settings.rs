@@ -181,8 +181,11 @@ system-monitor {
     // #true shows the panel at start.
     show #false
 
-    // The cards and their order, from "cpu", "memory", "network", "disk"
-    // and "top", the programs that use the most CPU, memory or disk.
+    // The cards and their order, from "cpu", "memory", "network", "disk",
+    // "top", the programs that use the most CPU, memory or disk,
+    // "claude-usage", the usage limits of Claude Code, and
+    // "claude-sessions", its sessions and their subagents. The last two
+    // need `rappel claude install`.
     cards "cpu" "memory" "network" "disk" "top"
 
     // #true adds the load of each core under the CPU graph.
@@ -207,9 +210,9 @@ system-monitor {
     // the card, with the value large over them.
     theme "glow"
 
-    // The percent of CPU, of a core, of used memory or of the load per
-    // CPU above which it turns amber and red, from 1 to 100, critical
-    // above warning.
+    // The percent of CPU, of a core, of used memory, of the load per CPU
+    // or of a usage limit of Claude Code above which it turns amber and
+    // red, from 1 to 100, critical above warning.
     warning 70
     critical 90
 
