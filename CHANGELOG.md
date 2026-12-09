@@ -14,12 +14,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   runs ahead of time. A ring turns amber and red past `warning` and
   `critical`, as CPU and memory do. The sessions card shows how many
   Claude Code sessions of the user on this machine are busy, how many
-  run, and how many subagents they run. Claude Code reports the limits
-  only to Pro, Max and Ultra subscribers, after the first reply of a
-  session ([statusline](https://code.claude.com/docs/en/statusline.md)).
-  The cards need the status line and the hooks that `rappel claude
-  install` adds to the settings of Claude Code, and show only when
-  `cards` names them:
+  run, and how many subagents they run. A press on the usage card lists
+  when each limit resets, in local time, and the time left, and one on
+  the sessions card lists the sessions, whether each is busy, and its
+  subagents. Claude Code reports the limits only to Pro, Max and Ultra
+  subscribers, after the first reply of a session
+  ([statusline](https://code.claude.com/docs/en/statusline.md)). The
+  cards need the status line and the hooks that `rappel claude install`
+  adds to the settings of Claude Code, and show only when `cards` names
+  them:
 
   ```kdl
   system-monitor {
