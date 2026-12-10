@@ -59,7 +59,9 @@ use rappel_ui::{
     Response, Rgba, Row, Scene, SearchHit, TabBarView, TabHit, TabListView, TabMenuView,
     TabNameView, Theme, WINDOW_MARGIN, WINDOW_RADIUS, WindowState,
 };
-use rappel_vt::{Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButton, Snapshot};
+use rappel_vt::{
+    Colors, CopyTarget, Key, KeyAction, ModifierKey, Mods, MouseButton, PointerName, Snapshot,
+};
 
 use crate::{
     about::About,
@@ -161,6 +163,15 @@ struct Press {
     tab: usize,
     at: (i32, i32),
     grab: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Grip {
+    tab: TabId,
+    panes: usize,
+    split: usize,
+    direction: Direction,
+    grab: (i32, i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -499,6 +510,7 @@ fn run(
     let mut tab_clicks = TabClicks::new(desktop.double_click);
     let mut hovered: Option<TabHit> = None;
     let mut press: Option<Press> = None;
+    let mut grip: Option<Grip> = None;
     let mut closed_by: Option<Key> = None;
     let mut taken_button: Option<MouseButton> = None;
     let mut configured = false;
@@ -1223,6 +1235,34 @@ fn run(
                     if leave {
                         taken_button = None;
                     }
+                    if let Some(held) = grip {
+                        let tab = tabs
+                            .get_mut(active)
+                            .filter(|tab| tab.id == held.tab && tab.panes.len() == held.panes);
+                        match (event.kind, tab, frame, device) {
+                            (PointerKind::Motion, Some(tab), Some(frame), Some((x, y))) => {
+                                let to =
+                                    (x.saturating_sub(held.grab.0), y.saturating_sub(held.grab.1));
+                                let cell = fonts.cell(frame.scale)?;
+                                let size = (cell.width, cell.height);
+                                if tab
+                                    .layout
+                                    .drag(held.split, frame.grid(), frame.line(), to, size)
+                                {
+                                    fit(tab, frame, cell);
+                                    let place = place_of(&tabs, active, frame, pointer.pane());
+                                    pointer.set_origin(frame.origin(place));
+                                    pending = true;
+                                }
+                            }
+                            (PointerKind::Release(MouseButton::Left) | PointerKind::Leave, ..)
+                            | (_, None, ..) => grip = None,
+                            _ => {}
+                        }
+                        chrome = Some(grip_shape(held.direction));
+                        platform.set_pointer_shape(pointer_shape(chrome, &pointer));
+                        continue;
+                    }
                     let overlaid = closer.is_asking()
                         || finder.is_open()
                         || naming.is_some()
@@ -1569,6 +1609,32 @@ fn run(
                             taken_button = Some(MouseButton::Left);
                             pending = true;
                         }
+                        continue;
+                    }
+                    let gripped = frame.zip(device).filter(|_| free).and_then(|(frame, at)| {
+                        let tab = tabs.get(active)?;
+                        let found =
+                            tab.layout
+                                .line_at(frame.grid(), frame.line(), at, frame.grip())?;
+                        Some((tab, found, at))
+                    });
+                    if let Some((tab, (split, direction, cut), (x, y))) = gripped {
+                        match event.kind {
+                            PointerKind::Press(MouseButton::Left) => {
+                                grip = Some(Grip {
+                                    tab: tab.id,
+                                    panes: tab.panes.len(),
+                                    split,
+                                    direction,
+                                    grab: (x.saturating_sub(cut.x), y.saturating_sub(cut.y)),
+                                });
+                            }
+                            PointerKind::Press(button) => taken_button = Some(button),
+                            _ => {}
+                        }
+                        linker.set_at(None);
+                        chrome = Some(grip_shape(direction));
+                        platform.set_pointer_shape(pointer_shape(chrome, &pointer));
                         continue;
                     }
                     let shown = linker.hovered().cloned();
@@ -3170,6 +3236,13 @@ fn hover_link(
 
 fn inside(area: Area, (x, y): (i32, i32)) -> bool {
     x >= area.x && y >= area.y && x < area.x + area.width as i32 && y < area.y + area.height as i32
+}
+
+fn grip_shape(direction: Direction) -> PointerShape {
+    PointerShape::Named(match direction {
+        Direction::Right => PointerName::ColResize,
+        Direction::Down => PointerName::RowResize,
+    })
 }
 
 fn pointer_shape(chrome: Option<PointerShape>, pointer: &Pointer) -> PointerShape {

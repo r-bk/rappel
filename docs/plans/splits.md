@@ -138,6 +138,7 @@ One pull request, with each step a commit of its own.
 | `close-pane` on Ctrl+Shift+X, `close-tab` stays on Ctrl+Shift+W | Windows Terminal and Terminator close the pane with Ctrl+Shift+W, but keeping it on the tab changes no key that users already have. Every action has a default key, as the printed defaults say                                                                                 |
 | `focus-pane-*` on Ctrl+Super with the arrows                    | GNOME takes Ctrl+Alt with the arrows, which Ghostty uses, and Super, Super+Shift and Ctrl+Shift+Alt with them. Alt with the arrows, which Windows Terminal and Terminator use, reaches the programs in the terminal today. rappel takes Ctrl+Shift with them for the scrollback |
 | A press that focuses a pane reaches its program too             | WezTerm's default ([swallow_mouse_click_on_pane_focus.md][wezterm-click]), so that one press both focuses a pane and starts a selection or reaches its program                                                                                                                  |
+| The grip of a line reaches 3 px on each side of it              | A line of 1 px is hard to catch, and 3 px take less than half a column of the pane beside it                                                                                                                                                                                    |
 | No resizing with keys, no zoom of a pane, no dimming            | Dragging covers resizing, and the hollow cursor shows the focus. They stay in Later                                                                                                                                                                                             |
 | The smallest pane is 10 columns by 3 rows                       | A prompt and two lines of output fit, so a split never leaves a pane too small to use                                                                                                                                                                                           |
 | A key for each terminal in the scene                            | The renderer keeps the rows it placed and copies only damaged ones. Rows of two panes share ids, since every primary grid counts its rows from 0                                                                                                                                |
@@ -184,7 +185,7 @@ One pull request, with each step a commit of its own.
 - [x] A shown tab laid out as it is
 - [x] Splits
 - [x] Focus
-- [ ] Resizing
+- [x] Resizing
 - [ ] Asking before closing
 - [ ] Marks and notifications
 - [ ] Kept in the store

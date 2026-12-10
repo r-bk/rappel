@@ -276,7 +276,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   that keys typed after a switch reach the tab that shows. A pane closes
   when its shell exits or its IO thread fails, and the pane next to it
   takes its room; a tab closes with its last pane. When the last tab
-  closes, the band hides and a new tab starts, and window mode exits.
+  closes, the band hides and a new tab starts, and window mode exits. A
+  press within `Frame::grip` of a line between panes drags the line
+  (`Layout::drag`), and the panes take the grids of their new areas as
+  it moves.
 - The tab bar lays the tabs out from the places of `Moves` (`moves.rs`),
   which follow `tabs`: every change of `tabs` tells `Moves` with `opened`,
   `closed`, `moved` or `reset`, and the main loop resets it whenever it
