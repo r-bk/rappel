@@ -91,6 +91,139 @@ impl Layout {
         }
     }
 
+    pub fn line_at(
+        &self,
+        area: Area,
+        line: u32,
+        at: (i32, i32),
+        reach: u32,
+    ) -> Option<(usize, Direction, Area)> {
+        self.line_from(area, line, (at, reach), &mut 0)
+    }
+
+    pub fn drag(
+        &mut self,
+        split: usize,
+        area: Area,
+        line: u32,
+        to: (i32, i32),
+        cell: (u32, u32),
+    ) -> bool {
+        let least = (PANE_COLS * cell.0.max(1), PANE_ROWS * cell.1.max(1));
+        self.drag_from(split, area, line, (to, least), &mut 0)
+    }
+
+    fn line_from(
+        &self,
+        area: Area,
+        line: u32,
+        ((x, y), reach): ((i32, i32), u32),
+        index: &mut usize,
+    ) -> Option<(usize, Direction, Area)> {
+        let Layout::Split {
+            direction,
+            share,
+            first,
+            second,
+        } = self
+        else {
+            return None;
+        };
+        let here = *index;
+        *index += 1;
+        let (one, cut, two) = divide(area, *direction, *share, line);
+        let grip = i32::try_from(reach).unwrap_or(i32::MAX);
+        let span = |start: i32, length: u32, at: i32, grip: i32| {
+            let end = start.saturating_add(i32::try_from(length).unwrap_or(i32::MAX));
+            at >= start.saturating_sub(grip) && at < end.saturating_add(grip)
+        };
+        let near = match direction {
+            Direction::Right => span(cut.x, cut.width, x, grip) && span(cut.y, cut.height, y, 0),
+            Direction::Down => span(cut.y, cut.height, y, grip) && span(cut.x, cut.width, x, 0),
+        };
+        if near {
+            return Some((here, *direction, cut));
+        }
+        first
+            .line_from(one, line, ((x, y), reach), index)
+            .or_else(|| second.line_from(two, line, ((x, y), reach), index))
+    }
+
+    fn drag_from(
+        &mut self,
+        split: usize,
+        area: Area,
+        line: u32,
+        (to, least): ((i32, i32), (u32, u32)),
+        index: &mut usize,
+    ) -> bool {
+        let Layout::Split {
+            direction,
+            share,
+            first,
+            second,
+        } = self
+        else {
+            return false;
+        };
+        let here = *index;
+        *index += 1;
+        let (one, _, two) = divide(area, *direction, *share, line);
+        if here != split {
+            return first.drag_from(split, one, line, (to, least), index)
+                || second.drag_from(split, two, line, (to, least), index);
+        }
+        let (start, wanted, least) = match direction {
+            Direction::Right => (area.x, to.0, least.0),
+            Direction::Down => (area.y, to.1, least.1),
+        };
+        let room = length(area, *direction).saturating_sub(line);
+        let low = first.least(one, *direction, line, (least, room));
+        let high = room.saturating_sub(second.least(two, *direction, line, (least, room)));
+        if room == 0 || low > high {
+            return false;
+        }
+        let wanted = u32::try_from(wanted.saturating_sub(start)).unwrap_or(0);
+        let size = wanted.clamp(low, high);
+        if size == length(one, *direction) {
+            return false;
+        }
+        *share = f64::from(size) / f64::from(room);
+        true
+    }
+
+    fn least(&self, area: Area, direction: Direction, line: u32, (least, room): (u32, u32)) -> u32 {
+        let fits = |size: u32| self.fits(sized(area, direction, size), direction, line, least);
+        if !fits(room) {
+            return room.saturating_add(1);
+        }
+        let (mut low, mut high) = (0, room);
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if fits(middle) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        high
+    }
+
+    fn fits(&self, area: Area, direction: Direction, line: u32, least: u32) -> bool {
+        match self {
+            Layout::Pane(_) => length(area, direction) >= least,
+            Layout::Split {
+                direction: across,
+                share,
+                first,
+                second,
+            } => {
+                let (one, _, two) = divide(area, *across, *share, line);
+                first.fits(one, direction, line, least) && second.fits(two, direction, line, least)
+            }
+        }
+    }
+
     fn cut(&mut self, pane: usize) -> Option<usize> {
         let Layout::Split { first, second, .. } = self else {
             return None;
@@ -136,11 +269,28 @@ impl Layout {
     }
 }
 
-pub fn divide(area: Area, direction: Direction, share: f64, line: u32) -> (Area, Area, Area) {
-    let length = match direction {
+fn length(area: Area, direction: Direction) -> u32 {
+    match direction {
         Direction::Right => area.width,
         Direction::Down => area.height,
-    };
+    }
+}
+
+fn sized(area: Area, direction: Direction, size: u32) -> Area {
+    match direction {
+        Direction::Right => Area {
+            width: size,
+            ..area
+        },
+        Direction::Down => Area {
+            height: size,
+            ..area
+        },
+    }
+}
+
+pub fn divide(area: Area, direction: Direction, share: f64, line: u32) -> (Area, Area, Area) {
+    let length = length(area, direction);
     let line = line.min(length);
     let room = length - line;
     let first = ((f64::from(room) * share.clamp(0.0, 1.0)).round() as u32).min(room);
@@ -302,6 +452,75 @@ mod tests {
         assert_eq!(layout.remove(1), Some(1));
         // The last pane cannot be closed.
         assert_eq!(Layout::Pane(0).remove(0), None);
+    }
+
+    // Exercises finding the line under the pointer.
+    // Simulates a pane split to the right and its right half split to
+    // the right again, with a grip of 3 px on each side of a line of 1 px.
+    #[test]
+    fn grips_a_line_from_a_few_pixels_away() {
+        let whole = area(0, 0, 401, 201);
+        let mut layout = Layout::Pane(0);
+        layout.split(0, 1, Direction::Right);
+        layout.split(1, 2, Direction::Right);
+        let outer = Some((0, Direction::Right, area(200, 0, 1, 201)));
+        let inner = Some((1, Direction::Right, area(301, 0, 1, 201)));
+        // The outer line is the first split, the inner one the second.
+        assert_eq!(layout.line_at(whole, 1, (200, 50), 3), outer);
+        assert_eq!(layout.line_at(whole, 1, (301, 50), 3), inner);
+        // The grip reaches 3 px on each side of the line, and no further.
+        assert_eq!(layout.line_at(whole, 1, (197, 50), 3), outer);
+        assert_eq!(layout.line_at(whole, 1, (203, 50), 3), outer);
+        assert_eq!(layout.line_at(whole, 1, (196, 50), 3), None);
+        assert_eq!(layout.line_at(whole, 1, (204, 50), 3), None);
+        // Below the end of a line nothing is gripped.
+        assert_eq!(layout.line_at(whole, 1, (200, 201), 3), None);
+        // A lone pane has no line.
+        assert_eq!(Layout::Pane(0).line_at(whole, 1, (200, 50), 3), None);
+    }
+
+    // Exercises dragging a line between panes.
+    // Simulates cells of 10x20 px, so that a pane keeps at least 100 px
+    // of width and 60 px of height, and lines dragged past that, into
+    // panes split again, and in a band too low for both sides.
+    #[test]
+    fn drags_a_line_as_far_as_each_pane_keeps_its_least_size() {
+        let cell = (10, 20);
+        let whole = area(0, 0, 401, 201);
+        let widths = |layout: &Layout, count| {
+            let (panes, _) = places(layout, count, whole);
+            panes.iter().map(|pane| pane.width).collect::<Vec<_>>()
+        };
+        let mut layout = Layout::Pane(0);
+        layout.split(0, 1, Direction::Right);
+        // The line goes where it is dragged, and the panes follow it.
+        assert!(layout.drag(0, whole, 1, (250, 0), cell));
+        assert_eq!(widths(&layout, 2), [250, 150]);
+        // A drag to where it already is changes nothing.
+        assert!(!layout.drag(0, whole, 1, (250, 9), cell));
+        // It stops where a pane would get narrower than 100 px.
+        assert!(layout.drag(0, whole, 1, (390, 0), cell));
+        assert_eq!(widths(&layout, 2), [300, 100]);
+        assert!(layout.drag(0, whole, 1, (-20, 0), cell));
+        assert_eq!(widths(&layout, 2), [100, 300]);
+        // With the right side split in two, the right side keeps room for
+        // two panes of 100 px and the line between them.
+        layout.split(1, 2, Direction::Right);
+        assert!(layout.drag(0, whole, 1, (390, 0), cell));
+        assert_eq!(widths(&layout, 3), [199, 100, 100]);
+        // A line down stops where a pane would get lower than 60 px.
+        let mut layout = Layout::Pane(0);
+        layout.split(0, 1, Direction::Down);
+        assert!(layout.drag(0, whole, 1, (0, 40), cell));
+        let (panes, _) = places(&layout, 2, whole);
+        assert_eq!((panes[0].height, panes[1].height), (60, 140));
+        // In a band too low for two panes of 60 px the line stays.
+        let low = area(0, 0, 401, 101);
+        let mut layout = Layout::Pane(0);
+        layout.split(0, 1, Direction::Down);
+        let kept = layout.clone();
+        assert!(!layout.drag(0, low, 1, (0, 70), cell));
+        assert_eq!(layout, kept);
     }
 
     // Exercises moving the focus with the keys.

@@ -6,6 +6,7 @@ pub const REACH: u32 = 12;
 const CORNER: f64 = 24.0;
 const INSIDE: f64 = 5.0;
 const LINE: f64 = 1.0;
+const GRIP: f64 = 3.0;
 const PADDING: u32 = 1;
 const PADDING_BOTTOM: u32 = 2;
 
@@ -86,6 +87,10 @@ impl Frame {
 
     pub fn line(&self) -> u32 {
         (LINE * self.scale).round().max(1.0) as u32
+    }
+
+    pub fn grip(&self) -> u32 {
+        (GRIP * self.scale).round() as u32
     }
 
     pub fn inner(&self) -> Area {
@@ -660,9 +665,11 @@ mod tests {
                 area(399, 0, 1, 299)
             ]
         );
-        // At scale 2 the line is 2 px thick.
+        // At scale 2 the line is 2 px thick, and the grip of a line
+        // between panes reaches 6 px on each side of it.
         let double = Frame { scale: 2.0, ..band };
         assert_eq!(double.line(), 2);
+        assert_eq!(double.grip(), 6);
         assert_eq!(double.inner().x, 2);
         assert_eq!(double.lines()[1], Some(area(0, 598, 800, 2)));
         // At scale 1.25 it rounds to 1 px, and at 1.5 to 2 px.

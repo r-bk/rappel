@@ -198,6 +198,8 @@ Tabs behave like Guake's and look like Google Chrome's:
     than 3 rows does nothing. A smaller band or window keeps the share of
     each split, so a pane can get smaller there.
   - A line of the color of the tab bar's line separates two panes.
+    Dragging it moves the split, as far as each pane keeps 10 columns
+    and 3 rows.
   - `focus-pane-left`, `-right`, `-up` and `-down` move the focus to the
     pane on that side, and a press on a pane focuses it. The focused pane
     takes the keys and the pastes. The pointer acts on the pane under
