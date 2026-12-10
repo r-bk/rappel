@@ -147,7 +147,6 @@ impl Pane {
         self.io.set_focus(focused);
         self.io.set_visible(visible);
         self.view.set_focus(focused);
-        self.view.lay_out_again();
     }
 }
 

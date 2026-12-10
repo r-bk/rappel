@@ -1707,6 +1707,48 @@ fn draws_each_terminal_in_its_own_area_with_its_own_rows() {
     assert_close(&frame, &split(&first, &cursors));
 }
 
+// Exercises a terminal that leaves the scene and comes back.
+// Simulates a switch to another tab, whose rows share their ids with
+// those of the first, and back, with no row of the first tab changed
+// while it was hidden.
+#[test]
+fn draws_a_terminal_that_comes_back_with_its_own_rows() {
+    let colors = [
+        Rgba::opaque(0xcc, 0x66, 0x66),
+        Rgba::opaque(0x4e, 0x9a, 0x06),
+    ];
+    let others = [
+        Rgba::opaque(0x81, 0xa2, 0xbe),
+        Rgba::opaque(0xf0, 0xc6, 0x74),
+    ];
+    let rows = |fills: [Rgba; 2]| -> Vec<Content> {
+        (0..2)
+            .map(|i| content(i as u64 + 1, 10 * i as i32, fills[i], Vec::new()))
+            .collect()
+    };
+    fn tab(key: u64, rows: &[Content]) -> Scene<'_> {
+        Scene {
+            terminals: vec![Terminal {
+                key,
+                ..terminal(rows)
+            }],
+            ..band(&[])
+        }
+    }
+    let mut renderer = renderer();
+    // The first tab shows, then the second one.
+    let first = rows(colors);
+    renderer.draw(&tab(1, &first)).unwrap();
+    let second = rows(others);
+    renderer.draw(&tab(2, &second)).unwrap();
+    // The first tab shows again with no row damaged, and draws its own.
+    let again: Vec<Content> = rows(colors).into_iter().map(kept).collect();
+    let frame = renderer.draw(&tab(1, &again)).unwrap();
+    assert_close(&frame, &tab(1, &first));
+    assert_eq!(pixel(&frame, 0, 0), [0xcc, 0x66, 0x66, 0xff]);
+    assert_eq!(pixel(&frame, 0, 10), [0x4e, 0x9a, 0x06, 0xff]);
+}
+
 // Exercises the strips of a scene.
 // Simulates the strip of window mode over a terminal scrolled by pixels:
 // the strip stays where it is while the offset moves the rows of the
