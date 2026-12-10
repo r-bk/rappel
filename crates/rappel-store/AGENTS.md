@@ -52,6 +52,18 @@ The store of rappel's state, a SQLite database (vision 6.1, 16, ADR
   directory came from the program and the user it ran as are kept
   together or not at all. `Store::session` reads the tabs by place, and
   the one with the flag as the active tab.
+- The first pane of a tab is kept on the row of its tab, as a tab was
+  before it had panes, so that a tab with one pane keeps the row it had.
+  The panes past the first are rows of a table of their own, which
+  `Store::save` writes anew each time. A tab of more than one pane keeps
+  the place of its focused pane on its row, and its splits as rows of a
+  table of their own, which `Store::save` writes anew too. A split has a
+  number in its tab, 0 for the outermost one, its direction, the share of
+  its first side, and on each side either the number of a split or the
+  place of a pane among the panes of the tab. The checks of the table
+  keep the share between 0 and 1, and give each side a split or a pane,
+  never both. `Store::session` keeps only the first pane of a tab whose
+  splits do not join each of its panes once, from split 0 on.
 - `ClaudeStore` keeps what the hooks and the status line of Claude Code
   report, the subagents of each session and the usage limits, in a
   database of its own at a path that the caller names. Its data lasts as
