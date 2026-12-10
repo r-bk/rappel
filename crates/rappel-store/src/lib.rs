@@ -11,4 +11,4 @@ pub use claude::{ClaudeLimits, ClaudeReading, ClaudeStore, ClaudeWindow};
 pub use errors::Error;
 pub use id::TabId;
 pub use path::path;
-pub use store::{Resume, SavedTab, Session, Store};
+pub use store::{Resume, SavedDirection, SavedLayout, SavedPane, SavedTab, Session, Store};

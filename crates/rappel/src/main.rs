@@ -2790,7 +2790,8 @@ fn first_tabs(
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut tabs = Vec::new();
     for kept in saved.tabs {
-        let dir = session::restore_directory(kept.directory, home.clone());
+        let first = kept.panes.into_iter().next().unwrap_or_default();
+        let dir = session::restore_directory(first.directory, home.clone());
         let started = start_tab(
             (grid, dir.as_deref(), term, programs),
             colors,
@@ -2810,14 +2811,14 @@ fn first_tabs(
                 tab.id = kept.id;
                 tab.name = kept.name;
                 let pane = tab.pane_mut();
-                let program = kept.resume.as_ref().filter(|_| programs);
+                let program = first.resume.as_ref().filter(|_| programs);
                 if let Some((command, file)) = program.and_then(resume::prepare) {
                     let until = Instant::now() + claude::RESUME_WAIT;
                     pane.io.type_at_prompt(&command, until, Some(file));
                     tabs.push(tab);
                     continue;
                 }
-                pane.claude_session = kept
+                pane.claude_session = first
                     .claude_session
                     .filter(|id| resume && claude::is_uuid(id) && claude::has_conversation(id));
                 if let Some(id) = pane.claude_session.as_deref()

@@ -4,7 +4,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use rappel_store::{Resume, SavedTab, Session, Store, TabId};
+use rappel_store::{Resume, SavedLayout, SavedPane, SavedTab, Session, Store, TabId};
 
 use crate::{resume::Record, tab::Tab};
 
@@ -125,14 +125,18 @@ fn session(tabs: &[Tab], active: Option<TabId>) -> Session {
             .map(|tab| SavedTab {
                 id: tab.id,
                 name: tab.name.clone(),
-                directory: tab.first().known_directory.clone(),
-                claude_session: tab.first().claude_session.clone(),
-                resume: kept_resume(tab).map(|(record, user)| Resume {
-                    command: record.command.clone(),
-                    directory: record.directory.clone(),
-                    reported: record.reported,
-                    user,
-                }),
+                panes: vec![SavedPane {
+                    directory: tab.first().known_directory.clone(),
+                    claude_session: tab.first().claude_session.clone(),
+                    resume: kept_resume(tab).map(|(record, user)| Resume {
+                        command: record.command.clone(),
+                        directory: record.directory.clone(),
+                        reported: record.reported,
+                        user,
+                    }),
+                }],
+                layout: SavedLayout::Pane(0),
+                focused: 0,
             })
             .collect(),
         active,
@@ -184,11 +188,14 @@ fn same<'a>(
         && last.active == active
         && last.tabs.iter().zip(tabs).all(
             |(saved, (id, name, directory, claude_session, resume))| {
+                let [pane] = saved.panes.as_slice() else {
+                    return false;
+                };
                 saved.id == id
                     && saved.name.as_deref() == name
-                    && saved.directory.as_deref() == directory
-                    && saved.claude_session.as_deref() == claude_session
-                    && same_resume(saved.resume.as_ref(), resume)
+                    && pane.directory.as_deref() == directory
+                    && pane.claude_session.as_deref() == claude_session
+                    && same_resume(pane.resume.as_ref(), resume)
             },
         )
 }
@@ -233,21 +240,29 @@ mod tests {
                 SavedTab {
                     id: one,
                     name: Some("logs".to_owned()),
-                    directory: Some(home.to_owned()),
-                    claude_session: Some(SESSION.to_owned()),
-                    resume: None,
+                    panes: vec![SavedPane {
+                        directory: Some(home.to_owned()),
+                        claude_session: Some(SESSION.to_owned()),
+                        resume: None,
+                    }],
+                    layout: SavedLayout::Pane(0),
+                    focused: 0,
                 },
                 SavedTab {
                     id: two,
                     name: None,
-                    directory: None,
-                    claude_session: None,
-                    resume: Some(Resume {
-                        command: vec!["copilot".to_owned()],
+                    panes: vec![SavedPane {
                         directory: None,
-                        reported: false,
-                        user: 1000,
-                    }),
+                        claude_session: None,
+                        resume: Some(Resume {
+                            command: vec!["copilot".to_owned()],
+                            directory: None,
+                            reported: false,
+                            user: 1000,
+                        }),
+                    }],
+                    layout: SavedLayout::Pane(0),
+                    focused: 0,
                 },
             ],
             active: Some(two),
@@ -326,9 +341,9 @@ mod tests {
         let tab = |name: &str| SavedTab {
             id: TabId::new(),
             name: Some(name.to_owned()),
-            directory: None,
-            claude_session: None,
-            resume: None,
+            panes: vec![SavedPane::default()],
+            layout: SavedLayout::Pane(0),
+            focused: 0,
         };
         let last = Session {
             tabs: vec![tab("a"), tab("b")],

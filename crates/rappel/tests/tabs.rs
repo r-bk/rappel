@@ -538,9 +538,15 @@ fn restores_the_tabs_after_a_restart() {
     let path = session.dir().join("state/rappel/rappel.db");
     let kept = Store::open(&path).unwrap().session().unwrap();
     assert_eq!(kept.tabs.len(), 2);
-    assert_eq!(kept.tabs[0].directory.as_deref(), Some(first.dir.as_path()));
+    assert_eq!(
+        kept.tabs[0].panes[0].directory.as_deref(),
+        Some(first.dir.as_path())
+    );
     assert_eq!(kept.tabs[1].name.as_deref(), Some("logs"));
-    assert_eq!(kept.tabs[1].directory.as_deref(), Some(parent.as_path()));
+    assert_eq!(
+        kept.tabs[1].panes[0].directory.as_deref(),
+        Some(parent.as_path())
+    );
     assert_eq!(kept.active, Some(kept.tabs[1].id));
     // A hidden start opens both tabs, and once the band shows, the second
     // one shows, in its directory.
@@ -599,7 +605,7 @@ fn keeps_the_claude_code_session_at_its_status_reports() {
             .tabs
             .into_iter()
             .next()?;
-        Some(tab.claude_session)
+        Some(tab.panes.into_iter().next()?.claude_session)
     };
     // Run Claude Code, which reports that it is idle: the store keeps its
     // session while the band shows.
@@ -680,7 +686,10 @@ fn resumes_the_claude_code_session_of_a_restored_tab() {
         .unwrap();
     let path = session.dir().join("state/rappel/rappel.db");
     let kept = Store::open(&path).unwrap().session().unwrap();
-    assert_eq!(kept.tabs[0].claude_session.as_deref(), Some(CLAUDE_SESSION));
+    assert_eq!(
+        kept.tabs[0].panes[0].claude_session.as_deref(),
+        Some(CLAUDE_SESSION)
+    );
     // A hidden start restores the tab, which types `claude --resume` with
     // the session once its shell turned bracketed paste on.
     let mut tabs = Tabs::start_hidden(&mut session, &extra);
@@ -767,7 +776,7 @@ fn resumes_the_program_of_a_restored_tab() {
             })
             .unwrap();
         let path = session.dir().join("state/rappel/rappel.db");
-        Store::open(&path).unwrap().session().unwrap().tabs[0]
+        Store::open(&path).unwrap().session().unwrap().tabs[0].panes[0]
             .resume
             .clone()
     };
@@ -854,9 +863,12 @@ fn keeps_the_tabs_through_a_confirmed_restart() {
     let path = session.dir().join("state/rappel/rappel.db");
     let kept = Store::open(&path).unwrap().session().unwrap();
     assert_eq!(kept.tabs.len(), 2);
-    assert_eq!(kept.tabs[0].directory.as_deref(), Some(parent.as_path()));
     assert_eq!(
-        kept.tabs[1].directory.as_deref(),
+        kept.tabs[0].panes[0].directory.as_deref(),
+        Some(parent.as_path())
+    );
+    assert_eq!(
+        kept.tabs[1].panes[0].directory.as_deref(),
         Some(second.dir.as_path())
     );
     assert_eq!(kept.active, Some(kept.tabs[1].id));

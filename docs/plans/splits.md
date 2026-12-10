@@ -122,8 +122,10 @@ One pull request, with each step a commit of its own.
    notifications of every pane, and a click on one that focuses its
    pane.
 10. **store: keep the panes of each tab.** A new version of the store
-    adds a layout column to the tabs and a table of the panes past the
-    first. A tab with one pane is kept as it is today.
+    adds the focused pane to the tabs, a table of the splits and a table
+    of the panes past the first. A tab with one pane is kept as it is
+    today.
+    The binary keeps writing the first pane of each tab only.
 11. **app: restore the panes of a tab.** `docs/claude.md` follows.
 12. **changelog: record splits.**
 
@@ -143,6 +145,7 @@ One pull request, with each step a commit of its own.
 | The smallest pane is 10 columns by 3 rows                       | A prompt and two lines of output fit, so a split never leaves a pane too small to use                                                                                                                                                                                           |
 | A key for each terminal in the scene                            | The renderer keeps the rows it placed and copies only damaged ones. Rows of two panes share ids, since every primary grid counts its rows from 0                                                                                                                                |
 | A tab with one pane keeps the rows of the store it has today    | An older store needs no rewrite, and a tab without splits costs nothing more                                                                                                                                                                                                    |
+| Each split a row of a table of its own                          | The maintainer chose it over a text in the row of the tab. SQLite checks the direction, the share and the sides of each split, and keeps the share as an 8-byte float that reads back as it was written ([datatypes][sqlite-types])                                             |
 
 ## Hidden behaviour changes
 
@@ -191,7 +194,7 @@ One pull request, with each step a commit of its own.
 - [x] Resizing
 - [x] Asking before closing
 - [x] Marks and notifications
-- [ ] Kept in the store
+- [x] Kept in the store
 - [ ] Restored
 - [ ] Changelog
 - [ ] Checked by hand
@@ -202,6 +205,7 @@ One pull request, with each step a commit of its own.
 [terminator-keys]: https://github.com/gnome-terminator/terminator/blob/9f2d0b6ccc2c0f9be10ba18f85df90acb413fc39/doc/terminator.1#L194-L252
 [wezterm-click]: https://github.com/wezterm/wezterm/blob/ad44b159c21e321b9a5854ee680fb6a9415f3b9b/docs/config/lua/config/swallow_mouse_click_on_pane_focus.md
 [wezterm-title]: https://github.com/wezterm/wezterm/blob/ad44b159c21e321b9a5854ee680fb6a9415f3b9b/docs/config/lua/window-events/format-tab-title.md
+[sqlite-types]: https://www.sqlite.org/datatype3.html
 [gnome-wm-keys]: https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.wm.keybindings.gschema.xml.in#L54-L272
 [mutter-keys]: https://gitlab.gnome.org/GNOME/mutter/-/blob/51.2/data/org.gnome.mutter.gschema.xml.in#L139-L147
 [tiling-keys]: https://github.com/Leleat/Tiling-Assistant/blob/62b43228a8780bd435ec7a94892434e4950dcd41/tiling-assistant%40leleat-on-github/schemas/org.gnome.shell.extensions.tiling-assistant.gschema.xml#L78-L115
