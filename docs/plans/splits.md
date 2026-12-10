@@ -177,7 +177,7 @@ One pull request, with each step a commit of its own.
 
 - [x] Plan
 - [x] Several terminals in one frame
-- [ ] Panes
+- [x] Panes
 - [ ] A shown tab laid out as it is
 - [ ] Splits
 - [ ] Focus

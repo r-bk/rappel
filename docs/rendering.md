@@ -1474,11 +1474,12 @@ flowchart LR
   through a long scrollback holds up neither the IO thread nor a frame
   (`Terminal::continue_search`).
 - **One IO thread per tab.** Each tab has a shell and an IO thread of its
-  own (`Tab` in `crates/rappel/src/tab.rs`). Only the thread of the tab
-  that shows wakes the main loop for output; the others wake it for an
-  event, such as a new title, an exit or a failure. A failure, a panic
-  included, closes its tab only, and when the last tab goes the band
-  starts a new one, and `rappel run --window` exits (vision 7, 5.5).
+  own, in its pane (`Pane` in `crates/rappel/src/pane.rs`). Only the
+  thread of the tab that shows wakes the main loop for output; the others
+  wake it for an event, such as a new title, an exit or a failure. A
+  failure, a panic included, closes its tab only, and when the last tab
+  goes the band starts a new one, and `rappel run --window` exits (vision
+  7, 5.5).
 - **A command for the running rappel runs no event loop.** `rappel
   show` and `rappel toggle` send their command from a D-Bus thread of
   their own, `forward`, and exit once it is answered.

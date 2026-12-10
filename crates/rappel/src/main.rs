@@ -15,6 +15,7 @@ mod logging;
 mod marks;
 mod moves;
 mod notices;
+mod pane;
 mod pointer;
 mod resume;
 mod sampling;
@@ -77,6 +78,7 @@ use crate::{
     marks::Spin,
     moves::Moves,
     notices::Notices,
+    pane::Pane,
     pointer::Pointer,
     session::Keeper,
     settings::{DEFAULTS, FontSetting, Settings},
@@ -565,7 +567,7 @@ fn run(
         )?;
         (tabs, active) = started;
         if let Some(tab) = tabs.get(active) {
-            tab.io.set_visible(false);
+            tab.pane.io.set_visible(false);
         }
         moves.reset(tabs.len(), Instant::now());
     }
@@ -589,13 +591,13 @@ fn run(
             platform.notify(notice);
         }
         for tab in &mut tabs {
-            pending |= tab.marks.expire(started) && visible;
+            pending |= tab.pane.marks.expire(started) && visible;
         }
         let deadline = sync
             .deadline()
             .into_iter()
             .chain(notices.deadline())
-            .chain(tabs.iter().filter_map(|tab| tab.marks.deadline()))
+            .chain(tabs.iter().filter_map(|tab| tab.pane.marks.deadline()))
             .chain(blink.deadline(started))
             .chain(
                 spin.deadline(started)
@@ -662,8 +664,8 @@ fn run(
                         linker.set_ctrl(false);
                     }
                     if let Some(tab) = tabs.get_mut(active) {
-                        tab.view.set_focus(has);
-                        tab.io.set_focus(has);
+                        tab.pane.view.set_focus(has);
+                        tab.pane.io.set_focus(has);
                     }
                     pending = true;
                     if lost && settings.hide_on_focus_loss && !window {
@@ -740,8 +742,8 @@ fn run(
                             controls.set_colors(theme.tab_bar);
                         }
                         for tab in &mut tabs {
-                            tab.view.set_theme(theme.clone());
-                            tab.io.set_colors(colors);
+                            tab.pane.view.set_theme(theme.clone());
+                            tab.pane.io.set_colors(colors);
                         }
                         bar.set_colors(theme.tab_bar);
                         list.set_colors(theme.tab_list);
@@ -803,7 +805,11 @@ fn run(
                         field.push(&text);
                     } else if listing {
                         list.push(&text);
-                    } else if let Some(Tab { io, .. }) = tabs.get(active).filter(|_| !respawn) {
+                    } else if let Some(Tab {
+                        pane: Pane { io, .. },
+                        ..
+                    }) = tabs.get(active).filter(|_| !respawn)
+                    {
                         io.send_text(&text);
                     }
                 }
@@ -851,7 +857,8 @@ fn run(
                         };
                     }
                     if !programs(&read, keeper.as_ref()) {
-                        tabs.iter_mut().for_each(Tab::stop_keeping_resume);
+                        tabs.iter_mut()
+                            .for_each(|tab| tab.pane.stop_keeping_resume());
                     }
                     if read.system_monitor != settings.system_monitor {
                         monitor.set_settings(&read.system_monitor);
@@ -969,7 +976,11 @@ fn run(
                     if event.action == KeyAction::Press {
                         pending |= tips.press(Instant::now());
                     }
-                    let Some(Tab { io, .. }) = tabs.get(active).filter(|_| !respawn) else {
+                    let Some(Tab {
+                        pane: Pane { io, .. },
+                        ..
+                    }) = tabs.get(active).filter(|_| !respawn)
+                    else {
                         continue;
                     };
                     if matches!(event.action, KeyAction::Press | KeyAction::Repeat) {
@@ -1541,7 +1552,11 @@ fn run(
                     if pointer.without_terminal(&event) {
                         continue;
                     }
-                    if let Some(Tab { io, snapshot, .. }) = tabs.get(active) {
+                    if let Some(Tab {
+                        pane: Pane { io, snapshot, .. },
+                        ..
+                    }) = tabs.get(active)
+                    {
                         let handled = io.update(|terminal, input| {
                             pointer.handle(&event, Instant::now(), terminal, snapshot, input)
                         });
@@ -1562,7 +1577,11 @@ fn run(
                     if finder.is_open() {
                         finder.type_text(&text, &tabs);
                         pending = true;
-                    } else if let Some(Tab { io, .. }) = tabs.get(active) {
+                    } else if let Some(Tab {
+                        pane: Pane { io, .. },
+                        ..
+                    }) = tabs.get(active)
+                    {
                         pending |= io.paste(&text);
                     }
                 }
@@ -1570,7 +1589,7 @@ fn run(
                     let mut ended = Vec::new();
                     let resume = settings.resume_claude_sessions_on_start && keeper.is_some();
                     for (index, tab) in tabs.iter_mut().enumerate() {
-                        let state = match tab.io.state() {
+                        let state = match tab.pane.io.state() {
                             Ok(state) => state,
                             Err(error) => {
                                 ended.push((index, Err(error)));
@@ -1582,7 +1601,7 @@ fn run(
                             ended.push((index, Ok(status)));
                         }
                         if let Some(pid) = state.gone {
-                            tab.resume_owner_gone(pid);
+                            tab.pane.resume_owner_gone(pid);
                         }
                         if shown {
                             pending |= state.damaged;
@@ -1602,19 +1621,19 @@ fn run(
                                     if window && shown && tab.name.is_none() {
                                         platform.set_title(&title);
                                     }
-                                    if tab.title.as_deref() != Some(&title) {
-                                        tab.title = Some(title);
+                                    if tab.pane.title.as_deref() != Some(&title) {
+                                        tab.pane.title = Some(title);
                                         pending = true;
                                     }
                                 }
                                 rappel_vt::Event::WorkingDirectory { host, path } => {
                                     if tab::is_local(&host, &hostname) {
-                                        tab.known_directory = Some(path.clone());
-                                        tab.directory = Some(path);
+                                        tab.pane.known_directory = Some(path.clone());
+                                        tab.pane.directory = Some(path);
                                     }
                                 }
                                 rappel_vt::Event::Bell if visible => {
-                                    if !shown && tab.marks.call() {
+                                    if !shown && tab.pane.marks.call() {
                                         pending = true;
                                     }
                                     if notices::take_turn(&mut rung, Instant::now(), BELL_GAP) {
@@ -1622,9 +1641,9 @@ fn run(
                                     }
                                 }
                                 rappel_vt::Event::Bell => {
-                                    tab.marks.call();
+                                    tab.pane.marks.call();
                                     if settings.notify_on_bell {
-                                        let ringer = tab.ringer();
+                                        let ringer = tab.pane.ringer();
                                         let body = notices::bell_body(ringer.as_ref());
                                         let text = (tab.label(), body.as_str());
                                         let now = Instant::now();
@@ -1656,15 +1675,16 @@ fn run(
                                     }
                                 }
                                 rappel_vt::Event::Progress(progress) => {
-                                    let changed = tab.marks.set_progress(progress, Instant::now());
+                                    let changed =
+                                        tab.pane.marks.set_progress(progress, Instant::now());
                                     pending |= changed && visible;
                                 }
                                 rappel_vt::Event::Status(status) => {
                                     let seen = shown && visible;
                                     let (changed, turned) =
-                                        tab.marks.set_status(status.as_ref(), seen);
+                                        tab.pane.marks.set_status(status.as_ref(), seen);
                                     pending |= changed && visible;
-                                    tab.refresh_claude_session(resume);
+                                    tab.pane.refresh_claude_session(resume);
                                     if let Some(status) = status
                                         && turned
                                         && !(seen && focused)
@@ -1679,14 +1699,16 @@ fn run(
                                     }
                                 }
                                 rappel_vt::Event::Program(program) => {
-                                    let changed = tab.marks.set_program(program.as_deref());
+                                    let changed = tab.pane.marks.set_program(program.as_deref());
                                     pending |= changed && visible && settings.mark_claude_tabs;
                                     match program {
-                                        Some(_) => tab.refresh_claude_session(resume),
-                                        None => tab.claude_session = None,
+                                        Some(_) => tab.pane.refresh_claude_session(resume),
+                                        None => tab.pane.claude_session = None,
                                     }
                                 }
-                                rappel_vt::Event::Resume(body) => tab.take_resume_report(&body),
+                                rappel_vt::Event::Resume(body) => {
+                                    tab.pane.take_resume_report(&body)
+                                }
                             }
                         }
                     }
@@ -1744,7 +1766,7 @@ fn run(
                                 continue;
                             }
                         };
-                        match after_exit(window, tabs[index].spawned.elapsed()) {
+                        match after_exit(window, tabs[index].pane.spawned.elapsed()) {
                             AfterExit::Quit => {
                                 tracing::info!(%status, "the shell exited, so rappel exits");
                                 return Ok(Ending::Exit);
@@ -1797,7 +1819,7 @@ fn run(
                         "the tabs take a new grid"
                     );
                     for tab in &tabs {
-                        tab.io.resize(grid);
+                        tab.pane.io.resize(grid);
                     }
                 }
             }
@@ -1815,7 +1837,9 @@ fn run(
                     let Some(grid) = cells else {
                         continue;
                     };
-                    let dir = tabs.get(active).and_then(Tab::working_directory);
+                    let dir = tabs
+                        .get(active)
+                        .and_then(|tab| tab.pane.working_directory());
                     let programs = programs(&settings, keeper.as_ref());
                     let started = start_tab(
                         (grid, dir.as_deref(), settings.term(), programs),
@@ -1965,18 +1989,22 @@ fn run(
             if !visible {
                 let resume = settings.resume_claude_sessions_on_start && keeper.is_some();
                 for tab in &mut tabs {
-                    tab.refresh_directory();
-                    tab.refresh_claude_session(resume);
+                    tab.pane.refresh_directory();
+                    tab.pane.refresh_claude_session(resume);
                 }
             }
             for (index, tab) in tabs.iter_mut().enumerate() {
-                if tab.io.take_printed() && visible && shown_before && index != active {
-                    tab.marks.call();
+                if tab.pane.io.take_printed() && visible && shown_before && index != active {
+                    tab.pane.marks.call();
                 }
             }
             shown_before |= visible;
             bar.reset_widths();
-            if let Some(Tab { io, .. }) = tabs.get(active) {
+            if let Some(Tab {
+                pane: Pane { io, .. },
+                ..
+            }) = tabs.get(active)
+            {
                 io.set_visible(visible);
             }
             if let Some(icon) = &icon {
@@ -2062,7 +2090,7 @@ fn run(
                 focused,
                 links,
             )?;
-            started.io.set_visible(shown);
+            started.pane.io.set_visible(shown);
             tabs.clear();
             tabs.push(started);
             moves.reset(tabs.len(), now);
@@ -2094,7 +2122,7 @@ fn run(
             continue;
         }
         if let (true, Some(tab)) = (visible, tabs.get_mut(active)) {
-            tab.marks.seen();
+            tab.pane.marks.seen();
         }
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
@@ -2117,9 +2145,9 @@ fn run(
         else {
             continue;
         };
-        let Tab {
+        let Pane {
             io, view, snapshot, ..
-        } = tab;
+        } = &mut tab.pane;
         if !io.snapshot(snapshot, |synchronized| sync.allows(synchronized, now)) {
             pending = false;
             continue;
@@ -2351,14 +2379,14 @@ fn first_tabs(
                 let program = kept.resume.as_ref().filter(|_| programs);
                 if let Some((command, file)) = program.and_then(resume::prepare) {
                     let until = Instant::now() + claude::RESUME_WAIT;
-                    tab.io.type_at_prompt(&command, until, Some(file));
+                    tab.pane.io.type_at_prompt(&command, until, Some(file));
                     tabs.push(tab);
                     continue;
                 }
-                tab.claude_session = kept
+                tab.pane.claude_session = kept
                     .claude_session
                     .filter(|id| resume && claude::is_uuid(id) && claude::has_conversation(id));
-                if let Some(id) = tab.claude_session.as_deref()
+                if let Some(id) = tab.pane.claude_session.as_deref()
                     && let Some(command) = claude::resume_command(id, prompt)
                 {
                     tracing::info!(
@@ -2367,9 +2395,10 @@ fn first_tabs(
                         "rappel resumes the Claude Code session of a restored tab once its shell waits for input"
                     );
                     let now = Instant::now();
-                    tab.io
+                    tab.pane
+                        .io
                         .type_at_prompt(&command, now + claude::RESUME_WAIT, None);
-                    tab.resumes_until = Some(now + claude::RESUME_HOLD);
+                    tab.pane.resumes_until = Some(now + claude::RESUME_HOLD);
                 }
                 tabs.push(tab);
             }
@@ -2390,7 +2419,7 @@ fn first_tabs(
         .unwrap_or(0);
     for (index, tab) in tabs.iter_mut().enumerate() {
         if index != active {
-            tab.hide();
+            tab.pane.hide();
         }
     }
     Ok((tabs, active))
@@ -2401,8 +2430,8 @@ fn keep_tabs(keeper: &mut Option<Keeper>, tabs: &mut [Tab], active: usize, resum
         return;
     };
     for tab in tabs.iter_mut() {
-        tab.refresh_directory();
-        tab.refresh_claude_session(resume);
+        tab.pane.refresh_directory();
+        tab.pane.refresh_claude_session(resume);
     }
     keeper.keep_now(tabs, active);
 }
@@ -2411,9 +2440,9 @@ fn switch_tab(tabs: &mut [Tab], active: &mut usize, to: usize, shown: (bool, boo
     if to == *active || to >= tabs.len() {
         return false;
     }
-    tabs[*active].hide();
+    tabs[*active].pane.hide();
     *active = to;
-    tabs[to].show(shown.0, shown.1);
+    tabs[to].pane.show(shown.0, shown.1);
     true
 }
 
@@ -2430,7 +2459,7 @@ fn close_tab(
     drop(tabs.remove(index));
     *active = tab::after_removal(*active, index, tabs.len());
     if was_active {
-        tabs[*active].show(shown.0, shown.1);
+        tabs[*active].pane.show(shown.0, shown.1);
     }
     Some(was_active)
 }
@@ -2446,6 +2475,7 @@ fn shown_tab(
         platform.set_title(window_title(tab));
     }
     let shown = tab
+        .pane
         .io
         .update(|terminal, _| (terminal.mouse_tracking(), terminal.pointer_shape()));
     let (tracking, named) = shown.unwrap_or((false, None));
@@ -2531,7 +2561,7 @@ fn finish(ending: Ending, name: Option<Name>) -> Ending {
 }
 
 fn mark(tab: &Tab, settings: &Settings) -> Mark {
-    let mark = tab.marks.mark();
+    let mark = tab.pane.marks.mark();
     Mark {
         agent: mark.agent && settings.mark_claude_tabs,
         ..mark
@@ -2539,13 +2569,13 @@ fn mark(tab: &Tab, settings: &Settings) -> Mark {
 }
 
 fn stepping(tabs: &[Tab]) -> bool {
-    tabs.iter().any(|tab| tab.marks.mark().steps())
+    tabs.iter().any(|tab| tab.pane.marks.mark().steps())
 }
 
 fn own_tab(tabs: &[Tab], caller: u32) -> Option<usize> {
     let terminal = busy::terminal(caller)?;
     tabs.iter()
-        .position(|tab| busy::terminal(tab.pid) == Some(terminal))
+        .position(|tab| busy::terminal(tab.pane.pid) == Some(terminal))
 }
 
 fn places(tabs: &[Tab], confirm: bool) -> std::ops::Range<usize> {
@@ -2558,7 +2588,7 @@ fn places(tabs: &[Tab], confirm: bool) -> std::ops::Range<usize> {
 fn window_title(tab: &Tab) -> &str {
     tab.name
         .as_deref()
-        .or(tab.title.as_deref())
+        .or(tab.pane.title.as_deref())
         .unwrap_or(TITLE)
 }
 
@@ -2781,16 +2811,16 @@ fn hover_link(
         .filter(|&left| Some(left) != tab.map(|tab| tab.id))
         && let Some(left) = tabs.iter().find(|tab| tab.id == left)
     {
-        left.io.update(|terminal, _| terminal.hover_link(None));
+        left.pane.io.update(|terminal, _| terminal.hover_link(None));
     }
     let (Some(at), Some(tab)) = (at, tab) else {
         if let Some(tab) = tab {
-            tab.io.update(|terminal, _| terminal.hover_link(None));
+            tab.pane.io.update(|terminal, _| terminal.hover_link(None));
         }
         return linker.set_hovered(None, None, None);
     };
-    let found = tab.io.update(|terminal, _| {
-        let (row, col) = pointer.cell(at, terminal, &tab.snapshot);
+    let found = tab.pane.io.update(|terminal, _| {
+        let (row, col) = pointer.cell(at, terminal, &tab.pane.snapshot);
         let link = terminal
             .link_at(row, col)
             .filter(|link| links::target(&link.uri, hostname).is_some());

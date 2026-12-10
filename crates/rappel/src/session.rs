@@ -125,8 +125,8 @@ fn session(tabs: &[Tab], active: Option<TabId>) -> Session {
             .map(|tab| SavedTab {
                 id: tab.id,
                 name: tab.name.clone(),
-                directory: tab.known_directory.clone(),
-                claude_session: tab.claude_session.clone(),
+                directory: tab.pane.known_directory.clone(),
+                claude_session: tab.pane.claude_session.clone(),
                 resume: kept_resume(tab).map(|(record, user)| Resume {
                     command: record.command.clone(),
                     directory: record.directory.clone(),
@@ -151,14 +151,14 @@ fn parts(tab: &Tab) -> Parts<'_> {
     (
         tab.id,
         tab.name.as_deref(),
-        tab.known_directory.as_deref(),
-        tab.claude_session.as_deref(),
+        tab.pane.known_directory.as_deref(),
+        tab.pane.claude_session.as_deref(),
         kept_resume(tab),
     )
 }
 
 fn kept_resume(tab: &Tab) -> Option<(&Record, u32)> {
-    let records = tab.records.as_ref()?;
+    let records = tab.pane.records.as_ref()?;
     Some((records.record()?, records.user()))
 }
 
