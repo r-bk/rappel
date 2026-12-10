@@ -2,7 +2,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{configure, lavapipe, logs, session, sizes, start_with, wait_for_hotkey};
+use common::{configure, lavapipe, logs, session, shown_size, sizes, start_with, wait_for_hotkey};
 use rappel_harness::Session;
 
 const KEY_LEFTCTRL: u32 = 29;
@@ -35,11 +35,9 @@ fn makes_room_for_the_system_monitor_panel() {
         ("SIZES", path.clone().into()),
     ];
     let mut rappel = start_with(&mut session, &[], vars);
-    let first = session
-        .wait_for("the shell to record its size", |_| {
-            Ok(sizes(&path).first().copied())
-        })
-        .unwrap();
+    // The hidden start begins the shell at a grid estimated from the whole
+    // monitor, and the first show gives it the grid of the band.
+    let first = shown_size(&mut session, &path);
     wait_for_hotkey(&mut session, &mut rappel);
     // The key shows the panel between the top edge and the terminal,
     // which loses rows and keeps its columns.

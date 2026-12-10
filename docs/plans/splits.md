@@ -131,7 +131,10 @@ One pull request, with each step a commit of its own.
     Claude Code session. A pane that cannot start leaves the splits, as
     a closed one does. Vision 5.3 and 16, the printed defaults and
     `docs/claude.md` follow.
-12. **changelog: record splits.**
+12. **app: test grid changes against the grid of the shown band.** The
+    tests that follow the grid of the shell took the first size that it
+    recorded, which could still be the grid estimated at a hidden start.
+13. **changelog: record splits.**
 
 ## Decisions and their reasons
 
