@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 use common::{
     Band, changed, close, configure, default_band, lavapipe, logged_line, logs, rgb, session,
-    sizes, start_with, wait_for_hotkey,
+    shown_size, sizes, start_with, wait_for_hotkey,
 };
 use rappel_harness::{Area, Session};
 
@@ -366,12 +366,10 @@ fn follows_the_font_and_the_text_size() {
         ("SIZES", path.clone().into()),
     ];
     let mut rappel = start_with(&mut session, &[], vars);
-    // The shell starts in the grid of Ubuntu Mono 13.
-    let first = session
-        .wait_for("the shell to record its size", |_| {
-            Ok(sizes(&path).first().copied())
-        })
-        .unwrap();
+    // The hidden start begins the shell at a grid estimated from the whole
+    // monitor, and the first show gives it the grid of the band in Ubuntu
+    // Mono 13.
+    let first = shown_size(&mut session, &path);
     // Wait until rappel has bound its hotkey, before a setting changes.
     wait_for_hotkey(&mut session, &mut rappel);
     // The font at twice its size gives the grid fewer than 60% of its rows

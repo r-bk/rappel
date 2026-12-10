@@ -187,6 +187,27 @@ pub fn sizes(path: &Path) -> Vec<(u32, u32)> {
         .collect()
 }
 
+pub fn shown_size(session: &mut Session, path: &Path) -> (u32, u32) {
+    session
+        .wait_for("the shell to take the grid of the shown band", |session| {
+            let grid = shown_grid(session.dir());
+            Ok(grid.filter(|grid| sizes(path).last() == Some(grid)))
+        })
+        .unwrap()
+}
+
+fn shown_grid(dir: &Path) -> Option<(u32, u32)> {
+    let log = fs::read_to_string(dir.join("log/rappel")).ok()?;
+    let line = log
+        .lines()
+        .find(|line| line.contains("the panes take the grids of their areas in a new grid"))?;
+    let field = |name: &str| {
+        line.split(' ')
+            .find_map(|part| part.strip_prefix(name)?.parse().ok())
+    };
+    Some((field("rows=")?, field("cols=")?))
+}
+
 pub fn work_area(session: &Session) -> [i32; 4] {
     session
         .eval(
