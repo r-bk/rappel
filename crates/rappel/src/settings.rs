@@ -120,8 +120,8 @@ appearance {
 // #true hides the band when another window takes the focus.
 hide-on-focus-loss #false
 
-// #true asks before closing a tab in which a program runs, and before a
-// quit or a restart ends such a program.
+// #true asks before closing a pane or a tab in which a program runs, and
+// before a quit or a restart ends such a program.
 confirm-close #true
 
 // #true posts a desktop notification when a tab rings the bell while

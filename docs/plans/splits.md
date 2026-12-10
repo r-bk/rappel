@@ -186,7 +186,7 @@ One pull request, with each step a commit of its own.
 - [x] Splits
 - [x] Focus
 - [x] Resizing
-- [ ] Asking before closing
+- [x] Asking before closing
 - [ ] Marks and notifications
 - [ ] Kept in the store
 - [ ] Restored

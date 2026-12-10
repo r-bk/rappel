@@ -15,6 +15,12 @@ use crate::{
 const UNTITLED: &str = "Terminal";
 const LOCALHOST: &str = "localhost";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Owner {
+    pub tab: TabId,
+    pub pane: u32,
+}
+
 pub struct Tab {
     pub id: TabId,
     pub name: Option<String>,
