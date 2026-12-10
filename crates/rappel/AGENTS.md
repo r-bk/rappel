@@ -25,9 +25,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   starts hidden through its service file, and fails when the bus starts
   none. The resident holds its `Name` from the start of the main loop and
   drops it first when the loop ends, so the name is free before the slow
-  teardown. `Quit` returns from the main loop, unless a busy tab makes it
+  teardown. `Quit` returns from the main loop, unless a busy pane makes it
   ask first, and the closed PTY ends the shell. `Restart` does the same,
-  but leaves the tab of its caller out of the question, the tab whose
+  but leaves the pane of its caller out of the question, the pane whose
   shell has the terminal of the process that the bus reports for the call,
   and keeps the `Name` (`Name::keep`) while rappel exits with status 75,
   which the user unit counts as a success that starts rappel again. A
@@ -294,25 +294,25 @@ The binary (vision 6.1): it wires the library crates together. The root
   from where it is when the turn reverses, and the tab bar takes the turn
   of each frame. With reduced motion or the animations off, the motions of
   `Moves` take their end at once.
-- rappel asks before it ends the programs of busy tabs (`closing.rs`),
-  unless `confirm-close` is off. A tab is busy when the foreground process
+- rappel asks before it ends the programs of busy panes (`closing.rs`),
+  unless `confirm-close` is off. A pane is busy when the foreground process
   group of its terminal, the eighth field of the `stat` of its shell in
   `/proc`, is not the shell's and the program that leads it is not a
   shell: one that Ptyxis knows by name, or a line of `/etc/shells`
   (`busy.rs`). rappel reads `/proc`, since the IO thread owns the master,
   and a copy of it would keep the shell from its hangup. Closing a busy
-  tab asks, from the keys, the middle button and the menu of a tab, and so
-  do `Quit`, from D-Bus or the top-bar icon, and closing the window of
-  window mode, from its close button or a close request, while any tab is
-  busy. A `Quit` that asks replies at once and keeps the name
+  pane or tab asks, from the keys, the middle button and the menu of a
+  tab, and so do `Quit`, from D-Bus or the top-bar icon, and closing the
+  window of window mode, from its close button or a close request, while
+  any pane is busy. A `Quit` that asks replies at once and keeps the name
   (`Reply::stay`), and shows the band with the token of the call; Close
   then ends rappel, which gives up the name as it ends. A `Quit` that does
   not ask gives up the name before the reply (`Reply::quit`). The question
-  lists the command line and the process group of each busy tab, as
+  lists the command line and the process group of each busy pane, as
   Ptyxis's dialog does, and offers Cancel and Close, or Close All for
   several. It shows over the band, takes every key and the pointer, and
   closes the tab list, the menu and the field of a name. A hide of the
-  band cancels it, and a busy tab that closes meanwhile leaves it, which
+  band cancels it, and a busy pane that closes meanwhile leaves it, which
   goes with the last one. The end of the session stops the user unit with
   SIGTERM, which ends rappel without asking.
 - The band keeps its tabs in `rappel-store` (`session.rs`), unless

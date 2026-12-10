@@ -209,8 +209,9 @@ Tabs behave like Guake's and look like Google Chrome's:
   - The title of a tab is its name, otherwise the title of its focused
     pane, as in WezTerm
     ([format-tab-title.md](https://github.com/wezterm/wezterm/blob/ad44b159c21e321b9a5854ee680fb6a9415f3b9b/docs/config/lua/window-events/format-tab-title.md)).
-- Closing a tab, or quitting, while a foreground process runs asks first.
-  `confirm-close #false` turns this off.
+- Closing a pane or a tab, or quitting, while a foreground process runs
+  in a pane that would close asks first, and the question names each
+  such pane. `confirm-close #false` turns this off.
 - Tabs come back after a restart, with their names and working directories.
   `restore-tabs #false` turns this off.
 - With `resume-claude-sessions-on-start #true`, a restored tab that ran
@@ -1459,8 +1460,8 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel quit` quits the resident rappel
   - `rappel restart` quits the resident rappel so that its user unit starts
     it again, hidden, with the tabs restored, for example after
-    `cargo xtask install-dev`. It asks first when a tab other than its own
-    is busy, and starts rappel hidden when none runs, as `systemctl
+    `cargo xtask install-dev`. It asks first when a pane other than its
+    own is busy, and starts rappel hidden when none runs, as `systemctl
     restart` starts a unit that does not run
   - `rappel run --window` opens a normal window, in a process of its own
   - `rappel run --config <path>` reads its settings from that file

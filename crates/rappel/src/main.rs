@@ -71,7 +71,7 @@ use crate::{
     },
     blink::Blink,
     clicks::TabClicks,
-    closing::{Answer, Closer, Closing, busy_tabs},
+    closing::{Answer, Closer, Closing, busy_panes},
     errors::{CommandError, Error, kind::*},
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, Panel, REACH, padded},
@@ -88,7 +88,7 @@ use crate::{
     settings::{DEFAULTS, FontSetting, Settings},
     strip::{Action, Strip},
     sysmon::SystemMonitor,
-    tab::Tab,
+    tab::{Owner, Tab},
     tips::TabTips,
     toggle::{Effect, Motion, Toggle},
 };
@@ -154,7 +154,7 @@ enum TabAction {
     Menu(usize, (i32, i32)),
     Rename(usize),
     Split(Direction),
-    ClosePane,
+    ClosePane { index: usize, pid: u32, asked: bool },
     Focus(Side),
 }
 
@@ -708,7 +708,7 @@ fn run(
                     }
                 }
                 Event::Close if window => {
-                    let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
+                    let busy = busy_panes(&tabs, |_, _| settings.confirm_close);
                     if !closer.ask(Closing::Window, busy, false) {
                         return Ok(Ending::Exit);
                     }
@@ -922,7 +922,7 @@ fn run(
                     }
                 }
                 Event::Quit { token, reply } => {
-                    let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
+                    let busy = busy_panes(&tabs, |_, _| settings.confirm_close);
                     if !closer.ask(Closing::Quit, busy, false) {
                         tracing::info!("rappel quits, as asked");
                         keep_tabs(
@@ -951,10 +951,10 @@ fn run(
                     reply,
                     caller,
                 } => {
-                    let own = caller.and_then(|caller| own_tab(&tabs, caller));
-                    let asked =
-                        places(&tabs, settings.confirm_close).filter(|&place| Some(place) != own);
-                    let busy = busy_tabs(&tabs, asked);
+                    let own = caller.and_then(|caller| own_pane(&tabs, caller));
+                    let busy = busy_panes(&tabs, |_, pane| {
+                        settings.confirm_close && Some(pane.pid) != own
+                    });
                     if !closer.ask(Closing::Restart, busy, false) {
                         tracing::info!(own = own.is_some(), "rappel restarts, as asked");
                         keep_tabs(
@@ -969,7 +969,7 @@ fn run(
                         return Ok(finish(Ending::Restart, name));
                     }
                     tracing::info!(
-                        "a program runs in another tab, so rappel asks before it restarts"
+                        "a program runs in another pane, so rappel asks before it restarts"
                     );
                     if let Some(reply) = reply {
                         reply.stay();
@@ -1188,7 +1188,11 @@ fn run(
                                 actions.push(TabAction::Split(Direction::Right));
                             }
                             Binding::SplitDown => actions.push(TabAction::Split(Direction::Down)),
-                            Binding::ClosePane => actions.push(TabAction::ClosePane),
+                            Binding::ClosePane => actions.push(TabAction::ClosePane {
+                                index: active,
+                                pid: tabs[active].pane().pid,
+                                asked: false,
+                            }),
                             Binding::FocusPaneLeft => actions.push(TabAction::Focus(Side::Left)),
                             Binding::FocusPaneRight => actions.push(TabAction::Focus(Side::Right)),
                             Binding::FocusPaneUp => actions.push(TabAction::Focus(Side::Up)),
@@ -1524,7 +1528,7 @@ fn run(
                             Some(Action::Click(Control::Minimize)) => platform.minimize(),
                             Some(Action::Click(Control::Maximize)) => platform.toggle_maximized(),
                             Some(Action::Click(Control::Close)) => {
-                                let busy = busy_tabs(&tabs, places(&tabs, settings.confirm_close));
+                                let busy = busy_panes(&tabs, |_, _| settings.confirm_close);
                                 if !closer.ask(Closing::Window, busy, false) {
                                     return Ok(Ending::Exit);
                                 }
@@ -2054,7 +2058,7 @@ fn run(
                 TabAction::Close { index, asked } if index < count => {
                     let busy = match asked || !settings.confirm_close {
                         true => Vec::new(),
-                        false => busy_tabs(&tabs, [index]),
+                        false => busy_panes(&tabs, |place, _| place == index),
                     };
                     if closer.ask(Closing::Tab(tabs[index].id), busy, keyed) {
                         tracing::info!(
@@ -2173,23 +2177,49 @@ fn run(
                     }
                     None
                 }
-                TabAction::ClosePane => {
-                    if tabs[active].panes.len() < 2 {
-                        actions.push(TabAction::Close {
-                            index: active,
-                            asked: false,
-                        });
+                TabAction::ClosePane { index, pid, asked } => {
+                    let Some(at) = tabs
+                        .get(index)
+                        .and_then(|tab| tab.panes.iter().position(|pane| pane.pid == pid))
+                    else {
+                        continue;
+                    };
+                    if tabs[index].panes.len() < 2 {
+                        actions.push(TabAction::Close { index, asked });
                         pending = true;
                         continue;
                     }
-                    finder.close(&tabs);
-                    let tab = &mut tabs[active];
-                    tab.remove(tab.focused);
-                    tab.show(focused, visible);
+                    let busy = match asked || !settings.confirm_close {
+                        true => Vec::new(),
+                        false => busy_panes(&tabs, |place, pane| place == index && pane.pid == pid),
+                    };
+                    let owner = Owner {
+                        tab: tabs[index].id,
+                        pane: pid,
+                    };
+                    if closer.ask(Closing::Pane(owner), busy, keyed) {
+                        tracing::info!(
+                            "a program runs in the pane, so rappel asks before it closes the pane"
+                        );
+                        pending = true;
+                        continue;
+                    }
+                    let moved = at == tabs[index].focused;
+                    if index == active && moved {
+                        finder.close(&tabs);
+                    }
+                    let tab = &mut tabs[index];
+                    let pointed = pointer.pane() == Some(pid);
+                    tab.remove(at);
                     if let Some(frame) = frame {
                         fit(tab, frame, fonts.cell(frame.scale)?);
                     }
-                    shown_tab(tab, window, &mut platform, (&mut pointer, chrome, &linker));
+                    if index == active {
+                        tab.show(focused, visible);
+                        if moved || pointed {
+                            shown_tab(tab, window, &mut platform, (&mut pointer, chrome, &linker));
+                        }
+                    }
                     pending = true;
                     None
                 }
@@ -2309,7 +2339,11 @@ fn run(
         }
         pending |= moves.turn_to(listing, now);
         let gone = |id: TabId| !tabs.iter().any(|tab| tab.id == id);
-        pending |= closer.forget(|id| !gone(id));
+        pending |= closer.forget(|owner| {
+            tabs.iter().any(|tab| {
+                tab.id == owner.tab && tab.panes.iter().any(|pane| pane.pid == owner.pane)
+            })
+        });
         if menu_tab.is_some_and(gone) || naming.is_some_and(gone) {
             menu_tab = None;
             naming = None;
@@ -2929,8 +2963,21 @@ fn answer(
     actions: &mut Vec<TabAction>,
 ) -> Option<Ending> {
     let place = |id: TabId| tabs.iter().position(|tab| tab.id == id);
-    match closer.answer(response, place) {
-        Answer::Close(index) => actions.push(TabAction::Close { index, asked: true }),
+    match closer.answer(response) {
+        Answer::Close(id) => {
+            if let Some(index) = place(id) {
+                actions.push(TabAction::Close { index, asked: true });
+            }
+        }
+        Answer::ClosePane(owner) => {
+            if let Some(index) = place(owner.tab) {
+                actions.push(TabAction::ClosePane {
+                    index,
+                    pid: owner.pane,
+                    asked: true,
+                });
+            }
+        }
         Answer::Quit => {
             tracing::info!("rappel quits, as the user confirmed");
             return Some(Ending::Exit);
@@ -2963,20 +3010,12 @@ fn stepping(tabs: &[Tab]) -> bool {
     tabs.iter().any(|tab| tab.pane().marks.mark().steps())
 }
 
-fn own_tab(tabs: &[Tab], caller: u32) -> Option<usize> {
+fn own_pane(tabs: &[Tab], caller: u32) -> Option<u32> {
     let terminal = busy::terminal(caller)?;
-    tabs.iter().position(|tab| {
-        tab.panes
-            .iter()
-            .any(|pane| busy::terminal(pane.pid) == Some(terminal))
-    })
-}
-
-fn places(tabs: &[Tab], confirm: bool) -> std::ops::Range<usize> {
-    match confirm {
-        true => 0..tabs.len(),
-        false => 0..0,
-    }
+    tabs.iter()
+        .flat_map(|tab| &tab.panes)
+        .find(|pane| busy::terminal(pane.pid) == Some(terminal))
+        .map(|pane| pane.pid)
 }
 
 fn window_title(tab: &Tab) -> &str {
