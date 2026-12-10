@@ -10,40 +10,41 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   `rappel-sysmon`, and later `rappel-config` (vision 6.2).
 - The scene is in device pixels. Colors are straight, not premultiplied;
   `rappel-render` premultiplies them.
-- The scene holds rows, each with its top and the id of its row in the
-  snapshot, which stays the same while the row scrolls. What a row holds
-  is placed from its top, so that a scrolled row keeps its content. Only
-  the images and the cursor shapes lie outside the rows. The offset of
-  the scene moves the rows, the images and the cursor shapes up, and its
-  area clips them, so that `rappel-render` applies both without the rows
-  changing. The strips of
-  the scene are rows that neither touches, drawn over the terminal. A
-  body, when the scene has one, is the only part that its background
-  covers, as the window of window mode inside its margin. The frame of a
-  window, when the scene has one, gives the box of the window, the radius
-  of its corners, its shadows and the outline inside its edge, all in
-  device pixels, which `rappel-render` draws over everything else. The
-  corners of a row, quarters of a disc or the rest of their box, and then
-  its rings, parts of the band inside a circle, are drawn after its
-  fills, so a view that needs a fill over a corner or a ring puts it in a
-  row of its own.
+- The scene holds terminals, and a terminal holds rows, each with its top
+  and the id of its row in the snapshot, which stays the same while the row
+  scrolls. What a row holds is placed from its top, so that a scrolled row
+  keeps its content. Only the images and the cursor shapes lie outside the
+  rows. The offset of a terminal moves its rows, images and cursor shapes
+  up, and its area clips them, so that `rappel-render` applies both without
+  the rows changing. Each terminal view takes a key of its own from a
+  counter, which its terminal carries, since the rows of two terminals can
+  share their ids. The strips of the scene are rows that no offset or area
+  touches, drawn over the terminals. A body, when the scene has one, is the
+  only part that its background covers, as the window of window mode inside
+  its margin. The frame of a window, when the scene has one, gives the box
+  of the window, the radius of its corners, its shadows and the outline
+  inside its edge, all in device pixels, which `rappel-render` draws over
+  everything else. The corners of a row, quarters of a disc or the rest of
+  their box, and then its rings, parts of the band inside a circle, are
+  drawn after its fills, so a view that needs a fill over a corner or a
+  ring puts it in a row of its own.
 - The terminal view lays the terminal out at the place in the scene that
-  the binary gives it. It gives the scene the fraction of a row by which
-  the view moves its rows up, rounded to whole device pixels by
+  the binary gives it. It gives its terminal the fraction of a row by
+  which the view moves its rows up, rounded to whole device pixels by
   `row_offset`, and the area of the rows that fit that place, at least
   one, across its whole width: nothing reaches the strip below the last
   row, while a glyph may still reach into the strip at the right.
 - A row that is not damaged holds what it held in the last scene with its
-  id. The terminal view keeps the layout and the glyphs of each row by its
-  id, and lays out again only the rows that the snapshot marks damaged, the
-  rows that a block cursor enters or leaves, as it does when it blinks, the
-  rows with a selection when the focus changes, and every row when the
-  scale, the cell metrics, reverse video, the left of its place, the theme
-  or the fonts change, and when the binary asks with `lay_out_again`, as
-  it does when it shows another tab, whose rows have the same ids. A move
-  of its place up or down changes only the tops. It reads the damage of
-  each snapshot only once, so it must see every snapshot taken into the
-  same `Snapshot`. The binary gives it the phase of the blinking with
+  id in its terminal. The terminal view keeps the layout and the glyphs of
+  each row by its id, and lays out again only the rows that the snapshot
+  marks damaged, the rows that a block cursor enters or leaves, as it does
+  when it blinks, the rows with a selection when the focus changes, and
+  every row when the scale, the cell metrics, reverse video, the left of
+  its place, the theme or the fonts change, and when the binary asks with
+  `lay_out_again`, as it does when it shows another tab. A move of its
+  place up or down changes only the tops. It reads the damage of each
+  snapshot only once, so it must see every snapshot taken into the same
+  `Snapshot`. The binary gives it the phase of the blinking with
   `set_cursor_shown`: in the off phase a focused cursor is not drawn, and
   the hollow box of an unfocused one still is.
 - The terminal view lays out the images of the snapshot in its order, at

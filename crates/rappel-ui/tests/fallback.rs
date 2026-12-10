@@ -88,7 +88,7 @@ fn check() {
             .scene(&snapshot, &mut fonts, scale, size, place)
             .unwrap();
         // The two emoji come in color from the font for emoji.
-        let colored = (scene.rows.iter())
+        let colored = (scene.terminals[0].rows.iter())
             .flat_map(|row| row.glyphs)
             .filter(|glyph| glyph.bitmap.format == Format::Color)
             .count();
@@ -121,7 +121,7 @@ fn paint(scene: &Scene) -> Image {
         height,
         data: [background.r, background.g, background.b].repeat(width * height),
     };
-    for row in &scene.rows {
+    for row in &scene.terminals[0].rows {
         assert!(row.backgrounds.is_empty() && row.decorations.is_empty());
         for glyph in row.glyphs {
             blend(&mut image, glyph, row.y);

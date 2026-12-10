@@ -43,12 +43,17 @@ pub(crate) struct Held {
 #[derive(Default)]
 pub(crate) struct Draws {
     pub(crate) body: Runs,
-    pub(crate) rows: Runs,
-    pub(crate) cursor: Range<u32>,
-    pub(crate) clip: [u32; 4],
+    pub(crate) terminals: Vec<TerminalDraws>,
     pub(crate) strips: Runs,
     pub(crate) popup: Runs,
     pub(crate) frame: [u32; 2],
+}
+
+#[derive(Default)]
+pub(crate) struct TerminalDraws {
+    pub(crate) rows: Runs,
+    pub(crate) cursor: Range<u32>,
+    pub(crate) clip: [u32; 4],
 }
 
 #[derive(Default)]
@@ -144,7 +149,7 @@ impl Slots {
         Slots {
             buffer: slot_buffer(device, FIRST_SLOTS),
             capacity: FIRST_SLOTS,
-            tops: vec![0.0],
+            tops: Vec::new(),
             free: Vec::new(),
         }
     }
@@ -154,7 +159,7 @@ impl Slots {
     }
 
     pub(crate) fn clear(&mut self) {
-        self.tops.truncate(1);
+        self.tops.clear();
         self.free.clear();
     }
 

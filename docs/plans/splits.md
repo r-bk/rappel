@@ -176,7 +176,7 @@ One pull request, with each step a commit of its own.
 ## Progress
 
 - [x] Plan
-- [ ] Several terminals in one frame
+- [x] Several terminals in one frame
 - [ ] Panes
 - [ ] A shown tab laid out as it is
 - [ ] Splits

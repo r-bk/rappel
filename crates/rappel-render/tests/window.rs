@@ -14,7 +14,7 @@ use rappel_render::{
     Correction, Instance, Presented, Renderer, RendererOptions, WindowRenderer, errors::kind::*,
 };
 use rappel_text::{Bitmap, Format};
-use rappel_ui::{Glyph, Rgba, Row, Scene};
+use rappel_ui::{Area, Glyph, Rgba, Row, Scene, Terminal};
 use rappel_unsafe::WaylandSurfaceHandle;
 use wayland_client::{
     Connection, EventQueue, QueueHandle, delegate_noop,
@@ -393,22 +393,30 @@ fn scene(width: u32, height: u32, glyphs: &[Glyph]) -> Scene<'_> {
         frame: None,
         opacity: 1.0,
         zoom: 1.0,
-        offset: 0,
-        area: None,
-        rows: vec![Row {
-            id: 0,
-            y: 0,
-            damaged: true,
-            backgrounds: &[],
-            corners: &[],
-            rings: &[],
-            glyphs,
-            decorations: &[],
-            graphs: &[],
-            samples: &[],
+        terminals: vec![Terminal {
+            key: 0,
+            area: Area {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+            offset: 0,
+            rows: vec![Row {
+                id: 0,
+                y: 0,
+                damaged: true,
+                backgrounds: &[],
+                corners: &[],
+                rings: &[],
+                glyphs,
+                decorations: &[],
+                graphs: &[],
+                samples: &[],
+            }],
+            images: &[],
+            cursor: &[],
         }],
-        images: &[],
-        cursor: &[],
         strips: Vec::new(),
         popup: None,
     }

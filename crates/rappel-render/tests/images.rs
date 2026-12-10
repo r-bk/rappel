@@ -87,11 +87,19 @@ fn scene<'a>((width, height): (u32, u32), background: Rgba, images: &'a [Image])
         frame: None,
         opacity: 1.0,
         zoom: 1.0,
-        offset: 0,
-        area: None,
-        rows: Vec::new(),
-        images,
-        cursor: &[],
+        terminals: vec![rappel_ui::Terminal {
+            key: 0,
+            area: Area {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+            offset: 0,
+            rows: Vec::new(),
+            images,
+            cursor: &[],
+        }],
         strips: Vec::new(),
         popup: None,
     }
@@ -198,7 +206,7 @@ fn draws_images_between_the_passes_of_the_rows() {
     }];
     let cursor = [rect(13, 1, WHITE)];
     let mut scene = scene((16, 2), DARK, &images);
-    scene.rows = vec![Row {
+    scene.terminals[0].rows = vec![Row {
         id: 0,
         y: 0,
         damaged: true,
@@ -210,7 +218,7 @@ fn draws_images_between_the_passes_of_the_rows() {
         graphs: &[],
         samples: &[],
     }];
-    scene.cursor = &cursor;
+    scene.terminals[0].cursor = &cursor;
     let frame = renderer().draw(&scene).unwrap();
     // The background covers the first image, the second covers the
     // background, the underline covers the third, and the fourth covers the
@@ -241,19 +249,64 @@ fn moves_images_by_the_offset_and_clips_them_to_the_area() {
         ImageLayer::OverText,
     )];
     let mut scene = scene((4, 4), DARK, &images);
-    scene.offset = 1;
-    scene.area = Some(Area {
+    scene.terminals[0].offset = 1;
+    scene.terminals[0].area = Area {
         x: 0,
         y: 0,
         width: 4,
         height: 2,
-    });
+    };
     let frame = renderer().draw(&scene).unwrap();
     // The red half shows on the second line, and the green one, which
     // moved below the area, does not.
     assert_eq!(pixel(&frame, 0, 0), [0x30, 0x30, 0x30, 255]);
     assert_eq!(pixel(&frame, 0, 1), RED);
     assert_eq!(pixel(&frame, 0, 2), [0x30, 0x30, 0x30, 255]);
+}
+
+// Exercises the images of several terminals in one frame.
+// Simulates two panes side by side, each with an image as large as the
+// frame: a red one in the left pane, and a green one in the right pane,
+// which is scrolled one pixel up.
+#[test]
+fn draws_the_images_of_each_terminal_inside_its_own_area() {
+    // Give each pane an image over the whole frame.
+    let red = pixels(1, 1, &RED);
+    let green = pixels(1, 1, &[0, 255, 0, 255]);
+    let left = [image(&red, whole(&red), (0, 0, 4, 2), ImageLayer::OverText)];
+    let right = [image(
+        &green,
+        whole(&green),
+        (0, 0, 4, 2),
+        ImageLayer::OverText,
+    )];
+    let mut scene = scene((4, 2), DARK, &left);
+    let half = |x| Area {
+        x,
+        y: 0,
+        width: 2,
+        height: 2,
+    };
+    scene.terminals[0].area = half(0);
+    scene.terminals.push(rappel_ui::Terminal {
+        key: 1,
+        area: half(2),
+        offset: 1,
+        rows: Vec::new(),
+        images: &right,
+        cursor: &[],
+    });
+    let frame = renderer().draw(&scene).unwrap();
+    // The red image fills the left half, and the green one only the top
+    // line of the right half, since the scroll moves it up one line.
+    for y in 0..2 {
+        assert_eq!(pixel(&frame, 0, y), RED);
+        assert_eq!(pixel(&frame, 1, y), RED);
+    }
+    assert_eq!(pixel(&frame, 2, 0), [0, 255, 0, 255]);
+    assert_eq!(pixel(&frame, 3, 0), [0, 255, 0, 255]);
+    assert_eq!(pixel(&frame, 2, 1), [0x30, 0x30, 0x30, 255]);
+    assert_eq!(pixel(&frame, 3, 1), [0x30, 0x30, 0x30, 255]);
 }
 
 // Exercises the opacity of a scene on images.

@@ -10,6 +10,7 @@ use std::{
 use rappel_text::{Bitmap, Format, GlyphKey};
 use rappel_ui::{
     Area, Corner, Decoration, ImageLayer, LineStyle, Quadrant, Rect, Rgba, Ring, Row, Scene,
+    Terminal,
 };
 
 use crate::{
@@ -31,7 +32,6 @@ const FIRST_COLOR_ATLAS_SIZE: u32 = 256;
 const MAX_ATLAS_SIZE: u32 = 4096;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const INSTANCE_STRIDE: u64 = (INSTANCE_WORDS * 4) as u64;
-const CURSOR_SLOT: u32 = 0;
 const FILL: u32 = 0;
 const DOUBLE: u32 = 1;
 const CURLY: u32 = 2;
@@ -122,7 +122,7 @@ pub struct Renderer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Part {
     Body,
-    Terminal,
+    Terminal(u64),
     Strip,
     Popup,
 }
@@ -149,6 +149,7 @@ pub(crate) struct Gpu {
     slots: Slots,
     held: HashMap<(Part, u64), Held>,
     once: Vec<Held>,
+    cursors: Vec<u32>,
     frame: u64,
     body: Option<(Area, Rgba)>,
     target_format: wgpu::TextureFormat,
@@ -314,6 +315,7 @@ impl Gpu {
             slots,
             held: HashMap::new(),
             once: Vec::new(),
+            cursors: Vec::new(),
             frame: 0,
             body: None,
             target_format: target,
@@ -352,19 +354,19 @@ impl Gpu {
             }
         };
         let cursor = &mut self.shapes.cursor;
-        cursor.clear(&self.device, scene.cursor.len());
+        let rects = scene.terminals.iter().map(|terminal| terminal.cursor.len());
+        cursor.clear(&self.device, rects.sum());
         cursor.begin();
-        for rect in scene.cursor {
-            push_shape(
-                cursor,
-                rect_bounds(rect),
-                rect.color,
-                (FILL, 0),
-                CURSOR_SLOT,
-            );
+        for (terminal, drawn) in scene.terminals.iter().zip(&mut draws.terminals) {
+            let slot = self.slots.take(shift(terminal));
+            self.cursors.push(slot);
+            let start = cursor.len();
+            for rect in terminal.cursor {
+                push_shape(cursor, rect_bounds(rect), rect.color, (FILL, 0), slot);
+            }
+            drawn.cursor = start..cursor.len();
+            drawn.clip = clip(terminal, (scene.width, scene.height));
         }
-        draws.cursor = 0..cursor.len();
-        draws.clip = clip(scene);
         draws.frame = [scene.width, scene.height];
         self.frames.prepare(
             &self.device,
@@ -372,7 +374,6 @@ impl Gpu {
             scene.frame.as_ref(),
             scene.popup.as_ref().map(|popup| &popup.frame),
         );
-        self.slots.set(CURSOR_SLOT, shift(scene));
         for layer in [
             &self.gray.layer,
             &self.shapes.under,
@@ -391,13 +392,16 @@ impl Gpu {
             let buffers = (&self.globals, self.slots.buffer());
             graphs.upload(&self.device, &self.queue, buffers);
         }
-        if !scene.images.is_empty() && self.images.is_none() {
+        let pictured = scene
+            .terminals
+            .iter()
+            .any(|terminal| !terminal.images.is_empty());
+        if pictured && self.images.is_none() {
             self.images = Some(Images::new(&self.device, self.target_format));
         }
         if let Some(images) = self.images.as_mut() {
             let gpu = (&self.device, &self.queue);
-            let limits = (shift(scene), self.max_size);
-            images.prepare(gpu, &self.globals, scene.images, limits);
+            images.prepare(gpu, &self.globals, &scene.terminals, self.max_size);
         }
         let ratios = self.correction.ratios();
         let globals: [f32; GLOBALS_FLOATS] = [
@@ -424,6 +428,9 @@ impl Gpu {
         }
         for held in self.once.drain(..) {
             self.slots.give(held.slot);
+        }
+        for slot in self.cursors.drain(..) {
+            self.slots.give(slot);
         }
         if full {
             self.held.clear();
@@ -461,12 +468,25 @@ impl Gpu {
             graphs: &[],
             samples: &[],
         });
-        let parts = [
-            (Part::Body, body_row.as_slice(), 0, &mut draws.body),
-            (Part::Terminal, &scene.rows, shift(scene), &mut draws.rows),
-            (Part::Strip, &scene.strips, 0, &mut draws.strips),
-            (Part::Popup, popup_rows(scene), 0, &mut draws.popup),
-        ];
+        draws
+            .terminals
+            .resize_with(scene.terminals.len(), Default::default);
+        let terminals = scene.terminals.iter().zip(&mut draws.terminals);
+        let parts = [(Part::Body, body_row.as_slice(), 0, &mut draws.body)]
+            .into_iter()
+            .chain(terminals.map(|(terminal, drawn)| {
+                let part = Part::Terminal(terminal.key);
+                (
+                    part,
+                    terminal.rows.as_slice(),
+                    shift(terminal),
+                    &mut drawn.rows,
+                )
+            }))
+            .chain([
+                (Part::Strip, scene.strips.as_slice(), 0, &mut draws.strips),
+                (Part::Popup, popup_rows(scene), 0, &mut draws.popup),
+            ]);
         for (part, rows, shift, runs) in parts {
             if !self.place_rows(part, rows, shift, full, runs)? {
                 return Ok(None);
@@ -653,8 +673,11 @@ impl Gpu {
     }
 
     fn clear_layers(&mut self, scene: &Scene) -> Result<(), Error> {
-        let mut counts = Counts::of(&scene.rows)
-            .and(Counts::of(&scene.strips))
+        let terminals = scene.terminals.iter();
+        let mut counts = terminals
+            .fold(Counts::of(&scene.strips), |counts, terminal| {
+                counts.and(Counts::of(&terminal.rows))
+            })
             .and(Counts::of(popup_rows(scene)));
         counts.under += usize::from(scene.body.is_some());
         let largest = [
@@ -708,8 +731,9 @@ impl Gpu {
 
     fn touch(&mut self, scene: &Scene) {
         let rows = scene
-            .rows
+            .terminals
             .iter()
+            .flat_map(|terminal| &terminal.rows)
             .chain(&scene.strips)
             .chain(popup_rows(scene));
         for glyph in rows.flat_map(|row| row.glyphs) {
@@ -804,16 +828,19 @@ impl Gpu {
                 ..Default::default()
             });
             self.draw_runs(&mut render, &draws.body);
-            let [x, y, width, height] = draws.clip;
-            if width > 0 && height > 0 {
+            for (index, terminal) in draws.terminals.iter().enumerate() {
+                let [x, y, width, height] = terminal.clip;
+                if width == 0 || height == 0 {
+                    continue;
+                }
                 render.set_scissor_rect(x, y, width, height);
-                self.draw_images(&mut render, ImageLayer::UnderBackgrounds);
-                self.draw_fills(&mut render, &draws.rows);
-                self.draw_images(&mut render, ImageLayer::UnderText);
-                self.draw_text(&mut render, &draws.rows);
-                self.draw_images(&mut render, ImageLayer::OverText);
-                self.shapes
-                    .draw(&mut render, &self.shapes.cursor, &[draws.cursor]);
+                self.draw_images(&mut render, (ImageLayer::UnderBackgrounds, index));
+                self.draw_fills(&mut render, &terminal.rows);
+                self.draw_images(&mut render, (ImageLayer::UnderText, index));
+                self.draw_text(&mut render, &terminal.rows);
+                self.draw_images(&mut render, (ImageLayer::OverText, index));
+                let cursor = [terminal.cursor.clone()];
+                self.shapes.draw(&mut render, &self.shapes.cursor, &cursor);
             }
             let [width, height] = draws.frame;
             render.set_scissor_rect(0, 0, width, height);
@@ -830,7 +857,7 @@ impl Gpu {
         self.draw_text(render, runs);
     }
 
-    fn draw_images(&self, render: &mut wgpu::RenderPass<'_>, layer: ImageLayer) {
+    fn draw_images(&self, render: &mut wgpu::RenderPass<'_>, layer: (ImageLayer, usize)) {
         if let Some(images) = &self.images {
             images.draw(render, layer);
         }
@@ -1210,22 +1237,20 @@ fn popup_rows<'a>(scene: &'a Scene) -> &'a [Row<'a>] {
     scene.popup.as_ref().map_or(&[], |popup| &popup.rows)
 }
 
-fn shift(scene: &Scene) -> i32 {
-    -i32::try_from(scene.offset).unwrap_or(i32::MAX)
+pub(crate) fn shift(terminal: &Terminal) -> i32 {
+    -i32::try_from(terminal.offset).unwrap_or(i32::MAX)
 }
 
-fn clip(scene: &Scene) -> [u32; 4] {
-    let Some(area) = scene.area else {
-        return [0, 0, scene.width, scene.height];
-    };
+fn clip(terminal: &Terminal, (width, height): (u32, u32)) -> [u32; 4] {
+    let area = terminal.area;
     let span = |start: i32, length: u32, size: u32| {
         let size = i64::from(size);
         let from = i64::from(start).clamp(0, size);
         let to = (i64::from(start) + i64::from(length)).clamp(0, size);
         (from as u32, (to - from) as u32)
     };
-    let (x, width) = span(area.x, area.width, scene.width);
-    let (y, height) = span(area.y, area.height, scene.height);
+    let (x, width) = span(area.x, area.width, width);
+    let (y, height) = span(area.y, area.height, height);
     [x, y, width, height]
 }
 
@@ -1478,6 +1503,22 @@ mod tests {
         }
     }
 
+    fn terminal(rows: Vec<Row<'_>>) -> Terminal<'_> {
+        Terminal {
+            key: 0,
+            area: Area {
+                x: 0,
+                y: 0,
+                width: 8,
+                height: 8,
+            },
+            offset: 0,
+            rows,
+            images: &[],
+            cursor: &[],
+        }
+    }
+
     fn draw(renderer: &mut Renderer, width: u32) -> Result<Frame, Error> {
         let bitmap = Bitmap {
             format: Format::Gray,
@@ -1497,37 +1538,39 @@ mod tests {
         renderer.draw(&Scene {
             width: 8,
             height: 8,
-            rows: vec![row(&[glyph])],
+            terminals: vec![terminal(vec![row(&[glyph])])],
             ..Default::default()
         })
     }
 
-    // Exercises the scissor rectangle that a frame draws in.
-    // Simulates a scene 64 by 32 px without an area, with one inside it,
-    // one that starts above and left of the frame, one that crosses its
-    // right and bottom edges, one outside it and one without a width.
+    // Exercises the scissor rectangle that a terminal draws in.
+    // Simulates a frame 64 by 32 px with a terminal as large as the frame,
+    // one inside it, one that starts above and left of the frame, one that
+    // crosses its right and bottom edges, one outside it and one without a
+    // width.
     #[test]
     fn clips_the_area_to_the_frame() {
-        let scene = |area| Scene {
-            width: 64,
-            height: 32,
-            area,
-            ..Default::default()
-        };
-        let area = |x, y, width, height| {
-            Some(Area {
+        let clipped = |x, y, width, height| {
+            let area = Area {
                 x,
                 y,
                 width,
                 height,
-            })
+            };
+            clip(
+                &Terminal {
+                    area,
+                    ..terminal(Vec::new())
+                },
+                (64, 32),
+            )
         };
-        assert_eq!(clip(&scene(None)), [0, 0, 64, 32]);
-        assert_eq!(clip(&scene(area(4, 2, 10, 20))), [4, 2, 10, 20]);
-        assert_eq!(clip(&scene(area(-4, -2, 10, 20))), [0, 0, 6, 18]);
-        assert_eq!(clip(&scene(area(60, 30, 10, 20))), [60, 30, 4, 2]);
-        assert_eq!(clip(&scene(area(70, 40, 10, 20))), [64, 32, 0, 0]);
-        assert_eq!(clip(&scene(area(4, 2, 0, 20))), [4, 2, 0, 20]);
+        assert_eq!(clipped(0, 0, 64, 32), [0, 0, 64, 32]);
+        assert_eq!(clipped(4, 2, 10, 20), [4, 2, 10, 20]);
+        assert_eq!(clipped(-4, -2, 10, 20), [0, 0, 6, 18]);
+        assert_eq!(clipped(60, 30, 10, 20), [60, 30, 4, 2]);
+        assert_eq!(clipped(70, 40, 10, 20), [64, 32, 0, 0]);
+        assert_eq!(clipped(4, 2, 0, 20), [4, 2, 0, 20]);
     }
 
     // Exercises when an atlas grows.
@@ -1587,20 +1630,22 @@ mod tests {
         let scene = |damaged: [bool; 2]| Scene {
             width: 8,
             height: 8,
-            rows: (0..2)
-                .map(|row| Row {
-                    id: row as u64,
-                    y: 4 * row as i32,
-                    damaged: damaged[row],
-                    backgrounds: &fills,
-                    corners: &[],
-                    rings: &[],
-                    glyphs: &glyphs,
-                    decorations: &[],
-                    graphs: &[],
-                    samples: &[],
-                })
-                .collect(),
+            terminals: vec![terminal(
+                (0..2)
+                    .map(|row| Row {
+                        id: row as u64,
+                        y: 4 * row as i32,
+                        damaged: damaged[row],
+                        backgrounds: &fills,
+                        corners: &[],
+                        rings: &[],
+                        glyphs: &glyphs,
+                        decorations: &[],
+                        graphs: &[],
+                        samples: &[],
+                    })
+                    .collect(),
+            )],
             ..Default::default()
         };
         let appended = |renderer: &Renderer| {
@@ -1655,7 +1700,7 @@ mod tests {
         let scene = Scene {
             width: 8,
             height: 8,
-            rows: vec![row(&glyphs)],
+            terminals: vec![terminal(vec![row(&glyphs)])],
             ..Default::default()
         };
         let error = renderer.draw(&scene).err().unwrap();

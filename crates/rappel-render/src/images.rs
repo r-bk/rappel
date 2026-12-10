@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, ops::Range};
 
-use rappel_ui::{Image, ImageLayer};
+use rappel_ui::{ImageLayer, Terminal};
 
-use crate::gpu::{floats_to_bytes, uniform_entry};
+use crate::gpu::{floats_to_bytes, shift, uniform_entry};
 
 const IMAGE_FLOATS: usize = 8;
 const IMAGES_SHADER: &str = concat!(
@@ -23,6 +23,7 @@ pub(crate) struct Images {
     capacity: usize,
     textures: HashMap<u64, Texture>,
     drawn: Vec<(u64, ImageLayer)>,
+    terminals: Vec<Range<u32>>,
     frame: u64,
 }
 
@@ -106,6 +107,7 @@ impl Images {
             capacity: 1,
             textures: HashMap::new(),
             drawn: Vec::new(),
+            terminals: Vec::new(),
             frame: 0,
         }
     }
@@ -114,13 +116,39 @@ impl Images {
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
         globals: &wgpu::Buffer,
-        images: &[Image],
-        (shift, max_size): (i32, u32),
+        terminals: &[Terminal],
+        max_size: u32,
     ) {
         self.frame += 1;
         self.drawn.clear();
-        let mut floats = Vec::with_capacity(images.len() * IMAGE_FLOATS);
-        for image in images {
+        self.terminals.clear();
+        let count: usize = terminals.iter().map(|terminal| terminal.images.len()).sum();
+        let mut floats = Vec::with_capacity(count * IMAGE_FLOATS);
+        for terminal in terminals {
+            let start = self.drawn.len() as u32;
+            self.place((device, queue), globals, (terminal, max_size), &mut floats);
+            self.terminals.push(start..self.drawn.len() as u32);
+        }
+        let frame = self.frame;
+        self.textures.retain(|_, texture| texture.frame == frame);
+        if self.drawn.len() > self.capacity {
+            self.capacity = self.drawn.len().next_power_of_two();
+            self.buffer = instance_buffer(device, self.capacity);
+        }
+        if !floats.is_empty() {
+            queue.write_buffer(&self.buffer, 0, &floats_to_bytes(&floats));
+        }
+    }
+
+    fn place(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        globals: &wgpu::Buffer,
+        (terminal, max_size): (&Terminal, u32),
+        floats: &mut Vec<f32>,
+    ) {
+        let shift = shift(terminal);
+        for image in terminal.images {
             let pixels = &*image.pixels;
             let (width, height) = (pixels.width(), pixels.height());
             if width > max_size || height > max_size || image.width == 0 || image.height == 0 {
@@ -146,20 +174,19 @@ impl Images {
             ]);
             self.drawn.push((pixels.id(), image.layer));
         }
-        let frame = self.frame;
-        self.textures.retain(|_, texture| texture.frame == frame);
-        if self.drawn.len() > self.capacity {
-            self.capacity = self.drawn.len().next_power_of_two();
-            self.buffer = instance_buffer(device, self.capacity);
-        }
-        if !floats.is_empty() {
-            queue.write_buffer(&self.buffer, 0, &floats_to_bytes(&floats));
-        }
     }
 
-    pub(crate) fn draw(&self, render: &mut wgpu::RenderPass<'_>, layer: ImageLayer) {
+    pub(crate) fn draw(
+        &self,
+        render: &mut wgpu::RenderPass<'_>,
+        (layer, terminal): (ImageLayer, usize),
+    ) {
+        let Some(range) = self.terminals.get(terminal) else {
+            return;
+        };
         let mut bound = false;
-        for (at, &(id, drawn)) in (0u32..).zip(&self.drawn) {
+        let drawn = &self.drawn[range.start as usize..range.end as usize];
+        for (at, &(id, drawn)) in (range.start..).zip(drawn) {
             let Some(texture) = self.textures.get(&id).filter(|_| drawn == layer) else {
                 continue;
             };

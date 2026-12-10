@@ -7,7 +7,7 @@ use rappel_text::{
 };
 use rappel_ui::{
     Area, Clip, Corner, Decoration, Glyph, Graph, GraphBase, GraphStyle, LineStyle, Popup,
-    Quadrant, Rect, Rgba, Ring, Row, Scene, Shadow, WindowFrame,
+    Quadrant, Rect, Rgba, Ring, Row, Scene, Shadow, Terminal, WindowFrame,
 };
 
 const ADWAITA_MONO: &str = concat!(
@@ -69,22 +69,25 @@ impl Drawing {
             frame: None,
             opacity: self.opacity,
             zoom: 1.0,
-            offset: 0,
-            area: None,
-            rows: vec![Row {
-                id: 0,
-                y: 0,
-                damaged: true,
-                backgrounds: &self.backgrounds,
-                corners: &self.corners,
-                rings: &self.rings,
-                glyphs: &self.glyphs,
-                decorations: &self.decorations,
-                graphs: &[],
-                samples: &[],
+            terminals: vec![Terminal {
+                key: 0,
+                area: whole(self.width, self.height),
+                offset: 0,
+                rows: vec![Row {
+                    id: 0,
+                    y: 0,
+                    damaged: true,
+                    backgrounds: &self.backgrounds,
+                    corners: &self.corners,
+                    rings: &self.rings,
+                    glyphs: &self.glyphs,
+                    decorations: &self.decorations,
+                    graphs: &[],
+                    samples: &[],
+                }],
+                images: &[],
+                cursor: &self.cursor,
             }],
-            images: &[],
-            cursor: &self.cursor,
             strips: Vec::new(),
             popup: None,
         }
@@ -108,8 +111,17 @@ fn band(rows: &[Content]) -> Scene<'_> {
         frame: None,
         opacity: 1.0,
         zoom: 1.0,
+        terminals: vec![terminal(rows)],
+        strips: Vec::new(),
+        popup: None,
+    }
+}
+
+fn terminal(rows: &[Content]) -> Terminal<'_> {
+    Terminal {
+        key: 0,
+        area: whole(WIDTH, HEIGHT),
         offset: 0,
-        area: None,
         rows: rows
             .iter()
             .map(|row| Row {
@@ -127,8 +139,15 @@ fn band(rows: &[Content]) -> Scene<'_> {
             .collect(),
         images: &[],
         cursor: &[],
-        strips: Vec::new(),
-        popup: None,
+    }
+}
+
+fn whole(width: u32, height: u32) -> Area {
+    Area {
+        x: 0,
+        y: 0,
+        width,
+        height,
     }
 }
 
@@ -622,18 +641,20 @@ fn reference(scene: &Scene, blend: &Blend) -> Vec<u8> {
         };
         blend_line(&mut base, scene, &fill(&rect, 0));
     }
-    let mut pixels = base.clone();
-    let shift = -(scene.offset as i32);
-    paint(&mut pixels, scene, &scene.rows, shift, blend);
-    for rect in scene.cursor {
-        blend_line(&mut pixels, scene, &fill(rect, shift));
-    }
-    if let Some(area) = scene.area {
+    let mut pixels = base;
+    for terminal in &scene.terminals {
+        let before = pixels.clone();
+        let shift = -(terminal.offset as i32);
+        paint(&mut pixels, scene, &terminal.rows, shift, blend);
+        for rect in terminal.cursor {
+            blend_line(&mut pixels, scene, &fill(rect, shift));
+        }
+        let area = terminal.area;
         let inside = |at: u32, start: i32, length: u32| {
             let at = i64::from(at);
             at >= i64::from(start) && at < i64::from(start) + i64::from(length)
         };
-        let below = base.as_chunks::<4>().0;
+        let below = before.as_chunks::<4>().0;
         for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = (i as u32 % scene.width, i as u32 / scene.width);
             if !inside(x, area.x, area.width) || !inside(y, area.y, area.height) {
@@ -1325,8 +1346,8 @@ fn draws_each_row_from_its_top() {
     drawing.decorations = vec![underline(14, 14, (10, 1), 1, LineStyle::Dotted)];
     drawing.cursor = vec![rect(24, 18, (1, 14), LIGHT)];
     let mut scene = drawing.scene();
-    let first = scene.rows[0];
-    scene.rows.push(Row {
+    let first = scene.terminals[0].rows[0];
+    scene.terminals[0].rows.push(Row {
         id: 1,
         y: 16,
         ..first
@@ -1372,7 +1393,7 @@ fn fades_the_whole_scene_by_its_opacity() {
     // The next frame keeps the row and fades all of it.
     drawing.opacity = 0.4;
     let mut faded = drawing.scene();
-    faded.rows[0].damaged = false;
+    faded.terminals[0].rows[0].damaged = false;
     let frame = renderer.draw(&faded).unwrap();
     assert_close(&frame, &drawing.scene());
     // The background keeps 40 percent of its alpha.
@@ -1572,11 +1593,15 @@ fn moves_kept_rows_by_the_offset_and_clips_them_to_the_area() {
     };
     let cursor = [rect(10, 10, (2, 10), LIGHT)];
     fn moved<'a>(rows: &'a [Content], cursor: &'a [Rect], area: Area) -> Scene<'a> {
-        Scene {
+        let terminal = Terminal {
             offset: 4,
-            area: Some(area),
+            area,
             cursor,
-            ..band(rows)
+            ..terminal(rows)
+        };
+        Scene {
+            terminals: vec![terminal],
+            ..band(&[])
         }
     }
     let cut = Area {
@@ -1610,6 +1635,76 @@ fn moves_kept_rows_by_the_offset_and_clips_them_to_the_area() {
             .iter()
             .all(|pixel| *pixel == rgba(DARK))
     );
+}
+
+// Exercises several terminals in one frame.
+// Simulates two panes side by side whose rows share their ids: the left
+// one draws where it is, the right one is scrolled by 4 px, and the fills
+// of both reach into the other half. A next frame keeps every row but
+// comes with other colors, which kept rows do not take.
+#[test]
+fn draws_each_terminal_in_its_own_area_with_its_own_rows() {
+    let left = [
+        Rgba::opaque(0xcc, 0x66, 0x66),
+        Rgba::opaque(0x4e, 0x9a, 0x06),
+    ];
+    let right = [
+        Rgba::opaque(0x81, 0xa2, 0xbe),
+        Rgba::opaque(0xf0, 0xc6, 0x74),
+    ];
+    let rgba = |color: Rgba| [color.r, color.g, color.b, color.a];
+    let rows = |fills: [Rgba; 2]| -> Vec<Content> {
+        (0..2)
+            .map(|i| content(i as u64 + 1, 10 * i as i32, fills[i], Vec::new()))
+            .collect()
+    };
+    let cursors = [rect(4, 2, (2, 8), LIGHT), rect(40, 12, (2, 8), LIGHT)];
+    fn split<'a>(panes: &'a [Vec<Content>; 2], cursors: &'a [Rect; 2]) -> Scene<'a> {
+        let half = |x: i32| Area {
+            x,
+            y: 0,
+            width: WIDTH / 2,
+            height: HEIGHT,
+        };
+        let left = Terminal {
+            key: 1,
+            area: half(0),
+            cursor: &cursors[..1],
+            ..terminal(&panes[0])
+        };
+        let right = Terminal {
+            key: 2,
+            area: half(WIDTH as i32 / 2),
+            offset: 4,
+            cursor: &cursors[1..],
+            ..terminal(&panes[1])
+        };
+        Scene {
+            terminals: vec![left, right],
+            ..band(&[])
+        }
+    }
+    let mut renderer = renderer();
+    // The first frame draws each pane inside its half, the right one with
+    // its rows and its cursor 4 px higher.
+    let first = [rows(left), rows(right)];
+    let frame = renderer.draw(&split(&first, &cursors)).unwrap();
+    assert_close(&frame, &split(&first, &cursors));
+    assert_eq!(pixel(&frame, 31, 0), rgba(left[0]));
+    assert_eq!(pixel(&frame, 32, 0), rgba(right[0]));
+    assert_eq!(pixel(&frame, 31, 10), rgba(left[1]));
+    assert_eq!(pixel(&frame, 32, 6), rgba(right[1]));
+    assert_eq!(pixel(&frame, 32, 16), rgba(DARK));
+    assert_eq!(pixel(&frame, 4, 2), rgba(LIGHT));
+    assert_eq!(pixel(&frame, 40, 8), rgba(LIGHT));
+    assert_eq!(pixel(&frame, 40, 17), rgba(DARK));
+    // The next frame keeps the rows of each pane apart.
+    let given = [
+        rows([WHITE; 2]).into_iter().map(kept).collect(),
+        rows([WHITE; 2]).into_iter().map(kept).collect(),
+    ];
+    let frame = renderer.draw(&split(&given, &cursors)).unwrap();
+    assert_close(&frame, &split(&first, &cursors));
 }
 
 // Exercises the strips of a scene.
@@ -1648,16 +1743,20 @@ fn draws_strips_where_they_are_over_the_whole_frame() {
             graphs: &[],
             samples: &[],
         };
-        Scene {
+        let terminal = Terminal {
             offset: 4,
-            area: Some(Area {
+            area: Area {
                 x: 0,
                 y: 10,
                 width: WIDTH,
                 height: 20,
-            }),
+            },
+            ..terminal(rows)
+        };
+        Scene {
+            terminals: vec![terminal],
             strips: vec![as_row(strip)],
-            ..band(rows)
+            ..band(&[])
         }
     }
     let rows = |fills: [Rgba; 2]| -> Vec<Content> {
@@ -1709,9 +1808,13 @@ fn draws_the_background_only_inside_the_body() {
             graphs: &[],
             samples: &[],
         };
+        let terminal = Terminal {
+            rows: vec![row],
+            ..terminal(&[])
+        };
         Scene {
             body: Some(body),
-            rows: vec![row],
+            terminals: vec![terminal],
             strips: vec![Row { y: 8, ..row }],
             ..band(&[])
         }
@@ -2105,17 +2208,21 @@ fn draws_the_frame_smaller_around_its_middle_at_a_zoom() {
         width,
         height,
         zoom,
-        rows: vec![Row {
-            id: 0,
-            y: 0,
-            damaged: true,
-            backgrounds: &backgrounds,
-            corners: &[],
-            rings: &[],
-            glyphs: &[],
-            decorations: &[],
-            graphs: &[],
-            samples: &[],
+        terminals: vec![Terminal {
+            area: whole(width, height),
+            rows: vec![Row {
+                id: 0,
+                y: 0,
+                damaged: true,
+                backgrounds: &backgrounds,
+                corners: &[],
+                rings: &[],
+                glyphs: &[],
+                decorations: &[],
+                graphs: &[],
+                samples: &[],
+            }],
+            ..terminal(&[])
         }],
         ..Default::default()
     };
@@ -2411,7 +2518,11 @@ fn charted<'a>((width, height): (u32, u32), background: Rgba, rows: Vec<Row<'a>>
         width,
         height,
         background,
-        rows,
+        terminals: vec![Terminal {
+            area: whole(width, height),
+            rows,
+            ..terminal(&[])
+        }],
         ..Default::default()
     }
 }
