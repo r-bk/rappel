@@ -710,13 +710,17 @@ classDiagram
         +Option~WindowFrame~ frame
         +f32 opacity
         +f32 zoom
+        +Vec~Terminal~ terminals
+        +Vec~Row~ strips
+        +Option~Popup~ popup
+    }
+    class Terminal {
+        +u64 key
+        +Area area
         +u32 offset
-        +Option~Area~ area
         +Vec~Row~ rows
         +Image[] images
         +Rect[] cursor
-        +Vec~Row~ strips
-        +Option~Popup~ popup
     }
     class Popup {
         +WindowFrame frame
@@ -806,15 +810,18 @@ classDiagram
         +u32 height
         +Vec~u8~ data
     }
+    Scene *-- Terminal
     Scene *-- Row
     Scene *-- WindowFrame
     Scene *-- Popup
     Popup *-- WindowFrame
     Popup *-- Row
     WindowFrame *-- Shadow
-    Scene *-- Rect
     Scene *-- Area
-    Scene *-- Image
+    Terminal *-- Area
+    Terminal *-- Row
+    Terminal *-- Rect
+    Terminal *-- Image
     Row *-- Rect
     Row *-- Corner
     Row *-- Ring
@@ -837,6 +844,12 @@ classDiagram
 - `zoom` shrinks the whole image around its middle: at 0.8 it is 80% as
   wide and as high, and clear around. The binary lowers it together with
   the opacity while the band hides.
+- `terminals` are the terminals that the frame shows, each in its own
+  area. The binary gives one, the terminal of the tab that shows. A
+  terminal has a `key`, which its terminal view takes from a counter when
+  it is made, so that the rows that `rappel-render` keeps from one frame
+  to the next stay with their terminal: the rows of two terminals can
+  have the same ids. The rest of a terminal follows.
 - `offset` moves the rows and the cursor shapes up by that many pixels:
   the fraction of a row by which a view between two rows moves its rows,
   rounded to whole device pixels (`row_offset`). `rappel-render` applies
@@ -1003,32 +1016,33 @@ rappel uses it). It is the only crate that talks to the GPU.
    (`shaders/images.wgsl`, `crates/rappel-render/src/images.rs`). The
    pixels are already premultiplied, and the shader scales them by the
    opacity of the scene. The rectangles of the images are copied again at
-   each frame, with the offset of the scene taken off their tops.
+   each frame, with the offset of their terminal taken off their tops.
 5. **Keep the rows.** The instances of each row stay in GPU memory from one
    frame to the next, and a table in GPU memory holds the top of each row,
    which the vertex shaders read (`crates/rappel-render/src/rows.rs`). The
    samples of the graphs of a row stay there too. Only the instances and
    the samples of damaged rows are copied, to the end of their buffers, and
    a row that scrolls only changes its top in the table. Every top in the
-   table, and the top of the cursor shapes, takes the offset of the scene
-   off, so a scroll by pixels changes only the table. When a buffer is
-   full, or an atlas must drop glyphs or grow, every row is placed and
-   copied again, into buffers twice as large as the frame needs. The
-   buffer of samples is 32 times as large, since the system monitor
-   copies all the samples of its graphs again at each sample.
+   table, and the top of the cursor shapes of each terminal, takes the
+   offset of its terminal off, so a scroll by pixels changes only the
+   table. When a buffer is full, or an atlas must drop glyphs or grow,
+   every row is placed and copied again, into buffers twice as large as
+   the frame needs. The buffer of samples is 32 times as large, since the
+   system monitor copies all the samples of its graphs again at each
+   sample.
 6. **Draw in passes.** The images under the backgrounds come first, then
    the cell backgrounds, the graphs, the images under the text, the glyphs,
    the decorations, the images over the text and the cursor shapes
    (vision 9). A glyph can reach into the next row, such as the tail of a
    g, so the fills of every row are drawn before any glyph. An underline
    crosses that tail, and a bar cursor stays visible on an underlined cell.
-   The passes draw only inside the area of the scene, which a scissor
-   rectangle cuts out, while the background covers the whole image. A scene
-   with a body clears the image to transparent instead, and draws the
-   background over the body as a fill, first. The strips come next, over
-   the whole image, in the same order of fills, graphs, glyphs and
-   decorations, then the shadows of the popup, drawn as those of the frame
-   below, and its rows. The frame of a window comes last
+   These passes run once for each terminal, only inside its area, which a
+   scissor rectangle cuts out, while the background covers the whole
+   image. A scene with a body clears the image to transparent instead,
+   and draws the background over the body as a fill, first. The strips
+   come next, over the whole image, in the same order of fills, graphs,
+   glyphs and decorations, then the shadows of the popup, drawn as those
+   of the frame below, and its rows. The frame of a window comes last
    (`crates/rappel-render/src/window_frame.rs`): its corners clear what
    lies outside their arcs, then its shadows and its outline cover each
    pixel by its distance from the rounded box of the window, a signed

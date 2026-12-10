@@ -1,17 +1,28 @@
-use std::{collections::HashMap, f64::consts::PI, ops::Range, sync::Arc};
+use std::{
+    collections::HashMap,
+    f64::consts::PI,
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use rappel_text::{CellMetrics, Error, Joins, Strokes};
 use rappel_vt::{Attrs, Cell, CellWidth, CursorShape, Snapshot, SnapshotRow, Style, Underline};
 
 use crate::{
     Area, Decoration, FontStyle, Fonts, Glyph, Image, ImageLayer, LineStyle, Palette, Placed, Rect,
-    Rgba, Row, Scene, Theme, mirror, theme::over,
+    Rgba, Row, Scene, Terminal, Theme, mirror, theme::over,
 };
 
 const FAINT_ALPHA: u8 = 128;
 const UNDER_BACKGROUNDS: i32 = i32::MIN / 2;
 
+static KEYS: AtomicU64 = AtomicU64::new(0);
+
 pub struct TerminalView {
+    key: u64,
     theme: Theme,
     focused: bool,
     cursor_shown: bool,
@@ -90,6 +101,7 @@ struct Defaults {
 impl TerminalView {
     pub fn new(theme: Theme) -> Self {
         TerminalView {
+            key: KEYS.fetch_add(1, Ordering::Relaxed),
             theme,
             focused: true,
             cursor_shown: true,
@@ -133,6 +145,7 @@ impl TerminalView {
         let (cell, strokes) = metrics.inspect_err(|_| self.layout.context = None)?;
         let fonts_id = fonts.id();
         let TerminalView {
+            key,
             theme,
             focused,
             cursor_shown,
@@ -193,26 +206,29 @@ impl TerminalView {
             frame: None,
             opacity: 1.0,
             zoom: 1.0,
-            offset: layout.offset,
-            area: Some(area(place, cell)),
-            rows: layout
-                .rows
-                .iter()
-                .map(|row| Row {
-                    id: row.id,
-                    y: row.top,
-                    damaged: row.damaged,
-                    backgrounds: &row.backgrounds,
-                    corners: &[],
-                    rings: &[],
-                    glyphs: &row.glyphs,
-                    decorations: &row.decorations,
-                    graphs: &[],
-                    samples: &[],
-                })
-                .collect(),
-            images: &layout.images,
-            cursor: &layout.cursor,
+            terminals: vec![Terminal {
+                key: *key,
+                area: area(place, cell),
+                offset: layout.offset,
+                rows: layout
+                    .rows
+                    .iter()
+                    .map(|row| Row {
+                        id: row.id,
+                        y: row.top,
+                        damaged: row.damaged,
+                        backgrounds: &row.backgrounds,
+                        corners: &[],
+                        rings: &[],
+                        glyphs: &row.glyphs,
+                        decorations: &row.decorations,
+                        graphs: &[],
+                        samples: &[],
+                    })
+                    .collect(),
+                images: &layout.images,
+                cursor: &layout.cursor,
+            }],
             strips: Vec::new(),
             popup: None,
         })
@@ -1840,8 +1856,8 @@ mod tests {
         // One row, at the top. One glyph per letter, in red, each near its
         // own cell; the space draws none.
         let red = theme().palette.colors[1];
-        assert_eq!(scene.rows.len(), 1);
-        let row = scene.rows[0];
+        assert_eq!(scene.terminals[0].rows.len(), 1);
+        let row = scene.terminals[0].rows[0];
         assert_eq!((row.id, row.y), (snap.rows()[0].id(), 0));
         assert_eq!(row.glyphs.len(), 2);
         for (glyph, col) in row.glyphs.iter().zip([0, 2]) {
@@ -1856,15 +1872,15 @@ mod tests {
         let scene = view
             .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
             .unwrap();
-        assert!(!scene.rows[0].damaged);
-        assert_eq!(scene.rows[0].glyphs.len(), 2);
-        let height = scene.rows[0].glyphs[0].bitmap.height;
+        assert!(!scene.terminals[0].rows[0].damaged);
+        assert_eq!(scene.terminals[0].rows[0].glyphs.len(), 2);
+        let height = scene.terminals[0].rows[0].glyphs[0].bitmap.height;
         // At another scale, the row is placed again with larger glyphs.
         let scene = view
             .scene(&snap, &mut fonts, 2.0, (800, 600), whole(800, 600))
             .unwrap();
-        assert!(scene.rows[0].damaged);
-        assert!(scene.rows[0].glyphs[0].bitmap.height > height);
+        assert!(scene.terminals[0].rows[0].damaged);
+        assert!(scene.terminals[0].rows[0].glyphs[0].bitmap.height > height);
     }
 
     // Exercises a change of the theme.
@@ -1891,20 +1907,35 @@ mod tests {
             .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
             .unwrap();
         assert_eq!(scene.background, light.palette.background);
-        assert!(scene.rows[0].damaged);
-        assert_eq!(scene.rows[0].glyphs[0].color, light.palette.colors[1]);
+        assert!(scene.terminals[0].rows[0].damaged);
+        assert_eq!(
+            scene.terminals[0].rows[0].glyphs[0].color,
+            light.palette.colors[1]
+        );
         // The same theme again lays out nothing.
         view.set_theme(light);
         term.snapshot(&mut snap);
         let scene = view
             .scene(&snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
             .unwrap();
-        assert!(!scene.rows[0].damaged);
+        assert!(!scene.terminals[0].rows[0].damaged);
+    }
+
+    // Exercises the key that each terminal view gives its terminal.
+    // Simulates the views of two panes, made one after the other, whose
+    // rows share their ids.
+    #[test]
+    fn gives_each_view_a_key_of_its_own() {
+        // Make two views with the same theme.
+        let first = TerminalView::new(theme());
+        let second = TerminalView::new(theme());
+        // Each takes a key that the other does not have.
+        assert_ne!(first.key, second.key);
     }
 
     // Exercises laying out every row again on demand.
     // Simulates a switch back to a tab whose terminal did not change while
-    // another tab showed, whose rows had the same ids in the renderer.
+    // another tab showed.
     #[test]
     fn lays_out_every_row_again_when_asked() {
         if Discovery::new().is_err() {
@@ -1921,7 +1952,11 @@ mod tests {
             let scene = view
                 .scene(snap, &mut fonts, 1.0, (400, 300), whole(400, 300))
                 .unwrap();
-            scene.rows.iter().map(|row| row.damaged).collect::<Vec<_>>()
+            scene.terminals[0]
+                .rows
+                .iter()
+                .map(|row| row.damaged)
+                .collect::<Vec<_>>()
         };
         // The first frame lays out both rows, and the next one neither.
         assert_eq!(damaged(&mut view, &mut snap), [true, true]);
@@ -1955,12 +1990,12 @@ mod tests {
         let scene = view
             .scene(&snap, &mut renewed, 1.0, (400, 300), whole(400, 300))
             .unwrap();
-        assert!(scene.rows[0].damaged);
+        assert!(scene.terminals[0].rows[0].damaged);
         // The same fonts again lay out nothing.
         term.snapshot(&mut snap);
         let scene = view
             .scene(&snap, &mut renewed, 1.0, (400, 300), whole(400, 300))
             .unwrap();
-        assert!(!scene.rows[0].damaged);
+        assert!(!scene.terminals[0].rows[0].damaged);
     }
 }

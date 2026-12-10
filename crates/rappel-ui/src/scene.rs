@@ -203,6 +203,15 @@ pub struct Row<'a> {
     pub samples: &'a [f32],
 }
 
+pub struct Terminal<'a> {
+    pub key: u64,
+    pub area: Area,
+    pub offset: u32,
+    pub rows: Vec<Row<'a>>,
+    pub images: &'a [Image],
+    pub cursor: &'a [Rect],
+}
+
 pub struct Scene<'a> {
     pub width: u32,
     pub height: u32,
@@ -211,11 +220,7 @@ pub struct Scene<'a> {
     pub frame: Option<WindowFrame<'a>>,
     pub opacity: f32,
     pub zoom: f32,
-    pub offset: u32,
-    pub area: Option<Area>,
-    pub rows: Vec<Row<'a>>,
-    pub images: &'a [Image],
-    pub cursor: &'a [Rect],
+    pub terminals: Vec<Terminal<'a>>,
     pub strips: Vec<Row<'a>>,
     pub popup: Option<Popup<'a>>,
 }
@@ -230,11 +235,7 @@ impl Default for Scene<'_> {
             frame: None,
             opacity: 1.0,
             zoom: 1.0,
-            offset: 0,
-            area: None,
-            rows: Vec::new(),
-            images: &[],
-            cursor: &[],
+            terminals: Vec::new(),
             strips: Vec::new(),
             popup: None,
         }

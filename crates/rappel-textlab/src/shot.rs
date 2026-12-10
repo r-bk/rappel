@@ -10,7 +10,7 @@ use rappel_text::{
     HintStyle, LcdFilter, Match, Raster, RasterKind, Rasterizer, RenderOptions, Shaper, Slant,
     Weight, cell_metrics,
 };
-use rappel_ui::{Glyph, Rgba, Row, Scene};
+use rappel_ui::{Area, Glyph, Rgba, Row, Scene, Terminal};
 
 use crate::{
     errors::Error,
@@ -282,22 +282,30 @@ pub fn scene((width, height): (u32, u32), background: Rgba, glyphs: &[Glyph]) ->
         frame: None,
         opacity: 1.0,
         zoom: 1.0,
-        offset: 0,
-        area: None,
-        rows: vec![Row {
-            id: 0,
-            y: 0,
-            damaged: true,
-            backgrounds: &[],
-            corners: &[],
-            rings: &[],
-            glyphs,
-            decorations: &[],
-            graphs: &[],
-            samples: &[],
+        terminals: vec![Terminal {
+            key: 0,
+            area: Area {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+            offset: 0,
+            rows: vec![Row {
+                id: 0,
+                y: 0,
+                damaged: true,
+                backgrounds: &[],
+                corners: &[],
+                rings: &[],
+                glyphs,
+                decorations: &[],
+                graphs: &[],
+                samples: &[],
+            }],
+            images: &[],
+            cursor: &[],
         }],
-        images: &[],
-        cursor: &[],
         strips: Vec::new(),
         popup: None,
     }
