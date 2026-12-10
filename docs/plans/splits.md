@@ -126,7 +126,11 @@ One pull request, with each step a commit of its own.
     of the panes past the first. A tab with one pane is kept as it is
     today.
     The binary keeps writing the first pane of each tab only.
-11. **app: restore the panes of a tab.** `docs/claude.md` follows.
+11. **app: restore the panes of a tab.** Each pane starts in its
+    directory with the grid of its area, and resumes its program or its
+    Claude Code session. A pane that cannot start leaves the splits, as
+    a closed one does. Vision 5.3 and 16, the printed defaults and
+    `docs/claude.md` follow.
 12. **changelog: record splits.**
 
 ## Decisions and their reasons
@@ -161,6 +165,9 @@ One pull request, with each step a commit of its own.
   of the shell of its pane.
 - After step 10 an older rappel leaves the store alone, as it does with
   every newer version of the store, and starts without restoring tabs.
+- After step 11 a drag of the line between panes hands the store thread
+  a session at each move, and the thread writes only the last one it
+  holds.
 
 ## Limits
 
@@ -195,7 +202,7 @@ One pull request, with each step a commit of its own.
 - [x] Asking before closing
 - [x] Marks and notifications
 - [x] Kept in the store
-- [ ] Restored
+- [x] Restored
 - [ ] Changelog
 - [ ] Checked by hand
 

@@ -139,11 +139,11 @@ notify-on-status-error #true
 // #true shows a sparkle on each tab that runs Claude Code.
 mark-claude-tabs #true
 
-// #true brings the tabs back when rappel starts again, with their names
-// and working directories.
+// #true brings the tabs back when rappel starts again, with their names,
+// splits and working directories.
 restore-tabs #true
 
-// #true resumes the Claude Code session of each restored tab that ran
+// #true resumes the Claude Code session of each restored pane that ran
 // one. It needs restore-tabs #true.
 resume-claude-sessions-on-start #false
 
@@ -152,7 +152,7 @@ resume-claude-sessions-on-start #false
 /-resume-claude-sessions-prompt "continue"
 
 // #true lets the programs in the tabs, such as Copilot CLI, tell rappel
-// how to resume them, and resumes them in the restored tabs without
+// how to resume them, and resumes them in the restored panes without
 // asking. A program in a sandbox can tell it too, and its command then
 // runs outside the sandbox. It needs restore-tabs #true.
 resume-programs-on-start #false

@@ -15,7 +15,7 @@ use common::{
     logs, rappel_window, rgb, run, session, start_with,
 };
 use rappel_harness::{Client, Frame, Session, TransientUnit};
-use rappel_store::{Resume, Store};
+use rappel_store::{Resume, SavedDirection, SavedLayout, Store};
 
 const KEY_ESC: u32 = 1;
 const KEY_1: u32 = 2;
@@ -25,20 +25,24 @@ const KEY_MINUS: u32 = 12;
 const KEY_BACKSPACE: u32 = 14;
 const KEY_TAB: u32 = 15;
 const KEY_W: u32 = 17;
+const KEY_E: u32 = 18;
 const KEY_R: u32 = 19;
 const KEY_T: u32 = 20;
 const KEY_U: u32 = 22;
 const KEY_O: u32 = 24;
 const KEY_ENTER: u32 = 28;
 const KEY_LEFTCTRL: u32 = 29;
+const KEY_D: u32 = 32;
 const KEY_LEFTSHIFT: u32 = 42;
 const KEY_N: u32 = 49;
 const KEY_DOT: u32 = 52;
 const KEY_LEFTALT: u32 = 56;
 const KEY_SPACE: u32 = 57;
+const KEY_UP: u32 = 103;
 const KEY_PAGEUP: u32 = 104;
 const KEY_DOWN: u32 = 108;
 const KEY_PAGEDOWN: u32 = 109;
+const KEY_LEFTMETA: u32 = 125;
 const LETTERS: [u32; 26] = [
     30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45,
     21, 44,
@@ -565,6 +569,100 @@ fn restores_the_tabs_after_a_restart() {
         .unwrap();
     assert_eq!(tabs.ask(&mut session).dir, parent);
     // The tabs kept their ids: quitting again keeps the same session.
+    assert!(run(&mut session, "quit-again", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit again", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    assert_eq!(Store::open(&path).unwrap().session().unwrap(), kept);
+}
+
+// Exercises the splits of a tab restored on GNOME Shell.
+// Simulates a user who splits the tab to the right, takes the new pane one
+// directory up, splits it down, takes the newest pane one more directory
+// up and moves the focus back to the pane above it, then quits with `rappel quit`, starts the user
+// unit, hidden, shows the band and quits again.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn restores_the_splits_of_a_tab_after_a_restart() {
+    logs();
+    let mut session = session(1);
+    let ctrl_shift = [KEY_LEFTCTRL, KEY_LEFTSHIFT];
+    let mut tabs = Tabs::start(&mut session, &[]);
+    let first = tabs.ask(&mut session);
+    let parent = first.dir.parent().unwrap().to_owned();
+    // Split to the right, and take the shell of the new pane one directory
+    // up.
+    chord(&session, &ctrl_shift, KEY_E);
+    tabs.wait_for_shells(&mut session, 2);
+    type_text(&session, "cd ..\n");
+    assert_eq!(tabs.ask(&mut session).dir, parent);
+    // Split that pane down, take the shell of the newest pane one more
+    // directory up, and move the focus back to the pane above it.
+    let top = parent.parent().unwrap().to_owned();
+    chord(&session, &ctrl_shift, KEY_D);
+    tabs.wait_for_shells(&mut session, 3);
+    type_text(&session, "cd ..\n");
+    assert_eq!(tabs.ask(&mut session).dir, top);
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTMETA], KEY_UP);
+    assert_eq!(tabs.ask(&mut session).dir, parent);
+    // Quit: no pane is busy, so rappel quits at once, and the store keeps
+    // the three panes with their directories, the splits and the focus.
+    assert!(run(&mut session, "quit", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    let path = session.dir().join("state/rappel/rappel.db");
+    let kept = Store::open(&path).unwrap().session().unwrap();
+    let [tab] = kept.tabs.as_slice() else {
+        panic!("the store keeps {} tabs", kept.tabs.len());
+    };
+    let dirs: Vec<_> = tab
+        .panes
+        .iter()
+        .map(|pane| pane.directory.as_deref())
+        .collect();
+    assert_eq!(
+        dirs,
+        [
+            Some(first.dir.as_path()),
+            Some(parent.as_path()),
+            Some(top.as_path())
+        ]
+    );
+    let split = |direction, first, second| SavedLayout::Split {
+        direction,
+        share: 0.5,
+        first: Box::new(first),
+        second: Box::new(second),
+    };
+    let lower = split(
+        SavedDirection::Down,
+        SavedLayout::Pane(1),
+        SavedLayout::Pane(2),
+    );
+    assert_eq!(
+        tab.layout,
+        split(SavedDirection::Right, SavedLayout::Pane(0), lower)
+    );
+    assert_eq!(tab.focused, 1);
+    // A hidden start opens the three panes, and once the band shows, the
+    // keys go to the pane that had the focus.
+    let mut tabs = Tabs::start_hidden(&mut session, &[]);
+    tabs.wait_for_shells(&mut session, 3);
+    assert!(busctl(&mut session, &["io.rbk.rappel", "Show", "a{sv}", "0"]).success());
+    session
+        .wait_for("the band to show", |session| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            Ok(focused(session, APP_ID)?.map(|_| ()))
+        })
+        .unwrap();
+    assert_eq!(tabs.ask(&mut session).dir, parent);
+    // The panes kept their places and the splits their shares: quitting
+    // again keeps the same session.
     assert!(run(&mut session, "quit-again", &["quit"], None).success());
     session
         .wait_for("rappel to quit again", |_| {

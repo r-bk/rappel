@@ -56,10 +56,6 @@ impl Tab {
         &mut self.panes[self.focused]
     }
 
-    pub fn first(&self) -> &Pane {
-        &self.panes[0]
-    }
-
     pub fn label(&self) -> &str {
         label(self.name.as_deref().or(self.pane().title.as_deref()))
     }
@@ -86,10 +82,17 @@ impl Tab {
     }
 
     pub fn remove(&mut self, at: usize) -> bool {
+        if !self.cut(at) {
+            return false;
+        }
+        drop(self.panes.remove(at));
+        true
+    }
+
+    pub fn cut(&mut self, at: usize) -> bool {
         let Some(heir) = self.layout.remove(at) else {
             return false;
         };
-        drop(self.panes.remove(at));
         self.focused = match self.focused {
             focused if focused == at => heir,
             focused if focused > at => focused - 1,
@@ -203,6 +206,35 @@ pub fn reordered(active: usize, from: usize, to: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Exercises the focus of a tab whose panes leave its splits.
+    // Simulates a restored tab of three panes, the second focused, whose
+    // panes fail to start one after the other, as a pane that cannot
+    // start leaves the splits before the panes after it start.
+    #[test]
+    fn moves_the_focus_when_a_pane_leaves_the_splits() {
+        let split = |first, second| Layout::Split {
+            direction: Direction::Right,
+            share: 0.5,
+            first: Box::new(first),
+            second: Box::new(second),
+        };
+        let mut tab = Tab {
+            id: TabId::new(),
+            name: None,
+            panes: Vec::new(),
+            layout: split(Layout::Pane(0), split(Layout::Pane(1), Layout::Pane(2))),
+            focused: 1,
+        };
+        // A pane before the focused one moves the focus a place back.
+        assert!(tab.cut(0));
+        assert_eq!(tab.focused, 0);
+        // The focused pane gives the focus to the pane that takes its room.
+        assert!(tab.cut(0));
+        assert_eq!((tab.layout.clone(), tab.focused), (Layout::Pane(0), 0));
+        // The last pane cannot leave.
+        assert!(!tab.cut(0));
+    }
 
     // Exercises which tab shows after a tab goes.
     // Simulates closing a tab left of the active one, the active one in

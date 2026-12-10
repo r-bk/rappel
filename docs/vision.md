@@ -215,13 +215,14 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Closing a pane or a tab, or quitting, while a foreground process runs
   in a pane that would close asks first, and the question names each
   such pane. `confirm-close #false` turns this off.
-- Tabs come back after a restart, with their names and working directories.
+- Tabs come back after a restart, with their names, their splits and
+  focused panes, and the working directory of each pane.
   `restore-tabs #false` turns this off.
-- With `resume-claude-sessions-on-start #true`, a restored tab that ran
+- With `resume-claude-sessions-on-start #true`, a restored pane that ran
   Claude Code when rappel ended types `claude --resume` with its session
   once its shell waits for input, and `resume-claude-sessions-prompt`
   gives the session a first prompt.
-- With `resume-programs-on-start #true`, a restored tab whose program told
+- With `resume-programs-on-start #true`, a restored pane whose program told
   rappel through OSC 7577 how to resume it, such as Copilot CLI, runs that
   command once its shell waits for input, in place of a Claude Code
   session (`docs/plans/program-resume.md`).
@@ -1441,10 +1442,11 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   activation starts the same unit. rappel has no XDG autostart file.
 - **Session.** The open tabs, each with a random id that it keeps through
   moves and restarts, its place, the name that the user gave it, its
-  directory and, with `resume-claude-sessions-on-start` on, the Claude
-  Code session that runs in it, and with `resume-programs-on-start` on,
-  the command that its program reported through OSC 7577 to resume it, and
-  the active tab are written to a SQLite database,
+  splits and its focused pane, and for each of its panes the directory
+  and, with `resume-claude-sessions-on-start` on, the Claude Code session
+  that runs in it, and with `resume-programs-on-start` on, the command
+  that its program reported through OSC 7577 to resume it, and the active
+  tab are written to a SQLite database,
   `$XDG_STATE_HOME/rappel/rappel.db`, whenever they change, so that they
   survive a crash, and restored at start (ADR 0005).
   The band's process owns the database; a process in window mode keeps no
