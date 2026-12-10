@@ -1,6 +1,6 @@
 # Images
 
-Status: in progress.
+Status: done.
 
 Step 6 of M9 (`docs/plans/agent-sequences.md`). This plan covers the
 kitty graphics protocol, in one pull request, and iTerm2's inline images,
@@ -411,4 +411,4 @@ describe.
 - [x] iTerm2: the images
 - [x] iTerm2: the parts under text removed
 - [x] iTerm2: changelog
-- [ ] iTerm2: checked by hand
+- [x] iTerm2: checked by hand

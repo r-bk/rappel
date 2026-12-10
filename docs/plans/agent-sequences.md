@@ -1,6 +1,6 @@
 # M9 Agents: the sequences that coding agents use
 
-Status: planned.
+Status: done.
 
 ## Why
 
@@ -228,5 +228,5 @@ last line of its tooltip, as a long URI is.
 - [x] Alternate scroll
 - [x] Pointer shapes
 - [x] Program resume
-- [ ] Images
+- [x] Images
 - [x] Tab tooltips
