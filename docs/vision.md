@@ -209,6 +209,9 @@ Tabs behave like Guake's and look like Google Chrome's:
   - The title of a tab is its name, otherwise the title of its focused
     pane, as in WezTerm
     ([format-tab-title.md](https://github.com/wezterm/wezterm/blob/ad44b159c21e321b9a5854ee680fb6a9415f3b9b/docs/config/lua/window-events/format-tab-title.md)).
+  - The mark of a tab gathers those of its panes, and every pane posts
+    its notifications. A click on one shows its tab and focuses the
+    pane.
 - Closing a pane or a tab, or quitting, while a foreground process runs
   in a pane that would close asks first, and the question names each
   such pane. `confirm-close #false` turns this off.

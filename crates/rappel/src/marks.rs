@@ -135,6 +135,29 @@ fn step() -> Duration {
     SPIN / u32::from(DOTS_STEPS)
 }
 
+pub fn gather(marks: impl IntoIterator<Item = Mark>) -> Mark {
+    marks
+        .into_iter()
+        .fold(Mark::default(), |gathered, mark| Mark {
+            progress: gathered.progress.or(mark.progress),
+            status: match (gathered.status, mark.status) {
+                (Some(kept), Some(status)) if need(status) > need(kept) => Some(status),
+                (kept, status) => kept.or(status),
+            },
+            attention: gathered.attention || mark.attention,
+            agent: gathered.agent || mark.agent,
+        })
+}
+
+fn need(status: Status) -> u8 {
+    match status {
+        Status::Working(_) => 0,
+        Status::Done => 1,
+        Status::Blocked => 2,
+        Status::Error => 3,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +293,67 @@ mod tests {
         // Another program does not mark it.
         assert!(!marks.set_program(Some("aider")));
         assert!(!marks.mark().agent);
+    }
+
+    // Exercises the mark of a tab gathered from those of its panes, the
+    // focused pane first: any attention or agent, the status that most
+    // needs the user, and the first progress.
+    // Simulates a tab whose focused pane copies with a progress while
+    // Claude Code works in a second pane and a third fails, then one whose
+    // focused pane reports nothing while two others report progress and
+    // two programs work.
+    #[test]
+    fn gathers_the_marks_of_the_panes_of_a_tab() {
+        let pane = |progress, status, attention, agent| Mark {
+            progress,
+            status,
+            attention,
+            agent,
+        };
+        // A lone pane gives its own mark, and no pane none.
+        let copying = pane(Some(Progress::Normal(40)), None, false, false);
+        assert_eq!(gather([copying]), copying);
+        assert_eq!(gather([]), Mark::default());
+        // The failure needs the user more than the work, and the agent and
+        // the attention of other panes count.
+        let claude = pane(None, Some(Status::Working(None)), false, true);
+        let failed = pane(None, Some(Status::Error), true, false);
+        assert_eq!(
+            gather([copying, claude, failed]),
+            pane(Some(Progress::Normal(40)), Some(Status::Error), true, true)
+        );
+        // Blocked comes before done, and done before working.
+        let blocked = pane(None, Some(Status::Blocked), false, false);
+        let done = pane(None, Some(Status::Done), false, false);
+        assert_eq!(
+            gather([claude, done, blocked]).status,
+            Some(Status::Blocked)
+        );
+        assert_eq!(gather([claude, done]).status, Some(Status::Done));
+        // Between two that need the user as much, and two progresses, the
+        // first pane wins.
+        let quiet = Mark::default();
+        let first = pane(
+            Some(Progress::Normal(10)),
+            Some(Status::Working(Some(10))),
+            false,
+            false,
+        );
+        let second = pane(
+            Some(Progress::Normal(90)),
+            Some(Status::Working(Some(90))),
+            false,
+            false,
+        );
+        assert_eq!(
+            gather([quiet, first, second]),
+            pane(
+                Some(Progress::Normal(10)),
+                Some(Status::Working(Some(10))),
+                false,
+                false
+            )
+        );
     }
 
     // Exercises the clock of the dots: a step a second that wraps after

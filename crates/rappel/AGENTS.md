@@ -616,13 +616,14 @@ The binary (vision 6.1): it wires the library crates together. The root
   ([notify.c](https://codeberg.org/dnkl/foot/src/tag/1.28.0/notify.c#L359-L365)).
   Others are posted, titled after the tab when they bring no title.
   A tab whose IO thread failed posts one that says so as it closes.
-- Each tab owns one notification, with the tab's id as its id, so a new
-  one replaces the one before, and posts at most once a second: the
-  newest notification of the second waits for its end (`Notices` in
-  `notices.rs`). The title keeps at most 256 characters and the body
-  1024, cut at a character, since any program can write them. A click on
-  a notification switches to its tab, and the `Activate` that comes with
-  the click shows the band with its token.
+- Each pane owns one notification, with the ids of its tab and of its
+  shell as its id, so a new one replaces the one before, and posts at
+  most once a second: the newest notification of the second waits for
+  its end (`Notices` in `notices.rs`). The title keeps at most 256
+  characters and the body 1024, cut at a character, since any program
+  can write them. A click on a notification switches to its tab and
+  focuses its pane, and the `Activate` that comes with the click shows
+  the band with its token.
 - A tab shows the progress that its programs report through OSC 9 ; 4,
   and drops it after 15 s without a report, as Ghostty does
   ([surface.zig](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/apprt/gtk/class/surface.zig#L1141-L1159)),
@@ -658,6 +659,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   counts as printing (`Io::take_printed`). The first show of a hidden
   start marks nothing, since the tabs it restored print their prompts
   before the user ever saw the band.
+- Each pane keeps its own marks, and a tab shows them gathered, the
+  focused pane first (`marks::gather`): the attention and the agent of
+  any pane, the status that most needs the user, in the order error,
+  blocked, done, working, and the first progress.
 - The main loop asks for a frame callback before every present, and
   presents again only once it comes, or after `FRAME_WAIT`. While
   synchronized output is set, it takes no snapshot and presents nothing,

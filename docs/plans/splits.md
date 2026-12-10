@@ -153,6 +153,9 @@ One pull request, with each step a commit of its own.
   terminal, unless they are unbound.
 - After step 8 `rappel restart` run in a pane asks about the other panes
   of its tab.
+- After step 9 a notification of a restored tab no longer replaces the
+  one that the tab posted before the restart, since its id holds the pid
+  of the shell of its pane.
 - After step 10 an older rappel leaves the store alone, as it does with
   every newer version of the store, and starts without restoring tabs.
 
@@ -187,7 +190,7 @@ One pull request, with each step a commit of its own.
 - [x] Focus
 - [x] Resizing
 - [x] Asking before closing
-- [ ] Marks and notifications
+- [x] Marks and notifications
 - [ ] Kept in the store
 - [ ] Restored
 - [ ] Changelog

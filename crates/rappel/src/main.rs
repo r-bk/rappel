@@ -156,6 +156,7 @@ enum TabAction {
     Split(Direction),
     ClosePane { index: usize, pid: u32, asked: bool },
     Focus(Side),
+    FocusPane(u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -843,9 +844,11 @@ fn run(
                     }
                 }
                 Event::NoticeClicked(id) => {
-                    if let Some(index) = tabs.iter().position(|tab| tab.id.to_string() == id) {
+                    let (tab, pane) = notices::clicked(&id);
+                    if let Some(index) = tabs.iter().position(|each| each.id.to_string() == tab) {
                         tracing::info!(tab = index, "a click on a notification shows its tab");
                         actions.push(TabAction::Switch(index));
+                        actions.extend(pane.map(TabAction::FocusPane));
                     }
                 }
                 Event::FileChanged => {
@@ -1785,7 +1788,9 @@ fn run(
                                             let body = notices::bell_body(ringer.as_ref());
                                             let text = (tab.label(), body.as_str());
                                             let now = Instant::now();
-                                            if let Some(notice) = notices.post(tab.id, text, now) {
+                                            if let Some(notice) =
+                                                notices.post(tab.owner(at), text, now)
+                                            {
                                                 platform.notify(notice);
                                             }
                                         }
@@ -1810,7 +1815,7 @@ fn run(
                                         };
                                         let text = (title, body.as_str());
                                         if let Some(notice) =
-                                            notices.post(tab.id, text, Instant::now())
+                                            notices.post(tab.owner(at), text, Instant::now())
                                         {
                                             platform.notify(notice);
                                         }
@@ -1835,7 +1840,9 @@ fn run(
                                             let body = notices::status_body(&status);
                                             let text = (tab.label(), body.as_str());
                                             let now = Instant::now();
-                                            if let Some(notice) = notices.post(tab.id, text, now) {
+                                            if let Some(notice) =
+                                                notices.post(tab.owner(at), text, now)
+                                            {
                                                 platform.notify(notice);
                                             }
                                         }
@@ -1870,8 +1877,11 @@ fn run(
                             }
                             let tab = &mut tabs[index];
                             if end.is_err()
-                                && let Some(notice) =
-                                    notices.post(tab.id, (tab.label(), PANE_FAILED), Instant::now())
+                                && let Some(notice) = notices.post(
+                                    tab.owner(at),
+                                    (tab.label(), PANE_FAILED),
+                                    Instant::now(),
+                                )
                             {
                                 platform.notify(notice);
                             }
@@ -1899,7 +1909,8 @@ fn run(
                         if end.is_err() && (tabs.len() > 1 || !window) {
                             let tab = &tabs[index];
                             let text = (tab.label(), FAILED);
-                            if let Some(notice) = notices.post(tab.id, text, Instant::now()) {
+                            if let Some(notice) = notices.post(tab.owner(at), text, Instant::now())
+                            {
                                 platform.notify(notice);
                             }
                         }
@@ -2230,6 +2241,18 @@ fn run(
                     let tab = &tabs[active];
                     tab.areas(frame.grid(), frame.line(), &mut areas, &mut cuts);
                     if let Some(to) = layout::neighbor(&areas, tab.focused, side)
+                        && focus_pane(&mut tabs, active, to, shown, &mut finder)
+                    {
+                        if window {
+                            platform.set_title(window_title(&tabs[active]));
+                        }
+                        pending = true;
+                    }
+                    None
+                }
+                TabAction::FocusPane(pid) => {
+                    let to = tabs[active].panes.iter().position(|pane| pane.pid == pid);
+                    if let Some(to) = to
                         && focus_pane(&mut tabs, active, to, shown, &mut finder)
                     {
                         if window {
@@ -2999,7 +3022,7 @@ fn finish(ending: Ending, name: Option<Name>) -> Ending {
 }
 
 fn mark(tab: &Tab, settings: &Settings) -> Mark {
-    let mark = tab.pane().marks.mark();
+    let mark = tab.mark();
     Mark {
         agent: mark.agent && settings.mark_claude_tabs,
         ..mark
@@ -3007,7 +3030,7 @@ fn mark(tab: &Tab, settings: &Settings) -> Mark {
 }
 
 fn stepping(tabs: &[Tab]) -> bool {
-    tabs.iter().any(|tab| tab.pane().marks.mark().steps())
+    tabs.iter().any(|tab| tab.mark().steps())
 }
 
 fn own_pane(tabs: &[Tab], caller: u32) -> Option<u32> {
