@@ -845,7 +845,7 @@ classDiagram
   wide and as high, and clear around. The binary lowers it together with
   the opacity while the band hides.
 - `terminals` are the terminals that the frame shows, each in its own
-  area. The binary gives one, the terminal of the tab that shows. A
+  area. The binary gives one for each pane of the tab that shows. A
   terminal has a `key`, which its terminal view takes from a counter when
   it is made, so that the rows that `rappel-render` keeps from one frame
   to the next stay with their terminal: the rows of two terminals can
@@ -931,8 +931,11 @@ classDiagram
   the turn at that time (`crates/rappel/src/moves.rs`). The offset does
   not move them and the area does not cut them. The terminal view lays the
   terminal out beside the tab bar and the panel, at the place in the scene
-  that the binary gives it, and the binary draws the terminal of the tab
-  that shows.
+  that the binary gives it. The binary draws the terminals of all the
+  panes of the tab that shows, each at the area of its pane, and the lines
+  between the panes as a strip. With more than one pane the background is
+  the band's, and a pane whose background differs, such as one in
+  reverse video, fills its area with a row of its own under its rows.
 - `popup`, while one shows, is the tab list (`TabListView` in
   `crates/rappel-ui/src/tab_list.rs`), the menu of a tab (`TabMenuView`
   in `tab_menu.rs`), the field of a tab's name (`TabNameView` in
@@ -1406,7 +1409,7 @@ flowchart LR
         desktop["D-Bus thread<br/>the desktop's settings, the scopes"]
         opener["D-Bus thread<br/>a link that opens"]
         notify["D-Bus thread<br/>the notifications"]
-        io["IO thread of each tab<br/>its shell's output"]
+        io["IO thread of each pane<br/>its shell's output"]
         grid[("terminal state<br/>behind a fair lock")]
         store["store thread<br/>the tabs of the band"]
         sysmon["system monitor thread<br/>the samples of the panel"]
@@ -1473,13 +1476,13 @@ flowchart LR
   256 Ki cells at a time, one batch per pass of its loop, so that a search
   through a long scrollback holds up neither the IO thread nor a frame
   (`Terminal::continue_search`).
-- **One IO thread per tab.** Each tab has a shell and an IO thread of its
-  own, in its pane (`Pane` in `crates/rappel/src/pane.rs`). Only the
-  thread of the tab that shows wakes the main loop for output; the others
-  wake it for an event, such as a new title, an exit or a failure. A
-  failure, a panic included, closes its tab only, and when the last tab
-  goes the band starts a new one, and `rappel run --window` exits (vision
-  7, 5.5).
+- **One IO thread per pane.** Each pane of a tab has a shell and an IO
+  thread of its own (`Pane` in `crates/rappel/src/pane.rs`). Only the
+  threads of the panes of the tab that shows wake the main loop for
+  output; the others wake it for an event, such as a new title, an exit
+  or a failure. A failure, a panic included, closes its pane only, and
+  its tab with its last pane. When the last tab goes the band starts a
+  new one, and `rappel run --window` exits (vision 7, 5.5).
 - **A command for the running rappel runs no event loop.** `rappel
   show` and `rappel toggle` send their command from a D-Bus thread of
   their own, `forward`, and exit once it is answered.

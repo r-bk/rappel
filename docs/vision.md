@@ -35,8 +35,7 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 | Built in          | A GPU-drawn system monitor: CPU, memory, network, disk                                                                                                                                                                                                       | 13          |
 | Safety            | Rust, with unsafe code confined to one small crate. Dependencies checked for licenses and security advisories                                                                                                                                                | 6.3, 18     |
 
-Planned later: screen reader support through AccessKit, and splits
-(21).
+Planned later: screen reader support through AccessKit (21).
 
 ## 2. Principles
 
@@ -190,6 +189,20 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Drag to reorder. Scroll over the bar to switch tabs.
 - Shortcuts: new, close, next, previous, Alt+1..9, move left, move right,
   the tab list, rename.
+- **Splits.** `split-right` and `split-down` cut the focused pane of a
+  tab in two halves, and `close-pane` closes it (`docs/plans/splits.md`).
+  - A pane is a terminal with a shell of its own. The new one starts in
+    the directory of the focused pane, as a new tab does, and takes the
+    focus.
+  - A split that would leave a pane narrower than 10 columns or lower
+    than 3 rows does nothing. A smaller band or window keeps the share of
+    each split, so a pane can get smaller there.
+  - A line of the color of the tab bar's line separates two panes.
+  - A pane closes when its shell exits, or with `close-pane`, and the
+    pane next to it takes its room. Closing the last pane closes the tab.
+  - The title of a tab is its name, otherwise the title of its focused
+    pane, as in WezTerm
+    ([format-tab-title.md](https://github.com/wezterm/wezterm/blob/ad44b159c21e321b9a5854ee680fb6a9415f3b9b/docs/config/lua/window-events/format-tab-title.md)).
 - Closing a tab, or quitting, while a foreground process runs asks first.
   `confirm-close #false` turns this off.
 - Tabs come back after a restart, with their names and working directories.
@@ -235,8 +248,8 @@ Tabs behave like Guake's and look like Google Chrome's:
   `mark-claude-tabs #false` turns it off.
 - A tab that printed while rappel was hidden, or rang the bell while it
   did not show, is marked until it shows.
-- A tab whose IO thread failed, as on a panic (7), is reported in a
-  desktop notification.
+- A tab or a pane whose IO thread failed, as on a panic (7), is reported
+  in a desktop notification.
 
 ### 5.6 Look
 
@@ -401,17 +414,18 @@ frame
 - **Main thread.** One calloop event loop handles Wayland, input, timers and
   rendering, for the one window of its process: the band, or a normal
   window (5.2).
-- **One IO thread per tab.** It owns the PTY master in non-blocking mode and
+- **One IO thread per pane.** It owns the PTY master in non-blocking mode and
   waits for it with epoll, to read and write, together with a wake-up fd.
   - It parses what it reads into the terminal state under a fair lock, in
     capped batches, so that a flood cannot starve the UI.
   - It writes the bytes the main loop queued for it, as fast as the child
     takes them. A large paste into a program that is not reading waits in
     the queue and never blocks the UI.
-  - A panic of the thread closes its tab only, since the thread parses
-    what programs print, and a bug there should cost one tab, not every
-    shell. The tab's shell is hung up, waited for with a timeout, then
-    killed and reaped. A panic of the main thread ends rappel.
+  - A panic of the thread closes its pane only, and its tab with its last
+    pane, since the thread parses what programs print, and a bug there
+    should cost one pane, not every shell. The pane's shell is hung up,
+    waited for with a timeout, then killed and reaped. A panic of the
+    main thread ends rappel.
 - **Waking the main loop.**
   - Damage wakes it only when the tab is visible, and then once until the
     main loop takes its next snapshot. A background tab, or any tab while
@@ -1140,7 +1154,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
   is not a login shell by default
   ([Ptyxis gschema](https://gitlab.gnome.org/chergert/ptyxis/-/raw/main/src/org.gnome.Ptyxis.gschema.xml.in)),
   so tabs do not source `~/.profile` again. A setting makes it one.
-- A new tab opens in the working directory of the current tab:
+- A new tab or pane opens in the working directory of the focused pane
+  of the current tab:
   - from OSC 7, when the shell sends it and it names the local host
   - otherwise from `/proc/<shell pid>/cwd`
 
@@ -1150,7 +1165,7 @@ how much contrast and gamma correction changes the text, and keeps it off.
   Shell integration scripts of rappel's own may come later.
 - `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` are removed from the
   children's environment.
-- Each tab's shell runs in its own transient systemd scope, created with
+- Each pane's shell runs in its own transient systemd scope, created with
   `StartTransientUnit` over D-Bus, as VTE does
   ([VTE commit](https://gitlab.gnome.org/GNOME/vte/-/commit/1d488966c70f97a86962e0f4a470451bf1cd223d)).
   When the OOM killer picks one tab's processes, rappel and the other tabs

@@ -62,9 +62,12 @@ fn shows_the_band_of_the_running_rappel() {
     assert!(run(&mut session, "show", &["show"], None).success());
     band.wait_shown(&mut session);
     // The hidden start began its shell at a grid estimated from the whole
-    // monitor, and the first show gave the tabs the grid of the work area,
+    // monitor, and the first show gave the panes the grid of the work area,
     // below the top bar.
-    assert!(logged(session.dir(), "the tabs take a new grid"));
+    assert!(logged(
+        session.dir(),
+        "the panes take the grids of their areas in a new grid"
+    ));
     // A second rappel run finds the running rappel and exits.
     assert!(run(&mut session, "second", &["run"], None).success());
     assert!(log(&session, "second").contains("another rappel runs"));

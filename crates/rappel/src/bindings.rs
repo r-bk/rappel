@@ -23,7 +23,7 @@ const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
 const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
 const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
 const PLACES: RangeInclusive<i64> = 1..=99;
-const ACTIONS: [(&str, Binding); 20] = [
+const ACTIONS: [(&str, Binding); 23] = [
     ("copy", Binding::Copy),
     ("paste", Binding::Paste),
     ("new-tab", Binding::NewTab),
@@ -34,6 +34,9 @@ const ACTIONS: [(&str, Binding); 20] = [
     ("move-tab-right", Binding::MoveTabRight),
     ("tab-list", Binding::TabList),
     ("rename-tab", Binding::RenameTab),
+    ("split-right", Binding::SplitRight),
+    ("split-down", Binding::SplitDown),
+    ("close-pane", Binding::ClosePane),
     ("scroll-page-up", Binding::ScrollPageUp),
     ("scroll-page-down", Binding::ScrollPageDown),
     ("scroll-line-up", Binding::ScrollLineUp),
@@ -45,7 +48,7 @@ const ACTIONS: [(&str, Binding); 20] = [
     ("search", Binding::Search),
     ("toggle-system-monitor", Binding::ToggleSystemMonitor),
 ];
-const DEFAULTS: [(&str, Binding); 29] = [
+const DEFAULTS: [(&str, Binding); 32] = [
     ("Ctrl+Shift+C", Binding::Copy),
     ("Ctrl+Shift+V", Binding::Paste),
     ("Ctrl+Shift+T", Binding::NewTab),
@@ -65,6 +68,9 @@ const DEFAULTS: [(&str, Binding); 29] = [
     ("Alt+9", Binding::Tab(8)),
     ("Ctrl+Shift+O", Binding::TabList),
     ("Ctrl+Shift+R", Binding::RenameTab),
+    ("Ctrl+Shift+E", Binding::SplitRight),
+    ("Ctrl+Shift+D", Binding::SplitDown),
+    ("Ctrl+Shift+X", Binding::ClosePane),
     ("Shift+Page_Up", Binding::ScrollPageUp),
     ("Shift+Page_Down", Binding::ScrollPageDown),
     ("Ctrl+Shift+Up", Binding::ScrollLineUp),
@@ -90,6 +96,9 @@ pub enum Binding {
     Tab(usize),
     TabList,
     RenameTab,
+    SplitRight,
+    SplitDown,
+    ClosePane,
     ScrollPageUp,
     ScrollPageDown,
     ScrollLineUp,
@@ -521,7 +530,7 @@ mod tests {
         assert_eq!(binding(&key(c, both | Mods::ALT, Some('c'))), None);
         assert_eq!(binding(&key(c, Mods::CTRL, Some('c'))), None);
         // Other letters go to the shell too.
-        assert_eq!(binding(&key(Key::Char('x'), both, Some('x'))), None);
+        assert_eq!(binding(&key(Key::Char('y'), both, Some('y'))), None);
     }
 
     // Exercises the comment above the keys group of the text that
@@ -544,6 +553,24 @@ mod tests {
         let (first, last) = PLACES.into_inner();
         let tabs = format!("from {first} to {last}");
         assert!(comment.contains(&tabs), "{comment}");
+    }
+
+    // Exercises the keys of the panes.
+    // Simulates Ctrl+Shift with E, D and X, and the same letters with
+    // Ctrl alone, which reach the terminal.
+    #[test]
+    fn takes_the_keys_of_the_panes() {
+        let both = Mods::CTRL | Mods::SHIFT;
+        let letter = |ch: char, mods| binding(&key(Key::Char(ch), mods, Some(ch)));
+        // Ctrl+Shift+E splits to the right, Ctrl+Shift+D down, and
+        // Ctrl+Shift+X closes the pane.
+        assert_eq!(letter('e', both), Some(Binding::SplitRight));
+        assert_eq!(letter('d', both), Some(Binding::SplitDown));
+        assert_eq!(letter('x', both), Some(Binding::ClosePane));
+        // Without Shift the keys stay with the terminal.
+        assert_eq!(letter('e', Mods::CTRL), None);
+        assert_eq!(letter('d', Mods::CTRL), None);
+        assert_eq!(letter('x', Mods::CTRL), None);
     }
 
     // Exercises the keys of the tabs.
@@ -808,7 +835,7 @@ mod tests {
             bindings.take(&copy, || true),
             Some(Taken::Bound(Binding::Copy))
         );
-        let other = event('x', KeyAction::Press, both);
+        let other = event('y', KeyAction::Press, both);
         assert_eq!(bindings.take(&other, || true), None);
         let done = event('c', KeyAction::Release, none);
         assert_eq!(bindings.take(&done, || true), Some(Taken::Held));
@@ -922,7 +949,7 @@ mod tests {
             "    bind \"Ctrl+Shift+T\" { copy; paste; }\n",
             "    bind \"Ctrl+Shift+T\" { copy 1 }\n",
             "    bind \"Alt+0\" { switch-tab 0 }\n",
-            "    unbind \"Ctrl+Shift+X\"\n",
+            "    unbind \"Ctrl+Shift+Y\"\n",
             "    bind \"Ctrl+Shift+P\" { copy }\n",
             "    bind \"Ctrl+Shift+p\" { paste }\n",
             "    bind \"Ctrl+Shift+L\" { tab-list { tpye 1 } }\n",
@@ -939,7 +966,7 @@ mod tests {
                 "5:5: bind takes one action in its block, such as { new-tab }",
                 "6:27: copy takes no value",
                 "7:31: switch-tab takes a whole number from 1 to 99",
-                "8:5: Ctrl+Shift+X has no default binding",
+                "8:5: Ctrl+Shift+Y has no default binding",
                 "9:5: Ctrl+Shift+P is bound again at 10:5, so this binding is ignored",
                 "11:38: tpye is not a setting of tab-list",
                 "12:29: paste is not a setting of unbind",

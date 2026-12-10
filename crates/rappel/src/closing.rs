@@ -1,7 +1,7 @@
 use rappel_store::TabId;
 use rappel_ui::{Question, QuestionColors, QuestionRow, QuestionView, Response};
 
-use crate::tab::Tab;
+use crate::{pane::Pane, tab::Tab};
 
 const BODY: &str = "Some processes are still running.";
 
@@ -90,7 +90,7 @@ pub fn busy_tabs(
         .into_iter()
         .filter_map(|place| {
             let tab = tabs.get(place)?;
-            let busy = tab.pane.busy()?;
+            let busy = tab.panes.iter().find_map(Pane::busy)?;
             let title = match busy.command.is_empty() {
                 true => tab.label().to_owned(),
                 false => busy.command,
