@@ -1,6 +1,6 @@
 # M11 Splits: panes inside a tab
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -207,7 +207,7 @@ One pull request, with each step a commit of its own.
 - [x] Kept in the store
 - [x] Restored
 - [x] Changelog
-- [ ] Checked by hand
+- [x] Checked by hand
 
 [guake-keys]: https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L616-L669
 [ghostty-keys]: https://github.com/ghostty-org/ghostty/blob/2f1c682bc2443198540ddf5eca5e863b65489fb5/src/config/Config.zig#L6961-L7004
