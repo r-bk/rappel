@@ -206,7 +206,7 @@ One pull request, with each step a commit of its own.
 - [x] Marks and notifications
 - [x] Kept in the store
 - [x] Restored
-- [ ] Changelog
+- [x] Changelog
 - [ ] Checked by hand
 
 [guake-keys]: https://github.com/Guake/guake/blob/0911ddfe25a0c4019d2516b90982854d192e91cd/guake/data/org.guake.gschema.xml#L616-L669

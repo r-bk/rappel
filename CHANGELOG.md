@@ -3,6 +3,64 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Splits.** A tab can hold several panes, each a terminal with a shell
+  of its own. `Ctrl+Shift+E` splits the focused pane into two side by
+  side, and `Ctrl+Shift+D` into two above each other. The new pane
+  starts in the directory of the focused one and takes the focus. A
+  split that would leave a pane narrower than 10 columns or lower than
+  3 rows does nothing. Dragging the line between two panes moves it,
+  down to the same size, and a resize of the band or the window keeps
+  the proportions of the panes.
+
+  `Ctrl+Super` with an arrow moves the focus to the pane on that side,
+  and a click on a pane focuses it. The focused pane takes the keys, the
+  pastes and the search, and the others show a hollow cursor. The
+  pointer acts on the pane under it.
+
+  `Ctrl+Shift+X` closes the focused pane, and the pane next to it takes
+  its room. A pane closes too when its shell exits, and closing the last
+  pane closes the tab. `Ctrl+Shift+W` still closes the whole tab.
+  Closing a pane, a tab or rappel asks first when a program runs in a
+  pane that would close, and names each such pane. `rappel restart` run
+  in a pane leaves out only that pane, and so asks about the other panes
+  of its tab.
+
+  The title of a tab is its name, otherwise the title of its focused
+  pane. The mark of a tab calls for attention when any of its panes
+  does, and shows the status that most needs you. A click on the
+  notification of a pane shows its tab and focuses the pane. A tab
+  restored after a restart comes back with its splits, their sizes and
+  its focused pane, and each pane with its working directory, its Claude
+  Code session and its program to resume.
+
+  The keys are bindings of the `keys` group, with these defaults:
+
+  ```kdl
+  keys {
+      bind "Ctrl+Shift+E" { split-right }
+      bind "Ctrl+Shift+D" { split-down }
+      bind "Ctrl+Shift+X" { close-pane }
+      bind "Ctrl+Super+Left" { focus-pane-left }
+      bind "Ctrl+Super+Right" { focus-pane-right }
+      bind "Ctrl+Super+Up" { focus-pane-up }
+      bind "Ctrl+Super+Down" { focus-pane-down }
+  }
+  ```
+
+  To give one of these keys back to the programs in the terminal, add
+  `unbind` with it to the `keys` group, such as `unbind "Ctrl+Shift+E"`.
+
+### Changed
+
+- A notification of a tab restored after a restart no longer replaces
+  the one that the tab posted before the restart.
+- Once this version has run, an older rappel cannot read the tabs it
+  keeps, and starts with one tab.
+
 ## [0.15.0] - 2026-12-09
 
 ### Added
