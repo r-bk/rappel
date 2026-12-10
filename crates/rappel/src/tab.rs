@@ -2,13 +2,14 @@ use std::path::Path;
 
 use rappel_linux::Scopes;
 use rappel_store::TabId;
-use rappel_ui::{Area, Theme};
+use rappel_ui::{Area, Mark, Theme};
 use rappel_vt::Colors;
 
 use crate::{
     Error,
     io::Grid,
     layout::{Direction, Layout},
+    marks,
     pane::Pane,
 };
 
@@ -61,6 +62,20 @@ impl Tab {
 
     pub fn label(&self) -> &str {
         label(self.name.as_deref().or(self.pane().title.as_deref()))
+    }
+
+    pub fn owner(&self, pane: usize) -> Owner {
+        Owner {
+            tab: self.id,
+            pane: self.panes[pane].pid,
+        }
+    }
+
+    pub fn mark(&self) -> Mark {
+        let others = self.panes.iter().enumerate();
+        let others = others.filter(|&(at, _)| at != self.focused);
+        let panes = std::iter::once(self.pane()).chain(others.map(|(_, pane)| pane));
+        marks::gather(panes.map(|pane| pane.marks.mark()))
     }
 
     pub fn split(&mut self, direction: Direction, pane: Pane) {

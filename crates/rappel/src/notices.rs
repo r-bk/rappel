@@ -4,10 +4,9 @@ use std::{
 };
 
 use rappel_linux::Notice;
-use rappel_store::TabId;
 use rappel_vt::{BlockKind, ProgramState, ProgramStatus};
 
-use crate::busy::Ringer;
+use crate::{busy::Ringer, tab::Owner};
 
 const GAP: Duration = Duration::from_secs(1);
 const TITLE_CHARS: usize = 256;
@@ -15,30 +14,30 @@ const BODY_CHARS: usize = 1024;
 
 #[derive(Default)]
 pub struct Notices {
-    posted: HashMap<TabId, Instant>,
-    waiting: HashMap<TabId, Notice>,
+    posted: HashMap<Owner, Instant>,
+    waiting: HashMap<Owner, Notice>,
 }
 
 impl Notices {
     pub fn post(
         &mut self,
-        tab: TabId,
+        owner: Owner,
         (title, body): (&str, &str),
         now: Instant,
     ) -> Option<Notice> {
         let notice = Notice {
-            id: tab.to_string(),
+            id: format!("{}/{}", owner.tab, owner.pane),
             title: cut(title, TITLE_CHARS),
             body: cut(body, BODY_CHARS),
         };
-        match self.posted.get(&tab) {
+        match self.posted.get(&owner) {
             Some(&at) if now.duration_since(at) < GAP => {
-                self.waiting.insert(tab, notice);
+                self.waiting.insert(owner, notice);
                 None
             }
             _ => {
-                self.waiting.remove(&tab);
-                self.posted.insert(tab, now);
+                self.waiting.remove(&owner);
+                self.posted.insert(owner, now);
                 Some(notice)
             }
         }
@@ -47,29 +46,36 @@ impl Notices {
     pub fn deadline(&self) -> Option<Instant> {
         self.waiting
             .keys()
-            .filter_map(|tab| self.posted.get(tab))
+            .filter_map(|owner| self.posted.get(owner))
             .map(|&at| at + GAP)
             .min()
     }
 
     pub fn due(&mut self, now: Instant) -> Vec<Notice> {
         let posted = &mut self.posted;
-        let due: Vec<(TabId, Notice)> = self
+        let due: Vec<(Owner, Notice)> = self
             .waiting
-            .extract_if(|tab, _| {
+            .extract_if(|owner, _| {
                 posted
-                    .get(tab)
+                    .get(owner)
                     .is_none_or(|&at| now.duration_since(at) >= GAP)
             })
             .collect();
         let waiting = &self.waiting;
-        posted.retain(|tab, &mut at| now.duration_since(at) < GAP || waiting.contains_key(tab));
+        posted.retain(|owner, &mut at| now.duration_since(at) < GAP || waiting.contains_key(owner));
         due.into_iter()
-            .map(|(tab, notice)| {
-                posted.insert(tab, now);
+            .map(|(owner, notice)| {
+                posted.insert(owner, now);
                 notice
             })
             .collect()
+    }
+}
+
+pub fn clicked(id: &str) -> (&str, Option<u32>) {
+    match id.split_once('/') {
+        Some((tab, pane)) => (tab, pane.parse().ok()),
+        None => (id, None),
     }
 }
 
@@ -113,30 +119,37 @@ fn cut(text: &str, chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rappel_store::TabId;
+
     use super::*;
 
-    // Exercises the pace of the notifications: a tab posts at once, then at
-    // most once a second, the newest notice of the second waiting for its
-    // end, while another tab posts on its own pace; the title and the body
-    // are cut at a character.
+    // Exercises the pace of the notifications: a pane posts at once, then
+    // at most once a second, the newest notice of the second waiting for
+    // its end, while another pane of the same tab posts on its own pace;
+    // the title and the body are cut at a character.
     // Simulates a program that posts three notifications in a row in one
-    // tab, one in another, one more as the waiting one falls due, and one
+    // pane, one in another, one more as the waiting one falls due, and one
     // with a long title and body.
     #[test]
-    fn posts_at_most_once_a_second_per_tab() {
+    fn posts_at_most_once_a_second_per_pane() {
         let mut notices = Notices::default();
-        let (a, b) = (TabId::new(), TabId::new());
+        let tab = TabId::new();
+        let (a, b) = (Owner { tab, pane: 10 }, Owner { tab, pane: 11 });
         let start = Instant::now();
         let ms = |n: u64| start + Duration::from_millis(n);
-        // The first notice goes at once, with the tab's id.
+        // The first notice goes at once, with the ids of the tab and the
+        // pane.
         let first = notices.post(a, ("t", "1"), start).unwrap();
-        assert_eq!((first.id, first.body), (a.to_string(), "1".to_owned()));
+        assert_eq!(
+            (first.id, first.body),
+            (format!("{tab}/10"), "1".to_owned())
+        );
         assert_eq!(notices.deadline(), None);
         // Two more within the second wait, the newer replacing the older.
         assert_eq!(notices.post(a, ("t", "2"), ms(100)), None);
         assert_eq!(notices.post(a, ("t", "3"), ms(200)), None);
         assert_eq!(notices.deadline(), Some(ms(1000)));
-        // Another tab posts at once all the same.
+        // Another pane posts at once all the same.
         assert!(notices.post(b, ("t", "4"), ms(300)).is_some());
         // Before the end of the second nothing is due; at its end the
         // newest is, and the next second starts then.
@@ -147,7 +160,7 @@ mod tests {
         assert_eq!(notices.deadline(), None);
         assert_eq!(notices.post(a, ("t", "5"), ms(1500)), None);
         assert_eq!(notices.deadline(), Some(ms(2000)));
-        // A tab that posted more than a second ago posts at once.
+        // A pane that posted more than a second ago posts at once.
         assert!(notices.post(b, ("t", "6"), ms(1400)).is_some());
         // A notice that posts at once, though the one that waited was not
         // taken yet, leaves nothing waiting to replace it later.
@@ -156,11 +169,25 @@ mod tests {
         assert!(notices.due(ms(3000)).is_empty());
         // The title and the body are cut at a character.
         let long = "\u{e9}".repeat(2000);
-        let cut = notices
-            .post(TabId::new(), (&long, &long), ms(1600))
-            .unwrap();
+        let other = Owner {
+            tab: TabId::new(),
+            pane: 10,
+        };
+        let cut = notices.post(other, (&long, &long), ms(1600)).unwrap();
         assert_eq!(cut.title.chars().count(), TITLE_CHARS);
         assert_eq!(cut.body.chars().count(), BODY_CHARS);
+    }
+
+    // Exercises the tab and the pane that a click on a notification names.
+    // Simulates the id of a notification of a pane, one that rappel posted
+    // before its tabs had panes, and one whose pane does not read as a
+    // number.
+    #[test]
+    fn reads_the_tab_and_the_pane_of_a_click() {
+        let tab = TabId::new().to_string();
+        assert_eq!(clicked(&format!("{tab}/42")), (tab.as_str(), Some(42)));
+        assert_eq!(clicked(&tab), (tab.as_str(), None));
+        assert_eq!(clicked(&format!("{tab}/x")), (tab.as_str(), None));
     }
 
     // Exercises the body of the bell notification.
