@@ -318,12 +318,15 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The band keeps its tabs in `rappel-store` (`session.rs`), unless
   `restore-tabs` is off, and opens them again where the first tab starts:
   at a hidden start and at the first configure. A restored tab keeps its
-  id and its name, and starts its shell in its directory, or in the home
-  directory when that is gone, and the active tab shows. A thread of its
+  id, its name, its splits and its focused pane, and each of its panes
+  starts its shell in its directory, or in the home directory when that
+  is gone, with the grid of its area, and the active tab shows. A pane
+  that cannot start leaves the splits, as a closed one does, before the
+  panes after it start. A thread of its
   own, `store`, writes the session, since a write can take longer than a
   frame. After each pass of the loop the main loop hands it the session
   when it differs from the last one, and only the last one waits there. A
-  tab keeps the directory that OSC 7 reports, and for a shell that reports
+  pane keeps the directory that OSC 7 reports, and for a shell that reports
   none, the link `cwd` of the shell in `/proc`, read when the band hides
   and when rappel quits; reading the link stats nothing, so a dead mount
   cannot hold up the hide. Quitting hands the session over even when it
@@ -332,18 +335,18 @@ The binary (vision 6.1): it wires the library crates together. The root
   was. Dropping the keeper, after the name, waits for that write. Window mode keeps no session, and the end of the session writes
   nothing, since SIGTERM ends rappel. A reload that turns `restore-tabs` on
   starts the keeper, and one that turns it off drops it, without reading.
-- With `resume-claude-sessions-on-start` on and a keeper, a tab keeps the id
+- With `resume-claude-sessions-on-start` on and a keeper, a pane keeps the id
   of the Claude Code session that leads the foreground of its terminal, read
   when its directory is and at each `Event::Status` and `Event::Program` of
-  the tab (`claude.rs`). The leader of the foreground process group, from
+  the pane (`claude.rs`). The leader of the foreground process group, from
   the `stat` of the shell in `/proc`, must have a sessions file,
   `sessions/<pid>.json` under `CLAUDE_CONFIG_DIR` when that is absolute, or
   else under `~/.claude`, that names its pid and its start time, the field
   22 of its `stat`, the kind `interactive` and an id that is a UUID.
-  Otherwise, and with the setting off, the tab keeps none, and rappel reads
+  Otherwise, and with the setting off, the pane keeps none, and rappel reads
   no file of Claude Code. An `Event::Program` that ends the program drops
   the session without a read, since Claude Code clears its status while its
-  file is still there. A restored tab comes back with its session if Claude
+  file is still there. A restored pane comes back with its session if Claude
   Code keeps its conversation, a file `<id>.jsonl` in a directory under
   `projects` beside `sessions` (`claude::has_conversation`), and types
   `claude --resume <id>`, then `--` and `resume-claude-sessions-prompt` in

@@ -77,13 +77,13 @@ its status, until the program ends, unless `mark-claude-tabs` is
 With `restore-tabs`, which is on by default, and
 `resume-claude-sessions-on-start #true`:
 
-1. Each tab keeps the id of the Claude Code session that leads the
-   foreground of its terminal. rappel reads the sessions file of that
-   process at each status report of the tab, and takes the id only when
+1. Each pane of a tab keeps the id of the Claude Code session that leads
+   the foreground of its terminal. rappel reads the sessions file of that
+   process at each status report of the pane, and takes the id only when
    the pid and the start time match and the kind is `interactive`. The
    tab store, a SQLite database of rappel (`crates/rappel-store`), keeps
-   the id with the tab.
-2. A restored tab whose session has a conversation file types
+   the id with the pane.
+2. A pane of a restored tab whose session has a conversation file types
    `claude --resume <id>`
    ([CLI reference](https://code.claude.com/docs/en/cli-reference.md))
    and Enter once its shell waits for input with bracketed paste on.

@@ -50,7 +50,7 @@ use rappel_linux::{
     TitlebarAction, Waker, Watch,
 };
 use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
-use rappel_store::{Session, Store, TabId};
+use rappel_store::{SavedPane, Session, Store, TabId};
 use rappel_sysmon::LinuxSampler;
 use rappel_text::CellMetrics;
 use rappel_ui::{
@@ -572,15 +572,20 @@ fn run(
             lined,
             panel: monitor.panel(window, settings.placement.edge),
         };
-        let grid = grid_size(&mut fonts, estimate)?;
-        cells = Some(grid);
+        let cell = fonts.cell(estimate.scale)?;
+        cells = Some(grid_in(estimate.grid(), cell));
         let started = first_tabs(
             (
                 saved.take(),
                 settings.resume_claude_sessions_on_start,
                 settings.resume_claude_sessions_prompt.as_deref(),
             ),
-            (grid, settings.term(), programs(&settings, keeper.as_ref())),
+            (
+                estimate,
+                cell,
+                settings.term(),
+                programs(&settings, keeper.as_ref()),
+            ),
             (colors, &theme, focused),
             links,
         )?;
@@ -2000,7 +2005,12 @@ fn run(
                             settings.resume_claude_sessions_on_start,
                             settings.resume_claude_sessions_prompt.as_deref(),
                         ),
-                        (grid, settings.term(), programs(&settings, keeper.as_ref())),
+                        (
+                            frame,
+                            cell,
+                            settings.term(),
+                            programs(&settings, keeper.as_ref()),
+                        ),
                         (colors, &theme, focused),
                         links,
                     )?;
@@ -2779,7 +2789,7 @@ fn read_session(store: &Store) -> Session {
 
 fn first_tabs(
     (saved, resume, prompt): (Option<Session>, bool, Option<&str>),
-    (grid, term, programs): (Grid, &str, bool),
+    (frame, cell, term, programs): (Frame, CellMetrics, &str, bool),
     (colors, theme, focused): (Colors, &Theme, bool),
     links: (&Waker, &Scopes),
 ) -> Result<(Vec<Tab>, usize), Error> {
@@ -2790,57 +2800,50 @@ fn first_tabs(
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut tabs = Vec::new();
     for kept in saved.tabs {
-        let first = kept.panes.into_iter().next().unwrap_or_default();
-        let dir = session::restore_directory(first.directory, home.clone());
-        let started = start_tab(
-            (grid, dir.as_deref(), term, programs),
-            colors,
-            theme,
-            focused,
-            links,
-        )
-        .or_else(|error| {
-            tracing::info!(
-                %error,
-                "a restored tab cannot start in its directory, so it starts in rappel's"
-            );
-            start_tab((grid, None, term, programs), colors, theme, focused, links)
-        });
-        match started {
-            Ok(mut tab) => {
-                tab.id = kept.id;
-                tab.name = kept.name;
-                let pane = tab.pane_mut();
-                let program = first.resume.as_ref().filter(|_| programs);
-                if let Some((command, file)) = program.and_then(resume::prepare) {
-                    let until = Instant::now() + claude::RESUME_WAIT;
-                    pane.io.type_at_prompt(&command, until, Some(file));
-                    tabs.push(tab);
-                    continue;
+        let mut tab = Tab {
+            id: kept.id,
+            name: kept.name,
+            panes: Vec::new(),
+            layout: session::layout(&kept.layout),
+            focused: kept.focused,
+        };
+        let mut places = vec![frame.grid(); kept.panes.len()];
+        tab.layout
+            .areas(frame.grid(), frame.line(), &mut places, &mut Vec::new());
+        for (mut pane, place) in kept.panes.into_iter().zip(places) {
+            let dir = session::restore_directory(pane.directory.take(), home.clone());
+            let start = |dir| {
+                let start = (grid_in(place, cell), dir, term, programs);
+                start_pane(start, colors, theme, focused, links)
+            };
+            let started = start(dir.as_deref()).or_else(|error| {
+                tracing::info!(
+                    %error,
+                    "a pane of a restored tab cannot start in its directory, so it starts in rappel's"
+                );
+                start(None)
+            });
+            match started {
+                Ok(mut started) => {
+                    let at = (tabs.len() + 1, tab.panes.len() + 1);
+                    restore_pane(&mut started, pane, (resume, prompt, programs), at);
+                    tab.panes.push(started);
                 }
-                pane.claude_session = first
-                    .claude_session
-                    .filter(|id| resume && claude::is_uuid(id) && claude::has_conversation(id));
-                if let Some(id) = pane.claude_session.as_deref()
-                    && let Some(command) = claude::resume_command(id, prompt)
-                {
-                    tracing::info!(
-                        tab = tabs.len() + 1,
-                        session = %id,
-                        "rappel resumes the Claude Code session of a restored tab once its shell waits for input"
-                    );
-                    let now = Instant::now();
-                    pane.io
-                        .type_at_prompt(&command, now + claude::RESUME_WAIT, None);
-                    pane.resumes_until = Some(now + claude::RESUME_HOLD);
+                Err(error) => {
+                    tracing::warn!(%error, "a pane of a restored tab cannot start");
+                    tab.cut(tab.panes.len());
                 }
-                tabs.push(tab);
             }
-            Err(error) => tracing::warn!(%error, "a restored tab cannot start"),
         }
+        if tab.panes.is_empty() {
+            continue;
+        }
+        fit(&mut tab, frame, cell);
+        tabs.push(tab);
     }
     if tabs.is_empty() {
-        let tab = start_tab((grid, None, term, programs), colors, theme, focused, links)?;
+        let start = (grid_in(frame.grid(), cell), None, term, programs);
+        let tab = start_tab(start, colors, theme, focused, links)?;
         return Ok((vec![tab], 0));
     }
     tracing::info!(
@@ -2852,11 +2855,44 @@ fn first_tabs(
         .and_then(|id| tabs.iter().position(|tab| tab.id == id))
         .unwrap_or(0);
     for (index, tab) in tabs.iter_mut().enumerate() {
-        if index != active {
+        if index == active {
+            tab.show(focused, true);
+        } else {
             tab.hide();
         }
     }
     Ok((tabs, active))
+}
+
+fn restore_pane(
+    pane: &mut Pane,
+    kept: SavedPane,
+    (resume, prompt, programs): (bool, Option<&str>, bool),
+    (tab, at): (usize, usize),
+) {
+    let program = kept.resume.as_ref().filter(|_| programs);
+    if let Some((command, file)) = program.and_then(resume::prepare) {
+        let until = Instant::now() + claude::RESUME_WAIT;
+        pane.io.type_at_prompt(&command, until, Some(file));
+        return;
+    }
+    pane.claude_session = kept
+        .claude_session
+        .filter(|id| resume && claude::is_uuid(id) && claude::has_conversation(id));
+    if let Some(id) = pane.claude_session.as_deref()
+        && let Some(command) = claude::resume_command(id, prompt)
+    {
+        tracing::info!(
+            tab,
+            pane = at,
+            session = %id,
+            "rappel resumes the Claude Code session of a restored pane once its shell waits for input"
+        );
+        let now = Instant::now();
+        pane.io
+            .type_at_prompt(&command, now + claude::RESUME_WAIT, None);
+        pane.resumes_until = Some(now + claude::RESUME_HOLD);
+    }
 }
 
 fn keep_tabs(keeper: &mut Option<Keeper>, tabs: &mut [Tab], active: usize, resume: bool) {

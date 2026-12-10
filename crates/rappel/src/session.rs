@@ -4,9 +4,16 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use rappel_store::{Resume, SavedLayout, SavedPane, SavedTab, Session, Store, TabId};
+use rappel_store::{
+    Resume, SavedDirection, SavedLayout, SavedPane, SavedTab, Session, Store, TabId,
+};
 
-use crate::{resume::Record, tab::Tab};
+use crate::{
+    layout::{Direction, Layout},
+    pane::Pane,
+    resume::Record,
+    tab::Tab,
+};
 
 pub struct Keeper {
     shared: Arc<Shared>,
@@ -125,44 +132,93 @@ fn session(tabs: &[Tab], active: Option<TabId>) -> Session {
             .map(|tab| SavedTab {
                 id: tab.id,
                 name: tab.name.clone(),
-                panes: vec![SavedPane {
-                    directory: tab.first().known_directory.clone(),
-                    claude_session: tab.first().claude_session.clone(),
-                    resume: kept_resume(tab).map(|(record, user)| Resume {
-                        command: record.command.clone(),
-                        directory: record.directory.clone(),
-                        reported: record.reported,
-                        user,
-                    }),
-                }],
-                layout: SavedLayout::Pane(0),
-                focused: 0,
+                panes: tab.panes.iter().map(saved_pane).collect(),
+                layout: saved_layout(&tab.layout),
+                focused: tab.focused,
             })
             .collect(),
         active,
     }
 }
 
-type Parts<'a> = (
-    TabId,
-    Option<&'a str>,
-    Option<&'a Path>,
-    Option<&'a str>,
-    Option<(&'a Record, u32)>,
-);
+fn saved_pane(pane: &Pane) -> SavedPane {
+    SavedPane {
+        directory: pane.known_directory.clone(),
+        claude_session: pane.claude_session.clone(),
+        resume: kept_resume(pane).map(|(record, user)| Resume {
+            command: record.command.clone(),
+            directory: record.directory.clone(),
+            reported: record.reported,
+            user,
+        }),
+    }
+}
 
-fn parts(tab: &Tab) -> Parts<'_> {
+fn saved_layout(layout: &Layout) -> SavedLayout {
+    match layout {
+        Layout::Pane(at) => SavedLayout::Pane(*at),
+        Layout::Split {
+            direction,
+            share,
+            first,
+            second,
+        } => SavedLayout::Split {
+            direction: saved_direction(*direction),
+            share: *share,
+            first: Box::new(saved_layout(first)),
+            second: Box::new(saved_layout(second)),
+        },
+    }
+}
+
+fn saved_direction(direction: Direction) -> SavedDirection {
+    match direction {
+        Direction::Right => SavedDirection::Right,
+        Direction::Down => SavedDirection::Down,
+    }
+}
+
+pub fn layout(saved: &SavedLayout) -> Layout {
+    match saved {
+        SavedLayout::Pane(at) => Layout::Pane(*at),
+        SavedLayout::Split {
+            direction,
+            share,
+            first,
+            second,
+        } => Layout::Split {
+            direction: match direction {
+                SavedDirection::Right => Direction::Right,
+                SavedDirection::Down => Direction::Down,
+            },
+            share: *share,
+            first: Box::new(layout(first)),
+            second: Box::new(layout(second)),
+        },
+    }
+}
+
+type Parts<'a> = (TabId, Option<&'a str>, &'a Layout, usize);
+
+type PaneParts<'a> = (Option<&'a Path>, Option<&'a str>, Option<(&'a Record, u32)>);
+
+fn parts(tab: &Tab) -> (Parts<'_>, impl ExactSizeIterator<Item = PaneParts<'_>>) {
     (
-        tab.id,
-        tab.name.as_deref(),
-        tab.first().known_directory.as_deref(),
-        tab.first().claude_session.as_deref(),
-        kept_resume(tab),
+        (tab.id, tab.name.as_deref(), &tab.layout, tab.focused),
+        tab.panes.iter().map(pane_parts),
     )
 }
 
-fn kept_resume(tab: &Tab) -> Option<(&Record, u32)> {
-    let records = tab.first().records.as_ref()?;
+fn pane_parts(pane: &Pane) -> PaneParts<'_> {
+    (
+        pane.known_directory.as_deref(),
+        pane.claude_session.as_deref(),
+        kept_resume(pane),
+    )
+}
+
+fn kept_resume(pane: &Pane) -> Option<(&Record, u32)> {
+    let records = pane.records.as_ref()?;
     Some((records.record()?, records.user()))
 }
 
@@ -179,25 +235,64 @@ fn same_resume(saved: Option<&Resume>, kept: Option<(&Record, u32)>) -> bool {
     }
 }
 
-fn same<'a>(
+fn same_layout(saved: &SavedLayout, layout: &Layout) -> bool {
+    match (saved, layout) {
+        (SavedLayout::Pane(saved), Layout::Pane(at)) => saved == at,
+        (
+            SavedLayout::Split {
+                direction: saved_way,
+                share: saved_share,
+                first: saved_first,
+                second: saved_second,
+            },
+            Layout::Split {
+                direction,
+                share,
+                first,
+                second,
+            },
+        ) => {
+            *saved_way == saved_direction(*direction)
+                && saved_share == share
+                && same_layout(saved_first, first)
+                && same_layout(saved_second, second)
+        }
+        _ => false,
+    }
+}
+
+fn same_pane(saved: &SavedPane, (directory, claude_session, resume): PaneParts<'_>) -> bool {
+    saved.directory.as_deref() == directory
+        && saved.claude_session.as_deref() == claude_session
+        && same_resume(saved.resume.as_ref(), resume)
+}
+
+fn same<'a, P>(
     last: &Session,
-    tabs: impl ExactSizeIterator<Item = Parts<'a>>,
+    tabs: impl ExactSizeIterator<Item = (Parts<'a>, P)>,
     active: Option<TabId>,
-) -> bool {
+) -> bool
+where
+    P: ExactSizeIterator<Item = PaneParts<'a>>,
+{
     last.tabs.len() == tabs.len()
         && last.active == active
-        && last.tabs.iter().zip(tabs).all(
-            |(saved, (id, name, directory, claude_session, resume))| {
-                let [pane] = saved.panes.as_slice() else {
-                    return false;
-                };
+        && last
+            .tabs
+            .iter()
+            .zip(tabs)
+            .all(|(saved, ((id, name, layout, focused), panes))| {
                 saved.id == id
                     && saved.name.as_deref() == name
-                    && pane.directory.as_deref() == directory
-                    && pane.claude_session.as_deref() == claude_session
-                    && same_resume(pane.resume.as_ref(), resume)
-            },
-        )
+                    && saved.focused == focused
+                    && same_layout(&saved.layout, layout)
+                    && saved.panes.len() == panes.len()
+                    && saved
+                        .panes
+                        .iter()
+                        .zip(panes)
+                        .all(|(saved, pane)| same_pane(saved, pane))
+            })
 }
 
 #[cfg(test)]
@@ -227,14 +322,52 @@ mod tests {
         assert_eq!(restore_directory(None, home.clone()), home);
     }
 
+    // Exercises the splits that the store keeps.
+    // Simulates a tab split to the right, with its right side split down
+    // at a dragged share, kept and read back.
+    #[test]
+    fn keeps_the_splits_of_a_tab_as_they_are() {
+        let split = |direction, share, first, second| Layout::Split {
+            direction,
+            share,
+            first: Box::new(first),
+            second: Box::new(second),
+        };
+        let right = split(Direction::Down, 0.3, Layout::Pane(2), Layout::Pane(1));
+        let layout = split(Direction::Right, 0.5, Layout::Pane(0), right);
+        let saved = saved_layout(&layout);
+        assert!(same_layout(&saved, &layout));
+        assert_eq!(self::layout(&saved), layout);
+    }
+
+    type Written<'a> = Vec<(Parts<'a>, Vec<PaneParts<'a>>)>;
+
+    fn check(last: &Session, tabs: &Written<'_>, active: Option<TabId>) -> bool {
+        let tabs = tabs
+            .iter()
+            .map(|(tab, panes)| (*tab, panes.iter().copied()));
+        same(last, tabs, active)
+    }
+
     // Exercises when the main loop hands the session over.
-    // Simulates the tabs as they were written, and then with another name,
-    // another directory, another Claude Code session, another resume
-    // command, another tab, another order and another active tab.
+    // Simulates the tabs as they were written, one of them split in two,
+    // and then with another name, another directory, another Claude Code
+    // session, another resume command, another pane, other splits, another
+    // focused pane, another tab, another order and another active tab.
     #[test]
     fn tells_a_changed_session_from_the_one_written() {
         let (one, two) = (TabId::new(), TabId::new());
-        let home = Path::new("/home");
+        let (home, tmp) = (Path::new("/home"), Path::new("/tmp"));
+        let split = |direction, share| Layout::Split {
+            direction,
+            share,
+            first: Box::new(Layout::Pane(0)),
+            second: Box::new(Layout::Pane(1)),
+        };
+        let lone = Layout::Pane(0);
+        let halves = split(Direction::Right, 0.5);
+        let quarter = split(Direction::Right, 0.25);
+        let down = split(Direction::Down, 0.5);
         let last = Session {
             tabs: vec![
                 SavedTab {
@@ -251,18 +384,23 @@ mod tests {
                 SavedTab {
                     id: two,
                     name: None,
-                    panes: vec![SavedPane {
-                        directory: None,
-                        claude_session: None,
-                        resume: Some(Resume {
-                            command: vec!["copilot".to_owned()],
-                            directory: None,
-                            reported: false,
-                            user: 1000,
-                        }),
-                    }],
-                    layout: SavedLayout::Pane(0),
-                    focused: 0,
+                    panes: vec![
+                        SavedPane {
+                            resume: Some(Resume {
+                                command: vec!["copilot".to_owned()],
+                                directory: None,
+                                reported: false,
+                                user: 1000,
+                            }),
+                            ..SavedPane::default()
+                        },
+                        SavedPane {
+                            directory: Some(tmp.to_owned()),
+                            ..SavedPane::default()
+                        },
+                    ],
+                    layout: saved_layout(&halves),
+                    focused: 1,
                 },
             ],
             active: Some(two),
@@ -274,49 +412,54 @@ mod tests {
             directory: None,
             reported: false,
         };
-        // The tabs as they were written are the same session, whatever the
-        // process that reported the command.
-        let written = [
-            (one, Some("logs"), Some(home), Some(SESSION), None),
-            (two, None, None, None, Some((&record, 1000))),
-        ];
-        assert!(same(&last, written.iter().copied(), Some(two)));
-        // Each change makes another one.
-        let renamed = [
-            (one, Some("build"), Some(home), Some(SESSION), None),
-            written[1],
-        ];
-        assert!(!same(&last, renamed.iter().copied(), Some(two)));
-        let moved = [
-            (
-                one,
-                Some("logs"),
-                Some(Path::new("/tmp")),
-                Some(SESSION),
-                None,
-            ),
-            written[1],
-        ];
-        assert!(!same(&last, moved.iter().copied(), Some(two)));
-        let ended = [(one, Some("logs"), Some(home), None, None), written[1]];
-        assert!(!same(&last, ended.iter().copied(), Some(two)));
         let other = Record {
             command: vec!["copilot".to_owned(), "--resume".to_owned()],
             ..record.clone()
         };
-        for resume in [None, Some((&other, 1000)), Some((&record, 1001))] {
-            let changed = [written[0], (two, None, None, None, resume)];
-            assert!(!same(&last, changed.iter().copied(), Some(two)));
-        }
-        let opened = [
-            written[0],
-            written[1],
-            (TabId::new(), None, None, None, None),
+        // The tabs as they were written are the same session, whatever the
+        // process that reported the command.
+        let written: Written<'_> = vec![
+            (
+                (one, Some("logs"), &lone, 0),
+                vec![(Some(home), Some(SESSION), None)],
+            ),
+            (
+                (two, None, &halves, 1),
+                vec![(None, None, Some((&record, 1000))), (Some(tmp), None, None)],
+            ),
         ];
-        assert!(!same(&last, opened.iter().copied(), Some(two)));
-        let reordered = [written[1], written[0]];
-        assert!(!same(&last, reordered.iter().copied(), Some(two)));
-        assert!(!same(&last, written.iter().copied(), Some(one)));
+        assert!(check(&last, &written, Some(two)));
+        // Each change of a tab, of a pane, of the splits or of the focus
+        // makes another one.
+        let mut renamed = written.clone();
+        renamed[0].0.1 = Some("build");
+        let mut moved = written.clone();
+        moved[0].1[0].0 = Some(tmp);
+        let mut ended = written.clone();
+        ended[0].1[0].1 = None;
+        let mut added = written.clone();
+        added[1].1.push((None, None, None));
+        let mut resized = written.clone();
+        resized[1].0.2 = &quarter;
+        let mut turned = written.clone();
+        turned[1].0.2 = &down;
+        let mut refocused = written.clone();
+        refocused[1].0.3 = 0;
+        for changed in [renamed, moved, ended, added, resized, turned, refocused] {
+            assert!(!check(&last, &changed, Some(two)));
+        }
+        for resume in [None, Some((&other, 1000)), Some((&record, 1001))] {
+            let mut changed = written.clone();
+            changed[1].1[0].2 = resume;
+            assert!(!check(&last, &changed, Some(two)));
+        }
+        // So does another tab, another order or another active tab.
+        let mut opened = written.clone();
+        opened.push(((TabId::new(), None, &lone, 0), vec![(None, None, None)]));
+        assert!(!check(&last, &opened, Some(two)));
+        let reordered = vec![written[1].clone(), written[0].clone()];
+        assert!(!check(&last, &reordered, Some(two)));
+        assert!(!check(&last, &written, Some(one)));
     }
 
     // Exercises the thread that writes the sessions.
