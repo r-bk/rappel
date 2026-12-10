@@ -9,6 +9,14 @@ pub enum Direction {
     Down,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Layout {
     Pane(usize),
@@ -174,6 +182,39 @@ pub fn divide(area: Area, direction: Direction, share: f64, line: u32) -> (Area,
     }
 }
 
+pub fn neighbor(areas: &[Area], from: usize, side: Side) -> Option<usize> {
+    let here = *areas.get(from)?;
+    let end =
+        |start: i32, length: u32| start.saturating_add(i32::try_from(length).unwrap_or(i32::MAX));
+    let overlap = |(start, length): (i32, u32), (other, size): (i32, u32)| {
+        end(start, length).min(end(other, size)) - start.max(other)
+    };
+    areas
+        .iter()
+        .enumerate()
+        .filter(|&(at, _)| at != from)
+        .filter_map(|(at, area)| {
+            let (across, start) = match side {
+                Side::Left | Side::Right => (
+                    overlap((here.y, here.height), (area.y, area.height)),
+                    area.y,
+                ),
+                Side::Up | Side::Down => {
+                    (overlap((here.x, here.width), (area.x, area.width)), area.x)
+                }
+            };
+            let gap = match side {
+                Side::Left => here.x - end(area.x, area.width),
+                Side::Right => area.x - end(here.x, here.width),
+                Side::Up => here.y - end(area.y, area.height),
+                Side::Down => area.y - end(here.y, here.height),
+            };
+            (across > 0 && gap >= 0).then_some((gap, -across, start, at))
+        })
+        .min()
+        .map(|(_, _, _, at)| at)
+}
+
 pub fn splits(area: Area, direction: Direction, line: u32, (width, height): (u32, u32)) -> bool {
     let (one, _, two) = divide(area, direction, 0.5, line);
     let fits = |area: Area| {
@@ -261,6 +302,37 @@ mod tests {
         assert_eq!(layout.remove(1), Some(1));
         // The last pane cannot be closed.
         assert_eq!(Layout::Pane(0).remove(0), None);
+    }
+
+    // Exercises moving the focus with the keys.
+    // Simulates a pane on the left beside two stacked on the right, the
+    // bottom right one split again to the right, as Ctrl+Super with the
+    // arrows sees them.
+    #[test]
+    fn moves_the_focus_to_the_nearest_pane_on_a_side() {
+        let whole = area(0, 0, 401, 101);
+        let mut layout = Layout::Pane(0);
+        layout.split(0, 1, Direction::Right);
+        layout.split(1, 2, Direction::Down);
+        layout.split(2, 3, Direction::Right);
+        let (panes, _) = places(&layout, 4, whole);
+        // Right of the left pane lie the top right pane and the bottom
+        // middle one, both next to it and beside as much of its height:
+        // the top one wins.
+        assert_eq!(neighbor(&panes, 0, Side::Right), Some(1));
+        // Left of the bottom right pane lies the bottom middle one, which
+        // is nearer than the left pane.
+        assert_eq!(neighbor(&panes, 3, Side::Left), Some(2));
+        // Above the bottom right pane lies the top right one.
+        assert_eq!(neighbor(&panes, 3, Side::Up), Some(1));
+        // Below the top right pane, the bottom middle one lies under more
+        // of its width than the bottom right one.
+        assert_eq!(neighbor(&panes, 1, Side::Down), Some(2));
+        // No pane lies left of the left pane, or below the bottom ones.
+        assert_eq!(neighbor(&panes, 0, Side::Left), None);
+        assert_eq!(neighbor(&panes, 3, Side::Down), None);
+        // A lone pane has no neighbor.
+        assert_eq!(neighbor(&[whole], 0, Side::Right), None);
     }
 
     // Exercises the least size of a split.

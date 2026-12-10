@@ -198,6 +198,10 @@ Tabs behave like Guake's and look like Google Chrome's:
     than 3 rows does nothing. A smaller band or window keeps the share of
     each split, so a pane can get smaller there.
   - A line of the color of the tab bar's line separates two panes.
+  - `focus-pane-left`, `-right`, `-up` and `-down` move the focus to the
+    pane on that side, and a press on a pane focuses it. The focused pane
+    takes the keys and the pastes. The pointer acts on the pane under
+    it, and a selection stays in the pane where it began.
   - A pane closes when its shell exits, or with `close-pane`, and the
     pane next to it takes its room. Closing the last pane closes the tab.
   - The title of a tab is its name, otherwise the title of its focused

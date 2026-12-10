@@ -74,7 +74,7 @@ use crate::{
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, Panel, REACH, padded},
     io::Grid,
-    layout::Direction,
+    layout::{Direction, Side},
     links::Linker,
     logging::Logging,
     marks::Spin,
@@ -153,6 +153,7 @@ enum TabAction {
     Rename(usize),
     Split(Direction),
     ClosePane,
+    Focus(Side),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -631,8 +632,8 @@ fn run(
         if events.is_empty() {
             events.extend(platform.dispatch(timeout)?);
         }
-        if let (Some(frame), Some(tab)) = (frame, tabs.get(active)) {
-            pointer.set_origin(frame.origin(tab.place(frame.grid(), frame.line())));
+        if let Some(frame) = frame {
+            pointer.set_origin(frame.origin(place_of(&tabs, active, frame, pointer.pane())));
         }
         while actions.is_empty()
             && let Some(event) = events.pop_front()
@@ -1176,6 +1177,10 @@ fn run(
                             }
                             Binding::SplitDown => actions.push(TabAction::Split(Direction::Down)),
                             Binding::ClosePane => actions.push(TabAction::ClosePane),
+                            Binding::FocusPaneLeft => actions.push(TabAction::Focus(Side::Left)),
+                            Binding::FocusPaneRight => actions.push(TabAction::Focus(Side::Right)),
+                            Binding::FocusPaneUp => actions.push(TabAction::Focus(Side::Up)),
+                            Binding::FocusPaneDown => actions.push(TabAction::Focus(Side::Down)),
                             Binding::Search => {
                                 finder.open(&tabs[active]);
                                 pending = true;
@@ -1224,7 +1229,21 @@ fn run(
                         || menu_tab.is_some()
                         || listing
                         || monitor.lists();
-                    let place = frame.map(|frame| place_of(&tabs, active, frame));
+                    let on_pane = frame.zip(device).and_then(|(frame, at)| {
+                        let tab = tabs.get(active)?;
+                        tab.areas(frame.grid(), frame.line(), &mut areas, &mut cuts);
+                        areas.iter().position(|&area| crate::inside(area, at))
+                    });
+                    if let (Some(tab), Some(at), false) = (tabs.get(active), on_pane, leave)
+                        && !pointer.holds()
+                        && pointer.pane() != Some(tab.panes[at].pid)
+                    {
+                        aim(&mut pointer, &tab.panes[at]);
+                        if let Some(frame) = frame {
+                            pointer.set_origin(frame.origin(areas[at]));
+                        }
+                    }
+                    let place = frame.map(|frame| place_of(&tabs, active, frame, pointer.pane()));
                     let on_grid = frame.zip(device).filter(|&(_, at)| {
                         !leave && !overlaid && place.is_some_and(|place| inside(place, at))
                     });
@@ -1574,11 +1593,8 @@ fn run(
                         continue;
                     }
                     let split = tabs.get(active).is_some_and(|tab| tab.panes.len() > 1);
-                    let away = !place
-                        .zip(device)
-                        .is_some_and(|(place, at)| crate::inside(place, at));
                     if split
-                        && away
+                        && on_pane.is_none()
                         && !pointer.holds()
                         && !matches!(
                             event.kind,
@@ -1593,7 +1609,20 @@ fn run(
                         }
                         continue;
                     }
-                    if let Some(Pane { io, snapshot, .. }) = tabs.get(active).map(Tab::pane) {
+                    let pointed = tabs.get(active).map(|tab| tab.pointed(pointer.pane()));
+                    if let (PointerKind::Press(_), Some(to)) = (event.kind, pointed)
+                        && focus_pane(&mut tabs, active, to, (focused, visible), &mut finder)
+                    {
+                        if window {
+                            platform.set_title(window_title(&tabs[active]));
+                        }
+                        pending = true;
+                    }
+                    if let Some(Pane { io, snapshot, .. }) = tabs
+                        .get(active)
+                        .zip(pointed)
+                        .map(|(tab, at)| &tab.panes[at])
+                    {
                         let handled = io.update(|terminal, input| {
                             pointer.handle(&event, Instant::now(), terminal, snapshot, input)
                         });
@@ -1622,6 +1651,7 @@ fn run(
                     let mut ended = Vec::new();
                     let resume = settings.resume_claude_sessions_on_start && keeper.is_some();
                     for (index, tab) in tabs.iter_mut().enumerate() {
+                        let pointed = tab.pointed(pointer.pane());
                         for at in 0..tab.panes.len() {
                             let state = match tab.panes[at].io.state() {
                                 Ok(state) => state,
@@ -1632,6 +1662,7 @@ fn run(
                             };
                             let shown = index == active;
                             let aimed = shown && at == tab.focused;
+                            let under_pointer = shown && at == pointed;
                             if let Some(status) = state.exited {
                                 ended.push((index, at, Ok(status)));
                             }
@@ -1641,7 +1672,7 @@ fn run(
                             if shown {
                                 pending |= state.damaged;
                             }
-                            if aimed {
+                            if under_pointer {
                                 pointer.set_terminal(state.tracking, state.pointer);
                                 let shape = pointer_shape(chrome, &pointer);
                                 platform.set_pointer_shape(linker.shape(shape));
@@ -1775,16 +1806,19 @@ fn run(
                                 platform.notify(notice);
                             }
                             let moved = at == tab.focused;
+                            let pointed = pointer.pane() == Some(tab.panes[at].pid);
                             tab.remove(at);
                             if index == active {
                                 tab.show(focused, visible);
-                                if moved {
+                                if moved || pointed {
                                     shown_tab(
                                         tab,
                                         window,
                                         &mut platform,
                                         (&mut pointer, chrome, &linker),
                                     );
+                                }
+                                if moved {
                                     finder.close(&tabs);
                                 }
                             }
@@ -1905,9 +1939,7 @@ fn run(
                     );
                 }
             }
-            if let Some(tab) = tabs.get(active) {
-                pointer.set_origin(frame.origin(tab.place(frame.grid(), frame.line())));
-            }
+            pointer.set_origin(frame.origin(place_of(&tabs, active, frame, pointer.pane())));
         }
         for action in std::mem::take(&mut actions) {
             if press.is_some_and(|held| action != TabAction::Switch(held.tab)) {
@@ -2093,6 +2125,22 @@ fn run(
                     }
                     shown_tab(tab, window, &mut platform, (&mut pointer, chrome, &linker));
                     pending = true;
+                    None
+                }
+                TabAction::Focus(side) => {
+                    let Some(frame) = frame else {
+                        continue;
+                    };
+                    let tab = &tabs[active];
+                    tab.areas(frame.grid(), frame.line(), &mut areas, &mut cuts);
+                    if let Some(to) = layout::neighbor(&areas, tab.focused, side)
+                        && focus_pane(&mut tabs, active, to, shown, &mut finder)
+                    {
+                        if window {
+                            platform.set_title(window_title(&tabs[active]));
+                        }
+                        pending = true;
+                    }
                     None
                 }
                 TabAction::Menu(index, at) => {
@@ -2523,10 +2571,10 @@ fn fit(tab: &mut Tab, frame: Frame, cell: CellMetrics) -> bool {
     changed
 }
 
-fn place_of(tabs: &[Tab], active: usize, frame: Frame) -> Area {
+fn place_of(tabs: &[Tab], active: usize, frame: Frame, pane: Option<u32>) -> Area {
     let grid = frame.grid();
     tabs.get(active)
-        .map_or(grid, |tab| tab.place(grid, frame.line()))
+        .map_or(grid, |tab| tab.area(tab.pointed(pane), grid, frame.line()))
 }
 
 fn fills_of(parts: &[Scene], (band, alpha): (Rgba, u8), fills: &mut Vec<(u64, Rect)>) {
@@ -2732,17 +2780,32 @@ fn shown_tab(
     platform: &mut Platform,
     (pointer, chrome, linker): (&mut Pointer, Option<PointerShape>, &Linker),
 ) {
-    pointer.forget();
+    aim(pointer, tab.pane());
     if window {
         platform.set_title(window_title(tab));
     }
-    let shown = tab
-        .pane()
+    platform.set_pointer_shape(linker.shape(pointer_shape(chrome, pointer)));
+}
+
+fn aim(pointer: &mut Pointer, pane: &Pane) {
+    let state = pane
         .io
         .update(|terminal, _| (terminal.mouse_tracking(), terminal.pointer_shape()));
-    let (tracking, named) = shown.unwrap_or((false, None));
-    pointer.set_terminal(tracking, named);
-    platform.set_pointer_shape(linker.shape(pointer_shape(chrome, pointer)));
+    pointer.aim(pane.pid, state.unwrap_or((false, None)));
+}
+
+fn focus_pane(
+    tabs: &mut [Tab],
+    active: usize,
+    to: usize,
+    (focused, visible): (bool, bool),
+    finder: &mut Finder,
+) -> bool {
+    if tabs.get(active).is_none_or(|tab| tab.focused == to) {
+        return false;
+    }
+    finder.close(tabs);
+    tabs[active].focus(to, focused, visible)
 }
 
 fn drag(
@@ -3072,26 +3135,27 @@ fn hover_link(
     let Some(at) = linker.wanted() else {
         return false;
     };
-    let tab = tabs.get(active);
+    let pane = tabs
+        .get(active)
+        .map(|tab| &tab.panes[tab.pointed(pointer.pane())]);
     if let Some(left) = linker
-        .tab()
-        .filter(|&left| Some(left) != tab.map(|tab| tab.id))
-        && let Some(left) = tabs.iter().find(|tab| tab.id == left)
+        .pane()
+        .filter(|&left| Some(left) != pane.map(|pane| pane.pid))
+        && let Some(left) = tabs
+            .iter()
+            .flat_map(|tab| &tab.panes)
+            .find(|pane| pane.pid == left)
     {
-        left.pane()
-            .io
-            .update(|terminal, _| terminal.hover_link(None));
+        left.io.update(|terminal, _| terminal.hover_link(None));
     }
-    let (Some(at), Some(tab)) = (at, tab) else {
-        if let Some(tab) = tab {
-            tab.pane()
-                .io
-                .update(|terminal, _| terminal.hover_link(None));
+    let (Some(at), Some(pane)) = (at, pane) else {
+        if let Some(pane) = pane {
+            pane.io.update(|terminal, _| terminal.hover_link(None));
         }
         return linker.set_hovered(None, None, None);
     };
-    let found = tab.pane().io.update(|terminal, _| {
-        let (row, col) = pointer.cell(at, terminal, &tab.pane().snapshot);
+    let found = pane.io.update(|terminal, _| {
+        let (row, col) = pointer.cell(at, terminal, &pane.snapshot);
         let link = terminal
             .link_at(row, col)
             .filter(|link| links::target(&link.uri, hostname).is_some());
@@ -3099,7 +3163,7 @@ fn hover_link(
         ((row, col), link)
     });
     match found {
-        Some((cell, link)) => linker.set_hovered(Some(tab.id), Some(cell), link),
+        Some((cell, link)) => linker.set_hovered(Some(pane.pid), Some(cell), link),
         None => linker.set_hovered(None, None, None),
     }
 }

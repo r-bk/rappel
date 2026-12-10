@@ -250,6 +250,10 @@ keys {
     bind "Ctrl+Shift+E" { split-right }
     bind "Ctrl+Shift+D" { split-down }
     bind "Ctrl+Shift+X" { close-pane }
+    bind "Ctrl+Super+Left" { focus-pane-left }
+    bind "Ctrl+Super+Right" { focus-pane-right }
+    bind "Ctrl+Super+Up" { focus-pane-up }
+    bind "Ctrl+Super+Down" { focus-pane-down }
     bind "Shift+Page_Up" { scroll-page-up }
     bind "Shift+Page_Down" { scroll-page-down }
     bind "Ctrl+Shift+Up" { scroll-line-up }
