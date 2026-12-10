@@ -259,15 +259,20 @@ The binary (vision 6.1): it wires the library crates together. The root
   `Desktop::input_methods`, the input sources of the desktop, and
   `#true` and `#false` decide whatever they are, so that keys skip the
   round trip through the input method where none is used.
-- Each tab has its own shell, IO thread, terminal, view and snapshot, in
-  its pane (`Pane` in `pane.rs`). Only the active tab has the focus, is
-  visible to its thread and is drawn. Actions on the tabs, from the keys,
-  the pointer, the tab list and D-Bus, wait in a queue that the main loop
-  runs before it handles the next event, so that keys typed after a
-  switch reach the tab that shows.
-  When the last tab closes or its shell exits, the band hides and a new
-  tab starts, and window mode exits. A failed IO thread closes its tab
-  only.
+- Each tab has one pane or more (`Pane` in `pane.rs`), laid out by a
+  binary tree of splits (`Layout` in `layout.rs`). Each pane has its own
+  shell, IO thread, terminal, view, snapshot, grid and hold of
+  synchronized output, and its grid comes from its area. Only the active
+  tab is visible to its threads and is drawn, all its panes each in its
+  area, and only its focused pane has the focus. The focused pane takes
+  the keys, the pastes and the pointer, and gives the tab its title; in
+  a split tab a press or a scroll outside it does nothing. Actions on the
+  tabs, from the keys, the pointer, the tab list and D-Bus, wait in a
+  queue that the main loop runs before it handles the next event, so
+  that keys typed after a switch reach the tab that shows. A pane closes
+  when its shell exits or its IO thread fails, and the pane next to it
+  takes its room; a tab closes with its last pane. When the last tab
+  closes, the band hides and a new tab starts, and window mode exits.
 - The tab bar lays the tabs out from the places of `Moves` (`moves.rs`),
   which follow `tabs`: every change of `tabs` tells `Moves` with `opened`,
   `closed`, `moved` or `reset`, and the main loop resets it whenever it

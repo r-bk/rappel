@@ -10,6 +10,7 @@ mod finder;
 mod font;
 mod frame;
 mod io;
+mod layout;
 mod links;
 mod logging;
 mod marks;
@@ -73,6 +74,7 @@ use crate::{
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, Panel, REACH, padded},
     io::Grid,
+    layout::Direction,
     links::Linker,
     logging::Logging,
     marks::Spin,
@@ -93,6 +95,8 @@ const APP_ID: &str = "io.rbk.rappel";
 const BELL_GAP: Duration = Duration::from_millis(100);
 const DROP_LOG_GAP: Duration = Duration::from_secs(1);
 const FAILED: &str = "rappel closed this tab after an error in it";
+const PANE_FAILED: &str = "rappel closed a pane of this tab after an error in it";
+const FILL_ROW: u64 = u64::MAX;
 const TITLE: &str = "rappel";
 const RETRY: Duration = Duration::from_millis(16);
 const FRAME_WAIT: Duration = Duration::from_millis(50);
@@ -109,7 +113,7 @@ const RESTART_STATUS: u8 = 75;
 const MISTAKE_STATUS: u8 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Sync {
+pub enum Sync {
     Off,
     Holding(Instant),
     Expired,
@@ -147,6 +151,8 @@ enum TabAction {
     List,
     Menu(usize, (i32, i32)),
     Rename(usize),
+    Split(Direction),
+    ClosePane,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -470,7 +476,6 @@ fn run(
     let links = (&waker, &scopes);
     let mut lined = Lined::of(window, settings.placement.edge, settings.placement.gap);
     let mut lines: Vec<Rect> = Vec::new();
-    let mut lined_at: [Option<Rect>; 4] = [None; 4];
     let mut side = bar_side(window, settings.placement.edge);
     let mut bar = TabBarView::new(theme.tab_bar);
     bar.set_below(side == Bar::Below);
@@ -567,13 +572,19 @@ fn run(
         )?;
         (tabs, active) = started;
         if let Some(tab) = tabs.get(active) {
-            tab.pane.io.set_visible(false);
+            for pane in &tab.panes {
+                pane.io.set_visible(false);
+            }
         }
         moves.reset(tabs.len(), Instant::now());
     }
     let mut pointer = Pointer::new(desktop.double_click, desktop.primary_paste);
     let mut bindings = Bindings::new(settings.keys.clone());
-    let mut sync = Sync::Off;
+    let mut areas: Vec<Area> = Vec::new();
+    let mut cuts: Vec<Area> = Vec::new();
+    let mut drawn: Vec<Rect> = Vec::new();
+    let mut fills: Vec<(u64, Rect)> = Vec::new();
+    let mut kept_fills: Vec<(u64, Rect)> = Vec::new();
     let mut visible = !toggle.is_hidden();
     let mut shown_before = visible;
     let mut pending = false;
@@ -590,14 +601,19 @@ fn run(
         for notice in notices.due(started) {
             platform.notify(notice);
         }
-        for tab in &mut tabs {
-            pending |= tab.pane.marks.expire(started) && visible;
+        for pane in tabs.iter_mut().flat_map(|tab| &mut tab.panes) {
+            pending |= pane.marks.expire(started) && visible;
         }
-        let deadline = sync
-            .deadline()
-            .into_iter()
+        let shown_panes = tabs.get(active).map_or(&[][..], |tab| &tab.panes);
+        let deadline = shown_panes
+            .iter()
+            .filter_map(|pane| pane.sync.deadline())
             .chain(notices.deadline())
-            .chain(tabs.iter().filter_map(|tab| tab.pane.marks.deadline()))
+            .chain(
+                tabs.iter()
+                    .flat_map(|tab| &tab.panes)
+                    .filter_map(|pane| pane.marks.deadline()),
+            )
             .chain(blink.deadline(started))
             .chain(
                 spin.deadline(started)
@@ -614,6 +630,9 @@ fn run(
         );
         if events.is_empty() {
             events.extend(platform.dispatch(timeout)?);
+        }
+        if let (Some(frame), Some(tab)) = (frame, tabs.get(active)) {
+            pointer.set_origin(frame.origin(tab.place(frame.grid(), frame.line())));
         }
         while actions.is_empty()
             && let Some(event) = events.pop_front()
@@ -664,8 +683,8 @@ fn run(
                         linker.set_ctrl(false);
                     }
                     if let Some(tab) = tabs.get_mut(active) {
-                        tab.pane.view.set_focus(has);
-                        tab.pane.io.set_focus(has);
+                        tab.pane_mut().view.set_focus(has);
+                        tab.pane().io.set_focus(has);
                     }
                     pending = true;
                     if lost && settings.hide_on_focus_loss && !window {
@@ -741,9 +760,9 @@ fn run(
                         if let Some(controls) = &mut controls {
                             controls.set_colors(theme.tab_bar);
                         }
-                        for tab in &mut tabs {
-                            tab.pane.view.set_theme(theme.clone());
-                            tab.pane.io.set_colors(colors);
+                        for pane in tabs.iter_mut().flat_map(|tab| &mut tab.panes) {
+                            pane.view.set_theme(theme.clone());
+                            pane.io.set_colors(colors);
                         }
                         bar.set_colors(theme.tab_bar);
                         list.set_colors(theme.tab_list);
@@ -805,12 +824,9 @@ fn run(
                         field.push(&text);
                     } else if listing {
                         list.push(&text);
-                    } else if let Some(Tab {
-                        pane: Pane { io, .. },
-                        ..
-                    }) = tabs.get(active).filter(|_| !respawn)
+                    } else if let Some(pane) = tabs.get(active).filter(|_| !respawn).map(Tab::pane)
                     {
-                        io.send_text(&text);
+                        pane.io.send_text(&text);
                     }
                 }
                 Event::NoticeClicked(id) => {
@@ -858,7 +874,8 @@ fn run(
                     }
                     if !programs(&read, keeper.as_ref()) {
                         tabs.iter_mut()
-                            .for_each(|tab| tab.pane.stop_keeping_resume());
+                            .flat_map(|tab| &mut tab.panes)
+                            .for_each(Pane::stop_keeping_resume);
                     }
                     if read.system_monitor != settings.system_monitor {
                         monitor.set_settings(&read.system_monitor);
@@ -976,10 +993,8 @@ fn run(
                     if event.action == KeyAction::Press {
                         pending |= tips.press(Instant::now());
                     }
-                    let Some(Tab {
-                        pane: Pane { io, .. },
-                        ..
-                    }) = tabs.get(active).filter(|_| !respawn)
+                    let Some(Pane { io, .. }) =
+                        tabs.get(active).filter(|_| !respawn).map(Tab::pane)
                     else {
                         continue;
                     };
@@ -1156,6 +1171,11 @@ fn run(
                             Binding::Tab(place) => actions.push(TabAction::Switch(place)),
                             Binding::TabList => actions.push(TabAction::List),
                             Binding::RenameTab => actions.push(TabAction::Rename(active)),
+                            Binding::SplitRight => {
+                                actions.push(TabAction::Split(Direction::Right));
+                            }
+                            Binding::SplitDown => actions.push(TabAction::Split(Direction::Down)),
+                            Binding::ClosePane => actions.push(TabAction::ClosePane),
                             Binding::Search => {
                                 finder.open(&tabs[active]);
                                 pending = true;
@@ -1204,9 +1224,10 @@ fn run(
                         || menu_tab.is_some()
                         || listing
                         || monitor.lists();
-                    let on_grid = frame
-                        .zip(device)
-                        .filter(|&(frame, at)| !leave && !overlaid && inside(frame.grid(), at));
+                    let place = frame.map(|frame| place_of(&tabs, active, frame));
+                    let on_grid = frame.zip(device).filter(|&(_, at)| {
+                        !leave && !overlaid && place.is_some_and(|place| inside(place, at))
+                    });
                     linker.set_ctrl(event.mods.contains(Mods::CTRL));
                     linker.set_at(on_grid.map(|(_, at)| ((event.x, event.y), at)));
                     let free = !leave && !pointer.holds();
@@ -1552,11 +1573,27 @@ fn run(
                     if pointer.without_terminal(&event) {
                         continue;
                     }
-                    if let Some(Tab {
-                        pane: Pane { io, snapshot, .. },
-                        ..
-                    }) = tabs.get(active)
+                    let split = tabs.get(active).is_some_and(|tab| tab.panes.len() > 1);
+                    let away = !place
+                        .zip(device)
+                        .is_some_and(|(place, at)| crate::inside(place, at));
+                    if split
+                        && away
+                        && !pointer.holds()
+                        && !matches!(
+                            event.kind,
+                            PointerKind::Motion
+                                | PointerKind::Release(_)
+                                | PointerKind::Enter
+                                | PointerKind::Leave
+                        )
                     {
+                        if let PointerKind::Press(button) = event.kind {
+                            taken_button = Some(button);
+                        }
+                        continue;
+                    }
+                    if let Some(Pane { io, snapshot, .. }) = tabs.get(active).map(Tab::pane) {
                         let handled = io.update(|terminal, input| {
                             pointer.handle(&event, Instant::now(), terminal, snapshot, input)
                         });
@@ -1577,142 +1614,184 @@ fn run(
                     if finder.is_open() {
                         finder.type_text(&text, &tabs);
                         pending = true;
-                    } else if let Some(Tab {
-                        pane: Pane { io, .. },
-                        ..
-                    }) = tabs.get(active)
-                    {
-                        pending |= io.paste(&text);
+                    } else if let Some(pane) = tabs.get(active).map(Tab::pane) {
+                        pending |= pane.io.paste(&text);
                     }
                 }
                 Event::Wake => {
                     let mut ended = Vec::new();
                     let resume = settings.resume_claude_sessions_on_start && keeper.is_some();
                     for (index, tab) in tabs.iter_mut().enumerate() {
-                        let state = match tab.pane.io.state() {
-                            Ok(state) => state,
-                            Err(error) => {
-                                ended.push((index, Err(error)));
-                                continue;
+                        for at in 0..tab.panes.len() {
+                            let state = match tab.panes[at].io.state() {
+                                Ok(state) => state,
+                                Err(error) => {
+                                    ended.push((index, at, Err(error)));
+                                    continue;
+                                }
+                            };
+                            let shown = index == active;
+                            let aimed = shown && at == tab.focused;
+                            if let Some(status) = state.exited {
+                                ended.push((index, at, Ok(status)));
                             }
-                        };
-                        let shown = index == active;
-                        if let Some(status) = state.exited {
-                            ended.push((index, Ok(status)));
-                        }
-                        if let Some(pid) = state.gone {
-                            tab.pane.resume_owner_gone(pid);
-                        }
-                        if shown {
-                            pending |= state.damaged;
-                            pointer.set_terminal(state.tracking, state.pointer);
-                            let shape = pointer_shape(chrome, &pointer);
-                            platform.set_pointer_shape(linker.shape(shape));
-                        }
-                        for event in state.events {
-                            match event {
-                                rappel_vt::Event::Copy { target, text } if shown => {
-                                    copy(&mut platform, focused, target, text);
-                                }
-                                rappel_vt::Event::Copy { .. } => tracing::info!(
-                                    "a program in a hidden tab wrote the clipboard, so rappel drops it"
-                                ),
-                                rappel_vt::Event::Title(title) => {
-                                    if window && shown && tab.name.is_none() {
-                                        platform.set_title(&title);
+                            if let Some(pid) = state.gone {
+                                tab.panes[at].resume_owner_gone(pid);
+                            }
+                            if shown {
+                                pending |= state.damaged;
+                            }
+                            if aimed {
+                                pointer.set_terminal(state.tracking, state.pointer);
+                                let shape = pointer_shape(chrome, &pointer);
+                                platform.set_pointer_shape(linker.shape(shape));
+                            }
+                            for event in state.events {
+                                match event {
+                                    rappel_vt::Event::Copy { target, text } if shown => {
+                                        copy(&mut platform, focused, target, text);
                                     }
-                                    if tab.pane.title.as_deref() != Some(&title) {
-                                        tab.pane.title = Some(title);
-                                        pending = true;
+                                    rappel_vt::Event::Copy { .. } => tracing::info!(
+                                        "a program in a hidden tab wrote the clipboard, so rappel drops it"
+                                    ),
+                                    rappel_vt::Event::Title(title) => {
+                                        if window && aimed && tab.name.is_none() {
+                                            platform.set_title(&title);
+                                        }
+                                        if tab.panes[at].title.as_deref() != Some(&title) {
+                                            tab.panes[at].title = Some(title);
+                                            pending = true;
+                                        }
                                     }
-                                }
-                                rappel_vt::Event::WorkingDirectory { host, path } => {
-                                    if tab::is_local(&host, &hostname) {
-                                        tab.pane.known_directory = Some(path.clone());
-                                        tab.pane.directory = Some(path);
+                                    rappel_vt::Event::WorkingDirectory { host, path } => {
+                                        if tab::is_local(&host, &hostname) {
+                                            tab.panes[at].known_directory = Some(path.clone());
+                                            tab.panes[at].directory = Some(path);
+                                        }
                                     }
-                                }
-                                rappel_vt::Event::Bell if visible => {
-                                    if !shown && tab.pane.marks.call() {
-                                        pending = true;
+                                    rappel_vt::Event::Bell if visible => {
+                                        if !shown && tab.panes[at].marks.call() {
+                                            pending = true;
+                                        }
+                                        if notices::take_turn(&mut rung, Instant::now(), BELL_GAP) {
+                                            platform.ring_bell();
+                                        }
                                     }
-                                    if notices::take_turn(&mut rung, Instant::now(), BELL_GAP) {
-                                        platform.ring_bell();
+                                    rappel_vt::Event::Bell => {
+                                        tab.panes[at].marks.call();
+                                        if settings.notify_on_bell {
+                                            let ringer = tab.panes[at].ringer();
+                                            let body = notices::bell_body(ringer.as_ref());
+                                            let text = (tab.label(), body.as_str());
+                                            let now = Instant::now();
+                                            if let Some(notice) = notices.post(tab.id, text, now) {
+                                                platform.notify(notice);
+                                            }
+                                        }
                                     }
-                                }
-                                rappel_vt::Event::Bell => {
-                                    tab.pane.marks.call();
-                                    if settings.notify_on_bell {
-                                        let ringer = tab.pane.ringer();
-                                        let body = notices::bell_body(ringer.as_ref());
-                                        let text = (tab.label(), body.as_str());
-                                        let now = Instant::now();
-                                        if let Some(notice) = notices.post(tab.id, text, now) {
+                                    rappel_vt::Event::Notify { .. }
+                                        if shown && focused && visible =>
+                                    {
+                                        if notices::take_turn(
+                                            &mut dropped,
+                                            Instant::now(),
+                                            DROP_LOG_GAP,
+                                        ) {
+                                            tracing::info!(
+                                                "the shown tab posted a notification while rappel has the focus, so rappel drops it"
+                                            );
+                                        }
+                                    }
+                                    rappel_vt::Event::Notify { title, body } => {
+                                        let title = match title.is_empty() {
+                                            true => tab.label(),
+                                            false => &title,
+                                        };
+                                        let text = (title, body.as_str());
+                                        if let Some(notice) =
+                                            notices.post(tab.id, text, Instant::now())
+                                        {
                                             platform.notify(notice);
                                         }
                                     }
-                                }
-                                rappel_vt::Event::Notify { .. } if shown && focused && visible => {
-                                    if notices::take_turn(
-                                        &mut dropped,
-                                        Instant::now(),
-                                        DROP_LOG_GAP,
-                                    ) {
-                                        tracing::info!(
-                                            "the shown tab posted a notification while rappel has the focus, so rappel drops it"
-                                        );
+                                    rappel_vt::Event::Progress(progress) => {
+                                        let changed = tab.panes[at]
+                                            .marks
+                                            .set_progress(progress, Instant::now());
+                                        pending |= changed && visible;
                                     }
-                                }
-                                rappel_vt::Event::Notify { title, body } => {
-                                    let title = match title.is_empty() {
-                                        true => tab.label(),
-                                        false => &title,
-                                    };
-                                    let text = (title, body.as_str());
-                                    if let Some(notice) = notices.post(tab.id, text, Instant::now())
-                                    {
-                                        platform.notify(notice);
-                                    }
-                                }
-                                rappel_vt::Event::Progress(progress) => {
-                                    let changed =
-                                        tab.pane.marks.set_progress(progress, Instant::now());
-                                    pending |= changed && visible;
-                                }
-                                rappel_vt::Event::Status(status) => {
-                                    let seen = shown && visible;
-                                    let (changed, turned) =
-                                        tab.pane.marks.set_status(status.as_ref(), seen);
-                                    pending |= changed && visible;
-                                    tab.pane.refresh_claude_session(resume);
-                                    if let Some(status) = status
-                                        && turned
-                                        && !(seen && focused)
-                                        && settings.notifies_on(status.state)
-                                    {
-                                        let body = notices::status_body(&status);
-                                        let text = (tab.label(), body.as_str());
-                                        let now = Instant::now();
-                                        if let Some(notice) = notices.post(tab.id, text, now) {
-                                            platform.notify(notice);
+                                    rappel_vt::Event::Status(status) => {
+                                        let seen = shown && visible;
+                                        let (changed, turned) =
+                                            tab.panes[at].marks.set_status(status.as_ref(), seen);
+                                        pending |= changed && visible;
+                                        tab.panes[at].refresh_claude_session(resume);
+                                        if let Some(status) = status
+                                            && turned
+                                            && !(seen && focused)
+                                            && settings.notifies_on(status.state)
+                                        {
+                                            let body = notices::status_body(&status);
+                                            let text = (tab.label(), body.as_str());
+                                            let now = Instant::now();
+                                            if let Some(notice) = notices.post(tab.id, text, now) {
+                                                platform.notify(notice);
+                                            }
                                         }
                                     }
-                                }
-                                rappel_vt::Event::Program(program) => {
-                                    let changed = tab.pane.marks.set_program(program.as_deref());
-                                    pending |= changed && visible && settings.mark_claude_tabs;
-                                    match program {
-                                        Some(_) => tab.pane.refresh_claude_session(resume),
-                                        None => tab.pane.claude_session = None,
+                                    rappel_vt::Event::Program(program) => {
+                                        let changed =
+                                            tab.panes[at].marks.set_program(program.as_deref());
+                                        pending |= changed && visible && settings.mark_claude_tabs;
+                                        match program {
+                                            Some(_) => tab.panes[at].refresh_claude_session(resume),
+                                            None => tab.panes[at].claude_session = None,
+                                        }
                                     }
-                                }
-                                rappel_vt::Event::Resume(body) => {
-                                    tab.pane.take_resume_report(&body)
+                                    rappel_vt::Event::Resume(body) => {
+                                        tab.panes[at].take_resume_report(&body)
+                                    }
                                 }
                             }
                         }
                     }
-                    for (index, end) in ended.into_iter().rev() {
+                    for (index, at, end) in ended.into_iter().rev() {
+                        if tabs[index].panes.len() > 1 {
+                            match &end {
+                                Ok(status) => tracing::info!(
+                                    %status,
+                                    "the shell of a pane exited, so the pane closes"
+                                ),
+                                Err(error) => tracing::error!(
+                                    %error,
+                                    "the IO thread of a pane failed, so the pane closes"
+                                ),
+                            }
+                            let tab = &mut tabs[index];
+                            if end.is_err()
+                                && let Some(notice) =
+                                    notices.post(tab.id, (tab.label(), PANE_FAILED), Instant::now())
+                            {
+                                platform.notify(notice);
+                            }
+                            let moved = at == tab.focused;
+                            tab.remove(at);
+                            if index == active {
+                                tab.show(focused, visible);
+                                if moved {
+                                    shown_tab(
+                                        tab,
+                                        window,
+                                        &mut platform,
+                                        (&mut pointer, chrome, &linker),
+                                    );
+                                    finder.close(&tabs);
+                                }
+                            }
+                            resized = true;
+                            pending = true;
+                            continue;
+                        }
                         if end.is_err() && (tabs.len() > 1 || !window) {
                             let tab = &tabs[index];
                             let text = (tab.label(), FAILED);
@@ -1766,7 +1845,7 @@ fn run(
                                 continue;
                             }
                         };
-                        match after_exit(window, tabs[index].pane.spawned.elapsed()) {
+                        match after_exit(window, tabs[index].panes[at].spawned.elapsed()) {
                             AfterExit::Quit => {
                                 tracing::info!(%status, "the shell exited, so rappel exits");
                                 return Ok(Ending::Exit);
@@ -1796,10 +1875,10 @@ fn run(
         if let (true, Some(frame)) = (std::mem::take(&mut resized), frame) {
             let cell = fonts.cell(frame.scale)?;
             pointer.set_cell((cell.width, cell.height), frame.scale);
-            pointer.set_origin(frame.grid_origin());
             let grid = grid_size(&mut fonts, frame)?;
-            if cells.replace(grid) != Some(grid) {
-                if tabs.is_empty() {
+            let changed = cells.replace(grid) != Some(grid);
+            if tabs.is_empty() {
+                if changed {
                     let started = first_tabs(
                         (
                             saved.take(),
@@ -1812,16 +1891,22 @@ fn run(
                     )?;
                     (tabs, active) = started;
                     moves.reset(tabs.len(), Instant::now());
-                } else {
+                }
+            } else {
+                let mut fitted = false;
+                for tab in &mut tabs {
+                    fitted |= fit(tab, frame, cell);
+                }
+                if fitted {
                     tracing::info!(
                         cols = grid.cols,
                         rows = grid.rows,
-                        "the tabs take a new grid"
+                        "the panes take the grids of their areas in a new grid"
                     );
-                    for tab in &tabs {
-                        tab.pane.io.resize(grid);
-                    }
                 }
+            }
+            if let Some(tab) = tabs.get(active) {
+                pointer.set_origin(frame.origin(tab.place(frame.grid(), frame.line())));
             }
         }
         for action in std::mem::take(&mut actions) {
@@ -1839,7 +1924,7 @@ fn run(
                     };
                     let dir = tabs
                         .get(active)
-                        .and_then(|tab| tab.pane.working_directory());
+                        .and_then(|tab| tab.pane().working_directory());
                     let programs = programs(&settings, keeper.as_ref());
                     let started = start_tab(
                         (grid, dir.as_deref(), settings.term(), programs),
@@ -1946,6 +2031,70 @@ fn run(
                     }
                     None
                 }
+                TabAction::Split(direction) => {
+                    let Some(frame) = frame else {
+                        continue;
+                    };
+                    let cell = fonts.cell(frame.scale)?;
+                    let line = frame.line();
+                    let place = tabs[active].place(frame.grid(), line);
+                    if !layout::splits(place, direction, line, (cell.width, cell.height)) {
+                        tracing::info!("the pane is too small to split, so it stays as it is");
+                        continue;
+                    }
+                    let (_, _, half) = layout::divide(place, direction, 0.5, line);
+                    let grid = grid_in(half, cell);
+                    let dir = tabs[active].pane().working_directory();
+                    let programs = programs(&settings, keeper.as_ref());
+                    let started = start_pane(
+                        (grid, dir.as_deref(), settings.term(), programs),
+                        colors,
+                        &theme,
+                        focused,
+                        links,
+                    )
+                    .or_else(|error| {
+                        tracing::info!(
+                            %error,
+                            "the new pane cannot start in the directory of the current one, so it starts in rappel's"
+                        );
+                        let start = (grid, None, settings.term(), programs);
+                        start_pane(start, colors, &theme, focused, links)
+                    });
+                    match started {
+                        Ok(pane) => {
+                            finder.close(&tabs);
+                            let tab = &mut tabs[active];
+                            tab.split(direction, pane);
+                            tab.show(focused, visible);
+                            fit(tab, frame, cell);
+                            shown_tab(tab, window, &mut platform, (&mut pointer, chrome, &linker));
+                            pending = true;
+                        }
+                        Err(error) => tracing::warn!(%error, "the new pane cannot start"),
+                    }
+                    None
+                }
+                TabAction::ClosePane => {
+                    if tabs[active].panes.len() < 2 {
+                        actions.push(TabAction::Close {
+                            index: active,
+                            asked: false,
+                        });
+                        pending = true;
+                        continue;
+                    }
+                    finder.close(&tabs);
+                    let tab = &mut tabs[active];
+                    tab.remove(tab.focused);
+                    tab.show(focused, visible);
+                    if let Some(frame) = frame {
+                        fit(tab, frame, fonts.cell(frame.scale)?);
+                    }
+                    shown_tab(tab, window, &mut platform, (&mut pointer, chrome, &linker));
+                    pending = true;
+                    None
+                }
                 TabAction::Menu(index, at) => {
                     if let Some(tab) = tabs.get(index) {
                         menu_tab = Some(tab.id);
@@ -1988,24 +2137,24 @@ fn run(
             visible = shown;
             if !visible {
                 let resume = settings.resume_claude_sessions_on_start && keeper.is_some();
-                for tab in &mut tabs {
-                    tab.pane.refresh_directory();
-                    tab.pane.refresh_claude_session(resume);
+                for pane in tabs.iter_mut().flat_map(|tab| &mut tab.panes) {
+                    pane.refresh_directory();
+                    pane.refresh_claude_session(resume);
                 }
             }
             for (index, tab) in tabs.iter_mut().enumerate() {
-                if tab.pane.io.take_printed() && visible && shown_before && index != active {
-                    tab.pane.marks.call();
+                for pane in &mut tab.panes {
+                    if pane.io.take_printed() && visible && shown_before && index != active {
+                        pane.marks.call();
+                    }
                 }
             }
             shown_before |= visible;
             bar.reset_widths();
-            if let Some(Tab {
-                pane: Pane { io, .. },
-                ..
-            }) = tabs.get(active)
-            {
-                io.set_visible(visible);
+            if let Some(tab) = tabs.get(active) {
+                for pane in &tab.panes {
+                    pane.io.set_visible(visible);
+                }
             }
             if let Some(icon) = &icon {
                 icon.set_shown(visible);
@@ -2060,7 +2209,11 @@ fn run(
             pending = true;
         }
         spun = turn;
-        if sync.deadline().is_some_and(|until| now >= until) {
+        let shown_panes = tabs.get(active).map_or(&[][..], |tab| &tab.panes);
+        if shown_panes
+            .iter()
+            .any(|pane| pane.sync.deadline().is_some_and(|until| now >= until))
+        {
             pending = true;
         }
         if let Some(about) = &mut about
@@ -2090,7 +2243,7 @@ fn run(
                 focused,
                 links,
             )?;
-            started.pane.io.set_visible(shown);
+            started.pane().io.set_visible(shown);
             tabs.clear();
             tabs.push(started);
             moves.reset(tabs.len(), now);
@@ -2122,7 +2275,9 @@ fn run(
             continue;
         }
         if let (true, Some(tab)) = (visible, tabs.get_mut(active)) {
-            tab.pane.marks.seen();
+            for pane in &mut tab.panes {
+                pane.marks.seen();
+            }
         }
         bar.set_titles(tabs.iter().map(Tab::label));
         bar.set_active(active);
@@ -2145,22 +2300,33 @@ fn run(
         else {
             continue;
         };
-        let Pane {
-            io, view, snapshot, ..
-        } = &mut tab.pane;
-        if !io.snapshot(snapshot, |synchronized| sync.allows(synchronized, now)) {
+        let line = frame.line();
+        tab.areas(frame.grid(), line, &mut areas, &mut cuts);
+        let aimed = tab.focused;
+        let fields = finder.is_open() || naming.is_some() || listing;
+        let typing = !closer.is_asking() && menu_tab.is_none() && !monitor.lists() && !fields;
+        let mut taken = false;
+        for (index, pane) in tab.panes.iter_mut().enumerate() {
+            let Pane {
+                io, snapshot, sync, ..
+            } = pane;
+            if !io.snapshot(snapshot, |synchronized| sync.allows(synchronized, now)) {
+                continue;
+            }
+            taken = true;
+            if let (true, Some(preedit)) = (typing && index == aimed, &preedit) {
+                snapshot.show_preedit(&preedit.text, preedit.caret.clone());
+            }
+            snapshot.reorder();
+        }
+        if !taken {
             pending = false;
             continue;
         }
-        let fields = finder.is_open() || naming.is_some() || listing;
-        let typing = !closer.is_asking() && menu_tab.is_none() && !monitor.lists() && !fields;
-        if let (true, Some(preedit)) = (typing, &preedit) {
-            snapshot.show_preedit(&preedit.text, preedit.caret.clone());
-        }
-        snapshot.reorder();
-        blink.set_cursor(blink::Cursor::of(snapshot), now);
+        let shown = &tab.panes[aimed].snapshot;
+        blink.set_cursor(blink::Cursor::of(shown), now);
         blinked = blink.cursor_shown(now);
-        view.set_cursor_shown(blinked);
+        let caret_at = cursor_cell(shown, fonts.cell(frame.scale)?, areas[aimed]);
         let level = toggle.level(now);
         let wanted = alpha == u8::MAX && level == 1.0;
         if wanted != opaque {
@@ -2173,7 +2339,22 @@ fn run(
             blurred = blur;
         }
         let scale = frame.scale;
-        let mut scene = view.scene(snapshot, &mut fonts, scale, frame.device(), frame.grid())?;
+        let mut parts = Vec::with_capacity(tab.panes.len());
+        for (pane, &place) in tab.panes.iter_mut().zip(&areas) {
+            pane.view.set_cursor_shown(blinked);
+            parts.push(pane.view.scene(
+                &pane.snapshot,
+                &mut fonts,
+                scale,
+                frame.device(),
+                place,
+            )?);
+        }
+        fills_of(&parts, (background, alpha), &mut fills);
+        let Some(mut scene) = join(parts, background, &fills, &kept_fills) else {
+            continue;
+        };
+        kept_fills.clone_from(&fills);
         let area = frame.tab_bar();
         let place = (area.x, area.y);
         let button = bar.list_button(scale, place, area.width);
@@ -2202,20 +2383,19 @@ fn run(
             scene.strips.push(monitor.view.row());
         }
         let border = theme.tab_bar.line;
-        let edges = frame.lines().map(|line| {
-            line.map(|area| Rect {
-                x: area.x,
-                y: area.y,
-                width: area.width,
-                height: area.height,
-                color: border,
-            })
-        });
-        let moved = edges != lined_at;
+        let rect = |area: Area| Rect {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: area.height,
+            color: border,
+        };
+        drawn.clear();
+        drawn.extend(frame.lines().into_iter().flatten().map(rect));
+        drawn.extend(cuts.iter().copied().map(rect));
+        let moved = drawn != lines;
         if moved {
-            lined_at = edges;
-            lines.clear();
-            lines.extend(edges.into_iter().flatten());
+            std::mem::swap(&mut lines, &mut drawn);
         }
         if let Some(place) = listed {
             let fonts = (&mut ui_fonts, &mut fonts);
@@ -2238,7 +2418,7 @@ fn run(
             scene.popup = Some(field.popup(&mut ui_fonts, scale, anchor)?);
         }
         if finder.is_open() {
-            scene.popup = Some(finder.view.popup(&mut ui_fonts, scale, frame.grid())?);
+            scene.popup = Some(finder.view.popup(&mut ui_fonts, scale, areas[aimed])?);
         }
         if scene.popup.is_none() {
             scene.popup = linker.popup(&mut ui_fonts, scale, frame.body())?;
@@ -2288,13 +2468,10 @@ fn run(
         scene.zoom = toggle.zoom(now) as f32;
         let input = match (typing, fields, &scene.popup) {
             _ if !settings.input_method.takes_text(&desktop) => None,
-            (true, _, _) => {
-                let at = cursor_cell(snapshot, fonts.cell(scale)?, frame.grid());
-                Some(TextInput {
-                    purpose: InputPurpose::Terminal,
-                    caret: caret(at, scale),
-                })
-            }
+            (true, _, _) => Some(TextInput {
+                purpose: InputPurpose::Terminal,
+                caret: caret(caret_at, scale),
+            }),
             (false, true, Some(popup)) => Some(TextInput {
                 purpose: InputPurpose::Field,
                 caret: caret(popup.frame.area, scale),
@@ -2323,6 +2500,91 @@ fn start_tab(
 ) -> Result<Tab, Error> {
     let waker = waker.clone();
     Tab::start(start, colors, theme, focused, scopes, move || waker.wake())
+}
+
+fn start_pane(
+    start: (Grid, Option<&Path>, &str, bool),
+    colors: Colors,
+    theme: &Theme,
+    focused: bool,
+    (waker, scopes): (&Waker, &Scopes),
+) -> Result<Pane, Error> {
+    let waker = waker.clone();
+    Pane::start(start, colors, theme, focused, scopes, move || waker.wake())
+}
+
+fn fit(tab: &mut Tab, frame: Frame, cell: CellMetrics) -> bool {
+    let (mut places, mut lines) = (Vec::new(), Vec::new());
+    tab.areas(frame.grid(), frame.line(), &mut places, &mut lines);
+    let mut changed = false;
+    for (pane, place) in tab.panes.iter_mut().zip(places) {
+        changed |= pane.resize(grid_in(place, cell));
+    }
+    changed
+}
+
+fn place_of(tabs: &[Tab], active: usize, frame: Frame) -> Area {
+    let grid = frame.grid();
+    tabs.get(active)
+        .map_or(grid, |tab| tab.place(grid, frame.line()))
+}
+
+fn fills_of(parts: &[Scene], (band, alpha): (Rgba, u8), fills: &mut Vec<(u64, Rect)>) {
+    fills.clear();
+    if parts.len() < 2 {
+        return;
+    }
+    for part in parts.iter().filter(|part| part.background != band) {
+        let color = Rgba {
+            a: alpha,
+            ..part.background
+        };
+        fills.extend(part.terminals.iter().map(|terminal| {
+            let area = terminal.area;
+            let fill = Rect {
+                x: area.x,
+                y: 0,
+                width: area.width,
+                height: area.height,
+                color,
+            };
+            (terminal.key, fill)
+        }));
+    }
+}
+
+fn join<'a>(
+    parts: Vec<Scene<'a>>,
+    band: Rgba,
+    fills: &'a [(u64, Rect)],
+    kept: &[(u64, Rect)],
+) -> Option<Scene<'a>> {
+    let mut parts = parts.into_iter();
+    let mut scene = parts.next()?;
+    for part in parts {
+        scene.background = band;
+        scene.terminals.extend(part.terminals);
+    }
+    for terminal in &mut scene.terminals {
+        let Some(fill) = fills.iter().find(|(key, _)| *key == terminal.key) else {
+            continue;
+        };
+        let offset = i32::try_from(terminal.offset).unwrap_or(0);
+        let row = Row {
+            id: FILL_ROW,
+            y: terminal.area.y.saturating_add(offset),
+            damaged: !kept.contains(fill),
+            backgrounds: std::slice::from_ref(&fill.1),
+            corners: &[],
+            rings: &[],
+            glyphs: &[],
+            decorations: &[],
+            graphs: &[],
+            samples: &[],
+        };
+        terminal.rows.insert(0, row);
+    }
+    Some(scene)
 }
 
 fn open_store() -> Option<Store> {
@@ -2376,17 +2638,18 @@ fn first_tabs(
             Ok(mut tab) => {
                 tab.id = kept.id;
                 tab.name = kept.name;
+                let pane = tab.pane_mut();
                 let program = kept.resume.as_ref().filter(|_| programs);
                 if let Some((command, file)) = program.and_then(resume::prepare) {
                     let until = Instant::now() + claude::RESUME_WAIT;
-                    tab.pane.io.type_at_prompt(&command, until, Some(file));
+                    pane.io.type_at_prompt(&command, until, Some(file));
                     tabs.push(tab);
                     continue;
                 }
-                tab.pane.claude_session = kept
+                pane.claude_session = kept
                     .claude_session
                     .filter(|id| resume && claude::is_uuid(id) && claude::has_conversation(id));
-                if let Some(id) = tab.pane.claude_session.as_deref()
+                if let Some(id) = pane.claude_session.as_deref()
                     && let Some(command) = claude::resume_command(id, prompt)
                 {
                     tracing::info!(
@@ -2395,10 +2658,9 @@ fn first_tabs(
                         "rappel resumes the Claude Code session of a restored tab once its shell waits for input"
                     );
                     let now = Instant::now();
-                    tab.pane
-                        .io
+                    pane.io
                         .type_at_prompt(&command, now + claude::RESUME_WAIT, None);
-                    tab.pane.resumes_until = Some(now + claude::RESUME_HOLD);
+                    pane.resumes_until = Some(now + claude::RESUME_HOLD);
                 }
                 tabs.push(tab);
             }
@@ -2419,7 +2681,7 @@ fn first_tabs(
         .unwrap_or(0);
     for (index, tab) in tabs.iter_mut().enumerate() {
         if index != active {
-            tab.pane.hide();
+            tab.hide();
         }
     }
     Ok((tabs, active))
@@ -2429,9 +2691,9 @@ fn keep_tabs(keeper: &mut Option<Keeper>, tabs: &mut [Tab], active: usize, resum
     let Some(keeper) = keeper else {
         return;
     };
-    for tab in tabs.iter_mut() {
-        tab.pane.refresh_directory();
-        tab.pane.refresh_claude_session(resume);
+    for pane in tabs.iter_mut().flat_map(|tab| &mut tab.panes) {
+        pane.refresh_directory();
+        pane.refresh_claude_session(resume);
     }
     keeper.keep_now(tabs, active);
 }
@@ -2440,9 +2702,9 @@ fn switch_tab(tabs: &mut [Tab], active: &mut usize, to: usize, shown: (bool, boo
     if to == *active || to >= tabs.len() {
         return false;
     }
-    tabs[*active].pane.hide();
+    tabs[*active].hide();
     *active = to;
-    tabs[to].pane.show(shown.0, shown.1);
+    tabs[to].show(shown.0, shown.1);
     true
 }
 
@@ -2459,7 +2721,7 @@ fn close_tab(
     drop(tabs.remove(index));
     *active = tab::after_removal(*active, index, tabs.len());
     if was_active {
-        tabs[*active].pane.show(shown.0, shown.1);
+        tabs[*active].show(shown.0, shown.1);
     }
     Some(was_active)
 }
@@ -2475,7 +2737,7 @@ fn shown_tab(
         platform.set_title(window_title(tab));
     }
     let shown = tab
-        .pane
+        .pane()
         .io
         .update(|terminal, _| (terminal.mouse_tracking(), terminal.pointer_shape()));
     let (tracking, named) = shown.unwrap_or((false, None));
@@ -2561,7 +2823,7 @@ fn finish(ending: Ending, name: Option<Name>) -> Ending {
 }
 
 fn mark(tab: &Tab, settings: &Settings) -> Mark {
-    let mark = tab.pane.marks.mark();
+    let mark = tab.pane().marks.mark();
     Mark {
         agent: mark.agent && settings.mark_claude_tabs,
         ..mark
@@ -2569,13 +2831,16 @@ fn mark(tab: &Tab, settings: &Settings) -> Mark {
 }
 
 fn stepping(tabs: &[Tab]) -> bool {
-    tabs.iter().any(|tab| tab.pane.marks.mark().steps())
+    tabs.iter().any(|tab| tab.pane().marks.mark().steps())
 }
 
 fn own_tab(tabs: &[Tab], caller: u32) -> Option<usize> {
     let terminal = busy::terminal(caller)?;
-    tabs.iter()
-        .position(|tab| busy::terminal(tab.pane.pid) == Some(terminal))
+    tabs.iter().position(|tab| {
+        tab.panes
+            .iter()
+            .any(|pane| busy::terminal(pane.pid) == Some(terminal))
+    })
 }
 
 fn places(tabs: &[Tab], confirm: bool) -> std::ops::Range<usize> {
@@ -2588,7 +2853,7 @@ fn places(tabs: &[Tab], confirm: bool) -> std::ops::Range<usize> {
 fn window_title(tab: &Tab) -> &str {
     tab.name
         .as_deref()
-        .or(tab.pane.title.as_deref())
+        .or(tab.pane().title.as_deref())
         .unwrap_or(TITLE)
 }
 
@@ -2743,15 +3008,17 @@ fn panel_size(panel: Option<Panel>) -> (u32, u32) {
 }
 
 fn grid_size(fonts: &mut Fonts, frame: Frame) -> Result<Grid, Error> {
-    let cell = fonts.cell(frame.scale)?;
-    let area = frame.grid();
+    Ok(grid_in(frame.grid(), fonts.cell(frame.scale)?))
+}
+
+fn grid_in(area: Area, cell: CellMetrics) -> Grid {
     let count = |pixels: u32, cell: u32| u16::try_from(pixels / cell.max(1)).unwrap_or(u16::MAX);
     let side = |pixels: u32| u16::try_from(pixels).unwrap_or(u16::MAX);
-    Ok(Grid {
+    Grid {
         cols: count(area.width, cell.width),
         rows: count(area.height, cell.height),
         cell: (side(cell.width), side(cell.height)),
-    })
+    }
 }
 
 fn cursor_cell(snapshot: &Snapshot, cell: CellMetrics, grid: Area) -> Area {
@@ -2811,16 +3078,20 @@ fn hover_link(
         .filter(|&left| Some(left) != tab.map(|tab| tab.id))
         && let Some(left) = tabs.iter().find(|tab| tab.id == left)
     {
-        left.pane.io.update(|terminal, _| terminal.hover_link(None));
+        left.pane()
+            .io
+            .update(|terminal, _| terminal.hover_link(None));
     }
     let (Some(at), Some(tab)) = (at, tab) else {
         if let Some(tab) = tab {
-            tab.pane.io.update(|terminal, _| terminal.hover_link(None));
+            tab.pane()
+                .io
+                .update(|terminal, _| terminal.hover_link(None));
         }
         return linker.set_hovered(None, None, None);
     };
-    let found = tab.pane.io.update(|terminal, _| {
-        let (row, col) = pointer.cell(at, terminal, &tab.pane.snapshot);
+    let found = tab.pane().io.update(|terminal, _| {
+        let (row, col) = pointer.cell(at, terminal, &tab.pane().snapshot);
         let link = terminal
             .link_at(row, col)
             .filter(|link| links::target(&link.uri, hostname).is_some());
@@ -2890,6 +3161,69 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    // Exercises the scene of a tab split in two panes.
+    // Simulates a left pane in the colors of the band and a right one in
+    // reverse video scrolled by 4 px, first alone and then both, in two
+    // frames that fill it alike.
+    #[test]
+    fn fills_the_area_of_a_pane_whose_background_differs() {
+        let band = Rgba::opaque(0x1d, 0x1d, 0x20);
+        let reversed = Rgba::opaque(0xff, 0xff, 0xff);
+        let part = |key: u64, background: Rgba, x: i32, offset: u32| Scene {
+            background,
+            terminals: vec![rappel_ui::Terminal {
+                key,
+                area: Area {
+                    x,
+                    y: 0,
+                    width: 50,
+                    height: 40,
+                },
+                offset,
+                rows: Vec::new(),
+                images: &[],
+                cursor: &[],
+            }],
+            ..Scene::default()
+        };
+        let mut fills = Vec::new();
+        // A pane alone gives the whole band its background, and fills
+        // nothing.
+        let alone = vec![part(2, reversed, 0, 0)];
+        fills_of(&alone, (band, 0xcc), &mut fills);
+        assert!(fills.is_empty());
+        let scene = join(alone, band, &fills, &[]).unwrap();
+        assert_eq!(scene.background, reversed);
+        assert!(scene.terminals[0].rows.is_empty());
+        // With two panes the band keeps its background, and the reversed
+        // pane fills its own area, at the opacity of the band, under its
+        // rows and moved down by its scroll, which moves it back up.
+        let both = vec![part(1, band, 0, 0), part(2, reversed, 51, 4)];
+        fills_of(&both, (band, 0xcc), &mut fills);
+        let fill = Rect {
+            x: 51,
+            y: 0,
+            width: 50,
+            height: 40,
+            color: Rgba {
+                a: 0xcc,
+                ..reversed
+            },
+        };
+        assert_eq!(fills, [(2, fill)]);
+        let scene = join(both, band, &fills, &[]).unwrap();
+        assert_eq!(scene.background, band);
+        assert!(scene.terminals[0].rows.is_empty());
+        let row = &scene.terminals[1].rows[0];
+        assert_eq!((row.id, row.y, row.damaged), (FILL_ROW, 4, true));
+        assert_eq!(row.backgrounds, [fill]);
+        // The next frame with the same fill leaves it as it was drawn.
+        let kept = fills.clone();
+        let both = vec![part(1, band, 0, 0), part(2, reversed, 51, 4)];
+        let scene = join(both, band, &fills, &kept).unwrap();
+        assert!(!scene.terminals[1].rows[0].damaged);
+    }
 
     // Exercises the least size of a window with the system monitor panel.
     // Simulates a cell of 10x22 px and controls 121 px wide, without the

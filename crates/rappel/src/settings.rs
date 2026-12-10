@@ -247,6 +247,9 @@ keys {
     bind "Alt+9" { switch-tab 9 }
     bind "Ctrl+Shift+O" { tab-list }
     bind "Ctrl+Shift+R" { rename-tab }
+    bind "Ctrl+Shift+E" { split-right }
+    bind "Ctrl+Shift+D" { split-down }
+    bind "Ctrl+Shift+X" { close-pane }
     bind "Shift+Page_Up" { scroll-page-up }
     bind "Shift+Page_Down" { scroll-page-down }
     bind "Ctrl+Shift+Up" { scroll-line-up }

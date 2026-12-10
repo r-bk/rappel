@@ -9,7 +9,7 @@ use rappel_ui::{TerminalView, Theme};
 use rappel_vt::{Colors, Snapshot};
 
 use crate::{
-    Error,
+    Error, Sync,
     busy::{self, Busy, Ringer},
     claude,
     io::{self, Grid, Io},
@@ -21,6 +21,8 @@ pub struct Pane {
     pub io: Io,
     pub view: TerminalView,
     pub snapshot: Snapshot,
+    pub grid: Grid,
+    pub sync: Sync,
     pub spawned: Instant,
     pub pid: u32,
     pub title: Option<String>,
@@ -59,6 +61,8 @@ impl Pane {
             io,
             view,
             snapshot: Snapshot::default(),
+            grid,
+            sync: Sync::Off,
             spawned: Instant::now(),
             pid,
             title: None,
@@ -71,6 +75,15 @@ impl Pane {
             records,
             marks: Marks::default(),
         })
+    }
+
+    pub fn resize(&mut self, grid: Grid) -> bool {
+        if self.grid == grid {
+            return false;
+        }
+        self.grid = grid;
+        self.io.resize(grid);
+        true
     }
 
     pub fn busy(&self) -> Option<Busy> {

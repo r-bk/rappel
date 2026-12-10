@@ -575,6 +575,9 @@ rappel keeps the keys of its bindings for itself (`KeyMap` in
 | Alt+1 to Alt+9       | `switch-tab 1` to `switch-tab 9` | switch to the tab at that place                                             |
 | Ctrl+Shift+O         | `tab-list`                       | open or close the tab list                                                  |
 | Ctrl+Shift+R         | `rename-tab`                     | rename the tab                                                              |
+| Ctrl+Shift+E         | `split-right`                    | split the focused pane, with the new pane to the right                      |
+| Ctrl+Shift+D         | `split-down`                     | split the focused pane, with the new pane below                             |
+| Ctrl+Shift+X         | `close-pane`                     | close the focused pane, and the tab with its last pane                      |
 | Shift+Page Up        | `scroll-page-up`                 | scroll the view a page back                                                 |
 | Shift+Page Down      | `scroll-page-down`               | scroll the view a page forward                                              |
 | Ctrl+Shift+Up        | `scroll-line-up`                 | scroll the view a row back                                                  |

@@ -245,9 +245,8 @@ impl Frame {
         (left..right).contains(&x) && (top..bottom).contains(&y)
     }
 
-    pub fn grid_origin(&self) -> (f64, f64) {
-        let grid = self.grid();
-        (self.logical(grid.x), self.logical(grid.y))
+    pub fn origin(&self, area: Area) -> (f64, f64) {
+        (self.logical(area.x), self.logical(area.y))
     }
 
     pub fn hit(&self, event: &PointerEvent, held: bool, button: bool) -> Hit {
@@ -536,7 +535,7 @@ mod tests {
                 ..body
             }
         );
-        assert_eq!(frame.grid_origin(), (26.0, 67.0));
+        assert_eq!(frame.origin(frame.grid()), (26.0, 67.0));
         // Buttons at the start push the tab bar right.
         let start = Frame {
             controls: (47, 0),
@@ -550,7 +549,7 @@ mod tests {
         };
         assert_eq!(double.device(), (900, 700));
         assert_eq!(double.terminal().y, 132);
-        assert_eq!(double.grid_origin(), (26.0, 67.0));
+        assert_eq!(double.origin(double.grid()), (26.0, 67.0));
         // The band that drops from the top holds the terminal and the tab
         // bar under it, on its free edge.
         let band = Frame {

@@ -2,10 +2,15 @@ use std::path::Path;
 
 use rappel_linux::Scopes;
 use rappel_store::TabId;
-use rappel_ui::Theme;
+use rappel_ui::{Area, Theme};
 use rappel_vt::Colors;
 
-use crate::{Error, io::Grid, pane::Pane};
+use crate::{
+    Error,
+    io::Grid,
+    layout::{Direction, Layout},
+    pane::Pane,
+};
 
 const UNTITLED: &str = "Terminal";
 const LOCALHOST: &str = "localhost";
@@ -13,7 +18,9 @@ const LOCALHOST: &str = "localhost";
 pub struct Tab {
     pub id: TabId,
     pub name: Option<String>,
-    pub pane: Pane,
+    pub panes: Vec<Pane>,
+    pub layout: Layout,
+    pub focused: usize,
 }
 
 impl Tab {
@@ -28,12 +35,70 @@ impl Tab {
         Ok(Tab {
             id: TabId::new(),
             name: None,
-            pane: Pane::start(start, colors, theme, focused, scopes, waker)?,
+            panes: vec![Pane::start(start, colors, theme, focused, scopes, waker)?],
+            layout: Layout::Pane(0),
+            focused: 0,
         })
     }
 
+    pub fn pane(&self) -> &Pane {
+        &self.panes[self.focused]
+    }
+
+    pub fn pane_mut(&mut self) -> &mut Pane {
+        &mut self.panes[self.focused]
+    }
+
+    pub fn first(&self) -> &Pane {
+        &self.panes[0]
+    }
+
     pub fn label(&self) -> &str {
-        label(self.name.as_deref().or(self.pane.title.as_deref()))
+        label(self.name.as_deref().or(self.pane().title.as_deref()))
+    }
+
+    pub fn split(&mut self, direction: Direction, pane: Pane) {
+        let new = self.panes.len();
+        self.panes.push(pane);
+        self.layout.split(self.focused, new, direction);
+        self.focused = new;
+    }
+
+    pub fn remove(&mut self, at: usize) -> bool {
+        let Some(heir) = self.layout.remove(at) else {
+            return false;
+        };
+        drop(self.panes.remove(at));
+        self.focused = match self.focused {
+            focused if focused == at => heir,
+            focused if focused > at => focused - 1,
+            focused => focused,
+        };
+        true
+    }
+
+    pub fn hide(&mut self) {
+        for pane in &mut self.panes {
+            pane.hide();
+        }
+    }
+
+    pub fn show(&mut self, focused: bool, visible: bool) {
+        let at = self.focused;
+        for (index, pane) in self.panes.iter_mut().enumerate() {
+            pane.show(focused && index == at, visible);
+        }
+    }
+
+    pub fn areas(&self, grid: Area, line: u32, panes: &mut Vec<Area>, lines: &mut Vec<Area>) {
+        panes.clear();
+        panes.resize(self.panes.len(), Area::default());
+        lines.clear();
+        self.layout.areas(grid, line, panes, lines);
+    }
+
+    pub fn place(&self, grid: Area, line: u32) -> Area {
+        self.layout.area(self.focused, grid, line).unwrap_or(grid)
     }
 
     pub fn rename(&mut self, name: &str) {

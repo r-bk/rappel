@@ -106,8 +106,10 @@ One pull request, with each step a commit of its own.
    synchronized output (mode 2026) holds back only its own rows. A pane
    whose background differs from the band's, such as one in reverse
    video, fills its own area. The title of a tab follows its focused
-   pane. Vision 1.1, 5.3, 7 and 12,
-   `docs/rendering.md`, and the keys in the printed defaults follow.
+   pane. Until step 6 the pointer acts on the focused pane, and a press
+   or a scroll outside it does nothing. Vision 1.1, 5.3, 5.5, 7 and 12,
+   `docs/rendering.md`, `docs/keyboard.md` and the keys in the printed
+   defaults follow.
 6. **app: move the focus between panes.** The bindings
    `focus-pane-left`, `-right`, `-up` and `-down`, and a click on a pane.
    The pointer acts on the pane under it. Moving the focus closes the
@@ -179,7 +181,7 @@ One pull request, with each step a commit of its own.
 - [x] Several terminals in one frame
 - [x] Panes
 - [x] A shown tab laid out as it is
-- [ ] Splits
+- [x] Splits
 - [ ] Focus
 - [ ] Resizing
 - [ ] Asking before closing

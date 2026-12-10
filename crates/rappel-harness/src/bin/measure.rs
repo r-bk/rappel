@@ -30,7 +30,7 @@ const PAUSE: Duration = Duration::from_millis(300);
 const FLOOD_TIME: Duration = Duration::from_secs(2);
 const ADAPTER: &str = "the band is drawn by this GPU";
 const SHELL_STARTED: &str = "the shell started";
-const GRID_CHANGED: &str = "the tabs take a new grid";
+const GRID_CHANGED: &str = "the panes take the grids of their areas in a new grid";
 const BENCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const GRID_TRIES: u32 = 50;
 
@@ -852,7 +852,7 @@ mod tests {
         // A hidden start begins its shell at an estimate, and the grid of
         // the shown band, which a later line logs, wins.
         let log = format!(
-            "{log}2026-11-11T10:00:01Z  INFO rappel: the tabs take a new grid cols=142 rows=16\n"
+            "{log}2026-11-11T10:00:01Z  INFO rappel: the panes take the grids of their areas in a new grid cols=142 rows=16\n"
         );
         assert_eq!(
             grid_of(&log),
