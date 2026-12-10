@@ -77,6 +77,20 @@ impl Tab {
         true
     }
 
+    pub fn focus(&mut self, pane: usize, focused: bool, visible: bool) -> bool {
+        if pane == self.focused || pane >= self.panes.len() {
+            return false;
+        }
+        self.focused = pane;
+        self.show(focused, visible);
+        true
+    }
+
+    pub fn pointed(&self, pid: Option<u32>) -> usize {
+        pid.and_then(|pid| self.panes.iter().position(|pane| pane.pid == pid))
+            .unwrap_or(self.focused)
+    }
+
     pub fn hide(&mut self) {
         for pane in &mut self.panes {
             pane.hide();
@@ -98,7 +112,11 @@ impl Tab {
     }
 
     pub fn place(&self, grid: Area, line: u32) -> Area {
-        self.layout.area(self.focused, grid, line).unwrap_or(grid)
+        self.area(self.focused, grid, line)
+    }
+
+    pub fn area(&self, pane: usize, grid: Area, line: u32) -> Area {
+        self.layout.area(pane, grid, line).unwrap_or(grid)
     }
 
     pub fn rename(&mut self, name: &str) {

@@ -1,5 +1,4 @@
 use rappel_linux::{PointerShape, Target};
-use rappel_store::TabId;
 use rappel_text::Error;
 use rappel_ui::{Area, Fonts, Popup, TooltipView};
 use rappel_vt::Link;
@@ -10,7 +9,7 @@ use crate::tab;
 pub struct Linker {
     ctrl: bool,
     at: Option<((f64, f64), (i32, i32))>,
-    tab: Option<TabId>,
+    pane: Option<u32>,
     cell: Option<(u16, u16)>,
     hovered: Option<Link>,
     tooltip: TooltipView,
@@ -31,21 +30,21 @@ impl Linker {
 
     pub fn wanted(&self) -> Option<Option<(f64, f64)>> {
         let at = self.at.filter(|_| self.ctrl).map(|(logical, _)| logical);
-        (at.is_some() || self.tab.is_some()).then_some(at)
+        (at.is_some() || self.pane.is_some()).then_some(at)
     }
 
-    pub fn tab(&self) -> Option<TabId> {
-        self.tab
+    pub fn pane(&self) -> Option<u32> {
+        self.pane
     }
 
     pub fn set_hovered(
         &mut self,
-        tab: Option<TabId>,
+        pane: Option<u32>,
         cell: Option<(u16, u16)>,
         link: Option<Link>,
     ) -> bool {
         let changed = self.hovered != link || (link.is_some() && self.cell != cell);
-        self.tab = tab;
+        self.pane = pane;
         self.cell = cell;
         self.hovered = link;
         changed
@@ -143,7 +142,7 @@ mod tests {
     #[test]
     fn asks_about_the_pointer_while_ctrl_is_held() {
         let mut linker = Linker::default();
-        let tab = Some(TabId::new());
+        let pane = Some(7);
         linker.set_at(Some(((10.0, 20.0), (10, 20))));
         // Without Ctrl nothing is asked.
         assert_eq!(linker.wanted(), None);
@@ -155,9 +154,9 @@ mod tests {
             uri: "https://gnome.org".to_owned(),
             declared: true,
         };
-        assert!(linker.set_hovered(tab, Some((0, 1)), Some(link.clone())));
-        assert!(!linker.set_hovered(tab, Some((0, 1)), Some(link.clone())));
-        assert!(linker.set_hovered(tab, Some((1, 1)), Some(link)));
+        assert!(linker.set_hovered(pane, Some((0, 1)), Some(link.clone())));
+        assert!(!linker.set_hovered(pane, Some((0, 1)), Some(link.clone())));
+        assert!(linker.set_hovered(pane, Some((1, 1)), Some(link)));
         assert_eq!(linker.shape(PointerShape::Text), PointerShape::Hand);
         // The hand shows over a shape that a program set too.
         let wait = PointerShape::Named(PointerName::Wait);

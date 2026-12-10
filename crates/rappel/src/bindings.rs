@@ -23,7 +23,7 @@ const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
 const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
 const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
 const PLACES: RangeInclusive<i64> = 1..=99;
-const ACTIONS: [(&str, Binding); 23] = [
+const ACTIONS: [(&str, Binding); 27] = [
     ("copy", Binding::Copy),
     ("paste", Binding::Paste),
     ("new-tab", Binding::NewTab),
@@ -37,6 +37,10 @@ const ACTIONS: [(&str, Binding); 23] = [
     ("split-right", Binding::SplitRight),
     ("split-down", Binding::SplitDown),
     ("close-pane", Binding::ClosePane),
+    ("focus-pane-left", Binding::FocusPaneLeft),
+    ("focus-pane-right", Binding::FocusPaneRight),
+    ("focus-pane-up", Binding::FocusPaneUp),
+    ("focus-pane-down", Binding::FocusPaneDown),
     ("scroll-page-up", Binding::ScrollPageUp),
     ("scroll-page-down", Binding::ScrollPageDown),
     ("scroll-line-up", Binding::ScrollLineUp),
@@ -48,7 +52,7 @@ const ACTIONS: [(&str, Binding); 23] = [
     ("search", Binding::Search),
     ("toggle-system-monitor", Binding::ToggleSystemMonitor),
 ];
-const DEFAULTS: [(&str, Binding); 32] = [
+const DEFAULTS: [(&str, Binding); 36] = [
     ("Ctrl+Shift+C", Binding::Copy),
     ("Ctrl+Shift+V", Binding::Paste),
     ("Ctrl+Shift+T", Binding::NewTab),
@@ -71,6 +75,10 @@ const DEFAULTS: [(&str, Binding); 32] = [
     ("Ctrl+Shift+E", Binding::SplitRight),
     ("Ctrl+Shift+D", Binding::SplitDown),
     ("Ctrl+Shift+X", Binding::ClosePane),
+    ("Ctrl+Super+Left", Binding::FocusPaneLeft),
+    ("Ctrl+Super+Right", Binding::FocusPaneRight),
+    ("Ctrl+Super+Up", Binding::FocusPaneUp),
+    ("Ctrl+Super+Down", Binding::FocusPaneDown),
     ("Shift+Page_Up", Binding::ScrollPageUp),
     ("Shift+Page_Down", Binding::ScrollPageDown),
     ("Ctrl+Shift+Up", Binding::ScrollLineUp),
@@ -99,6 +107,10 @@ pub enum Binding {
     SplitRight,
     SplitDown,
     ClosePane,
+    FocusPaneLeft,
+    FocusPaneRight,
+    FocusPaneUp,
+    FocusPaneDown,
     ScrollPageUp,
     ScrollPageDown,
     ScrollLineUp,
@@ -557,7 +569,8 @@ mod tests {
 
     // Exercises the keys of the panes.
     // Simulates Ctrl+Shift with E, D and X, and the same letters with
-    // Ctrl alone, which reach the terminal.
+    // Ctrl alone, which reach the terminal, and Ctrl+Super with the
+    // arrows, and the arrows with Ctrl or Super alone.
     #[test]
     fn takes_the_keys_of_the_panes() {
         let both = Mods::CTRL | Mods::SHIFT;
@@ -571,6 +584,17 @@ mod tests {
         assert_eq!(letter('e', Mods::CTRL), None);
         assert_eq!(letter('d', Mods::CTRL), None);
         assert_eq!(letter('x', Mods::CTRL), None);
+        // Ctrl+Super with an arrow moves the focus to the pane on that
+        // side.
+        let arrow = |arrow: Key, mods| binding(&key(arrow, mods, None));
+        let keys = Mods::CTRL | Mods::SUPER;
+        assert_eq!(arrow(Key::Left, keys), Some(Binding::FocusPaneLeft));
+        assert_eq!(arrow(Key::Right, keys), Some(Binding::FocusPaneRight));
+        assert_eq!(arrow(Key::Up, keys), Some(Binding::FocusPaneUp));
+        assert_eq!(arrow(Key::Down, keys), Some(Binding::FocusPaneDown));
+        // Ctrl or Super alone with an arrow stays with the terminal.
+        assert_eq!(arrow(Key::Left, Mods::CTRL), None);
+        assert_eq!(arrow(Key::Left, Mods::SUPER), None);
     }
 
     // Exercises the keys of the tabs.

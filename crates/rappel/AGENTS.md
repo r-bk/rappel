@@ -265,9 +265,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   synchronized output, and its grid comes from its area. Only the active
   tab is visible to its threads and is drawn, all its panes each in its
   area, and only its focused pane has the focus. The focused pane takes
-  the keys, the pastes and the pointer, and gives the tab its title; in
-  a split tab a press or a scroll outside it does nothing. Actions on the
-  tabs, from the keys, the pointer, the tab list and D-Bus, wait in a
+  the keys and the pastes, and gives the tab its title. The pointer acts
+  on the pane under it (`Pointer::pane`), or on the one where its held
+  button went down, and a press there focuses that pane first; in a
+  split tab a press or a scroll outside every pane does nothing. The
+  pointer and the link under it keep the pid of a pane's shell rather
+  than its index, which changes when a pane before it closes. Actions on
+  the tabs, from the keys, the pointer, the tab list and D-Bus, wait in a
   queue that the main loop runs before it handles the next event, so
   that keys typed after a switch reach the tab that shows. A pane closes
   when its shell exits or its IO thread fails, and the pane next to it

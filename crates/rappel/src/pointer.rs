@@ -15,6 +15,7 @@ pub struct Pointer {
     row_height: u32,
     scale: f64,
     origin: (f64, f64),
+    pane: Option<u32>,
     swipe: Swipe,
     held: Option<Held>,
     tracking: bool,
@@ -66,6 +67,7 @@ impl Pointer {
             row_height: 1,
             scale: 1.0,
             origin: (0.0, 0.0),
+            pane: None,
             swipe: Swipe::default(),
             held: None,
             tracking: false,
@@ -110,11 +112,17 @@ impl Pointer {
         }
     }
 
-    pub fn forget(&mut self) {
+    pub fn pane(&self) -> Option<u32> {
+        self.pane
+    }
+
+    pub fn aim(&mut self, pane: u32, (tracking, named): (bool, Option<PointerName>)) {
         self.held = None;
         self.swipe = Swipe::default();
         self.drag = Drag::Off;
         self.clicks = Clicks::default();
+        self.pane = Some(pane);
+        self.set_terminal(tracking, named);
     }
 
     pub fn without_terminal(&mut self, event: &PointerEvent) -> bool {
@@ -1069,6 +1077,38 @@ mod tests {
         // The state of the IO thread sets it too.
         pointer.set_terminal(true, Some(PointerName::Wait));
         assert_eq!(pointer.shape(), PointerShape::Named(PointerName::Wait));
+    }
+
+    // Exercises aiming the pointer at the pane under it.
+    // Simulates a click in a pane, then a second one at the same place in
+    // the pane beside it as fast as a double click.
+    #[test]
+    fn counts_the_clicks_of_each_pane_alone() {
+        let mut first = Terminal::new(20, 3);
+        first.advance(b"one two");
+        let mut second = Terminal::new(20, 3);
+        second.advance(b"three four");
+        let mut pointer = pointer();
+        let left = MouseButton::Left;
+        let none = Mods::default();
+        let click = [
+            at(PointerKind::Press(left), 1, 0, none),
+            at(PointerKind::Release(left), 1, 0, none),
+        ];
+        // The pointer aims at the first pane and clicks in it.
+        pointer.aim(7, (false, None));
+        assert_eq!(pointer.pane(), Some(7));
+        sent(&mut pointer, &mut first, &click);
+        // It aims at the second pane, where the next press is a first
+        // click, which selects nothing, rather than a double click, which
+        // would select a word.
+        pointer.aim(8, (false, None));
+        assert_eq!(pointer.pane(), Some(8));
+        sent(&mut pointer, &mut second, &click[..1]);
+        assert_eq!(second.selection_text(), None);
+        // A program that asks for the pointer gives it the arrow there.
+        pointer.aim(8, (true, None));
+        assert_eq!(pointer.shape(), PointerShape::Arrow);
     }
 
     // Exercises the pointer events that need no terminal, and the leave,

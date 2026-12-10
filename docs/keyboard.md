@@ -578,6 +578,10 @@ rappel keeps the keys of its bindings for itself (`KeyMap` in
 | Ctrl+Shift+E         | `split-right`                    | split the focused pane, with the new pane to the right                      |
 | Ctrl+Shift+D         | `split-down`                     | split the focused pane, with the new pane below                             |
 | Ctrl+Shift+X         | `close-pane`                     | close the focused pane, and the tab with its last pane                      |
+| Ctrl+Super+Left      | `focus-pane-left`                | move the focus to the pane on the left                                      |
+| Ctrl+Super+Right     | `focus-pane-right`               | move the focus to the pane on the right                                     |
+| Ctrl+Super+Up        | `focus-pane-up`                  | move the focus to the pane above                                            |
+| Ctrl+Super+Down      | `focus-pane-down`                | move the focus to the pane below                                            |
 | Shift+Page Up        | `scroll-page-up`                 | scroll the view a page back                                                 |
 | Shift+Page Down      | `scroll-page-down`               | scroll the view a page forward                                              |
 | Ctrl+Shift+Up        | `scroll-line-up`                 | scroll the view a row back                                                  |
