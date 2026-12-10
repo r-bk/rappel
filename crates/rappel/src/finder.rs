@@ -41,7 +41,7 @@ impl Finder {
             return false;
         };
         if let Some(tab) = tabs.iter().find(|tab| tab.id == id) {
-            tab.io.update(|terminal, _| terminal.end_search());
+            tab.pane.io.update(|terminal, _| terminal.end_search());
         }
         self.running = false;
         self.view.set_state(SearchState::Idle);
@@ -141,7 +141,7 @@ impl Finder {
         search: impl FnOnce(&mut Terminal) -> SearchState,
     ) -> SearchState {
         let tab = self.tab.and_then(|id| tabs.iter().find(|tab| tab.id == id));
-        tab.and_then(|tab| tab.io.update(|terminal, _| search(terminal)))
+        tab.and_then(|tab| tab.pane.io.update(|terminal, _| search(terminal)))
             .unwrap_or(SearchState::Idle)
     }
 }

@@ -259,14 +259,15 @@ The binary (vision 6.1): it wires the library crates together. The root
   `Desktop::input_methods`, the input sources of the desktop, and
   `#true` and `#false` decide whatever they are, so that keys skip the
   round trip through the input method where none is used.
-- Each tab has its own shell, IO thread, terminal, view and snapshot
-  (`Tab` in `tab.rs`). Only the active tab has the focus, is visible to
-  its thread and is drawn; a tab that shows again lays out every row.
-  Actions on the tabs, from the keys, the pointer, the tab list and D-Bus,
-  wait in a queue that the main loop runs before it handles the next
-  event, so that keys typed after a switch reach the tab that shows. When the
-  last tab closes or its shell exits, the band hides and a new tab starts,
-  and window mode exits. A failed IO thread closes its tab only.
+- Each tab has its own shell, IO thread, terminal, view and snapshot, in
+  its pane (`Pane` in `pane.rs`). Only the active tab has the focus, is
+  visible to its thread and is drawn; a tab that shows again lays out
+  every row. Actions on the tabs, from the keys, the pointer, the tab list
+  and D-Bus, wait in a queue that the main loop runs before it handles the
+  next event, so that keys typed after a switch reach the tab that shows.
+  When the last tab closes or its shell exits, the band hides and a new
+  tab starts, and window mode exits. A failed IO thread closes its tab
+  only.
 - The tab bar lays the tabs out from the places of `Moves` (`moves.rs`),
   which follow `tabs`: every change of `tabs` tells `Moves` with `opened`,
   `closed`, `moved` or `reset`, and the main loop resets it whenever it

@@ -90,7 +90,7 @@ pub fn busy_tabs(
         .into_iter()
         .filter_map(|place| {
             let tab = tabs.get(place)?;
-            let busy = tab.busy()?;
+            let busy = tab.pane.busy()?;
             let title = match busy.command.is_empty() {
                 true => tab.label().to_owned(),
                 false => busy.command,
