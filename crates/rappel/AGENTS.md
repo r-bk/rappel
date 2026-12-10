@@ -261,10 +261,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   round trip through the input method where none is used.
 - Each tab has its own shell, IO thread, terminal, view and snapshot, in
   its pane (`Pane` in `pane.rs`). Only the active tab has the focus, is
-  visible to its thread and is drawn; a tab that shows again lays out
-  every row. Actions on the tabs, from the keys, the pointer, the tab list
-  and D-Bus, wait in a queue that the main loop runs before it handles the
-  next event, so that keys typed after a switch reach the tab that shows.
+  visible to its thread and is drawn. Actions on the tabs, from the keys,
+  the pointer, the tab list and D-Bus, wait in a queue that the main loop
+  runs before it handles the next event, so that keys typed after a
+  switch reach the tab that shows.
   When the last tab closes or its shell exits, the band hides and a new
   tab starts, and window mode exits. A failed IO thread closes its tab
   only.
