@@ -48,6 +48,7 @@ struct Shot {
     height: u32,
     format: wl_shm::Format,
     pixels: Vec<u8>,
+    damage: Vec<[i32; 4]>,
 }
 
 struct ShmBuffer {
@@ -76,21 +77,28 @@ impl ShmBuffer {
             height: self.height as u32,
             format: self.format,
             pixels,
+            damage: Vec::new(),
         }
     }
 }
 
 struct Server {
     attached: Option<WlBuffer>,
+    damage: Vec<[i32; 4]>,
     callbacks: Vec<WlCallback>,
     shots: Arc<Mutex<Vec<Shot>>>,
 }
 
 impl Server {
     fn commit(&mut self) {
+        let damage = std::mem::take(&mut self.damage);
         if let Some(buffer) = self.attached.take() {
             let shm: &ShmBuffer = buffer.data().unwrap();
-            self.shots.lock().unwrap().push(shm.read());
+            let shot = Shot {
+                damage,
+                ..shm.read()
+            };
+            self.shots.lock().unwrap().push(shot);
             buffer.release();
         }
         for callback in self.callbacks.drain(..) {
@@ -216,6 +224,18 @@ impl Dispatch<WlSurface, ()> for Server {
     ) {
         match request {
             wl_surface::Request::Attach { buffer, .. } => server.attached = buffer,
+            wl_surface::Request::DamageBuffer {
+                x,
+                y,
+                width,
+                height,
+            }
+            | wl_surface::Request::Damage {
+                x,
+                y,
+                width,
+                height,
+            } => server.damage.push([x, y, width, height]),
             wl_surface::Request::Frame { callback } => {
                 server.callbacks.push(data_init.init(callback, ()));
             }
@@ -280,6 +300,22 @@ impl Compositor {
     }
 }
 
+impl Compositor {
+    fn next(&self) -> Shot {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            {
+                let mut shots = self.shots.lock().unwrap();
+                if !shots.is_empty() {
+                    return shots.remove(0);
+                }
+            }
+            assert!(Instant::now() < deadline, "no frame");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
 impl Drop for Compositor {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -300,6 +336,7 @@ fn window() -> (Compositor, EventQueue<App>, WaylandSurfaceHandle) {
     let stop = Arc::new(AtomicBool::new(false));
     let mut server = Server {
         attached: None,
+        damage: Vec::new(),
         callbacks: Vec::new(),
         shots: shots.clone(),
     };
@@ -443,6 +480,44 @@ fn presents_what_it_draws_offscreen() {
     assert_eq!(shot.format, wl_shm::Format::Argb8888);
     let frame = Renderer::new(options()).unwrap().draw(&scene).unwrap();
     assert_eq!(shot.pixels, frame.pixels);
+}
+
+// Exercises the damage that a window gives the compositor with each frame.
+// Simulates a band whose last glyph changes while the others stay, as a
+// typed character does, with a driver that passes regions, as lavapipe
+// does.
+#[test]
+fn damages_only_what_changed() {
+    let (compositor, _queue, window) = window();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
+    let mut offscreen = Renderer::new(options()).unwrap();
+    let glyphs = glyphs(64, 32, &bitmaps());
+    let (kept, typed) = glyphs.split_at(2);
+    let frame = |damaged| {
+        let mut scene = scene(64, 32, kept);
+        let row = scene.terminals[0].rows[0];
+        scene.terminals[0].rows[0].damaged = false;
+        scene.terminals[0].rows.push(Row {
+            id: 1,
+            damaged,
+            glyphs: typed,
+            ..row
+        });
+        scene
+    };
+    // The first frame damages the whole window.
+    assert_eq!(renderer.present(&frame(true)).unwrap(), Presented::Shown);
+    assert_eq!(compositor.next().damage, [[0, 0, 64, 32]]);
+    // The same frame again damages a single pixel.
+    assert_eq!(renderer.present(&frame(false)).unwrap(), Presented::Shown);
+    assert_eq!(compositor.next().damage, [[0, 0, 1, 1]]);
+    // A damaged row damages the box of its glyph, cut at the edge, and
+    // the compositor still gets the whole frame.
+    let scene = frame(true);
+    assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+    let shot = compositor.next();
+    assert_eq!(shot.damage, [[60, 26, 4, 6]]);
+    assert_eq!(shot.pixels, offscreen.draw(&scene).unwrap().pixels);
 }
 
 // Exercises a window whose size changes between frames.

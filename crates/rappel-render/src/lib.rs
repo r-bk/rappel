@@ -1,5 +1,6 @@
 mod atlas;
 mod correction;
+mod damage;
 mod gpu;
 mod graphs;
 mod images;
