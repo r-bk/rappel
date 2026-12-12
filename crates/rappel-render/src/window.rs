@@ -3,6 +3,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
     Error, RendererOptions,
+    damage::Damage,
     errors::kind::*,
     faded,
     gpu::{self, Gpu},
@@ -30,6 +31,7 @@ pub struct WindowRenderer {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     configured: bool,
+    damage: Damage,
 }
 
 impl WindowRenderer {
@@ -69,6 +71,7 @@ impl WindowRenderer {
                 view_formats: Vec::new(),
             },
             configured: false,
+            damage: Damage::default(),
         })
     }
 
@@ -93,6 +96,7 @@ impl WindowRenderer {
     }
 
     pub fn present(&mut self, scene: &Scene) -> Result<Presented, Error> {
+        self.damage.add(scene);
         if scene.width == 0 || scene.height == 0 {
             return EMPTY_SCENE.into();
         }
@@ -117,11 +121,13 @@ impl WindowRenderer {
         let zoom = zoom(scene).filter(|_| translucent);
         let encoder = self.gpu.encode(draws, &view, clear, zoom);
         self.gpu.queue.submit([encoder.finish()]);
-        self.gpu.queue.present(frame);
+        let regions = self.damage.take(scene.width, scene.height);
+        self.gpu.queue.present_with_damage(frame, &regions);
         Ok(Presented::Shown)
     }
 
     fn configure(&mut self, width: u32, height: u32) -> Result<(), Error> {
+        self.damage.whole();
         self.config.width = width;
         self.config.height = height;
         let scope = self

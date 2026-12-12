@@ -162,6 +162,22 @@ add to it.
   does not depend on the machine's GPU. They compare the GPU's output with the
   same blend computed on the CPU. Window tests present to an in-process
   Wayland compositor and compare what it receives with the offscreen frame.
+- A window presents each frame with the regions that changed since the
+  last scene it got, and draws the frame whole all the same:
+  - the box of what a row draws, clipped to its terminal, where the row
+    is damaged, comes, leaves or moves, at its old and its new place;
+  - the old and the new cursor shapes and images of a terminal, when
+    they change, and the old and the new area of a terminal that moves,
+    comes or leaves;
+  - the whole frame on a change of size, background, body or opacity,
+    or of the frame of the window or of a popup, at every frame with a
+    zoom, and after its surface is configured.
+
+  It measures only the rows that are damaged or new, and moves the box
+  that a kept row had. Regions that touch merge, more than 16 make the
+  whole frame, and a frame without a change damages one pixel. The
+  damage of a frame that finds no free image goes with the next one,
+  merged once it holds more than 256 regions.
 - No wgpu type appears in the public API, so that a native Vulkan backend can
   replace wgpu without changing callers (vision 9).
 - A scene larger than the device allows is the `TOO_LARGE` error, and a lost
