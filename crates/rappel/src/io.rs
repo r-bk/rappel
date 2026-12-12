@@ -424,8 +424,8 @@ fn run(
         }
     }
     match shell.hang_up(HANG_UP_WAIT) {
-        Ok(status) => tracing::info!(%status, "the shell of a closed tab ended"),
-        Err(error) => tracing::warn!(%error, "the shell of a closed tab cannot be reaped"),
+        Ok(status) => tracing::info!(%status, "the shell of a closed pane ended"),
+        Err(error) => tracing::warn!(%error, "the shell of a closed pane cannot be reaped"),
     }
 }
 
@@ -541,7 +541,7 @@ fn type_at_prompt(shared: &mut Shared, shell: &Shell) {
     if Instant::now() > typing.until {
         shared.typing = None;
         tracing::info!(
-            "the shell of a restored tab did not wait for input in time, so rappel types nothing into it"
+            "the shell of a restored pane did not wait for input in time, so rappel types nothing into it"
         );
         return;
     }
@@ -602,13 +602,13 @@ fn watch_owner(epoll: &OwnedFd, old: Option<Owner>, new: Option<(u32, u64)>) -> 
                     owner.ended = None;
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "cannot wait for the program that a tab would resume, so rappel forgets how to resume it");
+                    tracing::warn!(%error, "cannot wait for the program that a pane would resume, so rappel forgets how to resume it");
                 }
             }
         }
         None | Some(Ok(_) | Err(Errno::SRCH)) => {}
         Some(Err(error)) => {
-            tracing::warn!(%error, "cannot watch the program that a tab would resume, so rappel forgets how to resume it");
+            tracing::warn!(%error, "cannot watch the program that a pane would resume, so rappel forgets how to resume it");
         }
     }
     Some(owner)
@@ -616,7 +616,7 @@ fn watch_owner(epoll: &OwnedFd, old: Option<Owner>, new: Option<(u32, u64)>) -> 
 
 fn stop_watching(epoll: &OwnedFd, pidfd: &OwnedFd) {
     if let Err(error) = epoll::delete(epoll, pidfd) {
-        tracing::warn!(%error, "cannot stop waiting for the program that a tab would resume");
+        tracing::warn!(%error, "cannot stop waiting for the program that a pane would resume");
     }
 }
 

@@ -120,7 +120,7 @@ impl Pane {
             tracing::info!(
                 session = %found.id,
                 name = found.name.as_deref(),
-                "a restored tab resumed its Claude Code session"
+                "a restored pane resumed its Claude Code session"
             );
             self.resumes_until = None;
         }

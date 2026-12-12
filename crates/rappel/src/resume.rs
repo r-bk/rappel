@@ -86,7 +86,7 @@ impl Records {
         }
         let mut bytes = [0; TOKEN_LENGTH];
         if let Err(error) = getrandom(&mut bytes, GetRandomFlags::empty()) {
-            tracing::warn!(%error, "the kernel gives no random bytes for a token, so programs in the tab cannot tell rappel how to resume them");
+            tracing::warn!(%error, "the kernel gives no random bytes for a token, so programs in the pane cannot tell rappel how to resume them");
             return None;
         }
         Some(Records {
@@ -127,7 +127,7 @@ impl Records {
 
     pub fn owner_exited(&mut self, pid: u32) {
         if self.owner() == Some(pid) {
-            tracing::info!(pid, "the program that a tab would resume exited");
+            tracing::info!(pid, "the program that a pane would resume exited");
         }
         self.drop_record_of(pid);
     }
@@ -182,7 +182,7 @@ impl Records {
             return;
         };
         self.accept(pid, time, owner);
-        tracing::info!(pid, "a program in a tab tells rappel how to resume it");
+        tracing::info!(pid, "a program in a pane tells rappel how to resume it");
         let reported = directory.is_some();
         self.record = Some(Record {
             owner: pid,
@@ -438,19 +438,19 @@ fn prepare_in(
 ) -> Option<(String, PathBuf)> {
     if resume.user != user || user == 0 {
         tracing::info!(
-            "a restored tab holds the command of another user, so rappel does not resume it"
+            "a restored pane holds the command of another user, so rappel does not resume it"
         );
         return None;
     }
     if !resumable(&resume.command) {
         tracing::info!(
-            "a restored tab holds a command that rappel cannot run, so rappel does not resume it"
+            "a restored pane holds a command that rappel cannot run, so rappel does not resume it"
         );
         return None;
     }
     if resume.reported && !resume.directory.as_deref().is_some_and(Path::is_dir) {
         tracing::info!(
-            "the directory of a program in a restored tab is gone, so rappel does not resume it"
+            "the directory of a program in a restored pane is gone, so rappel does not resume it"
         );
         return None;
     }
@@ -466,7 +466,7 @@ fn prepare_in(
     };
     let file = write_file(&dir, resume)?;
     let typed = typed_command(exe, &file.to_string_lossy());
-    tracing::info!("rappel resumes the program of a restored tab once its shell waits for input");
+    tracing::info!("rappel resumes the program of a restored pane once its shell waits for input");
     Some((typed, file))
 }
 

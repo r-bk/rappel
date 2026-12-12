@@ -854,7 +854,7 @@ fn resumes_the_program_of_a_restored_tab() {
         ("RESUMABLE_DIR", dir.clone().into_os_string()),
         ("ENV", fixtures.join("bracketed.sh").into_os_string()),
     ];
-    let reported = "a program in a tab tells rappel how to resume it";
+    let reported = "a program in a pane tells rappel how to resume it";
     let mut tabs = Tabs::start(&mut session, &extra);
     let shell = tabs.ask(&mut session);
     // Run the program, which reports how to resume it and waits for input.
@@ -902,7 +902,7 @@ fn resumes_the_program_of_a_restored_tab() {
     assert_eq!(text.lines().last(), Some(resumed.as_str()), "{text}");
     assert!(logged(
         session.dir(),
-        "rappel resumes the program of a restored tab once its shell waits for input"
+        "rappel resumes the program of a restored pane once its shell waits for input"
     ));
     // The resumed program reports again, so the store keeps its command
     // through the next quit.

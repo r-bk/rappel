@@ -45,7 +45,7 @@ pub fn session(shell: u32) -> Option<Session> {
     if found.is_none() {
         tracing::info!(
             path = %path.display(),
-            "the sessions file of the Claude Code in a tab names no session that rappel can resume"
+            "the sessions file of the Claude Code in a pane names no session that rappel can resume"
         );
     }
     found
@@ -60,7 +60,7 @@ pub fn has_conversation(id: &str) -> bool {
     if !found {
         tracing::info!(
             dir = %projects.display(),
-            "Claude Code keeps no conversation of the session of a restored tab, so rappel does not resume it"
+            "Claude Code keeps no conversation of the session of a restored pane, so rappel does not resume it"
         );
     }
     found

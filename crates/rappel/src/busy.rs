@@ -17,7 +17,7 @@ pub fn foreground(shell: u32) -> Option<Busy> {
         Ok(stat) => stat,
         Err(error) if error.kind() == ErrorKind::NotFound => return None,
         Err(error) => {
-            tracing::info!(%error, shell, "cannot read the stat of a shell, so rappel takes its tab as idle");
+            tracing::info!(%error, shell, "cannot read the stat of a shell, so rappel takes its pane as idle");
             return None;
         }
     };
