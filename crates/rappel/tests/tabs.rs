@@ -1733,7 +1733,7 @@ fn asks_systemd_for_a_scope_for_the_shell_of_each_tab() {
     assert_ne!(units[1].name, units[0].name);
     session
         .wait_for("the refusal to be logged", |session| {
-            let refused = "systemd made no scope for the shell of a tab";
+            let refused = "systemd made no scope for the shell of a pane";
             Ok(logged(session.dir(), refused).then_some(()))
         })
         .unwrap();
