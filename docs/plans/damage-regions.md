@@ -1,6 +1,6 @@
 # Damage regions
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -140,7 +140,7 @@ After `cargo xtask install-dev`, on the desktop, with `opacity 0.8`:
 - [x] Harness test
 - [x] Docs
 - [x] Changelog
-- [ ] Checked by hand
+- [x] Checked by hand
 
 [wgpu-queue]: https://github.com/gfx-rs/wgpu/blob/v31.0.1/wgpu/src/api/queue.rs#L386-L401
 [wgpu-adapter]: https://github.com/gfx-rs/wgpu/blob/v31.0.1/wgpu-hal/src/vulkan/adapter.rs#L1523-L1525
