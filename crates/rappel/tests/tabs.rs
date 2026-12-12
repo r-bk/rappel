@@ -826,6 +826,112 @@ fn resumes_the_claude_code_session_of_a_restored_tab() {
     assert_eq!(log.matches("resumed its Claude Code session").count(), 1);
 }
 
+// Exercises the resume of a Claude Code session in a split pane after a
+// restart, on GNOME Shell.
+// Simulates a user who turns resume-claude-sessions-on-start on, splits
+// the tab to the right and runs Claude Code in the new pane, here a
+// script that keeps a sessions file and the conversation of its session
+// as Claude Code does, and quits, then a start of the user unit, hidden,
+// whose restored tab resumes the session in the second pane alone and
+// keeps it there.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn resumes_the_claude_code_session_of_a_restored_split_pane() {
+    logs();
+    let mut session = session(1);
+    configure(
+        &session,
+        "confirm-close #false\nresume-claude-sessions-on-start #true\n",
+    );
+    let config = session.dir().join("claude");
+    let log = session.dir().join("claude.log");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let extra = [
+        ("CLAUDE_CONFIG_DIR", config.clone().into_os_string()),
+        ("CLAUDE_LOG", log.clone().into_os_string()),
+        ("ENV", fixtures.join("bracketed.sh").into_os_string()),
+    ];
+    let mut tabs = Tabs::start(&mut session, &extra);
+    tabs.ask(&mut session);
+    // Split to the right, and run Claude Code in the new pane, where it
+    // leads the foreground and keeps the file of its session.
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_E);
+    tabs.wait_for_shells(&mut session, 2);
+    let second = tabs.ask(&mut session);
+    type_text(&session, "claude\n");
+    wait_busy(&mut session, second.pid);
+    session
+        .wait_for("the sessions file", |_| {
+            let json = |file: &fs::DirEntry| file.path().extension() == Some("json".as_ref());
+            Ok(fs::read_dir(config.join("sessions"))
+                .ok()
+                .and_then(|mut files| files.find(|file| file.as_ref().is_ok_and(json)))
+                .map(|_| ()))
+        })
+        .unwrap();
+    // Quit: the store keeps the session in the second pane, and none in
+    // the first.
+    assert!(run(&mut session, "quit", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    let path = session.dir().join("state/rappel/rappel.db");
+    let sessions = || {
+        let kept = Store::open(&path).unwrap().session().unwrap();
+        let [tab] = kept.tabs.as_slice() else {
+            panic!("the store keeps {} tabs", kept.tabs.len());
+        };
+        tab.panes
+            .iter()
+            .map(|pane| pane.claude_session.clone())
+            .collect::<Vec<_>>()
+    };
+    let kept = [None, Some(CLAUDE_SESSION.to_owned())];
+    assert_eq!(sessions(), kept);
+    // A hidden start restores both panes, and the second one types
+    // `claude --resume` with the session once its shell turned bracketed
+    // paste on.
+    let mut tabs = Tabs::start_hidden(&mut session, &extra);
+    tabs.wait_for_shells(&mut session, 2);
+    let resumed = format!("--resume\n{CLAUDE_SESSION}\n");
+    session
+        .wait_for("the session to resume", |_| {
+            assert!(!tabs.rappel.has_exited(), "rappel exited");
+            Ok(fs::read_to_string(&log)
+                .ok()
+                .filter(|text| *text == resumed)
+                .map(|_| ()))
+        })
+        .unwrap();
+    // The log tells that the second pane of the first tab resumes the
+    // session, and that the restored pane resumed it once Claude Code
+    // reports it.
+    let restored = format!("session={CLAUDE_SESSION}");
+    assert!(logged_line(session.dir(), &["tab=1", "pane=2", &restored]));
+    let named = [
+        "a restored pane resumed its Claude Code session",
+        &restored,
+        "name=\"tabs-1a\"",
+    ];
+    session
+        .wait_for("the resumed session in the log", |session| {
+            Ok(logged_line(session.dir(), &named).then_some(()))
+        })
+        .unwrap();
+    // Quit again: the first pane typed nothing, and the store keeps the
+    // session in the second pane alone.
+    assert!(run(&mut session, "quit-again", &["quit"], None).success());
+    session
+        .wait_for("rappel to quit again", |_| {
+            Ok(tabs.rappel.has_exited().then_some(()))
+        })
+        .unwrap();
+    assert_eq!(fs::read_to_string(&log).unwrap(), resumed);
+    assert_eq!(sessions(), kept);
+}
+
 // Exercises the resume of a program through OSC 7577 after a restart, on
 // GNOME Shell.
 // Simulates a user who turns resume-programs-on-start on and runs a
