@@ -177,7 +177,10 @@ add to it.
   that a kept row had. Regions that touch merge, more than 16 make the
   whole frame, and a frame without a change damages one pixel. The
   damage of a frame that finds no free image goes with the next one,
-  merged once it holds more than 256 regions.
+  merged once it holds more than 256 regions. With
+  `set_damage_regions(false)` it presents without regions, which damages
+  the whole frame, and follows no scene, so that turning them on again
+  damages the whole frame first.
 - No wgpu type appears in the public API, so that a native Vulkan backend can
   replace wgpu without changing callers (vision 9).
 - A scene larger than the device allows is the `TOO_LARGE` error, and a lost

@@ -520,6 +520,32 @@ fn damages_only_what_changed() {
     assert_eq!(shot.pixels, offscreen.draw(&scene).unwrap().pixels);
 }
 
+// Exercises a window whose damage regions are turned off and on again.
+// Simulates a user who sets damage-regions #false, and then #true.
+#[test]
+fn damages_the_whole_frame_without_damage_regions() {
+    let (compositor, _queue, window) = window();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
+    let glyphs = glyphs(64, 32, &bitmaps());
+    let mut scene = scene(64, 32, &glyphs);
+    // Without damage regions, the driver damages the whole surface at each
+    // frame, the same one included.
+    renderer.set_damage_regions(false);
+    for _ in 0..2 {
+        assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+        assert_eq!(compositor.next().damage, [[0, 0, i32::MAX, i32::MAX]]);
+    }
+    // Turned on again, they damage the whole window first, since the
+    // frames in between were not followed, and then a single pixel for
+    // the same frame.
+    renderer.set_damage_regions(true);
+    scene.terminals[0].rows[0].damaged = false;
+    assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+    assert_eq!(compositor.next().damage, [[0, 0, 64, 32]]);
+    assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+    assert_eq!(compositor.next().damage, [[0, 0, 1, 1]]);
+}
+
 // Exercises a window whose size changes between frames.
 // Simulates the band moving to a monitor of another size.
 #[test]
