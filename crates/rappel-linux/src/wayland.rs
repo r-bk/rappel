@@ -2629,4 +2629,37 @@ mod tests {
         assert!(!fits(&"t".repeat(1025)));
         assert!(!fits(&"t".repeat(5000)));
     }
+
+    // Exercises a wait of the event loop without a timeout that follows a
+    // wait with one.
+    // Simulates the main loop after a frame: a wake ends the wait for the
+    // frame callback at once, and the next wait, with nothing to wait for,
+    // has no timeout. With polling 3.12.0 the timer of the first wait stayed
+    // armed and ended the second one with no event (smol-rs/polling#284).
+    #[test]
+    fn waits_for_a_wake_after_a_timed_wait_ended_early() {
+        let mut event_loop: EventLoop<u32> = EventLoop::try_new().unwrap();
+        let (ping, source) = make_ping().unwrap();
+        event_loop
+            .handle()
+            .insert_source(source, |(), &mut (), wakes| *wakes += 1)
+            .unwrap();
+        let mut wakes = 0;
+        // A wake ends a wait with a timeout of 100 ms at once.
+        ping.ping();
+        event_loop
+            .dispatch(Some(Duration::from_millis(100)), &mut wakes)
+            .unwrap();
+        assert_eq!(wakes, 1);
+        // Another thread wakes the loop well after that timeout would end.
+        let late = ping.clone();
+        let waker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            late.ping();
+        });
+        // The wait without a timeout returns only with that wake.
+        event_loop.dispatch(None, &mut wakes).unwrap();
+        waker.join().unwrap();
+        assert_eq!(wakes, 2);
+    }
 }
