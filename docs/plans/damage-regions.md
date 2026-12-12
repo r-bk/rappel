@@ -137,7 +137,7 @@ After `cargo xtask install-dev`, on the desktop, with `opacity 0.8`:
 - [x] Damage regions
 - [x] Without damage regions
 - [x] Setting
-- [ ] Harness test
+- [x] Harness test
 - [ ] Docs
 - [ ] Changelog
 - [ ] Checked by hand
