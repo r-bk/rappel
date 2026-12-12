@@ -149,7 +149,7 @@ impl Scope {
             tracing::info!(
                 unit = self.name,
                 pid = self.pid,
-                "systemd queued the scope of the shell of a tab"
+                "systemd queued the scope of the shell of a pane"
             );
         }
     }
@@ -161,7 +161,7 @@ impl Scope {
                 text,
                 unit = self.name,
                 pid = self.pid,
-                "systemd made no scope for the shell of a tab, so it stays in rappel's cgroup"
+                "systemd made no scope for the shell of a pane, so it stays in rappel's cgroup"
             );
             SCOPE_REFUSED.into()
         };
