@@ -21,6 +21,7 @@ const MARK_CLAUDE_TABS: bool = true;
 const RESTORE_TABS: bool = true;
 const RESUME_CLAUDE_SESSIONS_ON_START: bool = false;
 const RESUME_PROGRAMS_ON_START: bool = false;
+const DAMAGE_REGIONS: bool = true;
 const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
 pub const LOG_LEVEL: &str = "warn";
@@ -166,6 +167,11 @@ input-method "auto"
 // terminfo entry is installed for the system and xterm-256color
 // otherwise, or the name of a terminfo entry, such as "xterm-256color".
 term "auto"
+
+// #true tells GNOME Shell which parts of the band changed in each frame,
+// so that it redraws only those, and #false makes it redraw the whole
+// band.
+damage-regions #true
 
 // What rappel logs: "off", "error", "warn", "info", "debug" or "trace",
 // or a filter, such as "warn,rappel_render=debug".
@@ -393,6 +399,7 @@ pub struct Settings {
     pub resume_programs_on_start: bool,
     pub input_method: InputMethod,
     pub term: Option<String>,
+    pub damage_regions: bool,
     pub themes: Themes,
     pub font: FontSetting,
     pub log_level: String,
@@ -419,6 +426,7 @@ impl Default for Settings {
             resume_programs_on_start: RESUME_PROGRAMS_ON_START,
             input_method: InputMethod::default(),
             term: None,
+            damage_regions: DAMAGE_REGIONS,
             themes: Themes::default(),
             font: FontSetting::default(),
             log_level: LOG_LEVEL.to_owned(),
@@ -569,6 +577,10 @@ impl Settings {
                 .setting("term")
                 .and_then(|value| value.parsed(TERMS, term))
                 .unwrap_or_default(),
+            damage_regions: root
+                .setting("damage-regions")
+                .and_then(|value| value.boolean())
+                .unwrap_or(DAMAGE_REGIONS),
             themes: Themes::read(&appearance),
             font: FontSetting::read(&appearance),
             log_level: root
@@ -1032,6 +1044,25 @@ mod tests {
             problems,
             ["1:26: resume-programs-on-start takes #true or #false"]
         );
+    }
+
+    // Exercises the damage-regions setting.
+    // Simulates a config without it, one that turns it off, and one that
+    // writes a value that is not a boolean.
+    #[test]
+    fn reads_damage_regions() {
+        // It is on by default.
+        let (settings, problems) = read("");
+        assert!(settings.damage_regions);
+        assert_eq!(problems, Vec::<String>::new());
+        // #false turns it off, without a problem.
+        let (settings, problems) = read("damage-regions #false");
+        assert!(!settings.damage_regions);
+        assert_eq!(problems, Vec::<String>::new());
+        // A number keeps it on, and is reported at its place.
+        let (settings, problems) = read("damage-regions 0");
+        assert!(settings.damage_regions);
+        assert_eq!(problems, ["1:16: damage-regions takes #true or #false"]);
     }
 
     // Exercises the resume-claude-sessions-prompt setting.

@@ -167,11 +167,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   `notify-on-status-blocked`, `notify-on-status-done`,
   `notify-on-status-error`, `mark-claude-tabs`, `restore-tabs`,
   `resume-claude-sessions-on-start`, `resume-claude-sessions-prompt`,
-  `resume-programs-on-start`, `input-method`, `term` and `log-level`
-  stay at the top level (vision 15). `term` reaches the shells of the tabs
-  opened after it changes, and `auto` leaves the TERM to
-  `rappel_pty::auto_term`. The opacity and the blur apply in both modes,
-  the placement and `hide-on-focus-loss` to the band alone.
+  `resume-programs-on-start`, `input-method`, `term`, `damage-regions`
+  and `log-level` stay at the top level (vision 15). `term` reaches the
+  shells of the tabs opened after it changes, and `auto` leaves the TERM
+  to `rappel_pty::auto_term`. The opacity, the blur and
+  `damage-regions` apply in both modes, the placement and
+  `hide-on-focus-loss` to the band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does

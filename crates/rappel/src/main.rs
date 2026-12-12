@@ -398,6 +398,7 @@ fn run(
         RendererOptions::default(),
         platform.surface_handle()?,
     )?;
+    renderer.set_damage_regions(settings.damage_regions);
     tracing::info!(
         adapter = renderer.adapter_name(),
         software = renderer.is_software(),
@@ -866,6 +867,10 @@ fn run(
                         pending = true;
                     }
                     if read.blur != settings.blur {
+                        pending = true;
+                    }
+                    if read.damage_regions != settings.damage_regions {
+                        renderer.set_damage_regions(read.damage_regions);
                         pending = true;
                     }
                     if !window && read.placement != settings.placement {
