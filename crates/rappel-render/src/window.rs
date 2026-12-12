@@ -31,7 +31,7 @@ pub struct WindowRenderer {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     configured: bool,
-    damage: Damage,
+    damage: Option<Damage>,
 }
 
 impl WindowRenderer {
@@ -71,7 +71,7 @@ impl WindowRenderer {
                 view_formats: Vec::new(),
             },
             configured: false,
-            damage: Damage::default(),
+            damage: Some(Damage::default()),
         })
     }
 
@@ -95,8 +95,16 @@ impl WindowRenderer {
         self.config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied
     }
 
+    pub fn set_damage_regions(&mut self, on: bool) {
+        if on != self.damage.is_some() {
+            self.damage = on.then(Damage::default);
+        }
+    }
+
     pub fn present(&mut self, scene: &Scene) -> Result<Presented, Error> {
-        self.damage.add(scene);
+        if let Some(damage) = &mut self.damage {
+            damage.add(scene);
+        }
         if scene.width == 0 || scene.height == 0 {
             return EMPTY_SCENE.into();
         }
@@ -121,13 +129,18 @@ impl WindowRenderer {
         let zoom = zoom(scene).filter(|_| translucent);
         let encoder = self.gpu.encode(draws, &view, clear, zoom);
         self.gpu.queue.submit([encoder.finish()]);
-        let regions = self.damage.take(scene.width, scene.height);
+        let regions = self
+            .damage
+            .as_mut()
+            .map_or_else(Vec::new, |damage| damage.take(scene.width, scene.height));
         self.gpu.queue.present_with_damage(frame, &regions);
         Ok(Presented::Shown)
     }
 
     fn configure(&mut self, width: u32, height: u32) -> Result<(), Error> {
-        self.damage.whole();
+        if let Some(damage) = &mut self.damage {
+            damage.whole();
+        }
         self.config.width = width;
         self.config.height = height;
         let scope = self
