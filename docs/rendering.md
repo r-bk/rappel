@@ -1175,6 +1175,18 @@ its alpha, and the monitor shows the result at its next refresh.
   next frame is wanted (`Platform::request_frame`), and it draws the next
   frame only once the callback comes, or after 50 ms. A flood of output
   then draws at most once per refresh of the monitor (vision 7).
+- **What changed.** rappel draws every pixel of each frame, but tells
+  GNOME Shell which parts changed since the last one, so that GNOME Shell
+  redraws only those (`Damage` in `crates/rappel-render/src/damage.rs`).
+  A part is the box of what a row draws, where the row changed, came,
+  left or moved, and the old and the new place of a cursor or an image.
+  A change of size, background or opacity, and each step of a zoom,
+  change the whole frame. `damage-regions #false` turns the parts off,
+  and every frame changes as a whole. wgpu passes the parts on when the
+  driver offers `VK_KHR_incremental_present`, and the whole frame
+  otherwise
+  ([queue.rs](https://github.com/gfx-rs/wgpu/blob/v31.0.1/wgpu/src/api/queue.rs#L386-L401),
+  [native.rs](https://github.com/gfx-rs/wgpu/blob/v31.0.1/wgpu-hal/src/vulkan/swapchain/native.rs#L660-L670)).
 - **Synchronized output.** A program can ask the terminal to show a
   change only once it is complete, with mode 2026. While the mode is set,
   rappel takes no snapshot and draws nothing, for at most a second, as
@@ -1231,11 +1243,12 @@ sequenceDiagram
    ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L1615-L1627)).
    Three of them carry the frame: `wl_surface.attach` names the buffer of
    that image, `wl_surface.damage_buffer` says which part of it changed,
-   and `wl_surface.commit` applies both
+   once for each part that rappel passes, and `wl_surface.commit` applies
+   both
    ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L3352-L3375),
    [L3507](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/wsi/wsi_common_wayland.c#L3507)).
-   The three take 52 bytes, because each message has an 8-byte header
-   and 4 bytes for each number it carries.
+   With one part the three take 52 bytes, because each message has an
+   8-byte header and 4 bytes for each number it carries.
 3. **GNOME Shell waits for the GPU.** rappel does not wait for the GPU to
    finish the frame. Mesa attaches a fence to the dma-buf, a signal that
    the GPU raises when it is done, and sends the commit at once

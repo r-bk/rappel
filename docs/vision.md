@@ -22,7 +22,7 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 
 | Area              | What rappel does                                                                                                                                                                                                                                             | Details     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
-| Rendering         | GPU through wgpu (Vulkan on Linux). Exact fractional scaling. Only changed rows go to the GPU, and nothing is drawn while hidden                                                                                                                             | 7, 9        |
+| Rendering         | GPU through wgpu (Vulkan on Linux). Exact fractional scaling. Only changed rows go to the GPU, the compositor redraws only what changed, and nothing is drawn while hidden                                                                                   | 7, 9        |
 | Text              | Subpixel or grayscale antialiasing as the desktop sets it, plus optional contrast correction. HarfBuzz shaping ported to Rust (harfrust). Color emoji. Unicode 17 widths and grapheme clusters (mode 2027). Box drawing, Powerline and braille drawn in code | 10          |
 | Keyboard          | The kitty keyboard protocol, so every key and modifier reaches programs unambiguously. Compose, dead keys, and input methods through text-input-v3                                                                                                           | 11          |
 | Shell integration | Working directory (OSC 7), prompt marks (OSC 133), hyperlinks (OSC 8)                                                                                                                                                                                        | 11, 12      |
@@ -895,12 +895,14 @@ rappel keeps that door open:
     ([adapter.rs](https://docs.rs/crate/wgpu-hal/30.0.1/source/src/gles/adapter.rs)).
 - **Present mode:** Mailbox when available, Fifo otherwise. Latency is
   measured, not assumed.
-- **Damage and timing:** rappel passes no damage regions to Vulkan, so
-  every frame damages the whole band, though wgpu can pass them since
-  version 31 (`Queue::present_with_damage`,
-  [#10152](https://github.com/gfx-rs/wgpu/pull/10152)). wgpu passes no
-  present timing, so rappel cannot ask for a frame at a given time (ADR
-  0003).
+- **Damage and timing:** rappel draws each frame whole, and passes the
+  regions that changed since the last one to the compositor with
+  `Queue::present_with_damage`, which wgpu has since version 31
+  ([#10152](https://github.com/gfx-rs/wgpu/pull/10152)), so that GNOME
+  Shell redraws only those (`docs/plans/damage-regions.md`).
+  `damage-regions #false` damages the whole band again. wgpu passes
+  no present timing, so rappel cannot ask for a frame at a given time
+  (ADR 0003).
 - **Device loss:** rappel recreates the GPU device after a loss, for example
   after suspend and resume.
 
@@ -1653,8 +1655,7 @@ Fuzzing needs a nightly toolchain.
   it lacks means a fork (ADR 0001).
 - **wgpu:** memory cost, the alpha modes on the NVIDIA proprietary driver,
   latency and frame pacing compared with a native Vulkan backend (9), and
-  the damage regions and present timing that it does not expose (ADR
-  0003).
+  the present timing that it does not expose (ADR 0003).
 
 ## 23. References
 
