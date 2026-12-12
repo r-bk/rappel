@@ -3,6 +3,24 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **Less work for GNOME Shell.** rappel now tells GNOME Shell which parts
+  of the band changed in each frame, so that a typed character or a
+  blink of the cursor makes it redraw only those parts rather than the
+  whole band and what shows through it. This saves GPU time in GNOME
+  Shell, more so on large monitors. It needs a graphics driver that passes
+  such parts on, as Mesa's drivers for AMD and Intel GPUs do; with a
+  driver that does not, nothing changes. If a part of the band keeps old
+  pixels, a new setting turns it off, and GNOME Shell then redraws the
+  whole band at each frame, as before:
+
+  ```kdl
+  damage-regions #false
+  ```
+
 ## [0.16.0] - 2026-12-10
 
 ### Added
