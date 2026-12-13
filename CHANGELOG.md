@@ -3,6 +3,14 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- From 0.12.0 on, rappel woke once more than it needed after each frame
+  that it drew, which cost CPU time while the band or the window showed.
+  It no longer does.
+
 ## [0.17.0] - 2026-12-12
 
 ### Changed
