@@ -408,6 +408,7 @@ mod tests {
         let record = Record {
             owner: 42,
             started: 7,
+            group: 42,
             command: vec!["copilot".to_owned()],
             directory: None,
             reported: false,

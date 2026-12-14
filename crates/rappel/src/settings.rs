@@ -152,10 +152,10 @@ resume-claude-sessions-on-start #false
 // without control characters. Remove the /- to set it.
 /-resume-claude-sessions-prompt "continue"
 
-// #true lets the programs in the tabs, such as Copilot CLI, tell rappel
-// how to resume them, and resumes them in the restored panes without
-// asking. A program in a sandbox can tell it too, and its command then
-// runs outside the sandbox. It needs restore-tabs #true.
+// #true lets the programs in the foreground of the tabs, such as Copilot
+// CLI, tell rappel how to resume them, and resumes them in the restored
+// panes without asking. A program in a sandbox can tell it too, and its
+// command then runs outside the sandbox. It needs restore-tabs #true.
 resume-programs-on-start #false
 
 // Text from input methods, such as IBus: "auto" takes it when the input

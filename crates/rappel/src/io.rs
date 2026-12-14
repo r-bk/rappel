@@ -23,7 +23,11 @@ use rustix::{
     process::{Pid, PidfdFlags, pidfd_open},
 };
 
-use crate::{Error, errors::kind::*, resume};
+use crate::{
+    Error,
+    errors::kind::*,
+    resume::{self, Watch},
+};
 
 const READ_SIZE: usize = 64 << 10;
 const SLICE: usize = 1 << 10;
@@ -77,7 +81,7 @@ struct Shared {
     woken: bool,
     visible: bool,
     exited: Option<ExitStatus>,
-    owner: Option<Option<(u32, u64)>>,
+    owner: Option<Option<Watch>>,
     gone: Option<u32>,
     failed: Option<Error>,
     dropping: bool,
@@ -238,7 +242,7 @@ impl Io {
             .unwrap_or(false)
     }
 
-    pub fn watch_owner(&self, owner: Option<(u32, u64)>) {
+    pub fn watch_owner(&self, owner: Option<Watch>) {
         let Some(mut shared) = self.usable() else {
             return;
         };
@@ -468,6 +472,9 @@ fn serve(
         if let Some(watched) = watched {
             owner = watch_owner(&epoll, owner.take(), watched);
         }
+        if let Some(owner) = &mut owner {
+            owner.front(shell.foreground_group());
+        }
         if !open {
             output.clear();
         } else if !output.is_empty() {
@@ -516,8 +523,11 @@ fn serve(
         if woken {
             let _ = rustix::io::read(wake, &mut [0u8; 8]);
         }
-        if ended && let Some(owner) = &mut owner {
-            owner.end(&epoll);
+        if let Some(owner) = &mut owner {
+            if ended {
+                owner.end(&epoll);
+            }
+            owner.front(shell.foreground_group());
         }
         if let Some(pid) = owner.as_ref().and_then(Owner::gone) {
             owner = None;
@@ -564,14 +574,16 @@ fn type_at_prompt(shared: &mut Shared, shell: &Shell) {
 
 struct Owner {
     pid: u32,
+    group: u32,
     pidfd: Option<OwnedFd>,
     ended: Option<Instant>,
+    away: Option<Instant>,
 }
 
 impl Owner {
     fn left(&self) -> Option<Duration> {
-        self.ended
-            .map(|ended| (ended + OWNER_GRACE).saturating_duration_since(Instant::now()))
+        let since = self.ended.into_iter().chain(self.away).min()?;
+        Some((since + OWNER_GRACE).saturating_duration_since(Instant::now()))
     }
 
     fn gone(&self) -> Option<u32> {
@@ -586,17 +598,31 @@ impl Owner {
         }
         self.ended.get_or_insert_with(Instant::now);
     }
+
+    fn front(&mut self, group: Option<u32>) {
+        if group == Some(self.group) {
+            self.away = None;
+        } else {
+            self.away.get_or_insert_with(Instant::now);
+        }
+    }
 }
 
-fn watch_owner(epoll: &OwnedFd, old: Option<Owner>, new: Option<(u32, u64)>) -> Option<Owner> {
+fn watch_owner(epoll: &OwnedFd, old: Option<Owner>, new: Option<Watch>) -> Option<Owner> {
     if let Some(pidfd) = old.and_then(|old| old.pidfd) {
         stop_watching(epoll, &pidfd);
     }
-    let (pid, started) = new?;
+    let Watch {
+        pid,
+        started,
+        group,
+    } = new?;
     let mut owner = Owner {
         pid,
+        group,
         pidfd: None,
         ended: Some(Instant::now()),
+        away: None,
     };
     let opened = i32::try_from(pid)
         .ok()
@@ -731,6 +757,7 @@ mod tests {
 
     struct Running {
         io: Io,
+        pid: u32,
         woken: Receiver<()>,
         panic_next: Arc<AtomicBool>,
         snapshot: Snapshot,
@@ -754,6 +781,7 @@ mod tests {
                 height: 0,
             };
             let shell = Shell::spawn(env, size, None, "xterm-256color", None).unwrap();
+            let pid = shell.pid();
             let (sender, woken) = mpsc::channel();
             let panic_next = Arc::new(AtomicBool::new(false));
             let panics = panic_next.clone();
@@ -765,6 +793,7 @@ mod tests {
             let io = Io::spawn(shell, terminal, waker, trigger).unwrap();
             Running {
                 io,
+                pid,
                 woken,
                 panic_next,
                 snapshot: Snapshot::default(),
@@ -1231,7 +1260,14 @@ mod tests {
                 .spawn()
                 .unwrap()
         };
-        let owner = |pid: u32| Some((pid, resume::started(pid).unwrap()));
+        let group = running.pid;
+        let owner = |pid: u32| {
+            Some(Watch {
+                pid,
+                started: resume::started(pid).unwrap(),
+                group,
+            })
+        };
         // Watch a first program, then replace it with a second one, and
         // end the first.
         let mut first = start("30");
@@ -1254,21 +1290,90 @@ mod tests {
         assert_eq!(gone, [pid]);
         assert!(ended.elapsed() >= OWNER_GRACE);
         // A pid that names no process is gone at once, after the grace.
-        running.io.watch_owner(Some((u32::MAX, 1)));
+        running.io.watch_owner(Some(Watch {
+            pid: u32::MAX,
+            started: 1,
+            group,
+        }));
         running.wait_for("the exit of a process that never was", |state, _| {
             state.gone == Some(u32::MAX)
         });
         // A live process that started at another time than the owner is
         // gone too.
         let mut third = start("30");
-        let (pid, started) = owner(third.id()).unwrap();
-        running.io.watch_owner(Some((pid, started + 1)));
+        let Watch { pid, started, .. } = owner(third.id()).unwrap();
+        running.io.watch_owner(Some(Watch {
+            pid,
+            started: started + 1,
+            group,
+        }));
         running.wait_for(
             "the exit of an owner whose pid was given again",
             |state, _| state.gone == Some(pid),
         );
         third.kill().unwrap();
         third.wait().unwrap();
+    }
+
+    // Exercises the watch of the foreground of the program that a tab would
+    // resume: the main loop hears of it 2 s after it leaves the foreground,
+    // and not when it comes back within them.
+    // Simulates a program that reported its resume command, which the user
+    // stops with Ctrl+Z and continues with fg at once, then stops again.
+    #[test]
+    fn tells_of_an_owner_out_of_the_foreground_after_a_grace() {
+        let mut running = Running::start();
+        running.wait_for_prompt();
+        let front = |shell: u32| {
+            let stat = std::fs::read_to_string(format!("/proc/{shell}/stat")).unwrap();
+            let (_, fields) = stat.rsplit_once(')').unwrap();
+            fields
+                .split_whitespace()
+                .nth(5)
+                .unwrap()
+                .parse::<u32>()
+                .unwrap()
+        };
+        let until = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + WAIT;
+            while !done() {
+                assert!(Instant::now() < deadline, "timed out waiting for {what}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let shell = running.pid;
+        // A job of the shell takes the foreground, and the main loop watches
+        // it.
+        running.type_text("sleep 30\r");
+        until("the job in front", &|| front(shell) != shell);
+        let job = front(shell);
+        running.io.watch_owner(Some(Watch {
+            pid: job,
+            started: resume::started(job).unwrap(),
+            group: job,
+        }));
+        // Stop the job and continue it at once.
+        running.io.send_text("\x1a");
+        until("the shell in front", &|| front(shell) == shell);
+        running.type_text("fg\r");
+        until("the job in front again", &|| front(shell) == job);
+        // The main loop hears of no owner gone for longer than the grace.
+        let until = Instant::now() + OWNER_GRACE + QUIET;
+        while Instant::now() < until {
+            assert_eq!(running.io.state().unwrap().gone, None);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // Stop the job again: the main loop hears of it, no sooner than 2 s
+        // after.
+        let stopped = Instant::now();
+        running.io.send_text("\x1a");
+        running.wait_for("the owner out of the foreground", |state, _| {
+            state.gone == Some(job)
+        });
+        assert!(stopped.elapsed() >= OWNER_GRACE);
+        // End the stopped job.
+        let job = Pid::from_raw(i32::try_from(job).unwrap()).unwrap();
+        rustix::process::kill_process(job, rustix::process::Signal::KILL).unwrap();
     }
 
     // Exercises the wake for a program that sets the shape of the pointer.
