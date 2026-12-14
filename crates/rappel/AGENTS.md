@@ -219,11 +219,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   (`crates/rappel-pty/AGENTS.md`), and hands it to the IO thread, which
   owns it from then on.
 - Only the IO thread parses what the shell prints, one read at a time
-  under the fair lock of the terminal, and it writes to the PTY the keys
-  that the main loop encoded and the replies of `rappel-vt`. The main loop
-  takes the lock only briefly: to encode keys and pastes, handle the
-  pointer, take the selected text, set the focus and the visibility,
-  resize the grid, read the state of the thread and take snapshots.
+  under the fair lock of the terminal, which it yields to a waiting main
+  loop between slices of 1 KiB once it has held it for 4 ms (`SLICE` and
+  `HOLD` in `io.rs`), and it writes to the PTY the keys that the main loop
+  encoded and the replies of `rappel-vt`. The main loop takes the lock
+  only briefly: to encode keys and pastes, handle the pointer, take the
+  selected text, set the focus and the visibility, resize the grid, read
+  the state of the thread and take snapshots.
 - The IO thread decodes the images of the kitty graphics protocol and of
   iTerm2 that a read completes once it has let the lock go, and hands them
   back to the terminal under the lock before it queues the replies, since
