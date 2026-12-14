@@ -219,5 +219,5 @@ for REP in insert mode on a screen of 400x100. Text and LF take about
 - [x] The lock yielded between slices of a read
 - [x] The foreground group of the PTY
 - [x] Foreground owner
-- [ ] One quota for the transfers
+- [x] One quota for the transfers
 - [ ] Changelog

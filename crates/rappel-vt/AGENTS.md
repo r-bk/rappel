@@ -52,9 +52,11 @@ it.
   inline images of iTerm2 for each screen, under a quota of 128 MiB
   (`Graphics` in `graphics.rs`). The quota counts 4 bytes a pixel,
   `IMAGE_COST` for each image and `PLACEMENT_COST` for each placement, so
-  that it bounds their number too. Under the lock it reads only the size
-  of an image, from its keys or from the header of its PNG, JPEG, GIF or
-  TIFF. The binary takes the data with
+  that it bounds their number too. The data of the transfers that have
+  not ended, a transmission of kitty in chunks and the files of iTerm2,
+  takes at most 128 MiB together (`Graphics::room`). Under the lock it
+  reads only the size of an image, from its keys or from the header of
+  its PNG, JPEG, GIF or TIFF. The binary takes the data with
   `take_pending_images`, decodes it outside the lock with
   `PendingImage::decode`, and hands the result back with
   `put_decoded_image`, which replies to the program. A query takes the
