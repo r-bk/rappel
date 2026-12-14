@@ -220,4 +220,4 @@ for REP in insert mode on a screen of 400x100. Text and LF take about
 - [x] The foreground group of the PTY
 - [x] Foreground owner
 - [x] One quota for the transfers
-- [ ] Changelog
+- [x] Changelog
