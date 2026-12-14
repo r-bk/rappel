@@ -106,6 +106,11 @@ impl Shell {
         tcgetpgrp(&self.pty).is_ok_and(|group| group == Pid::from_child(&self.child))
     }
 
+    pub fn foreground_group(&self) -> Option<u32> {
+        let group = tcgetpgrp(&self.pty).ok()?;
+        u32::try_from(group.as_raw_nonzero().get()).ok()
+    }
+
     pub fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error> {
         let status = self.child.try_wait().map_err(|error| {
             tracing::warn!(%error, "cannot read the exit status of the shell");
