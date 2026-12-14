@@ -43,7 +43,7 @@ impl Pane {
         scopes: &Scopes,
         waker: impl Fn() + Send + 'static,
     ) -> Result<Pane, Error> {
-        let records = programs.then(Records::new).flatten();
+        let mut records = programs.then(Records::new).flatten();
         let mut terminal = grid.terminal();
         terminal.set_colors(colors);
         terminal.set_focus(focused);
@@ -52,6 +52,9 @@ impl Pane {
         let token = records.as_ref().map(Records::token);
         let shell = Shell::spawn(std::env::vars_os(), size, dir, term, token)?;
         let pid = shell.pid();
+        if let Some(records) = &mut records {
+            records.set_shell(pid);
+        }
         tracing::info!(pid, cols = size.cols, rows = size.rows, "the shell started");
         scopes.add(pid, shell.program());
         let io = Io::start(shell, terminal, waker)?;
@@ -138,7 +141,7 @@ impl Pane {
 
     pub fn resume_owner_gone(&mut self, pid: u32) {
         if let Some(records) = &mut self.records {
-            records.owner_exited(pid);
+            records.owner_gone(pid);
         }
     }
 

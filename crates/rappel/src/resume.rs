@@ -5,7 +5,7 @@ use std::{
     io::Write,
     os::unix::{
         ffi::OsStrExt,
-        fs::{DirBuilderExt, OpenOptionsExt},
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
         process::CommandExt,
     },
     path::{Path, PathBuf},
@@ -37,15 +37,20 @@ const WINDOW: u64 = 60;
 const LONGEST: usize = 4096;
 const MOST_ELEMENTS: usize = 64;
 const KEYS: [&str; 7] = ["pid", "time", "mac", "argv", "cwd", "clear", "need"];
+const GROUP_FIELD: usize = 2;
 const SESSION_FIELD: usize = 3;
+const FOREGROUND_FIELD: usize = 5;
 const START_FIELD: usize = 19;
 const UID_LINE: &str = "Uid:";
+const SHELLS: &str = "/etc/shells";
+const DELETED: &[u8] = b" (deleted)";
 const EFFECTIVE: usize = 1;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     pub owner: u32,
     pub started: u64,
+    pub group: u32,
     pub command: Vec<String>,
     pub directory: Option<PathBuf>,
     pub reported: bool,
@@ -70,12 +75,22 @@ enum Change {
     Clear,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Watch {
+    pub pid: u32,
+    pub started: u64,
+    pub group: u32,
+}
+
 pub struct Records {
     token: String,
     user: u32,
+    shell: Option<Binary>,
     record: Option<Record>,
     times: HashMap<u32, u64>,
 }
+
+type Binary = (u64, u64);
 
 impl Records {
     pub fn new() -> Option<Records> {
@@ -92,9 +107,14 @@ impl Records {
         Some(Records {
             token: token(bytes),
             user,
+            shell: None,
             record: None,
             times: HashMap::new(),
         })
+    }
+
+    pub fn set_shell(&mut self, shell: u32) {
+        self.shell = binary_of(shell);
     }
 
     pub fn token(&self) -> &str {
@@ -113,21 +133,28 @@ impl Records {
         self.record.as_ref().map(|record| record.owner)
     }
 
-    pub fn watched(&self) -> Option<(u32, u64)> {
-        self.record
-            .as_ref()
-            .map(|record| (record.owner, record.started))
+    pub fn watched(&self) -> Option<Watch> {
+        self.record.as_ref().map(|record| Watch {
+            pid: record.owner,
+            started: record.started,
+            group: record.group,
+        })
     }
 
     pub fn take_report(&mut self, body: &[u8], shell: u32) -> bool {
-        let (before, user) = (self.owner(), self.user);
-        self.apply(body, shell, now(), &|pid| owner_of(pid, shell, user));
-        self.owner() != before
+        let (before, user, binary) = (self.watched(), self.user, self.shell);
+        self.apply(body, shell, now(), &|pid| {
+            owner_of(pid, shell, user, binary, Path::new(SHELLS))
+        });
+        self.watched() != before
     }
 
-    pub fn owner_exited(&mut self, pid: u32) {
+    pub fn owner_gone(&mut self, pid: u32) {
         if self.owner() == Some(pid) {
-            tracing::info!(pid, "the program that a pane would resume exited");
+            tracing::info!(
+                pid,
+                "the program that a pane would resume exited or left the foreground"
+            );
         }
         self.drop_record_of(pid);
     }
@@ -167,9 +194,9 @@ impl Records {
                 self.drop_record_of(pid);
                 return;
             }
-            Some(Change::Set { command, directory }) => {
-                owner(pid).map(|found| (command, directory, found))
-            }
+            Some(Change::Set { command, directory }) => owner(pid)
+                .filter(|found| found.in_front)
+                .map(|found| (command, directory, found)),
             None => None,
         };
         let Some((command, directory, found)) = set else {
@@ -187,6 +214,7 @@ impl Records {
         self.record = Some(Record {
             owner: pid,
             started: found.started,
+            group: found.group,
             command,
             directory: directory.map(PathBuf::from).or(found.directory),
             reported,
@@ -202,6 +230,8 @@ impl Records {
 
 struct Owner {
     started: u64,
+    group: u32,
+    in_front: bool,
     directory: Option<PathBuf>,
 }
 
@@ -209,18 +239,64 @@ pub fn started(pid: u32) -> Option<u64> {
     stat_of(pid)?.get(START_FIELD)?.parse().ok()
 }
 
-fn owner_of(pid: u32, shell: u32, user: u32) -> Option<Owner> {
+fn owner_of(
+    pid: u32,
+    shell: u32,
+    user: u32,
+    binary: Option<Binary>,
+    shells: &Path,
+) -> Option<Owner> {
     let fields = stat_of(pid)?;
     let alive = fields
         .first()
         .is_some_and(|state| state != "Z" && state != "X");
+    let group = fields.get(GROUP_FIELD)?.parse::<u32>().ok()?;
     let session = fields.get(SESSION_FIELD)?.parse::<u32>().ok()?;
+    let foreground = fields.get(FOREGROUND_FIELD)?.parse::<i64>().ok()?;
     let started = fields.get(START_FIELD)?.parse().ok()?;
     let ours = user_of(pid)? == user;
+    let replaced = || {
+        pid == shell
+            && binary.zip(binary_of(shell)).is_some_and(|(spawned, now)| {
+                spawned != now && !is_a_shell(now, link_of(shell).as_deref(), shells)
+            })
+    };
+    let in_front = i64::from(group) == foreground && (group != shell || replaced());
     (alive && ours && session == shell).then(|| Owner {
         started,
+        group,
+        in_front,
         directory: fs::read_link(format!("/proc/{pid}/cwd")).ok(),
     })
+}
+
+fn is_a_shell(binary: Binary, link: Option<&Path>, shells: &Path) -> bool {
+    let path = link.map(|link| {
+        let bytes = link.as_os_str().as_bytes();
+        Path::new(OsStr::from_bytes(
+            bytes.strip_suffix(DELETED).unwrap_or(bytes),
+        ))
+    });
+    fs::read_to_string(shells).ok().is_none_or(|list| {
+        list.lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('/'))
+            .any(|entry| {
+                fs::metadata(entry).is_ok_and(|found| (found.dev(), found.ino()) == binary)
+                    || path.is_some_and(|path| {
+                        fs::canonicalize(entry).is_ok_and(|found| found == path)
+                    })
+            })
+    })
+}
+
+fn link_of(pid: u32) -> Option<PathBuf> {
+    fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
+fn binary_of(pid: u32) -> Option<Binary> {
+    let binary = fs::metadata(format!("/proc/{pid}/exe")).ok()?;
+    Some((binary.dev(), binary.ino()))
 }
 
 fn stat_of(pid: u32) -> Option<Vec<String>> {
@@ -642,6 +718,7 @@ mod tests {
         Records {
             token: TOKEN.to_owned(),
             user: 1000,
+            shell: None,
             record: None,
             times: HashMap::new(),
         }
@@ -650,6 +727,8 @@ mod tests {
     fn alive(pid: u32) -> Option<Owner> {
         (pid != 4).then(|| Owner {
             started: u64::from(pid) * 10,
+            group: pid,
+            in_front: true,
             directory: Some(PathBuf::from("/home/user")),
         })
     }
@@ -857,6 +936,7 @@ mod tests {
         let kept = Record {
             owner: 7,
             started: 70,
+            group: 7,
             command: vec!["nvim".to_owned()],
             directory: Some(PathBuf::from("/home/user")),
             reported: false,
@@ -911,19 +991,52 @@ mod tests {
         assert!(record.reported);
         // The exit of another process leaves the record; its owner's ends
         // it.
-        records.owner_exited(8);
+        records.owner_gone(8);
         assert_eq!(records.owner(), Some(9));
-        records.owner_exited(9);
+        records.owner_gone(9);
+        assert_eq!(records.record(), None);
+    }
+
+    // Exercises the foreground rule of the records: a report whose owner
+    // runs in the tab but out of its foreground is rejected, which removes
+    // the record of that pid and leaves the record of another one.
+    // Simulates a program that reports from the foreground and again from
+    // the background, and a program in the background that reports while
+    // another one owns the record.
+    #[test]
+    fn rejects_an_owner_out_of_the_foreground() {
+        let mut records = records();
+        let report = |pid: u32| signed(&format!("pid={pid}:time={TIME}:argv=bnZpbQ=="));
+        let behind = |pid: u32| {
+            alive(pid).map(|found| Owner {
+                in_front: false,
+                ..found
+            })
+        };
+        let shell = 100;
+        // From the foreground, pid 7 leaves a record.
+        records.apply(&report(7), shell, TIME, &alive);
+        assert_eq!(records.owner(), Some(7));
+        // From the background, pid 8 leaves none, and the one of pid 7
+        // stays.
+        records.apply(&report(8), shell, TIME, &behind);
+        assert_eq!(records.owner(), Some(7));
+        // From the background, pid 7 loses its record.
+        records.apply(&report(7), shell, TIME, &behind);
         assert_eq!(records.record(), None);
     }
 
     // Exercises the check of the owner against the processes of the
-    // machine.
-    // Simulates the shell of a tab, which leads a session of its own, this
-    // test process in its own session, and a pid that no process has.
+    // machine: it is in the session of the tab, of its user, and in the
+    // foreground process group of the tab's terminal, and not in the shell's
+    // own group unless the shell runs another program in its place, one
+    // that the list of shells does not name.
+    // Simulates the shell of a tab at its prompt, a job that it runs, the
+    // shell that replaced itself through exec with a program, a list of
+    // shells that names that program, and one that cannot be read, this
+    // test process in a session of its own, and a pid that no process has.
     #[test]
-    fn takes_an_owner_only_in_the_session_of_the_tab() {
-        // The shell of a tab is in the session that its pid names.
+    fn takes_an_owner_only_in_the_foreground_of_the_tab() {
         let env = [("SHELL", "/bin/sh"), ("PATH", "/usr/bin:/bin")];
         let size = rappel_pty::Size {
             cols: 80,
@@ -939,20 +1052,107 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(owner_of(shell.pid(), shell.pid(), geteuid().as_raw()).is_some());
-        drop(shell);
-        let me = std::process::id();
-        let user = geteuid().as_raw();
-        let stat = fs::read(format!("/proc/{me}/stat")).unwrap();
-        let session: u32 = stat_fields(&stat).unwrap()[SESSION_FIELD].parse().unwrap();
-        // In its own session and of its user, the process is an owner.
-        let found = owner_of(me, session, user).unwrap();
+        let (pid, user, binary) = (shell.pid(), geteuid().as_raw(), binary_of(shell.pid()));
+        // A list of shells that names none.
+        let dir = scratch("shells");
+        fs::create_dir_all(&dir).unwrap();
+        let none = dir.join("none");
+        fs::write(&none, "# no shell\n\n").unwrap();
+        let owner = |found: u32| owner_of(found, pid, user, binary, &none);
+        // The shell at its prompt holds the foreground in its own group, so
+        // it owns no record.
+        assert_eq!(shell.foreground_group(), Some(pid));
+        assert!(!owner(pid).unwrap().in_front);
+        // A job of the shell takes the foreground and owns a record, while
+        // the shell then is out of the foreground.
+        shell.write(b"sleep 30\n").unwrap();
+        let job = eventually("the job in front", || {
+            shell.foreground_group().filter(|&group| group != pid)
+        });
+        let found = owner(job).unwrap();
+        assert!(found.in_front);
+        assert_eq!(found.group, job);
         assert_eq!(found.directory, std::env::current_dir().ok());
-        // In another session, or of another user, it is not.
-        assert!(owner_of(me, session + 1, user).is_none());
-        assert!(owner_of(me, session, user + 1).is_none());
-        // A pid past the kernel's limit names no process.
-        assert!(owner_of(u32::MAX, session, user).is_none());
+        assert!(!owner(pid).unwrap().in_front);
+        // In another session, or of another user, the job is no owner.
+        assert!(owner_of(job, pid + 1, user, binary, &none).is_none());
+        assert!(owner_of(job, pid, user + 1, binary, &none).is_none());
+        // Interrupt the job, then replace the shell with a program, which
+        // owns a record in the shell's place, but not when the binary of the
+        // shell is unknown.
+        shell.write(b"\x03").unwrap();
+        eventually("the shell in front", || {
+            (shell.foreground_group() == Some(pid)).then_some(())
+        });
+        shell.write(b"exec sleep 30\n").unwrap();
+        eventually("the shell replaced", || {
+            (binary_of(pid) != binary).then_some(())
+        });
+        assert!(owner(pid).unwrap().in_front);
+        assert!(!owner_of(pid, pid, user, None, &none).unwrap().in_front);
+        // The program owns none when the list of shells names it, after a
+        // path that names no file, or when the list cannot be read.
+        let program = fs::read_link(format!("/proc/{pid}/exe")).unwrap();
+        let listed = dir.join("listed");
+        let list = format!("# shells\n/nowhere/sh\n  {}\n", program.display());
+        fs::write(&listed, list).unwrap();
+        assert!(!owner_of(pid, pid, user, binary, &listed).unwrap().in_front);
+        let missing = dir.join("missing");
+        assert!(!owner_of(pid, pid, user, binary, &missing).unwrap().in_front);
+        // This test process is in another session, and a pid past the
+        // kernel's limit names no process.
+        assert!(owner(std::process::id()).is_none());
+        assert!(owner(u32::MAX).is_none());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Exercises the check of a program against the list of shells: by the
+    // device and inode of its file, or by the path of its exe link, which
+    // finds a shell whose file an update replaced.
+    // Simulates a list that names a shell and one that names a link to it,
+    // the shell with its file, the shell after an update, whose link the
+    // kernel marks deleted, and a program that the list does not name.
+    #[test]
+    fn counts_a_shell_by_its_file_or_its_path() {
+        let dir = scratch("listed-shells");
+        fs::create_dir_all(&dir).unwrap();
+        // A shell, a link to it, and a program that is no shell.
+        fs::write(dir.join("sh"), "").unwrap();
+        fs::write(dir.join("program"), "").unwrap();
+        let shell = fs::canonicalize(dir.join("sh")).unwrap();
+        let program = fs::canonicalize(dir.join("program")).unwrap();
+        std::os::unix::fs::symlink(&shell, dir.join("link")).unwrap();
+        let file = |path: &Path| {
+            let found = fs::metadata(path).unwrap();
+            (found.dev(), found.ino())
+        };
+        let deleted = PathBuf::from(format!("{} (deleted)", shell.display()));
+        for named in [shell.clone(), dir.join("link")] {
+            let list = dir.join("shells");
+            fs::write(&list, format!("# shells\n{}\n", named.display())).unwrap();
+            // The file of the shell matches.
+            assert!(is_a_shell(file(&shell), None, &list));
+            // So does the path of the shell after an update, whose file
+            // no longer is the one of the list.
+            assert!(is_a_shell((0, 0), Some(&deleted), &list));
+            // The program matches neither way.
+            assert!(!is_a_shell(file(&program), Some(&program), &list));
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn eventually<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Some(value) = found() {
+                return value;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for {what}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     // Exercises the token that the shell of a tab gets.

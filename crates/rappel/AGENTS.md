@@ -371,13 +371,19 @@ The binary (vision 6.1): it wires the library crates together. The root
   of OSC 7577 (`Terminal::set_resume_reports`). The main loop checks each
   `Event::Resume` of the tab against the token, the clock, and the `stat`
   and `status` of the reporting process in `/proc`, and keeps the last
-  report accepted. The tab's IO thread watches the owner of the record
-  with a pidfd (`Io::watch_owner`), and passes its pid in `State::gone`
-  2 s after it exits, which drops the record. A pid that has another
-  start time than the owner when the pidfd opens counts as exited, and so
-  does a pidfd that cannot open or be watched. A reload that turns the
-  setting off drops the records of every tab. The token and the commands
-  never reach the log.
+  report accepted. The process must be in the foreground process group of
+  the tab's terminal, and not in the shell's own group unless it is the
+  shell itself running another program in its place, which the `exe` link
+  of the shell tells when it differs from the one read after the spawn
+  (`Records::set_shell`) and matches none of the shells of `/etc/shells`,
+  by file or by path. The tab's IO thread watches the owner of the record
+  with a pidfd (`Io::watch_owner`), and its group against the foreground
+  of the PTY (`Shell::foreground_group`) each time it wakes, and passes
+  its pid in `State::gone` 2 s after it exits or leaves the foreground,
+  which drops the record. A pid that has another start time than the
+  owner when the pidfd opens counts as exited, and so does a pidfd that
+  cannot open or be watched. A reload that turns the setting off drops the
+  records of every tab. The token and the commands never reach the log.
 - A restored tab with a record of rappel's user, whose directory still
   exists when it came from the report, resumes it in place of a Claude
   Code session (`resume::prepare`). rappel writes the directory and the

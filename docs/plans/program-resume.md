@@ -1,6 +1,7 @@
 # Program resume through OSC 7577
 
-Status: done.
+Status: done. `docs/plans/security-fixes.md` has since required the owner
+of a record to run in the foreground of the tab.
 
 Step 5 of M9 (`docs/plans/agent-sequences.md`).
 
