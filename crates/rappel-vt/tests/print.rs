@@ -507,6 +507,47 @@ fn rep_prints_at_most_a_screenful() {
     assert_snapshot!(run(3, 2, "x\x1b[65535b"));
 }
 
+// Exercises REP, which writes the run of each row at once: the screen ends
+// as if the character were printed again one by one, across rows and
+// scrolls, in insert mode, without autowrap, with a pen, from a pending
+// wrap, over wide characters, and for wide characters at even and odd
+// widths. A character printed after the run shows that the cursor and a
+// pending wrap at the end of a row are the same too.
+// Simulates ncurses, which repeats a character with REP, and a program
+// that repeats one over text that the screen already shows.
+#[test]
+fn rep_ends_as_printing_the_character_again() {
+    let wide = "\u{4e2d}";
+    let cases = [
+        (7, 4, "ab", "x", 20),
+        (7, 4, "0123456\r\n0123456\r\n0123\x1b[2;3H\x1b[4h", "x", 9),
+        (7, 3, "\x1b[?7l\x1b[1;4H", "x", 10),
+        (7, 3, "abcdefg\x1b[?7l\x1b[1;3H\x1b[4h", "x", 10),
+        (7, 3, "\x1b[31;1m", "x", 9),
+        (7, 3, "abcdef", "g", 5),
+        (7, 3, "\u{4e2d}\u{4e2d}\u{4e2d}\x1b[1;2H", "x", 2),
+        (6, 3, "", wide, 7),
+        (7, 3, "a", wide, 6),
+        (7, 2, "\x1b[?7la", wide, 5),
+        (7, 3, "abcdefg\r\nhijklmn\x1b[1;2H\x1b[4h", wide, 4),
+        (7, 3, "a", "x", 5),
+        (7, 3, "\x1b[?7la", "x", 5),
+        (7, 3, "abcdefg\x1b[1;2H\x1b[4h", "x", 5),
+        (6, 3, "", wide, 2),
+    ];
+    for (cols, rows, setup, character, count) in cases {
+        // Print the character once, repeat it with REP, then print y.
+        let repeated = run(cols, rows, &format!("{setup}{character}\x1b[{count}by"));
+        // Print it as many times one by one, then y.
+        let printed = run(
+            cols,
+            rows,
+            &format!("{setup}{}y", character.repeat(count + 1)),
+        );
+        assert_eq!(repeated, printed, "{setup:?} {character:?} {count}");
+    }
+}
+
 // Exercises REP of a character that is not simple: the digit after the
 // repeated Arabic number sign joins it (UAX #29, GB9b).
 // Simulates the shortcut for simple characters after a cell that REP wrote.

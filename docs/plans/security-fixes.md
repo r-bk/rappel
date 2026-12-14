@@ -215,7 +215,7 @@ for REP in insert mode on a screen of 400x100. Text and LF take about
 ## Progress
 
 - [x] Plan
-- [ ] REP a row at a time
+- [x] REP a row at a time
 - [ ] The lock yielded between slices of a read
 - [ ] The foreground group of the PTY
 - [ ] Foreground owner
