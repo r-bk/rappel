@@ -105,15 +105,17 @@ fn the_shell_starts_on_a_pty_of_the_given_size() {
 }
 
 // Exercises the foreground of the PTY: the shell holds it at its prompt,
-// a job it runs takes it, and the shell has it back once the job ends.
+// a job it runs takes it, and the shell has it back once the job ends. The
+// foreground process group is the shell's, then the job's.
 // Simulates an interactive shell with job control that runs a program.
 #[test]
 fn tells_whether_the_shell_holds_the_foreground() {
     let shell = spawn();
-    // The shell waits at its prompt.
+    // The shell waits at its prompt, in the group that its pid names.
     type_line(&shell, r#"echo "<$((1 + 1))>""#);
     expect(&shell, "<2>");
     assert!(shell.in_foreground());
+    assert_eq!(shell.foreground_group(), Some(shell.pid()));
     // A job of the shell reads a line, holding the foreground.
     type_line(&shell, r#"echo "<$((2 + 2))>"; head -n 1 >/dev/null"#);
     expect(&shell, "<4>");
@@ -125,11 +127,15 @@ fn tells_whether_the_shell_holds_the_foreground() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+    // The group of the job is in front.
+    let group = shell.foreground_group().unwrap();
+    assert_ne!(group, shell.pid());
     // The job gets its line and ends, and the shell is back in front.
     type_line(&shell, "");
     type_line(&shell, r#"echo "<$((3 + 3))>""#);
     expect(&shell, "<6>");
     assert!(shell.in_foreground());
+    assert_eq!(shell.foreground_group(), Some(shell.pid()));
 }
 
 // Exercises a resize. Simulates a window that grows while its shell runs.
