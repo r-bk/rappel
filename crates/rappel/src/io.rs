@@ -26,6 +26,8 @@ use rustix::{
 use crate::{Error, errors::kind::*, resume};
 
 const READ_SIZE: usize = 64 << 10;
+const SLICE: usize = 1 << 10;
+const HOLD: Duration = Duration::from_millis(4);
 const READS_PER_WAKE: usize = 4;
 const QUEUE_LIMIT: usize = 64 << 10;
 const WAKE: u64 = 0;
@@ -116,6 +118,12 @@ impl Deref for Locked<'_> {
 impl DerefMut for Locked<'_> {
     fn deref_mut(&mut self) -> &mut Shared {
         &mut self.0
+    }
+}
+
+impl Locked<'_> {
+    fn bump(&mut self) {
+        FairMutexGuard::bump(&mut self.0);
     }
 }
 
@@ -657,7 +665,7 @@ fn read(
         if state.terminal.has_running_status() && shell.in_foreground() {
             state.terminal.end_running_status();
         }
-        state.terminal.advance(&buf[..count]);
+        parse(&mut state, &buf[..count], HOLD);
         if let Some(trigger) = trigger
             && buf[..count]
                 .windows(trigger.len())
@@ -689,6 +697,17 @@ fn read(
         }
     }
     Ok(true)
+}
+
+fn parse(state: &mut Locked<'_>, bytes: &[u8], hold: Duration) {
+    let mut since = Instant::now();
+    for slice in bytes.chunks(SLICE) {
+        if since.elapsed() >= hold {
+            state.bump();
+            since = Instant::now();
+        }
+        state.terminal.advance(slice);
+    }
 }
 
 #[cfg(test)]
@@ -1157,6 +1176,42 @@ mod tests {
         while !running.io.state().unwrap().tracking {
             assert!(Instant::now() < deadline, "no mouse tracking");
             assert!(running.woken.recv_timeout(WAIT).is_ok());
+        }
+    }
+
+    // Exercises the parse of a long read: a thread that waits for the lock
+    // gets it between two slices once the parse has held the lock for the
+    // time given, and at the end of the read before that.
+    // Simulates output whose every sequence fills the screen, such as
+    // REP, while the main loop waits to draw, with a parse that outlasts
+    // the time and one that does not.
+    #[test]
+    fn lets_a_waiting_thread_in_between_the_slices_of_a_read() {
+        // A read of 128 slices of REP that fill the screen, and a Z at the
+        // top left at its end.
+        let round = b"x\x1b[800b";
+        let mut bytes = round.repeat(128 * SLICE / round.len());
+        bytes.extend_from_slice(b"\x1b[HZ");
+        for (hold, whole) in [(Duration::ZERO, false), (WAIT, true)] {
+            let shared = FairMutex::new(Shared::new(Terminal::new(40, 20)));
+            let (locked, held) = mpsc::channel();
+            thread::scope(|scope| {
+                // Parse the read under the lock, as the IO thread does.
+                scope.spawn(|| {
+                    let mut state = lock(&shared);
+                    locked.send(()).unwrap();
+                    parse(&mut state, &bytes, hold);
+                });
+                // Once the parse holds the lock, wait for it.
+                held.recv().unwrap();
+                let mut state = lock(&shared);
+                // The Z is there only when the lock came at the end.
+                let mut snapshot = Snapshot::default();
+                state.terminal.snapshot(&mut snapshot);
+                let mut first = String::new();
+                snapshot.rows()[0].push_text(0, &mut first);
+                assert_eq!(first == "Z", whole, "with a hold of {hold:?}");
+            });
         }
     }
 

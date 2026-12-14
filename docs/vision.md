@@ -429,7 +429,10 @@ frame
 - **One IO thread per pane.** It owns the PTY master in non-blocking mode and
   waits for it with epoll, to read and write, together with a wake-up fd.
   - It parses what it reads into the terminal state under a fair lock, in
-    capped batches, so that a flood cannot starve the UI.
+    capped batches, and lets the main loop take the lock between slices of
+    1 KiB of a read once the read has held it for 4 ms, so that neither a
+    flood nor sequences that change the whole screen in a few bytes, such
+    as ED 2 and REP, can starve the UI.
   - It writes the bytes the main loop queued for it, as fast as the child
     takes them. A large paste into a program that is not reading waits in
     the queue and never blocks the UI.
