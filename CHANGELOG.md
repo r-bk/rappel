@@ -3,6 +3,30 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Security
+
+- **Repeated characters no longer stall rappel.** A program, a file
+  shown with `cat` or a remote host could send sequences that repeat a
+  character over the whole screen, which stalled the band or the window,
+  on a large screen for a second or more at a time, for as long as the
+  output lasted. rappel now handles them several times faster, and keeps
+  drawing while it reads any long output.
+- **A program can no longer leave a command behind for the next start.**
+  With `resume-programs-on-start #true`, a program could name another
+  process of its pane, such as the shell, as the one to resume, and
+  exit, and the next start of rappel then ran its command. rappel now
+  keeps the command only of a program that runs in the foreground of its
+  pane, and forgets it 2 s after the program exits or leaves the
+  foreground, as after `Ctrl+Z`, until the program tells it again. A
+  program started while the shell has job control off is not resumed.
+- **Less memory for unfinished images.** A program could make a pane
+  hold about 640 MiB by leaving image transfers unfinished. The images
+  that a pane is still receiving now take at most 128 MiB together,
+  besides the 128 MiB of images of each screen, and a transfer that
+  would pass it fails.
+
 ## [0.17.1] - 2026-12-13
 
 ### Fixed
