@@ -1592,7 +1592,7 @@ about 20 s after it starts in a session of the harness, a time that the
   iTerm2's inline images), which can hide or fake what the screen shows,
   such as a prompt. No setting turns them off. Their files are decoded
   by Rust crates outside the lock, under a quota of 128 MiB of pixels a
-  screen.
+  screen, and their data in transfer takes at most 128 MiB a pane.
 - Dependencies are checked against the RustSec advisory database.
 
 ## 19. Accessibility

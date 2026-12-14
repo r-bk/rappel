@@ -338,6 +338,11 @@ from `OSC 1337 ; File=args : data ST`, whose arguments are pairs such as
   passes it pushes out the images without a placement first, then the
   oldest ([kitty][kg-quota]). A placement whose own image and placements
   pass it alone gets `ENOSPC`.
+- The data of the transfers that have not ended, a transmission of kitty
+  in chunks, a file of iTerm2 and a file of iTerm2 in parts, takes at
+  most 128 MiB together, apart from the images of the screens. A transfer
+  whose data would pass it fails, and a transmission of kitty then gets
+  `ENOSPC`.
 - `CAN` and `SUB` drop the command they cut ([kitty][kg-abort]). While a
   transmission in chunks has not ended, a transmission in the sequences
   continues it, as in Ghostty ([graphics_exec.zig][ghostty-chunks]). Any
@@ -366,7 +371,8 @@ from `OSC 1337 ; File=args : data ST`, whose arguments are pairs such as
   there does. The images of kitty stay whole under text.
 - `CAN` and `SUB` drop the file they cut, and a file in parts with it.
   RIS drops a file in parts too. A file passes the limit of an OSC string
-  ([Parsing](#parsing)), and its data takes at most 128 MiB.
+  ([Parsing](#parsing)), and its data counts in the quota of the
+  transfers that have not ended.
 - rappel sends no feature report of iTerm2 (`OSC 1337 ; Capabilities`,
   `TERM_FEATURES`, [feature reporting][iterm2-features]) and no
   `OSC 1337 ; ReportCellSize` ([iTerm2][iterm2]), so a program learns of

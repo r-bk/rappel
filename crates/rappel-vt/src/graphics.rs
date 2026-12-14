@@ -562,7 +562,7 @@ impl Base64 {
         }
     }
 
-    fn feed(&mut self, mut bytes: &[u8]) {
+    fn feed(&mut self, mut bytes: &[u8], room: usize) {
         if self.failure.is_some() {
             return;
         }
@@ -576,16 +576,16 @@ impl Base64 {
             }
             let quad = self.partial;
             self.partial_len = 0;
-            self.decode(&quad);
+            self.decode(&quad, room);
         }
         let whole = bytes.len() / 4 * 4;
-        self.decode(&bytes[..whole]);
+        self.decode(&bytes[..whole], room);
         let rest = &bytes[whole..];
         self.partial[..rest.len()].copy_from_slice(rest);
         self.partial_len = rest.len();
     }
 
-    fn decode(&mut self, quads: &[u8]) {
+    fn decode(&mut self, quads: &[u8], room: usize) {
         if quads.is_empty() || self.failure.is_some() {
             return;
         }
@@ -597,12 +597,12 @@ impl Base64 {
             Some(ended) => self.ended = ended,
             None => self.fail(BASE64),
         }
-        if self.data.len() > QUOTA {
+        if self.data.len() > room {
             self.fail(TOO_LARGE);
         }
     }
 
-    fn finish(&mut self) {
+    fn finish(&mut self, room: usize) {
         match self.partial_len {
             0 => {}
             1 => self.fail(BASE64),
@@ -610,7 +610,7 @@ impl Base64 {
                 let mut quad = [b'='; 4];
                 quad[..len].copy_from_slice(&self.partial[..len]);
                 self.partial_len = 0;
-                self.decode(&quad);
+                self.decode(&quad, room);
             }
         }
     }
@@ -631,12 +631,6 @@ impl Loading {
         Loading {
             command,
             base64: Base64::new(failure),
-        }
-    }
-
-    fn feed(&mut self, bytes: &[u8]) {
-        if self.command.transmits() {
-            self.base64.feed(bytes);
         }
     }
 }
@@ -786,6 +780,13 @@ enum Iterm {
     Multipart,
     Part,
     End,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Transfer {
+    Kitty,
+    File,
+    Parts,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1324,10 +1325,8 @@ impl Graphics {
             self.begin(&control);
             bytes = &bytes[end + 1..];
         }
-        if let Some(Apc::Payload) = self.apc
-            && let Some(loading) = &mut self.loading
-        {
-            loading.feed(bytes);
+        if let Some(Apc::Payload) = self.apc {
+            self.feed(Transfer::Kitty, bytes);
         }
     }
 
@@ -1360,17 +1359,16 @@ impl Graphics {
         };
         self.iterm = match key {
             b"File" => value.iter().position(|&byte| byte == b':').map(|colon| {
-                let mut file = File::new(&value[..colon]);
-                file.base64.feed(&value[colon + 1..]);
-                self.file = Some(file);
+                self.file = Some(File::new(&value[..colon]));
+                self.feed(Transfer::File, &value[colon + 1..]);
                 Iterm::File
             }),
             b"MultipartFile" => {
                 self.multipart = Some(File::new(value));
                 Some(Iterm::Multipart)
             }
-            b"FilePart" => self.multipart.as_mut().map(|file| {
-                file.base64.feed(value);
+            b"FilePart" => self.multipart.is_some().then(|| {
+                self.feed(Transfer::Parts, value);
                 Iterm::Part
             }),
             b"FileEnd" => Some(Iterm::End),
@@ -1379,22 +1377,19 @@ impl Graphics {
     }
 
     pub(crate) fn iterm_put(&mut self, bytes: &[u8]) {
-        let file = match self.iterm {
-            Some(Iterm::File) => &mut self.file,
-            Some(Iterm::Part) => &mut self.multipart,
-            _ => return,
-        };
-        if let Some(file) = file {
-            file.base64.feed(bytes);
+        match self.iterm {
+            Some(Iterm::File) => self.feed(Transfer::File, bytes),
+            Some(Iterm::Part) => self.feed(Transfer::Parts, bytes),
+            _ => {}
         }
     }
 
     pub(crate) fn iterm_end(&mut self, cancelled: bool, at: &At) -> Option<Inline> {
         let iterm = self.iterm.take()?;
-        let file = match iterm {
-            Iterm::File => self.file.take(),
-            Iterm::End => self.multipart.take(),
-            Iterm::Multipart | Iterm::Part => None,
+        let (file, room) = match iterm {
+            Iterm::File => (self.file.take(), self.room(Transfer::File)),
+            Iterm::End => (self.multipart.take(), self.room(Transfer::Parts)),
+            Iterm::Multipart | Iterm::Part => (None, QUOTA),
         };
         if cancelled {
             if iterm != Iterm::File {
@@ -1402,12 +1397,48 @@ impl Graphics {
             }
             return None;
         }
-        self.show_file(file?, at)
+        self.show_file(file?, room, at)
     }
 
-    fn show_file(&mut self, file: File, at: &At) -> Option<Inline> {
+    fn feed(&mut self, transfer: Transfer, bytes: &[u8]) {
+        let room = self.room(transfer);
+        let base64 = match transfer {
+            Transfer::Kitty => self
+                .loading
+                .as_mut()
+                .filter(|loading| loading.command.transmits())
+                .map(|loading| &mut loading.base64),
+            Transfer::File => self.file.as_mut().map(|file| &mut file.base64),
+            Transfer::Parts => self.multipart.as_mut().map(|file| &mut file.base64),
+        };
+        if let Some(base64) = base64 {
+            base64.feed(bytes, room);
+        }
+    }
+
+    fn room(&self, skip: Transfer) -> usize {
+        let held = [
+            (
+                Transfer::Kitty,
+                self.loading.as_ref().map(|loading| &loading.base64),
+            ),
+            (Transfer::File, self.file.as_ref().map(|file| &file.base64)),
+            (
+                Transfer::Parts,
+                self.multipart.as_ref().map(|file| &file.base64),
+            ),
+        ]
+        .into_iter()
+        .filter(|&(transfer, _)| transfer != skip)
+        .filter_map(|(_, base64)| base64)
+        .map(|base64| base64.data.len())
+        .sum::<usize>();
+        QUOTA.saturating_sub(held)
+    }
+
+    fn show_file(&mut self, file: File, room: usize, at: &At) -> Option<Inline> {
         let File { args, mut base64 } = file;
-        base64.finish();
+        base64.finish(room);
         if !args.inline || base64.failure.is_some() {
             return None;
         }
@@ -1494,11 +1525,12 @@ impl Graphics {
         {
             return None;
         }
+        let room = self.room(Transfer::Kitty);
         let Loading {
             command,
             mut base64,
         } = self.loading.take()?;
-        base64.finish();
+        base64.finish(room);
         let outcome = match base64.failure {
             Some(failure) => Err(failure),
             None => match command.action {
@@ -1962,6 +1994,66 @@ mod tests {
             height: 1,
             data: Vec::new(),
         }
+    }
+
+    // Exercises the quota of the data in transfer: a kitty transmission in
+    // chunks, an iTerm2 file and an iTerm2 file in parts share 128 MiB, and
+    // the one whose data would pass it fails with ENOSPC and gives its room
+    // back.
+    // Simulates a kitty transmission in chunks that holds all but 6 bytes of
+    // the quota, while an iTerm2 file and the parts of another one arrive
+    // between its chunks.
+    #[test]
+    fn transfers_in_progress_share_the_quota() {
+        let mut graphics = Graphics::default();
+        let mut replies = String::new();
+        let at = At {
+            screen: 0,
+            first: 0,
+            line: 0,
+            rows: 24,
+            cols: 80,
+            row: 0,
+            col: 0,
+            cell: None,
+        };
+        let kitty = |graphics: &Graphics| {
+            let base64 = &graphics.loading.as_ref().unwrap().base64;
+            (base64.data.len(), base64.failure)
+        };
+        let file = |file: &Option<File>| {
+            let base64 = &file.as_ref().unwrap().base64;
+            (base64.data.len(), base64.failure)
+        };
+        // The first chunk of a kitty transmission, then its data grown to
+        // all but 6 bytes of the quota.
+        graphics.start(true);
+        graphics.put(b"Ga=t,f=100,m=1;");
+        assert_eq!(graphics.end(false, &at, &mut replies), None);
+        graphics.loading.as_mut().unwrap().base64.data = vec![0; QUOTA - 6];
+        // An iTerm2 file of 6 bytes fits, and 3 more do not: the file fails
+        // and gives its data back.
+        graphics.iterm_start(b"File=inline=1:AAAAAAAA");
+        assert_eq!(file(&graphics.file), (6, None));
+        graphics.iterm_put(b"AAAA");
+        assert_eq!(file(&graphics.file), (0, Some(TOO_LARGE)));
+        assert_eq!(graphics.iterm_end(false, &at), None);
+        // The parts of another file fit in the room given back.
+        graphics.iterm_start(b"MultipartFile=inline=1");
+        assert_eq!(graphics.iterm_end(false, &at), None);
+        graphics.iterm_start(b"FilePart=AAAAAAAA");
+        assert_eq!(graphics.iterm_end(false, &at), None);
+        assert_eq!(file(&graphics.multipart), (6, None));
+        // The next chunk of the transmission passes the quota and fails.
+        graphics.start(true);
+        graphics.put(b"Gm=1;AAAA");
+        assert_eq!(graphics.end(false, &at, &mut replies), None);
+        assert_eq!(kitty(&graphics), (0, Some(TOO_LARGE)));
+        // The parts go on in the room that the transmission gave back.
+        graphics.iterm_start(b"FilePart=AAAA");
+        assert_eq!(graphics.iterm_end(false, &at), None);
+        assert_eq!(file(&graphics.multipart), (9, None));
+        assert!(replies.is_empty());
     }
 
     // Exercises the quota: an image that would pass it pushes out the oldest
