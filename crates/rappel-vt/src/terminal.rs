@@ -1485,32 +1485,40 @@ impl State {
             cells[col] = pad;
             self.wrap();
         }
+        self.put_chars(c, width, simple, 1);
+    }
+
+    fn put_chars(&mut self, c: char, width: usize, simple: bool, count: usize) {
         let (row, col) = (self.cursor.row, self.cursor.col);
+        let span = count * width;
         let end = if self.modes.insert {
             self.cols
         } else {
-            col + width
+            col + span
         };
         self.cover(row, col..end);
         let pen = self.cursor.pen;
         if self.modes.insert {
             let erased = self.erased();
             let (grid, clusters) = self.grid_and_clusters();
-            grid.insert_cells(row, col, width, erased, clusters);
+            grid.insert_cells(row, col, span, erased, clusters);
         }
         let (grid, clusters) = self.grid_and_clusters();
-        let cells = &mut grid.row_mut_until(row, col + width).cells;
-        split_wide(cells, col, col + width, clusters);
+        let cells = &mut grid.row_mut_until(row, col + span).cells;
+        split_wide(cells, col, col + span, clusters);
+        let run = &mut cells[col..col + span];
         if width == 2 {
-            cells[col] = Cell::new(c, pen, CellWidth::Wide);
-            cells[col + 1] = Cell::new(' ', pen, CellWidth::WideTail);
+            for [head, tail] in run.as_chunks_mut::<2>().0 {
+                *head = Cell::new(c, pen, CellWidth::Wide);
+                *tail = Cell::new(' ', pen, CellWidth::WideTail);
+            }
         } else {
-            cells[col] = Cell::new(c, pen, CellWidth::Narrow);
+            run.fill(Cell::new(c, pen, CellWidth::Narrow));
         }
-        self.last_cell = Some((row, col));
+        self.last_cell = Some((row, col + span - width));
         self.last_simple = simple;
         self.last_char = Some((c, width));
-        self.advance_cursor(width);
+        self.advance_cursor(span);
     }
 
     fn advance_cursor(&mut self, width: usize) {
@@ -1545,11 +1553,30 @@ impl State {
     }
 
     fn repeat(&mut self, n: usize) {
-        if let Some((c, width)) = self.last_char {
-            let simple = self.chars.class(c, &mut self.scratch) == Class::Simple;
-            for _ in 0..n.min(self.cols * self.rows) {
-                self.put_char(c, width, simple);
+        let Some((c, width)) = self.last_char else {
+            return;
+        };
+        let simple = self.chars.class(c, &mut self.scratch) == Class::Simple;
+        let mut left = n.min(self.cols * self.rows);
+        while left > 0 {
+            if self.cursor.wrap_next {
+                self.wrap();
             }
+            let fit = (self.cols - self.cursor.col) / width;
+            if fit == 0 {
+                if !self.modes.autowrap {
+                    return;
+                }
+                self.put_char(c, width, simple);
+                left -= 1;
+                continue;
+            }
+            let run = left.min(fit);
+            self.put_chars(c, width, simple, run);
+            if !self.modes.autowrap {
+                return;
+            }
+            left -= run;
         }
     }
 
