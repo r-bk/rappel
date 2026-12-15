@@ -271,6 +271,10 @@ impl Terminal {
         self.state.selection = None;
     }
 
+    pub fn last_output(&self) -> Option<String> {
+        self.state.last_output()
+    }
+
     pub fn selection_text(&self) -> Option<String> {
         let selection = self.state.selection.as_ref()?;
         Some(self.state.lines().text(selection))
@@ -1266,6 +1270,40 @@ impl State {
         if let Some(saved) = saved {
             self.saved[0] = Some(place(saved, points[SAVED]));
         }
+    }
+
+    fn last_output(&self) -> Option<String> {
+        let lines = self.lines();
+        let line = self.screen_line() + self.cursor.row as u64;
+        let col = self.cursor.col + usize::from(self.cursor.wrap_next);
+        let mut end = Pos { line, col };
+        for line in (lines.first..=line).rev() {
+            let Some(row) = lines.row(line) else {
+                continue;
+            };
+            let RowMarks { prompt, output, .. } = row.marks;
+            let mut marks = [
+                output.map(|col| (col, true)),
+                prompt.map(|col| (col, false)),
+            ];
+            if let [Some((output, _)), Some((prompt, _))] = marks
+                && prompt >= output
+            {
+                marks.swap(0, 1);
+            }
+            for (col, starts_output) in marks.into_iter().flatten() {
+                let at = Pos {
+                    line,
+                    col: usize::from(col),
+                };
+                if !starts_output {
+                    end = end.min(at);
+                } else if let Some(text) = lines.output(at, end) {
+                    return Some(text);
+                }
+            }
+        }
+        None
     }
 
     fn scroll_to_prompt(&mut self, forward: bool) {

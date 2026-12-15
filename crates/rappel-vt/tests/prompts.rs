@@ -267,3 +267,51 @@ fn commands_end_on_the_alternate_screen() {
     term.advance(b"\x1b[?47l\x1b[?47h");
     assert_eq!(failed_rows(&mut term), Vec::<String>::new());
 }
+
+// Exercises the text of the last output: from the start of the output of
+// the last command whose output holds text to where the next prompt
+// starts, without the blank rows at its end, with wrapped lines joined.
+// Simulates a shell that runs a command with output, one without output,
+// a blank Enter that sends C and A with nothing between them, and output
+// without a final newline, as bash leaves it on the row of the prompt.
+#[test]
+fn the_last_output_is_that_of_the_last_command_with_text() {
+    let mut term = Terminal::new(8, 4);
+    let run = |term: &mut Terminal, output: &str| {
+        let input = format!("\r\n{OUTPUT}{output}{}{PROMPT}$ ", end("0"));
+        term.advance(input.as_bytes());
+    };
+    // No command ran yet.
+    term.advance(format!("{PROMPT}$ ").as_bytes());
+    assert_eq!(term.last_output(), None);
+    // Output of two lines, the first one wrapped, and a blank line at its
+    // end, which scroll into the scrollback.
+    run(&mut term, "abcdefghij\r\nk\r\n\r\n");
+    assert_eq!(term.last_output().as_deref(), Some("abcdefghij\nk"));
+    // A command without output and a blank Enter leave it the last one.
+    run(&mut term, "");
+    run(&mut term, "  \r\n");
+    assert_eq!(term.last_output().as_deref(), Some("abcdefghij\nk"));
+    // Output without a final newline ends where the prompt starts.
+    run(&mut term, "xy");
+    assert_eq!(term.last_output().as_deref(), Some("xy"));
+}
+
+// Exercises the text of the last output while its command runs: it ends
+// at the cursor.
+// Simulates a command that printed a line and part of another, and has
+// not ended yet.
+#[test]
+fn the_output_of_a_running_command_ends_at_the_cursor() {
+    let mut term = Terminal::new(10, 4);
+    // A command prints, and the cursor waits after its last letter, with
+    // old text after it on the row.
+    term.advance(format!("{PROMPT}$ make\r\n{OUTPUT}one\r\ntwo three\x1b[6D").as_bytes());
+    assert_eq!(term.last_output().as_deref(), Some("one\ntwo"));
+    // A full row of output leaves the cursor past its last cell.
+    term.advance(b"\r\n0123456789");
+    assert_eq!(
+        term.last_output().as_deref(),
+        Some("one\ntwo three\n0123456789")
+    );
+}
