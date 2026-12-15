@@ -918,7 +918,9 @@ classDiagram
   placed in the band, outside the rows. While the cursor blinks, the main
   loop draws a frame at each change of its phase, and in the off phase a
   focused cursor is neither in `backgrounds` nor in `cursor`
-  (`crates/rappel/src/blink.rs`).
+  (`crates/rappel/src/blink.rs`). In copy mode the snapshot gives the
+  cursor of copy mode in place of that of the shell, as a block that does
+  not blink, so it is drawn as the cursor is.
 - `strips` are rows outside the terminal: the tab bar, in three rows, on
   the free edge of the band, or at the top of window mode (`TabBarView`
   in `crates/rappel-ui/src/tab_bar.rs`), whose last row holds its icons

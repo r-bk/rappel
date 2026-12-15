@@ -593,6 +593,7 @@ rappel keeps the keys of its bindings for itself (`KeyMap` in
 | Ctrl+Shift+Right     | `scroll-to-next-prompt`          | scroll the view to the prompt below its top row                             |
 | Ctrl+Shift+F         | `search`                         | open the search field                                                       |
 | Ctrl+Shift+P         | `pick`                           | label the texts on the screen to take one with its label                    |
+| Ctrl+Shift+S         | `copy-mode`                      | start or leave copy mode, which selects text with the keys                  |
 | Ctrl+Shift+M         | `toggle-system-monitor`          | show or hide the system monitor panel, unless `enabled #false` turns it off |
 
 None of them, nor their repeats and their release, reaches the shell. The
@@ -707,6 +708,31 @@ count for a label only once they are released and pressed again, so
 that a label typed before they are released copies its text. The key
 that closes the pick keeps its repeats and its release from the shell.
 
+While copy mode lasts, every key goes to it as well
+(`crates/rappel/src/copying.rs`), and a letter or a sign matches by the
+character it types, or by its base key on a layout whose letters are
+not ASCII, with Shift making a letter a capital. The keys move the
+cursor of copy mode:
+
+| Keys                              | Move                                     |
+| --------------------------------- | ---------------------------------------- |
+| the arrows, `h` `j` `k` `l`       | by a cell or a row                       |
+| Ctrl with Left and Right, `b` `w` | by a word, as a double click selects one |
+| Home and End, `0` `$`             | to the start or the end of the line      |
+| Page Up and Page Down             | by a page                                |
+| `g` and `G`                       | to the top or the bottom                 |
+| `[` and `]`                       | to the previous or next prompt           |
+
+`v` starts or ends a selection of cells and `V` one of lines, which
+follows the cursor; `o` selects the output of the command under the
+cursor, where the shell sends the marks of OSC 133. `y` or Enter copies
+the selection to the clipboard and leaves copy mode. Escape clears the
+selection, or leaves when there is none, and so does the key bound to
+`copy-mode`. `/` opens the search field, whose keys come first while it
+shows, and when it closes the cursor goes to the start of the match that
+showed. The key that leaves copy mode keeps its repeats and its release
+from the shell.
+
 While the question asked before busy tabs close shows, every key goes to
 it too: Tab, Left and Right move the focus between Cancel and Close,
 Enter or Space presses the button with the focus, which starts on Cancel,
@@ -715,10 +741,11 @@ focus shows once a key was pressed, as GTK shows it. The key that closes
 the question keeps its repeats and its release from the shell.
 
 The keys of the tab list, the menu, the list of a card, the fields,
-quick pick and the question come before the bindings, so that a binding never takes
-them, but for `toggle-system-monitor` over the list of a card. The repeats and
-the release of a bound key, such as the one that opened them, stay with
-its binding, so that holding Ctrl+Shift+R types nothing into the field.
+quick pick, copy mode and the question come before the bindings, so that a
+binding never takes them, but for `toggle-system-monitor` over the list of a
+card. The repeats and the release of a bound key, such as the one that
+opened them, stay with its binding, so that holding Ctrl+Shift+R types
+nothing into the field.
 
 ## 8. Input methods
 

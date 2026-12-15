@@ -244,24 +244,25 @@ The binary (vision 6.1): it wires the library crates together. The root
   with exactly its modifiers, a digit by its base key, and another letter
   or sign by the key that types it, or by its base key where that key
   types no ASCII. While the tab list, the menu of a tab, the field of a
-  name, the search field, quick pick or the question before closing busy
-  tabs shows, its own keys come before the bindings, but the repeats and
-  the release of a bound key, such as the one that opened it, stay with
-  the binding. A key bound to a scroll of the view reaches the program on
-  the alternate screen, as in VTE, with its repeats and its release.
+  name, the search field, quick pick, copy mode or the question before
+  closing busy tabs shows, its own keys come before the bindings, but the
+  repeats and the release of a bound key, such as the one that opened it,
+  stay with the binding. A key bound to a scroll of the view reaches the
+  program on the alternate screen, as in VTE, with its repeats and its
+  release.
 - Text that an input method commits goes where the text of a typed key
   goes: to the search field, the field of a name or the filter of the
-  tab list while one shows, to nothing while quick pick, the question
-  before closing busy tabs or the menu of a tab shows, and else to the shell as it is,
-  also under the kitty keyboard protocol. The preedit shows at the cursor
-  of the tab while the terminal has the keys (`Snapshot::show_preedit`),
-  and the fields show none. Before each frame the main loop tells the
-  platform what has the keys, with the cell of the cursor, or the popup of
-  the field, as the caret for the window of candidates. Nothing takes
-  text while `input-method` says no: `"auto"`, the default, follows
-  `Desktop::input_methods`, the input sources of the desktop, and
-  `#true` and `#false` decide whatever they are, so that keys skip the
-  round trip through the input method where none is used.
+  tab list while one shows, to nothing while quick pick, copy mode, the
+  question before closing busy tabs or the menu of a tab shows, and else to
+  the shell as it is, also under the kitty keyboard protocol. The preedit
+  shows at the cursor of the tab while the terminal has the keys
+  (`Snapshot::show_preedit`), and the fields show none. Before each frame
+  the main loop tells the platform what has the keys, with the cell of the
+  cursor, or the popup of the field, as the caret for the window of
+  candidates. Nothing takes text while `input-method` says no: `"auto"`, the
+  default, follows `Desktop::input_methods`, the input sources of the
+  desktop, and `#true` and `#false` decide whatever they are, so that keys
+  skip the round trip through the input method where none is used.
 - Each tab has one pane or more (`Pane` in `pane.rs`), laid out by a
   binary tree of splits (`Layout` in `layout.rs`). Each pane has its own
   shell, IO thread, terminal, view, snapshot, grid and hold of
@@ -477,6 +478,17 @@ The binary (vision 6.1): it wires the library crates together. The root
   closing busy tabs, a switch of tabs or of the focused pane, the end of
   the pane and a change of its grid close it. It opens nothing when no
   text is found.
+- `copy-mode`, Ctrl+Shift+S by default, starts copy mode on the focused
+  pane of the tab that shows (`Copier` in `copying.rs`), and leaves it.
+  The cursor, the moves and the selection are those of `rappel-vt`, and
+  every key goes to copy mode (`docs/keyboard.md`). `/` opens the search
+  field over copy mode, and closing the field takes the cursor of copy
+  mode to the match that showed. A press of a button, a hide of the
+  band, the question before closing busy tabs, a switch of tabs or of the
+  focused pane, the end of the pane and a change of its grid leave copy
+  mode; the wheel still scrolls the view. When `rappel-vt` ends copy
+  mode on its own, as on a switch of screens, the main loop finds it in
+  the next snapshot of the pane and forgets it.
 - `toggle-system-monitor`, Ctrl+Shift+M by default, shows and hides the
   system monitor panel (`SystemMonitor` in `sysmon.rs`). The terminal
   gives the panel its room (`Frame::panel`) on the side that `side`

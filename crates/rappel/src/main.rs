@@ -6,6 +6,7 @@ mod busy;
 mod claude;
 mod clicks;
 mod closing;
+mod copying;
 mod finder;
 mod font;
 mod frame;
@@ -74,6 +75,7 @@ use crate::{
     blink::Blink,
     clicks::TabClicks,
     closing::{Answer, Closer, Closing, busy_panes},
+    copying::Copier,
     errors::{CommandError, Error, kind::*},
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, Panel, REACH, padded},
@@ -507,6 +509,7 @@ fn run(
     let mut closer = Closer::new(theme.question);
     let mut finder = Finder::new(theme.search);
     let mut picker = Picker::default();
+    let mut copier = Copier::default();
     let mut linker = Linker::default();
     let mut tips = TabTips::default();
     let mut notices = Notices::default();
@@ -844,6 +847,7 @@ fn run(
                         || menu_tab.is_some()
                         || monitor.lists()
                         || picker.is_open()
+                        || copier.is_open()
                     {
                         continue;
                     }
@@ -1101,6 +1105,28 @@ fn run(
                         }
                         continue;
                     }
+                    if copier.is_open() {
+                        pending = true;
+                        if matches!(taken, Some(Taken::Bound(Binding::CopyMode))) {
+                            copier.close(&tabs);
+                            closed_by = Some(event.key);
+                            continue;
+                        }
+                        let outcome = match (taken, tabs.get(active)) {
+                            (Some(Taken::Held), _) | (_, None) => None,
+                            (_, Some(tab)) => copier.key(&event, tab),
+                        };
+                        match outcome {
+                            Some(copying::Outcome::Changed) | None => {}
+                            Some(copying::Outcome::Closed) => closed_by = Some(event.key),
+                            Some(copying::Outcome::Copied(text)) => {
+                                closed_by = Some(event.key);
+                                platform.copy(Selection::Clipboard, text);
+                            }
+                            Some(copying::Outcome::Search) => finder.open(&tabs[active]),
+                        }
+                        continue;
+                    }
                     if picker.is_open() {
                         pending = true;
                         if matches!(taken, Some(Taken::Bound(Binding::Pick))) {
@@ -1258,6 +1284,7 @@ fn run(
                                 pending = true;
                             }
                             Binding::Pick => pending |= picker.open(&mut tabs[active], event.mods),
+                            Binding::CopyMode => pending |= copier.open(&tabs[active]),
                             Binding::ToggleSystemMonitor => {
                                 monitor.toggle();
                                 let panel = monitor.panel(window, settings.placement.edge);
@@ -1297,6 +1324,9 @@ fn run(
                             | PointerKind::Scroll { .. }
                     ) {
                         pending |= picker.close();
+                        if matches!(event.kind, PointerKind::Press(_)) {
+                            pending |= copier.close(&tabs);
+                        }
                     }
                     let leave = event.kind == PointerKind::Leave;
                     let held = titlebar.holds() || pointer.holds() || press.is_some();
@@ -1335,6 +1365,7 @@ fn run(
                     let overlaid = closer.is_asking()
                         || finder.is_open()
                         || picker.is_open()
+                        || copier.is_open()
                         || naming.is_some()
                         || menu_tab.is_some()
                         || listing
@@ -2421,15 +2452,20 @@ fn run(
             naming = None;
             pending |= finder.close(&tabs);
             pending |= picker.close();
+            pending |= copier.close(&tabs);
         }
         if finder.is_open() && finder.tab() != tabs.get(active).map(|tab| tab.id) {
             pending |= finder.close(&tabs);
         }
         pending |= picker.check(tabs.get(active));
+        pending |= copier.check(&tabs, active);
         pending |= finder.step(&tabs);
         pending |= monitor.step(visible) && monitor.shows() && visible;
-        let overlaid =
-            closer.is_asking() || finder.is_open() || picker.is_open() || naming.is_some();
+        let overlaid = closer.is_asking()
+            || finder.is_open()
+            || picker.is_open()
+            || copier.is_open()
+            || naming.is_some();
         if overlaid || menu_tab.is_some() || listing || monitor.lists() || !visible {
             linker.set_at(None);
             pending |= tips.leave(now);
@@ -2560,7 +2596,8 @@ fn run(
         let line = frame.line();
         tab.areas(frame.grid(), line, &mut areas, &mut cuts);
         let aimed = tab.focused;
-        let fields = finder.is_open() || picker.is_open() || naming.is_some() || listing;
+        let fields =
+            finder.is_open() || picker.is_open() || copier.is_open() || naming.is_some() || listing;
         let typing = !closer.is_asking() && menu_tab.is_none() && !monitor.lists() && !fields;
         let mut taken = false;
         let shown_tab = tab.id;
@@ -2576,6 +2613,9 @@ fn run(
                 continue;
             }
             taken = true;
+            if copier.holds(shown_tab, pane.pid) && !snapshot.in_copy_mode() {
+                copier.forget();
+            }
             if let (true, Some(preedit)) = (typing && index == aimed, &preedit) {
                 snapshot.show_preedit(&preedit.text, preedit.caret.clone());
             }

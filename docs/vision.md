@@ -244,7 +244,9 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Quick pick: the links, URLs, paths and hashes on the screen get labels
   of one or two letters, which copy, type or open them
   (`docs/plans/output-and-attention.md`).
-- Later, a copy mode (`docs/plans/output-and-attention.md`).
+- Copy mode: a cursor that the keys move over the screen and the
+  scrollback, by cell, word, line, page and prompt, and selections that
+  follow it (`docs/plans/output-and-attention.md`).
 
 ### 5.5 Notifications
 
