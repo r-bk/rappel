@@ -380,10 +380,13 @@ defaults for the settings.
    `rappel shell-integration`, and are tested by running them in bash and
    zsh under a PTY when the shell is installed. Vision 12 follows.
 4. **app: time the commands of each pane.** The IO thread reads the
-   state of the last command and stamps its start and its end.
+   state of the last command and stamps its start and its end. It lands
+   in step 7, the first that uses the times.
 5. **ui: mark the prompts of failed commands.**
-6. **app: add copy-last-output.**
-7. **app: notify when a long command ends.**
+6. **app: add copy-last-output.** A commit before it,
+   `vt: find the text of the last command output`, gives the text.
+7. **app: notify when a long command ends.** A commit before it,
+   `config: support a number that #false turns off`, reads the setting.
 
 ### Quick pick and copy mode
 
@@ -393,17 +396,26 @@ defaults for the settings.
 9. **ui: draw the labels of quick pick.**
 10. **app: add quick pick.** Copy, type and open through the portal.
 11. **app: open picked paths with an editor.** The `editor` setting, and
-    a tab that runs a program in place of a shell.
+    a tab that runs a program in place of a shell. Left for later
+    (2026-12-16), with a choice for the maintainer. rappel starts no
+    program outside a PTY, and closing the descriptors that such a
+    program would inherit takes a new item in `rappel-unsafe`, for
+    `std::process::Command`. The other way runs the editor only in a tab
+    of its own, which needs no new item but suits only editors that run
+    in a terminal: the launcher of a graphical one returns at once, and
+    its tab would only flash.
 12. **vt: move a cursor of copy mode.** Moves by cell, word, line, page
     and prompt over absolute lines, and selections that follow it.
-13. **ui: draw the cursor of copy mode.**
+13. **ui: draw the cursor of copy mode.** Nothing to change: the
+    snapshot gives the cursor of copy mode in place of that of the shell.
 14. **app: add copy mode.**
 
 ### The tabs that need you
 
 15. **ui: order the tab list by urgency.** The thin line between the two
     groups, and the selection of the most urgent tab.
-16. **app: show the tabs that need you first in the tab list.**
+16. **app: show the tabs that need you first in the tab list.** It lands
+    in step 15, since the list takes the marks when it opens.
 17. **app: add next-tab-that-needs-you.**
 
 ### Records
@@ -531,21 +543,21 @@ these for later (2026-12-14):
 | 1. vt: support the command marks of OSC 133                | done        |
 | 2. pty: set TERM_PROGRAM to rappel                         | done        |
 | 3. app: add scripts of shell integration for bash and zsh  | done        |
-| 4. app: time the commands of each pane                     | done        |
+| 4. app: time the commands of each pane                     | in step 7   |
 | 5. ui: mark the prompts of failed commands                 | done        |
 | 6. app: add copy-last-output                               | done        |
 | 7. app: notify when a long command ends                    | done        |
 | 8. vt: find the texts that quick pick offers               | done        |
 | 9. ui: draw the labels of quick pick                       | done        |
 | 10. app: add quick pick                                    | done        |
-| 11. app: open picked paths with an editor                  | not started |
+| 11. app: open picked paths with an editor                  | later       |
 | 12. vt: move a cursor of copy mode                         | done        |
-| 13. ui: draw the cursor of copy mode                       | done        |
+| 13. ui: draw the cursor of copy mode                       | no change   |
 | 14. app: add copy mode                                     | done        |
 | 15. ui: order the tab list by urgency                      | done        |
-| 16. app: show the tabs that need you first in the tab list | done        |
+| 16. app: show the tabs that need you first in the tab list | in step 15  |
 | 17. app: add next-tab-that-needs-you                       | done        |
-| 18. changelog: record each feature                         | not started |
+| 18. changelog: record each feature                         | done        |
 
 [semantic-prompts]: https://gitlab.freedesktop.org/Per_Bothner/specifications/-/blob/6b555699e41ab47ce210610d1a17cfc1662ec8d7/proposals/semantic-prompts.md
 [sp-a]: https://gitlab.freedesktop.org/Per_Bothner/specifications/-/blob/6b555699e41ab47ce210610d1a17cfc1662ec8d7/proposals/semantic-prompts.md#L46-L64
