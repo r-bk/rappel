@@ -244,15 +244,15 @@ The binary (vision 6.1): it wires the library crates together. The root
   with exactly its modifiers, a digit by its base key, and another letter
   or sign by the key that types it, or by its base key where that key
   types no ASCII. While the tab list, the menu of a tab, the field of a
-  name, the search field or the question before closing busy tabs shows,
-  its own keys come before the bindings, but the repeats and
+  name, the search field, quick pick or the question before closing busy
+  tabs shows, its own keys come before the bindings, but the repeats and
   the release of a bound key, such as the one that opened it, stay with
   the binding. A key bound to a scroll of the view reaches the program on
   the alternate screen, as in VTE, with its repeats and its release.
 - Text that an input method commits goes where the text of a typed key
   goes: to the search field, the field of a name or the filter of the
-  tab list while one shows, to nothing while the question before closing
-  busy tabs or the menu of a tab shows, and else to the shell as it is,
+  tab list while one shows, to nothing while quick pick, the question
+  before closing busy tabs or the menu of a tab shows, and else to the shell as it is,
   also under the kitty keyboard protocol. The preedit shows at the cursor
   of the tab while the terminal has the keys (`Snapshot::show_preedit`),
   and the fields show none. Before each frame the main loop tells the
@@ -455,6 +455,28 @@ The binary (vision 6.1): it wires the library crates together. The root
   still scrolls the view. A hide of the band, a switch of tabs and the
   question before closing busy tabs close it too, and closing it ends the
   search, which clears its marks.
+- `pick`, Ctrl+Shift+P by default, opens quick pick over the focused pane
+  of the tab that shows (`Picker` in `pick.rs`). It takes the texts of
+  `Terminal::pick_texts` and a snapshot of the pane under one lock
+  (`Io::snapshot_with`), even within a synchronized update, and while the
+  pick shows the main loop takes no other snapshot of the pane, so that
+  the rows and the labels are those of the same moment and stay so; output
+  still goes into the terminal. It keeps a path only when it exists, from
+  the home directory for `~/` and for a relative one from the working
+  directory of the shell as `/proc` gives it, not from OSC 7, which any
+  program in the pane can send. A thread of its own looks the paths up,
+  and the pick waits for it 100 ms at most, so that a directory that hangs
+  holds it up no longer. While the thread of an earlier pick still runs,
+  as on such a directory, a pick looks up nothing and offers no path, so
+  that the threads do not pile up. The labels go to the texts nearest to
+  the bottom first, one letter each from the home row while the letters
+  suffice, else one letter for the nearest and two for the rest, so that
+  no label starts another, and none past 676 texts. A hash inside a path
+  that exists gets none. Every key goes to the pick (`docs/keyboard.md`).
+  A press of a button, the wheel, a hide of the band, the question before
+  closing busy tabs, a switch of tabs or of the focused pane, the end of
+  the pane and a change of its grid close it. It opens nothing when no
+  text is found.
 - `toggle-system-monitor`, Ctrl+Shift+M by default, shows and hides the
   system monitor panel (`SystemMonitor` in `sysmon.rs`). The terminal
   gives the panel its room (`Frame::panel`) on the side that `side`

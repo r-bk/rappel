@@ -17,6 +17,7 @@ mod marks;
 mod moves;
 mod notices;
 mod pane;
+mod pick;
 mod pointer;
 mod resume;
 mod sampling;
@@ -84,6 +85,7 @@ use crate::{
     moves::Moves,
     notices::Notices,
     pane::Pane,
+    pick::{Outcome, Picked, Picker},
     pointer::Pointer,
     session::Keeper,
     settings::{DEFAULTS, FontSetting, Settings},
@@ -504,6 +506,7 @@ fn run(
     let mut naming: Option<TabId> = None;
     let mut closer = Closer::new(theme.question);
     let mut finder = Finder::new(theme.search);
+    let mut picker = Picker::default();
     let mut linker = Linker::default();
     let mut tips = TabTips::default();
     let mut notices = Notices::default();
@@ -837,7 +840,11 @@ fn run(
                     blink.key(Instant::now());
                     keyed = true;
                     pending = true;
-                    if closer.is_asking() || menu_tab.is_some() || monitor.lists() {
+                    if closer.is_asking()
+                        || menu_tab.is_some()
+                        || monitor.lists()
+                        || picker.is_open()
+                    {
                         continue;
                     }
                     if finder.is_open() {
@@ -1094,6 +1101,33 @@ fn run(
                         }
                         continue;
                     }
+                    if picker.is_open() {
+                        pending = true;
+                        if matches!(taken, Some(Taken::Bound(Binding::Pick))) {
+                            picker.close();
+                            closed_by = Some(event.key);
+                            continue;
+                        }
+                        let outcome = match taken {
+                            Some(Taken::Held) => None,
+                            _ => picker.key(&event, &hostname),
+                        };
+                        match outcome {
+                            Some(Outcome::Changed) | None => {}
+                            Some(Outcome::Closed) => closed_by = Some(event.key),
+                            Some(Outcome::Picked(picked)) => {
+                                closed_by = Some(event.key);
+                                match picked {
+                                    Picked::Copy(text) => platform.copy(Selection::Clipboard, text),
+                                    Picked::Type(text) => {
+                                        io.paste(&text);
+                                    }
+                                    Picked::Open(target) => platform.open(target),
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     if let Some(id) = naming {
                         pending = true;
                         match (taken, list_key(&event)) {
@@ -1223,6 +1257,7 @@ fn run(
                                 finder.open(&tabs[active]);
                                 pending = true;
                             }
+                            Binding::Pick => pending |= picker.open(&mut tabs[active], event.mods),
                             Binding::ToggleSystemMonitor => {
                                 monitor.toggle();
                                 let panel = monitor.panel(window, settings.placement.edge);
@@ -1255,6 +1290,14 @@ fn run(
                     }
                 }
                 Event::Pointer(event) => {
+                    if matches!(
+                        event.kind,
+                        PointerKind::Press(_)
+                            | PointerKind::Wheel { .. }
+                            | PointerKind::Scroll { .. }
+                    ) {
+                        pending |= picker.close();
+                    }
                     let leave = event.kind == PointerKind::Leave;
                     let held = titlebar.holds() || pointer.holds() || press.is_some();
                     let device = frame.map(|frame| frame.device_point(event.x, event.y));
@@ -1291,6 +1334,7 @@ fn run(
                     }
                     let overlaid = closer.is_asking()
                         || finder.is_open()
+                        || picker.is_open()
                         || naming.is_some()
                         || menu_tab.is_some()
                         || listing
@@ -2376,13 +2420,16 @@ fn run(
             menu_tab = None;
             naming = None;
             pending |= finder.close(&tabs);
+            pending |= picker.close();
         }
         if finder.is_open() && finder.tab() != tabs.get(active).map(|tab| tab.id) {
             pending |= finder.close(&tabs);
         }
+        pending |= picker.check(tabs.get(active));
         pending |= finder.step(&tabs);
         pending |= monitor.step(visible) && monitor.shows() && visible;
-        let overlaid = closer.is_asking() || finder.is_open() || naming.is_some();
+        let overlaid =
+            closer.is_asking() || finder.is_open() || picker.is_open() || naming.is_some();
         if overlaid || menu_tab.is_some() || listing || monitor.lists() || !visible {
             linker.set_at(None);
             pending |= tips.leave(now);
@@ -2513,10 +2560,15 @@ fn run(
         let line = frame.line();
         tab.areas(frame.grid(), line, &mut areas, &mut cuts);
         let aimed = tab.focused;
-        let fields = finder.is_open() || naming.is_some() || listing;
+        let fields = finder.is_open() || picker.is_open() || naming.is_some() || listing;
         let typing = !closer.is_asking() && menu_tab.is_none() && !monitor.lists() && !fields;
         let mut taken = false;
+        let shown_tab = tab.id;
         for (index, pane) in tab.panes.iter_mut().enumerate() {
+            if picker.holds(shown_tab, pane.pid) {
+                taken = true;
+                continue;
+            }
             let Pane {
                 io, snapshot, sync, ..
             } = pane;
@@ -2536,7 +2588,8 @@ fn run(
         let shown = &tab.panes[aimed].snapshot;
         blink.set_cursor(blink::Cursor::of(shown), now);
         blinked = blink.cursor_shown(now);
-        let caret_at = cursor_cell(shown, fonts.cell(frame.scale)?, areas[aimed]);
+        let cell = fonts.cell(frame.scale)?;
+        let caret_at = cursor_cell(shown, cell, areas[aimed]);
         let level = toggle.level(now);
         let wanted = alpha == u8::MAX && level == 1.0;
         if wanted != opaque {
@@ -2552,6 +2605,7 @@ fn run(
         let mut parts = Vec::with_capacity(tab.panes.len());
         for (pane, &place) in tab.panes.iter_mut().zip(&areas) {
             pane.view.set_cursor_shown(blinked);
+            pane.view.set_labels(picker.labels(shown_tab, pane.pid));
             parts.push(pane.view.scene(
                 &pane.snapshot,
                 &mut fonts,
@@ -2629,6 +2683,10 @@ fn run(
         }
         if finder.is_open() {
             scene.popup = Some(finder.view.popup(&mut ui_fonts, scale, areas[aimed])?);
+        }
+        if scene.popup.is_none() {
+            let cell = (cell.width, cell.height);
+            scene.popup = picker.popup(&mut ui_fonts, scale, (areas[aimed], cell))?;
         }
         if scene.popup.is_none() {
             scene.popup = linker.popup(&mut ui_fonts, scale, frame.body())?;
