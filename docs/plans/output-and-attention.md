@@ -542,8 +542,8 @@ these for later (2026-12-14):
 | 12. vt: move a cursor of copy mode                         | done        |
 | 13. ui: draw the cursor of copy mode                       | done        |
 | 14. app: add copy mode                                     | done        |
-| 15. ui: order the tab list by urgency                      | not started |
-| 16. app: show the tabs that need you first in the tab list | not started |
+| 15. ui: order the tab list by urgency                      | done        |
+| 16. app: show the tabs that need you first in the tab list | done        |
 | 17. app: add next-tab-that-needs-you                       | not started |
 | 18. changelog: record each feature                         | not started |
 

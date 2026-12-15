@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+
 use rappel_text::{CellMetrics, Error, GlyphKey, Icon};
 
 use crate::{
@@ -12,6 +14,7 @@ const ICON: f64 = 16.0;
 const AFTER_ICON: f64 = 6.0;
 const DOT: f64 = 8.0;
 const BEAM: f64 = 1.0;
+const PARTING: f64 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ListAnchor {
@@ -136,8 +139,15 @@ impl Layout {
             end: left + inner - text,
         });
         let shown = view.matches.iter().skip(view.first).take(geometry.visible);
+        let mut urgent = view
+            .first
+            .checked_sub(1)
+            .and_then(|before| view.matches.get(before))
+            .is_some_and(|&tab| view.urgency(tab) > 0);
         for (place, &tab) in shown.enumerate() {
             let row_top = top + geometry.row * (1 + i32::try_from(place).unwrap_or(i32::MAX));
+            let parted = urgent && view.urgency(tab) == 0;
+            urgent = view.urgency(tab) > 0;
             if view.first + place == view.selected {
                 self.content.rounded(
                     (left, row_top),
@@ -145,6 +155,16 @@ impl Layout {
                     device(ROW_RADIUS, scale),
                     colors.selected,
                 );
+            }
+            if parted {
+                let parting = device(PARTING, scale).max(1);
+                self.content.fills.push(Rect {
+                    x: left + text,
+                    y: row_top - parting / 2,
+                    width: u32::try_from(inner - 2 * text).unwrap_or(0),
+                    height: parting as u32,
+                    color: colors.separator,
+                });
             }
             let mark = view.marks.get(tab).copied().unwrap_or_default();
             let gap = device(AFTER_ICON, scale);
@@ -223,12 +243,26 @@ impl TabListView {
         }
     }
 
-    pub fn open<'a>(&mut self, titles: impl IntoIterator<Item = &'a str>, current: usize) {
+    pub fn open<'a>(
+        &mut self,
+        titles: impl IntoIterator<Item = &'a str>,
+        marks: impl IntoIterator<Item = Mark>,
+        current: usize,
+    ) {
         self.filter.clear();
         self.first = 0;
         self.titles.clear();
         self.titles.extend(titles.into_iter().map(str::to_owned));
+        self.marks.clear();
+        self.marks.extend(marks);
         self.filter_tabs(Some(current));
+        if self
+            .matches
+            .first()
+            .is_some_and(|&tab| self.urgency(tab) > 0)
+        {
+            self.selected = 0;
+        }
     }
 
     pub fn set_titles<'a>(&mut self, titles: impl IntoIterator<Item = &'a str>) {
@@ -264,14 +298,17 @@ impl TabListView {
 
     pub fn set_marks(&mut self, marks: impl IntoIterator<Item = Mark>) {
         let mut count = 0;
+        let mut reorder = false;
         for (index, mark) in marks.into_iter().enumerate() {
             match self.marks.get_mut(index) {
                 Some(kept) if *kept == mark => {}
                 Some(kept) => {
+                    reorder |= kept.urgency() != mark.urgency();
                     *kept = mark;
                     self.damaged = true;
                 }
                 None => {
+                    reorder |= mark.urgency() > 0;
                     self.marks.push(mark);
                     self.damaged = true;
                 }
@@ -279,8 +316,12 @@ impl TabListView {
             count = index + 1;
         }
         if count < self.marks.len() {
+            reorder |= self.marks[count..].iter().any(|mark| mark.urgency() > 0);
             self.marks.truncate(count);
             self.damaged = true;
+        }
+        if reorder {
+            self.filter_tabs(self.chosen());
         }
     }
 
@@ -403,10 +444,17 @@ impl TabListView {
                 .filter(|(_, title)| title.to_lowercase().contains(&filter))
                 .map(|(index, _)| index),
         );
+        let marks = &self.marks;
+        self.matches
+            .sort_by_key(|&tab| Reverse(marks.get(tab).map_or(0, Mark::urgency)));
         self.selected = keep
             .and_then(|tab| self.matches.iter().position(|&index| index == tab))
             .unwrap_or(0);
         self.damaged = true;
+    }
+
+    fn urgency(&self, tab: usize) -> u8 {
+        self.marks.get(tab).map_or(0, Mark::urgency)
     }
 
     fn scroll(&mut self, visible: usize) {
@@ -509,7 +557,7 @@ mod tests {
 
     fn list(titles: &[String], current: usize) -> TabListView {
         let mut view = TabListView::new(colors());
-        view.open(titles.iter().map(String::as_str), current);
+        view.open(titles.iter().map(String::as_str), [], current);
         view
     }
 
@@ -642,29 +690,30 @@ mod tests {
                 .map(|line| format!("{line}\n"))
                 .collect::<String>(),
             @r#"
-            content fill 490,86 288x32 #3584e4/40
-            content fill 481,95 9x14 #3584e4/40
-            content fill 778,95 9x14 #3584e4/40
-            content corner 481,86 r9 BottomRight #3584e4/40
-            content corner 778,86 r9 BottomLeft #3584e4/40
-            content corner 481,109 r9 TopRight #3584e4/40
-            content corner 778,109 r9 TopLeft #3584e4/40
-            content corner 745,130 r4 BottomRight #81d0ff
-            content corner 749,130 r4 BottomLeft #81d0ff
-            content corner 745,134 r4 TopRight #81d0ff
-            content corner 749,134 r4 TopLeft #81d0ff
-            content corner 767,162 r4 BottomRight #81d0ff
-            content corner 771,162 r4 BottomLeft #81d0ff
-            content corner 767,166 r4 TopRight #81d0ff
-            content corner 771,166 r4 TopLeft #81d0ff
+            content fill 490,150 288x32 #3584e4/40
+            content fill 481,159 9x14 #3584e4/40
+            content fill 778,159 9x14 #3584e4/40
+            content fill 493,150 282x1 #ffffff/26
+            content corner 745,98 r4 BottomRight #81d0ff
+            content corner 749,98 r4 BottomLeft #81d0ff
+            content corner 745,102 r4 TopRight #81d0ff
+            content corner 749,102 r4 TopLeft #81d0ff
+            content corner 767,130 r4 BottomRight #81d0ff
+            content corner 771,130 r4 BottomLeft #81d0ff
+            content corner 767,134 r4 TopRight #81d0ff
+            content corner 771,134 r4 TopLeft #81d0ff
+            content corner 481,150 r9 BottomRight #3584e4/40
+            content corner 778,150 r9 BottomLeft #3584e4/40
+            content corner 481,173 r9 TopRight #3584e4/40
+            content corner 778,173 r9 TopLeft #3584e4/40
             search icon at 493,62 size 16
             text filter "" at 515,75 until 775
-            text tab 0 at 493,107 until 775
-            text tab 1 at 493,139 until 739
-            text tab 2 at 493,171 until 761
+            text tab 1 at 493,107 until 739
+            text tab 2 at 493,139 until 761
+            text tab 0 at 493,171 until 775
             text tab 3 at 493,203 until 753
             text tab 4 at 493,235 until 775
-            mark Progress(40) at 759,126 size 16 #ffffff
+            mark Progress(40) at 759,94 size 16 #ffffff
             mark Progress(100) at 759,190 size 16 #ff938c
             "#
         );
@@ -704,14 +753,14 @@ mod tests {
             .map(|line| format!("{line}\n"))
             .collect();
         insta::assert_snapshot!(marks, @r"
-        text tab 0 at 493,107 until 775
+        text tab 3 at 493,107 until 753
         text tab 1 at 493,139 until 739
         text tab 2 at 493,171 until 753
-        text tab 3 at 493,203 until 753
+        text tab 0 at 493,203 until 775
         text tab 4 at 493,235 until 775
+        mark Cross at 759,94 size 16 #ff938c
         mark Exclamation at 759,126 size 16 #81d0ff
         mark Check at 759,158 size 16 #ffffff
-        mark Cross at 759,190 size 16 #ff938c
         ");
     }
 
@@ -745,16 +794,16 @@ mod tests {
             .map(|line| format!("{line}\n"))
             .collect();
         insta::assert_snapshot!(marks, @r"
-        text tab 0 at 493,107 until 775
-        text tab 1 at 493,139 until 753
-        text tab 2 at 493,171 until 731
-        text tab 3 at 493,203 until 717
+        text tab 3 at 493,107 until 717
+        text tab 2 at 493,139 until 731
+        text tab 0 at 493,171 until 775
+        text tab 1 at 493,203 until 753
         text tab 4 at 493,235 until 775
-        mark Sparkle at 759,126 size 16 #ffffff
-        mark Check at 759,158 size 16 #ffffff
-        mark Sparkle at 737,158 size 16 #ffffff
-        mark Exclamation at 759,190 size 16 #81d0ff
-        mark Sparkle at 737,190 size 16 #ffffff
+        mark Exclamation at 759,94 size 16 #81d0ff
+        mark Sparkle at 737,94 size 16 #ffffff
+        mark Check at 759,126 size 16 #ffffff
+        mark Sparkle at 737,126 size 16 #ffffff
+        mark Sparkle at 759,190 size 16 #ffffff
         ");
     }
 
@@ -890,6 +939,67 @@ mod tests {
         assert_eq!(view.chosen(), None);
         view.push("\u{7f}");
         assert_eq!(view.filter(), "zz");
+    }
+
+    // Exercises the order of the tabs that need the user: first, the most
+    // urgent first and then in their order, an error before a block, a
+    // block before a call for attention and that before a done program,
+    // with a thin line before the other tabs; the list opens on the most
+    // urgent one, keeps the order through a filter, and orders again when
+    // the marks change, with the same tab selected.
+    // Simulates five tabs: the current one, a done build, a failed test,
+    // one that rang the bell and one that waits on a permission.
+    #[test]
+    fn shows_the_tabs_that_need_the_user_first() {
+        let status = |status| Mark {
+            status: Some(status),
+            ..Mark::default()
+        };
+        let called = Mark {
+            attention: true,
+            ..Mark::default()
+        };
+        let mut marks = [
+            Mark::default(),
+            status(Status::Done),
+            status(Status::Error),
+            called,
+            status(Status::Blocked),
+        ];
+        let mut view = TabListView::new(colors());
+        view.open(shells().iter().map(String::as_str), marks, 0);
+        assert_eq!(view.matches, [2, 4, 3, 1, 0]);
+        assert_eq!(view.chosen(), Some(2));
+        // The line lies on the top edge of the row of the first tab that
+        // needs nothing, the fifth row, across the width of the titles.
+        let separator = hex(colors().separator);
+        let lines: Vec<String> = dump(&mut view, DOWN)
+            .lines()
+            .filter(|line| line.starts_with("content fill") && line.ends_with(&separator))
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(lines, [format!("content fill 493,214 282x1 {separator}")]);
+        // The error is seen: its tab goes to the end, and stays selected.
+        marks[2] = Mark::default();
+        view.set_marks(marks);
+        assert_eq!(view.matches, [4, 3, 1, 0, 2]);
+        assert_eq!(view.chosen(), Some(2));
+        // A filter keeps the order.
+        view.push("c");
+        assert_eq!(view.matches, [3, 1]);
+        // With no tab that needs the user, the list opens on the current
+        // tab, in the order of the tabs, without a line.
+        view.open(shells().iter().map(String::as_str), [Mark::default(); 5], 3);
+        assert_eq!(view.matches, [0, 1, 2, 3, 4]);
+        assert_eq!(view.chosen(), Some(3));
+        let layout = lay_out(&mut view, DOWN);
+        assert!(
+            !layout
+                .content
+                .fills
+                .iter()
+                .any(|fill| fill.color == colors().separator)
+        );
     }
 
     // Exercises the selection with the keys.
