@@ -184,9 +184,10 @@ The plan is done when:
 
 ### What the marks give
 
-- **Failed commands:** the prompt row of a failed command shows a thin
-  bar of the palette's red along its left edge, over the first cell, in
-  the scrollback too. The look is judged by eye at the step.
+- **Failed commands:** the prompt row of a failed command shows a bar of
+  the palette's red, twice as thick as an underline, along its left edge,
+  over the first cell, in the scrollback too. The maintainer judges the
+  look by eye on the pull request.
 - **The last output:** `copy-last-output` copies to the clipboard the
   output of the last command whose output holds text, from its first row
   of output to where the next prompt starts, or to the cursor, without
@@ -510,7 +511,7 @@ these for later (2026-12-14):
 | 2. pty: set TERM_PROGRAM to rappel                         | done        |
 | 3. app: add scripts of shell integration for bash and zsh  | done        |
 | 4. app: time the commands of each pane                     | not started |
-| 5. ui: mark the prompts of failed commands                 | not started |
+| 5. ui: mark the prompts of failed commands                 | done        |
 | 6. app: add copy-last-output                               | not started |
 | 7. app: notify when a long command ends                    | not started |
 | 8. vt: find the texts that quick pick offers               | not started |

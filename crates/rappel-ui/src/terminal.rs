@@ -416,6 +416,15 @@ impl Layout {
                 }
             }
             out.backgrounds.extend(run);
+            if row.failed() {
+                out.backgrounds.push(Rect {
+                    x: left,
+                    y: 0,
+                    width: (2 * strokes.underline.thickness).min(cell.width),
+                    height: cell.height,
+                    color: palette.colors[1],
+                });
+            }
         }
         self.spare.extend(self.kept.drain().map(|(_, mut row)| {
             row.glyphs.clear();
@@ -1653,6 +1662,34 @@ mod tests {
         text 0:3 at 30,15 "a" Regular #ffffff
         text 1:0 at 0,35 "a" Regular #1d1d20
         "#);
+    }
+
+    // Exercises the mark of a failed command: a bar of the palette's red,
+    // twice as thick as an underline, over the left edge of the first cell
+    // of its prompt row, laid out again when the command ends.
+    // Simulates a shell that marks its prompts with OSC 133, runs a command
+    // that fails and one that succeeds, with the cursor hidden.
+    #[test]
+    fn marks_the_prompt_of_a_failed_command() {
+        let prompt = "\x1b]133;A\x07$ \x1b]133;B\x07";
+        let mut term = terminal(
+            10,
+            3,
+            &format!("{HIDE_CURSOR}{prompt}false\r\n\x1b]133;C\x07"),
+        );
+        let mut frames = Frames::new();
+        frames.build(&mut term, CELL, true);
+        // The end of the command lays out its prompt row again.
+        term.advance(b"\x1b]133;D;1\x07");
+        assert_eq!(frames.build(&mut term, CELL, true), [true, false, false]);
+        // A command that succeeds leaves its prompt unmarked.
+        term.advance(format!("\r{prompt}true\r\n\x1b]133;C\x07\x1b]133;D;0\x07").as_bytes());
+        let fills: String = dump(&mut term, true)
+            .lines()
+            .filter(|line| line.starts_with("fill"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        insta::assert_snapshot!(fills, @"fill 0,0 2x20 #ed333b");
     }
 
     // Exercises the link under the pointer while Ctrl is held: its cells
