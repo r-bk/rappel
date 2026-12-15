@@ -532,7 +532,7 @@ these for later (2026-12-14):
 | 9. ui: draw the labels of quick pick                       | done        |
 | 10. app: add quick pick                                    | done        |
 | 11. app: open picked paths with an editor                  | not started |
-| 12. vt: move a cursor of copy mode                         | not started |
+| 12. vt: move a cursor of copy mode                         | done        |
 | 13. ui: draw the cursor of copy mode                       | not started |
 | 14. app: add copy mode                                     | not started |
 | 15. ui: order the tab list by urgency                      | not started |

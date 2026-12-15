@@ -238,6 +238,22 @@ it.
   holds more than slashes, dots and `~`. A run after `$` is a variable,
   not a path. A hash is 7 to 64 lowercase hexadecimal digits between word
   boundaries, with a letter.
+- Copy mode puts a cursor of its own on a line number of the active
+  screen (`copy.rs`). It starts at the cursor of the shell when that
+  shows in the view, else on the last row of the view. Its moves go by
+  cell, by the words that a double click selects, to the ends of a line,
+  by page, by prompt and to the ends of the scrollback, and the view
+  follows it as little as it takes to show it. A selection, if there is
+  one, extends to it after each move. While copy mode lasts, the snapshot
+  gives its cursor in place of that of the shell, as a steady block, and
+  rows that go into the scrollback move the view up by as many, at the
+  bottom too, so that the rows stay where they were. A line that leaves
+  the scrollback takes the cursor to the oldest line. A switch of
+  screens, a resize and a reset end copy mode; leaving it clears the
+  selection and takes the view back to the bottom if it was there when
+  copy mode began. The output of the command under the cursor runs from
+  its `C` mark to the next `A` mark, or to the cursor of the shell, as
+  `last_output` reads it, without the blank cells at its end.
 - The scrollback keeps the rows that leave the top of the primary screen
   while the top margin is the first row, changes them only to reflow them
   on a resize, and stays under its limit in bytes. A row loses its
