@@ -502,7 +502,7 @@ these for later (2026-12-14):
 | Step                                                       | State       |
 | ---------------------------------------------------------- | ----------- |
 | 1. vt: support the command marks of OSC 133                | done        |
-| 2. pty: set TERM_PROGRAM to rappel                         | not started |
+| 2. pty: set TERM_PROGRAM to rappel                         | done        |
 | 3. app: add scripts of shell integration for bash and zsh  | not started |
 | 4. app: time the commands of each pane                     | not started |
 | 5. ui: mark the prompts of failed commands                 | not started |

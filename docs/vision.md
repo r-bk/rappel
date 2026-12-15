@@ -1190,6 +1190,9 @@ how much contrast and gamma correction changes the text, and keeps it off.
   marks of OSC 133, is planned (`docs/plans/output-and-attention.md`).
 - `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` are removed from the
   children's environment.
+- The children get `TERM_PROGRAM=rappel`, so that a script of shell
+  integration can tell that it runs in rappel
+  (`docs/plans/output-and-attention.md`).
 - Each pane's shell runs in its own transient systemd scope, created with
   `StartTransientUnit` over D-Bus, as VTE does
   ([VTE commit](https://gitlab.gnome.org/GNOME/vte/-/commit/1d488966c70f97a86962e0f4a470451bf1cd223d)).
