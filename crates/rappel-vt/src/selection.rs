@@ -225,7 +225,7 @@ impl Lines<'_> {
         self.row(line).is_some_and(|row| row.wrapped)
     }
 
-    fn is_word(&self, pos: Pos) -> bool {
+    pub(crate) fn is_word(&self, pos: Pos) -> bool {
         let Some(cell) = self.cell(pos) else {
             return false;
         };
@@ -242,7 +242,7 @@ impl Lines<'_> {
         }
     }
 
-    fn prev(&self, pos: Pos) -> Option<Pos> {
+    pub(crate) fn prev(&self, pos: Pos) -> Option<Pos> {
         if pos.col > 0 {
             return Some(Pos {
                 col: pos.col - 1,
@@ -263,7 +263,7 @@ impl Lines<'_> {
         Some(prev)
     }
 
-    fn next(&self, pos: Pos) -> Option<Pos> {
+    pub(crate) fn next(&self, pos: Pos) -> Option<Pos> {
         let wrapped = self.wrapped(pos.line);
         let next = Pos {
             col: pos.col + 1,
@@ -280,7 +280,7 @@ impl Lines<'_> {
         self.row(line).map(|_| Pos { line, col: 0 })
     }
 
-    fn head(&self, pos: Pos) -> Pos {
+    pub(crate) fn head(&self, pos: Pos) -> Pos {
         if pos.col > 0 && self.width(pos) == Some(CellWidth::WideTail) {
             Pos {
                 col: pos.col - 1,
@@ -324,7 +324,7 @@ impl Lines<'_> {
         self.tail(pos)
     }
 
-    fn line_start(&self, mut pos: Pos) -> Pos {
+    pub(crate) fn line_start(&self, mut pos: Pos) -> Pos {
         while let Some(line) = pos.line.checked_sub(1)
             && self.wrapped(line)
         {
@@ -333,7 +333,7 @@ impl Lines<'_> {
         Pos { col: 0, ..pos }
     }
 
-    fn line_end(&self, mut pos: Pos) -> Pos {
+    pub(crate) fn line_end(&self, mut pos: Pos) -> Pos {
         while self.wrapped(pos.line) && self.row(pos.line + 1).is_some() {
             pos.line += 1;
         }
@@ -344,7 +344,7 @@ impl Lines<'_> {
     }
 }
 
-fn is_blank(cell: &Cell) -> bool {
+pub(crate) fn is_blank(cell: &Cell) -> bool {
     cell.width() == CellWidth::WrapPad || (cell.base() == ' ' && !cell.joined())
 }
 

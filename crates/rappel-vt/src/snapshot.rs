@@ -181,6 +181,7 @@ pub struct Snapshot {
     long: [bool; 2],
     cursor: SnapshotCursor,
     cursor_in_view: bool,
+    copy_mode: bool,
     reverse_video: bool,
     fraction: f32,
     images: Vec<SnapshotImage>,
@@ -197,6 +198,10 @@ impl Snapshot {
 
     pub fn reverse_video(&self) -> bool {
         self.reverse_video
+    }
+
+    pub fn in_copy_mode(&self) -> bool {
+        self.copy_mode
     }
 
     pub fn fraction(&self) -> f32 {
@@ -277,6 +282,10 @@ impl Snapshot {
 
     pub(crate) fn set_cursor_in_view(&mut self, in_view: bool) {
         self.cursor_in_view = in_view;
+    }
+
+    pub(crate) fn set_copy_mode(&mut self, copy_mode: bool) {
+        self.copy_mode = copy_mode;
     }
 
     pub fn reorder(&mut self) {

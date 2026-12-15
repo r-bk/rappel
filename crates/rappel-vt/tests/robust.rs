@@ -1,8 +1,25 @@
 use rappel_vt::{
-    CellWidth, ColorScheme, Colors, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
+    CellWidth, ColorScheme, Colors, CopyMove, Event, Key, KeyAction, KeyEvent, KeypadKey, MediaKey,
     ModifierKey, Mods, MouseAction, MouseButton, MouseEvent, Progress, Query, SearchOptions,
     SelectionKind, Snapshot, Terminal,
 };
+
+const MOVES: [CopyMove; 14] = [
+    CopyMove::Left,
+    CopyMove::Right,
+    CopyMove::Up,
+    CopyMove::Down,
+    CopyMove::WordBack,
+    CopyMove::WordForward,
+    CopyMove::LineStart,
+    CopyMove::LineEnd,
+    CopyMove::PageUp,
+    CopyMove::PageDown,
+    CopyMove::Top,
+    CopyMove::Bottom,
+    CopyMove::PreviousPrompt,
+    CopyMove::NextPrompt,
+];
 
 const SEARCHES: &[&str] = &[
     "", "a", "x+", "(", "\\b", "$", ".", "e.*", "1;", "\u{301}", "\u{65e5}", "[^ ]*",
@@ -372,17 +389,17 @@ fn huge_parameters_are_clamped() {
 
 // Exercises resizes, the view, the selection, the focus, the colors, the jumps
 // between prompts, the search, the links, the output of the last command, the
-// texts of quick pick and the encoding of keys, mouse events and pastes
-// between reads of random input: nothing panics, every snapshot keeps its
-// invariants, the snapshot kept across the calls matches one taken from
+// texts of quick pick, copy mode and the encoding of keys, mouse events and
+// pastes between reads of random input: nothing panics, every snapshot keeps
+// its invariants, the snapshot kept across the calls matches one taken from
 // scratch, replies are ASCII, titles hold no controls, working directories are
 // absolute and hold no NUL, keys are UTF-8, mouse reports have one of their
 // forms, and pastes hold no ESC nor a control that the TTY acts on.
-// Simulates a window resized, scrolled back by rows and by fractions of a
-// row, selected in, focused, switched between dark and light, searched,
-// hovered with Ctrl held, typed in, clicked and pasted into while hostile
-// output arrives, under a scrollback limit small enough to drop rows all
-// the time.
+// Simulates a window resized, scrolled back by rows and by fractions of a row,
+// selected in, focused, switched between dark and light, searched, hovered
+// with Ctrl held, typed in, clicked, pasted into and gone through in copy mode
+// while hostile output arrives, under a scrollback limit small enough to drop
+// rows all the time.
 #[test]
 fn random_calls_keep_the_invariants() {
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -449,11 +466,16 @@ fn random_calls_keep_the_invariants() {
             14 => _ = term.link_at(a % 9, b % 26),
             _ => {}
         }
-        // Read the output of the last command or the texts of quick pick
-        // now and then.
+        // Read the output of the last command or the texts of quick pick,
+        // or go through copy mode, now and then.
         match (pick >> 40) % 8 {
             0 => _ = term.last_output(),
             1 => _ = term.pick_texts(),
+            2 => term.start_copy_mode(),
+            3 => term.move_copy_cursor(MOVES[usize::from(a) % MOVES.len()]),
+            4 => term.toggle_copy_selection(kind[usize::from(b % 3)]),
+            5 => _ = term.select_command_output(),
+            6 => term.end_copy_mode(),
             _ => {}
         }
         // Run a batch of the search, if one runs.

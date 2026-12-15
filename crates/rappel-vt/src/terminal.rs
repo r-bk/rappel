@@ -5,6 +5,7 @@ use crate::{
     cluster::{self, Chars, Class, Clusters, MAX_CLUSTER_CHARS},
     colors::{ColorScheme, Colors},
     command::{self, CommandEnd, CommandOutcome, CommandState, Place, RowMarks},
+    copy::{self, CopyMode, CopyMove},
     event::{CopyTarget, Event},
     graphics::{At, DecodedImage, Graphics, Inline, PendingImage},
     grid::{Grid, Row, split_wide},
@@ -271,6 +272,10 @@ impl Terminal {
         self.state.selection = None;
     }
 
+    pub fn has_selection(&self) -> bool {
+        self.state.selection.is_some()
+    }
+
     pub fn pick_texts(&mut self) -> Vec<PickText> {
         let mut text = std::mem::take(&mut self.state.text);
         let top = self.state.view_top();
@@ -288,6 +293,72 @@ impl Terminal {
 
     pub fn last_output(&self) -> Option<String> {
         self.state.last_output()
+    }
+
+    pub fn start_copy_mode(&mut self) {
+        let state = &mut self.state;
+        let top = state.view_top();
+        let line = state.screen_line() + state.cursor.row as u64;
+        let shown = state.modes.cursor_visible && (top..top + state.rows as u64).contains(&line);
+        let at = match shown {
+            true => Pos {
+                line,
+                col: state.cursor.col,
+            },
+            false => Pos {
+                line: top + state.rows as u64 - 1,
+                col: 0,
+            },
+        };
+        let at = state.lines().head(at);
+        state.selection = None;
+        state.copy = Some(CopyMode {
+            at,
+            bottom: state.view == 0,
+        });
+    }
+
+    pub fn end_copy_mode(&mut self) {
+        self.state.leave_copy();
+    }
+
+    pub fn in_copy_mode(&self) -> bool {
+        self.state.copy.is_some()
+    }
+
+    pub fn move_copy_cursor(&mut self, motion: CopyMove) {
+        let Some(at) = self.state.copy.map(|copy| copy.at) else {
+            return;
+        };
+        let page = self.state.rows as u64;
+        let to = copy::moved(&self.state.lines(), at, motion, page);
+        self.state.set_copy_at(to);
+    }
+
+    pub fn toggle_copy_selection(&mut self, kind: SelectionKind) {
+        let Some(at) = self.state.copy.map(|copy| copy.at) else {
+            return;
+        };
+        match &self.state.selection {
+            Some(selection) if selection.kind == kind => self.state.selection = None,
+            Some(selection) => {
+                let anchor = selection.anchor;
+                self.state.set_selection(kind, anchor, at);
+            }
+            None => self.state.set_selection(kind, at, at),
+        }
+    }
+
+    pub fn select_command_output(&mut self) -> bool {
+        let Some(at) = self.state.copy.map(|copy| copy.at) else {
+            return false;
+        };
+        let Some((start, last)) = self.state.output_around(at) else {
+            return false;
+        };
+        self.state.set_selection(SelectionKind::Cells, start, start);
+        self.state.set_copy_at(last);
+        true
     }
 
     pub fn selection_text(&self) -> Option<String> {
@@ -321,6 +392,13 @@ impl Terminal {
 
     pub fn end_search(&mut self) {
         self.state.search = None;
+    }
+
+    pub fn move_copy_cursor_to_match(&mut self) {
+        let current = self.state.search.as_ref().and_then(Search::current);
+        if let Some(current) = current {
+            self.state.set_copy_at(current.start);
+        }
     }
 
     pub fn link_at(&mut self, row: u16, col: u16) -> Option<Link> {
@@ -425,6 +503,7 @@ struct State {
     events: Vec<Event>,
     statuses: Records,
     command: CommandState,
+    copy: Option<CopyMode>,
     prompt_at: Option<Place>,
     open_prompt: Option<Place>,
     resume_reports: bool,
@@ -477,6 +556,7 @@ impl State {
             events: Vec::new(),
             statuses: Records::default(),
             command: CommandState::default(),
+            copy: None,
             prompt_at: None,
             open_prompt: None,
             resume_reports: false,
@@ -1124,6 +1204,7 @@ impl State {
         if cols == self.cols && rows == self.rows {
             return;
         }
+        self.leave_copy();
         self.selection = None;
         self.forget_search();
         self.resize_primary(cols, rows);
@@ -1289,28 +1370,9 @@ impl State {
 
     fn last_output(&self) -> Option<String> {
         let lines = self.lines();
-        let line = self.screen_line() + self.cursor.row as u64;
-        let col = self.cursor.col + usize::from(self.cursor.wrap_next);
-        let mut end = Pos { line, col };
-        for line in (lines.first..=line).rev() {
-            let Some(row) = lines.row(line) else {
-                continue;
-            };
-            let RowMarks { prompt, output, .. } = row.marks;
-            let mut marks = [
-                output.map(|col| (col, true)),
-                prompt.map(|col| (col, false)),
-            ];
-            if let [Some((output, _)), Some((prompt, _))] = marks
-                && prompt >= output
-            {
-                marks.swap(0, 1);
-            }
-            for (col, starts_output) in marks.into_iter().flatten() {
-                let at = Pos {
-                    line,
-                    col: usize::from(col),
-                };
+        let mut end = self.cursor_pos();
+        for line in (lines.first..=end.line).rev() {
+            for (at, starts_output) in row_marks(&lines, line).into_iter().rev().flatten() {
                 if !starts_output {
                     end = end.min(at);
                 } else if let Some(text) = lines.output(at, end) {
@@ -1319,6 +1381,68 @@ impl State {
             }
         }
         None
+    }
+
+    fn cursor_pos(&self) -> Pos {
+        Pos {
+            line: self.screen_line() + self.cursor.row as u64,
+            col: self.cursor.col + usize::from(self.cursor.wrap_next),
+        }
+    }
+
+    fn output_around(&self, at: Pos) -> Option<(Pos, Pos)> {
+        let lines = self.lines();
+        let cursor = self.cursor_pos();
+        let before = (lines.first..=at.line)
+            .rev()
+            .flat_map(|line| row_marks(&lines, line).into_iter().rev().flatten())
+            .find(|&(pos, _)| pos <= at)?;
+        let mut after = (before.0.line..=cursor.line.max(at.line))
+            .flat_map(|line| row_marks(&lines, line).into_iter().flatten())
+            .skip_while(|&(pos, _)| pos < before.0)
+            .skip(1);
+        let start = match before {
+            (start, true) => start,
+            (_, false) => match after.next()? {
+                (start, true) => start,
+                (_, false) => return None,
+            },
+        };
+        let end = after
+            .find(|&(pos, starts_output)| !starts_output && pos >= start)
+            .map_or(cursor, |(pos, _)| pos);
+        let mut last = copy::backward(&lines, end)?;
+        while last > start && copy::blank(&lines, last) {
+            last = copy::backward(&lines, last)?;
+        }
+        (last >= start && !copy::blank(&lines, last)).then_some((start, lines.head(last)))
+    }
+
+    fn set_copy_at(&mut self, at: Pos) {
+        let Some(copy) = &mut self.copy else {
+            return;
+        };
+        copy.at = at;
+        if let Some(selection) = &self.selection {
+            let (kind, anchor) = (selection.kind, selection.anchor);
+            self.set_selection(kind, anchor, at);
+        }
+        let (screen, top, rows) = (self.screen_line(), self.view_top(), self.rows as u64);
+        if at.line < top {
+            self.set_view(usize::try_from(screen - at.line).unwrap_or(usize::MAX));
+        } else if at.line >= top + rows {
+            let view = (screen + rows - 1).saturating_sub(at.line);
+            self.set_view(usize::try_from(view).unwrap_or(0));
+        }
+    }
+
+    fn leave_copy(&mut self) {
+        if let Some(copy) = self.copy.take() {
+            self.selection = None;
+            if copy.bottom {
+                self.set_view(0);
+            }
+        }
     }
 
     fn scroll_to_prompt(&mut self, forward: bool) {
@@ -1370,6 +1494,27 @@ impl State {
         f32::from(self.fraction) / ROW_PARTS as f32
     }
 
+    fn copy_cursor(&mut self) -> Option<SnapshotCursor> {
+        let lines = self.lines();
+        let (first, last) = (lines.first, lines.last());
+        let copy = self.copy.as_mut()?;
+        copy.at.line = copy.at.line.clamp(first, last);
+        let line = copy.at.line;
+        let top = self.view_top();
+        let row = line
+            .checked_sub(top)
+            .filter(|&row| row < self.shown_rows() as u64);
+        Some(SnapshotCursor {
+            row: row.map_or(0, |row| u16::try_from(row).unwrap_or(u16::MAX)),
+            col: to_u16(self.copy.as_ref()?.at.col),
+            visible: row.is_some(),
+            shape: CursorShape::Block,
+            blink: CursorBlink::Off,
+            line,
+            shown: true,
+        })
+    }
+
     fn shown_rows(&self) -> usize {
         self.rows + usize::from(self.view > 0)
     }
@@ -1384,14 +1529,17 @@ impl State {
             true => 0,
             false => self.scrollback.evicted() + self.scrollback.len() as u64,
         };
-        let cursor = SnapshotCursor {
-            row: to_u16(row.min(rows - 1)),
-            col: to_u16(self.cursor.col),
-            visible: self.modes.cursor_visible && row < rows,
-            shape: self.shape,
-            blink: self.blink,
-            line: above + self.cursor.row as u64,
-            shown: self.modes.cursor_visible,
+        let cursor = match self.copy_cursor() {
+            Some(cursor) => cursor,
+            None => SnapshotCursor {
+                row: to_u16(row.min(rows - 1)),
+                col: to_u16(self.cursor.col),
+                visible: self.modes.cursor_visible && row < rows,
+                shape: self.shape,
+                blink: self.blink,
+                line: above + self.cursor.row as u64,
+                shown: self.modes.cursor_visible,
+            },
         };
         let reverse_video = self.modes.reverse_video;
         let (above, below, long) = self.context();
@@ -1441,7 +1589,8 @@ impl State {
         let lines = top..top + rows as u64;
         self.graphics
             .show(screen, first, lines, cols, snap.images_mut());
-        snap.set_cursor_in_view(row < rows);
+        snap.set_cursor_in_view(row < rows && self.copy.is_none());
+        snap.set_copy_mode(self.copy.is_some());
         snap.set_long(long);
     }
 
@@ -1781,7 +1930,7 @@ impl State {
             let count = n.min(bottom + 1) as u64;
             self.graphics.hold_below(0, line, end, count);
         }
-        if self.view > 0 {
+        if self.view > 0 || self.copy.is_some() {
             self.view = self.view.saturating_add(n.min(bottom + 1));
             self.clamp_view();
         }
@@ -2094,6 +2243,7 @@ impl State {
         if save {
             self.save_cursor();
         }
+        self.leave_copy();
         self.alternate_active = true;
         self.set_view(0);
         self.selection = None;
@@ -2116,6 +2266,7 @@ impl State {
                 .erase_rows(0, rows, erased, &mut self.clusters);
             self.graphics.clear(1);
         }
+        self.leave_copy();
         self.alternate_active = false;
         self.selection = None;
         self.forget_search();
@@ -2312,6 +2463,7 @@ impl State {
     }
 
     fn reset(&mut self) {
+        self.leave_copy();
         self.set_bidi(Bidi::default());
         self.primary.reset();
         self.alternate.reset();
@@ -2775,6 +2927,23 @@ fn add_line_feeds(out: &mut Vec<u8>, start: usize) {
         at += cr + 1;
         out.insert(at, b'\n');
         at += 1;
+    }
+}
+
+fn row_marks(lines: &Lines<'_>, line: u64) -> [Option<(Pos, bool)>; 2] {
+    let Some(row) = lines.row(line) else {
+        return [None, None];
+    };
+    let RowMarks { prompt, output, .. } = row.marks;
+    let at = |col: u16| Pos {
+        line,
+        col: usize::from(col),
+    };
+    let output = output.map(|col| (at(col), true));
+    let prompt = prompt.map(|col| (at(col), false));
+    match (output, prompt) {
+        (Some((start, _)), Some((end, _))) if end < start => [prompt, output],
+        _ => [output, prompt],
     }
 }
 
