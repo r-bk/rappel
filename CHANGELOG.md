@@ -3,6 +3,73 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Shell integration for bash and zsh.** rappel can now tell where each
+  command starts and ends, and how it ended. fish 4 and Nushell tell it
+  on their own. For bash and zsh, add these lines to `~/.bashrc`, or to
+  `~/.zshrc` with `zsh` in place of `bash`:
+
+  ```bash
+  [ "$TERM_PROGRAM" = rappel ] && command -v rappel >/dev/null &&
+      source <(rappel shell-integration bash)
+  ```
+
+  The script needs bash 5.1 or later. It also tells rappel the
+  directory of the shell as `$PWD` shows it, so that a new tab or pane
+  opens there, links included.
+- **Failed commands are marked.** The prompt of a command that failed
+  gets a red bar on its first cell. A command stopped with `Ctrl+C`
+  does not count as failed.
+- **Copy the output of the last command.** `Ctrl+Shift+L` copies to the
+  clipboard what the last command printed, without its prompt.
+- **A notification when a long command ends**, off by default. Give
+  the seconds, from 1 to 86400, that count as long, and a command that
+  ran that long posts a notification when it ends, and marks its tab,
+  unless its tab shows and rappel has the focus. The notification tells
+  whether it failed and how long it ran:
+
+  ```kdl
+  notify-on-command-done 10.0
+  ```
+
+- **Quick pick.** `Ctrl+Shift+P` puts a label of one or two letters on
+  each link, URL, file path and commit hash on the screen; only paths
+  that exist get one. Typing a label copies its text to the clipboard,
+  with `Shift` types it at the prompt, and with `Ctrl` opens it: a URL
+  in the browser, a path in the desktop's app for it, and a link shows
+  where it goes first, then opens with `Enter`. `Escape` closes the
+  labels.
+- **Copy mode.** `Ctrl+Shift+S` puts a cursor on the screen that the
+  keys move over the screen and the scrollback: the arrows or `h` `j`
+  `k` `l`, words with `b` `w`, the line with `0` `$`, pages, `g` `G` for
+  the top and the bottom, and `[` `]` for the prompts. `v` selects
+  cells and `V` lines, `o` selects the output of the command under the
+  cursor, and `y` or `Enter` copies the selection and leaves. `/`
+  searches, and the cursor goes to the match. The screen holds still
+  while copy mode lasts, even when output arrives. `Escape` clears the
+  selection, then leaves.
+- **The tabs that need you.** The tab list shows first the tabs whose
+  program failed, waits for you, rang the bell or finished while you
+  were away, the most urgent first, and opens on the most urgent one.
+  `Ctrl+Shift+A` switches to the next such tab, and focuses its pane
+  that needs you.
+
+### Changed
+
+- `Ctrl+Shift+L`, `Ctrl+Shift+P`, `Ctrl+Shift+S` and `Ctrl+Shift+A` no
+  longer reach the programs in the panes. To give one back, unbind it:
+
+  ```kdl
+  keys {
+      unbind "Ctrl+Shift+S"
+  }
+  ```
+
+- Programs in the panes now see `TERM_PROGRAM=rappel`.
+
 ## [0.17.2] - 2026-12-14
 
 ### Security
