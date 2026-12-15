@@ -1186,6 +1186,13 @@ fn run(
                                     platform.copy(Selection::Clipboard, text);
                                 }
                             }
+                            Binding::CopyLastOutput => {
+                                let text =
+                                    io.update(|terminal, _| terminal.last_output()).flatten();
+                                if let Some(text) = text {
+                                    platform.copy(Selection::Clipboard, text);
+                                }
+                            }
                             Binding::Paste => platform.paste(Selection::Clipboard),
                             Binding::NewTab => actions.push(TabAction::New),
                             Binding::CloseTab => actions.push(TabAction::Close {

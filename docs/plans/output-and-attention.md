@@ -331,8 +331,10 @@ The plan is done when:
 | `next-tab-that-needs-you` | Ctrl+Shift+A |
 
 The keys are free in rappel's defaults (`DEFAULTS` in
-`crates/rappel/src/bindings.rs`). Each step checks its key against the
-keys of GNOME and of IBus before it takes it.
+`crates/rappel/src/bindings.rs`), and no default of GNOME 51 or of IBus
+takes them: GNOME binds Ctrl+Shift only with Alt or on volume keys
+([gnome-wm-keys], [mutter-keys], [mutter-wayland-keys], [shell-keys],
+[media-keys]), and IBus only Ctrl+Shift+U ([ibus-keys]).
 
 ## What
 
@@ -512,7 +514,7 @@ these for later (2026-12-14):
 | 3. app: add scripts of shell integration for bash and zsh  | done        |
 | 4. app: time the commands of each pane                     | not started |
 | 5. ui: mark the prompts of failed commands                 | done        |
-| 6. app: add copy-last-output                               | not started |
+| 6. app: add copy-last-output                               | done        |
 | 7. app: notify when a long command ends                    | not started |
 | 8. vt: find the texts that quick pick offers               | not started |
 | 9. ui: draw the labels of quick pick                       | not started |
@@ -548,3 +550,9 @@ these for later (2026-12-14):
 [nano]: https://www.nano-editor.org/dist/latest/nano.html
 [emacs]: https://www.gnu.org/software/emacs/manual/html_node/emacs/Action-Arguments.html
 [vim]: https://vimhelp.org/starting.txt.html
+[gnome-wm-keys]: https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas/-/blob/51.0/schemas/org.gnome.desktop.wm.keybindings.gschema.xml.in
+[mutter-keys]: https://gitlab.gnome.org/GNOME/mutter/-/blob/51.2/data/org.gnome.mutter.gschema.xml.in
+[mutter-wayland-keys]: https://gitlab.gnome.org/GNOME/mutter/-/blob/51.2/data/org.gnome.mutter.wayland.gschema.xml.in
+[shell-keys]: https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/data/org.gnome.shell.gschema.xml.in
+[media-keys]: https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/51.0/data/org.gnome.settings-daemon.plugins.media-keys.gschema.xml.in
+[ibus-keys]: https://github.com/ibus/ibus/blob/1.5.34/data/dconf/org.freedesktop.ibus.gschema.xml

@@ -565,6 +565,7 @@ rappel keeps the keys of its bindings for itself (`KeyMap` in
 | Keys                 | Action                           | What they do                                                                |
 | -------------------- | -------------------------------- | --------------------------------------------------------------------------- |
 | Ctrl+Shift+C         | `copy`                           | copy the selection to the clipboard                                         |
+| Ctrl+Shift+L         | `copy-last-output`               | copy the output of the last command that printed text                       |
 | Ctrl+Shift+V         | `paste`                          | paste the clipboard                                                         |
 | Ctrl+Shift+T         | `new-tab`                        | open a tab                                                                  |
 | Ctrl+Shift+W         | `close-tab`                      | close the tab                                                               |
@@ -602,7 +603,11 @@ The keys that scroll the view are VTE's
 As in VTE, they scroll only on the normal screen: on the alternate screen
 of a full-screen program, such as less or vim, they reach the program,
 with their repeats and their release. A prompt is a row that the shell
-marks with OSC 133 A (`docs/sequences.md`).
+marks with OSC 133 A, and the output of a command runs from where the
+shell sends OSC 133 C to where the next prompt starts, or to the cursor
+while the command runs (`docs/sequences.md`). `copy-last-output` copies
+it to the clipboard without the blank rows at its end, and does nothing
+when no command printed text.
 
 The `keys` group of `config.kdl` changes the bindings:
 
