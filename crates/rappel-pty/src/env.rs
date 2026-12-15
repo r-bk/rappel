@@ -5,15 +5,14 @@ use std::{
 
 use nix::unistd::{Uid, User};
 
-const SET: [(&str, &str); 1] = [("COLORTERM", "truecolor")];
+const SET: [(&str, &str); 2] = [("COLORTERM", "truecolor"), ("TERM_PROGRAM", "rappel")];
 const SYSTEM_TERMINFO: [&str; 3] = ["/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo"];
 
 const TOKEN: &str = "OSC7577_TOKEN";
 
-const REMOVED: [&str; 33] = [
+const REMOVED: [&str; 32] = [
     "XDG_ACTIVATION_TOKEN",
     "DESKTOP_STARTUP_ID",
-    "TERM_PROGRAM",
     "TERM_PROGRAM_VERSION",
     "TERMINAL_NAME",
     "TERMINAL_VERSION_STRING",
@@ -180,16 +179,17 @@ mod tests {
     }
 
     // Exercises the variables that the shell gets from rappel. Simulates
-    // rappel started from another terminal, whose TERM and COLORTERM it
-    // inherited.
+    // rappel started from another terminal, whose TERM, COLORTERM and
+    // TERM_PROGRAM it inherited.
     #[test]
     fn the_shell_gets_the_term_and_colorterm_of_rappel() {
-        // Pass the TERM and COLORTERM of another terminal and a variable of
-        // the user.
+        // Pass the TERM, COLORTERM and TERM_PROGRAM of another terminal and
+        // a variable of the user.
         let inherited = env(&[
             ("TERM", "foot"),
             ("HOME", "/home/user"),
             ("COLORTERM", "24bit"),
+            ("TERM_PROGRAM", "other"),
             ("SHELL", "/bin/sh"),
         ]);
         let child = child_env(inherited, Path::new("/bin/sh"), "xterm-rappel", None);
@@ -199,6 +199,7 @@ mod tests {
             ("HOME", "/home/user"),
             ("TERM", "xterm-rappel"),
             ("COLORTERM", "truecolor"),
+            ("TERM_PROGRAM", "rappel"),
             ("SHELL", "/bin/sh"),
         ]);
         assert_eq!(child, expected);
@@ -223,6 +224,7 @@ mod tests {
             ("LANG", "C.UTF-8"),
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
+            ("TERM_PROGRAM", "rappel"),
             ("SHELL", "/bin/sh"),
         ]);
         assert_eq!(child, expected);
@@ -246,6 +248,7 @@ mod tests {
             ("LANG", "C.UTF-8"),
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
+            ("TERM_PROGRAM", "rappel"),
             ("SHELL", "/bin/sh"),
             ("OSC7577_TOKEN", "own"),
         ]);
@@ -270,6 +273,7 @@ mod tests {
             ("HOME", "/home/user"),
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
+            ("TERM_PROGRAM", "rappel"),
             ("SHELL", "/bin/bash"),
         ]);
         assert_eq!(child, expected);
@@ -283,6 +287,7 @@ mod tests {
         let expected = env(&[
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
+            ("TERM_PROGRAM", "rappel"),
             ("SHELL", "/bin/bash"),
         ]);
         assert_eq!(child, expected);
