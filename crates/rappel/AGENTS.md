@@ -13,28 +13,27 @@ The binary (vision 6.1): it wires the library crates together. The root
   close request hides the band, and window mode exits on one, after it
   asks when a tab is busy.
 - Every command but `run --window`, `-h`, `--help`, `help`, `-V`,
-  `--version`, `config defaults`, `about`, `version`, `terminfo` and
-  `completions` goes through the session bus. Only `rappel run` claims the
-  name, before it reads `config.kdl` and connects to Wayland, and exits when
-  another rappel owns it, with a warning when `--config` names a file; it
-  starts with the band hidden. `rappel show` and `rappel toggle` forward
-  their command, which the bus may start rappel for through its service
-  file, and fail with `NOT_STARTED` when it starts none. A forwarded command
-  reads no file. `rappel quit` succeeds when none runs. `rappel restart`
-  then sends a `Hide` that the bus may start rappel for, so a rappel
-  starts hidden through its service file, and fails when the bus starts
-  none. The resident holds its `Name` from the start of the main loop and
-  drops it first when the loop ends, so the name is free before the slow
+  `--version`, `config defaults`, `about`, `version`, `terminfo`,
+  `completions` and `shell-integration` goes through the session bus. Only
+  `rappel run` claims the name, before it reads `config.kdl` and connects to
+  Wayland, and exits when another rappel owns it, with a warning when
+  `--config` names a file; it starts with the band hidden. `rappel show` and
+  `rappel toggle` forward their command, which the bus may start rappel for
+  through its service file, and fail with `NOT_STARTED` when it starts none.
+  A forwarded command reads no file. `rappel quit` succeeds when none runs.
+  `rappel restart` then sends a `Hide` that the bus may start rappel for, so
+  a rappel starts hidden through its service file, and fails when the bus
+  starts none. The resident holds its `Name` from the start of the main loop
+  and drops it first when the loop ends, so the name is free before the slow
   teardown. `Quit` returns from the main loop, unless a busy pane makes it
-  ask first, and the closed PTY ends the shell. `Restart` does the same,
-  but leaves the pane of its caller out of the question, the pane whose
-  shell has the terminal of the process that the bus reports for the call,
-  and keeps the `Name` (`Name::keep`) while rappel exits with status 75,
-  which the user unit counts as a success that starts rappel again. A
-  `Type=dbus` unit whose name goes is stopped with SIGTERM, which could
-  end rappel before systemd sees that status. A show with a token
-  activates the new window with it, which completes the startup sequence
-  of the launch.
+  ask first, and the closed PTY ends the shell. `Restart` does the same, but
+  leaves the pane of its caller out of the question, the pane whose shell
+  has the terminal of the process that the bus reports for the call, and
+  keeps the `Name` (`Name::keep`) while rappel exits with status 75, which
+  the user unit counts as a success that starts rappel again. A `Type=dbus`
+  unit whose name goes is stopped with SIGTERM, which could end rappel
+  before systemd sees that status. A show with a token activates the new
+  window with it, which completes the startup sequence of the launch.
 - A toggle, from the hotkey or from another rappel, hides a band that has
   the focus by destroying its window, and shows a hidden band in a new
   window (ADR 0002), which it activates with the token when one comes. A
