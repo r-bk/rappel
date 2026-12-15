@@ -1,7 +1,6 @@
 # Command output, quick pick and the tabs that need you
 
-Status: planned, not scheduled. The roadmap keeps it in Later (vision
-21).
+Status: in progress, in one pull request (2026-12-15).
 
 ## Why
 
@@ -123,12 +122,12 @@ The plan is done when:
 
 ### What rappel takes from the shell
 
-| Mark | rappel today  | Planned                                                                                                      |
-| ---- | ------------- | ------------------------------------------------------------------------------------------------------------ |
-| `A`  | marks the row | marks the row and keeps the column where the prompt starts; ends a command that no `D` ended, with no status |
-| `B`  | dropped       | dropped                                                                                                      |
-| `C`  | dropped       | marks the cursor row as the first row of the output and starts a command, after ending one that no `D` ended |
-| `D`  | dropped       | ends the command that `C` started, with its status                                                           |
+| Mark | rappel today  | Planned                                                                                                           |
+| ---- | ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `A`  | marks the row | marks the row and keeps the column where the prompt starts; ends a command that no `D` ended, with no status      |
+| `B`  | dropped       | dropped                                                                                                           |
+| `C`  | dropped       | marks the place of the cursor as the start of the output and starts a command, after ending one that no `D` ended |
+| `D`  | dropped       | ends the command that `C` started, with its status                                                                |
 
 - A `D` that follows no `C` ends nothing. `vte.sh` sends `D` before every
   prompt, the first one too, and a command cancelled while its line was
@@ -331,11 +330,12 @@ keys of GNOME and of IBus before it takes it.
 
 ## What
 
-Each feature lands in pull requests of its own, and each of its steps
-keeps the check passing. Each step updates the docs of what it changes,
-as `AGENTS.md` asks: `docs/sequences.md` for the marks,
-`docs/keyboard.md` for the keys and the modes, `docs/rendering.md` for
-what is drawn, and the printed defaults for the settings.
+All the steps land in one pull request, a commit each, as the
+maintainer chose (2026-12-15), and each commit keeps the check passing.
+Each step updates the docs of what it changes, as `AGENTS.md` asks:
+`docs/sequences.md` for the marks, `docs/keyboard.md` for the keys and
+the modes, `docs/rendering.md` for what is drawn, and the printed
+defaults for the settings.
 
 ### Command marks
 
@@ -386,7 +386,7 @@ what is drawn, and the printed defaults for the settings.
 | Decision                                                    | Reason                                                                                                                             |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | These three features first                                  | The maintainer's choice (2026-12-14)                                                                                               |
-| Not scheduled                                               | The maintainer's choice (2026-12-14)                                                                                               |
+| One pull request, a commit for each step                    | The maintainer's choice (2026-12-15)                                                                                               |
 | The plan names features, not other terminals                | The maintainer's choice (2026-12-14)                                                                                               |
 | A script that the user sources, not one that rappel injects | rappel starts the shell as the user set it up (vision 12), and a line in `~/.bashrc` shows where the marks come from               |
 | `TERM_PROGRAM=rappel`                                       | The script needs to know that it runs in rappel, and `TERM` is `xterm-256color` when the terminfo entry of rappel is not installed |
@@ -501,7 +501,7 @@ these for later (2026-12-14):
 
 | Step                                                       | State       |
 | ---------------------------------------------------------- | ----------- |
-| 1. vt: support the command marks of OSC 133                | not started |
+| 1. vt: support the command marks of OSC 133                | done        |
 | 2. pty: set TERM_PROGRAM to rappel                         | not started |
 | 3. app: add scripts of shell integration for bash and zsh  | not started |
 | 4. app: time the commands of each pane                     | not started |

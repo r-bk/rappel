@@ -1,4 +1,4 @@
-use rappel_vt::{Snapshot, Terminal};
+use rappel_vt::{CommandEnd, CommandOutcome, CommandState, Snapshot, Terminal};
 
 const PROMPT: &str = "\x1b]133;A\x07";
 
@@ -96,4 +96,174 @@ fn jumps_do_nothing_on_the_alternate_screen() {
     term.advance(input.as_bytes());
     term.scroll_view_to_previous_prompt();
     assert_eq!(top(&mut term), (0, "$ b".to_owned()));
+}
+
+const OUTPUT: &str = "\x1b]133;C\x07";
+
+fn end(status: &str) -> String {
+    format!("\x1b]133;D;{status}\x07")
+}
+
+fn failed_rows(term: &mut Terminal) -> Vec<String> {
+    let mut snap = Snapshot::default();
+    term.snapshot(&mut snap);
+    let mut failed = Vec::new();
+    for row in snap.rows().iter().filter(|row| row.failed()) {
+        let mut text = String::new();
+        for col in 0..row.cells().len() {
+            row.push_text(col, &mut text);
+        }
+        failed.push(text.trim_end().to_owned());
+    }
+    failed
+}
+
+// Exercises the state of the last command: C starts one, D ends it with
+// its status, a D after no C ends nothing, and A or C ends a command that
+// no D ended, with no status.
+// Simulates a shell that sends D before every prompt, a command cancelled
+// while its line was edited, and a shell that sends no D after a blank
+// Enter.
+#[test]
+fn commands_start_at_c_and_end_at_d() {
+    let mut term = Terminal::new(20, 5);
+    let ended = |outcome, code| Some(CommandEnd { outcome, code });
+    // Before any command, and after a D that follows no C: nothing runs.
+    term.advance(format!("{}{PROMPT}$ ", end("0")).as_bytes());
+    assert_eq!(term.command(), CommandState::default());
+    // C starts the first command, and D ends it with its code.
+    term.advance(format!("false\r\n{OUTPUT}").as_bytes());
+    assert_eq!(
+        term.command(),
+        CommandState {
+            started: 1,
+            end: None
+        }
+    );
+    assert!(term.command().running());
+    term.advance(format!("{}{PROMPT}$ ", end("1")).as_bytes());
+    let failed = ended(CommandOutcome::Failed, Some(1));
+    assert_eq!(
+        term.command(),
+        CommandState {
+            started: 1,
+            end: failed
+        }
+    );
+    // A cancelled line sends D without C: the last command keeps its end.
+    term.advance(format!("^C\r\n{}{PROMPT}$ ", end("130")).as_bytes());
+    assert_eq!(
+        term.command(),
+        CommandState {
+            started: 1,
+            end: failed
+        }
+    );
+    // A command that no D ends ends with no status at the next A, and one
+    // at the next C.
+    term.advance(format!("\r\n{OUTPUT}\r\n{PROMPT}$ ").as_bytes());
+    let unknown = ended(CommandOutcome::Ended, None);
+    assert_eq!(
+        term.command(),
+        CommandState {
+            started: 2,
+            end: unknown
+        }
+    );
+    term.advance(format!("a\r\n{OUTPUT}b\r\n{OUTPUT}").as_bytes());
+    assert_eq!(
+        term.command(),
+        CommandState {
+            started: 4,
+            end: None
+        }
+    );
+    // Ctrl+C ends the command with 130, which is not a failure.
+    term.advance(format!("{}{PROMPT}$ ", end("130")).as_bytes());
+    let interrupted = ended(CommandOutcome::Ended, Some(130));
+    assert_eq!(
+        term.command(),
+        CommandState {
+            started: 4,
+            end: interrupted
+        }
+    );
+}
+
+// Exercises the mark of a failed command: its prompt row carries it, in
+// the scrollback too, while the prompts of commands that succeeded, ended
+// without a status or were interrupted do not.
+// Simulates a shell session with a command that fails among others.
+#[test]
+fn the_prompt_of_a_failed_command_is_marked() {
+    let mut term = Terminal::new(20, 4);
+    let mut session = String::new();
+    for (command, status) in [("true", "0"), ("false", "1"), ("sleep", "130"), ("x", "")] {
+        session.push_str(&format!(
+            "{PROMPT}$ {command}\r\n{OUTPUT}out\r\n{}",
+            end(status)
+        ));
+    }
+    session.push_str(&format!("{PROMPT}$ "));
+    term.advance(session.as_bytes());
+    // The prompt of false is in the scrollback.
+    assert_eq!(failed_rows(&mut term), Vec::<String>::new());
+    term.scroll_view_up(10);
+    assert_eq!(failed_rows(&mut term), ["$ false"]);
+    // err= takes precedence over the code.
+    term.scroll_view_to_bottom();
+    term.advance(format!("ok\r\n{OUTPUT}{}{PROMPT}$ ", end("0;err=CANCEL")).as_bytes());
+    assert_eq!(failed_rows(&mut term), ["$ ok"]);
+}
+
+// Exercises the mark of a failed command through a reflow, and its loss
+// when ED erases the row of its prompt, before or after the command ends.
+// Simulates a long prompt line that a narrower window wraps, and a command
+// that clears the screen.
+#[test]
+fn failed_marks_follow_their_prompt() {
+    let mut term = Terminal::new(10, 6);
+    // The prompt of a failed command reflows onto two rows: the mark goes
+    // with the cell where the prompt starts.
+    term.advance(format!("ab{PROMPT}$ cdefg\r\n{OUTPUT}{}{PROMPT}$ ", end("2")).as_bytes());
+    assert_eq!(failed_rows(&mut term), ["ab$ cdefg"]);
+    term.resize(5, 6);
+    assert_eq!(failed_rows(&mut term), ["ab$ c"]);
+    term.resize(10, 6);
+    assert_eq!(failed_rows(&mut term), ["ab$ cdefg"]);
+    // A command that clears the screen erases its own prompt before it
+    // fails: no row is marked.
+    term.advance(format!("clear\r\n{OUTPUT}\x1b[H\x1b[2J{}{PROMPT}$ ", end("1")).as_bytes());
+    assert_eq!(failed_rows(&mut term), Vec::<String>::new());
+    // A command starts after a long line, and a narrower window moves its
+    // prompt down by the rows that the long line gains: the mark still
+    // finds the prompt when the command fails.
+    let input = format!("echo\r\n{OUTPUT}0123456789abcdefghij\r\n{}", end("0"));
+    term.advance(format!("{input}{PROMPT}$ make\r\n{OUTPUT}").as_bytes());
+    term.resize(4, 6);
+    term.advance(format!("{}{PROMPT}$ ", end("2")).as_bytes());
+    assert_eq!(failed_rows(&mut term), ["$ ma"]);
+}
+
+// Exercises the marks on the alternate screen: a command still ends there,
+// its marks show there, and the alternate screen drops them when it ends.
+// Simulates a program that left the alternate screen on before the shell
+// printed its prompts.
+#[test]
+fn commands_end_on_the_alternate_screen() {
+    let mut term = Terminal::new(20, 4);
+    // A command runs a program that switches to the alternate screen and
+    // exits without leaving it; the shell prompts there.
+    let input = format!(
+        "{PROMPT}$ tui\r\n{OUTPUT}\x1b[?1049h{}{PROMPT}$ false\r\n",
+        end("0")
+    );
+    term.advance(input.as_bytes());
+    assert!(term.command().end.is_some());
+    term.advance(format!("{OUTPUT}{}{PROMPT}$ ", end("1")).as_bytes());
+    assert_eq!(failed_rows(&mut term), ["$ false"]);
+    // Leaving the alternate screen drops its marks: coming back without a
+    // clear shows its rows with no mark.
+    term.advance(b"\x1b[?47l\x1b[?47h");
+    assert_eq!(failed_rows(&mut term), Vec::<String>::new());
 }

@@ -41,6 +41,7 @@ pub struct SnapshotRow {
     pub(crate) id: u64,
     pub(crate) damaged: bool,
     pub(crate) wrapped: bool,
+    pub(crate) failed: bool,
     pub(crate) bidi: Bidi,
     pub(crate) cells: Vec<Cell>,
     pub(crate) joined: String,
@@ -74,6 +75,10 @@ impl SnapshotRow {
 
     pub fn wrapped(&self) -> bool {
         self.wrapped
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failed
     }
 
     pub fn cells(&self) -> &[Cell] {
@@ -249,6 +254,7 @@ impl Snapshot {
                 id: row.id,
                 damaged,
                 wrapped: row.wrapped,
+                failed: row.marks.failed,
                 bidi: row.bidi,
                 selected: marks.selected,
                 laid_over: false,

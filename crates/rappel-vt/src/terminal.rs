@@ -4,9 +4,10 @@ use crate::{
     charset::Charset,
     cluster::{self, Chars, Class, Clusters, MAX_CLUSTER_CHARS},
     colors::{ColorScheme, Colors},
+    command::{self, CommandEnd, CommandOutcome, CommandState, Place, RowMarks},
     event::{CopyTarget, Event},
     graphics::{At, DecodedImage, Graphics, Inline, PendingImage},
-    grid::{Grid, split_wide},
+    grid::{Grid, Row, split_wide},
     keys::{self, FlagStack, Key, KeyEvent, KeyModes, KeypadKey},
     links::{self, Links},
     mouse::{Mouse, MouseEvent, Tracking},
@@ -120,6 +121,10 @@ impl Terminal {
     pub fn end_running_status(&mut self) {
         self.state.statuses.end_running();
         self.state.status_changed();
+    }
+
+    pub fn command(&self) -> CommandState {
+        self.state.command
     }
 
     pub fn encode_key(&self, event: &KeyEvent, out: &mut Vec<u8>) {
@@ -400,6 +405,9 @@ struct State {
     capability_query: Option<Vec<u8>>,
     events: Vec<Event>,
     statuses: Records,
+    command: CommandState,
+    prompt_at: Option<Place>,
+    open_prompt: Option<Place>,
     resume_reports: bool,
     colors: Option<Colors>,
     cell: Option<(u16, u16)>,
@@ -449,6 +457,9 @@ impl State {
             capability_query: None,
             events: Vec::new(),
             statuses: Records::default(),
+            command: CommandState::default(),
+            prompt_at: None,
+            open_prompt: None,
             resume_reports: false,
             colors: None,
             cell: None,
@@ -624,6 +635,68 @@ impl State {
         }
         if let Some(program) = self.statuses.take_program_change() {
             self.push_event(Event::Program(program));
+        }
+    }
+
+    fn here(&self) -> Place {
+        Place {
+            alternate: self.alternate_active,
+            line: self.screen_line() + self.cursor.row as u64,
+        }
+    }
+
+    fn prompt_start(&mut self) {
+        let (row, col) = (self.cursor.row, to_u16(self.cursor.col));
+        let row = &mut self.grid().rows[row];
+        row.marks.prompt = Some(col);
+        if row.marks.failed {
+            row.marks.failed = false;
+            row.damaged = true;
+        }
+        self.end_command(command::UNKNOWN);
+        self.prompt_at = Some(self.here());
+        self.statuses.end_running();
+        self.status_changed();
+    }
+
+    fn output_start(&mut self) {
+        self.end_command(command::UNKNOWN);
+        let (row, col) = (self.cursor.row, to_u16(self.cursor.col));
+        self.grid().rows[row].marks.output = Some(col);
+        self.command = CommandState {
+            started: self.command.started + 1,
+            end: None,
+        };
+        self.open_prompt = self.prompt_at.take();
+    }
+
+    fn end_command(&mut self, end: CommandEnd) {
+        if !self.command.running() {
+            return;
+        }
+        self.command.end = Some(end);
+        if let Some(place) = self.open_prompt.take()
+            && end.outcome == CommandOutcome::Failed
+            && let Some(row) = self.row_at_mut(place)
+            && row.marks.prompt.is_some()
+        {
+            row.marks.failed = true;
+            row.damaged = true;
+        }
+    }
+
+    fn row_at_mut(&mut self, place: Place) -> Option<&mut Row> {
+        if place.alternate {
+            return self
+                .alternate
+                .rows
+                .get_mut(usize::try_from(place.line).ok()?);
+        }
+        let index = place.line.checked_sub(self.scrollback.evicted())?;
+        let index = usize::try_from(index).ok()?;
+        match index.checked_sub(self.scrollback.len()) {
+            None => self.scrollback.rows_mut(index, index + 1).next(),
+            Some(index) => self.primary.rows.get_mut(index),
         }
     }
 
@@ -1041,6 +1114,16 @@ impl State {
                 .resize(cols, rows, self.cursor.row, &mut self.clusters);
             self.cursor.row = self.cursor.row.saturating_sub(removed);
             self.cursor = clamp(self.cursor, cols, rows);
+            for place in [&mut self.prompt_at, &mut self.open_prompt] {
+                if let Some(at) = *place
+                    && at.alternate
+                {
+                    *place = at.line.checked_sub(removed as u64).map(|line| Place {
+                        alternate: true,
+                        line,
+                    });
+                }
+            }
             let region = 0..self.rows.max(rows) as u64;
             self.graphics.scroll(1, region, true, true, removed);
         } else {
@@ -1063,6 +1146,8 @@ impl State {
         const VIEW: usize = 1;
         const CURSOR: usize = 2;
         const SAVED: usize = 3;
+        const PROMPT: usize = 4;
+        const OPEN: usize = 5;
         let keep = if cols == self.cols {
             rows.saturating_sub(self.rows)
         } else {
@@ -1083,6 +1168,12 @@ impl State {
                 col: c.col,
             })
         };
+        let tracked = |place: Option<Place>| {
+            let place = place.filter(|place| !place.alternate)?;
+            let row = usize::try_from(place.line.checked_sub(first)?).ok()?;
+            (row < all.len()).then_some(row)
+        };
+        let places = [tracked(self.prompt_at), tracked(self.open_prompt)];
         let mut points = vec![
             Point { row: base, col: 0 },
             Point {
@@ -1091,6 +1182,14 @@ impl State {
             },
             at(cursor),
             at(saved),
+            Point {
+                row: places[0].unwrap_or(0),
+                col: 0,
+            },
+            Point {
+                row: places[1].unwrap_or(0),
+                col: 0,
+            },
         ];
         self.graphics.anchors(0, first, &mut points);
         let mut lines = reflow(all, cols, &mut points);
@@ -1109,6 +1208,18 @@ impl State {
             start -= (rows - (end - start)).min(start);
         }
         lines.truncate(end);
+        let moved = |point: Point| {
+            (point.row < end).then_some(Place {
+                alternate: false,
+                line: first + point.row as u64,
+            })
+        };
+        if places[0].is_some() {
+            self.prompt_at = moved(points[PROMPT]);
+        }
+        if places[1].is_some() {
+            self.open_prompt = moved(points[OPEN]);
+        }
         let screen = lines.split_off(start);
         for line in lines {
             let mut row = self.primary.make_row(line);
@@ -1116,7 +1227,7 @@ impl State {
         }
         self.primary.rebuild(cols, rows, screen);
         let end = first + (start + rows) as u64;
-        self.graphics.reanchor(0, first, end, &points[SAVED + 1..]);
+        self.graphics.reanchor(0, first, end, &points[OPEN + 1..]);
         self.set_view(if self.view == 0 {
             0
         } else if self.view > base {
@@ -1165,7 +1276,11 @@ impl State {
         let top = screen - self.view as u64;
         let found = {
             let lines = self.lines();
-            let prompt = |line: &u64| lines.row(*line).is_some_and(|row| row.prompt);
+            let prompt = |line: &u64| {
+                lines
+                    .row(*line)
+                    .is_some_and(|row| row.marks.prompt.is_some())
+            };
             if forward {
                 (top + 1..screen + self.rows as u64).find(prompt)
             } else {
@@ -1951,6 +2066,17 @@ impl State {
         self.alternate_active = false;
         self.selection = None;
         self.forget_search();
+        for row in &mut self.alternate.rows {
+            if !row.marks.is_empty() {
+                row.marks = RowMarks::default();
+                row.damaged = true;
+            }
+        }
+        for place in [&mut self.prompt_at, &mut self.open_prompt] {
+            if place.is_some_and(|place| place.alternate) {
+                *place = None;
+            }
+        }
         if restore {
             self.restore_cursor();
         }
@@ -2387,12 +2513,9 @@ impl Actions for State {
             (b"10", (b"?", None)) => self.report_color(10, bell_terminated),
             (b"11", (b"?", None)) => self.report_color(11, bell_terminated),
             (b"52", (targets, Some(data))) if !data.contains(&b';') => self.copy(targets, data),
-            (b"133", (b"A", _)) => {
-                let row = self.cursor.row;
-                self.grid().rows[row].prompt = true;
-                self.statuses.end_running();
-                self.status_changed();
-            }
+            (b"133", (b"A", _)) => self.prompt_start(),
+            (b"133", (b"C", _)) => self.output_start(),
+            (b"133", (b"D", args)) => self.end_command(command::end(args)),
             (b"8", (params, Some(uri))) => self.set_link(params, uri),
             (b"9", (b"4", Some(progress))) => {
                 let (state, value) = split_part(progress);

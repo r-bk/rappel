@@ -208,6 +208,7 @@ mod tests {
     use crate::{
         bidi::Bidi,
         cell::{Cell, CellWidth, Style},
+        command::RowMarks,
         grid::Row,
     };
 
@@ -224,7 +225,7 @@ mod tests {
             id: 0,
             cells,
             wrapped: false,
-            prompt: false,
+            marks: RowMarks::default(),
             bidi: Bidi::default(),
             damaged: false,
             changed: 0,
