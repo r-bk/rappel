@@ -318,10 +318,10 @@ The plan is done when:
 
 ## Settings and keys
 
-| Setting                  | Default | What                                                                                              |
-| ------------------------ | ------- | ------------------------------------------------------------------------------------------------- |
-| `notify-on-command-done` | `10.0`  | the seconds that a command runs before its end posts a notification, from 1 to 86400, or `#false` |
-| `editor`                 | not set | the command that opens a path at its line, with `tab=#true` to run it in a new tab                |
+| Setting                  | Default  | What                                                                                              |
+| ------------------------ | -------- | ------------------------------------------------------------------------------------------------- |
+| `notify-on-command-done` | `#false` | the seconds that a command runs before its end posts a notification, from 1 to 86400, or `#false` |
+| `editor`                 | not set  | the command that opens a path at its line, with `tab=#true` to run it in a new tab                |
 
 | Action                    | Key          |
 | ------------------------- | ------------ |
@@ -406,7 +406,7 @@ defaults for the settings.
 | 130 is no failure                                           | The user pressed Ctrl+C while looking                                                                                              |
 | The column of `A` kept                                      | bash leaves output without a final newline on the row of the prompt, and `A` starts no fresh line                                  |
 | The IO thread times commands                                | The marks carry no times, `rappel-vt` has no clock, and the main loop takes events late while the band hides                       |
-| A notification after 10 s by default                        | A command that short is one the user waits for; a longer one is one they leave                                                     |
+| No notification by default                                  | The maintainer's choice (2026-12-16)                                                                                               |
 | The failure mark over the first cell                        | The grid has no margin to draw in                                                                                                  |
 | Paths only when they exist                                  | Prose holds many words with a `/`, and the shown rows are few, so the lookups are few                                              |
 | No blanks, quotes or `$` in a path                          | Such words are prose far more often than paths                                                                                     |
@@ -423,15 +423,12 @@ defaults for the settings.
 
 - `OSC 133 ; C` and `OSC 133 ; D`, dropped until now, mark rows and end
   commands. Under fish 4.0 and later and Nushell this starts without any
-  change by the user: failed commands get the mark, and long ones post
-  notifications and mark their tabs.
+  change by the user: failed commands get the mark.
 - Every program in a pane sees `TERM_PROGRAM=rappel`. Until now rappel
   removed an inherited `TERM_PROGRAM` and set none.
 - With the script, bash and zsh send OSC 7, so a new tab or pane opens
   in `$PWD`, with its links, where it opened in the resolved directory of
   `/proc/<pid>/cwd` until now (vision 12).
-- A notification after a command of 10 s or more, unless
-  `notify-on-command-done #false`, and the attention mark on its tab.
 - The tab list changes its order and its first selection when a tab
   needs the user.
 - Ctrl+Shift+L, Ctrl+Shift+P, Ctrl+Shift+S and Ctrl+Shift+A no longer
@@ -469,9 +466,10 @@ defaults for the settings.
 
 - bash and zsh with the script, fish 4, Nushell: the marks of failed
   commands, `copy-last-output` after a command with and without output,
-  after `printf foo` and after a blank Enter, a notification after
-  `sleep 15` while another tab shows, none after `sleep 15` while the
-  tab shows, none after Ctrl+C.
+  after `printf foo` and after a blank Enter, and with
+  `notify-on-command-done 10.0`, a notification after `sleep 15` while
+  another tab shows, none after `sleep 15` while the tab shows, none
+  after Ctrl+C.
 - The time that sourcing the script adds to the start of a shell.
 - Quick pick on the output of `cargo build` with errors, `git log`, and
   a page of URLs: the labels, copy, type into the prompt, open in an
@@ -512,10 +510,10 @@ these for later (2026-12-14):
 | 1. vt: support the command marks of OSC 133                | done        |
 | 2. pty: set TERM_PROGRAM to rappel                         | done        |
 | 3. app: add scripts of shell integration for bash and zsh  | done        |
-| 4. app: time the commands of each pane                     | not started |
+| 4. app: time the commands of each pane                     | done        |
 | 5. ui: mark the prompts of failed commands                 | done        |
 | 6. app: add copy-last-output                               | done        |
-| 7. app: notify when a long command ends                    | not started |
+| 7. app: notify when a long command ends                    | done        |
 | 8. vt: find the texts that quick pick offers               | not started |
 | 9. ui: draw the labels of quick pick                       | not started |
 | 10. app: add quick pick                                    | not started |

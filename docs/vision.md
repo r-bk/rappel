@@ -27,7 +27,7 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 | Keyboard          | The kitty keyboard protocol, so every key and modifier reaches programs unambiguously. Compose, dead keys, and input methods through text-input-v3                                                                                                           | 11          |
 | Shell integration | Working directory (OSC 7), prompt marks (OSC 133), hyperlinks (OSC 8)                                                                                                                                                                                        | 11, 12      |
 | Clipboard         | OSC 52 writes, primary selection, bracketed paste                                                                                                                                                                                                            | 11, 18      |
-| Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress and OSC 7501 program status on the tab, the bell as a desktop notification while hidden                                                                                                            | 5.5         |
+| Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress and OSC 7501 program status on the tab, the bell as a desktop notification while hidden, the end of a long command                                                                                 | 5.5         |
 | Output            | True color, styled and colored underlines, synchronized output (mode 2026), images through the kitty graphics protocol and iTerm2's inline images                                                                                                            | 7, 11       |
 | Dark and light    | Follows the system live, and tells programs through OSC 4, OSC 10/11 and mode 2031                                                                                                                                                                           | 14.1        |
 | Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, presentation-time, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                                                | 8.1         |
@@ -238,10 +238,11 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Right-to-left and bidirectional text, such as Hebrew and Arabic, shown
   as Guake and Ptyxis show it (10.4).
 - The protocols listed in 11.
-- Later, from the marks of the shell, the commands that failed, the
-  output of the last command copied with a key, and a notification when
-  a long command ends; and texts picked from the screen by key, and a
-  copy mode (`docs/plans/output-and-attention.md`).
+- From the marks of the shell (OSC 133), the prompts of the commands
+  that failed marked, and the output of the last command copied with a
+  key (`docs/plans/output-and-attention.md`).
+- Later, texts picked from the screen by key, and a copy mode
+  (`docs/plans/output-and-attention.md`).
 
 ### 5.5 Notifications
 
@@ -260,6 +261,11 @@ Tabs behave like Guake's and look like Google Chrome's:
   notification, unless `notify-on-status-blocked #false`,
   `notify-on-status-done #false` or `notify-on-status-error #false`
   turns it off.
+- A command that the shell marks with OSC 133 and that runs for
+  `notify-on-command-done` seconds or longer posts a desktop notification
+  when it ends while the user is elsewhere, and marks its tab. The
+  setting is `#false` by default, which posts none
+  (`docs/plans/output-and-attention.md`).
 - A tab that runs Claude Code, which names itself in its OSC 7501
   reports, shows a sparkle whatever its status, unless
   `mark-claude-tabs #false` turns it off.

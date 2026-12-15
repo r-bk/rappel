@@ -164,14 +164,15 @@ The binary (vision 6.1): it wires the library crates together. The root
   group the settings of the panel (`MonitorSettings` in `sysmon.rs`), and
   `hide-on-focus-loss`, `confirm-close`, `notify-on-bell`,
   `notify-on-status-blocked`, `notify-on-status-done`,
-  `notify-on-status-error`, `mark-claude-tabs`, `restore-tabs`,
-  `resume-claude-sessions-on-start`, `resume-claude-sessions-prompt`,
-  `resume-programs-on-start`, `input-method`, `term`, `damage-regions`
-  and `log-level` stay at the top level (vision 15). `term` reaches the
-  shells of the tabs opened after it changes, and `auto` leaves the TERM
-  to `rappel_pty::auto_term`. The opacity, the blur and
-  `damage-regions` apply in both modes, the placement and
-  `hide-on-focus-loss` to the band alone.
+  `notify-on-status-error`, `notify-on-command-done`, `mark-claude-tabs`,
+  `restore-tabs`, `resume-claude-sessions-on-start`,
+  `resume-claude-sessions-prompt`, `resume-programs-on-start`,
+  `input-method`, `term`, `damage-regions` and `log-level` stay at the
+  top level (vision 15). `term` reaches the shells of the tabs opened
+  after it changes, and `auto` leaves the TERM to
+  `rappel_pty::auto_term`. The opacity, the blur and `damage-regions`
+  apply in both modes, the placement and `hide-on-focus-loss` to the
+  band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
   that a change in between is not lost, and reads the file again whenever
   `Platform::watch` reports a change. A file that cannot be read or does
@@ -665,6 +666,16 @@ The binary (vision 6.1): it wires the library crates together. The root
   `notify-on-status-error` is `#false`. Its body is the message of the
   program, or else a sentence for the state and the kind that names the
   app (`notices::status_body`).
+- The IO thread stamps the start and the end of each command that the
+  shell marks with OSC 133, as it reads them after each parse
+  (`Shared::time_command` in `io.rs`), so that the times stay right while
+  the main loop takes its events late, as when the band hides. A command
+  that starts and ends within one read lasts 0 s. A command that ran for
+  `notify-on-command-done` seconds or longer posts a notification titled
+  after the tab, and marks the tab as one that wants the user, unless the
+  tab shows while rappel has the focus and the band shows, or the setting
+  is `#false`, its default. Its body says how the command ended, with its exit code
+  unless it succeeded, and how long it ran (`notices::command_body`).
 - A tab is marked when it printed while the band was hidden, or rang the
   bell while it did not show, until it shows. Any output of its shell
   counts as printing (`Io::take_printed`). The first show of a hidden

@@ -47,11 +47,12 @@ fn prints_the_defaults() {
     // the font group, since the font follows the desktop, in the
     // appearance group, then hide-on-focus-loss, confirm-close,
     // notify-on-bell, notify-on-status-blocked, notify-on-status-done,
-    // notify-on-status-error, mark-claude-tabs, restore-tabs,
-    // resume-claude-sessions-on-start, resume-claude-sessions-prompt,
-    // commented out, since it has no default, resume-programs-on-start,
-    // input-method, term, damage-regions, the log level, the
-    // system-monitor group and the keys group.
+    // notify-on-status-error, notify-on-command-done, mark-claude-tabs,
+    // restore-tabs, resume-claude-sessions-on-start,
+    // resume-claude-sessions-prompt, commented out, since it has no
+    // default, resume-programs-on-start, input-method, term,
+    // damage-regions, the log level, the system-monitor group and the keys
+    // group.
     let settings: String = text
         .lines()
         .filter(|line| !line.is_empty() && !line.trim_start().starts_with("//"))
@@ -65,7 +66,7 @@ fn prints_the_defaults() {
         settings.contains(
             "    opacity 1.0\n    blur #false\n    color-scheme \"system\"\n    theme light=\"gnome-light\" dark=\"gnome-dark\"\n\
              \x20   /-font {\n        family \"Adwaita Mono\"\n        size 11\n    }\n}\n\
-             hide-on-focus-loss #false\nconfirm-close #true\nnotify-on-bell #true\nnotify-on-status-blocked #true\nnotify-on-status-done #true\nnotify-on-status-error #true\nmark-claude-tabs #true\nrestore-tabs #true\nresume-claude-sessions-on-start #false\n/-resume-claude-sessions-prompt \"continue\"\nresume-programs-on-start #false\ninput-method \"auto\"\nterm \"auto\"\ndamage-regions #true\nlog-level \"warn\"\nsystem-monitor {\n    enabled #true\n    show #false\n"
+             hide-on-focus-loss #false\nconfirm-close #true\nnotify-on-bell #true\nnotify-on-status-blocked #true\nnotify-on-status-done #true\nnotify-on-status-error #true\nnotify-on-command-done #false\nmark-claude-tabs #true\nrestore-tabs #true\nresume-claude-sessions-on-start #false\n/-resume-claude-sessions-prompt \"continue\"\nresume-programs-on-start #false\ninput-method \"auto\"\nterm \"auto\"\ndamage-regions #true\nlog-level \"warn\"\nsystem-monitor {\n    enabled #true\n    show #false\n"
         ),
         "{settings}"
     );
@@ -88,6 +89,7 @@ fn prints_the_defaults() {
     assert!(root.setting("notify-on-status-blocked").is_some());
     assert!(root.setting("notify-on-status-done").is_some());
     assert!(root.setting("notify-on-status-error").is_some());
+    assert!(root.setting("notify-on-command-done").is_some());
     assert!(root.setting("mark-claude-tabs").is_some());
     assert!(root.setting("restore-tabs").is_some());
     assert!(root.setting("resume-claude-sessions-on-start").is_some());
