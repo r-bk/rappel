@@ -517,7 +517,7 @@ these for later (2026-12-14):
 | 6. app: add copy-last-output                               | done        |
 | 7. app: notify when a long command ends                    | done        |
 | 8. vt: find the texts that quick pick offers               | done        |
-| 9. ui: draw the labels of quick pick                       | not started |
+| 9. ui: draw the labels of quick pick                       | done        |
 | 10. app: add quick pick                                    | not started |
 | 11. app: open picked paths with an editor                  | not started |
 | 12. vt: move a cursor of copy mode                         | not started |

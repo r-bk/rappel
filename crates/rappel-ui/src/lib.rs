@@ -40,7 +40,7 @@ pub use tab_bar::{Mark, Slot, Status, TabBarView, TabHit};
 pub use tab_list::{ListAnchor, ListHit, TabListView};
 pub use tab_menu::{MenuAnchor, MenuHit, MenuItem, TabMenuView};
 pub use tab_name::{NameAnchor, TabNameView};
-pub use terminal::{TerminalView, row_offset};
+pub use terminal::{Label, TerminalView, row_offset};
 pub use theme::{
     AboutColors, ButtonColors, MonitorColors, QuestionColors, SearchColors, StripColors,
     TabBarColors, TabListColors, Theme,

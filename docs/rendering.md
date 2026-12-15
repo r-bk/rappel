@@ -870,7 +870,9 @@ classDiagram
   with the selection, the matches of a search and a block cursor already
   applied as colors, and then the bar of the palette's red over the left
   edge of the prompt row of a failed command
-  (`docs/plans/output-and-attention.md`).
+  (`docs/plans/output-and-attention.md`). The labels of quick pick take
+  the colors of the block cursor too, and their letters take the place
+  of the glyphs of their cells.
 - `corners` round the shapes that rappel draws around the terminal, such
   as tabs. A corner is a square box with its `radius` as its side; it
   covers the quarter of a disc around the corner of the box that `center`
