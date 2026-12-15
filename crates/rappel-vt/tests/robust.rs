@@ -370,14 +370,14 @@ fn huge_parameters_are_clamped() {
     }
 }
 
-// Exercises resizes, the view, the selection, the focus, the colors, the
-// jumps between prompts, the search, the links, the output of the last
-// command and the encoding of keys, mouse events and pastes between reads
-// of random input: nothing panics, every snapshot keeps its invariants,
-// the snapshot kept across the calls matches one taken from scratch,
-// replies are ASCII, titles hold no controls, working directories are
-// absolute and hold no NUL, keys are UTF-8, mouse reports have one of
-// their forms, and pastes hold no ESC nor a control that the TTY acts on.
+// Exercises resizes, the view, the selection, the focus, the colors, the jumps
+// between prompts, the search, the links, the output of the last command, the
+// texts of quick pick and the encoding of keys, mouse events and pastes
+// between reads of random input: nothing panics, every snapshot keeps its
+// invariants, the snapshot kept across the calls matches one taken from
+// scratch, replies are ASCII, titles hold no controls, working directories are
+// absolute and hold no NUL, keys are UTF-8, mouse reports have one of their
+// forms, and pastes hold no ESC nor a control that the TTY acts on.
 // Simulates a window resized, scrolled back by rows and by fractions of a
 // row, selected in, focused, switched between dark and light, searched,
 // hovered with Ctrl held, typed in, clicked and pasted into while hostile
@@ -449,9 +449,12 @@ fn random_calls_keep_the_invariants() {
             14 => _ = term.link_at(a % 9, b % 26),
             _ => {}
         }
-        // Read the output of the last command now and then.
-        if (pick >> 40).is_multiple_of(8) {
-            _ = term.last_output();
+        // Read the output of the last command or the texts of quick pick
+        // now and then.
+        match (pick >> 40) % 8 {
+            0 => _ = term.last_output(),
+            1 => _ = term.pick_texts(),
+            _ => {}
         }
         // Run a batch of the search, if one runs.
         _ = term.continue_search();

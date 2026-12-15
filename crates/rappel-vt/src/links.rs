@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::LazyLock};
 use regex::Regex;
 
 use crate::{
+    cell::CellWidth,
     grid::Row,
     search::{Match, Text, piece},
     selection::{Lines, Pos},
@@ -18,6 +19,26 @@ const WEB: &str = "http://";
 static URL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r#"(?i)\b(?:(?:https?|ftp|file)://|mailto:|www\.)[^\s<>"`{}|\\^]+"#).ok()
 });
+static PATH: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"([^\s\p{Cc}'"`\\$:=,;|<>()\[\]{}]+)((?::[0-9]+){0,2})"#).ok());
+static HASH: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\b[0-9a-f]{7,64}\b").ok());
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickKind {
+    Link,
+    Url,
+    Path,
+    Hash,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PickText {
+    pub kind: PickKind,
+    pub text: String,
+    pub target: Option<String>,
+    pub row: u16,
+    pub col: u16,
+}
 
 pub(crate) struct Links {
     keys: Vec<Box<str>>,
@@ -146,6 +167,159 @@ pub(crate) fn url_at(lines: &Lines<'_>, text: &mut Text, pos: Pos) -> Option<(Ma
             (place, format!("{prefix}{url}"))
         })
     })
+}
+
+pub(crate) fn pick(
+    lines: &Lines<'_>,
+    links: &Links,
+    text: &mut Text,
+    (top, bottom): (u64, u64),
+) -> Vec<PickText> {
+    let mut found: Vec<(Match, PickText)> = Vec::new();
+    let mut add = |place: Match, kind, shown: String, target| {
+        let taken = found.iter().any(|(other, taken)| {
+            let inside = matches!(kind, PickKind::Path | PickKind::Hash)
+                && matches!(taken.kind, PickKind::Path | PickKind::Hash);
+            !inside && other.start <= place.end && place.start <= other.end
+        });
+        if taken || !(top..=bottom).contains(&place.start.line) {
+            return;
+        }
+        let picked = PickText {
+            kind,
+            text: shown,
+            target,
+            row: u16::try_from(place.start.line - top).unwrap_or(u16::MAX),
+            col: u16::try_from(place.start.col).unwrap_or(u16::MAX),
+        };
+        found.push((place, picked));
+    };
+    for (place, link, shown) in declared(lines, (top, bottom)) {
+        add(
+            place,
+            PickKind::Link,
+            shown,
+            links.uri(link).map(str::to_owned),
+        );
+    }
+    let mut pieces = Vec::new();
+    let mut line = top;
+    while line <= bottom {
+        let (start, end) = piece(lines, line);
+        pieces.push((start, end));
+        line = end + 1;
+    }
+    for &(start, end) in &pieces {
+        text.read(lines, start, end);
+        for found in URL.iter().flat_map(|url| url.find_iter(&text.text)) {
+            let Some(url) = trim(found.as_str()) else {
+                continue;
+            };
+            let place = text.place(lines, found.start()..found.start() + url.len());
+            let prefix = if starts(url, "www.") { WEB } else { "" };
+            add(
+                place,
+                PickKind::Url,
+                url.to_owned(),
+                Some(format!("{prefix}{url}")),
+            );
+        }
+    }
+    for &(start, end) in &pieces {
+        text.read(lines, start, end);
+        for found in PATH.iter().flat_map(|path| path.captures_iter(&text.text)) {
+            let (Some(path), Some(place)) = (found.get(1), found.get(2)) else {
+                continue;
+            };
+            if text.text[..path.start()].ends_with('$') {
+                continue;
+            }
+            let name = match place.is_empty() {
+                true => path.as_str().trim_end_matches(['.', '!', '?']),
+                false => path.as_str(),
+            };
+            if !is_path(name) {
+                continue;
+            }
+            let shown = match place.is_empty() {
+                true => name.to_owned(),
+                false => format!("{name}{}", place.as_str()),
+            };
+            let range = path.start()..path.start() + shown.len();
+            add(text.place(lines, range), PickKind::Path, shown, None);
+        }
+        for found in HASH.iter().flat_map(|hash| hash.find_iter(&text.text)) {
+            let hash = found.as_str();
+            if hash.bytes().any(|byte| byte.is_ascii_alphabetic()) {
+                let place = text.place(lines, found.range());
+                add(place, PickKind::Hash, hash.to_owned(), None);
+            }
+        }
+    }
+    found.sort_by_key(|(place, _)| place.start);
+    found.into_iter().map(|(_, picked)| picked).collect()
+}
+
+fn declared(lines: &Lines<'_>, (top, bottom): (u64, u64)) -> Vec<(Match, u16, String)> {
+    let mut runs = Vec::new();
+    let mut run: Option<(Match, u16, String)> = None;
+    for line in top..=bottom {
+        let Some(row) = lines.row(line) else {
+            continue;
+        };
+        for (col, cell) in row.cells.iter().enumerate() {
+            if cell.width() == CellWidth::WrapPad {
+                continue;
+            }
+            let pos = Pos { line, col };
+            let link = cell.link();
+            match &mut run {
+                Some((place, held, _)) if *held == link => place.end = pos,
+                _ => {
+                    runs.extend(run.take());
+                    if link != 0 {
+                        run = Some((
+                            Match {
+                                start: pos,
+                                end: pos,
+                            },
+                            link,
+                            String::new(),
+                        ));
+                    }
+                }
+            }
+            if let Some((_, _, shown)) = &mut run
+                && matches!(cell.width(), CellWidth::Narrow | CellWidth::Wide)
+            {
+                shown.push(cell.base());
+                shown.push_str(lines.clusters.rest(cell));
+            }
+        }
+        if !row.wrapped {
+            runs.extend(run.take());
+        }
+    }
+    runs.extend(run);
+    runs.retain_mut(|(_, _, shown)| {
+        *shown = shown.trim().to_owned();
+        !shown.is_empty()
+    });
+    runs
+}
+
+fn is_path(name: &str) -> bool {
+    let named = name.bytes().any(|byte| !matches!(byte, b'/' | b'.' | b'~'));
+    let rooted = ["/", "~/", "./", "../"]
+        .iter()
+        .any(|start| name.starts_with(start));
+    let extension = name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty()
+            && !extension.is_empty()
+            && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            && extension.bytes().any(|byte| byte.is_ascii_alphabetic())
+    });
+    named && (rooted || name.contains('/') || extension)
 }
 
 fn starts(url: &str, head: &str) -> bool {

@@ -9,7 +9,7 @@ use crate::{
     graphics::{At, DecodedImage, Graphics, Inline, PendingImage},
     grid::{Grid, Row, split_wide},
     keys::{self, FlagStack, Key, KeyEvent, KeyModes, KeypadKey},
-    links::{self, Links},
+    links::{self, Links, PickText},
     mouse::{Mouse, MouseEvent, Tracking},
     osc,
     parser::{Actions, Params, Parser, StringKind},
@@ -269,6 +269,21 @@ impl Terminal {
 
     pub fn clear_selection(&mut self) {
         self.state.selection = None;
+    }
+
+    pub fn pick_texts(&mut self) -> Vec<PickText> {
+        let mut text = std::mem::take(&mut self.state.text);
+        let top = self.state.view_top();
+        let shown = self.state.rows + usize::from(self.state.fraction > 0);
+        let bottom = top + shown as u64 - 1;
+        let found = links::pick(
+            &self.state.lines(),
+            &self.state.links,
+            &mut text,
+            (top, bottom),
+        );
+        self.state.text = text;
+        found
     }
 
     pub fn last_output(&self) -> Option<String> {
