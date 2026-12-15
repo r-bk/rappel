@@ -252,6 +252,18 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   progress of the tab and the sparkle of an agent as the tab bar does, and
   before them a dot of 8 px in the accent for a tab that wants the user,
   so that the titles stay aligned.
+- The tab list shows the tabs that need the user first, by the urgency
+  of their mark (`Mark::urgency`): an error, then a block, then a call
+  for attention, then a done program that the user has not seen; within
+  the same urgency, and after them, the tabs keep their order. A line of
+  1 px lies on the top edge of the first row that needs nothing, below
+  one that needs the user, in the foreground at 15%, or 50% with high
+  contrast, as libadwaita draws a separator
+  ([_misc.scss](https://github.com/GNOME/libadwaita/blob/1.10.0/src/stylesheet/widgets/_misc.scss#L21-L22),
+  [_colors.scss](https://github.com/GNOME/libadwaita/blob/1.10.0/src/stylesheet/_colors.scss#L257-L263)),
+  and a filter keeps the order. The list opens on the most urgent tab when
+  there is one, else on the current tab, and orders again when the urgency
+  of a mark changes, with the chosen tab still selected.
 - `QuestionView` lays out the question asked before busy tabs close, in
   the sizes and colors of libadwaita's alert dialog. It is at least 300 and
   at most 372 px wide, in sp, as wide as its heading and 24 px at each side

@@ -2239,7 +2239,8 @@ fn run(
                 TabAction::List => {
                     listing = !listing;
                     if listing {
-                        list.open(tabs.iter().map(Tab::label), active);
+                        let marks = tabs.iter().map(|tab| mark(tab, &settings));
+                        list.open(tabs.iter().map(Tab::label), marks, active);
                     }
                     pending = true;
                     None

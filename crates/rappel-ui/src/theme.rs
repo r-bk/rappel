@@ -71,6 +71,7 @@ pub struct TabListColors {
     pub attention: Rgba,
     pub error: Rgba,
     pub border: Rgba,
+    pub separator: Rgba,
     pub selected: Rgba,
     pub row_hover: Rgba,
     pub row_ring: Rgba,
@@ -296,6 +297,7 @@ impl Theme {
             } else {
                 translucent([0, 0, 0], 0.14)
             },
+            separator: border,
             selected: translucent(accent, 0.25),
             row_hover: faded(ink, 0.1),
             row_ring: if high_contrast {
@@ -908,6 +910,10 @@ mod tests {
             assert_eq!(high.tab_bar.divider, faded(ink, 0.5));
             assert_eq!(high.tab_list.border, faded(ink, 0.5));
             assert_eq!(high.monitor.line, faded(ink, 0.5));
+            // The line that parts the tabs that need the user from the rest
+            // takes it too, as libadwaita's separators with high contrast.
+            assert_eq!(normal.tab_list.separator, faded(ink, 0.15));
+            assert_eq!(high.tab_list.separator, faded(ink, 0.5));
             // The window buttons, the close button of the About window, the
             // selected row of the menu of a tab and the fills of the values
             // of the About window gain a ring in the border color, as
@@ -965,6 +971,7 @@ mod tests {
                 tab_list: TabListColors {
                     icon: Rgba::default(),
                     border: Rgba::default(),
+                    separator: Rgba::default(),
                     row_ring: Rgba::default(),
                     ..theme.tab_list
                 },
@@ -972,6 +979,7 @@ mod tests {
                     field: TabListColors {
                         icon: Rgba::default(),
                         border: Rgba::default(),
+                        separator: Rgba::default(),
                         row_ring: Rgba::default(),
                         ..theme.search.field
                     },

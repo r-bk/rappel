@@ -60,6 +60,16 @@ impl Mark {
             (Some(Status::Working(None)), _) | (None, Some(Progress::Indeterminate))
         )
     }
+
+    pub fn urgency(&self) -> u8 {
+        match self.status {
+            Some(Status::Error) => 4,
+            Some(Status::Blocked) => 3,
+            _ if self.attention => 2,
+            Some(Status::Done) => 1,
+            _ => 0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
