@@ -1186,8 +1186,10 @@ how much contrast and gamma correction changes the text, and keeps it off.
   The fallback is what usually works: stock bash on Ubuntu and Fedora sends
   OSC 7 only through VTE's `vte.sh`, which does nothing outside VTE
   ([vte.sh.in](https://gitlab.gnome.org/GNOME/vte/-/raw/master/src/vte.sh.in)).
-  A script of rappel's own for bash and zsh, which sends OSC 7 and the
-  marks of OSC 133, is planned (`docs/plans/output-and-attention.md`).
+  `rappel shell-integration bash` and `rappel shell-integration zsh`
+  print a script of rappel's own, which sends OSC 7 with `$PWD` and the
+  marks of OSC 133, for `~/.bashrc` or `~/.zshrc` to source
+  (`docs/plans/output-and-attention.md`).
 - `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` are removed from the
   children's environment.
 - The children get `TERM_PROGRAM=rappel`, so that a script of shell

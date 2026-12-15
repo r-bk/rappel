@@ -163,14 +163,19 @@ The plan is done when:
       source <(rappel shell-integration bash)
   ```
 
-- The script puts `D` with the status and `A` in `PS1` before the prompt
-  and `B` after it, and `C` in `PS0` in bash and in a function of
-  `preexec_functions` in zsh, as `vte.sh` does ([vte-marks]). A function
-  that it adds last to `PROMPT_COMMAND`, as an array, or to
-  `precmd_functions` sends OSC 7 with `$PWD` and puts the marks back in
-  `PS1` when a prompt theme wrote it again.
+- In bash the script puts `D` with the status and `A` in `PS1` before
+  the prompt and `B` after it, and `C` in `PS0`, as `vte.sh` does
+  ([vte-marks]).
+- In zsh a function of `precmd_functions` sends `D` with the status,
+  which zsh gives every hook function ([zsh-hooks]), `PS1` holds `A` and
+  `B`, and a function of `preexec_functions` sends `C`.
+- The function that the script adds last to `PROMPT_COMMAND`, as an
+  array, or to `precmd_functions` sends OSC 7 with `$PWD`, with `%`, `?`,
+  `#` and the controls percent-encoded, and puts the marks back when a
+  prompt theme wrote `PS1` or `PS0` again.
 - It does nothing in a shell that is not interactive, or whose `PS1`
-  already holds `]133;`.
+  already holds `]133;`, nor in bash older than 5.1, where
+  `PROMPT_COMMAND` cannot be an array ([bash-prompt-command]).
 - rappel sets `TERM_PROGRAM=rappel` in the environment of its shells, so
   that the script runs in rappel alone. The name stays in the
   environment of every program in the pane.
@@ -503,7 +508,7 @@ these for later (2026-12-14):
 | ---------------------------------------------------------- | ----------- |
 | 1. vt: support the command marks of OSC 133                | done        |
 | 2. pty: set TERM_PROGRAM to rappel                         | done        |
-| 3. app: add scripts of shell integration for bash and zsh  | not started |
+| 3. app: add scripts of shell integration for bash and zsh  | done        |
 | 4. app: time the commands of each pane                     | not started |
 | 5. ui: mark the prompts of failed commands                 | not started |
 | 6. app: add copy-last-output                               | not started |

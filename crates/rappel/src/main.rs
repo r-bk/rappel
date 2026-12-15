@@ -22,6 +22,7 @@ mod resume;
 mod sampling;
 mod session;
 mod settings;
+mod shell;
 mod strip;
 mod sysmon;
 mod tab;
@@ -225,6 +226,7 @@ fn main() -> ExitCode {
             command: Some(ClaudeCommand::Report),
         } => claude::report::run(),
         Command::Completions { shell } => print(&args::completions(*shell)),
+        Command::ShellIntegration { shell } => print(shell::script(*shell)),
     };
     exit_code(done)
 }

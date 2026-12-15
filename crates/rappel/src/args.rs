@@ -7,6 +7,8 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 use clap_complete::Shell;
 use rappel_text::RasterKind;
 
+use crate::shell::IntegratedShell;
+
 const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
 const TERMINFO_DIR: &str = "/etc/terminfo";
 
@@ -52,6 +54,11 @@ pub enum Command {
     Completions {
         #[arg(value_name = "SHELL", help = "The shell to print the script for")]
         shell: Shell,
+    },
+    #[command(about = "Print the script that marks the prompts and commands of a shell")]
+    ShellIntegration {
+        #[arg(value_name = "SHELL", help = "The shell to print the script for")]
+        shell: IntegratedShell,
     },
 }
 
@@ -549,6 +556,28 @@ mod tests {
         assert_eq!(kind(&["completions"]), ErrorKind::MissingRequiredArgument);
         assert_eq!(kind(&["completions", "tcsh"]), ErrorKind::InvalidValue);
         assert_eq!(invalid(&["completions", "bash", "zsh"]), "zsh");
+    }
+
+    // Exercises the command that prints a script of shell integration.
+    // Simulates a user who asks for the script of bash and of zsh, and one
+    // who names no shell, a shell that has no script, or two.
+    #[test]
+    fn reads_the_shell_integration_command() {
+        // bash and zsh are the values of the command.
+        let shells = [
+            ("bash", IntegratedShell::Bash),
+            ("zsh", IntegratedShell::Zsh),
+        ];
+        for (arg, shell) in shells {
+            let expected = Command::ShellIntegration { shell };
+            assert_eq!(command(&["shell-integration", arg]), expected, "{arg}");
+        }
+        // No shell, one without a script, and a second one are mistakes.
+        let missing = kind(&["shell-integration"]);
+        assert_eq!(missing, ErrorKind::MissingRequiredArgument);
+        let fish = kind(&["shell-integration", "fish"]);
+        assert_eq!(fish, ErrorKind::InvalidValue);
+        assert_eq!(invalid(&["shell-integration", "bash", "zsh"]), "zsh");
     }
 
     // Exercises the completion scripts.
