@@ -241,8 +241,10 @@ Tabs behave like Guake's and look like Google Chrome's:
 - From the marks of the shell (OSC 133), the prompts of the commands
   that failed marked, and the output of the last command copied with a
   key (`docs/plans/output-and-attention.md`).
-- Later, texts picked from the screen by key, and a copy mode
+- Quick pick: the links, URLs, paths and hashes on the screen get labels
+  of one or two letters, which copy, type or open them
   (`docs/plans/output-and-attention.md`).
+- Later, a copy mode (`docs/plans/output-and-attention.md`).
 
 ### 5.5 Notifications
 

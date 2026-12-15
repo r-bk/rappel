@@ -377,6 +377,18 @@ impl Io {
         true
     }
 
+    pub fn snapshot_with<T>(
+        &self,
+        snapshot: &mut Snapshot,
+        read: impl FnOnce(&mut Terminal) -> T,
+    ) -> Option<T> {
+        let mut shared = self.usable()?;
+        shared.woken = false;
+        shared.terminal.snapshot(snapshot);
+        shared.damaged = false;
+        Some(read(&mut shared.terminal))
+    }
+
     fn usable(&self) -> Option<FairMutexGuard<'_, Shared>> {
         let shared = self.shared.lock();
         shared.failed.is_none().then_some(shared)
@@ -1225,6 +1237,38 @@ mod tests {
         // After a snapshot, the next line wakes it again.
         assert!(running.io.snapshot(&mut running.snapshot, |_| true));
         assert!(running.woken.recv_timeout(WAIT).is_ok());
+    }
+
+    // Exercises a snapshot taken together with a reading of the terminal,
+    // as quick pick takes one: the snapshot shows the rows that the
+    // reading saw, though output arrived after the last snapshot.
+    // Simulates a command that prints a URL after the main loop took its
+    // snapshot, and the texts of quick pick read before the next frame.
+    #[test]
+    fn snapshots_the_rows_that_a_reading_sees() {
+        let mut running = Running::start();
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        assert!(running.io.snapshot(&mut running.snapshot, |_| true));
+        // The URL arrives after that snapshot.
+        running.type_text("echo https://gnome.org\r");
+        running.wait_until_quiet();
+        let texts = running
+            .io
+            .snapshot_with(&mut running.snapshot, |terminal| terminal.pick_texts())
+            .unwrap();
+        // Every text that the reading found shows in the snapshot where the
+        // reading found it: the URL of the command and that of its output.
+        let lines = lines(&running.snapshot);
+        assert_eq!(texts.len(), 2, "{texts:?}");
+        for text in &texts {
+            let line = &lines[usize::from(text.row)];
+            assert_eq!(
+                line.get(usize::from(text.col)..),
+                Some(text.text.as_str()),
+                "{line}"
+            );
+        }
     }
 
     // Exercises the wake for a program that asks for the pointer.

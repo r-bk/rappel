@@ -592,6 +592,7 @@ rappel keeps the keys of its bindings for itself (`KeyMap` in
 | Ctrl+Shift+Left      | `scroll-to-previous-prompt`      | scroll the view to the prompt above its top row                             |
 | Ctrl+Shift+Right     | `scroll-to-next-prompt`          | scroll the view to the prompt below its top row                             |
 | Ctrl+Shift+F         | `search`                         | open the search field                                                       |
+| Ctrl+Shift+P         | `pick`                           | label the texts on the screen to take one with its label                    |
 | Ctrl+Shift+M         | `toggle-system-monitor`          | show or hide the system monitor panel, unless `enabled #false` turns it off |
 
 None of them, nor their repeats and their release, reaches the shell. The
@@ -690,6 +691,22 @@ and Escape closes the field. A key bound to `paste` pastes the first line
 of the clipboard into the field. The key that closes the field keeps its
 repeats and its release from the shell.
 
+While quick pick shows its labels, every key goes to it as well
+(`Picker::key` in `crates/rappel/src/pick.rs`). A letter matches a label
+by the key that types it, or by its base key on a layout whose letters
+are not ASCII, as the bindings match. The letters of a label pick its
+text: alone they copy it to the clipboard, with Shift they type it into
+the pane as a paste, and with Ctrl they open it, a URL through the
+portal and a path as a file. With Ctrl, a link of OSC 8 shows its target
+first and opens on Enter. After the first letter of a two-letter label
+only the labels that start with it show, with their second letter, and
+Backspace takes the letter back. A letter that starts no label does
+nothing, Escape closes the pick, and so does the key bound to `pick`.
+Ctrl and Shift that are still held from the key that opened the pick
+count for a label only once they are released and pressed again, so
+that a label typed before they are released copies its text. The key
+that closes the pick keeps its repeats and its release from the shell.
+
 While the question asked before busy tabs close shows, every key goes to
 it too: Tab, Left and Right move the focus between Cancel and Close,
 Enter or Space presses the button with the focus, which starts on Cancel,
@@ -697,8 +714,8 @@ and Escape cancels (`question_key` in the same file). The ring of the
 focus shows once a key was pressed, as GTK shows it. The key that closes
 the question keeps its repeats and its release from the shell.
 
-The keys of the tab list, the menu, the list of a card, the fields and
-the question come before the bindings, so that a binding never takes
+The keys of the tab list, the menu, the list of a card, the fields,
+quick pick and the question come before the bindings, so that a binding never takes
 them, but for `toggle-system-monitor` over the list of a card. The repeats and
 the release of a bound key, such as the one that opened them, stay with
 its binding, so that holding Ctrl+Shift+R types nothing into the field.

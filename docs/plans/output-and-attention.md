@@ -218,11 +218,21 @@ The plan is done when:
 - The texts do not overlap: a link or a URL takes the paths and hashes
   inside it.
 - A path counts only when it exists, from the working directory of the
-  pane for a relative one (`Pane::working_directory`), with `~` as the
-  home directory. That leaves out most words that only look like paths.
-  The lookups run on a thread of their own, and a path not found within
-  100 ms gets no label, so that a directory that hangs, such as one of a
-  network file system, does not hold up the pick.
+  shell as `/proc` gives it for a relative one, with `~` as the home
+  directory. That leaves out most words that only look like paths. OSC 7
+  does not count here, since any program in the pane can send it, and a
+  label would then open another file than the one it names. The lookups
+  run on a thread of their own, and a path not found within 100 ms gets
+  no label, so that a directory that hangs, such as one of a network
+  file system, does not hold up the pick. While the thread of an earlier
+  pick still runs, a pick offers no path, so that such threads do not
+  pile up.
+- The pick reads the texts and takes the snapshot that it draws under
+  one lock, so that output that arrived since the last frame does not
+  put a label over another text.
+- Ctrl and Shift still held from the key that opened the pick count for
+  a label only once released and pressed again, so that a label typed
+  with the chord still down copies its text rather than opening it.
 - Each text gets a label of one or two letters, from the home row first
   and then from the rest of the alphabet, drawn over its start. The texts
   nearest to the bottom get the shortest labels, and no label starts
@@ -238,7 +248,8 @@ The plan is done when:
   - with Ctrl, the text opens, as Ctrl and a click open a link, with the
     checks of `links::target`: a URL through the portal, a path with
     `editor` when it is set, and otherwise the file through the portal,
-    without its line ([openuri])
+    without its line ([openuri]); a hash does not open, so Ctrl on its
+    label only closes the pick
 - A link of OSC 8 copies and types the text that shows, never its
   target, which any program in the pane writes. With Ctrl its target
   shows first, as when the pointer is over it, and opens on Enter.
@@ -260,7 +271,8 @@ The plan is done when:
   letters are not ASCII. The text of an input method goes nowhere.
 - Escape closes the pick, and so do a switch of tab, a change of the
   focused pane, the end of the pane, a resize, the question before a
-  close and a hide, as for search.
+  close and a hide, as for search, and a press of a button or the wheel,
+  which would act on rows that the pick no longer shows as they are.
 
 ## Copy mode
 
@@ -518,7 +530,7 @@ these for later (2026-12-14):
 | 7. app: notify when a long command ends                    | done        |
 | 8. vt: find the texts that quick pick offers               | done        |
 | 9. ui: draw the labels of quick pick                       | done        |
-| 10. app: add quick pick                                    | not started |
+| 10. app: add quick pick                                    | done        |
 | 11. app: open picked paths with an editor                  | not started |
 | 12. vt: move a cursor of copy mode                         | not started |
 | 13. ui: draw the cursor of copy mode                       | not started |

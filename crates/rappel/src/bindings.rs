@@ -23,7 +23,7 @@ const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
 const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
 const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
 const PLACES: RangeInclusive<i64> = 1..=99;
-const ACTIONS: [(&str, Binding); 28] = [
+const ACTIONS: [(&str, Binding); 29] = [
     ("copy", Binding::Copy),
     ("copy-last-output", Binding::CopyLastOutput),
     ("paste", Binding::Paste),
@@ -51,9 +51,10 @@ const ACTIONS: [(&str, Binding); 28] = [
     ("scroll-to-previous-prompt", Binding::ScrollToPreviousPrompt),
     ("scroll-to-next-prompt", Binding::ScrollToNextPrompt),
     ("search", Binding::Search),
+    ("pick", Binding::Pick),
     ("toggle-system-monitor", Binding::ToggleSystemMonitor),
 ];
-const DEFAULTS: [(&str, Binding); 37] = [
+const DEFAULTS: [(&str, Binding); 38] = [
     ("Ctrl+Shift+C", Binding::Copy),
     ("Ctrl+Shift+L", Binding::CopyLastOutput),
     ("Ctrl+Shift+V", Binding::Paste),
@@ -90,6 +91,7 @@ const DEFAULTS: [(&str, Binding); 37] = [
     ("Ctrl+Shift+Left", Binding::ScrollToPreviousPrompt),
     ("Ctrl+Shift+Right", Binding::ScrollToNextPrompt),
     ("Ctrl+Shift+F", Binding::Search),
+    ("Ctrl+Shift+P", Binding::Pick),
     ("Ctrl+Shift+M", Binding::ToggleSystemMonitor),
 ];
 
@@ -123,6 +125,7 @@ pub enum Binding {
     ScrollToPreviousPrompt,
     ScrollToNextPrompt,
     Search,
+    Pick,
     ToggleSystemMonitor,
 }
 

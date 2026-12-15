@@ -282,6 +282,7 @@ keys {
     bind "Ctrl+Shift+Left" { scroll-to-previous-prompt }
     bind "Ctrl+Shift+Right" { scroll-to-next-prompt }
     bind "Ctrl+Shift+F" { search }
+    bind "Ctrl+Shift+P" { pick }
     bind "Ctrl+Shift+M" { toggle-system-monitor }
 }
 "#
