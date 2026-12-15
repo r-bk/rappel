@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{cmp::Reverse, path::Path};
 
 use rappel_linux::Scopes;
 use rappel_store::TabId;
@@ -65,6 +65,15 @@ impl Tab {
             tab: self.id,
             pane: self.panes[pane].pid,
         }
+    }
+
+    pub fn neediest_pane(&self) -> Option<u32> {
+        let urgencies: Vec<u8> = self
+            .panes
+            .iter()
+            .map(|pane| pane.marks.mark().urgency())
+            .collect();
+        neediest(&urgencies, self.focused).map(|at| self.panes[at].pid)
     }
 
     pub fn mark(&self) -> Mark {
@@ -203,9 +212,65 @@ pub fn reordered(active: usize, from: usize, to: usize) -> usize {
     }
 }
 
+pub fn next_needing(urgencies: &[u8], current: usize) -> Option<usize> {
+    let mut needing: Vec<usize> = (0..urgencies.len())
+        .filter(|&at| urgencies[at] > 0)
+        .collect();
+    needing.sort_by_key(|&at| Reverse(urgencies[at]));
+    let next = needing
+        .iter()
+        .position(|&at| at == current)
+        .map_or(0, |at| at + 1);
+    needing.get(next % needing.len().max(1)).copied()
+}
+
+fn neediest(urgencies: &[u8], focused: usize) -> Option<usize> {
+    (0..urgencies.len())
+        .filter(|&at| urgencies[at] > 0)
+        .min_by_key(|&at| (Reverse(urgencies[at]), at != focused, at))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Exercises the tab that next-tab-that-needs-you goes to: the most
+    // urgent first, then the tabs of the same urgency in their order,
+    // the first after the current tab in that list and from its start
+    // again past its end, the most urgent when the current tab needs
+    // nothing, and none when no tab needs the user.
+    // Simulates five tabs: two that rang the bell, one that waits on a
+    // permission and one that failed, pressed from several tabs.
+    #[test]
+    fn goes_through_the_tabs_that_need_the_user() {
+        // The order is the error of 4, the block of 1, then the bells of
+        // 0 and 3.
+        let urgencies = [2, 3, 0, 2, 4];
+        // From a tab that needs nothing, the most urgent.
+        assert_eq!(next_needing(&urgencies, 2), Some(4));
+        // From each tab in the list, the next one, and past the end the
+        // first again.
+        assert_eq!(next_needing(&urgencies, 4), Some(1));
+        assert_eq!(next_needing(&urgencies, 1), Some(0));
+        assert_eq!(next_needing(&urgencies, 0), Some(3));
+        assert_eq!(next_needing(&urgencies, 3), Some(4));
+        // No tab needs the user.
+        assert_eq!(next_needing(&[0, 0], 0), None);
+    }
+
+    // Exercises the pane that next-tab-that-needs-you focuses: the most
+    // urgent, the focused one among those as urgent, else the first.
+    // Simulates a tab of three panes with several marks.
+    #[test]
+    fn focuses_the_pane_that_needs_the_user_most() {
+        // The most urgent wins over the focused one.
+        assert_eq!(neediest(&[2, 4, 0], 2), Some(1));
+        // Among the panes as urgent, the focused one, else the first.
+        assert_eq!(neediest(&[3, 3, 3], 2), Some(2));
+        assert_eq!(neediest(&[0, 3, 3], 0), Some(1));
+        // No pane needs the user.
+        assert_eq!(neediest(&[0, 0, 0], 1), None);
+    }
 
     // Exercises the focus of a tab whose panes leave its splits.
     // Simulates a restored tab of three panes, the second focused, whose

@@ -594,6 +594,7 @@ rappel keeps the keys of its bindings for itself (`KeyMap` in
 | Ctrl+Shift+F         | `search`                         | open the search field                                                       |
 | Ctrl+Shift+P         | `pick`                           | label the texts on the screen to take one with its label                    |
 | Ctrl+Shift+S         | `copy-mode`                      | start or leave copy mode, which selects text with the keys                  |
+| Ctrl+Shift+A         | `next-tab-that-needs-you`        | switch to the next tab that needs the user, the most urgent first           |
 | Ctrl+Shift+M         | `toggle-system-monitor`          | show or hide the system monitor panel, unless `enabled #false` turns it off |
 
 None of them, nor their repeats and their release, reaches the shell. The

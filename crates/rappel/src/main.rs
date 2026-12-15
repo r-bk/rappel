@@ -1285,6 +1285,16 @@ fn run(
                             }
                             Binding::Pick => pending |= picker.open(&mut tabs[active], event.mods),
                             Binding::CopyMode => pending |= copier.open(&tabs[active]),
+                            Binding::NextTabThatNeedsYou => {
+                                let urgencies: Vec<u8> =
+                                    tabs.iter().map(|tab| tab.mark().urgency()).collect();
+                                if let Some(index) = tab::next_needing(&urgencies, active) {
+                                    actions.push(TabAction::Switch(index));
+                                    actions.extend(
+                                        tabs[index].neediest_pane().map(TabAction::FocusPane),
+                                    );
+                                }
+                            }
                             Binding::ToggleSystemMonitor => {
                                 monitor.toggle();
                                 let panel = monitor.panel(window, settings.placement.edge);

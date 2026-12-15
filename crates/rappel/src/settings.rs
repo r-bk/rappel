@@ -284,6 +284,7 @@ keys {
     bind "Ctrl+Shift+F" { search }
     bind "Ctrl+Shift+P" { pick }
     bind "Ctrl+Shift+S" { copy-mode }
+    bind "Ctrl+Shift+A" { next-tab-that-needs-you }
     bind "Ctrl+Shift+M" { toggle-system-monitor }
 }
 "#

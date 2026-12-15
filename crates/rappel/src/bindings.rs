@@ -23,7 +23,7 @@ const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
 const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
 const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
 const PLACES: RangeInclusive<i64> = 1..=99;
-const ACTIONS: [(&str, Binding); 30] = [
+const ACTIONS: [(&str, Binding); 31] = [
     ("copy", Binding::Copy),
     ("copy-last-output", Binding::CopyLastOutput),
     ("paste", Binding::Paste),
@@ -53,9 +53,10 @@ const ACTIONS: [(&str, Binding); 30] = [
     ("search", Binding::Search),
     ("pick", Binding::Pick),
     ("copy-mode", Binding::CopyMode),
+    ("next-tab-that-needs-you", Binding::NextTabThatNeedsYou),
     ("toggle-system-monitor", Binding::ToggleSystemMonitor),
 ];
-const DEFAULTS: [(&str, Binding); 39] = [
+const DEFAULTS: [(&str, Binding); 40] = [
     ("Ctrl+Shift+C", Binding::Copy),
     ("Ctrl+Shift+L", Binding::CopyLastOutput),
     ("Ctrl+Shift+V", Binding::Paste),
@@ -94,6 +95,7 @@ const DEFAULTS: [(&str, Binding); 39] = [
     ("Ctrl+Shift+F", Binding::Search),
     ("Ctrl+Shift+P", Binding::Pick),
     ("Ctrl+Shift+S", Binding::CopyMode),
+    ("Ctrl+Shift+A", Binding::NextTabThatNeedsYou),
     ("Ctrl+Shift+M", Binding::ToggleSystemMonitor),
 ];
 
@@ -129,6 +131,7 @@ pub enum Binding {
     Search,
     Pick,
     CopyMode,
+    NextTabThatNeedsYou,
     ToggleSystemMonitor,
 }
 
