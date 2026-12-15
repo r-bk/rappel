@@ -65,6 +65,8 @@ const FRAGMENTS: &[&str] = &[
     "%00",
     "\x1b]52;c;aGk=\x07",
     "\x1b]133;A\x07",
+    "\x1b]133;C\x07",
+    "\x1b]133;D;1;err=x\x07",
     "\x1b]7501;state=blocked:kind=permission:app=a:msg=aGk\x07",
     "\x1b]7501;id=a/b:state=working:progress=50\x1b\\",
     "\x1b]7501;?\x07",

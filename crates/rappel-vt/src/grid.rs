@@ -2,6 +2,7 @@ use crate::{
     bidi::Bidi,
     cell::{Cell, CellWidth, Style},
     cluster::{self, Clusters},
+    command::RowMarks,
     reflow::Line,
     scrollback::Scrollback,
 };
@@ -10,7 +11,7 @@ pub(crate) struct Row {
     pub(crate) id: u64,
     pub(crate) cells: Vec<Cell>,
     pub(crate) wrapped: bool,
-    pub(crate) prompt: bool,
+    pub(crate) marks: RowMarks,
     pub(crate) bidi: Bidi,
     pub(crate) damaged: bool,
     pub(crate) changed: u64,
@@ -80,7 +81,7 @@ impl Grid {
         let mut row = self.make_row(Line {
             cells,
             wrapped: false,
-            prompt: false,
+            marks: RowMarks::default(),
             bidi: self.bidi,
         });
         if plain {
@@ -96,7 +97,7 @@ impl Grid {
             id,
             cells: line.cells,
             wrapped: line.wrapped,
-            prompt: line.prompt,
+            marks: line.marks,
             bidi: line.bidi,
             damaged: true,
             changed: self.touch(),
@@ -202,7 +203,7 @@ impl Grid {
         for row in start..end.min(self.rows.len()) {
             self.erase(row, 0, self.cols, style, clusters);
             self.set_wrapped(row, false);
-            self.rows[row].prompt = false;
+            self.rows[row].marks = RowMarks::default();
             self.rows[row].bidi = self.bidi;
         }
     }

@@ -114,6 +114,7 @@ mod tests {
         bidi::Bidi,
         cell::{Cell, CellWidth, Color, Style},
         cluster::Clusters,
+        command::RowMarks,
         grid::Row,
     };
 
@@ -127,7 +128,7 @@ mod tests {
             id: 0,
             cells,
             wrapped,
-            prompt: false,
+            marks: RowMarks::default(),
             bidi: Bidi::default(),
             damaged: false,
             changed: 0,

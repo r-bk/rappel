@@ -236,9 +236,18 @@ it.
   a view at the bottom has none. The snapshot of a view scrolled back
   holds the row below it too; a selection takes the cells of that row,
   and the cursor shows in it.
-- A row keeps the mark of a prompt (OSC 133 A) while it moves, into the
-  scrollback too, and a reflow puts the mark on the first row of its
-  line. A row that ED erases loses it.
+- A row keeps the marks of OSC 133 while it moves, into the scrollback
+  too: the column where a prompt starts (`A`), the column where the
+  output of a command starts (`C`), and whether the command of its prompt
+  failed. A reflow moves each mark with the cell of its column. A row that
+  ED erases loses them, and the rows of the alternate screen lose them
+  when it ends.
+- The terminal keeps the state of the last command (`CommandState`): how
+  many commands `C` started, and how the last one ended. It keeps the
+  line of the last prompt and of the prompt of the running command, which
+  a resize moves as it moves the cursor, so that `D` finds the prompt of
+  a failed command without a search. The binary reads the state after
+  each parse and times the commands, since rappel-vt has no clock.
 - A resize reflows the primary screen and its scrollback, and keeps the
   cursor, the saved cursor and the top of the view on their text; a
   cursor whose row moves into the scrollback goes to the top-left corner.
