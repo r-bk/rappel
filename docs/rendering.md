@@ -868,7 +868,9 @@ classDiagram
   lays out again only the rows that changed.
 - `backgrounds` are the cells whose background differs from the band's,
   with the selection, the matches of a search and a block cursor already
-  applied as colors.
+  applied as colors, and then the bar of the palette's red over the left
+  edge of the prompt row of a failed command
+  (`docs/plans/output-and-attention.md`).
 - `corners` round the shapes that rappel draws around the terminal, such
   as tabs. A corner is a square box with its `radius` as its side; it
   covers the quarter of a disc around the corner of the box that `center`

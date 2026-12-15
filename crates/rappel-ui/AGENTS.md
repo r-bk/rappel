@@ -57,6 +57,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The terminal view lays the matches of a search on `Theme::found` over
   the background of their cells, as the selection, and the current match
   in the colors of the block cursor.
+- The terminal view lays a bar of the palette's red, twice as thick as an
+  underline, over the left edge of the first cell of a row whose command
+  failed (`SnapshotRow::failed`), after the fills of the row, so that it
+  covers them and the glyphs cover it.
 - The terminal view places each cell in the column of the screen that
   the order of its row gives (`SnapshotRow::order`), and the binary orders
   the rows before it builds a scene (`Snapshot::reorder`). So the fills,
