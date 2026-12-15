@@ -307,8 +307,15 @@ The plan is done when:
 - A line that leaves the scrollback takes the cursor to the oldest line,
   and a selection whose lines change or leave clears, as a selection of
   the pointer does.
+- Starting copy mode clears a selection of the pointer, and a press of
+  a button leaves copy mode, so that the two never mix.
 - A switch of tab, a change of the focused pane, the end of the pane, a
-  resize, the question before a close and a hide leave copy mode.
+  resize, the question before a close, a hide and a press of a button
+  leave copy mode, and so do a switch of screens and a reset, which
+  change the lines under the cursor. The wheel still scrolls the view.
+- The snapshot gives the cursor of copy mode in place of that of the
+  shell, as a block that does not blink, so the terminal view draws it
+  as it draws the cursor, and step 13 needs no change of its own.
 
 ## The tabs that need you
 
@@ -533,8 +540,8 @@ these for later (2026-12-14):
 | 10. app: add quick pick                                    | done        |
 | 11. app: open picked paths with an editor                  | not started |
 | 12. vt: move a cursor of copy mode                         | done        |
-| 13. ui: draw the cursor of copy mode                       | not started |
-| 14. app: add copy mode                                     | not started |
+| 13. ui: draw the cursor of copy mode                       | done        |
+| 14. app: add copy mode                                     | done        |
 | 15. ui: order the tab list by urgency                      | not started |
 | 16. app: show the tabs that need you first in the tab list | not started |
 | 17. app: add next-tab-that-needs-you                       | not started |

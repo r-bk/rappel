@@ -41,7 +41,10 @@ impl Finder {
             return false;
         };
         if let Some(tab) = tabs.iter().find(|tab| tab.id == id) {
-            tab.pane().io.update(|terminal, _| terminal.end_search());
+            tab.pane().io.update(|terminal, _| {
+                terminal.move_copy_cursor_to_match();
+                terminal.end_search();
+            });
         }
         self.running = false;
         self.view.set_state(SearchState::Idle);
