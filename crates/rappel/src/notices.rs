@@ -4,9 +4,9 @@ use std::{
 };
 
 use rappel_linux::Notice;
-use rappel_vt::{BlockKind, ProgramState, ProgramStatus};
+use rappel_vt::{BlockKind, CommandOutcome, ProgramState, ProgramStatus};
 
-use crate::{busy::Ringer, tab::Owner};
+use crate::{busy::Ringer, io::Finished, tab::Owner};
 
 const GAP: Duration = Duration::from_secs(1);
 const TITLE_CHARS: usize = 256;
@@ -113,6 +113,30 @@ pub fn status_body(status: &ProgramStatus) -> String {
     format!("{app} {what}")
 }
 
+pub fn command_body(finished: Finished) -> String {
+    let what = match finished.end.outcome {
+        CommandOutcome::Succeeded => "succeeded",
+        CommandOutcome::Failed => "failed",
+        CommandOutcome::Ended => "ended",
+    };
+    let code = match finished.end.code {
+        Some(code) if finished.end.outcome != CommandOutcome::Succeeded => {
+            format!(" with exit code {code}")
+        }
+        _ => String::new(),
+    };
+    let seconds = finished.took.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let took = match (hours, minutes, seconds) {
+        (0, 0, seconds) => format!("{seconds} s"),
+        (0, minutes, 0) => format!("{minutes} min"),
+        (0, minutes, seconds) => format!("{minutes} min {seconds} s"),
+        (hours, 0, _) => format!("{hours} h"),
+        (hours, minutes, _) => format!("{hours} h {minutes} min"),
+    };
+    format!("The command {what}{code} after {took}")
+}
+
 fn cut(text: &str, chars: usize) -> String {
     text.chars().take(chars).collect()
 }
@@ -120,6 +144,7 @@ fn cut(text: &str, chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use rappel_store::TabId;
+    use rappel_vt::CommandEnd;
 
     use super::*;
 
@@ -253,6 +278,43 @@ mod tests {
             ..status(ProgramState::Error, None, app)
         };
         assert_eq!(status_body(&failed), "The tests failed");
+    }
+
+    // Exercises the body of the notification of a long command: how it
+    // ended, its exit code unless it succeeded, and how long it ran, in
+    // the two largest units.
+    // Simulates commands that succeed, fail with and without a code, are
+    // stopped by Ctrl+C, and end with no status, after times from seconds
+    // to hours.
+    #[test]
+    fn says_how_the_command_ended_and_how_long_it_ran() {
+        let body = |outcome, code, seconds: u64| {
+            command_body(Finished {
+                end: CommandEnd { outcome, code },
+                took: Duration::from_millis(seconds * 1000 + 999),
+            })
+        };
+        // Each outcome, with the code when it says more than the outcome.
+        assert_eq!(
+            body(CommandOutcome::Succeeded, Some(0), 12),
+            "The command succeeded after 12 s"
+        );
+        assert_eq!(
+            body(CommandOutcome::Failed, Some(2), 65),
+            "The command failed with exit code 2 after 1 min 5 s"
+        );
+        assert_eq!(
+            body(CommandOutcome::Failed, None, 120),
+            "The command failed after 2 min"
+        );
+        assert_eq!(
+            body(CommandOutcome::Ended, Some(130), 3600),
+            "The command ended with exit code 130 after 1 h"
+        );
+        assert_eq!(
+            body(CommandOutcome::Ended, None, 3 * 3600 + 25 * 60 + 9),
+            "The command ended after 3 h 25 min"
+        );
     }
 
     // Exercises the pace of the bell: it rings at once, then not again

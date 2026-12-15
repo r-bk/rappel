@@ -11,7 +11,10 @@ use std::{
 
 use parking_lot::{FairMutex, FairMutexGuard};
 use rappel_pty::{Output, Shell, Size};
-use rappel_vt::{Colors, Event, KeyEvent, PendingImage, PointerName, Snapshot, Terminal};
+use rappel_vt::{
+    Colors, CommandEnd, CommandState, Event, KeyEvent, PendingImage, PointerName, Snapshot,
+    Terminal,
+};
 use rustix::{
     buffer::spare_capacity,
     event::{
@@ -69,6 +72,13 @@ pub struct State {
     pub events: Vec<Event>,
     pub exited: Option<ExitStatus>,
     pub gone: Option<u32>,
+    pub finished: Option<Finished>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finished {
+    pub end: CommandEnd,
+    pub took: Duration,
 }
 
 struct Shared {
@@ -83,6 +93,9 @@ struct Shared {
     exited: Option<ExitStatus>,
     owner: Option<Option<Watch>>,
     gone: Option<u32>,
+    command: CommandState,
+    since: Option<Instant>,
+    finished: Option<Finished>,
     failed: Option<Error>,
     dropping: bool,
     closing: bool,
@@ -153,10 +166,35 @@ impl Shared {
             exited: None,
             owner: None,
             gone: None,
+            command: CommandState::default(),
+            since: None,
+            finished: None,
             failed: None,
             dropping: false,
             closing: false,
         }
+    }
+
+    fn time_command(&mut self, now: Instant) -> bool {
+        let command = self.terminal.command();
+        if command == self.command {
+            return false;
+        }
+        if command.started != self.command.started {
+            self.since = Some(now);
+        }
+        self.command = command;
+        let Some(end) = command.end else {
+            return false;
+        };
+        let Some(since) = self.since.take() else {
+            return false;
+        };
+        self.finished = Some(Finished {
+            end,
+            took: now.saturating_duration_since(since),
+        });
+        true
     }
 
     fn queue_replies(&mut self) -> bool {
@@ -224,6 +262,7 @@ impl Io {
             events,
             exited: shared.exited,
             gone: shared.gone.take(),
+            finished: shared.finished.take(),
         })
     }
 
@@ -692,6 +731,7 @@ fn read(
             state.terminal.end_running_status();
         }
         parse(&mut state, &buf[..count], HOLD);
+        let finished = state.time_command(Instant::now());
         if let Some(trigger) = trigger
             && buf[..count]
                 .windows(trigger.len())
@@ -713,6 +753,7 @@ fn read(
         state.damaged = true;
         state.printed = true;
         let wake = (state.visible && !state.woken)
+            || finished
             || state.terminal.has_events()
             || state.terminal.mouse_tracking() != tracking
             || state.terminal.pointer_shape() != pointer;
@@ -747,7 +788,9 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use rappel_vt::{ColorScheme, CopyTarget, Key, KeyAction, ModifierKey, Mods, ProgramState};
+    use rappel_vt::{
+        ColorScheme, CommandOutcome, CopyTarget, Key, KeyAction, ModifierKey, Mods, ProgramState,
+    };
 
     use super::*;
 
@@ -1421,6 +1464,41 @@ mod tests {
         assert_eq!(running.io.state().unwrap().events, [copy]);
         // It is taken once.
         assert_eq!(running.io.state().unwrap().events, []);
+    }
+
+    // Exercises the times of a command: the IO thread stamps its start and
+    // its end as it reads them, wakes a hidden band for the end, and gives
+    // the end once.
+    // Simulates a shell that marks a command with OSC 133 C and D, which
+    // fails after 300 ms while the band is hidden.
+    #[test]
+    fn times_commands_as_their_marks_arrive() {
+        let mut running = Running::start();
+        // Hide the band once the shell is idle at its prompt.
+        running.wait_for_prompt();
+        running.wait_until_quiet();
+        running.io.set_visible(false);
+        // Start a command, wait, and end it with exit code 3.
+        running.type_text("printf '\\033]133;C\\007'; sleep 0.3; printf '\\033]133;D;3\\007'\r");
+        // The end wakes the main loop with how the command ended and how
+        // long it ran.
+        let deadline = Instant::now() + WAIT;
+        let finished = loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            running.woken.recv_timeout(left).unwrap();
+            if let Some(finished) = running.io.state().unwrap().finished {
+                break finished;
+            }
+        };
+        let failed = CommandEnd {
+            outcome: CommandOutcome::Failed,
+            code: Some(3),
+        };
+        assert_eq!(finished.end, failed);
+        assert!(finished.took >= Duration::from_millis(300), "{finished:?}");
+        assert!(finished.took < WAIT, "{finished:?}");
+        // It is given once.
+        assert_eq!(running.io.state().unwrap().finished, None);
     }
 
     // Exercises the end of a running status: the records of a program that

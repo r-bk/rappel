@@ -1769,6 +1769,21 @@ fn run(
                                 let shape = pointer_shape(chrome, &pointer);
                                 platform.set_pointer_shape(linker.shape(shape));
                             }
+                            if let Some(finished) = state.finished
+                                && settings
+                                    .notify_on_command_done
+                                    .is_some_and(|after| finished.took.as_secs_f64() >= after)
+                                && !(shown && focused && visible)
+                            {
+                                pending |= tab.panes[at].marks.call() && visible;
+                                let body = notices::command_body(finished);
+                                let text = (tab.label(), body.as_str());
+                                if let Some(notice) =
+                                    notices.post(tab.owner(at), text, Instant::now())
+                                {
+                                    platform.notify(notice);
+                                }
+                            }
                             for event in state.events {
                                 match event {
                                     rappel_vt::Event::Copy { target, text } if shown => {

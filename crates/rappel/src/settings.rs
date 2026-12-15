@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    ops::RangeInclusive,
+    path::{Path, PathBuf},
+};
 
 use rappel_config::{Config, Group};
 use rappel_linux::{ColorScheme, Desktop, Placement};
@@ -17,13 +20,15 @@ const NOTIFY_ON_BELL: bool = true;
 const NOTIFY_ON_STATUS_BLOCKED: bool = true;
 const NOTIFY_ON_STATUS_DONE: bool = true;
 const NOTIFY_ON_STATUS_ERROR: bool = true;
+const NOTIFY_ON_COMMAND_DONE: Option<f64> = None;
+const COMMAND_SECONDS: RangeInclusive<f64> = 1.0..=86400.0;
 const MARK_CLAUDE_TABS: bool = true;
 const RESTORE_TABS: bool = true;
 const RESUME_CLAUDE_SESSIONS_ON_START: bool = false;
 const RESUME_PROGRAMS_ON_START: bool = false;
 const DAMAGE_REGIONS: bool = true;
 const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
-pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 1.0..=200.0;
+pub const FONT_SIZES: RangeInclusive<f64> = 1.0..=200.0;
 pub const LOG_LEVEL: &str = "warn";
 const LOG_FILTERS: &str = "a level or a filter, such as \"info\" or \"warn,rappel_render=debug\"";
 const TERMS: &str = "\"auto\" or the name of a terminfo entry, such as \"xterm-256color\"";
@@ -136,6 +141,13 @@ notify-on-bell #true
 notify-on-status-blocked #true
 notify-on-status-done #true
 notify-on-status-error #true
+
+// The seconds, from 1 to 86400, that a command runs before its end posts
+// a desktop notification while its tab does not show or rappel does not
+// have the focus, or #false for none. Only a shell that marks its
+// commands tells rappel when they start and end: fish and Nushell do, and
+// bash and zsh do with the script that rappel shell-integration prints.
+notify-on-command-done #false
 
 // #true shows a sparkle on each tab that runs Claude Code.
 mark-claude-tabs #true
@@ -393,6 +405,7 @@ pub struct Settings {
     pub notify_on_status_blocked: bool,
     pub notify_on_status_done: bool,
     pub notify_on_status_error: bool,
+    pub notify_on_command_done: Option<f64>,
     pub mark_claude_tabs: bool,
     pub restore_tabs: bool,
     pub resume_claude_sessions_on_start: bool,
@@ -420,6 +433,7 @@ impl Default for Settings {
             notify_on_status_blocked: NOTIFY_ON_STATUS_BLOCKED,
             notify_on_status_done: NOTIFY_ON_STATUS_DONE,
             notify_on_status_error: NOTIFY_ON_STATUS_ERROR,
+            notify_on_command_done: NOTIFY_ON_COMMAND_DONE,
             mark_claude_tabs: MARK_CLAUDE_TABS,
             restore_tabs: RESTORE_TABS,
             resume_claude_sessions_on_start: RESUME_CLAUDE_SESSIONS_ON_START,
@@ -545,6 +559,10 @@ impl Settings {
                 .setting("notify-on-status-error")
                 .and_then(|value| value.boolean())
                 .unwrap_or(NOTIFY_ON_STATUS_ERROR),
+            notify_on_command_done: root
+                .setting("notify-on-command-done")
+                .and_then(|value| value.number_or_false(COMMAND_SECONDS))
+                .unwrap_or(NOTIFY_ON_COMMAND_DONE),
             mark_claude_tabs: root
                 .setting("mark-claude-tabs")
                 .and_then(|value| value.boolean())
@@ -799,6 +817,7 @@ mod tests {
             ("history ", "system-monitor history=0"),
             ("warning ", "system-monitor warning=0"),
             ("warning ", "system-monitor critical=0"),
+            ("notify-on-command-done ", "notify-on-command-done 0"),
         ];
         for (setting, wrong) in settings {
             // The range that the problem names, such as "from 1 to 200".
@@ -925,6 +944,30 @@ mod tests {
         let (settings, problems) = read("notify-on-bell \"off\"");
         assert!(settings.notify_on_bell);
         assert_eq!(problems, ["1:16: notify-on-bell takes #true or #false"]);
+    }
+
+    // Exercises the setting that posts a notification when a long command
+    // ends: none by default, any number of seconds in its range, or none.
+    // Simulates a user who leaves the default, one who waits a minute, one
+    // who writes #false, and one who writes a number out of the range.
+    #[test]
+    fn reads_notify_on_command_done() {
+        // The default is none.
+        let (settings, problems) = read("");
+        assert_eq!(settings.notify_on_command_done, None);
+        assert_eq!(problems, Vec::<String>::new());
+        // A number of seconds and #false are taken without a problem.
+        let (settings, problems) = read("notify-on-command-done 60");
+        assert_eq!(settings.notify_on_command_done, Some(60.0));
+        assert_eq!(problems, Vec::<String>::new());
+        let (settings, problems) = read("notify-on-command-done #false");
+        assert_eq!(settings.notify_on_command_done, None);
+        assert_eq!(problems, Vec::<String>::new());
+        // A number out of the range keeps the default, and is reported.
+        let (settings, problems) = read("notify-on-command-done 0.5");
+        assert_eq!(settings.notify_on_command_done, None);
+        let problem = "1:24: notify-on-command-done takes a number from 1 to 86400, or #false";
+        assert_eq!(problems, [problem]);
     }
 
     // Exercises the settings that post a notification when the status of a
