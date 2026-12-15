@@ -209,10 +209,12 @@ The plan is done when:
   - links of OSC 8, and URLs as `URL` finds them
   - paths: absolute, from `~`, `./` or `../`, or relative with a `/` or
     an extension, each with an optional `:LINE` and `:LINE:COLUMN`, and
-    without a blank, a quote, a backslash, `$`, a backtick or a control
-    character
-  - hashes: from 7 to 64 hexadecimal digits with at least one letter, as
-    a commit or a checksum
+    without a blank, a quote, a backslash, `$`, a backtick, a colon,
+    `=`, `,`, `;`, `|`, a bracket of any kind or a control character, so
+    that the punctuation of a message around a path stays out of it; a
+    word after `$` is a variable
+  - hashes: from 7 to 64 lowercase hexadecimal digits with at least one
+    letter, as a commit or a checksum
 - The texts do not overlap: a link or a URL takes the paths and hashes
   inside it.
 - A path counts only when it exists, from the working directory of the
@@ -514,7 +516,7 @@ these for later (2026-12-14):
 | 5. ui: mark the prompts of failed commands                 | done        |
 | 6. app: add copy-last-output                               | done        |
 | 7. app: notify when a long command ends                    | done        |
-| 8. vt: find the texts that quick pick offers               | not started |
+| 8. vt: find the texts that quick pick offers               | done        |
 | 9. ui: draw the labels of quick pick                       | not started |
 | 10. app: add quick pick                                    | not started |
 | 11. app: open picked paths with an editor                  | not started |

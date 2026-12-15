@@ -31,6 +31,7 @@ pub use command::{CommandEnd, CommandOutcome, CommandState};
 pub use event::{CopyTarget, Event, Progress};
 pub use graphics::{DecodedImage, ImageRect, PendingImage, Pixels, SnapshotImage};
 pub use keys::{Key, KeyAction, KeyEvent, KeypadKey, MediaKey, ModifierKey};
+pub use links::{PickKind, PickText};
 pub use mods::Mods;
 pub use mouse::{MouseAction, MouseButton, MouseEvent};
 pub use osc::{base64, file_uri};

@@ -224,6 +224,20 @@ it.
   binary says the pointer hovers, and the snapshot marks the cells of the
   link there: every cell in view of an OSC 8 link, or the cells of a link
   found in the text.
+- `pick_texts` gives the texts that quick pick offers on the rows that
+  show, each with its first cell: the OSC 8 links, with the text that
+  shows and their target, then the URLs that `link_at` would find, then
+  paths and hashes, read across wrapped rows as the search reads them. A
+  link takes the URLs, paths and hashes that overlap it, and a URL the
+  paths and hashes, while a path and a hash may overlap, since only the
+  binary knows whether the path exists. A path is a run of cells without
+  a blank, a quote, a backslash, `$`, a backtick, a colon, `=`, `,`,
+  `;`, `|`, angle brackets, brackets, braces, parentheses or a control
+  character, with up to two `:NUMBER` after it, that starts at `/`, `~/`,
+  `./` or `../`, holds a `/` or ends in an extension with a letter, and
+  holds more than slashes, dots and `~`. A run after `$` is a variable,
+  not a path. A hash is 7 to 64 lowercase hexadecimal digits between word
+  boundaries, with a letter.
 - The scrollback keeps the rows that leave the top of the primary screen
   while the top margin is the first row, changes them only to reflow them
   on a resize, and stays under its limit in bytes. A row loses its
