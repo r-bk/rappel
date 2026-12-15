@@ -26,6 +26,7 @@ pub struct TerminalView {
     theme: Theme,
     focused: bool,
     cursor_shown: bool,
+    labels: Vec<Label>,
     scale: Option<f64>,
     layout: Layout,
     text: String,
@@ -74,7 +75,15 @@ struct Text {
     style: FontStyle,
     color: Rgba,
     mirror: Option<char>,
+    label: Option<char>,
     joins: Joins,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Label {
+    pub row: u16,
+    pub col: u16,
+    pub text: String,
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +114,7 @@ impl TerminalView {
             theme,
             focused: true,
             cursor_shown: true,
+            labels: Vec::new(),
             scale: None,
             layout: Layout::default(),
             text: String::new(),
@@ -118,6 +128,13 @@ impl TerminalView {
 
     pub fn set_cursor_shown(&mut self, shown: bool) {
         self.cursor_shown = shown;
+    }
+
+    pub fn set_labels(&mut self, labels: Vec<Label>) {
+        if self.labels != labels {
+            self.labels = labels;
+            self.layout.context = None;
+        }
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
@@ -145,6 +162,7 @@ impl TerminalView {
             theme,
             focused,
             cursor_shown,
+            labels,
             scale: laid_out,
             layout,
             text,
@@ -161,6 +179,7 @@ impl TerminalView {
             origin,
             theme,
             (*focused, *cursor_shown),
+            labels,
         );
         for (row, cells) in layout.rows.iter_mut().zip(snapshot.rows()) {
             if !row.damaged {
@@ -175,8 +194,8 @@ impl TerminalView {
                 push_drawn(cells, drawn, text);
                 placed.clear();
                 let at = (f64::from(drawn.x), drawn.baseline);
-                let span = match cells.cells()[drawn.col].width() {
-                    CellWidth::Wide => 2,
+                let span = match (drawn.label, cells.cells()[drawn.col].width()) {
+                    (None, CellWidth::Wide) => 2,
                     _ => 1,
                 };
                 if fonts
@@ -239,6 +258,7 @@ impl Layout {
         (left, top): (i32, i32),
         theme: &Theme,
         (focused, cursor_shown): (bool, bool),
+        labels: &[Label],
     ) {
         self.cursor.clear();
         let palette = &theme.palette;
@@ -315,6 +335,18 @@ impl Layout {
             out.backgrounds.clear();
             out.texts.clear();
             out.decorations.clear();
+            let marks: Vec<(usize, char)> = labels
+                .iter()
+                .filter(|label| usize::from(label.row) == r)
+                .flat_map(|label| {
+                    let col = usize::from(label.col);
+                    label
+                        .text
+                        .chars()
+                        .enumerate()
+                        .map(move |(at, ch)| (col + at, ch))
+                })
+                .collect();
             let selected = row.selected();
             let found = row.found();
             let order = row.order();
@@ -335,6 +367,7 @@ impl Layout {
                 let mark = found
                     .get(found.partition_point(|found| usize::from(found.cols.end) <= c))
                     .filter(|found| found.cols.contains(&(c as u16)));
+                let label = marks.iter().find(|(col, _)| *col == c).map(|&(_, ch)| ch);
                 let style = content.style();
                 let (color, fill) = colors(
                     style,
@@ -344,7 +377,8 @@ impl Layout {
                         in_selection.then_some(selection),
                         mark.filter(|mark| !mark.current).map(|_| theme.found),
                     ),
-                    (in_cursor || mark.is_some_and(|mark| mark.current)).then_some(cursor),
+                    (in_cursor || mark.is_some_and(|mark| mark.current) || label.is_some())
+                        .then_some(cursor),
                 );
                 match (&mut run, fill) {
                     (Some(rect), Some(fill)) if rect.color == fill => rect.width += cell.width,
@@ -358,6 +392,19 @@ impl Layout {
                             color,
                         });
                     }
+                }
+                if let Some(label) = label {
+                    out.texts.push(Text {
+                        col: c,
+                        x,
+                        baseline: cell.ascent as i32,
+                        style: FontStyle::Bold,
+                        color: defaults.background,
+                        mirror: None,
+                        label: Some(label),
+                        joins: Joins::default(),
+                    });
+                    continue;
                 }
                 if !style.attrs.contains(Attrs::HIDDEN) {
                     let underline = if in_cursor {
@@ -408,6 +455,7 @@ impl Layout {
                             .right_to_left(c)
                             .then(|| mirror::mirror(content.base()))
                             .flatten(),
+                        label: None,
                         joins: Joins {
                             before: joins.before,
                             after: joins.after,
@@ -631,6 +679,10 @@ fn cursor_cells(snapshot: &Snapshot) -> Option<(usize, Range<usize>)> {
 }
 
 fn push_drawn(row: &SnapshotRow, drawn: &Text, out: &mut String) {
+    if let Some(label) = drawn.label {
+        out.push(label);
+        return;
+    }
     match drawn.mirror {
         Some(mirror) => {
             out.push(mirror);
@@ -723,6 +775,7 @@ mod tests {
                 self.origin,
                 &theme(),
                 (focused, true),
+                &[],
             );
             self.layout.rows.iter().map(|row| row.damaged).collect()
         }
@@ -775,7 +828,14 @@ mod tests {
     fn lay_out_at(term: &mut Terminal, focused: bool, origin: (i32, i32)) -> (Snapshot, Layout) {
         let snap = snapshot(term);
         let mut layout = Layout::default();
-        layout.build(&snap, (0, CELL, STROKES), origin, &theme(), (focused, true));
+        layout.build(
+            &snap,
+            (0, CELL, STROKES),
+            origin,
+            &theme(),
+            (focused, true),
+            &[],
+        );
         (snap, layout)
     }
 
@@ -1072,7 +1132,7 @@ mod tests {
     #[test]
     fn hides_a_focused_cursor_in_the_off_phase() {
         let build = |layout: &mut Layout, snap: &Snapshot, focus| {
-            layout.build(snap, (0, CELL, STROKES), (0, 0), &theme(), focus);
+            layout.build(snap, (0, CELL, STROKES), (0, 0), &theme(), focus, &[]);
         };
         let mut term = terminal(4, 1, "a");
         let snap = snapshot(&mut term);
@@ -1690,6 +1750,76 @@ mod tests {
             .map(|line| format!("{line}\n"))
             .collect();
         insta::assert_snapshot!(fills, @"fill 0,0 2x20 #ed333b");
+    }
+
+    // Exercises the labels of quick pick: each letter covers a cell from
+    // the first cell of its text, in bold, in the colors of the block
+    // cursor, without the decorations of the cell; a label past the end of
+    // its row is cut there.
+    // Simulates two labels over the text of two rows, one of them at the
+    // end of its row over an underlined cell, with the cursor hidden.
+    #[test]
+    fn draws_the_labels_of_quick_pick() {
+        let mut term = terminal(4, 2, &format!("{HIDE_CURSOR}abcd\r\nef\x1b[4mg\x1b[24m"));
+        let snap = snapshot(&mut term);
+        let labels = [
+            Label {
+                row: 0,
+                col: 1,
+                text: "as".to_owned(),
+            },
+            Label {
+                row: 1,
+                col: 2,
+                text: "dfg".to_owned(),
+            },
+        ];
+        let mut layout = Layout::default();
+        let focus = (true, true);
+        layout.build(&snap, (0, CELL, STROKES), (0, 0), &theme(), focus, &labels);
+        let mut out = String::new();
+        for (r, row) in layout.rows.iter().enumerate() {
+            for rect in &row.backgrounds {
+                writeln!(
+                    out,
+                    "fill {},{} {}x{} {}",
+                    rect.x,
+                    row.top,
+                    rect.width,
+                    rect.height,
+                    hex(rect.color)
+                )
+                .unwrap();
+            }
+            for line in &row.decorations {
+                writeln!(out, "line {},{}", line.x, row.top + line.y).unwrap();
+            }
+            for text in &row.texts {
+                let mut content = String::new();
+                push_drawn(&snap.rows()[r], text, &mut content);
+                writeln!(
+                    out,
+                    "text {r}:{} at {} \"{content}\" {:?} {}",
+                    text.col,
+                    text.x,
+                    text.style,
+                    hex(text.color)
+                )
+                .unwrap();
+            }
+        }
+        insta::assert_snapshot!(out, @r#"
+        fill 10,0 20x20 #81d0ff
+        text 0:0 at 0 "a" Regular #ffffff
+        text 0:1 at 10 "a" Bold #1d1d20
+        text 0:2 at 20 "s" Bold #1d1d20
+        text 0:3 at 30 "d" Regular #ffffff
+        fill 20,20 20x20 #81d0ff
+        text 1:0 at 0 "e" Regular #ffffff
+        text 1:1 at 10 "f" Regular #ffffff
+        text 1:2 at 20 "d" Bold #1d1d20
+        text 1:3 at 30 "f" Bold #1d1d20
+        "#);
     }
 
     // Exercises the link under the pointer while Ctrl is held: its cells

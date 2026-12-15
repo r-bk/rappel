@@ -40,12 +40,12 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   marks damaged, the rows that a block cursor enters or leaves, as it does
   when it blinks, the rows with a selection when the focus changes, and
   every row when the scale, the cell metrics, reverse video, the left of
-  its place, the theme or the fonts change. A move of its place up or down
-  changes only the tops. It reads the damage of each snapshot only once, so
-  it must see every snapshot taken into the same `Snapshot`. The binary
-  gives it the phase of the blinking with `set_cursor_shown`: in the off
-  phase a focused cursor is not drawn, and the hollow box of an unfocused
-  one still is.
+  its place, the theme, the fonts or the labels of quick pick change. A move
+  of its place up or down changes only the tops. It reads the damage of each
+  snapshot only once, so it must see every snapshot taken into the same
+  `Snapshot`. The binary gives it the phase of the blinking with
+  `set_cursor_shown`: in the off phase a focused cursor is not drawn, and
+  the hollow box of an unfocused one still is.
 - The terminal view lays out the images of the snapshot in its order, at
   their cells in device pixels, rounded to whole pixels and cut at the
   right edge of the columns, with the part of the image that is left. An
@@ -57,6 +57,10 @@ terminal view that builds it from the row snapshots of `rappel-vt`
 - The terminal view lays the matches of a search on `Theme::found` over
   the background of their cells, as the selection, and the current match
   in the colors of the block cursor.
+- The terminal view draws the labels of quick pick (`Label`) over the
+  cells of their row from the first cell of their text, a letter a cell,
+  in bold and in the colors of the block cursor, without the decorations
+  of those cells, and cuts a label at the end of its row.
 - The terminal view lays a bar of the palette's red, twice as thick as an
   underline, over the left edge of the first cell of a row whose command
   failed (`SnapshotRow::failed`), after the fills of the row, so that it
