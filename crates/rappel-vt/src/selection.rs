@@ -158,14 +158,40 @@ impl Lines<'_> {
     }
 
     pub(crate) fn text(&self, selection: &Selection) -> String {
-        let (start, end) = (selection.start, selection.end);
+        let whole = selection.kind == SelectionKind::Lines;
+        self.text_of(selection.start, selection.end, whole)
+    }
+
+    pub(crate) fn output(&self, start: Pos, end: Pos) -> Option<String> {
+        let last = match end.col.checked_sub(1) {
+            Some(col) => Pos { col, ..end },
+            None => Pos {
+                line: end.line.checked_sub(1)?,
+                col: self.cols.checked_sub(1)?,
+            },
+        };
+        if last < start {
+            return None;
+        }
+        let text = self.text_of(start, last, false);
+        let text = text.trim_end_matches('\n');
+        (!text.trim().is_empty()).then(|| text.to_owned())
+    }
+
+    fn text_of(&self, start: Pos, end: Pos, whole: bool) -> String {
         let mut text = String::new();
         let mut line_start = 0;
         for line in start.line..=end.line {
-            let (Some(row), Some(columns)) = (self.row(line), selection.columns(line, self.cols))
-            else {
+            let Some(row) = self.row(line) else {
                 continue;
             };
+            let from = if line == start.line { start.col } else { 0 };
+            let to = if line == end.line {
+                end.col + 1
+            } else {
+                self.cols
+            };
+            let columns = from..to.min(self.cols);
             for cell in row.cells.iter().take(columns.end).skip(columns.start) {
                 if matches!(cell.width(), CellWidth::Narrow | CellWidth::Wide) {
                     text.push(cell.base());
@@ -179,7 +205,7 @@ impl Lines<'_> {
                 let kept = text[line_start..].trim_end_matches(' ').len();
                 text.truncate(line_start + kept);
             }
-            if line != end.line || selection.kind == SelectionKind::Lines {
+            if line != end.line || whole {
                 text.push('\n');
             }
             line_start = text.len();
