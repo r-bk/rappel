@@ -239,6 +239,32 @@ fn reads_a_boolean_or_a_name() {
     assert!(messages.contains(&"5:3: e takes #true, #false or auto".to_string()));
 }
 
+// Exercises a number that #false can turn off.
+// Simulates a setting given as a number in its range, as #false, as a
+// number out of its range, as #true and as a string.
+#[test]
+fn reads_a_number_or_false() {
+    // Read five settings, each as a number from 1 to 10 or #false.
+    let config = Config::parse(b"a 2.5\nb #false\nc 11\nd #true\ne \"5\"\n");
+    let root = config.root();
+    let limit = |key| {
+        root.setting(key)
+            .and_then(|value| value.number_or_false(1.0..=10.0))
+    };
+    // The number reads as itself, and #false as no number.
+    assert_eq!(limit("a"), Some(Some(2.5)));
+    assert_eq!(limit("b"), Some(None));
+    // A number out of the range, #true and a string are reported.
+    assert_eq!(limit("c"), None);
+    assert_eq!(limit("d"), None);
+    assert_eq!(limit("e"), None);
+    let messages = messages(&config);
+    for (line, key) in [(3, "c"), (4, "d"), (5, "e")] {
+        let message = format!("{line}:3: {key} takes a number from 1 to 10, or #false");
+        assert!(messages.contains(&message), "{messages:?}");
+    }
+}
+
 // Exercises a value that the caller parses.
 // Simulates a setting whose strings only its crate can check, given a
 // string that the crate accepts, one that it refuses, and a number.

@@ -251,6 +251,22 @@ impl<'a> Value<'a> {
         })
     }
 
+    pub fn number_or_false(&self, range: RangeInclusive<f64>) -> Option<Option<f64>> {
+        if self.entry.value().as_bool() == Some(false) {
+            return Some(None);
+        }
+        let number = match *self.entry.value() {
+            KdlValue::Integer(integer) => Some(integer as f64),
+            KdlValue::Float(float) => Some(float),
+            _ => None,
+        };
+        let number = number.filter(|number| range.contains(number));
+        number.map(Some).or_else(|| {
+            let (start, end) = range.into_inner();
+            self.reject(format!("a number from {start} to {end}, or #false"))
+        })
+    }
+
     pub fn percent(&self, range: RangeInclusive<f64>) -> Option<f64> {
         let percent = self.entry.value().as_string().and_then(percent);
         percent
