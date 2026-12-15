@@ -235,6 +235,7 @@ system-monitor {
 // below. switch-tab takes a tab from 1 to 99.
 keys {
     bind "Ctrl+Shift+C" { copy }
+    bind "Ctrl+Shift+L" { copy-last-output }
     bind "Ctrl+Shift+V" { paste }
     bind "Ctrl+Shift+T" { new-tab }
     bind "Ctrl+Shift+W" { close-tab }

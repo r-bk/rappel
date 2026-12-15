@@ -23,8 +23,9 @@ const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
 const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
 const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
 const PLACES: RangeInclusive<i64> = 1..=99;
-const ACTIONS: [(&str, Binding); 27] = [
+const ACTIONS: [(&str, Binding); 28] = [
     ("copy", Binding::Copy),
+    ("copy-last-output", Binding::CopyLastOutput),
     ("paste", Binding::Paste),
     ("new-tab", Binding::NewTab),
     ("close-tab", Binding::CloseTab),
@@ -52,8 +53,9 @@ const ACTIONS: [(&str, Binding); 27] = [
     ("search", Binding::Search),
     ("toggle-system-monitor", Binding::ToggleSystemMonitor),
 ];
-const DEFAULTS: [(&str, Binding); 36] = [
+const DEFAULTS: [(&str, Binding); 37] = [
     ("Ctrl+Shift+C", Binding::Copy),
+    ("Ctrl+Shift+L", Binding::CopyLastOutput),
     ("Ctrl+Shift+V", Binding::Paste),
     ("Ctrl+Shift+T", Binding::NewTab),
     ("Ctrl+Shift+W", Binding::CloseTab),
@@ -94,6 +96,7 @@ const DEFAULTS: [(&str, Binding); 36] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Binding {
     Copy,
+    CopyLastOutput,
     Paste,
     NewTab,
     CloseTab,
