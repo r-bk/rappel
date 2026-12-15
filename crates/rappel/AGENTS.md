@@ -489,6 +489,14 @@ The binary (vision 6.1): it wires the library crates together. The root
   mode; the wheel still scrolls the view. When `rappel-vt` ends copy
   mode on its own, as on a switch of screens, the main loop finds it in
   the next snapshot of the pane and forgets it.
+- `next-tab-that-needs-you`, Ctrl+Shift+A by default, orders the tabs
+  whose mark needs the user by its urgency (`Mark::urgency`), then by
+  their order, and switches to the first after the active tab in that
+  list, or to the first when the active tab is not in it
+  (`tab::next_needing`). It focuses the pane of that tab whose mark is
+  the most urgent, the focused one among those as urgent, else the first
+  (`Tab::neediest_pane`). Since showing a tab marks it seen, pressing it
+  again goes on to the next tab.
 - `toggle-system-monitor`, Ctrl+Shift+M by default, shows and hides the
   system monitor panel (`SystemMonitor` in `sysmon.rs`). The terminal
   gives the panel its room (`Frame::panel`) on the side that `side`

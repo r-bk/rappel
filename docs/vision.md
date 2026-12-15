@@ -172,7 +172,8 @@ Tabs behave like Guake's and look like Google Chrome's:
   button shows a figure-eight descender, which turns half a turn while the
   list shows. The list shows the tabs that need the user first, the most
   urgent first, and opens on the most urgent one
-  (`docs/plans/output-and-attention.md`). Later, a key goes to it.
+  (`docs/plans/output-and-attention.md`). A key goes to the next tab that
+  needs the user.
 - **Motion.** Opening, closing, reordering and resizing a tab animate, and
   so does the turn of the tab-list button, unless animations are off or
   reduced motion is on.

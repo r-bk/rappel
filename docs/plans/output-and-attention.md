@@ -544,7 +544,7 @@ these for later (2026-12-14):
 | 14. app: add copy mode                                     | done        |
 | 15. ui: order the tab list by urgency                      | done        |
 | 16. app: show the tabs that need you first in the tab list | done        |
-| 17. app: add next-tab-that-needs-you                       | not started |
+| 17. app: add next-tab-that-needs-you                       | done        |
 | 18. changelog: record each feature                         | not started |
 
 [semantic-prompts]: https://gitlab.freedesktop.org/Per_Bothner/specifications/-/blob/6b555699e41ab47ce210610d1a17cfc1662ec8d7/proposals/semantic-prompts.md
