@@ -1,6 +1,7 @@
 # Command output, quick pick and the tabs that need you
 
-Status: in progress, in one pull request (2026-12-15).
+Status: done. Step 11, opening a picked path in an editor, waits in
+Later (vision 21).
 
 ## Why
 
