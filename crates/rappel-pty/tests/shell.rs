@@ -1,6 +1,6 @@
 use std::{
     ffi::OsString,
-    fs::File,
+    fs::{self, File},
     os::{
         fd::{AsFd, BorrowedFd},
         unix::{fs::MetadataExt, process::ExitStatusExt},
@@ -66,6 +66,17 @@ fn type_line(shell: &Shell, line: &str) {
         );
         let n = shell.write(rest).unwrap();
         rest = &rest[n..];
+    }
+}
+
+// Waits until the process of the shell runs the given program, as its name
+// in /proc shows.
+fn wait_for_program(shell: &Shell, name: &str) {
+    let deadline = Instant::now() + TIMEOUT;
+    let comm = format!("/proc/{}/comm", shell.pid());
+    while fs::read_to_string(&comm).unwrap_or_default().trim_end() != name {
+        assert!(Instant::now() < deadline, "{name} did not start");
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -373,11 +384,14 @@ fn hanging_up_kills_a_shell_that_ignores_it() {
     let shell = spawn();
     type_line(&shell, "trap '' HUP; echo \"<$((1 + 1))>\"; exec sleep 100");
     expect(&shell, "<2>");
+    // The echo comes before the exec, and a shell hung up before it ends by
+    // itself, so wait until the process runs the sleep.
+    wait_for_program(&shell, "sleep");
     // Hang it up with 200 ms to exit: the sleep stays, so it is killed and
     // reaped.
     let started = Instant::now();
     let status = shell.hang_up(Duration::from_millis(200)).unwrap();
-    assert_eq!(status.signal(), Some(KILL));
+    assert_eq!(status.signal(), Some(KILL), "{status:?}");
     assert!(started.elapsed() >= Duration::from_millis(200));
 }
 
