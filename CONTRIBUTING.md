@@ -23,9 +23,7 @@ agents alike.
    software driver the GPU tests run on:
    `sudo apt install pkg-config libfreetype-dev libpipewire-0.3-dev
    libxkbcommon-dev libclang-dev mesa-vulkan-drivers`.
-7. In your clone, run `cargo xtask hooks`, and again whenever
-   `.githooks/pre-push` changes.
-8. Run `cargo xtask check`. It must pass before you push.
+7. Run `cargo xtask check` to reproduce locally what the CI checks.
 
 ## Harness
 
