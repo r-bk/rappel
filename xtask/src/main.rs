@@ -15,7 +15,6 @@ const FUZZ_LOCK: &str = "crates/rappel-vt/fuzz/Cargo.lock";
 const FUZZ_TARGET: &str = "terminal";
 const EXEMPT_DIRS: [&str; 2] = ["fixtures", "snapshots"];
 const ASCII_EXEMPT_FILES: [&str; 1] = ["THIRD_PARTY_NOTICES.md"];
-const HOOK: &str = ".githooks/pre-push";
 const DESKTOP_FILE: &str = "crates/rappel/data/io.rbk.rappel.desktop";
 const SERVICE_FILE: &str = "crates/rappel/data/dbus-1/io.rbk.rappel.service";
 const UNIT_FILE: &str = "crates/rappel/data/systemd/app-io.rbk.rappel.service";
@@ -28,13 +27,12 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let result = match args.as_slice() {
         [cmd] if cmd == "check" => check(),
-        [cmd] if cmd == "hooks" => hooks(),
         [cmd, filters @ ..] if cmd == "harness" => harness(filters),
         [cmd] if cmd == "install-dev" => install_dev(),
         [cmd] if cmd == "uninstall-dev" => uninstall_dev(),
         [cmd, options @ ..] if cmd == "fuzz" => fuzz(options),
         _ => Err(
-            "usage: cargo xtask <check|hooks|harness [filter...]|install-dev|uninstall-dev|fuzz [option...]>"
+            "usage: cargo xtask <check|harness [filter...]|install-dev|uninstall-dev|fuzz [option...]>"
                 .to_string(),
         ),
     };
@@ -50,7 +48,6 @@ fn main() -> ExitCode {
 fn check() -> Result<(), String> {
     let root = workspace_root();
     let files = repo_files(&root)?;
-    step("hook", || check_hook(&root))?;
     step("fmt", || {
         run(cargo(&root).args(["fmt", "--all", "--check"]))?;
         run(cargo(&root).args(["fmt", "--manifest-path", FUZZ_MANIFEST, "--check"]))
@@ -411,60 +408,6 @@ fn with_program(text: &str, key: &str, binary: &Path) -> Result<String, String> 
         })
         .collect();
     Ok(lines.join("\n") + "\n")
-}
-
-fn hooks() -> Result<(), String> {
-    let root = workspace_root();
-    let hooks_path = git_output(&root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
-    if !hooks_path.is_empty() {
-        return Err(format!(
-            "core.hooksPath is set to `{hooks_path}`, so git would not run the installed hook"
-        ));
-    }
-    let dest = installed_hook(&root)?;
-    if let Some(dir) = dest.parent() {
-        fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
-    }
-    fs::copy(root.join(HOOK), &dest).map_err(|err| format!("{}: {err}", dest.display()))?;
-    eprintln!("xtask: installed {}", dest.display());
-    Ok(())
-}
-
-fn check_hook(root: &Path) -> Result<(), String> {
-    let tracked = fs::read(root.join(HOOK)).map_err(|err| format!("{HOOK}: {err}"))?;
-    let installed = installed_hook(root)?;
-    match fs::read(&installed) {
-        Ok(bytes) if bytes == tracked => Ok(()),
-        Ok(_) => Err(format!(
-            "{} is out of date; run `cargo xtask hooks`",
-            installed.display()
-        )),
-        Err(err) if err.kind() == ErrorKind::NotFound => {
-            Err("the pre-push hook is not installed; run `cargo xtask hooks`".to_string())
-        }
-        Err(err) => Err(format!("{}: {err}", installed.display())),
-    }
-}
-
-fn installed_hook(root: &Path) -> Result<PathBuf, String> {
-    let common_dir = git_output(
-        root,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )?;
-    Ok(Path::new(&common_dir).join("hooks").join("pre-push"))
-}
-
-fn git_output(root: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|err| format!("cannot run git: {err}"))?;
-    if !output.status.success() {
-        return Err(format!("git {} failed: {}", args.join(" "), output.status));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 fn step(name: &str, f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {

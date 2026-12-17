@@ -1,6 +1,7 @@
 # Bootstrap: vision, working rules, local checks
 
-Status: done.
+Status: done. `docs/plans/ci.md` has since moved the check from a
+pre-push hook to a GitHub CI.
 
 ## Why
 

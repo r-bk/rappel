@@ -21,7 +21,6 @@ architecture and the roadmap.
 | `docs/keyboard.md`            | how rappel reads the keyboard, for beginners |
 | `docs/claude.md`              | what rappel does with Claude Code            |
 | `xtask/`                      | the check pipeline, run as `cargo xtask`     |
-| `.githooks/`                  | git hooks, enabled by `cargo xtask hooks`    |
 | `deny.toml`                   | dependency policy, checked by cargo-deny     |
 | `.github/CODEOWNERS`          | the default owner of every file              |
 | `.github/workflows/check.yml` | the CI, which runs `cargo xtask check`       |
@@ -42,26 +41,20 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
 ## Commands
 
 - `cargo xtask check` is the gate. The CI runs it on every pull request
-  and on every push to `main`, and the pre-push hook before every push.
-  It runs, in order:
-  1. a check that the installed pre-push hook is current
-  2. rustfmt check, of the fuzz crate too
-  3. ASCII scan
-  4. lint inheritance check
-  5. cargo-deny, on the fuzz crate too
-  6. a check that the fuzz crate locks the dependencies of `rappel-vt` at
+  and on every push to `main`. Run it locally to reproduce a failure. It
+  runs, in order:
+  1. rustfmt check, of the fuzz crate too
+  2. ASCII scan
+  3. lint inheritance check
+  4. cargo-deny, on the fuzz crate too
+  5. a check that the fuzz crate locks the dependencies of `rappel-vt` at
      the versions of `Cargo.lock`
-  7. clippy, with warnings as errors, with the default features and with
+  6. clippy, with warnings as errors, with the default features and with
      all of them, on the fuzz crate too, without libFuzzer
-  8. tests, with the default features and with all of them
+  7. tests, with the default features and with all of them
 
   Cargo runs with `--locked`, so a stale `Cargo.lock` fails the check rather
   than being rewritten.
-- `cargo xtask hooks` copies `.githooks/pre-push` into the repository's git
-  hooks directory. Run it once per clone, and again whenever the hook
-  changes; the check fails until you do. It copies rather than pointing
-  `core.hooksPath` at `.githooks`, so that checking out a branch never runs
-  hooks that branch brings along.
 - `cargo xtask harness [filter...]` runs the tests that start an isolated
   headless GNOME Shell through `rappel-harness`, in any crate, one test at
   a time. They are `#[ignore]`, so the check builds them but does not run
@@ -96,11 +89,6 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   imports from each crate. Run `cargo fmt` after it, because the check
   runs the pinned rustfmt.
 - `taplo fmt` formats the TOML files with the settings in `.taplo.toml`.
-- The hook accepts a push only of `HEAD` or of commits below it, which covers
-  a stack pushed from its top layer. It refuses a dirty tree, runs the
-  check, and refuses again if the tree or `HEAD` changed while the check
-  ran.
-- Never push with `--no-verify`.
 - Run one build at a time. `.cargo/config.toml` caps builds at 8 jobs;
   `CARGO_BUILD_JOBS` overrides it.
 - `.cargo/config.toml` aligns loops to 64 bytes in builds for x86_64
@@ -149,8 +137,8 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
 - Pull requests land by rebase only: `gh pr merge -r`, or
   `gh stack merge --rebase` for a stack. Merge commits and squash merges are
   disabled.
-- Before a merge, rebase the branch onto the current `main`, run the check
-  and push.
+- Before a merge, rebase the branch onto the current `main`, push, and
+  wait for the CI to pass.
 - A fix belongs in the commit that introduced the problem. Fold it in with
   `git commit --fixup=<commit>` and
   `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>`, then bring that
