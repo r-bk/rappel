@@ -1,4 +1,9 @@
-use std::{collections::HashMap, os::fd::OwnedFd, path::Path, path::PathBuf, thread};
+use std::{
+    collections::HashMap,
+    os::fd::OwnedFd,
+    path::{Path, PathBuf},
+    thread,
+};
 
 use rustix::fs::{FileType, Mode, OFlags};
 use zbus::{Connection, Fd, Variant};

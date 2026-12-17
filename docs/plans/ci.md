@@ -129,7 +129,7 @@ of `main`, so that a pull request merges only when it passed.
 | 3. ui: test the monitor column in Ubuntu Sans               | done    |
 | 4. github: run the check in a workflow                      | done    |
 | 5. xtask: remove the pre-push hook                          | done    |
-| 6. linux: coding: merge the std::path imports of the opener | planned |
+| 6. linux: coding: merge the std::path imports of the opener | done    |
 | 7. xtask: check that imports are merged by crate            | planned |
 | 8. xtask: check the format of the TOML files                | planned |
 | 9. github: configure Dependabot for the pinned actions      | planned |
