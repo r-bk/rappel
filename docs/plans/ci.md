@@ -1,6 +1,7 @@
 # GitHub CI
 
-Status: in progress.
+Status: done. Dependabot for the crates and the toolchain pin follows in
+pull requests of their own.
 
 ## Why
 
@@ -112,8 +113,8 @@ The steps are one pull request, a commit each, after this plan.
 
 ## Settings
 
-After the merge, the maintainer may require the `check` job in a ruleset
-of `main`, so that a pull request merges only when it passed.
+A ruleset of `main` requires a pull request and a passing `check` job on
+a branch that is up to date with `main`, and allows rebase merges alone.
 
 ## For later
 
