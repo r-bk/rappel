@@ -125,7 +125,7 @@ of `main`, so that a pull request merges only when it passed.
 | Step                                                        | State   |
 | ----------------------------------------------------------- | ------- |
 | 1. app: test the zsh script without the compinit of Ubuntu  | done    |
-| 2. pty: test the kill after a hangup once the sleep runs    | planned |
+| 2. pty: test the kill after a hangup once the sleep runs    | done    |
 | 3. ui: test the monitor column in Ubuntu Sans               | planned |
 | 4. github: run the check in a workflow                      | planned |
 | 5. xtask: remove the pre-push hook                          | planned |
