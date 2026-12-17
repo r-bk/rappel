@@ -47,6 +47,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.20.2,taplo@0.10.0
       - name: Run the check
         run: cargo xtask check
