@@ -7,7 +7,8 @@ agents alike.
 
 1. Install [rustup](https://rustup.rs/). The toolchain pinned in
    `rust-toolchain.toml` is installed on first use.
-2. Install cargo-deny: `cargo install --locked cargo-deny`.
+2. Install cargo-deny 0.20.2, the version of the CI:
+   `cargo install --locked cargo-deny@0.20.2`.
 3. Install taplo, which formats the TOML files:
    `cargo install --locked taplo-cli`.
 4. Install nightly rustfmt, which merges imports:
