@@ -35,8 +35,10 @@ jobs:
             fonts-noto-cjk fonts-powerline fonts-ubuntu libclang-dev libfontconfig1 \
             libfreetype-dev libpipewire-0.3-dev libvulkan1 libxkbcommon-dev \
             mesa-vulkan-drivers pkg-config zsh
-      - name: Install the toolchain
-        run: rustup toolchain install
+      - name: Install the toolchains
+        run: |
+          rustup toolchain install
+          rustup toolchain install nightly --profile minimal --component rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: |

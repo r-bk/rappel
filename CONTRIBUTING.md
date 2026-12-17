@@ -11,7 +11,8 @@ agents alike.
    `cargo install --locked cargo-deny@0.20.2`.
 3. Install taplo, which formats the TOML files:
    `cargo install --locked taplo-cli`.
-4. Install nightly rustfmt, which merges imports:
+4. Install nightly rustfmt, which merges imports and checks that they are
+   merged:
    `rustup toolchain install nightly --profile minimal --component rustfmt`.
 5. Install cargo-fuzz, which `cargo xtask fuzz` runs on that nightly
    toolchain, and g++, with which it builds libFuzzer:
