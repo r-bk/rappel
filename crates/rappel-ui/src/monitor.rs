@@ -1403,7 +1403,7 @@ mod tests {
     use std::rc::Rc;
 
     use rappel_sysmon::{Interface, Io, Program, Reading, Traffic};
-    use rappel_text::{Bitmap, Discovery, Format, RasterKind};
+    use rappel_text::{Bitmap, Discovery, FontQuery, Format, HintStyle, RasterKind, Slant, Weight};
     use rappel_vt::ColorScheme;
 
     use super::*;
@@ -1434,6 +1434,21 @@ mod tests {
         let fonts = Fonts::new(&FontSpec::new("sans", 11.0), raster).unwrap();
         let mono = Fonts::new(&FontSpec::new("monospace", 13.0), raster).unwrap();
         Some((fonts, mono))
+    }
+
+    fn ubuntu_sans() -> Option<Fonts> {
+        let query = FontQuery {
+            family: "Ubuntu Sans".to_owned(),
+            weight: Weight::REGULAR,
+            slant: Slant::Roman,
+            points: 11.0,
+            dpi: 96.0,
+            hint_style: HintStyle::Slight,
+        };
+        let found = Discovery::new().ok()?.best(&query).ok()?;
+        (found.candidate.family == query.family).then(|| {
+            Fonts::new(&FontSpec::new(&query.family, 11.0), RasterKind::default()).unwrap()
+        })
     }
 
     fn colors(scheme: ColorScheme) -> MonitorColors {
@@ -3170,11 +3185,19 @@ mod tests {
 
     // Exercises the column of every theme, compact or not.
     // Simulates the same samples in a panel as wide as a window of
-    // 1280 px, then in a column 240 px wide and 400 px tall; skipped when
-    // fontconfig is missing.
+    // 1280 px, then in a column 240 px wide and 400 px tall, in Ubuntu Sans,
+    // the font of Ubuntu's desktop; skipped when fontconfig or Ubuntu Sans
+    // is missing.
     #[test]
     fn keeps_the_text_of_every_theme_in_a_column() {
-        let Some((mut fonts, mut mono)) = fonts() else {
+        let Some((_, mut mono)) = fonts() else {
+            return;
+        };
+        // Lay the text out in Ubuntu Sans rather than in the default sans:
+        // the column fits its text with little room to spare, and the
+        // default sans of a machine can be wider.
+        let Some(mut fonts) = ubuntu_sans() else {
+            eprintln!("skipped: Ubuntu Sans is not installed");
             return;
         };
         let history = history(&[0.2, 0.5], &[], 8 * GIB);
