@@ -127,7 +127,7 @@ of `main`, so that a pull request merges only when it passed.
 | 1. app: test the zsh script without the compinit of Ubuntu  | done    |
 | 2. pty: test the kill after a hangup once the sleep runs    | done    |
 | 3. ui: test the monitor column in Ubuntu Sans               | done    |
-| 4. github: run the check in a workflow                      | planned |
+| 4. github: run the check in a workflow                      | done    |
 | 5. xtask: remove the pre-push hook                          | planned |
 | 6. linux: coding: merge the std::path imports of the opener | planned |
 | 7. xtask: check that imports are merged by crate            | planned |

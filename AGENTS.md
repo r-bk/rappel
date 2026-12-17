@@ -11,20 +11,21 @@ rappel is a GPU-accelerated modern drop-down terminal written in Rust.
 Read `docs/vision.md` before any change: it holds the vision, the
 architecture and the roadmap.
 
-| Path                 | What                                           |
-| -------------------- | ---------------------------------------------- |
-| `docs/vision.md`     | vision, architecture, roadmap                  |
-| `docs/adr/`          | architecture decision records                  |
-| `docs/plans/`        | work plans                                     |
-| `docs/sequences.md`  | the escape sequences that rappel handles       |
-| `docs/rendering.md`  | how rappel draws, for beginners                |
-| `docs/keyboard.md`   | how rappel reads the keyboard, for beginners   |
-| `docs/claude.md`     | what rappel does with Claude Code              |
-| `xtask/`             | the local check pipeline, run as `cargo xtask` |
-| `.githooks/`         | git hooks, enabled by `cargo xtask hooks`      |
-| `deny.toml`          | dependency policy, checked by cargo-deny       |
-| `.github/CODEOWNERS` | the default owner of every file                |
-| `CHANGELOG.md`       | what each release changes, for users           |
+| Path                          | What                                         |
+| ----------------------------- | -------------------------------------------- |
+| `docs/vision.md`              | vision, architecture, roadmap                |
+| `docs/adr/`                   | architecture decision records                |
+| `docs/plans/`                 | work plans                                   |
+| `docs/sequences.md`           | the escape sequences that rappel handles     |
+| `docs/rendering.md`           | how rappel draws, for beginners              |
+| `docs/keyboard.md`            | how rappel reads the keyboard, for beginners |
+| `docs/claude.md`              | what rappel does with Claude Code            |
+| `xtask/`                      | the check pipeline, run as `cargo xtask`     |
+| `.githooks/`                  | git hooks, enabled by `cargo xtask hooks`    |
+| `deny.toml`                   | dependency policy, checked by cargo-deny     |
+| `.github/CODEOWNERS`          | the default owner of every file              |
+| `.github/workflows/check.yml` | the CI, which runs `cargo xtask check`       |
+| `CHANGELOG.md`                | what each release changes, for users         |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
 in `crates/<name>/`. A crate gets its own `AGENTS.md` with its invariants
@@ -40,8 +41,9 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
 
 ## Commands
 
-- `cargo xtask check` is the gate. There is no CI, so run it before every
-  push. It runs, in order:
+- `cargo xtask check` is the gate. The CI runs it on every pull request
+  and on every push to `main`, and the pre-push hook before every push.
+  It runs, in order:
   1. a check that the installed pre-push hook is current
   2. rustfmt check, of the fuzz crate too
   3. ASCII scan
@@ -114,7 +116,7 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
 
 ## Definition of done
 
-- `cargo xtask check` passes.
+- `cargo xtask check` passes in the CI.
 - A behaviour change comes with tests.
 - A change of direction or architecture updates `docs/vision.md` in the same
   pull request. A contested decision gets an ADR.
