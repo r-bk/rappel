@@ -24,6 +24,7 @@ architecture and the roadmap.
 | `deny.toml`                   | dependency policy, checked by cargo-deny     |
 | `.github/CODEOWNERS`          | the default owner of every file              |
 | `.github/workflows/check.yml` | the CI, which runs `cargo xtask check`       |
+| `.github/dependabot.yml`      | weekly updates of the pinned actions         |
 | `CHANGELOG.md`                | what each release changes, for users         |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
@@ -270,10 +271,12 @@ The fast path skipped C1 controls inside UTF-8 sequences.
 - TOML files in taplo's layout, which wraps arrays at 80 columns
   ([options](https://taplo.tamasfe.dev/configuration/formatter-options.html)),
   with a 4-space indent.
-- No comments and no doc comments, with two exceptions:
+- No comments and no doc comments, with three exceptions:
   - Tests: every test case says what it exercises and what it simulates,
     and the steps inside it say what each one does.
   - `// SAFETY:` on every unsafe block.
+  - The release of an action after its pinned SHA in a workflow, such as
+    `# v7.0.1`, which Dependabot updates together with the SHA.
 - ASCII only, in code, docs and commit messages. Write non-ASCII test data
   as `\u{..}` escapes, or put it in files under a `fixtures/` directory.
   insta snapshots under `snapshots/` are exempt too, and so is

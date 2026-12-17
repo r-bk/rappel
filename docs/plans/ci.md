@@ -132,4 +132,4 @@ of `main`, so that a pull request merges only when it passed.
 | 6. linux: coding: merge the std::path imports of the opener | done    |
 | 7. xtask: check that imports are merged by crate            | done    |
 | 8. xtask: check the format of the TOML files                | done    |
-| 9. github: configure Dependabot for the pinned actions      | planned |
+| 9. github: configure Dependabot for the pinned actions      | done    |
