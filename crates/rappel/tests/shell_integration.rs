@@ -220,6 +220,9 @@ fn zsh_sends_the_marks_with_the_script() {
         return;
     };
     let home = home("shell-integration-zsh");
+    // Skip the compinit of Ubuntu's global zshrc, which stops to ask about
+    // insecure directories on some machines, as that zshrc says to.
+    fs::write(home.join(".zshenv"), "skip_global_compinit=1\n").unwrap();
     let rc = "PS1='$ '\n[ \"$TERM_PROGRAM\" = rappel ] && command -v rappel >/dev/null &&\n    source <(rappel shell-integration zsh)\n";
     fs::write(home.join(".zshrc"), rc).unwrap();
     let mut session = Session::start(&zsh, &home, &[("ZDOTDIR", &home)]);
