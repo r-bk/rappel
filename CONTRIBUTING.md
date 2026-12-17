@@ -9,8 +9,8 @@ agents alike.
    `rust-toolchain.toml` is installed on first use.
 2. Install cargo-deny 0.20.2, the version of the CI:
    `cargo install --locked cargo-deny@0.20.2`.
-3. Install taplo, which formats the TOML files:
-   `cargo install --locked taplo-cli`.
+3. Install taplo 0.10.0, the version of the CI, which formats and checks
+   the TOML files: `cargo install --locked taplo-cli@0.10.0`.
 4. Install nightly rustfmt, which merges imports and checks that they are
    merged:
    `rustup toolchain install nightly --profile minimal --component rustfmt`.

@@ -53,6 +53,7 @@ fn check() -> Result<(), String> {
         run(cargo(&root).args(["fmt", "--manifest-path", FUZZ_MANIFEST, "--check"]))
     })?;
     step("imports", || check_imports(&root))?;
+    step("toml", || check_toml(&root, &files))?;
     step("ascii", || check_ascii(&root, &files))?;
     step("lints", || check_lints(&root, &files))?;
     step("deny", || run_deny(&root))?;
@@ -602,6 +603,36 @@ fn check_imports(root: &Path) -> Result<(), String> {
     run(nightly_cargo(root)
         .args(["fmt", "--manifest-path", FUZZ_MANIFEST, "--check"])
         .args(merge))
+}
+
+fn check_toml(root: &Path, files: &[PathBuf]) -> Result<(), String> {
+    let installed = Command::new("taplo")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !installed {
+        return Err("taplo is not installed; run `cargo install --locked taplo-cli`".to_string());
+    }
+    let status = Command::new("taplo")
+        .current_dir(root)
+        .env("RUST_LOG", "warn")
+        .args(["fmt", "--check"])
+        .args(toml_files(files).filter(|file| root.join(file).is_file()))
+        .status()
+        .map_err(|err| format!("cannot run taplo: {err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("run `taplo fmt` to format the TOML files".to_string())
+    }
+}
+
+fn toml_files(files: &[PathBuf]) -> impl Iterator<Item = &PathBuf> {
+    files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|ext| ext == "toml") && !is_exempt(file))
 }
 
 fn run_deny(root: &Path) -> Result<(), String> {
@@ -1246,6 +1277,28 @@ version = \"2.8.3\"
         assert!(!is_exempt(Path::new("crates/a/src/lib.rs")));
         assert!(is_ascii_exempt(Path::new("THIRD_PARTY_NOTICES.md")));
         assert!(!is_ascii_exempt(Path::new("docs/THIRD_PARTY_NOTICES.md")));
+    }
+
+    // Exercises the choice of the files that taplo checks.
+    // Simulates a repository with manifests, the settings of taplo, a TOML
+    // file among the fixtures of a test, and files of other kinds.
+    #[test]
+    fn picks_the_toml_files_outside_fixtures() {
+        let files: Vec<PathBuf> = [
+            ".taplo.toml",
+            "Cargo.toml",
+            "crates/a/tests/fixtures/broken.toml",
+            "crates/a/src/lib.rs",
+            "docs/toml.md",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        // Only the settings and the manifest outside the fixtures remain.
+        assert_eq!(
+            toml_files(&files).collect::<Vec<_>>(),
+            [&files[0], &files[1]]
+        );
     }
 
     // Plain ASCII text has no findings.
