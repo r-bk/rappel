@@ -52,6 +52,7 @@ fn check() -> Result<(), String> {
         run(cargo(&root).args(["fmt", "--all", "--check"]))?;
         run(cargo(&root).args(["fmt", "--manifest-path", FUZZ_MANIFEST, "--check"]))
     })?;
+    step("imports", || check_imports(&root))?;
     step("ascii", || check_ascii(&root, &files))?;
     step("lints", || check_lints(&root, &files))?;
     step("deny", || run_deny(&root))?;
@@ -578,6 +579,29 @@ fn forbids_unsafe_code(manifest: &str) -> bool {
         }
     }
     inherits || (own_workspace && forbids)
+}
+
+fn check_imports(root: &Path) -> Result<(), String> {
+    let installed = nightly_cargo(root)
+        .args(["fmt", "--version"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !installed {
+        return Err(
+            "nightly rustfmt is not installed; run `rustup toolchain install nightly \
+             --profile minimal --component rustfmt`"
+                .to_string(),
+        );
+    }
+    let merge = ["--", "--config", "imports_granularity=Crate"];
+    run(nightly_cargo(root)
+        .args(["fmt", "--all", "--check"])
+        .args(merge))?;
+    run(nightly_cargo(root)
+        .args(["fmt", "--manifest-path", FUZZ_MANIFEST, "--check"])
+        .args(merge))
 }
 
 fn run_deny(root: &Path) -> Result<(), String> {

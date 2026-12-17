@@ -44,14 +44,16 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   and on every push to `main`. Run it locally to reproduce a failure. It
   runs, in order:
   1. rustfmt check, of the fuzz crate too
-  2. ASCII scan
-  3. lint inheritance check
-  4. cargo-deny, on the fuzz crate too
-  5. a check that the fuzz crate locks the dependencies of `rappel-vt` at
+  2. a check with nightly rustfmt that the imports from each crate are
+     merged, of the fuzz crate too
+  3. ASCII scan
+  4. lint inheritance check
+  5. cargo-deny, on the fuzz crate too
+  6. a check that the fuzz crate locks the dependencies of `rappel-vt` at
      the versions of `Cargo.lock`
-  6. clippy, with warnings as errors, with the default features and with
+  7. clippy, with warnings as errors, with the default features and with
      all of them, on the fuzz crate too, without libFuzzer
-  7. tests, with the default features and with all of them
+  8. tests, with the default features and with all of them
 
   Cargo runs with `--locked`, so a stale `Cargo.lock` fails the check rather
   than being rewritten.
@@ -100,7 +102,7 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   ([config](https://doc.rust-lang.org/cargo/reference/config.html#buildrustflags)).
 - The toolchain is pinned to an exact release in `rust-toolchain.toml`.
   Moving the pin is a commit of its own. Nightly is used only for fuzzing
-  and for merging imports.
+  and for merging imports and checking that they are merged.
 
 ## Definition of done
 
