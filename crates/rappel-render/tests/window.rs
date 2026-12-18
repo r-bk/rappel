@@ -1,3 +1,5 @@
+mod common;
+
 use std::{
     fs::File,
     os::unix::{fs::FileExt, net::UnixStream},
@@ -464,6 +466,7 @@ fn scene(width: u32, height: u32, glyphs: &[Glyph]) -> Scene<'_> {
 // background, shown by a compositor that reads it from shared memory.
 #[test]
 fn presents_what_it_draws_offscreen() {
+    let _gpu = common::lock_gpu();
     // Make a renderer for a window of the in-process compositor.
     let (compositor, _queue, window) = window();
     let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
@@ -488,6 +491,7 @@ fn presents_what_it_draws_offscreen() {
 // does.
 #[test]
 fn damages_only_what_changed() {
+    let _gpu = common::lock_gpu();
     let (compositor, _queue, window) = window();
     let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
     let mut offscreen = Renderer::new(options()).unwrap();
@@ -524,6 +528,7 @@ fn damages_only_what_changed() {
 // Simulates a user who sets damage-regions #false, and then #true.
 #[test]
 fn damages_the_whole_frame_without_damage_regions() {
+    let _gpu = common::lock_gpu();
     let (compositor, _queue, window) = window();
     let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
     let glyphs = glyphs(64, 32, &bitmaps());
@@ -550,6 +555,7 @@ fn damages_the_whole_frame_without_damage_regions() {
 // Simulates the band moving to a monitor of another size.
 #[test]
 fn follows_the_size_of_the_scene() {
+    let _gpu = common::lock_gpu();
     let (compositor, _queue, window) = window();
     let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
     let mut offscreen = Renderer::new(options()).unwrap();
@@ -570,6 +576,7 @@ fn follows_the_size_of_the_scene() {
 // largest texture.
 #[test]
 fn refuses_scenes_it_cannot_present() {
+    let _gpu = common::lock_gpu();
     let (_compositor, _queue, window) = window();
     let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
     // A zero-sized scene is an error, not a crash.
@@ -596,6 +603,7 @@ fn refuses_scenes_it_cannot_present() {
 // Simulates GNOME Shell restarting or crashing under the band.
 #[test]
 fn reports_a_lost_surface() {
+    let _gpu = common::lock_gpu();
     let (compositor, _queue, window) = window();
     let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
     // Close the compositor's end of the connection.

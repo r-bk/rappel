@@ -162,6 +162,18 @@ add to it.
   does not depend on the machine's GPU. They compare the GPU's output with the
   same blend computed on the CPU. Window tests present to an in-process
   Wayland compositor and compare what it receives with the offscreen frame.
+- A test that uses the GPU starts with `let _gpu = common::lock_gpu();`
+  from `tests/common/mod.rs`, or with `let _gpu = lock_gpu();` in the unit
+  tests of `src/gpu.rs`, so that the tests of a binary use the GPU one at a
+  time. The guard is named, since `let _` would drop it at once. The Vulkan
+  loader of Ubuntu 26.04 walks its list of devices under another lock than
+  the one that `vkCreateDevice` and `vkDestroyDevice` take, so a test that
+  loads the functions of its device or makes a swapchain while another test
+  destroys its device reads a freed device and crashes
+  ([LP #2175727](https://bugs.launchpad.net/ubuntu/+source/vulkan-loader/+bug/2175727)).
+  Upstream fixed the loader
+  ([#1866](https://github.com/KhronosGroup/Vulkan-Loader/pull/1866)). Remove
+  the lock once the loader of Ubuntu 26.04 has the fix.
 - A window presents each frame with the regions that changed since the
   last scene it got, and draws the frame whole all the same:
   - the box of what a row draws, clipped to its terminal, where the row
