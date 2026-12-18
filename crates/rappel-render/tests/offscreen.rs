@@ -1,3 +1,5 @@
+mod common;
+
 use std::{f64::consts::PI, ops::Range, path::Path, rc::Rc};
 
 use rappel_render::{Correction, Frame, Painter, Renderer, RendererOptions, errors::kind::*};
@@ -865,6 +867,7 @@ fn assert_blended(frame: &Frame, scene: &Scene, blend: &Blend) {
 // on lavapipe, compared with the same blend computed on the CPU.
 #[test]
 fn draws_grayscale_text_like_the_reference() {
+    let _gpu = common::lock_gpu();
     // Draw a few letters.
     let bitmaps = bitmaps("Ag|", Antialias::Gray);
     let drawing = drawing(line(&bitmaps, 4, WHITE), DARK);
@@ -877,6 +880,7 @@ fn draws_grayscale_text_like_the_reference() {
 // Simulates Guake's white subpixel text on an opaque dark background.
 #[test]
 fn draws_subpixel_text_like_the_reference() {
+    let _gpu = common::lock_gpu();
     // lavapipe offers dual-source blending.
     let mut renderer = renderer();
     assert!(renderer.draws_subpixel());
@@ -893,6 +897,7 @@ fn draws_subpixel_text_like_the_reference() {
 // shows swapped channels or a missed premultiplication.
 #[test]
 fn draws_colored_and_translucent_text() {
+    let _gpu = common::lock_gpu();
     let green = Rgba::opaque(0x4e, 0x9a, 0x06);
     let faded = Rgba {
         r: 0xc4,
@@ -917,6 +922,7 @@ fn draws_colored_and_translucent_text() {
 // blends into the window's premultiplied pixels, alpha included.
 #[test]
 fn keeps_subpixel_text_over_a_translucent_background() {
+    let _gpu = common::lock_gpu();
     // Draw the letters over a background at 73 percent opacity.
     let bitmaps = bitmaps("Ag|", Antialias::Subpixel(SubpixelOrder::Rgb));
     let background = Rgba {
@@ -944,6 +950,7 @@ fn keeps_subpixel_text_over_a_translucent_background() {
 // computed on the CPU.
 #[test]
 fn corrects_contrast_and_gamma_like_the_reference() {
+    let _gpu = common::lock_gpu();
     let dark_glass = Rgba {
         r: 0,
         g: 0,
@@ -993,6 +1000,7 @@ fn corrects_contrast_and_gamma_like_the_reference() {
 // Simulates a gamma past the end of DirectWrite's table.
 #[test]
 fn refuses_a_correction_out_of_range() {
+    let _gpu = common::lock_gpu();
     // The renderer is not created.
     let options = RendererOptions {
         software: true,
@@ -1010,6 +1018,7 @@ fn refuses_a_correction_out_of_range() {
 // must blend in scene order as cairo blends them.
 #[test]
 fn keeps_scene_order_across_formats() {
+    let _gpu = common::lock_gpu();
     // A grayscale A, a subpixel A on top of it, and a grayscale A again.
     let gray = bitmaps("A", Antialias::Gray);
     let lcd = bitmaps("A", Antialias::Subpixel(SubpixelOrder::Rgb));
@@ -1030,6 +1039,7 @@ fn keeps_scene_order_across_formats() {
 // percent, under a grayscale glyph, and over a background at 73 percent.
 #[test]
 fn draws_color_glyphs_in_their_own_colors() {
+    let _gpu = common::lock_gpu();
     // A square of colors whose alpha falls off toward its right edge.
     let emoji = color_square(8, |x, y| {
         let alpha = 255 - 30 * x;
@@ -1065,6 +1075,7 @@ fn draws_color_glyphs_in_their_own_colors() {
 // Simulates a line scrolled partly out of view and the space glyph.
 #[test]
 fn clips_glyphs_at_the_edges() {
+    let _gpu = common::lock_gpu();
     // Letters cut by the left, top and right edges, and an empty bitmap.
     let bitmaps = bitmaps("Ag|", Antialias::Gray);
     let empty = Rc::new(Bitmap::empty(Format::Gray));
@@ -1097,6 +1108,7 @@ fn clips_glyphs_at_the_edges() {
 // background.
 #[test]
 fn draws_cell_backgrounds_under_the_glyphs() {
+    let _gpu = common::lock_gpu();
     let red = Rgba::opaque(0xcc, 0x66, 0x66);
     let blue = Rgba {
         r: 0x81,
@@ -1141,6 +1153,7 @@ fn draws_cell_backgrounds_under_the_glyphs() {
 // background, under a letter.
 #[test]
 fn draws_the_corners_of_a_row_under_the_glyphs() {
+    let _gpu = common::lock_gpu();
     let red = Rgba::opaque(0xcc, 0x66, 0x66);
     let glass = Rgba {
         r: 0,
@@ -1194,6 +1207,7 @@ fn draws_the_corners_of_a_row_under_the_glyphs() {
 // across the top, over a dark background.
 #[test]
 fn draws_the_rings_of_a_row() {
+    let _gpu = common::lock_gpu();
     let red = Rgba::opaque(0xcc, 0x66, 0x66);
     let ring = |x, size, thickness, (start, sweep), color| Ring {
         x,
@@ -1235,6 +1249,7 @@ fn draws_the_rings_of_a_row() {
 // opaque one and a faint one of each style, under letters with descenders.
 #[test]
 fn draws_decorations_over_the_glyphs() {
+    let _gpu = common::lock_gpu();
     let faint = Rgba {
         r: 0xb5,
         g: 0xbd,
@@ -1282,6 +1297,7 @@ fn draws_decorations_over_the_glyphs() {
 // rather than from the reference.
 #[test]
 fn draws_the_patterns_of_the_lines() {
+    let _gpu = common::lock_gpu();
     let mut drawing = drawing(Vec::new(), BLACK);
     drawing.decorations = vec![
         underline(0, 0, (10, 1), 1, LineStyle::Dotted),
@@ -1310,6 +1326,7 @@ fn draws_the_patterns_of_the_lines() {
 // window without the focus around another letter.
 #[test]
 fn draws_cursor_shapes_over_the_decorations() {
+    let _gpu = common::lock_gpu();
     let cursor = Rgba::opaque(0xc5, 0xc8, 0xc6);
     let green = Rgba::opaque(0x4e, 0x9a, 0x06);
     // Draw two letters, the first one underlined in green.
@@ -1339,6 +1356,7 @@ fn draws_cursor_shapes_over_the_decorations() {
 // placed in the frame.
 #[test]
 fn draws_each_row_from_its_top() {
+    let _gpu = common::lock_gpu();
     let bitmaps = bitmaps("Ag", Antialias::Gray);
     let mut drawing = drawing(line(&bitmaps, 4, WHITE), DARK);
     drawing.glyphs.iter_mut().for_each(|glyph| glyph.y -= 10);
@@ -1366,6 +1384,7 @@ fn draws_each_row_from_its_top() {
 // every color, the background included, without placing a row again.
 #[test]
 fn fades_the_whole_scene_by_its_opacity() {
+    let _gpu = common::lock_gpu();
     let keys = keys(4);
     let mut glyphs = line(&bitmaps("Ag", Antialias::Gray), 4, WHITE);
     glyphs.extend(line(
@@ -1406,6 +1425,7 @@ fn fades_the_whole_scene_by_its_opacity() {
 // row does not take, while the damaged second row takes them.
 #[test]
 fn keeps_the_rows_that_are_not_damaged() {
+    let _gpu = common::lock_gpu();
     let red = Rgba::opaque(0xcc, 0x66, 0x66);
     let green = Rgba::opaque(0x4e, 0x9a, 0x06);
     let keys = keys(2);
@@ -1442,6 +1462,7 @@ fn keeps_the_rows_that_are_not_damaged() {
 // third, so that it draws ranges of both buffers placed in two frames.
 #[test]
 fn keeps_rows_of_both_formats() {
+    let _gpu = common::lock_gpu();
     let keys = keys(2);
     let letters = |antialias, color| {
         let mut glyphs = line(&bitmaps("Ag", antialias), 4, color);
@@ -1486,6 +1507,7 @@ fn keeps_rows_of_both_formats() {
 // replace its table of tops and the bind groups that point to it.
 #[test]
 fn keeps_more_rows_than_the_first_table_of_tops() {
+    let _gpu = common::lock_gpu();
     let rows = |damaged, down| -> Vec<Content> {
         (0..300u64)
             .map(|i| Content {
@@ -1517,6 +1539,7 @@ fn keeps_more_rows_than_the_first_table_of_tops() {
 // first row alone, not damaged.
 #[test]
 fn places_every_row_again_after_a_failed_frame() {
+    let _gpu = common::lock_gpu();
     let red = Rgba::opaque(0xcc, 0x66, 0x66);
     let key = keys(1)[0];
     let letter = square(12, |x, y| (x * 20 + y) as u8);
@@ -1546,6 +1569,7 @@ fn places_every_row_again_after_a_failed_frame() {
 // rows come with other colors, which they do not take.
 #[test]
 fn moves_kept_rows_to_their_new_tops() {
+    let _gpu = common::lock_gpu();
     let colors = [
         Rgba::opaque(0xcc, 0x66, 0x66),
         Rgba::opaque(0x4e, 0x9a, 0x06),
@@ -1580,6 +1604,7 @@ fn moves_kept_rows_to_their_new_tops() {
 // with other colors, which they do not take.
 #[test]
 fn moves_kept_rows_by_the_offset_and_clips_them_to_the_area() {
+    let _gpu = common::lock_gpu();
     let colors = [
         Rgba::opaque(0xcc, 0x66, 0x66),
         Rgba::opaque(0x4e, 0x9a, 0x06),
@@ -1644,6 +1669,7 @@ fn moves_kept_rows_by_the_offset_and_clips_them_to_the_area() {
 // comes with other colors, which kept rows do not take.
 #[test]
 fn draws_each_terminal_in_its_own_area_with_its_own_rows() {
+    let _gpu = common::lock_gpu();
     let left = [
         Rgba::opaque(0xcc, 0x66, 0x66),
         Rgba::opaque(0x4e, 0x9a, 0x06),
@@ -1713,6 +1739,7 @@ fn draws_each_terminal_in_its_own_area_with_its_own_rows() {
 // while it was hidden.
 #[test]
 fn draws_a_terminal_that_comes_back_with_its_own_rows() {
+    let _gpu = common::lock_gpu();
     let colors = [
         Rgba::opaque(0xcc, 0x66, 0x66),
         Rgba::opaque(0x4e, 0x9a, 0x06),
@@ -1757,6 +1784,7 @@ fn draws_a_terminal_that_comes_back_with_its_own_rows() {
 // terminal.
 #[test]
 fn draws_strips_where_they_are_over_the_whole_frame() {
+    let _gpu = common::lock_gpu();
     let colors = [
         Rgba::opaque(0xcc, 0x66, 0x66),
         Rgba::opaque(0x4e, 0x9a, 0x06),
@@ -1830,6 +1858,7 @@ fn draws_strips_where_they_are_over_the_whole_frame() {
 // frame keeps every row; then the body grows and goes away.
 #[test]
 fn draws_the_background_only_inside_the_body() {
+    let _gpu = common::lock_gpu();
     let body = Area {
         x: 8,
         y: 8,
@@ -1902,6 +1931,7 @@ fn draws_the_background_only_inside_the_body() {
 // without a key may take the atlas space that the first one had.
 #[test]
 fn places_rows_with_glyphs_without_a_key_on_every_frame() {
+    let _gpu = common::lock_gpu();
     let block = square(10, |x, y| (x * 20 + y * 3) as u8);
     let other = square(10, |x, y| 255 - (x * 7 + y * 11) as u8);
     let mut renderer = renderer();
@@ -1921,6 +1951,7 @@ fn places_rows_with_glyphs_without_a_key_on_every_frame() {
 // places every row again in larger ones.
 #[test]
 fn places_every_row_again_when_its_buffers_are_full() {
+    let _gpu = common::lock_gpu();
     let mut renderer = renderer();
     let top = || content(1, 0, Rgba::opaque(0xcc, 0x66, 0x66), Vec::new());
     for frame in 0..12u8 {
@@ -1949,6 +1980,7 @@ fn places_every_row_again_when_its_buffers_are_full() {
 // both.
 #[test]
 fn places_strips_again_with_the_rows_in_larger_buffers() {
+    let _gpu = common::lock_gpu();
     let mut renderer = renderer();
     let top = || content(1, 16, Rgba::opaque(0xcc, 0x66, 0x66), Vec::new());
     let strip = |fills: Vec<Rect>| Content {
@@ -1998,6 +2030,7 @@ fn places_strips_again_with_the_rows_in_larger_buffers() {
 // holds, so that some frames must evict glyphs.
 #[test]
 fn keeps_the_glyphs_of_kept_rows_when_the_atlas_is_full() {
+    let _gpu = common::lock_gpu();
     let keys = keys(41);
     let letter = square(12, |x, y| (x * 20 + y) as u8);
     let large: Vec<Rc<Bitmap>> = (0..40)
@@ -2022,6 +2055,7 @@ fn keeps_the_glyphs_of_kept_rows_when_the_atlas_is_full() {
 // frame that gives that row twice, the second time higher.
 #[test]
 fn draws_only_the_rows_of_the_scene() {
+    let _gpu = common::lock_gpu();
     let red = Rgba::opaque(0xcc, 0x66, 0x66);
     let green = Rgba::opaque(0x4e, 0x9a, 0x06);
     let mut renderer = renderer();
@@ -2053,6 +2087,7 @@ fn draws_only_the_rows_of_the_scene() {
 // the bytes of the first frame.
 #[test]
 fn uploads_only_the_glyphs_missing_from_the_atlas() {
+    let _gpu = common::lock_gpu();
     let key = keys(1)[0];
     let firsts = [
         square(12, |x, y| (x * 20 + y) as u8),
@@ -2091,6 +2126,7 @@ fn uploads_only_the_glyphs_missing_from_the_atlas() {
 // last glyph and the first one.
 #[test]
 fn uploads_an_evicted_glyph_again() {
+    let _gpu = common::lock_gpu();
     let keys = keys(40);
     let glyphs: Vec<Rc<Bitmap>> = (0..40)
         .map(|i| square(200, move |x, y| ((i * 5 + x + y) % 256) as u8))
@@ -2130,6 +2166,7 @@ fn uploads_an_evicted_glyph_again() {
 // subpixel glyphs are placed again when the grayscale atlas grows.
 #[test]
 fn grows_the_atlas_for_a_frame_that_fills_it() {
+    let _gpu = common::lock_gpu();
     let keys = keys(41);
     let lcd = lcd_square(8, |x, y| (x * 9 + y * 5) as u8);
     let glyphs: Vec<Rc<Bitmap>> = (0..40)
@@ -2166,6 +2203,7 @@ fn grows_the_atlas_for_a_frame_that_fills_it() {
 // atlas holds, a glyph wider than that atlas, and then ordinary text.
 #[test]
 fn reports_a_full_atlas() {
+    let _gpu = common::lock_gpu();
     let large: Vec<Rc<Bitmap>> = (0..17).map(|i| square(1000, move |_, _| i)).collect();
     let wide = Rc::new(Bitmap {
         format: Format::Gray,
@@ -2198,6 +2236,7 @@ fn reports_a_full_atlas() {
 // largest texture.
 #[test]
 fn refuses_scenes_it_cannot_draw() {
+    let _gpu = common::lock_gpu();
     let mut renderer = renderer();
     // A zero-sized scene is an error, not a crash.
     let empty = Scene {
@@ -2223,6 +2262,7 @@ fn refuses_scenes_it_cannot_draw() {
 // Simulates a band across a 2560 px wide monitor.
 #[test]
 fn draws_a_scene_as_wide_as_a_monitor() {
+    let _gpu = common::lock_gpu();
     let mut renderer = renderer();
     let bitmaps = bitmaps("A", Antialias::Gray);
     let drawing = Drawing {
@@ -2242,6 +2282,7 @@ fn draws_a_scene_as_wide_as_a_monitor() {
 // another size, as after a resize.
 #[test]
 fn draws_the_frame_smaller_around_its_middle_at_a_zoom() {
+    let _gpu = common::lock_gpu();
     let mut renderer = renderer();
     let green = Rgba::opaque(0, 255, 0);
     let blue = Rgba::opaque(0, 0, 255);
@@ -2377,6 +2418,7 @@ fn tiled(fills: &[Rect]) -> Scene<'_> {
 // square corners.
 #[test]
 fn draws_the_frame_of_a_window() {
+    let _gpu = common::lock_gpu();
     let fills = [rect(12, 0, (40, 4), LIGHT), rect(12, 16, (40, 4), LIGHT)];
     let scene = framed(&fills);
     let mut renderer = renderer();
@@ -2451,6 +2493,7 @@ fn paints_the_frame_of_a_window_on_the_cpu_like_the_reference() {
 // and whose row fills its box and holds a glyph.
 #[test]
 fn draws_a_popup_over_the_strips_with_its_shadow() {
+    let _gpu = common::lock_gpu();
     let area = Area {
         x: 16,
         y: 10,
@@ -2608,6 +2651,7 @@ fn joined(series: &[&[f32]]) -> (Vec<f32>, Vec<Range<usize>>) {
 // full opacity and faded.
 #[test]
 fn draws_graphs_as_areas_like_the_reference() {
+    let _gpu = common::lock_gpu();
     let cpu_samples = [0.1, 0.35, 0.8, 0.95, 0.6, 0.72, 0.4];
     let received = [0.2, 0.9, 0.5, 0.05];
     let sent = [0.6, 0.1, 0.3, 0.0];
@@ -2653,6 +2697,7 @@ fn draws_graphs_as_areas_like_the_reference() {
 // grows down from the top.
 #[test]
 fn draws_an_area_under_its_line() {
+    let _gpu = common::lock_gpu();
     let half = [0.5; 3];
     let full = [1.0; 3];
     let quarter = [0.25; 3];
@@ -2725,6 +2770,7 @@ fn draws_an_area_under_its_line() {
 // reference.
 #[test]
 fn clips_a_graph_to_a_rounded_box() {
+    let _gpu = common::lock_gpu();
     let full = [1.0; 3];
     let solid = GraphStyle::Area {
         span: 3,
@@ -2787,6 +2833,7 @@ fn clips_a_graph_to_a_rounded_box() {
 // draws them in that order.
 #[test]
 fn draws_graphs_between_the_fills_and_the_glyphs() {
+    let _gpu = common::lock_gpu();
     let samples = [0.2, 0.3, 0.25, 0.2];
     let card = Rgba::opaque(0x24, 0x24, 0x28);
     let fills = [rect(0, 0, (WIDTH, HEIGHT), card)];
@@ -2815,6 +2862,7 @@ fn draws_graphs_between_the_fills_and_the_glyphs() {
 // cells.
 #[test]
 fn draws_samples_out_of_range_as_the_nearest_share() {
+    let _gpu = common::lock_gpu();
     let cells = GraphStyle::Cells {
         cell_width: 3,
         cell_height: 2,
@@ -2847,6 +2895,7 @@ fn draws_samples_out_of_range_as_the_nearest_share() {
 // the first frame placed them.
 #[test]
 fn keeps_the_samples_of_kept_rows() {
+    let _gpu = common::lock_gpu();
     let older = [0.2, 0.6, 0.4, 0.8];
     let newer = [0.6, 0.4, 0.8, 0.3];
     let other = [0.9, 0.1, 0.5];
@@ -2877,6 +2926,7 @@ fn keeps_the_samples_of_kept_rows() {
 // buffers of the same size, while the other row keeps its samples.
 #[test]
 fn places_graphs_again_on_every_sample() {
+    let _gpu = common::lock_gpu();
     let still: Vec<f32> = (0..10).map(|i| i as f32 / 10.0).collect();
     let series: Vec<f32> = (0..640).map(|i| ((i * 37) % 101) as f32 / 100.0).collect();
     let kept = [graph((2, 2, 40, 10), 0..10, 10, BLUE)];
@@ -2905,6 +2955,7 @@ fn places_graphs_again_on_every_sample() {
 // next frame that keeps it.
 #[test]
 fn draws_more_samples_than_the_first_buffer_holds() {
+    let _gpu = common::lock_gpu();
     let samples: Vec<f32> = (0..600).map(|i| ((i * 37) % 101) as f32 / 100.0).collect();
     let graphs = [
         graph((0, 0, 30, 20), 0..600, 600, TEAL),
@@ -2931,6 +2982,7 @@ fn draws_more_samples_than_the_first_buffer_holds() {
 // opacity and faded.
 #[test]
 fn draws_graphs_as_cells_like_the_reference() {
+    let _gpu = common::lock_gpu();
     let cells = |lit_above_zero| GraphStyle::Cells {
         cell_width: 3,
         cell_height: 2,
@@ -2975,6 +3027,7 @@ fn draws_graphs_as_cells_like_the_reference() {
 // in a graph that grows down from the top.
 #[test]
 fn lights_the_lowest_cell_of_every_sample_above_zero() {
+    let _gpu = common::lock_gpu();
     let trickle = [0.6, -0.5, f32::NAN, 0.0, 0.01];
     let cells = |lit_above_zero| GraphStyle::Cells {
         cell_width: 3,
@@ -3026,6 +3079,7 @@ fn lights_the_lowest_cell_of_every_sample_above_zero() {
 // a graph that grows down from the top.
 #[test]
 fn lights_the_cells_under_each_value() {
+    let _gpu = common::lock_gpu();
     let rising = [0.0, 0.3, 0.6, 1.0];
     let led = GraphStyle::Cells {
         cell_width: 3,
