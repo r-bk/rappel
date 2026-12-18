@@ -337,7 +337,7 @@ On a fresh Ubuntu 26.04 with GNOME, in a new account without `sudo`:
 ## Progress
 
 - [x] Plan
-- [ ] `rappel install` and `rappel uninstall`
+- [x] `rappel install` and `rappel uninstall`
 - [ ] `install.sh`
 - [ ] The release workflow
 - [ ] `README.md`

@@ -111,6 +111,53 @@ module errors {
             field path type="std::path::PathBuf"
             field error type="std::io::Error"
         }
+        error UNSUPPORTED display="rappel does not support this system" {
+            spec { format "rappel does not support this system, which lacks {missing}" }
+            field missing type="String"
+        }
+        error INSTALL_LACKING display="the system lacks a library that rappel opens" {
+            spec { format "rappel needs {libraries}; on Ubuntu, run `sudo apt install {packages}`, then install again" }
+            field libraries type="String"
+            field packages type="String"
+        }
+        error NO_HOME display="rappel finds no home directory: HOME is not an absolute path"
+        error INSTALL_AS_ROOT display="run rappel install as the user who uses rappel, not as root"
+        error INSTALL_OUTSIDE display="rappel install runs outside a GNOME session on Wayland" {
+            spec { format "this shell is not in a GNOME session on Wayland ({found}); run rappel install in a terminal of that session, or give it --unattended to install for the next login" }
+            field found type="String"
+        }
+        error INSTALL_NEWER display="the installed rappel is newer than this one" {
+            spec { format "the installed rappel {installed} is newer than this rappel {own}; give rappel install --allow-downgrade to replace it" }
+            field installed type="String"
+            field own type="&'static str"
+        }
+        error INSTALL_UNPLACED display="rappel cannot find its own file to install" {
+            spec { format "rappel cannot find its own file to install: {error}" }
+            field error type="std::io::Error"
+        }
+        error INSTALL_UNQUOTED display="the path of the installed rappel would need quoting in the installed files" {
+            spec { format "{path:?} would need quoting in the installed files, so rappel cannot install there" }
+            field path type="std::path::PathBuf"
+        }
+        error INSTALL_UNWRITTEN display="rappel cannot write a file that it installs" {
+            spec { format "rappel cannot write {path:?}: {error}" }
+            field path type="std::path::PathBuf"
+            field error type="std::io::Error"
+        }
+        error UNINSTALL_UNREMOVED display="rappel cannot remove a file that it installed" {
+            spec { format "rappel cannot remove {path:?}: {error}" }
+            field path type="std::path::PathBuf"
+            field error type="std::io::Error"
+        }
+        error NO_SYSTEMCTL display="rappel cannot start systemctl" {
+            spec { format "rappel cannot start systemctl: {error}" }
+            field error type="std::io::Error"
+        }
+        error SYSTEMCTL_FAILED display="systemctl failed" {
+            spec { format "`systemctl --user {command}` failed: {status}" }
+            field command type="String"
+            field status type="std::process::ExitStatus"
+        }
     }
     category Shell {
         error SHELL_EXITS_AT_ONCE display="the shell exits within a second of its start"

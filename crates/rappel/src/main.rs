@@ -10,6 +10,7 @@ mod copying;
 mod finder;
 mod font;
 mod frame;
+mod install;
 mod io;
 mod layout;
 mod links;
@@ -231,6 +232,11 @@ fn main() -> ExitCode {
         } => claude::report::run(),
         Command::Completions { shell } => print(&args::completions(*shell)),
         Command::ShellIntegration { shell } => print(shell::script(*shell)),
+        Command::Install {
+            allow_downgrade,
+            unattended,
+        } => install::install(*allow_downgrade, *unattended),
+        Command::Uninstall => install::uninstall(),
     };
     exit_code(done)
 }

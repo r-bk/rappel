@@ -736,8 +736,14 @@ The binary (vision 6.1): it wires the library crates together. The root
   file, the D-Bus service file, the user unit and the icons, so they change
   together (vision 16). The service file and the unit start
   `rappel run` from `/usr/bin`, where a package would put it, and the
-  desktop file runs `rappel show`, and
-  `cargo xtask install-dev` points them at its copy in `~/.local/bin`.
+  desktop file runs `rappel show`. `rappel install` (`install.rs`) builds
+  them into the binary and points them at its copy in `~/.local/bin`, so
+  that the binary alone installs, from wherever it was unpacked. It
+  writes each file beside its place and renames it over the old one. It
+  refuses root, checks the system before it writes anything, refuses to
+  replace a newer rappel in `~/.local/bin` unless given
+  `--allow-downgrade`, and starts the unit when the unit is not active.
+  `rappel uninstall` removes what it wrote.
 - `rappel run` alone logs: `stay` starts `Logging` before `start`. The
   other commands log nothing. They fail with `CommandError`, whose text
   carries the cause, and `main` prints it once, as `rappel: ` and its
