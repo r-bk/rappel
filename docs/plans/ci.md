@@ -1,7 +1,7 @@
 # GitHub CI
 
-Status: done. Dependabot for the crates and the toolchain pin follows in
-pull requests of their own.
+Status: done. Dependabot for the crates follows in a pull request of its
+own (`docs/plans/dependabot.md`).
 
 ## Why
 
