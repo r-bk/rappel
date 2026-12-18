@@ -14,8 +14,13 @@ The maintainer asked for Dependabot to move them too.
    request moves the crates that the manifests name to their newest
    compatible releases, in both lock files, and each breaking release
    gets a pull request of its own.
+2. **`vt: set the workspace root of rappel-vt`.** Dependabot finds the
+   root of the workspace from the fuzz crate, and moves its lock file.
+3. **`github: limit the breaking group of Dependabot to major releases`.**
+   The weekly pull request gets the compatible releases.
 
-The step is a commit after this plan, in the same pull request.
+Each step is a commit after this plan. Steps 2 and 3 came in a pull
+request of their own, after the first run of step 1 failed.
 
 ## Decisions and their reasons
 
@@ -25,7 +30,9 @@ The step is a commit after this plan, in the same pull request.
 | Leave the indirect crates to the security updates and to `cargo update` | Chosen by the maintainer. Version updates take only the crates that a manifest names, and security updates still move any crate of a lock file that has a vulnerability ([allow](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#allow--)). A release of an indirect crate can change rappel while every test passes, as polling 3.12.0 did through calloop ([smol-rs/polling#284](https://github.com/smol-rs/polling/issues/284)), so it moves when someone runs `cargo update` and can measure what changes |
 | Group the minor and patch releases in one weekly pull request           | They are compatible, so the group builds without changes to the code. Dependabot applies Cargo's rules to versions below 1.0, so 0.14 to 0.15 counts as a major release and stays out (`update_type` in [version.rb](https://github.com/dependabot/dependabot-core/blob/main/cargo/lib/dependabot/cargo/version.rb))                                                                                                                                                                                                                                                |
 | Give each breaking release a pull request of its own                    | It may need changes to the code. `group-by: dependency-name` puts the change of one crate in every directory into one pull request ([group-by](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#group-by-groups))                                                                                                                                                                                                                                                                                              |
+| Take only major releases into the `breaking` group                      | Otherwise the group that `group-by` makes for a crate is more specific than `crates`, which leaves each compatible release to it, and that group skips it as handled (`should_skip_due_to_specificity?` in [dependency_group_engine.rb](https://github.com/dependabot/dependabot-core/blob/main/updater/lib/dependabot/dependency_group_engine.rb), `dependency_belongs_to_more_specific_group?` in [group_dependency_selector.rb](https://github.com/dependabot/dependabot-core/blob/main/updater/lib/dependabot/updater/group_dependency_selector.rb))            |
 | Update the lock file of the fuzz crate with the one of the workspace    | The check fails when the fuzz crate locks a dependency of `rappel-vt` at another version than `Cargo.lock` (`AGENTS.md`, Commands)                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Set the workspace root of `rappel-vt` in its manifest                   | Dependabot looks for the workspace root of a path dependency only as many directories up as the path goes, so from the fuzz crate it looked in `crates/` alone, and `rappel-vt` could not inherit its edition (`find_workspace_root` in [file_fetcher.rb](https://github.com/dependabot/dependabot-core/blob/main/cargo/lib/dependabot/cargo/file_fetcher.rb)). Cargo finds the same root without it ([workspace](https://doc.rust-lang.org/cargo/reference/manifest.html#the-workspace-field))                                                                     |
 | Ignore polling                                                          | It is pinned at 3.11.0, since 3.12.0 wakes rappel after each frame ([smol-rs/polling#284](https://github.com/smol-rs/polling/issues/284)). The ignore goes once a release holds the fix of [smol-rs/polling#285](https://github.com/smol-rs/polling/pull/285)                                                                                                                                                                                                                                                                                                       |
 | Keep moving the toolchain pin by hand                                   | Chosen by the maintainer. Dependabot changes `rust-toolchain.toml` alone (`fetch_files` in [file_fetcher.rb](https://github.com/dependabot/dependabot-core/blob/main/rust_toolchain/lib/dependabot/rust_toolchain/file_fetcher.rb)), while the workspace keeps `rust-version` of `Cargo.toml` equal to the pin (dad77b28ca)                                                                                                                                                                                                                                         |
 | Prefix the commits with `[dependabot]`                                  | As for the actions (`docs/plans/ci.md`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -36,8 +43,10 @@ None for those who use rappel.
 
 ## Limits
 
-- Whether one pull request moves both lock files shows on the first run
-  after the merge, since Dependabot reads its configuration from `main`.
+- The first run, when step 1 landed, opened no weekly pull request and
+  failed in the fuzz crate, for the reasons that steps 2 and 3 fix.
+  Whether one pull request moves both lock files shows on the next run,
+  which starts when they land, as the first run started when step 1 did.
   A pull request that moves one of them fails the check of the fuzz lock.
 - Dependabot sorts a crate by its newest release. A crate with a breaking
   release waiting therefore leaves the weekly group, and its compatible
@@ -49,6 +58,8 @@ None for those who use rappel.
 
 ## Progress
 
-| Step                                           | State   |
-| ---------------------------------------------- | ------- |
-| 1. github: configure Dependabot for the crates | done    |
+| Step                                                                | State   |
+| ------------------------------------------------------------------- | ------- |
+| 1. github: configure Dependabot for the crates                      | done    |
+| 2. vt: set the workspace root of rappel-vt                          | planned |
+| 3. github: limit the breaking group of Dependabot to major releases | planned |
