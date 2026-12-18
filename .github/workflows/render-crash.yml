@@ -1,0 +1,112 @@
+name: render-crash
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-crash-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_TERM_COLOR: always
+
+jobs:
+  loop:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [default, all]
+        runner: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the CPU
+        run: lscpu
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            fonts-noto-cjk fonts-powerline fonts-ubuntu gdb libclang-dev libfontconfig1 \
+            libfreetype-dev libpipewire-0.3-dev libvulkan1 libxkbcommon-dev \
+            mesa-vulkan-drivers pkg-config zsh zstd
+      - name: Show the package versions
+        run: dpkg-query -W libc6 libvulkan1 mesa-vulkan-drivers 'libllvm*'
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Build the tests as the check does
+        run: |
+          set -o pipefail
+          cargo test --locked --workspace \
+            ${{ matrix.features == 'all' && '--all-features' || '' }} \
+            --no-run --message-format=json-render-diagnostics |
+            jq -r 'select(.executable != null)
+              | select(.manifest_path | endswith("/crates/rappel-render/Cargo.toml"))
+              | .executable' > "$RUNNER_TEMP/tests"
+          cat "$RUNNER_TEMP/tests"
+          [ -s "$RUNNER_TEMP/tests" ]
+      - name: Run the render tests in a loop
+        working-directory: crates/rappel-render
+        run: |
+          mkdir -p "$RUNNER_TEMP/cores" "$RUNNER_TEMP/crash"
+          sudo sysctl -w kernel.core_pattern="$RUNNER_TEMP/cores/core.%p.%e"
+          sudo prlimit --pid $$ --core=unlimited:unlimited
+          ulimit -c unlimited
+          end=$((SECONDS + 50 * 60))
+          runs=0
+          failures=0
+          while [ "$SECONDS" -lt "$end" ] && [ ! -e "$RUNNER_TEMP/crash/test" ]; do
+            while read -r test; do
+              runs=$((runs + 1))
+              status=0
+              timeout --preserve-status -s ABRT 300 "$test" -q < /dev/null \
+                > "$RUNNER_TEMP/out" 2>&1 || status=$?
+              if [ "$status" -ne 0 ]; then
+                echo "::error::$(basename "$test") ended with status $status in run $runs"
+                tail -30 "$RUNNER_TEMP/out"
+                failures=$((failures + 1))
+              fi
+              if [ "$status" -gt 128 ]; then
+                cp "$test" "$RUNNER_TEMP/crash/test"
+                cp "$RUNNER_TEMP/out" "$RUNNER_TEMP/crash/out.txt"
+                for core in "$RUNNER_TEMP"/cores/core.*; do
+                  [ -e "$core" ] || continue
+                  echo "core: $(basename "$core")"
+                  mv "$core" "$RUNNER_TEMP/crash/"
+                done
+                break
+              fi
+            done < "$RUNNER_TEMP/tests"
+          done
+          echo "$runs runs, $failures failures"
+          [ "$failures" -eq 0 ]
+      - name: Print the backtrace of the crash
+        if: ${{ !cancelled() }}
+        env:
+          DEBUGINFOD_URLS: https://debuginfod.ubuntu.com
+        run: |
+          cd "$RUNNER_TEMP/crash" 2> /dev/null || exit 0
+          for core in core.*; do
+            [ -e "$core" ] || continue
+            echo "::group::$core"
+            gdb -nx -q -batch -iex 'set debuginfod enabled on' \
+              -ex 'p $_siginfo' -ex 'info registers rip' -ex 'x/8i $pc' \
+              -ex 'bt full 30' -ex 'info threads' -ex 'thread apply all bt 30' \
+              -ex 'info sharedlibrary' ./test "$core" 2>&1 |
+              grep -v -E '^(Download|Reading symbols|warning: Can.t open file)' || true
+            echo "::endgroup::"
+            zstd -q -T0 --rm "$core"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-${{ matrix.features }}-${{ matrix.runner }}
+          path: ${{ runner.temp }}/crash
+          retention-days: 7
+          if-no-files-found: ignore
