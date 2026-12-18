@@ -19,6 +19,7 @@ tighterror.workspace = true
 tracing.workspace = true
 wayland-client.workspace = true
 wayland-protocols = { workspace = true, features = ["staging", "unstable"] }
+wayland-sys = { version = "0.31", features = ["client", "dlopen"] }
 xkbcommon = { version = "0.9", default-features = false }
 zbus.workspace = true
 
