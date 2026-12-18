@@ -5,6 +5,25 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- One command installs rappel without root and starts it, run in a
+  terminal of the GNOME session of the user who uses rappel:
+  `wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh`,
+  or the same with `curl -fsSL`. Run it again to update. With
+  `sh -s -- --verify-attestation` in place of `sh`, it first checks with
+  `gh`, which must be logged in, that rappel's release workflow built the
+  archive.
+- `rappel install` installs the binary that runs it for the user who runs
+  it, once it has checked that rappel supports the system, and
+  `rappel uninstall` removes it again, with the hooks and the status line
+  that rappel added to the settings of Claude Code. It refuses to replace
+  a newer rappel unless given `--allow-downgrade`, which the command takes
+  as `sh -s -- --allow-downgrade` in place of `sh`. Outside a GNOME
+  session on Wayland, such as over ssh or from a script, it installs only
+  when given `--unattended`, as in `sh -s -- --unattended`, and rappel
+  starts at the next login.
+
 ### Changed
 
 - rappel is licensed under the Apache License 2.0 or the MIT license, at
