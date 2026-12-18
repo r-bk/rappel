@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rusqlite = { version = "0.43", default-features = false, features = [
+rusqlite = { version = "0.44", default-features = false, features = [
     "bundled",
 ] }
 rustix = { workspace = true, features = ["rand"] }
