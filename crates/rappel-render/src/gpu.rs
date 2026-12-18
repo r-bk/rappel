@@ -1424,6 +1424,10 @@ pub(crate) fn instance() -> wgpu::Instance {
     })
 }
 
+pub fn has_adapter() -> bool {
+    adapter(&instance(), false, None).is_ok()
+}
+
 pub(crate) fn adapter(
     instance: &wgpu::Instance,
     software: bool,
@@ -1488,6 +1492,15 @@ mod tests {
 
     fn lock_gpu() -> MutexGuard<'static, ()> {
         GPU.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // Exercises the check for a GPU adapter that rappel install runs.
+    // Simulates the system of the check, whose Vulkan loader and
+    // lavapipe give an adapter as a system with a driver does.
+    #[test]
+    fn finds_an_adapter() {
+        let _gpu = lock_gpu();
+        assert!(has_adapter());
     }
 
     fn software() -> Renderer {
