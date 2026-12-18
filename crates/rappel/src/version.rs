@@ -9,6 +9,10 @@ pub fn about(title: &str) -> Vec<AboutLine> {
     lines(title, VERSION, COMMIT, BUILT, COPYRIGHT)
 }
 
+pub fn info(title: &str) -> Vec<AboutLine> {
+    lines(title, VERSION, COMMIT, BUILT, "")
+}
+
 pub fn text(line: &AboutLine) -> String {
     format!(
         "{}{}",
@@ -97,7 +101,8 @@ mod tests {
         assert_eq!(notice("(c) 2026 A"), "(c) 2026 A");
     }
 
-    // Exercises the values that the build script embeds.
+    // Exercises the values that the build script embeds, and the lines of
+    // the command beside those of the window.
     // Simulates this build, whose LICENSE names the copyright holder, and
     // which, in rappel's git tree, names its commit.
     #[test]
@@ -118,5 +123,10 @@ mod tests {
             assert_eq!(sha.len(), 10, "{commit}");
             assert!(sha.bytes().all(|byte| byte.is_ascii_hexdigit()), "{commit}");
         }
+        // The command prints the lines of the window without the copyright
+        // notice, which ends those of the window.
+        let (notice, rest) = about.split_last().unwrap();
+        assert!(text(notice).starts_with("(c) "), "{notice:?}");
+        assert_eq!(info("rappel"), rest);
     }
 }

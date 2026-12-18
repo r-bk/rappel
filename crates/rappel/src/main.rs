@@ -315,7 +315,7 @@ fn print_defaults() -> Result<(), CommandError<'static>> {
 }
 
 fn print_about() -> Result<(), CommandError<'static>> {
-    let text: String = version::about(TITLE)
+    let text: String = version::info(TITLE)
         .iter()
         .map(|line| version::text(line) + "\n")
         .collect();
