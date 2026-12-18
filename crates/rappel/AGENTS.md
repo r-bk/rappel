@@ -13,7 +13,7 @@ The binary (vision 6.1): it wires the library crates together. The root
   close request hides the band, and window mode exits on one, after it
   asks when a tab is busy.
 - Every command but `run --window`, `-h`, `--help`, `help`, `-V`,
-  `--version`, `config defaults`, `about`, `version`, `terminfo`,
+  `--version`, `config defaults`, `info`, `version`, `terminfo`,
   `completions` and `shell-integration` goes through the session bus. Only
   `rappel run` claims the name, before it reads `config.kdl` and connects to
   Wayland, and exits when another rappel owns it, with a warning when

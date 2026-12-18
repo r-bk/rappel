@@ -32,7 +32,7 @@ pub enum Command {
     #[command(about = "Restart the running rappel")]
     Restart,
     #[command(about = "Print information about rappel")]
-    About,
+    Info,
     #[command(about = "Print the version alone")]
     Version,
     #[command(about = "Print the terminfo entry of rappel")]
@@ -214,8 +214,9 @@ mod tests {
         }
         let args = ["run", "--window", "--opacity", "0.8"];
         assert_eq!(kind(&args), ErrorKind::UnknownArgument);
-        // A word that is no command is an unknown command.
-        for arg in ["0.8", "tabs"] {
+        // A word that is no command is an unknown command, and so is
+        // about, which info replaced.
+        for arg in ["0.8", "tabs", "about"] {
             assert_eq!(kind(&[arg]), ErrorKind::InvalidSubcommand, "{arg}");
             assert_eq!(invalid(&[arg]), arg);
         }
@@ -320,19 +321,19 @@ mod tests {
         assert_eq!(kind(&["run", "--config", "-h"]), ErrorKind::InvalidValue);
     }
 
-    // Exercises the commands that print the version and the lines of
-    // About.
+    // Exercises the commands that print the version and the information
+    // about the build.
     // Simulates a script that compares versions, and a user who asks which
     // build of rappel the command runs.
     #[test]
-    fn reads_the_version_and_about_commands() {
+    fn reads_the_version_and_info_commands() {
         assert_eq!(command(&["version"]), Command::Version);
-        assert_eq!(command(&["about"]), Command::About);
+        assert_eq!(command(&["info"]), Command::Info);
     }
 
     // Exercises the rejection of options that a command does not take.
     // Simulates the options of run given to show and toggle, an option or
-    // an argument given to quit, restart, about or version, and the
+    // an argument given to quit, restart, info or version, and the
     // options of run before a command.
     #[test]
     fn rejects_options_of_other_commands() {
@@ -344,7 +345,7 @@ mod tests {
             &["quit", "--config", "a.kdl"],
             &["quit", "now"],
             &["restart", "now"],
-            &["about", "now"],
+            &["info", "now"],
             &["version", "--config", "a.kdl"],
             &["version", "now"],
             &["--window", "run"],

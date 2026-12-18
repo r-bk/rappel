@@ -1504,7 +1504,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel run --window` opens a normal window, in a process of its own
   - `rappel run --config <path>` reads its settings from that file
   - `rappel config defaults` prints every setting with its default
-  - `rappel about` prints the version, the commit and the build time of
+  - `rappel info` prints the version, the commit and the build time of
     the binary that runs it
   - `rappel version` prints the version alone, such as `0.4.0`
   - `rappel terminfo` prints rappel's terminfo entry
