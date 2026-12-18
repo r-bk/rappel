@@ -49,14 +49,16 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
      merged, of the fuzz crate too
   3. a check with taplo of the TOML files that git knows, outside the
      fixtures of tests
-  4. ASCII scan
-  5. lint inheritance check
-  6. cargo-deny, on the fuzz crate too
-  7. a check that the fuzz crate locks the dependencies of `rappel-vt` at
+  4. a check with shellcheck of the `*.sh` files that git knows, outside
+     the fixtures of tests
+  5. ASCII scan
+  6. lint inheritance check
+  7. cargo-deny, on the fuzz crate too
+  8. a check that the fuzz crate locks the dependencies of `rappel-vt` at
      the versions of `Cargo.lock`
-  8. clippy, with warnings as errors, with the default features and with
+  9. clippy, with warnings as errors, with the default features and with
      all of them, on the fuzz crate too, without libFuzzer
-  9. tests, with the default features and with all of them
+  10. tests, with the default features and with all of them
 
   Cargo runs with `--locked`, so a stale `Cargo.lock` fails the check rather
   than being rewritten.
