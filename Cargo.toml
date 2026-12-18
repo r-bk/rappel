@@ -23,7 +23,7 @@ authors = ["Rafael Buchbinder <rafi@rbk.io>"]
 description = "GPU-accelerated modern drop-down terminal"
 edition = "2024"
 rust-version = "1.100.0"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/r-bk/rappel"
 publish = false
 
