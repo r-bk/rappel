@@ -120,10 +120,11 @@ Ubuntu 26.04 LTS ships GNOME 50
   ([ubuntu.json](https://git.launchpad.net/ubuntu/+source/gnome-shell/plain/debian/ubuntu-session-mods/ubuntu.json?h=ubuntu/resolute)),
   and KDE Plasma show; a GNOME without that extension shows none. Its
   About item opens a window that shows rappel's version, the git commit it
-  was built from, the build time and the copyright notice, with a close
-  button only, drawn as the one of window mode. A click on the version,
-  the commit or the build time copies it to the clipboard, as libadwaita's
-  About dialog copies its version
+  was built from, the build time as seconds and as a local date, and the
+  copyright notice, with a close button only, drawn as the one of window
+  mode. A click on the version, the commit, the build time or its date
+  copies it to the clipboard, as libadwaita's About dialog copies its
+  version
   ([adw-about-dialog.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-about-dialog.c#L1425-L1445)).
 - The dock and the dash list the same commands as actions of rappel's
   desktop file, on every GNOME.
@@ -1504,8 +1505,8 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel run --window` opens a normal window, in a process of its own
   - `rappel run --config <path>` reads its settings from that file
   - `rappel config defaults` prints every setting with its default
-  - `rappel info` prints the version, the commit and the build time of
-    the binary that runs it
+  - `rappel info` prints the version, the commit and the build time, as
+    seconds and as a local date, of the binary that runs it
   - `rappel version` prints the version alone, such as `0.4.0`
   - `rappel terminfo` prints rappel's terminfo entry
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or

@@ -5,6 +5,7 @@ use std::{
     process::{Command, Output},
 };
 
+use jiff::Timestamp;
 use rappel_config::Config;
 
 const RAPPEL: &str = env!("CARGO_BIN_EXE_rappel");
@@ -213,8 +214,9 @@ fn prints_the_completion_scripts() {
 
 // Exercises `rappel info` as a user runs it.
 // Simulates a user who asks which build of rappel is installed: rappel
-// prints its version, its commit and its build time and exits with
-// success, without a compositor and without a running rappel.
+// prints its version, its commit and its build time as seconds and as a
+// date, and exits with success, without a compositor and without a running
+// rappel.
 #[test]
 fn prints_the_build_info() {
     // Run the command without a Wayland display and without a bus.
@@ -236,12 +238,17 @@ fn prints_the_build_info() {
         }
         false => &lines[1..],
     };
-    // The build time ends the text.
-    let [built] = rest else {
+    // The build time ends the text, as seconds and as a date with the
+    // offset of its zone, such as 2026-12-18 14:05:12 +02:00, which names
+    // the same moment.
+    let [built, date] = rest else {
         panic!("{text}");
     };
     let built = built.strip_prefix("built ").unwrap_or_default();
-    assert!(built.parse::<u64>().is_ok(), "{text}");
+    let date = date.strip_prefix("date ").unwrap_or_default();
+    let at = Timestamp::strptime("%Y-%m-%d %H:%M:%S %:z", date)
+        .unwrap_or_else(|error| panic!("{error}: {text}"));
+    assert_eq!(at.as_second().to_string(), built, "{text}");
 }
 
 // Exercises the log level of config.kdl.
