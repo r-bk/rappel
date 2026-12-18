@@ -1552,7 +1552,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   installs the completion script of the shell that runs it, when that is
   bash or fish, and `uninstall-dev` removes it too. `uninstall-dev` also
   runs `rappel claude uninstall` of the copy that it removes, so that no
-  hook of Claude Code names a missing rappel.
+  hook of Claude Code names a missing rappel. Since M14 both run
+  `rappel install --allow-downgrade` and `rappel uninstall` of the build,
+  which do all of it, and `install-dev` starts the unit when it is not
+  active.
 - **Install.** A release carries an archive of the binary and
   `install.sh`, which fetches the archive, checks it and runs
   `rappel install`, all without root (M14, `docs/plans/install.md`).
