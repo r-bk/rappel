@@ -1,6 +1,6 @@
 # Dependabot for the crates
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -46,10 +46,9 @@ None for those who use rappel.
 ## Limits
 
 - The first run, when step 1 landed, opened no weekly pull request and
-  failed in the fuzz crate, for the reasons that steps 2 and 3 fix.
-  Whether one pull request moves both lock files shows on the next run,
-  which starts when they land, as the first run started when step 1 did.
-  A pull request that moves one of them fails the check of the fuzz lock.
+  failed in the fuzz crate, for the reasons that steps 2 and 3 fix. The
+  run after them opened one that moves both lock files
+  ([#356](https://github.com/r-bk/rappel/pull/356)).
 - Dependabot sorts a crate by its newest release. A crate with a breaking
   release waiting therefore leaves the weekly group, and its compatible
   releases come only with the breaking one, in its pull request
