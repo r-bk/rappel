@@ -213,8 +213,8 @@ fn prints_the_completion_scripts() {
 
 // Exercises `rappel about` as a user runs it.
 // Simulates a user who asks which build of rappel is installed: rappel
-// prints the lines of its About window and exits with success, without a
-// compositor and without a running rappel.
+// prints its version, its commit and its build time and exits with
+// success, without a compositor and without a running rappel.
 #[test]
 fn prints_the_lines_of_about() {
     // Run the command without a Wayland display and without a bus.
@@ -236,13 +236,12 @@ fn prints_the_lines_of_about() {
         }
         false => &lines[1..],
     };
-    // The build time and the copyright notice end the text.
-    let [built, notice] = rest else {
+    // The build time ends the text.
+    let [built] = rest else {
         panic!("{text}");
     };
     let built = built.strip_prefix("built ").unwrap_or_default();
     assert!(built.parse::<u64>().is_ok(), "{text}");
-    assert!(notice.starts_with("(c) "), "{text}");
 }
 
 // Exercises the log level of config.kdl.
