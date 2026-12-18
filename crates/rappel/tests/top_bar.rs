@@ -115,7 +115,7 @@ fn check_about(about: &[String]) {
         true => "",
         false => "-dirty",
     };
-    let license = fs::read_to_string(root.join("LICENSE")).unwrap();
+    let license = fs::read_to_string(root.join("LICENSE-MIT")).unwrap();
     let copyright = license
         .lines()
         .find_map(|line| line.strip_prefix("Copyright "))
@@ -301,7 +301,7 @@ fn shows_about_in_a_window_of_its_own() {
     assert_ne!(picked(x - 6, middle), APP_ID);
     // rappel shows the version, the first 10 characters of the commit of
     // this tree with its dirty flag, the build time as seconds and as a
-    // date, and the copyright line of LICENSE, and logs them as it opens
+    // date, and the copyright line of LICENSE-MIT, and logs them as it opens
     // the window.
     let logged = logged_about(&session);
     let lines: Vec<String> = logged

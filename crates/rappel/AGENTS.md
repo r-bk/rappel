@@ -55,7 +55,7 @@ The binary (vision 6.1): it wires the library crates together. The root
   of `version::about`: the crate version, the first 10 characters of the
   git commit with `-dirty` when the tree has changes, the build time, its
   date in the local time zone with the offset of the zone, and the
-  copyright line of `LICENSE`, which `build.rs` embeds, from its "(c)" on,
+  copyright line of `LICENSE-MIT`, which `build.rs` embeds, from its "(c)" on,
   without the word Copyright. It takes the frame of `run --window` in
   the margin of `WINDOW_MARGIN`: rounded corners, the shadow and the
   lines of `FrameStyle::libadwaita`, lighter without the focus and
