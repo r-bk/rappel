@@ -1,3 +1,5 @@
+mod common;
+
 use std::sync::Arc;
 
 use rappel_render::{Correction, Frame, Renderer, RendererOptions};
@@ -126,6 +128,7 @@ fn rect(x: i32, width: u32, color: Rgba) -> Rect {
 // opaque black background.
 #[test]
 fn draws_an_image_at_its_natural_size_in_its_own_colors() {
+    let _gpu = common::lock_gpu();
     // Decode the image and place it one pixel in from the corner.
     let pixels = pixels(
         2,
@@ -158,6 +161,7 @@ fn draws_an_image_at_its_natural_size_in_its_own_colors() {
 // at the left edge if it sampled outside the source.
 #[test]
 fn draws_only_the_source_of_an_image() {
+    let _gpu = common::lock_gpu();
     // Show the green texel alone, four times its size.
     let pixels = pixels(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]);
     let source = ImageRect {
@@ -183,6 +187,7 @@ fn draws_only_the_source_of_an_image() {
 // and one over it, the last one under the cursor.
 #[test]
 fn draws_images_between_the_passes_of_the_rows() {
+    let _gpu = common::lock_gpu();
     // Place one red image four times, in the layers of the kitty z-index.
     let pixels = pixels(1, 1, &RED);
     let at = |x, layer| image(&pixels, whole(&pixels), (x, 0, 4, 2), layer);
@@ -239,6 +244,7 @@ fn draws_images_between_the_passes_of_the_rows() {
 // on the third line.
 #[test]
 fn moves_images_by_the_offset_and_clips_them_to_the_area() {
+    let _gpu = common::lock_gpu();
     // Place the image at y 2, move the scene one pixel up and keep only
     // the top two lines.
     let pixels = pixels(1, 2, &[255, 0, 0, 255, 0, 255, 0, 255]);
@@ -270,6 +276,7 @@ fn moves_images_by_the_offset_and_clips_them_to_the_area() {
 // which is scrolled one pixel up.
 #[test]
 fn draws_the_images_of_each_terminal_inside_its_own_area() {
+    let _gpu = common::lock_gpu();
     // Give each pane an image over the whole frame.
     let red = pixels(1, 1, &RED);
     let green = pixels(1, 1, &[0, 255, 0, 255]);
@@ -314,6 +321,7 @@ fn draws_the_images_of_each_terminal_inside_its_own_area() {
 // an opaque white image, which then shows at 40 percent too.
 #[test]
 fn fades_images_by_the_opacity_of_the_scene() {
+    let _gpu = common::lock_gpu();
     // Draw an opaque white pixel over a clear background at 40 percent.
     let pixels = pixels(1, 1, &[255, 255, 255, 255]);
     let images = [image(
@@ -342,6 +350,7 @@ fn fades_images_by_the_opacity_of_the_scene() {
 // the same size, as when a program sends a new image under the same id.
 #[test]
 fn draws_each_image_from_its_own_pixels() {
+    let _gpu = common::lock_gpu();
     // Draw a red image, then a green one in the same place.
     let mut renderer = renderer();
     let red = pixels(1, 1, &RED);

@@ -1467,7 +1467,11 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
 
 #[cfg(test)]
 mod tests {
-    use std::{path::Path, rc::Rc};
+    use std::{
+        path::Path,
+        rc::Rc,
+        sync::{Mutex, MutexGuard, PoisonError},
+    };
 
     use rappel_text::{Antialias, Face, HintStyle, LcdFilter, RenderOptions};
     use rappel_ui::{Area, Glyph, Row};
@@ -1479,6 +1483,12 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/../rappel-text/fixtures/fonts/AdwaitaMono-Regular.ttf"
     );
+
+    static GPU: Mutex<()> = Mutex::new(());
+
+    fn lock_gpu() -> MutexGuard<'static, ()> {
+        GPU.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     fn software() -> Renderer {
         Renderer::new(RendererOptions {
@@ -1578,6 +1588,7 @@ mod tests {
     // one wider than the first atlas.
     #[test]
     fn grows_the_atlas_only_for_a_glyph_that_fits_the_largest() {
+        let _gpu = lock_gpu();
         let mut renderer = software();
         // The glyph too wide for any atlas is refused, and the atlas keeps
         // its size.
@@ -1594,6 +1605,7 @@ mod tests {
     // full, then without damage, then with the second row damaged.
     #[test]
     fn appends_only_the_damaged_rows() {
+        let _gpu = lock_gpu();
         let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
         let options = RenderOptions {
             pixels: 17.0,
@@ -1669,6 +1681,7 @@ mod tests {
     // the cap, which a larger atlas would not hold either.
     #[test]
     fn does_not_grow_the_atlas_for_the_cap_on_glyphs() {
+        let _gpu = lock_gpu();
         let face = Face::load(Path::new(ADWAITA_MONO), 0).unwrap();
         let options = RenderOptions {
             pixels: 17.0,
