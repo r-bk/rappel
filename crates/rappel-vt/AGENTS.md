@@ -108,9 +108,9 @@ it.
   character of the Basic Multilingual Plane that was printed, a class
   that the cursor gives: joining for a mark or a joiner, simple for a
   character that a mark joins and that joins neither a letter nor a
-  Hangul syllable before or after it, and other. Two simple characters
-  never join, and a joining character joins a simple or a joining one,
-  without asking the cursor. The test
+  Hangul syllable before or after it nor an Indic consonant after it, and
+  other. Two simple characters never join, and a joining character joins
+  a simple or a joining one, without asking the cursor. The test
   `joins_agrees_with_uax29_on_the_bmp` checks this against the cursor, so
   a new version of unicode-segmentation must pass it.
 - A cell holds the first character of its cluster and the id of the

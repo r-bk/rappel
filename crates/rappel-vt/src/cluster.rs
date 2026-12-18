@@ -7,6 +7,7 @@ pub(crate) const MAX_CLUSTER_CHARS: usize = 32;
 const FIRST_LIMIT: usize = 64 << 10;
 const BMP_CHARS: usize = 0x1_0000;
 const HANGUL_SYLLABLE: &str = "\u{ac00}";
+const INDIC_CONSONANT: &str = "\u{915}";
 
 const VS16: char = '\u{fe0f}';
 
@@ -253,6 +254,7 @@ impl Chars {
         } else if boundary(HANGUL_SYLLABLE, c, "", scratch)
             && boundary("", c, HANGUL_SYLLABLE, scratch)
             && boundary("", c, "A", scratch)
+            && boundary("", c, INDIC_CONSONANT, scratch)
             && !boundary("", c, "\u{301}", scratch)
         {
             Class::Simple
