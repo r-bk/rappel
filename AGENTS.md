@@ -11,22 +11,24 @@ rappel is a GPU-accelerated modern drop-down terminal written in Rust.
 Read `docs/vision.md` before any change: it holds the vision, the
 architecture and the roadmap.
 
-| Path                          | What                                         |
-| ----------------------------- | -------------------------------------------- |
-| `docs/vision.md`              | vision, architecture, roadmap                |
-| `docs/adr/`                   | architecture decision records                |
-| `docs/plans/`                 | work plans                                   |
-| `docs/sequences.md`           | the escape sequences that rappel handles     |
-| `docs/rendering.md`           | how rappel draws, for beginners              |
-| `docs/keyboard.md`            | how rappel reads the keyboard, for beginners |
-| `docs/claude.md`              | what rappel does with Claude Code            |
-| `xtask/`                      | the check pipeline, run as `cargo xtask`     |
-| `deny.toml`                   | dependency policy, checked by cargo-deny     |
-| `.github/CODEOWNERS`          | the default owner of every file              |
-| `.github/workflows/check.yml` | the CI, which runs `cargo xtask check`       |
-| `.github/dependabot.yml`      | weekly updates of the actions and the crates |
-| `CHANGELOG.md`                | what each release changes, for users         |
-| `install.sh`                  | the script that installs a release           |
+| Path                            | What                                         |
+| ------------------------------- | -------------------------------------------- |
+| `docs/vision.md`                | vision, architecture, roadmap                |
+| `docs/adr/`                     | architecture decision records                |
+| `docs/plans/`                   | work plans                                   |
+| `docs/sequences.md`             | the escape sequences that rappel handles     |
+| `docs/rendering.md`             | how rappel draws, for beginners              |
+| `docs/keyboard.md`              | how rappel reads the keyboard, for beginners |
+| `docs/claude.md`                | what rappel does with Claude Code            |
+| `xtask/`                        | the check pipeline, run as `cargo xtask`     |
+| `deny.toml`                     | dependency policy, checked by cargo-deny     |
+| `.github/CODEOWNERS`            | the default owner of every file              |
+| `.github/workflows/check.yml`   | the CI, which runs `cargo xtask check`       |
+| `.github/workflows/release.yml` | the release, on a version tag                |
+| `about.toml`, `about.hbs`       | the licenses of the crates in a release      |
+| `.github/dependabot.yml`        | weekly updates of the actions and the crates |
+| `CHANGELOG.md`                  | what each release changes, for users         |
+| `install.sh`                    | the script that installs a release           |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
 in `crates/<name>/`. A crate gets its own `AGENTS.md` with its invariants
@@ -473,4 +475,7 @@ so rebase it as any other branch, with the commit of Dependabot as it is.
   land together: `changelog: record <what changed>` and
   `changelog: seal <version>`.
 - A release is an annotated git tag named by its version, such as `0.1.0`,
-  on the commit that seals it.
+  on the commit that seals it. Pushing the tag runs
+  `.github/workflows/release.yml`, which builds the archive that
+  `install.sh` fetches and creates the GitHub release, with the section of
+  the version as its notes.
