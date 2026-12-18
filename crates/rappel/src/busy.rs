@@ -1,6 +1,6 @@
 use std::{ffi::OsStr, fs, io::ErrorKind, os::unix::ffi::OsStrExt, path::Path};
 
-const SHELLS: [&str; 8] = ["bash", "csh", "dash", "fish", "sh", "tcsh", "tmux", "zsh"];
+pub(crate) const SHELLS: [&str; 8] = ["bash", "csh", "dash", "fish", "sh", "tcsh", "tmux", "zsh"];
 const ETC_SHELLS: &str = "/etc/shells";
 const COMMAND_LIMIT: usize = 1024;
 const WRAPPERS: [&str; 2] = ["sudo", "run0"];
