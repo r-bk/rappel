@@ -26,6 +26,7 @@ architecture and the roadmap.
 | `.github/workflows/check.yml` | the CI, which runs `cargo xtask check`       |
 | `.github/dependabot.yml`      | weekly updates of the actions and the crates |
 | `CHANGELOG.md`                | what each release changes, for users         |
+| `install.sh`                  | the script that installs a release           |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
 in `crates/<name>/`. A crate gets its own `AGENTS.md` with its invariants
@@ -173,6 +174,7 @@ The title is `topic: subject`.
   | `docs`                                                                                                    | `docs/`, `AGENTS.md`, `CONTRIBUTING.md`                            |
   | `github`                                                                                                  | GitHub settings in `.github/`                                      |
   | `changelog`                                                                                               | `CHANGELOG.md`                                                     |
+  | `install`                                                                                                 | `install.sh`, the script that installs a release                   |
 
 - A commit that changes no behaviour adds `coding:` as a second topic:
   `render: coding: extract atlas allocator`. Use it for extracting functions,
