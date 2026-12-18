@@ -24,10 +24,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
-          df -h /
+      - name: Show the free disk
+        run: df -h /
       - name: Install the system packages
         run: |
           sudo apt-get update
@@ -50,3 +48,6 @@ jobs:
           tool: cargo-deny@0.20.2,taplo@0.10.0
       - name: Run the check
         run: cargo xtask check
+      - name: Show the free disk after the check
+        if: ${{ !cancelled() }}
+        run: df -h /
