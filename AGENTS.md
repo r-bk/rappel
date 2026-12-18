@@ -27,6 +27,7 @@ architecture and the roadmap.
 | `.github/workflows/release.yml` | the release, on a version tag                |
 | `about.toml`, `about.hbs`       | the licenses of the crates in a release      |
 | `.github/dependabot.yml`        | weekly updates of the actions and the crates |
+| `README.md`                     | what rappel is and how to install it         |
 | `CHANGELOG.md`                  | what each release changes, for users         |
 | `install.sh`                    | the script that installs a release           |
 
