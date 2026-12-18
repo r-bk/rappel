@@ -51,4 +51,4 @@ None for those who use rappel.
 
 | Step                                           | State   |
 | ---------------------------------------------- | ------- |
-| 1. github: configure Dependabot for the crates | planned |
+| 1. github: configure Dependabot for the crates | done    |

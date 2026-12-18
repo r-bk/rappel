@@ -10,3 +10,24 @@ updates:
           - "*"
     commit-message:
       prefix: "[dependabot]"
+  - package-ecosystem: cargo
+    directories:
+      - /
+      - /crates/rappel-vt/fuzz
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: polling
+    groups:
+      crates:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+      breaking:
+        patterns:
+          - "*"
+        group-by: dependency-name
+    commit-message:
+      prefix: "[dependabot]"
