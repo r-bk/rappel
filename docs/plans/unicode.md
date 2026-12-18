@@ -928,10 +928,10 @@ all three:
 ## Known issues
 
 - unicode-bidi and unicode-joining-type hold the data of Unicode 16, while
-  the widths and the mirror images come from Unicode 18
-  ([tables.rs](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/gen/tables.rs#L13-L15))
-  and the clusters from Unicode 17. A right-to-left letter added after
-  Unicode 16 shows from left to right.
+  the widths, the mirror images and the clusters come from Unicode 18
+  ([widths](https://github.com/unicode-rs/unicode-width/blob/v0.2.3/src/gen/tables.rs#L13-L15),
+  [clusters](https://github.com/unicode-rs/unicode-segmentation/blob/v1.14.0/src/tables.rs#L17)).
+  A right-to-left letter added after Unicode 16 shows from left to right.
 - glibc's `wcwidth` adds a cluster to more than two columns, such as a
   family emoji to six and Hindi U+0915 U+094D U+0928 U+093F to three, and
   gives U+2764 U+FE0F one column, where rappel takes two cells for each. So
