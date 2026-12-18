@@ -1,0 +1,143 @@
+name: release
+
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - about.hbs
+      - about.toml
+      - install.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev pkg-config
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-about@0.9.3
+      - name: Read the version
+        id: version
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "rappel") | .version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Check the tag
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "the tag $TAG differs from the version $VERSION in Cargo.toml" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/main; then
+            echo "the tag $TAG names a commit that is not on main" >&2
+            exit 1
+          fi
+      - name: Build rappel
+        run: |
+          cargo build --locked --release -p rappel
+          target/release/rappel info
+      - name: Show the newest glibc symbol that rappel uses
+        run: objdump -T target/release/rappel | grep -o 'GLIBC_[0-9.]*' | sort -u -V | tail -n 1
+      - name: Pack the release
+        id: pack
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          name="rappel-$VERSION-x86_64-linux"
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$dist/$name"
+          cargo about generate --locked --fail -m crates/rappel/Cargo.toml -c about.toml \
+            -o "$dist/$name/THIRD_PARTY_LICENSES.md" about.hbs
+          cp target/release/rappel LICENSE-MIT LICENSE-APACHE THIRD_PARTY_NOTICES.md "$dist/$name/"
+          tar --sort=name --owner=0 --group=0 --numeric-owner \
+            --mtime="@$(git log -1 --format=%ct)" -C "$dist" -cf - "$name" |
+            gzip -n > "$dist/$name.tar.gz"
+          sed "s/^RELEASE=\$/RELEASE=$VERSION/" install.sh > "$dist/install.sh"
+          grep -qx "RELEASE=$VERSION" "$dist/install.sh"
+          (cd "$dist" && sha256sum "$name.tar.gz" install.sh > SHA256SUMS)
+          awk -v head="## [$VERSION]" '
+            /^## \[/ { if (found) exit; found = index($0, head) == 1; next }
+            found
+          ' CHANGELOG.md > "$dist/notes.md"
+          test -s "$dist/notes.md"
+          tar -tvzf "$dist/$name.tar.gz"
+          rm -r "${dist:?}/$name"
+          ls -l "$dist"
+          echo "dist=$dist" >> "$GITHUB_OUTPUT"
+      - name: Run the install script on the packed release
+        env:
+          DIST: ${{ steps.pack.outputs.dist }}
+        run: |
+          stubs="$RUNNER_TEMP/stubs"
+          mkdir -p "$stubs"
+          printf '%s\n' '#!/bin/sh' \
+            'while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done' \
+            'cp "$DIST/${1##*/}" "$out"' > "$stubs/curl"
+          chmod +x "$stubs/curl"
+          if PATH="$stubs:$PATH" sh "$DIST/install.sh" 2> "$RUNNER_TEMP/install.log"; then
+            echo "install.sh installed rappel on a runner without GNOME Shell" >&2
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/install.log"
+          grep -q '^rappel: rappel does not support this system' "$RUNNER_TEMP/install.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ steps.pack.outputs.dist }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/rappel-${{ needs.build.outputs.version }}-x86_64-linux.tar.gz
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file dist/notes.md \
+            "dist/rappel-$TAG-x86_64-linux.tar.gz" dist/SHA256SUMS dist/install.sh
