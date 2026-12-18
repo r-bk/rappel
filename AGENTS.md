@@ -249,6 +249,35 @@ This reverts commit 0123456789abcdef0123456789abcdef01234567.
 The fast path skipped C1 controls inside UTF-8 sequences.
 ```
 
+### Dependabot
+
+The pull requests of Dependabot keep the branch, the title, the
+description and the commit message that Dependabot gives them, with the
+`[dependabot]` prefix of `.github/dependabot.yml` and a `Signed-off-by`
+trailer. Dependabot lets a repository set only the prefix of a title
+([commit-message](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#commit-message--)),
+and a rebase merge lands its commit as it is
+([rebase and merge](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/about-merge-methods-on-github#rebasing-and-merging-your-commits)).
+The rules above apply to every other commit.
+
+A change that such a pull request needs goes in a commit of our own, by
+the rules above, so that the commits of Dependabot stand out from ours.
+A change that the commit of Dependabot needs to pass the check, such as
+code for a breaking release, comes before it, so that every commit on
+`main` passes. A change that describes the new version, such as a doc
+that names it, comes after it. It is the one exception to fixing a
+problem in the commit that introduced it (Linear history).
+
+Dependabot rebases a pull request on its own only on its weekly run or
+when the pull request conflicts with `main`
+([rebase-strategy](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#rebase-strategy--)).
+To bring one up to date before a merge, comment `@dependabot rebase` on
+it
+([commands](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-pull-request-comment-commands)).
+Once a commit of ours is on it, Dependabot no longer rebases it
+([extra commits](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/manage-your-dependency-security/manage-dependabot-prs#allowing-dependabot-to-rebase-and-force-push-over-extra-commits)),
+so rebase it as any other branch, with the commit of Dependabot as it is.
+
 ## Pull requests
 
 - A single-commit pull request takes its title and description from the
