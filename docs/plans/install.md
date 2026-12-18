@@ -340,5 +340,5 @@ On a fresh Ubuntu 26.04 with GNOME, in a new account without `sudo`:
 - [x] `rappel install` and `rappel uninstall`
 - [x] `install.sh`
 - [x] The release workflow
-- [ ] `README.md`
+- [x] `README.md`
 - [ ] The first release and the checks by hand
