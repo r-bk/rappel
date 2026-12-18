@@ -3,6 +3,13 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- rappel is licensed under the Apache License 2.0 or the MIT license, at
+  your option. Until now it was under the MIT license only.
+
 ## [0.19.0] - 2026-12-18
 
 ### Added
