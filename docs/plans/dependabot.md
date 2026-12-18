@@ -62,4 +62,4 @@ None for those who use rappel.
 | ------------------------------------------------------------------- | ------- |
 | 1. github: configure Dependabot for the crates                      | done    |
 | 2. vt: set the workspace root of rappel-vt                          | done    |
-| 3. github: limit the breaking group of Dependabot to major releases | planned |
+| 3. github: limit the breaking group of Dependabot to major releases | done    |

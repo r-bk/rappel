@@ -28,6 +28,8 @@ updates:
       breaking:
         patterns:
           - "*"
+        update-types:
+          - major
         group-by: dependency-name
     commit-message:
       prefix: "[dependabot]"
