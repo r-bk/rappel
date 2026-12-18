@@ -60,6 +60,15 @@ pub enum Command {
         #[arg(value_name = "SHELL", help = "The shell to print the script for")]
         shell: IntegratedShell,
     },
+    #[command(about = "Install rappel for this user")]
+    Install {
+        #[arg(long, help = "Replace a newer installed rappel")]
+        allow_downgrade: bool,
+        #[arg(long, help = "Install from outside the desktop session")]
+        unattended: bool,
+    },
+    #[command(about = "Uninstall rappel")]
+    Uninstall,
 }
 
 #[derive(Clone, Debug, PartialEq, Subcommand)]
@@ -321,6 +330,25 @@ mod tests {
         assert_eq!(kind(&["run", "--config", "-h"]), ErrorKind::InvalidValue);
     }
 
+    // Exercises the commands that install rappel and remove it.
+    // Simulates the command of a release, whose script runs rappel
+    // install, one that installs an older release over a newer one, one
+    // that runs over ssh, and a user who removes rappel.
+    #[test]
+    fn reads_the_install_commands() {
+        let install = |allow_downgrade, unattended| Command::Install {
+            allow_downgrade,
+            unattended,
+        };
+        assert_eq!(command(&["install"]), install(false, false));
+        assert_eq!(
+            command(&["install", "--allow-downgrade"]),
+            install(true, false)
+        );
+        assert_eq!(command(&["install", "--unattended"]), install(false, true));
+        assert_eq!(command(&["uninstall"]), Command::Uninstall);
+    }
+
     // Exercises the commands that print the version and the information
     // about the build.
     // Simulates a script that compares versions, and a user who asks which
@@ -333,11 +361,11 @@ mod tests {
 
     // Exercises the rejection of options that a command does not take.
     // Simulates the options of run given to show and toggle, an option or
-    // an argument given to quit, restart, info or version, and the
-    // options of run before a command.
+    // an argument given to quit, restart, info, version, install or
+    // uninstall, and the options of run before a command.
     #[test]
     fn rejects_options_of_other_commands() {
-        let wrong: [&[&str]; 13] = [
+        let wrong: [&[&str]; 15] = [
             &["show", "--window"],
             &["show", "--config", "a.kdl"],
             &["toggle", "--window"],
@@ -348,6 +376,8 @@ mod tests {
             &["info", "now"],
             &["version", "--config", "a.kdl"],
             &["version", "now"],
+            &["install", "--window"],
+            &["uninstall", "now"],
             &["--window", "run"],
             &["--config", "a.kdl", "run"],
             &["run", "now"],

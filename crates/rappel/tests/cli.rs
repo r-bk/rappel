@@ -1,7 +1,7 @@
 use std::{
     fs,
-    os::unix::ffi::OsStrExt,
-    path::Path,
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
@@ -14,6 +14,11 @@ const NO_BUS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/no-bus"
 );
+
+const UNIT: &str = "app-io.rbk.rappel.service";
+// An install reloads the user manager before it writes a file, to see that
+// it answers, and again after the last one.
+const RELOADS: &str = "--user daemon-reload\n--user daemon-reload\n";
 
 fn rappel() -> Command {
     let mut command = Command::new(RAPPEL);
@@ -551,4 +556,303 @@ fn resumes_a_program_from_its_file() {
         "rappel: rappel cannot run rappel-no-such-program: ",
     );
     fs::remove_dir_all(scratch).unwrap();
+}
+
+// The home of a scratch user, with stubs of gnome-shell and systemctl as
+// the only programs in PATH. The stub of systemctl appends its arguments
+// to a log, answers that the unit is not active, and fails the command
+// that STUB_FAIL names.
+struct Scratch {
+    dir: PathBuf,
+    home: PathBuf,
+    log: PathBuf,
+}
+
+impl Scratch {
+    fn new(name: &str) -> Scratch {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        let stubs = dir.join("stubs");
+        fs::create_dir_all(&stubs).unwrap();
+        let stub = |name: &str, text: &str| {
+            let path = stubs.join(name);
+            fs::write(&path, text).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        stub("gnome-shell", "#!/bin/sh\necho 'GNOME Shell 51.0'\n");
+        stub(
+            "systemctl",
+            "#!/bin/sh\n\
+             echo \"$*\" >> \"$STUB_LOG\"\n\
+             case \" $* \" in\n\
+             *\" $STUB_FAIL \"*) exit 1 ;;\n\
+             *\" is-active \"*) [ -e \"$STUB_ACTIVE\" ] || exit 3 ;;\n\
+             esac\n",
+        );
+        stub("claude", "#!/bin/sh\n");
+        Scratch {
+            home: dir.join("home"),
+            log: dir.join("systemctl.log"),
+            dir,
+        }
+    }
+
+    fn run(&self, program: &Path, args: &[&str], fail: &str) -> Output {
+        self.command(program, args, fail).output().unwrap()
+    }
+
+    fn command(&self, program: &Path, args: &[&str], fail: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .env_clear()
+            .env("PATH", self.dir.join("stubs"))
+            .env("HOME", &self.home)
+            .env("XDG_RUNTIME_DIR", self.dir.join("run"))
+            .env("XDG_CACHE_HOME", self.dir.join("cache"))
+            .env("DBUS_SESSION_BUS_ADDRESS", NO_BUS)
+            .env("STUB_LOG", &self.log)
+            .env("STUB_FAIL", fail)
+            .env("STUB_ACTIVE", self.dir.join("active"));
+        command
+    }
+
+    fn data(&self) -> PathBuf {
+        self.home.join(".local/share")
+    }
+
+    fn binary(&self) -> PathBuf {
+        self.home.join(".local/bin/rappel")
+    }
+
+    fn settings(&self) -> PathBuf {
+        self.home.join(".claude/settings.json")
+    }
+
+    fn calls(&self) -> String {
+        let log = fs::read_to_string(&self.log).unwrap_or_default();
+        let _ = fs::remove_file(&self.log);
+        log
+    }
+}
+
+// Exercises rappel install over the copy of a newer rappel.
+// Simulates an older release installed unattended over a newer one:
+// without --allow-downgrade rappel names both versions, exits with
+// failure, and leaves the copy and the rest of the home as they were;
+// with --allow-downgrade it replaces the copy.
+#[test]
+fn refuses_to_replace_a_newer_rappel_unless_allowed() {
+    let scratch = Scratch::new("install-newer");
+    // Put a newer rappel where rappel install puts its copy.
+    let newer = "#!/bin/sh\n[ \"$1\" = version ] && echo 999.0.0\n";
+    fs::create_dir_all(scratch.binary().parent().unwrap()).unwrap();
+    fs::write(scratch.binary(), newer).unwrap();
+    fs::set_permissions(scratch.binary(), fs::Permissions::from_mode(0o755)).unwrap();
+    // Without --allow-downgrade the install stops before it writes or runs
+    // anything.
+    let output = scratch.run(Path::new(RAPPEL), &["install", "--unattended"], "");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let wanted = format!(
+        "rappel: the installed rappel 999.0.0 is newer than this rappel {}; \
+         give rappel install --allow-downgrade to replace it",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(stderr.lines().any(|line| line == wanted), "{stderr}");
+    assert_eq!(fs::read_to_string(scratch.binary()).unwrap(), newer);
+    assert!(!scratch.data().exists());
+    assert_eq!(scratch.calls(), "");
+    // With --allow-downgrade the install replaces the copy.
+    let output = scratch.run(
+        Path::new(RAPPEL),
+        &["install", "--allow-downgrade", "--unattended"],
+        "start",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_ne!(fs::read(scratch.binary()).unwrap(), newer.as_bytes());
+    assert!(scratch.data().join("systemd/user").join(UNIT).is_file());
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
+// Exercises rappel install on a system that rappel does not support.
+// Simulates a system without gnome-shell, as a PATH without it gives:
+// rappel names what is missing and exits with failure, and it writes no
+// file and runs no systemctl.
+#[test]
+fn refuses_an_unsupported_system_and_writes_nothing() {
+    let scratch = Scratch::new("install-refused");
+    fs::remove_file(scratch.dir.join("stubs/gnome-shell")).unwrap();
+    let output = scratch.run(Path::new(RAPPEL), &["install"], "");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    let wanted = "rappel: rappel does not support this system, which lacks \
+                  GNOME Shell 50 or newer (found no gnome-shell)";
+    assert!(text.lines().any(|line| line.starts_with(wanted)), "{text}");
+    assert!(!scratch.home.join(".local").exists());
+    assert_eq!(scratch.calls(), "");
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
+// Exercises rappel install outside the session of the desktop.
+// Simulates a shell over ssh, without XDG_CURRENT_DESKTOP,
+// XDG_SESSION_TYPE and WAYLAND_DISPLAY: rappel names what it found, and
+// --unattended, exits with failure, and writes no file and runs no
+// systemctl.
+#[test]
+fn refuses_to_install_outside_a_session_unless_unattended() {
+    let scratch = Scratch::new("install-outside");
+    let output = scratch.run(Path::new(RAPPEL), &["install"], "");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    let wanted = "rappel: this shell is not in a GNOME session on Wayland \
+                  (no XDG_CURRENT_DESKTOP, no XDG_SESSION_TYPE, no WAYLAND_DISPLAY); \
+                  run rappel install in a terminal of that session, or give it \
+                  --unattended to install for the next login";
+    assert!(text.lines().any(|line| line == wanted), "{text}");
+    assert!(!scratch.home.join(".local").exists());
+    assert_eq!(scratch.calls(), "");
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
+// Exercises the calls of systemctl by rappel install and rappel uninstall,
+// and what each does when one fails.
+// Simulates an unattended install with GNOME Shell 51 and the libraries of
+// the system, first without a user manager, as from cron, then outside a
+// graphical session, where the start of the unit fails; then the installed
+// copy run again while the unit is active, and under a user manager that
+// fails the enable; then the hooks of Claude Code added, an uninstall
+// whose disable fails, and one that works.
+#[test]
+fn installs_and_uninstalls_through_systemctl() {
+    let scratch = Scratch::new("install-systemctl");
+    let unit = scratch.data().join("systemd/user").join(UNIT);
+    // Without a user manager the install stops before it writes a file.
+    let output = scratch.run(
+        Path::new(RAPPEL),
+        &["install", "--unattended"],
+        "daemon-reload",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(!scratch.home.join(".local").exists());
+    assert_eq!(scratch.calls(), "--user daemon-reload\n");
+    // A failed start only warns, after the files are in place.
+    let output = scratch.run(Path::new(RAPPEL), &["install", "--unattended"], "start");
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let first = format!("installed {}", scratch.binary().display());
+    assert_eq!(stdout.lines().next(), Some(first.as_str()), "{stdout}");
+    assert_eq!(stdout.lines().count(), 6, "{stdout}");
+    assert!(scratch.binary().is_file() && unit.is_file());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("the next graphical login starts the unit again"),
+        "{stderr}"
+    );
+    // PATH lacks the directory of the binary, which the install created.
+    let wanted = format!(
+        "rappel: {} is new and not in PATH",
+        scratch.binary().parent().unwrap().display()
+    );
+    assert!(
+        stderr.lines().any(|line| line.starts_with(&wanted)),
+        "{stderr}"
+    );
+    assert_eq!(
+        scratch.calls(),
+        format!(
+            "{RELOADS}--user enable {UNIT}\n\
+             --user is-active --quiet {UNIT}\n--user start {UNIT}\n"
+        )
+    );
+    // With the unit active, the install starts nothing and says that the
+    // running rappel keeps its old binary.
+    fs::write(scratch.dir.join("active"), "").unwrap();
+    let output = scratch.run(&scratch.binary(), &["install", "--unattended"], "");
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("keeps its old binary until `rappel restart`"),
+        "{stderr}"
+    );
+    // The directory was there before this install, so the next login does
+    // not add it to PATH either.
+    let wanted = format!(
+        "rappel: {} is not in PATH",
+        scratch.binary().parent().unwrap().display()
+    );
+    assert!(
+        stderr.lines().any(|line| line.starts_with(&wanted)),
+        "{stderr}"
+    );
+    assert_eq!(
+        scratch.calls(),
+        format!("{RELOADS}--user enable {UNIT}\n--user is-active --quiet {UNIT}\n")
+    );
+    fs::remove_file(scratch.dir.join("active")).unwrap();
+    // A failed enable fails the install, and nothing is started.
+    let output = scratch.run(&scratch.binary(), &["install", "--unattended"], "enable");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let wanted = format!("rappel: `systemctl --user enable {UNIT}` failed");
+    assert!(stderr.contains(&wanted), "{stderr}");
+    assert_eq!(scratch.calls(), format!("{RELOADS}--user enable {UNIT}\n"));
+    // The installed copy adds its hooks to the settings of Claude Code.
+    let output = scratch.run(&scratch.binary(), &["claude", "install"], "");
+    assert!(output.status.success(), "{output:?}");
+    let settings = fs::read_to_string(scratch.settings()).unwrap();
+    assert!(settings.contains("claude report"), "{settings}");
+    // A failed disable fails the uninstall before any file goes.
+    let output = scratch.run(Path::new(RAPPEL), &["uninstall"], "disable");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(scratch.binary().is_file() && unit.is_file());
+    assert_eq!(scratch.calls(), format!("--user disable {UNIT}\n"));
+    // An uninstall that works removes the files and reloads the manager.
+    let output = scratch.run(Path::new(RAPPEL), &["uninstall"], "");
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(stdout.lines().count(), 6, "{stdout}");
+    assert!(!scratch.binary().exists() && !unit.exists());
+    assert_eq!(
+        scratch.calls(),
+        format!("--user disable {UNIT}\n--user daemon-reload\n")
+    );
+    // The uninstall removed the hooks of rappel from the settings.
+    let settings = fs::read_to_string(scratch.settings()).unwrap();
+    assert!(!settings.contains("claude report"), "{settings}");
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
+// Exercises rappel install and rappel uninstall when their output cannot be
+// written.
+// Simulates a log on a full disk, as /dev/full gives: every write to
+// stdout fails, and both commands still do all of their work.
+#[test]
+fn installs_and_uninstalls_without_an_output() {
+    let scratch = Scratch::new("install-full");
+    let unit = scratch.data().join("systemd/user").join(UNIT);
+    let full = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap()
+    };
+    // The install writes every file and enables and starts the unit.
+    let output = scratch
+        .command(Path::new(RAPPEL), &["install", "--unattended"], "")
+        .stdout(full())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(scratch.binary().is_file() && unit.is_file());
+    assert!(scratch.calls().ends_with(&format!("--user start {UNIT}\n")));
+    // The uninstall removes them all.
+    let output = scratch
+        .command(Path::new(RAPPEL), &["uninstall"], "")
+        .stdout(full())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(!scratch.binary().exists() && !unit.exists());
+    fs::remove_dir_all(&scratch.dir).unwrap();
 }
