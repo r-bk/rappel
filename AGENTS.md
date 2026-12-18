@@ -65,28 +65,32 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   a time. They are `#[ignore]`, so the check builds them but does not run
   them, and only they may be. Run it when a change touches what they
   test.
-- `cargo xtask install-dev` builds rappel in release, copies it to
-  `~/.local/bin`, and installs its desktop file, its D-Bus service file,
-  its systemd user unit and its icons into the user's data directory, with
-  the commands pointing at that copy, then reloads systemd and enables the
-  unit. The portal Registry needs the desktop file for the hotkey (vision
-  8.5). It updates the modification time of the icon theme's directory,
-  since GNOME Shell reads the files of a theme again only when that time
-  changes
+- `cargo xtask install-dev` builds rappel in release and runs
+  `rappel install --allow-downgrade` of the build, which replaces a newer
+  release too. That checks that rappel supports the system and that it
+  runs in a GNOME session on Wayland, copies the build to `~/.local/bin`,
+  and installs its desktop file, its D-Bus service file, its systemd user
+  unit and its icons into the user's data directory, with the commands
+  pointing at that copy, then reloads systemd, enables the unit and starts
+  it when it is not active. The portal Registry needs the desktop file for
+  the hotkey (vision 8.5). It updates the modification time of the icon
+  theme's directory, since GNOME Shell reads the files of a theme again
+  only when that time changes
   ([st-icon-theme.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/src/st/st-icon-theme.c#L2107-L2136)).
   When the shell that runs it is bash or fish, it installs the completion
-  script that the build prints for that shell where the shell loads it on
-  its own: for bash in `completions` of the first directory of
-  `BASH_COMPLETION_USER_DIR`, or of `bash-completion` in the data
-  directory, and for fish in `fish/vendor_completions.d` of the data
-  directory (`docs/plans/completions.md`).
-- `cargo xtask uninstall-dev` disables the unit, runs
-  `rappel claude uninstall` of the copy in `~/.local/bin`, removes what
-  `install-dev` installed, the scripts of both shells included, and
-  reloads systemd. A failed `rappel claude uninstall` only warns, since
-  the hooks end in `|| true` and a missing rappel fails nothing. When it
+  script of that shell where the shell loads it on its own: for bash in
+  `completions` of the first directory of `BASH_COMPLETION_USER_DIR`, or
+  of `bash-completion` in the data directory, and for fish in
+  `fish/vendor_completions.d` of the data directory
+  (`docs/plans/completions.md`, `docs/plans/install.md`).
+- `cargo xtask uninstall-dev` builds rappel in release and runs
+  `rappel uninstall` of the build. That disables the unit, removes the
+  settings of Claude Code as `rappel claude uninstall` does, removes what
+  `rappel install` installed, the scripts of both shells included, and
+  reloads systemd. A failed removal of the settings only warns, since the
+  hooks end in `|| true` and a missing rappel fails nothing. When it
   removes an icon, it updates the time of the icon theme's directory
-  too. It leaves a running rappel, the directories and the build alone.
+  too. It leaves a running rappel and the directories alone.
 - `cargo xtask fuzz [option...]` runs the fuzz target of `rappel-vt` with
   cargo-fuzz on the nightly toolchain, until it finds a crash or is
   stopped. The options go to libFuzzer, such as `-max_total_time=600`.
