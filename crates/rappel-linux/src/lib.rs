@@ -31,4 +31,7 @@ pub use portal::Shortcut;
 pub use scope::Scopes;
 pub use text_input::{Caret, InputPurpose, Preedit, TextInput};
 pub use watch::Watch;
-pub use wayland::{AboutEvent, Event, Platform, PlatformOptions, Waker};
+pub use wayland::{
+    AboutEvent, Event, Platform, PlatformOptions, Waker, has_wayland_compositor,
+    has_wayland_library,
+};
