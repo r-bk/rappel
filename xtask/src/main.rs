@@ -44,6 +44,7 @@ fn check() -> Result<(), String> {
     })?;
     step("imports", || check_imports(&root))?;
     step("toml", || check_toml(&root, &files))?;
+    step("shell", || check_shell(&root, &files))?;
     step("ascii", || check_ascii(&root, &files))?;
     step("lints", || check_lints(&root, &files))?;
     step("deny", || run_deny(&root))?;
@@ -360,6 +361,31 @@ fn check_toml(root: &Path, files: &[PathBuf]) -> Result<(), String> {
     } else {
         Err("run `taplo fmt` to format the TOML files".to_string())
     }
+}
+
+fn check_shell(root: &Path, files: &[PathBuf]) -> Result<(), String> {
+    let installed = Command::new("shellcheck")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !installed {
+        return Err("shellcheck is not installed; run `sudo apt install shellcheck`".to_string());
+    }
+    let scripts: Vec<&PathBuf> = shell_files(files)
+        .filter(|file| root.join(file).is_file())
+        .collect();
+    if scripts.is_empty() {
+        return Ok(());
+    }
+    run(Command::new("shellcheck").current_dir(root).args(scripts))
+}
+
+fn shell_files(files: &[PathBuf]) -> impl Iterator<Item = &PathBuf> {
+    files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|ext| ext == "sh") && !is_exempt(file))
 }
 
 fn toml_files(files: &[PathBuf]) -> impl Iterator<Item = &PathBuf> {
@@ -740,6 +766,25 @@ version = \"2.8.3\"
             toml_files(&files).collect::<Vec<_>>(),
             [&files[0], &files[1]]
         );
+    }
+
+    // Exercises the choice of the files that shellcheck checks.
+    // Simulates the install script at the root, a script among the
+    // fixtures of a test, the bash script that rappel prints, and files of
+    // other kinds.
+    #[test]
+    fn picks_the_shell_scripts_outside_fixtures() {
+        let files: Vec<PathBuf> = [
+            "install.sh",
+            "crates/a/tests/fixtures/broken.sh",
+            "crates/rappel/src/shell/rappel.bash",
+            "docs/install.md",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        // Only the install script remains.
+        assert_eq!(shell_files(&files).collect::<Vec<_>>(), [&files[0]]);
     }
 
     // Plain ASCII text has no findings.
