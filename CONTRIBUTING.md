@@ -3,6 +3,16 @@
 The rules for this repository are in `AGENTS.md`. They apply to humans and
 agents alike.
 
+## License
+
+rappel is licensed under the [Apache License, Version 2.0](LICENSE-APACHE)
+or the [MIT license](LICENSE-MIT), at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally
+submitted for inclusion in rappel by you, as defined in the Apache-2.0
+license, shall be dual licensed as above, without any additional terms or
+conditions.
+
 ## Setup
 
 1. Install [rustup](https://rustup.rs/). The toolchain pinned in
