@@ -85,7 +85,7 @@ mod tests {
     // Exercises the lines that About shows.
     // Simulates a build from a clean git tree, one from a tree with
     // changes, one from a source archive without git and without the
-    // LICENSE file, copyright lines with and without "(c)", readers in UTC
+    // LICENSE-MIT file, copyright lines with and without "(c)", readers in UTC
     // and east of it, and a build time past the years that a date holds.
     #[test]
     fn describes_the_build() {
@@ -165,7 +165,7 @@ mod tests {
 
     // Exercises the values that the build script embeds, and the lines of
     // the command beside those of the window.
-    // Simulates this build, whose LICENSE names the copyright holder, and
+    // Simulates this build, whose LICENSE-MIT names the copyright holder, and
     // which, in rappel's git tree, names its commit.
     #[test]
     fn embeds_the_build_of_this_binary() {

@@ -19,7 +19,7 @@ fn main() -> Result<(), tighterror_build::errors::TbError> {
 
 fn version(root: Option<&Path>) {
     let license = root
-        .map(|root| root.join("LICENSE"))
+        .map(|root| root.join("LICENSE-MIT"))
         .filter(|license| license.exists());
     if let Some(license) = &license {
         println!("cargo:rerun-if-changed={}", license.display());
