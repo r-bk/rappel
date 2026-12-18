@@ -10,6 +10,7 @@ use std::{
 use common::{
     APP_ID, Band, close, close_to, configure, logged, logs, rgb, run, session, shadow, theme,
 };
+use jiff::Timestamp;
 use rappel_harness::{Session, StatusItem, Watcher, Window};
 use rappel_ui::{Rgba, StripView};
 
@@ -119,13 +120,16 @@ fn check_about(about: &[String]) {
         .lines()
         .find_map(|line| line.strip_prefix("Copyright "))
         .unwrap();
-    assert_eq!(about.len(), 4, "{about:?}");
+    assert_eq!(about.len(), 5, "{about:?}");
     assert_eq!(about[0], format!("rappel {}", env!("CARGO_PKG_VERSION")));
     assert_eq!(about[1], format!("commit {sha}{dirty}"));
     let built: u64 = about[2].strip_prefix("built ").unwrap().parse().unwrap();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     assert!(built <= now.as_secs(), "{built}");
-    assert_eq!(about[3], copyright);
+    let date = about[3].strip_prefix("date ").unwrap();
+    let at = Timestamp::strptime("%Y-%m-%d %H:%M:%S %:z", date).unwrap();
+    assert_eq!(at.as_second(), i64::try_from(built).unwrap(), "{date}");
+    assert_eq!(about[4], copyright);
 }
 
 fn wait_label(session: &mut Session, watcher: &Watcher, item: &StatusItem, label: &str) {
@@ -296,8 +300,9 @@ fn shows_about_in_a_window_of_its_own() {
     assert_eq!(picked(x + 6, middle), APP_ID);
     assert_ne!(picked(x - 6, middle), APP_ID);
     // rappel shows the version, the first 10 characters of the commit of
-    // this tree with its dirty flag, the build time and the copyright line
-    // of LICENSE, and logs them as it opens the window.
+    // this tree with its dirty flag, the build time as seconds and as a
+    // date, and the copyright line of LICENSE, and logs them as it opens
+    // the window.
     let logged = logged_about(&session);
     let lines: Vec<String> = logged
         .split('"')
@@ -443,8 +448,8 @@ fn copies_the_commit_from_the_about_window() {
         .unwrap()
         .to_owned();
     // Find the lines of About by their text, which stands out from the
-    // background: the version, the commit, the build time and the
-    // copyright line. Each band of rows keeps the right end of its text.
+    // background: the version, the commit, the build time, its date and
+    // the copyright line. Each band of rows keeps the right end of its text.
     // The search stays off the rounded corners, where the desktop shows.
     let theme = theme();
     let background = theme.palette.background;
@@ -468,7 +473,7 @@ fn copies_the_commit_from_the_about_window() {
             (None, _) => {}
         }
     }
-    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert_eq!(lines.len(), 5, "{lines:?}");
     // Under the pointer the commit fills with the foreground at 7% over
     // the background, which reaches past the end of its text.
     let (top, bottom, right) = lines[1];

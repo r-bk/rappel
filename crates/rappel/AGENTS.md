@@ -53,9 +53,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   `run --window` serves no icon.
 - About in the icon's menu opens the About window, which shows the lines
   of `version::about`: the crate version, the first 10 characters of the
-  git commit with `-dirty` when the tree has changes, the build time and
-  the copyright line of `LICENSE`, which `build.rs` embeds, from its "(c)"
-  on, without the word Copyright. It takes the frame of `run --window` in
+  git commit with `-dirty` when the tree has changes, the build time, its
+  date in the local time zone with the offset of the zone, and the
+  copyright line of `LICENSE`, which `build.rs` embeds, from its "(c)" on,
+  without the word Copyright. It takes the frame of `run --window` in
   the margin of `WINDOW_MARGIN`: rounded corners, the shadow and the
   lines of `FrameStyle::libadwaita`, lighter without the focus and
   stronger with high contrast. Its close
