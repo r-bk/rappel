@@ -3,6 +3,13 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- `rappel about` is now `rappel info`, and no longer prints the copyright
+  notice. The About window of the top-bar icon still shows it.
+
 ## [0.18.0] - 2026-12-16
 
 ### Added
