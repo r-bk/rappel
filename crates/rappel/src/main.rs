@@ -210,7 +210,7 @@ fn main() -> ExitCode {
         Command::Toggle => ask(Request::Toggle),
         Command::Quit => end(Request::Quit),
         Command::Restart => end(Request::Restart(None)),
-        Command::About => print_about(),
+        Command::Info => print_info(),
         Command::Version => print_version(),
         Command::Terminfo { command: None } => print_terminfo(),
         Command::Terminfo {
@@ -314,7 +314,7 @@ fn print_defaults() -> Result<(), CommandError<'static>> {
     print(DEFAULTS)
 }
 
-fn print_about() -> Result<(), CommandError<'static>> {
+fn print_info() -> Result<(), CommandError<'static>> {
     let text: String = version::info(TITLE)
         .iter()
         .map(|line| version::text(line) + "\n")

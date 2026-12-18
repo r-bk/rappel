@@ -211,14 +211,14 @@ fn prints_the_completion_scripts() {
     }
 }
 
-// Exercises `rappel about` as a user runs it.
+// Exercises `rappel info` as a user runs it.
 // Simulates a user who asks which build of rappel is installed: rappel
 // prints its version, its commit and its build time and exits with
 // success, without a compositor and without a running rappel.
 #[test]
-fn prints_the_lines_of_about() {
+fn prints_the_build_info() {
     // Run the command without a Wayland display and without a bus.
-    let output = rappel().arg("about").output().unwrap();
+    let output = rappel().arg("info").output().unwrap();
     // It succeeds and prints nothing on stderr.
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
