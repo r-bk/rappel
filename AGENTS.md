@@ -24,7 +24,7 @@ architecture and the roadmap.
 | `deny.toml`                   | dependency policy, checked by cargo-deny     |
 | `.github/CODEOWNERS`          | the default owner of every file              |
 | `.github/workflows/check.yml` | the CI, which runs `cargo xtask check`       |
-| `.github/dependabot.yml`      | weekly updates of the pinned actions         |
+| `.github/dependabot.yml`      | weekly updates of the actions and the crates |
 | `CHANGELOG.md`                | what each release changes, for users         |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
