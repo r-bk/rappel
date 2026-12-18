@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `rappel info` and the About window of the top-bar icon show the build
+  time as a date and time too, in the local time zone, such as
+  `date 2026-12-18 14:05:12 +02:00`.
+
 ### Changed
 
 - `rappel about` is now `rappel info`, and no longer prints the copyright
