@@ -374,7 +374,9 @@ COSMIC and niri (21 Later).
 
 ## To verify by hand
 
-On Kubuntu 26.04, with rappel installed by `cargo xtask install-dev`:
+On Kubuntu 26.04, with rappel installed by `cargo xtask install-dev`,
+once the check of the system of `rappel install` accepts Plasma
+(`docs/plans/install.md`):
 
 - After login, rappel runs, and its icon shows in the system tray.
 - The first start asks to confirm the hotkey; after a restart of rappel

@@ -141,7 +141,7 @@ installs a command of its own in both.
 | ------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `rappel claude`           | prints the settings that install adds                                                                  |
 | `rappel claude install`   | adds them to `<config>/settings.json`                                                                  |
-| `rappel claude uninstall` | removes them and the database; `cargo xtask uninstall-dev` runs it                                     |
+| `rappel claude uninstall` | removes them and the database; `rappel uninstall` runs it                                              |
 | `rappel claude report`    | the command that Claude Code runs; keeps what it reads on stdin in `$XDG_RUNTIME_DIR/rappel/claude.db` |
 
 Install adds this, with the absolute path of the rappel that runs it,

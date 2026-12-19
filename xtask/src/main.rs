@@ -1,11 +1,8 @@
 use std::{
-    env,
-    ffi::OsString,
-    fs,
+    env, fs,
     io::ErrorKind,
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
-    time::SystemTime,
 };
 
 const UNSAFE_CRATE_MANIFEST: &str = "crates/rappel-unsafe/Cargo.toml";
@@ -15,13 +12,6 @@ const FUZZ_LOCK: &str = "crates/rappel-vt/fuzz/Cargo.lock";
 const FUZZ_TARGET: &str = "terminal";
 const EXEMPT_DIRS: [&str; 2] = ["fixtures", "snapshots"];
 const ASCII_EXEMPT_FILES: [&str; 1] = ["THIRD_PARTY_NOTICES.md"];
-const DESKTOP_FILE: &str = "crates/rappel/data/io.rbk.rappel.desktop";
-const SERVICE_FILE: &str = "crates/rappel/data/dbus-1/io.rbk.rappel.service";
-const UNIT_FILE: &str = "crates/rappel/data/systemd/app-io.rbk.rappel.service";
-const APP_ICON: &str = "crates/rappel/data/icons/io.rbk.rappel.svg";
-const SYMBOLIC_ICON: &str = "crates/rappel/data/icons/io.rbk.rappel-symbolic.svg";
-const ICON_THEME: &str = "icons/hicolor";
-const LAUNCHERS: [&str; 2] = ["cargo", "rustup"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -54,6 +44,7 @@ fn check() -> Result<(), String> {
     })?;
     step("imports", || check_imports(&root))?;
     step("toml", || check_toml(&root, &files))?;
+    step("shell", || check_shell(&root, &files))?;
     step("ascii", || check_ascii(&root, &files))?;
     step("lints", || check_lints(&root, &files))?;
     step("deny", || run_deny(&root))?;
@@ -107,234 +98,20 @@ fn harness(filters: &[String]) -> Result<(), String> {
 }
 
 fn install_dev() -> Result<(), String> {
-    let root = workspace_root();
-    run(cargo(&root).args(["build", "--locked", "--release", "-p", "rappel"]))?;
-    let xtask = env::current_exe().map_err(|err| format!("cannot find xtask's binary: {err}"))?;
-    let build = release_binary(&xtask)
-        .filter(|binary| binary.is_absolute() && binary.is_file())
-        .ok_or_else(|| format!("no release build of rappel next to {}", xtask.display()))?;
-    let data = data_home(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))?;
-    let bin = bin_home(env::var_os("HOME"))?;
-    let running = running_shell(Path::new("/proc"), std::os::unix::process::parent_id());
-    let files = completion_files(&data, env::var_os("BASH_COMPLETION_USER_DIR"));
-    let scripts = completion_scripts(&build, files, running.as_deref())?;
-    let services = data.join("dbus-1/services");
-    let new_services = !services.is_dir();
-    for path in install_files(&root, &build, &data, &bin, scripts)? {
-        eprintln!("xtask: installed {}", path.display());
-    }
-    let unit = Path::new(UNIT_FILE)
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy();
-    run(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
-    run(Command::new("systemctl").args(["--user", "enable", &unit]))?;
-    eprintln!(
-        "xtask: a rappel that runs keeps its build until `rappel restart`, or \
-         `systemctl --user restart {unit}` for one older than that command"
-    );
-    if new_services {
-        eprintln!(
-            "xtask: {} is new, and a session bus that does not watch it starts \
-             rappel only after the next login",
-            services.display()
-        );
-    }
-    let in_path =
-        env::var_os("PATH").is_some_and(|path| env::split_paths(&path).any(|dir| dir == bin));
-    if !in_path {
-        eprintln!(
-            "xtask: {} is not in PATH, so a shell does not find rappel",
-            bin.display()
-        );
-    }
-    Ok(())
-}
-
-fn install_files(
-    root: &Path,
-    build: &Path,
-    data: &Path,
-    bin: &Path,
-    scripts: Vec<(PathBuf, String)>,
-) -> Result<Vec<PathBuf>, String> {
-    let binary = bin.join("rappel");
-    let mut files = Vec::new();
-    for (file, key, dest) in data_files(data) {
-        let template =
-            fs::read_to_string(root.join(file)).map_err(|err| format!("{file}: {err}"))?;
-        files.push((dest, with_program(&template, key, &binary)?));
-    }
-    for (file, dest) in icon_files(data) {
-        let icon = fs::read_to_string(root.join(file)).map_err(|err| format!("{file}: {err}"))?;
-        files.push((dest, icon));
-    }
-    files.extend(scripts);
-    fs::create_dir_all(bin).map_err(|err| format!("{}: {err}", bin.display()))?;
-    let copy = bin.join(".rappel.xtask");
-    if let Err(err) = fs::copy(build, &copy).and_then(|_| fs::rename(&copy, &binary)) {
-        let _ = fs::remove_file(&copy);
-        return Err(format!("{}: {err}", binary.display()));
-    }
-    let mut installed = vec![binary];
-    for (dest, text) in files {
-        if let Some(dir) = dest.parent() {
-            fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
-        }
-        fs::write(&dest, text).map_err(|err| format!("{}: {err}", dest.display()))?;
-        installed.push(dest);
-    }
-    touch_icon_theme(data);
-    Ok(installed)
+    run(Command::new(release_build()?).args(["install", "--allow-downgrade"]))
 }
 
 fn uninstall_dev() -> Result<(), String> {
-    let data = data_home(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))?;
-    let bin = bin_home(env::var_os("HOME"))?;
-    let unit = Path::new(UNIT_FILE)
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy();
-    let installed = data_files(&data).any(|(file, _, dest)| file == UNIT_FILE && dest.is_file());
-    if installed {
-        run(Command::new("systemctl").args(["--user", "disable", &unit]))?;
-    }
-    let rappel = bin.join("rappel");
-    if rappel.is_file()
-        && let Err(err) = run(Command::new(&rappel).args(["claude", "uninstall"]))
-    {
-        eprintln!("xtask: {err}, so the settings of Claude Code may still name rappel");
-    }
-    let scripts: Vec<PathBuf> = completion_files(&data, env::var_os("BASH_COMPLETION_USER_DIR"))
-        .map(|(_, dest)| dest)
-        .collect();
-    for path in remove_files(&data, &bin, &scripts)? {
-        eprintln!("xtask: removed {}", path.display());
-    }
-    run(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
-    eprintln!(
-        "xtask: a rappel that runs keeps running until it quits or \
-         `systemctl --user stop {unit}`"
-    );
-    Ok(())
+    run(Command::new(release_build()?).arg("uninstall"))
 }
 
-fn remove_files(data: &Path, bin: &Path, scripts: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-    let mut removed = Vec::new();
-    for path in installed_paths(data, bin, scripts) {
-        match fs::remove_file(&path) {
-            Ok(()) => removed.push(path),
-            Err(err) if err.kind() == ErrorKind::NotFound => {}
-            Err(err) => return Err(format!("{}: {err}", path.display())),
-        }
-    }
-    let icons: Vec<PathBuf> = icon_files(data).map(|(_, dest)| dest).collect();
-    if removed.iter().any(|path| icons.contains(path)) {
-        touch_icon_theme(data);
-    }
-    Ok(removed)
-}
-
-fn touch_icon_theme(data: &Path) {
-    let theme = data.join(ICON_THEME);
-    let touched = fs::File::open(&theme).and_then(|dir| dir.set_modified(SystemTime::now()));
-    if let Err(err) = touched {
-        eprintln!(
-            "xtask: {}: {err}, so GNOME Shell may miss the change of icons",
-            theme.display()
-        );
-    }
-}
-
-fn installed_paths(data: &Path, bin: &Path, scripts: &[PathBuf]) -> Vec<PathBuf> {
-    let mut paths = vec![bin.join("rappel")];
-    paths.extend(data_files(data).map(|(_, _, dest)| dest));
-    paths.extend(icon_files(data).map(|(_, dest)| dest));
-    paths.extend_from_slice(scripts);
-    paths
-}
-
-fn completion_files(
-    data: &Path,
-    bash_dirs: Option<OsString>,
-) -> impl Iterator<Item = (&'static str, PathBuf)> {
-    let bash = bash_dirs
-        .and_then(|dirs| env::split_paths(&dirs).next())
-        .filter(|dir| dir.is_absolute())
-        .unwrap_or_else(|| data.join("bash-completion"));
-    [
-        ("bash", bash.join("completions/rappel.bash")),
-        ("fish", data.join("fish/vendor_completions.d/rappel.fish")),
-    ]
-    .into_iter()
-}
-
-fn running_shell(proc: &Path, parent: u32) -> Option<String> {
-    let mut pid = parent;
-    loop {
-        let dir = proc.join(pid.to_string());
-        let comm = fs::read_to_string(dir.join("comm")).ok()?;
-        let name = comm.trim_end_matches('\n');
-        if !LAUNCHERS.contains(&name) {
-            return Some(name.to_string());
-        }
-        let stat = fs::read_to_string(dir.join("stat")).ok()?;
-        let (_, fields) = stat.rsplit_once(')')?;
-        pid = fields.split_whitespace().nth(1)?.parse().ok()?;
-    }
-}
-
-fn completion_scripts(
-    build: &Path,
-    files: impl Iterator<Item = (&'static str, PathBuf)>,
-    running: Option<&str>,
-) -> Result<Vec<(PathBuf, String)>, String> {
-    files
-        .filter(|(shell, _)| running == Some(*shell))
-        .map(|(shell, dest)| Ok((dest, completion_script(build, shell)?)))
-        .collect()
-}
-
-fn completion_script(build: &Path, shell: &str) -> Result<String, String> {
-    let output = Command::new(build)
-        .args(["completions", shell])
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|err| format!("{}: {err}", build.display()))?;
-    if !output.status.success() {
-        return Err(format!(
-            "`{} completions {shell}` failed: {}",
-            build.display(),
-            output.status
-        ));
-    }
-    String::from_utf8(output.stdout)
-        .map_err(|err| format!("`{} completions {shell}`: {err}", build.display()))
-}
-
-fn data_files(data: &Path) -> impl Iterator<Item = (&'static str, &'static str, PathBuf)> {
-    [
-        (DESKTOP_FILE, "Exec", "applications"),
-        (SERVICE_FILE, "Exec", "dbus-1/services"),
-        (UNIT_FILE, "ExecStart", "systemd/user"),
-    ]
-    .into_iter()
-    .map(|(file, key, dir)| {
-        let name = Path::new(file).file_name().unwrap_or_default();
-        (file, key, data.join(dir).join(name))
-    })
-}
-
-fn icon_files(data: &Path) -> impl Iterator<Item = (&'static str, PathBuf)> {
-    [
-        (APP_ICON, "scalable/apps"),
-        (SYMBOLIC_ICON, "symbolic/apps"),
-    ]
-    .into_iter()
-    .map(|(file, dir)| {
-        let name = Path::new(file).file_name().unwrap_or_default();
-        (file, data.join(ICON_THEME).join(dir).join(name))
-    })
+fn release_build() -> Result<PathBuf, String> {
+    let root = workspace_root();
+    run(cargo(&root).args(["build", "--locked", "--release", "-p", "rappel"]))?;
+    let xtask = env::current_exe().map_err(|err| format!("cannot find xtask's binary: {err}"))?;
+    release_binary(&xtask)
+        .filter(|binary| binary.is_absolute() && binary.is_file())
+        .ok_or_else(|| format!("no release build of rappel next to {}", xtask.display()))
 }
 
 fn fuzz(options: &[String]) -> Result<(), String> {
@@ -367,49 +144,6 @@ fn nightly_cargo(root: &Path) -> Command {
 
 fn release_binary(xtask: &Path) -> Option<PathBuf> {
     Some(xtask.parent()?.parent()?.join("release").join("rappel"))
-}
-
-fn data_home(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Result<PathBuf, String> {
-    match (xdg_data_home, home) {
-        (Some(dir), _) if Path::new(&dir).is_absolute() => Ok(PathBuf::from(dir)),
-        (_, Some(home)) => Ok(Path::new(&home).join(".local").join("share")),
-        _ => Err("neither XDG_DATA_HOME nor HOME is set".to_string()),
-    }
-}
-
-fn bin_home(home: Option<OsString>) -> Result<PathBuf, String> {
-    home.map(PathBuf::from)
-        .filter(|home| home.is_absolute())
-        .map(|home| home.join(".local").join("bin"))
-        .ok_or_else(|| "HOME is not set to an absolute path".to_string())
-}
-
-fn with_program(text: &str, key: &str, binary: &Path) -> Result<String, String> {
-    let path = binary
-        .to_str()
-        .filter(|path| {
-            path.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"/._+-".contains(&b))
-        })
-        .ok_or_else(|| {
-            format!(
-                "{} would need quoting in the installed files; build in a plainer path",
-                binary.display()
-            )
-        })?;
-    let prefix = format!("{key}=");
-    let lines: Vec<String> = text
-        .lines()
-        .map(|line| match line.strip_prefix(&prefix) {
-            Some(command) => {
-                let args = command.split_once(' ').map_or("", |(_, args)| args);
-                let space = if args.is_empty() { "" } else { " " };
-                format!("{prefix}{path}{space}{args}")
-            }
-            None => line.to_string(),
-        })
-        .collect();
-    Ok(lines.join("\n") + "\n")
 }
 
 fn step(name: &str, f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
@@ -629,6 +363,31 @@ fn check_toml(root: &Path, files: &[PathBuf]) -> Result<(), String> {
     }
 }
 
+fn check_shell(root: &Path, files: &[PathBuf]) -> Result<(), String> {
+    let installed = Command::new("shellcheck")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !installed {
+        return Err("shellcheck is not installed; run `sudo apt install shellcheck`".to_string());
+    }
+    let scripts: Vec<&PathBuf> = shell_files(files)
+        .filter(|file| root.join(file).is_file())
+        .collect();
+    if scripts.is_empty() {
+        return Ok(());
+    }
+    run(Command::new("shellcheck").current_dir(root).args(scripts))
+}
+
+fn shell_files(files: &[PathBuf]) -> impl Iterator<Item = &PathBuf> {
+    files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|ext| ext == "sh") && !is_exempt(file))
+}
+
 fn toml_files(files: &[PathBuf]) -> impl Iterator<Item = &PathBuf> {
     files
         .iter()
@@ -779,210 +538,6 @@ fn check_fuzz_lock(root: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    // Exercises the directory that install-dev writes the desktop file to.
-    // Simulates the XDG base directory rules: XDG_DATA_HOME when it is an
-    // absolute path, ~/.local/share otherwise.
-    #[test]
-    fn finds_the_data_home() {
-        // An absolute XDG_DATA_HOME wins.
-        let found = data_home(Some("/data".into()), Some("/home/u".into())).unwrap();
-        assert_eq!(found, Path::new("/data"));
-        // A relative or missing one falls back to HOME.
-        let found = data_home(Some("data".into()), Some("/home/u".into())).unwrap();
-        assert_eq!(found, Path::new("/home/u/.local/share"));
-        let found = data_home(None, Some("/home/u".into())).unwrap();
-        assert_eq!(found, Path::new("/home/u/.local/share"));
-        // Without either there is nowhere to install.
-        assert!(data_home(None, None).is_err());
-    }
-
-    // Exercises the directory that install-dev copies rappel to.
-    // Simulates the XDG base directory spec, which names ~/.local/bin for
-    // the user's programs, with an absolute, a relative and no HOME.
-    #[test]
-    fn finds_the_bin_home() {
-        // An absolute HOME holds the directory.
-        let found = bin_home(Some("/home/u".into())).unwrap();
-        assert_eq!(found, Path::new("/home/u/.local/bin"));
-        // A relative or missing one gives no path for the installed files.
-        assert!(bin_home(Some("u".into())).is_err());
-        assert!(bin_home(None).is_err());
-    }
-
-    // Exercises the paths of the completion scripts.
-    // Simulates the defaults of bash-completion and fish, and a
-    // BASH_COMPLETION_USER_DIR with one directory, with two, empty, and
-    // relative.
-    #[test]
-    fn finds_the_completion_files() {
-        let found = |dirs: Option<&str>| -> Vec<(&str, PathBuf)> {
-            completion_files(Path::new("/data"), dirs.map(OsString::from)).collect()
-        };
-        let fish = (
-            "fish",
-            PathBuf::from("/data/fish/vendor_completions.d/rappel.fish"),
-        );
-        // bash-completion looks in the data directory by default.
-        let default = (
-            "bash",
-            PathBuf::from("/data/bash-completion/completions/rappel.bash"),
-        );
-        assert_eq!(found(None), [default.clone(), fish.clone()]);
-        // The first directory of BASH_COMPLETION_USER_DIR takes its place.
-        let first = ("bash", PathBuf::from("/b/completions/rappel.bash"));
-        assert_eq!(found(Some("/b")), [first.clone(), fish.clone()]);
-        assert_eq!(found(Some("/b:/c")), [first, fish.clone()]);
-        // An empty or a relative one keeps the default.
-        assert_eq!(found(Some("")), [default.clone(), fish.clone()]);
-        assert_eq!(found(Some("b")), [default, fish]);
-    }
-
-    // Exercises finding the shell that runs install-dev.
-    // Simulates the processes above xtask in a temporary /proc: cargo,
-    // run by the cargo proxy of rustup, run by fish, which a login bash
-    // started; then a cargo whose parent is gone, and a cargo that systemd
-    // runs.
-    #[test]
-    fn finds_the_running_shell() {
-        let dir = env::temp_dir().join(format!("rappel-xtask-proc-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let process = |pid: u32, name: &str, parent: u32| {
-            let entry = dir.join(pid.to_string());
-            fs::create_dir_all(&entry).unwrap();
-            fs::write(entry.join("comm"), format!("{name}\n")).unwrap();
-            let stat = format!("{pid} ({name}) S {parent} {pid} {pid} 0 -1");
-            fs::write(entry.join("stat"), stat).unwrap();
-        };
-        // xtask's parent is cargo, then the proxy, then fish and bash.
-        process(40, "cargo", 30);
-        process(30, "cargo", 20);
-        process(20, "fish", 10);
-        process(10, "bash", 1);
-        // The first process that is no launcher is the shell.
-        assert_eq!(running_shell(&dir, 40).as_deref(), Some("fish"));
-        // A launcher whose parent is gone has no shell above it.
-        process(50, "cargo", 60);
-        assert_eq!(running_shell(&dir, 50), None);
-        // Above a cargo that systemd runs there is systemd, no shell.
-        process(70, "cargo", 1);
-        process(1, "systemd", 0);
-        assert_eq!(running_shell(&dir, 70).as_deref(), Some("systemd"));
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    // Exercises the scripts that install-dev takes from the build.
-    // Simulates a build that prints its arguments, as echo does, run from
-    // bash, from fish, from zsh and from no shell, and a build that fails.
-    #[test]
-    fn takes_the_script_of_the_running_shell_from_the_build() {
-        let data = Path::new("/data");
-        let echo = Path::new("/bin/echo");
-        let scripts = |build: &Path, running: Option<&str>| {
-            completion_scripts(build, completion_files(data, None), running)
-        };
-        // bash and fish each get their own script, from the arguments
-        // that name the command and the shell.
-        let bash = data.join("bash-completion/completions/rappel.bash");
-        let fish = data.join("fish/vendor_completions.d/rappel.fish");
-        assert_eq!(
-            scripts(echo, Some("bash")).unwrap(),
-            [(bash, "completions bash\n".to_string())]
-        );
-        assert_eq!(
-            scripts(echo, Some("fish")).unwrap(),
-            [(fish, "completions fish\n".to_string())]
-        );
-        // Another shell, or none, gets no script and runs no build.
-        assert!(
-            scripts(Path::new("/nonexistent"), Some("zsh"))
-                .unwrap()
-                .is_empty()
-        );
-        assert!(scripts(Path::new("/nonexistent"), None).unwrap().is_empty());
-        // A build that fails, or that cannot run, fails the install.
-        assert!(scripts(Path::new("/bin/false"), Some("bash")).is_err());
-        assert!(scripts(Path::new("/nonexistent"), Some("fish")).is_err());
-    }
-
-    // Exercises the files that install-dev writes after the build.
-    // Simulates a release build and a home without the target directories,
-    // under a temporary directory, installed twice, as a second install-dev
-    // does after a new build. The icons go into the hicolor theme of the
-    // data directory unchanged, and an install that replaces them updates
-    // the modification time of the theme's directory, which GNOME Shell
-    // read long ago.
-    #[test]
-    fn installs_a_copy_of_the_build_and_points_the_files_at_it() {
-        let dir = env::temp_dir().join(format!("rappel-xtask-install-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let (build, data, bin) = (dir.join("build/rappel"), dir.join("data"), dir.join("bin"));
-        let binary = bin.join("rappel");
-        // A build that cargo made executable.
-        fs::create_dir_all(dir.join("build")).unwrap();
-        fs::write(&build, "first").unwrap();
-        fs::set_permissions(&build, fs::Permissions::from_mode(0o755)).unwrap();
-        // The completion scripts of both shells.
-        let scripts: Vec<(PathBuf, String)> = completion_files(&data, None)
-            .map(|(shell, dest)| (dest, format!("{shell} script")))
-            .collect();
-        let dests: Vec<PathBuf> = scripts.iter().map(|(dest, _)| dest.clone()).collect();
-        // The copy comes first, then the files of the data directory, and
-        // the scripts last.
-        let installed = install_files(&workspace_root(), &build, &data, &bin, scripts).unwrap();
-        assert_eq!(installed, installed_paths(&data, &bin, &dests));
-        assert_eq!(installed[0], binary);
-        // The copy holds the build and stays executable.
-        assert_eq!(fs::read(&binary).unwrap(), b"first");
-        let mode = fs::metadata(&binary).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o755);
-        // Every command line of every file starts the copy.
-        let program = format!("{}", binary.display());
-        for (_, key, dest) in data_files(&data) {
-            let text = fs::read_to_string(&dest).unwrap();
-            let prefix = format!("{key}=");
-            let commands: Vec<&str> = text
-                .lines()
-                .filter_map(|line| line.strip_prefix(&prefix))
-                .collect();
-            assert!(!commands.is_empty(), "{}", dest.display());
-            for command in commands {
-                let args = command.strip_prefix(&program).unwrap();
-                assert!(args.is_empty() || args.starts_with(' '), "{command}");
-            }
-        }
-        // The icons are copies of the tracked ones, in the hicolor theme.
-        let icons: Vec<PathBuf> = icon_files(&data).map(|(_, dest)| dest).collect();
-        assert_eq!(
-            icons,
-            [
-                data.join("icons/hicolor/scalable/apps/io.rbk.rappel.svg"),
-                data.join("icons/hicolor/symbolic/apps/io.rbk.rappel-symbolic.svg"),
-            ]
-        );
-        for (file, dest) in icon_files(&data) {
-            let tracked = fs::read(workspace_root().join(file)).unwrap();
-            assert_eq!(fs::read(&dest).unwrap(), tracked, "{}", dest.display());
-        }
-        // Each script holds what the build printed for its shell.
-        for (shell, dest) in completion_files(&data, None) {
-            let script = fs::read_to_string(&dest).unwrap();
-            assert_eq!(script, format!("{shell} script"), "{}", dest.display());
-        }
-        // The theme's directory gets an old modification time.
-        let theme = data.join(ICON_THEME);
-        set_old_time(&theme);
-        // A new build replaces the copy, and no temporary file stays.
-        fs::write(&build, "second").unwrap();
-        install_files(&workspace_root(), &build, &data, &bin, Vec::new()).unwrap();
-        assert_eq!(fs::read(&binary).unwrap(), b"second");
-        assert_eq!(fs::read_dir(&bin).unwrap().count(), 1);
-        // The install updated the time of the theme's directory, although
-        // it only replaced files in its subdirectories.
-        assert!(modified(&theme) > SystemTime::UNIX_EPOCH);
-        fs::remove_dir_all(&dir).unwrap();
-    }
 
     // Exercises finding the release build of rappel.
     // Simulates xtask run by cargo from a target directory, with and
@@ -1001,94 +556,6 @@ mod tests {
         );
         // A binary without two parents has no build beside it.
         assert!(release_binary(Path::new("xtask")).is_none());
-    }
-
-    // Exercises the command lines of the installed files.
-    // Simulates the tracked desktop file, whose Exec lines name the binary
-    // with its arguments, and the tracked unit, whose ExecStart
-    // names it by the path of a package, installed for the copy in
-    // ~/.local/bin.
-    #[test]
-    fn points_the_commands_at_the_installed_binary() {
-        let binary = Path::new("/home/u/.local/bin/rappel");
-        let entry = "[Desktop Entry]\nExec=rappel show\nTerminal=false\n\n\
-                     [Desktop Action quit]\nExec=rappel quit\n";
-        // Each Exec line gets the absolute path and keeps its arguments;
-        // the other lines stay.
-        assert_eq!(
-            with_program(entry, "Exec", binary).unwrap(),
-            "[Desktop Entry]\nExec=/home/u/.local/bin/rappel show\nTerminal=false\n\n\
-             [Desktop Action quit]\nExec=/home/u/.local/bin/rappel quit\n"
-        );
-        // The unit's ExecStart line changes, and no line of another key.
-        let unit = "[Service]\nExecStart=/usr/bin/rappel run\nExecStop=/usr/bin/true\n";
-        assert_eq!(
-            with_program(unit, "ExecStart", binary).unwrap(),
-            "[Service]\nExecStart=/home/u/.local/bin/rappel run\n\
-             ExecStop=/usr/bin/true\n"
-        );
-        // A path that the files would need quoted is refused.
-        assert!(with_program(entry, "Exec", Path::new("/my work/rappel")).is_err());
-        assert!(with_program(entry, "Exec", Path::new("/w/%f/rappel")).is_err());
-    }
-
-    // Exercises the files that uninstall-dev removes.
-    // Simulates an install into a temporary home that holds a file of
-    // another app, removed twice, as a second uninstall-dev does, and then
-    // a desktop file alone, as an install-dev from before the unit left,
-    // and the script of fish alone, as an install-dev that found no bash.
-    // Removing the icons updates the modification time of the theme's
-    // directory, and removing other files leaves it alone.
-    #[test]
-    fn removes_every_installed_file_and_nothing_else() {
-        let dir = env::temp_dir().join(format!("rappel-xtask-uninstall-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let (build, data, bin) = (dir.join("build/rappel"), dir.join("data"), dir.join("bin"));
-        // An install, next to the desktop file of another app.
-        fs::create_dir_all(dir.join("build")).unwrap();
-        fs::write(&build, "build").unwrap();
-        let dests: Vec<PathBuf> = completion_files(&data, None)
-            .map(|(_, dest)| dest)
-            .collect();
-        let scripts = dests.iter().map(|dest| (dest.clone(), String::new()));
-        let installed =
-            install_files(&workspace_root(), &build, &data, &bin, scripts.collect()).unwrap();
-        let other = data.join("applications/other.desktop");
-        fs::write(&other, "").unwrap();
-        // The theme's directory gets an old modification time.
-        let theme = data.join(ICON_THEME);
-        set_old_time(&theme);
-        // Every installed file goes, and the other app's file stays.
-        assert_eq!(remove_files(&data, &bin, &dests).unwrap(), installed);
-        assert!(installed.iter().all(|path| !path.exists()));
-        assert!(other.is_file());
-        // Removing the icons updated the time of the theme's directory.
-        assert!(modified(&theme) > SystemTime::UNIX_EPOCH);
-        // A second run finds nothing to remove.
-        set_old_time(&theme);
-        assert!(remove_files(&data, &bin, &dests).unwrap().is_empty());
-        // The desktop file of an older install goes alone, and the theme's
-        // directory keeps its time.
-        let desktop = data.join("applications/io.rbk.rappel.desktop");
-        fs::write(&desktop, "").unwrap();
-        assert_eq!(remove_files(&data, &bin, &dests).unwrap(), vec![desktop]);
-        assert_eq!(modified(&theme), SystemTime::UNIX_EPOCH);
-        // The script of fish goes alone too.
-        fs::write(&dests[1], "").unwrap();
-        assert_eq!(
-            remove_files(&data, &bin, &dests).unwrap(),
-            vec![dests[1].clone()]
-        );
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    fn set_old_time(dir: &Path) {
-        let file = fs::File::open(dir).unwrap();
-        file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
-    }
-
-    fn modified(dir: &Path) -> SystemTime {
-        fs::metadata(dir).unwrap().modified().unwrap()
     }
 
     // A manifest with the standard `[lints]` table inherits the workspace lints.
@@ -1299,6 +766,25 @@ version = \"2.8.3\"
             toml_files(&files).collect::<Vec<_>>(),
             [&files[0], &files[1]]
         );
+    }
+
+    // Exercises the choice of the files that shellcheck checks.
+    // Simulates the install script at the root, a script among the
+    // fixtures of a test, the bash script that rappel prints, and files of
+    // other kinds.
+    #[test]
+    fn picks_the_shell_scripts_outside_fixtures() {
+        let files: Vec<PathBuf> = [
+            "install.sh",
+            "crates/a/tests/fixtures/broken.sh",
+            "crates/rappel/src/shell/rappel.bash",
+            "docs/install.md",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        // Only the install script remains.
+        assert_eq!(shell_files(&files).collect::<Vec<_>>(), [&files[0]]);
     }
 
     // Plain ASCII text has no findings.

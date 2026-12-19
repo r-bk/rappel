@@ -21,20 +21,23 @@ conditions.
    `cargo install --locked cargo-deny@0.20.2`.
 3. Install taplo 0.10.0, the version of the CI, which formats and checks
    the TOML files: `cargo install --locked taplo-cli@0.10.0`.
-4. Install nightly rustfmt, which merges imports and checks that they are
+4. Install shellcheck 0.11.0, the version of the CI and of Ubuntu 26.04
+   ([shellcheck](https://packages.ubuntu.com/resolute/shellcheck)), which
+   checks the `*.sh` files: `sudo apt install shellcheck`.
+5. Install nightly rustfmt, which merges imports and checks that they are
    merged:
    `rustup toolchain install nightly --profile minimal --component rustfmt`.
-5. Install cargo-fuzz, which `cargo xtask fuzz` runs on that nightly
+6. Install cargo-fuzz, which `cargo xtask fuzz` runs on that nightly
    toolchain, and g++, with which it builds libFuzzer:
    `cargo install --locked cargo-fuzz` and `sudo apt install g++`.
-6. Install pkg-config and the PipeWire and xkbcommon development files,
+7. Install pkg-config and the PipeWire and xkbcommon development files,
    which the build finds and links against, the FreeType ones, which the
    `freetype` feature and so `cargo xtask check` need, libclang, with which
    the PipeWire bindings are generated, and Mesa's Vulkan drivers, whose
    software driver the GPU tests run on:
    `sudo apt install pkg-config libfreetype-dev libpipewire-0.3-dev
    libxkbcommon-dev libclang-dev mesa-vulkan-drivers`.
-7. Run `cargo xtask check` to reproduce locally what the CI checks.
+8. Run `cargo xtask check` to reproduce locally what the CI checks.
 
 ## Harness
 

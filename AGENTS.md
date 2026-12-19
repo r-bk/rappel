@@ -11,21 +11,25 @@ rappel is a GPU-accelerated modern drop-down terminal written in Rust.
 Read `docs/vision.md` before any change: it holds the vision, the
 architecture and the roadmap.
 
-| Path                          | What                                         |
-| ----------------------------- | -------------------------------------------- |
-| `docs/vision.md`              | vision, architecture, roadmap                |
-| `docs/adr/`                   | architecture decision records                |
-| `docs/plans/`                 | work plans                                   |
-| `docs/sequences.md`           | the escape sequences that rappel handles     |
-| `docs/rendering.md`           | how rappel draws, for beginners              |
-| `docs/keyboard.md`            | how rappel reads the keyboard, for beginners |
-| `docs/claude.md`              | what rappel does with Claude Code            |
-| `xtask/`                      | the check pipeline, run as `cargo xtask`     |
-| `deny.toml`                   | dependency policy, checked by cargo-deny     |
-| `.github/CODEOWNERS`          | the default owner of every file              |
-| `.github/workflows/check.yml` | the CI, which runs `cargo xtask check`       |
-| `.github/dependabot.yml`      | weekly updates of the actions and the crates |
-| `CHANGELOG.md`                | what each release changes, for users         |
+| Path                            | What                                         |
+| ------------------------------- | -------------------------------------------- |
+| `docs/vision.md`                | vision, architecture, roadmap                |
+| `docs/adr/`                     | architecture decision records                |
+| `docs/plans/`                   | work plans                                   |
+| `docs/sequences.md`             | the escape sequences that rappel handles     |
+| `docs/rendering.md`             | how rappel draws, for beginners              |
+| `docs/keyboard.md`              | how rappel reads the keyboard, for beginners |
+| `docs/claude.md`                | what rappel does with Claude Code            |
+| `xtask/`                        | the check pipeline, run as `cargo xtask`     |
+| `deny.toml`                     | dependency policy, checked by cargo-deny     |
+| `.github/CODEOWNERS`            | the default owner of every file              |
+| `.github/workflows/check.yml`   | the CI, which runs `cargo xtask check`       |
+| `.github/workflows/release.yml` | the release, on a version tag                |
+| `about.toml`, `about.hbs`       | the licenses of the crates in a release      |
+| `.github/dependabot.yml`        | weekly updates of the actions and the crates |
+| `README.md`                     | what rappel is and how to install it         |
+| `CHANGELOG.md`                  | what each release changes, for users         |
+| `install.sh`                    | the script that installs a release           |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
 in `crates/<name>/`. A crate gets its own `AGENTS.md` with its invariants
@@ -49,14 +53,16 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
      merged, of the fuzz crate too
   3. a check with taplo of the TOML files that git knows, outside the
      fixtures of tests
-  4. ASCII scan
-  5. lint inheritance check
-  6. cargo-deny, on the fuzz crate too
-  7. a check that the fuzz crate locks the dependencies of `rappel-vt` at
+  4. a check with shellcheck of the `*.sh` files that git knows, outside
+     the fixtures of tests
+  5. ASCII scan
+  6. lint inheritance check
+  7. cargo-deny, on the fuzz crate too
+  8. a check that the fuzz crate locks the dependencies of `rappel-vt` at
      the versions of `Cargo.lock`
-  8. clippy, with warnings as errors, with the default features and with
+  9. clippy, with warnings as errors, with the default features and with
      all of them, on the fuzz crate too, without libFuzzer
-  9. tests, with the default features and with all of them
+  10. tests, with the default features and with all of them
 
   Cargo runs with `--locked`, so a stale `Cargo.lock` fails the check rather
   than being rewritten.
@@ -65,28 +71,32 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   a time. They are `#[ignore]`, so the check builds them but does not run
   them, and only they may be. Run it when a change touches what they
   test.
-- `cargo xtask install-dev` builds rappel in release, copies it to
-  `~/.local/bin`, and installs its desktop file, its D-Bus service file,
-  its systemd user unit and its icons into the user's data directory, with
-  the commands pointing at that copy, then reloads systemd and enables the
-  unit. The portal Registry needs the desktop file for the hotkey (vision
-  8.5). It updates the modification time of the icon theme's directory,
-  since GNOME Shell reads the files of a theme again only when that time
-  changes
+- `cargo xtask install-dev` builds rappel in release and runs
+  `rappel install --allow-downgrade` of the build, which replaces a newer
+  release too. That checks that rappel supports the system and that it
+  runs in a GNOME session on Wayland, copies the build to `~/.local/bin`,
+  and installs its desktop file, its D-Bus service file, its systemd user
+  unit and its icons into the user's data directory, with the commands
+  pointing at that copy, then reloads systemd, enables the unit and starts
+  it when it is not active. The portal Registry needs the desktop file for
+  the hotkey (vision 8.5). It updates the modification time of the icon
+  theme's directory, since GNOME Shell reads the files of a theme again
+  only when that time changes
   ([st-icon-theme.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/src/st/st-icon-theme.c#L2107-L2136)).
   When the shell that runs it is bash or fish, it installs the completion
-  script that the build prints for that shell where the shell loads it on
-  its own: for bash in `completions` of the first directory of
-  `BASH_COMPLETION_USER_DIR`, or of `bash-completion` in the data
-  directory, and for fish in `fish/vendor_completions.d` of the data
-  directory (`docs/plans/completions.md`).
-- `cargo xtask uninstall-dev` disables the unit, runs
-  `rappel claude uninstall` of the copy in `~/.local/bin`, removes what
-  `install-dev` installed, the scripts of both shells included, and
-  reloads systemd. A failed `rappel claude uninstall` only warns, since
-  the hooks end in `|| true` and a missing rappel fails nothing. When it
+  script of that shell where the shell loads it on its own: for bash in
+  `completions` of the first directory of `BASH_COMPLETION_USER_DIR`, or
+  of `bash-completion` in the data directory, and for fish in
+  `fish/vendor_completions.d` of the data directory
+  (`docs/plans/completions.md`, `docs/plans/install.md`).
+- `cargo xtask uninstall-dev` builds rappel in release and runs
+  `rappel uninstall` of the build. That disables the unit, removes the
+  settings of Claude Code as `rappel claude uninstall` does, removes what
+  `rappel install` installed, the scripts of both shells included, and
+  reloads systemd. A failed removal of the settings only warns, since the
+  hooks end in `|| true` and a missing rappel fails nothing. When it
   removes an icon, it updates the time of the icon theme's directory
-  too. It leaves a running rappel, the directories and the build alone.
+  too. It leaves a running rappel and the directories alone.
 - `cargo xtask fuzz [option...]` runs the fuzz target of `rappel-vt` with
   cargo-fuzz on the nightly toolchain, until it finds a crash or is
   stopped. The options go to libFuzzer, such as `-max_total_time=600`.
@@ -167,6 +177,7 @@ The title is `topic: subject`.
   | `docs`                                                                                                    | `docs/`, `AGENTS.md`, `CONTRIBUTING.md`                            |
   | `github`                                                                                                  | GitHub settings in `.github/`                                      |
   | `changelog`                                                                                               | `CHANGELOG.md`                                                     |
+  | `install`                                                                                                 | `install.sh`, the script that installs a release                   |
 
 - A commit that changes no behaviour adds `coding:` as a second topic:
   `render: coding: extract atlas allocator`. Use it for extracting functions,
@@ -464,4 +475,7 @@ so rebase it as any other branch, with the commit of Dependabot as it is.
   land together: `changelog: record <what changed>` and
   `changelog: seal <version>`.
 - A release is an annotated git tag named by its version, such as `0.1.0`,
-  on the commit that seals it.
+  on the commit that seals it. Pushing the tag runs
+  `.github/workflows/release.yml`, which builds the archive that
+  `install.sh` fetches and creates the GitHub release, with the section of
+  the version as its notes.

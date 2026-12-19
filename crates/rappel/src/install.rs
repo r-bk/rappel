@@ -1,0 +1,1134 @@
+use std::{
+    env,
+    ffi::{OsStr, OsString},
+    fs,
+    io::{self, ErrorKind},
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::SystemTime,
+};
+
+use clap_complete::Shell;
+use rustix::process::{Uid, geteuid};
+
+use crate::{args, busy::SHELLS, claude, errors::CommandError, version::VERSION};
+
+const DESKTOP: &str = include_str!("../data/io.rbk.rappel.desktop");
+const SERVICE: &str = include_str!("../data/dbus-1/io.rbk.rappel.service");
+const UNIT: &str = include_str!("../data/systemd/app-io.rbk.rappel.service");
+const APP_ICON: &str = include_str!("../data/icons/io.rbk.rappel.svg");
+const SYMBOLIC_ICON: &str = include_str!("../data/icons/io.rbk.rappel-symbolic.svg");
+const UNIT_NAME: &str = "app-io.rbk.rappel.service";
+const ICON_THEME: &str = "icons/hicolor";
+const SERVICES: &str = "dbus-1/services";
+const DOC_DIR: &str = "doc/rappel";
+const DOCS: [&str; 4] = [
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "THIRD_PARTY_NOTICES.md",
+    "THIRD_PARTY_LICENSES.md",
+];
+const LAUNCHERS: [&str; 5] = ["cargo", "rustup", "xtask", "sh", "dash"];
+const PART: &str = ".install";
+const GNOME_SHELL: &str = "gnome-shell";
+const GNOME_PREFIX: &str = "GNOME Shell ";
+const GNOME: &str = "GNOME";
+const X11: &str = "x11";
+const WAYLAND: &str = "wayland";
+const MIN_GNOME: u32 = 50;
+
+struct File {
+    dest: PathBuf,
+    text: &'static str,
+    exec: Option<&'static str>,
+}
+
+#[derive(Debug, PartialEq)]
+struct Places {
+    data: PathBuf,
+    bin: PathBuf,
+    bash: PathBuf,
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct System {
+    gnome: Option<String>,
+    desktop: Option<OsString>,
+    session: Option<OsString>,
+    display: Option<OsString>,
+    compositor: bool,
+    wayland: bool,
+    fonts: bool,
+    gpu: bool,
+}
+
+pub fn install(allow_downgrade: bool, unattended: bool) -> Result<(), CommandError<'static>> {
+    user(geteuid())?;
+    let system = System::read();
+    let missing = missing(&system);
+    if !missing.is_empty() {
+        return CommandError::Unsupported {
+            missing: missing.join(", "),
+        }
+        .into();
+    }
+    let outside = outside(&system);
+    if !unattended && !outside.is_empty() {
+        return CommandError::InstallOutside {
+            found: outside.join(", "),
+        }
+        .into();
+    }
+    let places = Places::from_env()?;
+    let own = env::current_exe().map_err(|error| CommandError::InstallUnplaced { error })?;
+    let binary = places.binary();
+    if !allow_downgrade && !same_file(&own, &binary) {
+        let installed = installed_version(&binary).filter(|installed| newer(installed, VERSION));
+        if let Some(installed) = installed {
+            return CommandError::InstallNewer {
+                installed,
+                own: VERSION,
+            }
+            .into();
+        }
+    }
+    let shell = completion_shell(command_shell(
+        Path::new("/proc"),
+        std::os::unix::process::parent_id(),
+        env::var_os("SHELL"),
+    ));
+    let new_bin = !places.bin.is_dir();
+    let services = places.data.join(SERVICES);
+    let new_services = !services.is_dir();
+    write(&places, &own, shell, |path| {
+        crate::print(&format!("installed {}\n", path.display()))
+    })?;
+    systemctl(&["daemon-reload"])?;
+    systemctl(&["enable", UNIT_NAME])?;
+    if systemctl(&["is-active", "--quiet", UNIT_NAME]).is_ok() {
+        eprintln!(
+            "rappel: the rappel that runs keeps its old binary until `rappel restart`, or \
+             `systemctl --user restart {UNIT_NAME}` for one older than that command"
+        );
+    } else if let Err(error) = systemctl(&["start", UNIT_NAME]) {
+        eprintln!(
+            "rappel: {error}; the next graphical login starts the unit again, and \
+             `systemctl --user status {UNIT_NAME}` says why it failed"
+        );
+    }
+    if new_services {
+        eprintln!(
+            "rappel: {} is new, and a session bus that does not watch it starts rappel \
+             only after the next login",
+            services.display()
+        );
+    }
+    if let Some(note) = path_note(&places.bin, &binary, env::var_os("PATH"), new_bin) {
+        eprintln!("rappel: {note}");
+    }
+    Ok(())
+}
+
+fn path_note(bin: &Path, binary: &Path, path: Option<OsString>, new: bool) -> Option<String> {
+    if path.is_some_and(|path| env::split_paths(&path).any(|dir| dir == bin)) {
+        return None;
+    }
+    let (bin, binary) = (bin.display(), binary.display());
+    Some(match new {
+        true => format!(
+            "{bin} is new and not in PATH, so run rappel as {binary} for now; a new login \
+             adds it where ~/.profile adds the directory once it exists, as on Ubuntu, and \
+             elsewhere add it to PATH in the startup file of your shell"
+        ),
+        false => format!(
+            "{bin} is not in PATH, so run rappel as {binary}, or add {bin} to PATH in the \
+             startup file of your shell"
+        ),
+    })
+}
+
+pub fn uninstall() -> Result<(), CommandError<'static>> {
+    let places = Places::from_env()?;
+    if places.unit().is_file() {
+        systemctl(&["disable", UNIT_NAME])?;
+    }
+    if let Err(error) = claude::settings::uninstall() {
+        eprintln!("rappel: {error}, so the settings of Claude Code may still name rappel");
+    }
+    remove(&places, |path| {
+        crate::print(&format!("removed {}\n", path.display()))
+    })?;
+    systemctl(&["daemon-reload"])?;
+    eprintln!(
+        "rappel: a rappel that runs keeps running until it quits or \
+         `systemctl --user stop {UNIT_NAME}`"
+    );
+    Ok(())
+}
+
+impl Places {
+    fn from_env() -> Result<Places, CommandError<'static>> {
+        Places::new(
+            env::var_os("XDG_DATA_HOME"),
+            env::var_os("HOME"),
+            env::var_os("BASH_COMPLETION_USER_DIR"),
+        )
+    }
+
+    fn new(
+        xdg_data_home: Option<OsString>,
+        home: Option<OsString>,
+        bash_dirs: Option<OsString>,
+    ) -> Result<Places, CommandError<'static>> {
+        let Some(home) = home.map(PathBuf::from).filter(|home| home.is_absolute()) else {
+            return CommandError::NoHome.into();
+        };
+        let data = xdg_data_home
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .unwrap_or_else(|| home.join(".local/share"));
+        let bash = bash_dirs
+            .and_then(|dirs| env::split_paths(&dirs).next())
+            .filter(|dir| dir.is_absolute())
+            .unwrap_or_else(|| data.join("bash-completion"));
+        Ok(Places {
+            bin: home.join(".local/bin"),
+            data,
+            bash,
+        })
+    }
+
+    fn binary(&self) -> PathBuf {
+        self.bin.join("rappel")
+    }
+
+    fn unit(&self) -> PathBuf {
+        self.data.join("systemd/user").join(UNIT_NAME)
+    }
+
+    fn icons(&self) -> PathBuf {
+        self.data.join(ICON_THEME)
+    }
+
+    fn docs(&self) -> PathBuf {
+        self.data.join(DOC_DIR)
+    }
+
+    fn files(&self) -> [File; 5] {
+        [
+            File {
+                dest: self.data.join("applications/io.rbk.rappel.desktop"),
+                text: DESKTOP,
+                exec: Some("Exec"),
+            },
+            File {
+                dest: self.data.join(SERVICES).join("io.rbk.rappel.service"),
+                text: SERVICE,
+                exec: Some("Exec"),
+            },
+            File {
+                dest: self.unit(),
+                text: UNIT,
+                exec: Some("ExecStart"),
+            },
+            File {
+                dest: self.icons().join("scalable/apps/io.rbk.rappel.svg"),
+                text: APP_ICON,
+                exec: None,
+            },
+            File {
+                dest: self
+                    .icons()
+                    .join("symbolic/apps/io.rbk.rappel-symbolic.svg"),
+                text: SYMBOLIC_ICON,
+                exec: None,
+            },
+        ]
+    }
+
+    fn scripts(&self) -> [(Shell, PathBuf); 2] {
+        [
+            (Shell::Bash, self.bash.join("completions/rappel.bash")),
+            (
+                Shell::Fish,
+                self.data.join("fish/vendor_completions.d/rappel.fish"),
+            ),
+        ]
+    }
+
+    fn installed(&self) -> Vec<PathBuf> {
+        let mut paths = vec![self.binary()];
+        paths.extend(self.files().into_iter().map(|file| file.dest));
+        paths.extend(self.scripts().into_iter().map(|(_, dest)| dest));
+        paths.extend(DOCS.iter().map(|name| self.docs().join(name)));
+        paths
+    }
+}
+
+impl System {
+    fn read() -> System {
+        let gnome = Command::new(GNOME_SHELL)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+        let display = env::var_os("WAYLAND_DISPLAY").filter(|display| !display.is_empty());
+        let runtime = env::var_os("XDG_RUNTIME_DIR");
+        let compositor = display.as_deref().is_some_and(|display| {
+            rappel_linux::has_wayland_compositor(
+                Path::new(display),
+                runtime.as_deref().map(Path::new),
+            )
+        });
+        System {
+            gnome,
+            desktop: env::var_os("XDG_CURRENT_DESKTOP"),
+            session: env::var_os("XDG_SESSION_TYPE"),
+            display,
+            compositor,
+            wayland: rappel_linux::has_wayland_library(),
+            fonts: rappel_text::Discovery::new().is_ok(),
+            gpu: rappel_render::has_adapter(),
+        }
+    }
+}
+
+fn user(euid: Uid) -> Result<(), CommandError<'static>> {
+    match euid.is_root() {
+        true => CommandError::InstallAsRoot.into(),
+        false => Ok(()),
+    }
+}
+
+fn installed_version(binary: &Path) -> Option<String> {
+    let output = Command::new(binary)
+        .arg("version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn newer(installed: &str, own: &str) -> bool {
+    match (numbers(installed), numbers(own)) {
+        (Some(installed), Some(own)) => installed > own,
+        _ => false,
+    }
+}
+
+fn numbers(version: &str) -> Option<[u64; 3]> {
+    let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
+    let numbers = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(numbers)
+}
+
+fn missing(system: &System) -> Vec<String> {
+    let mut missing = Vec::new();
+    match system.gnome.as_deref().map(gnome_version) {
+        Some(Some((major, _))) if major >= MIN_GNOME => {}
+        Some(Some((_, version))) => {
+            missing.push(format!(
+                "GNOME Shell {MIN_GNOME} or newer (found {version})"
+            ));
+        }
+        Some(None) => missing.push(format!(
+            "GNOME Shell {MIN_GNOME} or newer (found no version in {GNOME_SHELL} --version)"
+        )),
+        None => missing.push(format!(
+            "GNOME Shell {MIN_GNOME} or newer (found no {GNOME_SHELL})"
+        )),
+    }
+    if let Some(desktop) = other_desktop(system.desktop.as_deref()) {
+        missing.push(format!("a GNOME session (found {desktop})"));
+    }
+    if system.session.as_deref() == Some(OsStr::new(X11)) {
+        missing.push(format!("a Wayland session (found {X11})"));
+    }
+    if !system.wayland {
+        missing.push("libwayland-client (libwayland-client0 on Ubuntu)".to_owned());
+    }
+    if !system.fonts {
+        missing.push("fontconfig (libfontconfig1 on Ubuntu)".to_owned());
+    }
+    if !system.gpu {
+        missing.push("a Vulkan driver (mesa-vulkan-drivers and libvulkan1 on Ubuntu)".to_owned());
+    }
+    missing
+}
+
+fn gnome_version(output: &str) -> Option<(u32, &str)> {
+    let version = output
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(GNOME_PREFIX))?;
+    let major = version.split('.').next()?.parse().ok()?;
+    Some((major, version))
+}
+
+fn outside(system: &System) -> Vec<String> {
+    let mut found = Vec::new();
+    if system.desktop.as_deref().is_none_or(OsStr::is_empty) {
+        found.push("no XDG_CURRENT_DESKTOP".to_owned());
+    }
+    match system
+        .session
+        .as_deref()
+        .filter(|session| !session.is_empty())
+    {
+        None => found.push("no XDG_SESSION_TYPE".to_owned()),
+        Some(session) if session != WAYLAND => {
+            found.push(format!("XDG_SESSION_TYPE {}", session.to_string_lossy()))
+        }
+        Some(_) => {}
+    }
+    match &system.display {
+        None => found.push("no WAYLAND_DISPLAY".to_owned()),
+        Some(display) if !system.compositor => found.push(format!(
+            "no compositor at WAYLAND_DISPLAY {}",
+            display.to_string_lossy()
+        )),
+        Some(_) => {}
+    }
+    found
+}
+
+fn other_desktop(desktop: Option<&OsStr>) -> Option<String> {
+    let desktop = desktop?.to_string_lossy();
+    match desktop.is_empty() || desktop.split(':').any(|name| name == GNOME) {
+        true => None,
+        false => Some(desktop.into_owned()),
+    }
+}
+
+fn command_shell(proc: &Path, parent: u32, login: Option<OsString>) -> Option<String> {
+    match first_above(proc, parent) {
+        Some(name) if SHELLS.contains(&name.as_str()) => Some(name),
+        _ => login
+            .as_deref()
+            .map(Path::new)
+            .and_then(Path::file_name)
+            .and_then(OsStr::to_str)
+            .map(str::to_owned),
+    }
+}
+
+fn first_above(proc: &Path, parent: u32) -> Option<String> {
+    let mut pid = parent;
+    loop {
+        let dir = proc.join(pid.to_string());
+        let comm = fs::read_to_string(dir.join("comm")).ok()?;
+        let name = comm.trim_end_matches('\n');
+        if !LAUNCHERS.contains(&name) {
+            return Some(name.to_owned());
+        }
+        let stat = fs::read_to_string(dir.join("stat")).ok()?;
+        let (_, fields) = stat.rsplit_once(')')?;
+        pid = fields.split_whitespace().nth(1)?.parse().ok()?;
+    }
+}
+
+fn completion_shell(name: Option<String>) -> Option<Shell> {
+    match name.as_deref() {
+        Some("bash") => Some(Shell::Bash),
+        Some("fish") => Some(Shell::Fish),
+        _ => None,
+    }
+}
+
+fn write(
+    places: &Places,
+    own: &Path,
+    shell: Option<Shell>,
+    mut done: impl FnMut(&Path) -> Result<(), CommandError<'static>>,
+) -> Result<Vec<PathBuf>, CommandError<'static>> {
+    let binary = places.binary();
+    let program = program(&binary)?;
+    let mut texts: Vec<(PathBuf, String)> = places
+        .files()
+        .into_iter()
+        .map(|file| {
+            let text = match file.exec {
+                Some(key) => with_program(file.text, key, program),
+                None => file.text.to_owned(),
+            };
+            (file.dest, text)
+        })
+        .collect();
+    texts.extend(
+        places
+            .scripts()
+            .into_iter()
+            .filter(|(of, _)| Some(*of) == shell)
+            .map(|(of, dest)| (dest, args::completions(of))),
+    );
+    let mut installed = Vec::new();
+    if !same_file(own, &binary) {
+        replace(&binary, |part| fs::copy(own, part).map(drop))?;
+        done(&binary)?;
+        installed.push(binary.clone());
+    }
+    for (dest, text) in texts {
+        replace(&dest, |part| fs::write(part, text))?;
+        done(&dest)?;
+        installed.push(dest);
+    }
+    let beside = own.parent().unwrap_or(Path::new("/"));
+    for name in DOCS {
+        let from = beside.join(name);
+        if from.is_file() {
+            let dest = places.docs().join(name);
+            replace(&dest, |part| fs::copy(&from, part).map(drop))?;
+            done(&dest)?;
+            installed.push(dest);
+        }
+    }
+    touch(&places.icons());
+    Ok(installed)
+}
+
+fn remove(
+    places: &Places,
+    mut done: impl FnMut(&Path) -> Result<(), CommandError<'static>>,
+) -> Result<Vec<PathBuf>, CommandError<'static>> {
+    let mut removed = Vec::new();
+    for path in places.installed() {
+        let _ = fs::remove_file(part(&path));
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                done(&path)?;
+                removed.push(path);
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return CommandError::UninstallUnremoved { path, error }.into(),
+        }
+    }
+    let docs = places.docs();
+    if fs::remove_dir(&docs).is_ok() {
+        done(&docs)?;
+        removed.push(docs);
+    }
+    let icons = places.icons();
+    if removed.iter().any(|path| path.starts_with(&icons)) {
+        touch(&icons);
+    }
+    Ok(removed)
+}
+
+fn program(binary: &Path) -> Result<&str, CommandError<'static>> {
+    binary
+        .to_str()
+        .filter(|path| {
+            path.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/._+-".contains(&b))
+        })
+        .ok_or_else(|| CommandError::InstallUnquoted {
+            path: binary.to_path_buf(),
+        })
+}
+
+fn with_program(text: &str, key: &str, program: &str) -> String {
+    let prefix = format!("{key}=");
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| match line.strip_prefix(&prefix) {
+            Some(command) => {
+                let args = command.split_once(' ').map_or("", |(_, args)| args);
+                let space = if args.is_empty() { "" } else { " " };
+                format!("{prefix}{program}{space}{args}")
+            }
+            None => line.to_owned(),
+        })
+        .collect();
+    lines.join("\n") + "\n"
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => false,
+    }
+}
+
+fn replace(
+    dest: &Path,
+    fill: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<(), CommandError<'static>> {
+    make_parent(dest)?;
+    let part = part(dest);
+    if let Err(error) = fill(&part).and_then(|()| fs::rename(&part, dest)) {
+        let _ = fs::remove_file(&part);
+        return CommandError::InstallUnwritten {
+            path: dest.to_path_buf(),
+            error,
+        }
+        .into();
+    }
+    Ok(())
+}
+
+fn part(dest: &Path) -> PathBuf {
+    let mut name = OsString::from(".");
+    name.push(dest.file_name().unwrap_or_default());
+    name.push(PART);
+    dest.with_file_name(name)
+}
+
+fn make_parent(path: &Path) -> Result<(), CommandError<'static>> {
+    match path.parent() {
+        Some(dir) => fs::create_dir_all(dir).map_err(|error| CommandError::InstallUnwritten {
+            path: dir.to_path_buf(),
+            error,
+        }),
+        None => Ok(()),
+    }
+}
+
+fn touch(theme: &Path) {
+    let touched = fs::File::open(theme).and_then(|dir| dir.set_modified(SystemTime::now()));
+    if let Err(error) = touched {
+        eprintln!(
+            "rappel: {}: {error}, so GNOME Shell may miss the change of icons",
+            theme.display()
+        );
+    }
+}
+
+fn systemctl(args: &[&str]) -> Result<(), CommandError<'static>> {
+    let status = Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .status()
+        .map_err(|error| CommandError::NoSystemctl { error })?;
+    match status.success() {
+        true => Ok(()),
+        false => CommandError::SystemctlFailed {
+            command: args.join(" "),
+            status,
+        }
+        .into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("rappel-install-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn places(home: &Path) -> Places {
+        Places::new(None, Some(home.into()), None).unwrap()
+    }
+
+    fn set_old_time(dir: &Path) {
+        let file = fs::File::open(dir).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    }
+
+    fn modified(dir: &Path) -> SystemTime {
+        fs::metadata(dir).unwrap().modified().unwrap()
+    }
+
+    fn system() -> System {
+        System {
+            gnome: Some("GNOME Shell 51.0\n".to_owned()),
+            desktop: Some("ubuntu:GNOME".into()),
+            session: Some("wayland".into()),
+            display: Some("wayland-0".into()),
+            compositor: true,
+            wayland: true,
+            fonts: true,
+            gpu: true,
+        }
+    }
+
+    // Exercises the directories that rappel install writes to.
+    // Simulates the XDG base directory rules: XDG_DATA_HOME when it is an
+    // absolute path and ~/.local/share otherwise, ~/.local/bin for the
+    // binary, and the defaults of bash-completion with a
+    // BASH_COMPLETION_USER_DIR of one directory, of two, empty and
+    // relative.
+    #[test]
+    fn finds_the_places() {
+        let found = |data: Option<&str>, home: Option<&str>, bash: Option<&str>| {
+            Places::new(
+                data.map(OsString::from),
+                home.map(OsString::from),
+                bash.map(OsString::from),
+            )
+        };
+        // An absolute XDG_DATA_HOME wins, and the binary goes to HOME.
+        let places = found(Some("/data"), Some("/home/u"), None).unwrap();
+        assert_eq!(
+            places,
+            Places {
+                data: PathBuf::from("/data"),
+                bin: PathBuf::from("/home/u/.local/bin"),
+                bash: PathBuf::from("/data/bash-completion"),
+            }
+        );
+        // A relative or missing one falls back to HOME.
+        for data in [Some("data"), None] {
+            let places = found(data, Some("/home/u"), None).unwrap();
+            assert_eq!(places.data, Path::new("/home/u/.local/share"));
+        }
+        // The first directory of BASH_COMPLETION_USER_DIR takes the place
+        // of the default, and an empty or a relative one keeps it.
+        let bash = |dirs| found(None, Some("/home/u"), Some(dirs)).unwrap().bash;
+        assert_eq!(bash("/b"), Path::new("/b"));
+        assert_eq!(bash("/b:/c"), Path::new("/b"));
+        let default = Path::new("/home/u/.local/share/bash-completion");
+        assert_eq!(bash(""), default);
+        assert_eq!(bash("b"), default);
+        // Without an absolute HOME there is nowhere for the binary.
+        assert!(found(Some("/data"), Some("u"), None).is_err());
+        assert!(found(Some("/data"), None, None).is_err());
+    }
+
+    // Exercises finding the shell that runs rappel install, whose
+    // completion script it installs.
+    // Simulates the processes above rappel in a temporary /proc: xtask,
+    // cargo and the cargo proxy of rustup, run by fish, which a login bash
+    // started; sh, which runs the script of a release that wget pipes to
+    // it, run by bash; zsh; a launcher whose parent is gone; and the
+    // sshd of a command over ssh, with and without SHELL.
+    #[test]
+    fn finds_the_shell_of_the_command() {
+        let dir = scratch("proc");
+        let process = |pid: u32, name: &str, parent: u32| {
+            let entry = dir.join(pid.to_string());
+            fs::create_dir_all(&entry).unwrap();
+            fs::write(entry.join("comm"), format!("{name}\n")).unwrap();
+            let stat = format!("{pid} ({name}) S {parent} {pid} {pid} 0 -1");
+            fs::write(entry.join("stat"), stat).unwrap();
+        };
+        let login = Some(OsString::from("/usr/bin/bash"));
+        let shell = |parent| command_shell(&dir, parent, login.clone());
+        // The launchers of cargo xtask install-dev lead to fish.
+        process(50, "xtask", 40);
+        process(40, "cargo", 30);
+        process(30, "cargo", 20);
+        process(20, "fish", 10);
+        process(10, "bash", 1);
+        assert_eq!(shell(50).as_deref(), Some("fish"));
+        // The sh of the script leads to the bash that runs the line.
+        process(70, "sh", 60);
+        process(60, "bash", 1);
+        assert_eq!(shell(70).as_deref(), Some("bash"));
+        // zsh is a shell, so SHELL does not take its place.
+        process(80, "zsh", 1);
+        assert_eq!(shell(80).as_deref(), Some("zsh"));
+        // Without a shell above, SHELL names it.
+        process(90, "cargo", 999);
+        assert_eq!(shell(90).as_deref(), Some("bash"));
+        process(100, "sshd-session", 1);
+        assert_eq!(shell(100).as_deref(), Some("bash"));
+        assert_eq!(command_shell(&dir, 100, None), None);
+        // Only bash and fish get a script.
+        assert_eq!(completion_shell(Some("bash".into())), Some(Shell::Bash));
+        assert_eq!(completion_shell(Some("fish".into())), Some(Shell::Fish));
+        assert_eq!(completion_shell(Some("zsh".into())), None);
+        assert_eq!(completion_shell(None), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Exercises what the check of the system names as missing.
+    // Simulates Ubuntu 26.04 with GNOME, an older GNOME Shell, a system
+    // without gnome-shell, a Plasma session on X11, a session of another
+    // desktop that GNOME Shell also serves, a shell over ssh without a
+    // desktop, a GNOME session on X11, and a system without the libraries
+    // that rappel opens.
+    #[test]
+    fn names_what_the_system_lacks() {
+        // Ubuntu 26.04 with GNOME lacks nothing, nor does a shell over ssh.
+        assert!(missing(&system()).is_empty());
+        let ssh = System {
+            desktop: None,
+            session: Some("tty".into()),
+            display: None,
+            compositor: false,
+            ..system()
+        };
+        assert!(missing(&ssh).is_empty());
+        // GNOME Shell 50 is the oldest that rappel supports, and the
+        // session of a desktop that names GNOME too is one of GNOME.
+        let oldest = System {
+            gnome: Some("GNOME Shell 50.alpha\n".to_owned()),
+            desktop: Some("GNOME-Classic:GNOME".into()),
+            ..system()
+        };
+        assert!(missing(&oldest).is_empty());
+        // An older GNOME Shell, Plasma and missing libraries are named in
+        // one line, in this order.
+        let plasma = System {
+            gnome: Some("GNOME Shell 49.2\n".to_owned()),
+            desktop: Some("KDE".into()),
+            session: Some("x11".into()),
+            ..System::default()
+        };
+        assert_eq!(
+            missing(&plasma),
+            [
+                "GNOME Shell 50 or newer (found 49.2)",
+                "a GNOME session (found KDE)",
+                "a Wayland session (found x11)",
+                "libwayland-client (libwayland-client0 on Ubuntu)",
+                "fontconfig (libfontconfig1 on Ubuntu)",
+                "a Vulkan driver (mesa-vulkan-drivers and libvulkan1 on Ubuntu)",
+            ]
+        );
+        // No gnome-shell is named as such, and one that prints something
+        // else as one without a version.
+        // A GNOME session on X11 lacks only Wayland, which rappel needs.
+        let x11 = System {
+            session: Some("x11".into()),
+            ..system()
+        };
+        assert_eq!(missing(&x11), ["a Wayland session (found x11)"]);
+        let none = System {
+            gnome: None,
+            ..system()
+        };
+        assert_eq!(
+            missing(&none),
+            ["GNOME Shell 50 or newer (found no gnome-shell)"]
+        );
+        let other = System {
+            gnome: Some("gnome-shell 51\n".to_owned()),
+            ..system()
+        };
+        assert_eq!(
+            missing(&other),
+            ["GNOME Shell 50 or newer (found no version in gnome-shell --version)"]
+        );
+    }
+
+    // Exercises the copy of the binary and the files that rappel install
+    // writes.
+    // Simulates the unpacked archive of a release, with its binary and two
+    // of its documents, installed from bash into a temporary home that
+    // has none of the directories; then the installed binary run again
+    // after a new release replaced the archive's.
+    #[test]
+    fn installs_a_copy_and_points_the_files_at_it() {
+        let dir = scratch("write");
+        let places = places(&dir.join("home"));
+        let binary = places.binary();
+        // The unpacked archive.
+        let unpacked = dir.join("rappel-0.20.0-x86_64-linux");
+        let own = unpacked.join("rappel");
+        fs::create_dir_all(&unpacked).unwrap();
+        fs::write(&own, "release").unwrap();
+        fs::set_permissions(&own, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(unpacked.join("LICENSE-MIT"), "mit").unwrap();
+        fs::write(unpacked.join("THIRD_PARTY_LICENSES.md"), "crates").unwrap();
+        // The copy comes first, then the files of the data directory, the
+        // script of bash, and the documents.
+        let mut printed = Vec::new();
+        let installed = write(&places, &own, Some(Shell::Bash), |path| {
+            printed.push(path.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        // Each file is named as soon as it is in place.
+        assert_eq!(printed, installed);
+        let data = &places.data;
+        assert_eq!(
+            installed,
+            [
+                binary.clone(),
+                data.join("applications/io.rbk.rappel.desktop"),
+                data.join("dbus-1/services/io.rbk.rappel.service"),
+                data.join("systemd/user/app-io.rbk.rappel.service"),
+                data.join("icons/hicolor/scalable/apps/io.rbk.rappel.svg"),
+                data.join("icons/hicolor/symbolic/apps/io.rbk.rappel-symbolic.svg"),
+                data.join("bash-completion/completions/rappel.bash"),
+                data.join("doc/rappel/LICENSE-MIT"),
+                data.join("doc/rappel/THIRD_PARTY_LICENSES.md"),
+            ]
+        );
+        // No part of a file stays beside it.
+        assert!(installed.iter().all(|path| !part(path).exists()));
+        // The copy holds the binary and stays executable.
+        assert_eq!(fs::read(&binary).unwrap(), b"release");
+        let mode = fs::metadata(&binary).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+        // Every command line of every file starts the copy.
+        let program = binary.to_str().unwrap();
+        for file in places.files() {
+            let text = fs::read_to_string(&file.dest).unwrap();
+            let Some(key) = file.exec else {
+                assert_eq!(text, file.text, "{}", file.dest.display());
+                continue;
+            };
+            let prefix = format!("{key}=");
+            let commands: Vec<&str> = text
+                .lines()
+                .filter_map(|line| line.strip_prefix(&prefix))
+                .collect();
+            assert!(!commands.is_empty(), "{}", file.dest.display());
+            for command in commands {
+                let args = command.strip_prefix(program).unwrap();
+                assert!(args.is_empty() || args.starts_with(' '), "{command}");
+            }
+        }
+        // The script of bash is the one that rappel completions prints,
+        // and fish gets none.
+        let script = fs::read_to_string(&installed[6]).unwrap();
+        assert_eq!(script, args::completions(Shell::Bash));
+        assert!(!places.scripts()[1].1.exists());
+        // The documents are copies.
+        assert_eq!(fs::read(&installed[7]).unwrap(), b"mit");
+        // The installed binary, run again, rewrites the files and copies
+        // nothing, also when its directory holds no documents; it updates
+        // the time of the icon theme's directory, which GNOME Shell read
+        // long ago.
+        set_old_time(&places.icons());
+        let again = write(&places, &binary, None, |_| Ok(())).unwrap();
+        assert_eq!(again, installed[1..6]);
+        assert_eq!(fs::read_dir(&places.bin).unwrap().count(), 1);
+        assert!(modified(&places.icons()) > SystemTime::UNIX_EPOCH);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Exercises the command lines of the installed files.
+    // Simulates the tracked desktop file, whose Exec lines name the binary
+    // with its arguments, and the tracked unit, whose ExecStart names it
+    // by the path of a package, installed for the copy in ~/.local/bin;
+    // then homes whose paths the files would need quoted.
+    #[test]
+    fn points_the_commands_at_the_installed_binary() {
+        let program = "/home/u/.local/bin/rappel";
+        let entry = "[Desktop Entry]\nExec=rappel show\nTerminal=false\n\n\
+                     [Desktop Action quit]\nExec=rappel quit\n";
+        // Each Exec line gets the absolute path and keeps its arguments;
+        // the other lines stay.
+        assert_eq!(
+            with_program(entry, "Exec", program),
+            "[Desktop Entry]\nExec=/home/u/.local/bin/rappel show\nTerminal=false\n\n\
+             [Desktop Action quit]\nExec=/home/u/.local/bin/rappel quit\n"
+        );
+        // The unit's ExecStart line changes, and no line of another key.
+        let unit = "[Service]\nExecStart=/usr/bin/rappel run\nExecStop=/usr/bin/true\n";
+        assert_eq!(
+            with_program(unit, "ExecStart", program),
+            "[Service]\nExecStart=/home/u/.local/bin/rappel run\n\
+             ExecStop=/usr/bin/true\n"
+        );
+        // A plain path is taken, and one that the files would need quoted
+        // is refused.
+        assert_eq!(program_of(program), Some(program));
+        assert_eq!(program_of("/home/my user/.local/bin/rappel"), None);
+        assert_eq!(program_of("/home/u%f/.local/bin/rappel"), None);
+    }
+
+    fn program_of(path: &str) -> Option<&str> {
+        program(Path::new(path)).ok()
+    }
+
+    // Exercises the files that rappel uninstall removes.
+    // Simulates an install from fish into a temporary home that holds a
+    // file of another app, removed twice, as a second uninstall does; then
+    // a desktop file alone, as an older install left it, and the script of
+    // bash alone, as an install from bash left it. Removing the icons
+    // updates the modification time of the theme's directory, and removing
+    // other files leaves it alone.
+    #[test]
+    fn removes_every_installed_file_and_nothing_else() {
+        let dir = scratch("remove");
+        let places = places(&dir.join("home"));
+        let unpacked = dir.join("unpacked");
+        let own = unpacked.join("rappel");
+        fs::create_dir_all(&unpacked).unwrap();
+        fs::write(&own, "release").unwrap();
+        fs::write(unpacked.join("LICENSE-APACHE"), "apache").unwrap();
+        // An install, next to the desktop file of another app.
+        let installed = write(&places, &own, Some(Shell::Fish), |_| Ok(())).unwrap();
+        let other = places.data.join("applications/other.desktop");
+        fs::write(&other, "").unwrap();
+        set_old_time(&places.icons());
+        // Every installed file goes, with the directory of the documents,
+        // and the other app's file stays.
+        let mut expected = installed.clone();
+        expected.push(places.docs());
+        assert_eq!(remove(&places, |_| Ok(())).unwrap(), expected);
+        assert!(expected.iter().all(|path| !path.exists()));
+        assert!(other.is_file());
+        // Removing the icons updated the time of the theme's directory.
+        assert!(modified(&places.icons()) > SystemTime::UNIX_EPOCH);
+        // A second run finds nothing to remove. It removes the part of a
+        // file that an interrupted install left, unnamed.
+        set_old_time(&places.icons());
+        let left = part(&places.data.join("applications/io.rbk.rappel.desktop"));
+        fs::write(&left, "").unwrap();
+        assert!(remove(&places, |_| Ok(())).unwrap().is_empty());
+        assert!(!left.exists());
+        // The desktop file of an older install goes alone, and the theme's
+        // directory keeps its time.
+        let desktop = places.data.join("applications/io.rbk.rappel.desktop");
+        fs::write(&desktop, "").unwrap();
+        assert_eq!(remove(&places, |_| Ok(())).unwrap(), [desktop]);
+        assert_eq!(modified(&places.icons()), SystemTime::UNIX_EPOCH);
+        // The script of bash goes too, whichever shell runs the uninstall.
+        let bash = places.scripts()[0].1.clone();
+        fs::create_dir_all(bash.parent().unwrap()).unwrap();
+        fs::write(&bash, "").unwrap();
+        assert_eq!(remove(&places, |_| Ok(())).unwrap(), [bash]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Exercises the replacement of an installed file.
+    // Simulates an install that fails while it writes a file, which keeps
+    // its old text and leaves no part beside it, then one that succeeds and
+    // replaces it whole.
+    #[test]
+    fn replaces_a_file_whole_or_not_at_all() {
+        let dir = scratch("replace");
+        let dest = dir.join("applications/io.rbk.rappel.desktop");
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::write(&dest, "old").unwrap();
+        // A write that fails halfway leaves the old file.
+        let failed = replace(&dest, |part| {
+            fs::write(part, "ne")?;
+            Err(io::Error::other("the disk is full"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "old");
+        assert!(!part(&dest).exists());
+        // A write that succeeds replaces the file, and only it stays.
+        replace(&dest, |part| fs::write(part, "new")).unwrap();
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "new");
+        assert_eq!(fs::read_dir(dest.parent().unwrap()).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Exercises the refusal of root, into whose home rappel install would
+    // install.
+    // Simulates sudo rappel install, and a user who runs it.
+    #[test]
+    fn refuses_root() {
+        assert!(user(Uid::ROOT).is_err());
+        assert!(user(Uid::from_raw(1000)).is_ok());
+    }
+
+    // Exercises what a shell outside the session of the desktop lacks,
+    // which an unattended install does not check.
+    // Simulates a terminal of a GNOME session on Wayland, a shell over ssh,
+    // a shell without a session type, and a shell whose WAYLAND_DISPLAY
+    // names a socket without a compositor.
+    #[test]
+    fn names_what_a_shell_outside_the_session_lacks() {
+        // A terminal of the session lacks nothing.
+        assert!(outside(&system()).is_empty());
+        // Over ssh the session is a tty, without a desktop or a display.
+        let ssh = System {
+            desktop: None,
+            session: Some("tty".into()),
+            display: None,
+            compositor: false,
+            ..system()
+        };
+        assert_eq!(
+            outside(&ssh),
+            [
+                "no XDG_CURRENT_DESKTOP",
+                "XDG_SESSION_TYPE tty",
+                "no WAYLAND_DISPLAY"
+            ]
+        );
+        // A session that logind does not know has no type.
+        let untyped = System {
+            session: None,
+            ..system()
+        };
+        assert_eq!(outside(&untyped), ["no XDG_SESSION_TYPE"]);
+        // A WAYLAND_DISPLAY with no compositor behind it is named.
+        let gone = System {
+            compositor: false,
+            ..system()
+        };
+        assert_eq!(
+            outside(&gone),
+            ["no compositor at WAYLAND_DISPLAY wayland-0"]
+        );
+    }
+
+    // Exercises the note on a directory of the binary that is not in PATH.
+    // Simulates a PATH that holds the directory, with a trailing slash too;
+    // then one without it, after an install that created the directory and
+    // after one that found it, and no PATH at all.
+    #[test]
+    fn notes_a_directory_that_is_not_in_path() {
+        let bin = Path::new("/home/u/.local/bin");
+        let binary = bin.join("rappel");
+        let path = |text: &str| Some(OsString::from(text));
+        // The directory in PATH needs no note.
+        assert_eq!(
+            path_note(bin, &binary, path("/usr/bin:/home/u/.local/bin"), true),
+            None
+        );
+        assert_eq!(
+            path_note(bin, &binary, path("/home/u/.local/bin/:/usr/bin"), false),
+            None
+        );
+        // A new directory may come with the next login.
+        let new = path_note(bin, &binary, path("/usr/bin"), true).unwrap();
+        assert!(
+            new.starts_with("/home/u/.local/bin is new and not in PATH"),
+            "{new}"
+        );
+        assert!(new.contains("a new login adds it"), "{new}");
+        // An old one does not, so the note says to add it.
+        let old = path_note(bin, &binary, path("/usr/bin"), false).unwrap();
+        assert!(
+            old.starts_with("/home/u/.local/bin is not in PATH"),
+            "{old}"
+        );
+        assert!(old.contains("add /home/u/.local/bin to PATH"), "{old}");
+        assert!(!old.contains("login"), "{old}");
+        assert!(path_note(bin, &binary, None, false).is_some());
+    }
+
+    // Exercises the comparison of the version of the installed rappel
+    // with the version of this one.
+    // Simulates a newer, an equal and an older copy, and copies whose
+    // rappel version prints no version of three numbers.
+    #[test]
+    fn finds_a_newer_installed_version() {
+        assert!(newer("0.21.0", "0.20.0"));
+        assert!(newer("1.0.0", "0.99.0"));
+        assert!(newer("0.20.10", "0.20.9"));
+        assert!(!newer("0.20.0", "0.20.0"));
+        assert!(!newer("0.19.1", "0.20.0"));
+        assert!(!newer("rappel 0.21.0", "0.20.0"));
+        assert!(!newer("0.21", "0.20.0"));
+        assert!(!newer("0.21.0.1", "0.20.0"));
+        assert!(!newer("0.21.0-rc.1", "0.20.0"));
+        assert!(!newer("", "0.20.0"));
+    }
+
+    // Exercises reading the version that gnome-shell --version prints.
+    // Simulates a release, a prerelease, and output of another form.
+    #[test]
+    fn reads_the_version_of_gnome_shell() {
+        assert_eq!(gnome_version("GNOME Shell 51.0\n"), Some((51, "51.0")));
+        assert_eq!(
+            gnome_version("GNOME Shell 50.alpha\n"),
+            Some((50, "50.alpha"))
+        );
+        assert_eq!(gnome_version("GNOME Shell\n"), None);
+        assert_eq!(gnome_version("GNOME Shell x.1\n"), None);
+        assert_eq!(gnome_version(""), None);
+    }
+}

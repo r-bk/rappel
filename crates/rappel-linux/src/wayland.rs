@@ -128,6 +128,19 @@ const TOKEN_BYTES: usize = 1024;
 const SETTLE: Duration = Duration::from_millis(200);
 pub(crate) const SCALE_DENOMINATOR: f64 = 120.0;
 
+pub fn has_wayland_library() -> bool {
+    wayland_sys::client::is_lib_available()
+}
+
+pub fn has_wayland_compositor(display: &Path, runtime: Option<&Path>) -> bool {
+    let socket = match (display.is_absolute(), runtime) {
+        (true, _) => display.to_path_buf(),
+        (false, Some(runtime)) if runtime.is_absolute() => runtime.join(display),
+        (false, _) => return false,
+    };
+    UnixStream::connect(socket).is_ok()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlatformOptions {
     pub app_id: String,
@@ -2500,6 +2513,40 @@ mod tests {
             fullscreen: false,
             tiled,
         }
+    }
+
+    // Exercises the check that libwayland-client loads, which rappel
+    // install runs.
+    // Simulates the system of the check, which has the library as every
+    // GNOME desktop has.
+    #[test]
+    fn finds_the_wayland_library() {
+        assert!(has_wayland_library());
+    }
+
+    // Exercises the check that a compositor listens where WAYLAND_DISPLAY
+    // points, by the rule of libwayland-client.
+    // Simulates the socket of a compositor in a runtime directory, named
+    // by its name and by its absolute path, a name without a socket, and a
+    // name without a runtime directory or with a relative one.
+    #[test]
+    fn finds_a_listening_compositor() {
+        let dir = std::env::temp_dir().join(format!("rappel-compositor-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _socket = std::os::unix::net::UnixListener::bind(dir.join("wayland-9")).unwrap();
+        // The name joins the runtime directory, and an absolute path
+        // stands alone.
+        assert!(has_wayland_compositor(Path::new("wayland-9"), Some(&dir)));
+        assert!(has_wayland_compositor(&dir.join("wayland-9"), None));
+        // No socket, or no absolute runtime directory, finds none.
+        assert!(!has_wayland_compositor(Path::new("wayland-8"), Some(&dir)));
+        assert!(!has_wayland_compositor(Path::new("wayland-9"), None));
+        let relative = Path::new("run");
+        assert!(!has_wayland_compositor(
+            Path::new("wayland-9"),
+            Some(relative)
+        ));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     // Exercises the rows of a rounded corner in the blur region: each row
