@@ -12,7 +12,7 @@ use std::{
 
 use rusqlite::{Connection, ErrorCode, Row, params};
 
-use crate::{Error, TabId, errors::kind::*};
+use crate::{Error, TabId, claude::JOURNAL, errors::kind::*};
 
 const VERSION: i64 = 4;
 const SCHEMA: &str = "
@@ -586,6 +586,10 @@ fn open(path: &Path) -> Result<Store, Opening> {
     Ok(Store { connection })
 }
 
+pub fn files(path: &Path) -> [PathBuf; 5] {
+    ["", JOURNAL, WAL, SHARED, BACKUP].map(|suffix| beside(path, suffix))
+}
+
 pub(crate) fn beside(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
@@ -858,6 +862,17 @@ mod tests {
         let store = Store::open(&path).unwrap();
         assert_eq!(store.session().unwrap(), Session::default());
         assert!(dir.join("rappel.db.bak").exists());
+        // While the new store is open, its directory holds the files that
+        // rappel names as those of the store, but for the journal that
+        // SQLite keeps only until the store uses a WAL, and no other.
+        let journal = beside(&path, JOURNAL);
+        let mut named: Vec<PathBuf> = files(&path).into();
+        named.retain(|file| *file != journal);
+        named.sort();
+        let entries = fs::read_dir(&dir).unwrap();
+        let mut held: Vec<PathBuf> = entries.map(|entry| entry.unwrap().path()).collect();
+        held.sort();
+        assert_eq!(held, named);
         let _ = fs::remove_dir_all(dir);
     }
 

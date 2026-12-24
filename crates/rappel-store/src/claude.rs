@@ -29,7 +29,7 @@ const SCHEMA: &str = "
     ) STRICT;
 ";
 const WAIT: Duration = Duration::from_secs(1);
-const JOURNAL: &str = "-journal";
+pub(crate) const JOURNAL: &str = "-journal";
 const FIVE_HOUR: &str = "five_hour";
 const SEVEN_DAY: &str = "seven_day";
 
