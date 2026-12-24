@@ -1,10 +1,11 @@
 use rappel_store::TabId;
+use rappel_ui::{CopyLabelColors, CopyLabelView};
 use rappel_vt::{CopyMove, Key, KeyAction, KeyEvent, KeypadKey, Mods, SelectionKind};
 
 use crate::{io::Grid, tab::Tab};
 
-#[derive(Default)]
 pub struct Copier {
+    pub label: CopyLabelView,
     open: Option<Open>,
 }
 
@@ -33,6 +34,13 @@ pub enum Outcome {
 }
 
 impl Copier {
+    pub fn new(colors: CopyLabelColors) -> Copier {
+        Copier {
+            label: CopyLabelView::new(colors),
+            open: None,
+        }
+    }
+
     pub fn is_open(&self) -> bool {
         self.open.is_some()
     }

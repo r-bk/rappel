@@ -736,7 +736,8 @@ selection, or leaves when there is none, and so does the key bound to
 `copy-mode`. `/` opens the search field, whose keys come first while it
 shows, and when it closes the cursor goes to the start of the match that
 showed. The key that leaves copy mode keeps its repeats and its release
-from the shell.
+from the shell. A label in the tab bar says that copy mode lasts and that
+Escape leaves it, and a click on the label, as any click, leaves it too.
 
 While the question asked before busy tabs close shows, every key goes to
 it too: Tab, Left and Right move the focus between Cancel and Close,
