@@ -661,6 +661,7 @@ impl Session {
         let mut shell = Command::new("gnome-shell");
         shell.args([
             "--headless",
+            "--force-animations",
             "--no-x11",
             "--unsafe-mode",
             "--mode=user",
