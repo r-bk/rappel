@@ -345,6 +345,10 @@ from `OSC 1337 ; File=args : data ST`, whose arguments are pairs such as
   most 128 MiB together, apart from the images of the screens. A transfer
   whose data would pass it fails, and a transmission of kitty then gets
   `ENOSPC`.
+- A TIFF whose strips or tiles are JPEGs shows only when none of them is
+  larger than its strip or tile, each takes at most 128 MiB and all of
+  them together at most 512 MiB, at 4 bytes a pixel, and their data is
+  at most 128 MiB.
 - `CAN` and `SUB` drop the command they cut ([kitty][kg-abort]). While a
   transmission in chunks has not ended, a transmission in the sequences
   continues it, as in Ghostty ([graphics_exec.zig][ghostty-chunks]). Any
