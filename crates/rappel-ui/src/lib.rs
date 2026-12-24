@@ -1,5 +1,6 @@
 mod about;
 mod controls;
+mod copy_label;
 mod fonts;
 mod mirror;
 mod monitor;
@@ -22,6 +23,7 @@ mod window;
 
 pub use about::{AboutLine, AboutView};
 pub use controls::{Control, ControlsView};
+pub use copy_label::CopyLabelView;
 pub use fonts::{FontSpec, FontStyle, Fonts, Placed};
 pub use monitor::{
     ListPlace, MonitorClaude, MonitorDay, MonitorLimit, MonitorListHit, MonitorListView,
@@ -42,8 +44,8 @@ pub use tab_menu::{MenuAnchor, MenuHit, MenuItem, TabMenuView};
 pub use tab_name::{NameAnchor, TabNameView};
 pub use terminal::{Label, TerminalView, row_offset};
 pub use theme::{
-    AboutColors, ButtonColors, MonitorColors, QuestionColors, SearchColors, StripColors,
-    TabBarColors, TabListColors, Theme,
+    AboutColors, ButtonColors, CopyLabelColors, MonitorColors, QuestionColors, SearchColors,
+    StripColors, TabBarColors, TabListColors, Theme,
 };
 pub use themes::ThemeName;
 pub use tooltip::TooltipView;
