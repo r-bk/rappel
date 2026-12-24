@@ -138,7 +138,7 @@ carries a script that fetches it.
 3. **A release on a version tag.** `.github/workflows/release.yml` runs
    when a version tag is pushed. A build job with a read-only token builds
    and packs the release, and a publish job, which alone may write,
-   attests the archive and creates the release.
+   attests the files of the release and creates it.
    - It fails when the tag differs from the version in `Cargo.toml` or
      names a commit that is not on `main`.
    - A pull request that changes the workflow, `install.sh`,
@@ -155,11 +155,15 @@ carries a script that fetches it.
      `publish = false` makes private.
    - It packs `rappel-<version>-x86_64-linux.tar.gz`: the binary,
      `LICENSE-MIT`, `LICENSE-APACHE`, `THIRD_PARTY_NOTICES.md` and the
-     licenses of the crates. It writes `SHA256SUMS`, attests the
-     archive's provenance, writes the tag into a copy of `install.sh`,
-     and creates the GitHub release with the section of the version in
-     `CHANGELOG.md` as its notes and with the archive, the sums and that
-     `install.sh` as its assets.
+     licenses of the crates. It writes the tag into a copy of
+     `install.sh`, writes the sums of the archive, of that `install.sh`
+     and of each file in the archive into `SHA256SUMS`, attests the
+     provenance of all that `SHA256SUMS` lists, and creates the GitHub
+     release with the section of the version in `CHANGELOG.md` as its
+     notes and with the archive, the sums and that `install.sh` as its
+     assets.
+   - Before the upload, the build job unpacks the archive and checks every
+     sum of `SHA256SUMS`.
    - Before the upload, the build job runs that `install.sh` with a `curl`
      in `PATH` that serves the packed files, and expects the refusal of
      the runner, which has no GNOME Shell. The refusal comes from
@@ -238,6 +242,7 @@ in a commit of its own.
 | Write permissions in the publish job alone                              | It runs only on a tag. The check, and the build job, which runs the code of a pull request, keep a read-only token                                                                                                                                                                                                                                                                                                                                               |
 | Run the release workflow on pull requests that change it                | Otherwise its steps run only when a tag is pushed, where a broken one would hold the release up. `Cargo.lock` and `deny.toml` count, since cargo-about fails on a license that `about.toml` lacks, and nothing else compares the two lists                                                                                                                                                                                                                       |
 | `SHA256SUMS` and a provenance attestation                               | The sum catches a broken download. The attestation lets a user check that this workflow built the archive from the tag, with `--signer-workflow` and `--source-ref` ([attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), [gh attestation verify](https://cli.github.com/manual/gh_attestation_verify))                                                                              |
+| List each file of the archive in `SHA256SUMS`, and attest the list      | Chosen by the maintainer: a user can check the installed `~/.local/bin/rappel` without the archive, since `rappel install` copies the binary as it is. actions/attest takes the files to attest from the list ([subject-checksums](https://github.com/actions/attest#identify-subjects-with-checksums-file)). `install.sh` looks up the archive by its full name, so the other lines do not disturb it                                                           |
 | Write the tag into the released `install.sh`                            | The script fetches the archive and the sums of its own release, even when a new release lands meanwhile, and `download/<version>/install.sh` installs that version                                                                                                                                                                                                                                                                                               |
 | The work in a function called on the last line                          | A download cut short runs nothing                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `wget -nv` and `curl -fsSL` in the lines                                | Both print a failed download. With `wget -q` a failed download would look like success, since `sh` runs an empty script and exits with 0                                                                                                                                                                                                                                                                                                                         |
@@ -331,8 +336,9 @@ On a fresh Ubuntu 26.04 with GNOME, in a new account without `sudo`:
   rappel starts with the next graphical login, and it does;
 - the line ending in `sh -s -- --verify-attestation` verifies the
   archive with `gh` and installs it, and without `gh` it says so and
-  fetches nothing; the commands under Check an archive in `README.md`
-  verify the archive too;
+  fetches nothing; the commands under Check an archive and Check an
+  installed rappel in `README.md` verify the archive and
+  `~/.local/bin/rappel` too;
 - on Kubuntu 26.04 the line names what is missing and writes nothing;
 - `rappel uninstall` removes every file that the install wrote, and
   nothing of rappel starts at the next login.
