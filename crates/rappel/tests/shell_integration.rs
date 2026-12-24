@@ -1,7 +1,7 @@
 use std::{
     ffi::OsString,
     fs,
-    os::fd::BorrowedFd,
+    os::{fd::BorrowedFd, unix::fs::PermissionsExt},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -20,6 +20,7 @@ const SIZE: Size = Size {
 const TIMEOUT: Duration = Duration::from_secs(10);
 const PROMPT_END: &str = "\x1b]133;B\x07";
 const ODD_DIR: &str = "a b%c#d?e";
+const SSH: &str = "#!/bin/sh\nprintf '%s' \"$TERM\" >\"$HOME/ssh.log\"\nprintf '|%s' \"$@\" >>\"$HOME/ssh.log\"\nexit 3\n";
 
 struct Session {
     shell: Shell,
@@ -28,7 +29,7 @@ struct Session {
 }
 
 impl Session {
-    fn start(program: &Path, home: &Path, vars: &[(&str, &Path)]) -> Session {
+    fn start(program: &Path, home: &Path, term: &str, vars: &[(&str, &Path)]) -> Session {
         let bin = Path::new(RAPPEL).parent().unwrap();
         let path = std::env::var_os("PATH").unwrap_or_default();
         let path = std::env::join_paths(
@@ -44,7 +45,7 @@ impl Session {
             vars.iter()
                 .map(|&(name, value)| (name.into(), value.into())),
         );
-        let shell = Shell::spawn(env, SIZE, Some(home), "xterm-256color", None).unwrap();
+        let shell = Shell::spawn(env, SIZE, Some(home), term, None).unwrap();
         let mut session = Session {
             shell,
             term: Terminal::new(SIZE.cols, SIZE.rows),
@@ -207,7 +208,7 @@ fn bash_sends_the_marks_with_the_script() {
     let home = home("shell-integration-bash");
     let rc = "PS1='$ '\n[ \"$TERM_PROGRAM\" = rappel ] && command -v rappel >/dev/null &&\n    source <(rappel shell-integration bash)\n";
     fs::write(home.join(".bashrc"), rc).unwrap();
-    let mut session = Session::start(&bash, &home, &[]);
+    let mut session = Session::start(&bash, &home, "xterm-256color", &[]);
     check_session(&mut session, &home);
 }
 
@@ -225,6 +226,94 @@ fn zsh_sends_the_marks_with_the_script() {
     fs::write(home.join(".zshenv"), "skip_global_compinit=1\n").unwrap();
     let rc = "PS1='$ '\n[ \"$TERM_PROGRAM\" = rappel ] && command -v rappel >/dev/null &&\n    source <(rappel shell-integration zsh)\n";
     fs::write(home.join(".zshrc"), rc).unwrap();
-    let mut session = Session::start(&zsh, &home, &[("ZDOTDIR", &home)]);
+    let mut session = Session::start(&zsh, &home, "xterm-256color", &[("ZDOTDIR", &home)]);
     check_session(&mut session, &home);
+}
+
+// Starts a session of the shell as rappel does with its terminfo entry
+// installed, with a fake ssh first in PATH, and with a startup file that
+// runs a line of the user before the script.
+fn start_with_ssh(program: &Path, shell: &str, before: &str) -> (Session, PathBuf) {
+    let name = format!("shell-integration-ssh-{shell}-{}", before.len());
+    let home = home(&name);
+    // Write an ssh that records its TERM and its arguments, and fails.
+    let ssh = home.join("bin/ssh");
+    fs::create_dir(home.join("bin")).unwrap();
+    fs::write(&ssh, SSH).unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    // Skip the compinit of Ubuntu's global zshrc, as for the marks.
+    fs::write(home.join(".zshenv"), "skip_global_compinit=1\n").unwrap();
+    let rc = format!(
+        "PS1='$ '\nPATH=\"$HOME/bin:$PATH\"\n{before}\nsource <(rappel shell-integration {shell})\n"
+    );
+    fs::write(home.join(format!(".{shell}rc")), rc).unwrap();
+    let session = Session::start(program, &home, "xterm-rappel", &[("ZDOTDIR", &home)]);
+    (session, home)
+}
+
+// Runs a line and gives what the fake ssh recorded: its TERM, then its
+// arguments, with a bar before each.
+fn ssh_log(session: &mut Session, home: &Path, line: &str) -> String {
+    let log = home.join("ssh.log");
+    let _ = fs::remove_file(&log);
+    session.run(line);
+    fs::read_to_string(&log).unwrap_or_default()
+}
+
+// Runs ssh in sessions of the shell with the script and checks the TERM
+// that ssh gets, which it passes on to the host.
+fn check_ssh(program: &Path, shell: &str) {
+    let (mut session, home) = start_with_ssh(program, shell, "");
+    // ssh gets the TERM that other hosts know, and its arguments whole.
+    assert_eq!(
+        ssh_log(&mut session, &home, "ssh -t 'a host' ''"),
+        "xterm-256color|-t|a host|"
+    );
+    // Its status comes back.
+    assert_eq!(session.term.command().end, ended(CommandOutcome::Failed, 3));
+    // The shell keeps the TERM of rappel.
+    session.run("[ \"$TERM\" = xterm-rappel ]");
+    assert_eq!(
+        session.term.command().end,
+        ended(CommandOutcome::Succeeded, 0)
+    );
+    // A TERM that is not rappel's goes to ssh as it is.
+    session.run("TERM=vt220");
+    assert_eq!(ssh_log(&mut session, &home, "ssh host"), "vt220|host");
+    // An alias of the user adds its options and still gets the TERM.
+    let (mut session, home) = start_with_ssh(program, shell, "alias ssh='ssh -A'");
+    assert_eq!(
+        ssh_log(&mut session, &home, "ssh host"),
+        "xterm-256color|-A|host"
+    );
+    // A function of the user stays in place of the script's.
+    let own = "ssh() { command ssh own \"$@\"; }";
+    let (mut session, home) = start_with_ssh(program, shell, own);
+    assert_eq!(
+        ssh_log(&mut session, &home, "ssh host"),
+        "xterm-rappel|own|host"
+    );
+}
+
+// Exercises the ssh of the script of shell integration for bash.
+// Simulates a user of rappel's terminfo entry who connects to a host that
+// lacks it, one who changed TERM, and users with an alias or a function
+// named ssh in ~/.bashrc.
+#[test]
+fn bash_gives_ssh_a_term_that_other_hosts_know() {
+    let Some(bash) = find("bash") else {
+        return;
+    };
+    check_ssh(&bash, "bash");
+}
+
+// Exercises the ssh of the script of shell integration for zsh. Runs only
+// where zsh is installed.
+// Simulates the same users as for bash.
+#[test]
+fn zsh_gives_ssh_a_term_that_other_hosts_know() {
+    let Some(zsh) = find("zsh") else {
+        return;
+    };
+    check_ssh(&zsh, "zsh");
 }

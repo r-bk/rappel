@@ -23,3 +23,12 @@ if [[ -o interactive && $PS1 != *']133;'* ]]; then
     precmd_functions+=(__rappel_precmd)
     preexec_functions+=(__rappel_preexec)
 fi
+if [[ -o interactive ]] && (( ! $+functions[ssh] )); then
+    function ssh {
+        if [[ ${TERM-} == xterm-rappel ]]; then
+            TERM=xterm-256color command ssh "$@"
+        else
+            command ssh "$@"
+        fi
+    }
+fi

@@ -1169,17 +1169,34 @@ how much contrast and gamma correction changes the text, and keeps it off.
   `/etc/terminfo`, `/lib/terminfo` or `/usr/share/terminfo`, and
   `xterm-256color` otherwise, so that no program meets a TERM it cannot
   look up. An entry in `~/.terminfo` alone does not count: root and
-  `sudo` would not find it. ssh passes TERM on
+  `sudo` would not find it.
+- ssh passes TERM on
   ([RFC 4254, 6.2](https://www.rfc-editor.org/rfc/rfc4254#section-6.2)),
-  so a host without the entry needs a copy of it,
+  and most hosts lack the entry. So the scripts of
+  `rappel shell-integration` (12) run ssh with `TERM=xterm-256color` while
+  TERM is `xterm-rappel` (`docs/plans/ssh-term.md`). For shells without a
+  script, and for programs that run ssh themselves, `~/.ssh/config` can
+  do the same with `SetEnv`, which OpenSSH 8.7 and newer let set TERM
+  ([release notes](https://www.openssh.com/txt/release-8.7)):
+
+  ```text
+  Match exec "sh -c 'test \"$TERM\" = xterm-rappel'"
+      SetEnv TERM=xterm-256color
+  ```
+
+  A host can get a copy of the entry too, with
   `rappel terminfo | ssh host -- tic -x -`, as tic reads `-` as standard
-  input ([tic(1M)](https://invisible-island.net/ncurses/man/tic.1m.html)),
-  or
-  `SetEnv TERM=xterm-256color` for it in `~/.ssh/config`, which OpenSSH
-  8.7 and newer allow
-  ([release notes](https://www.openssh.com/txt/release-8.7)). Debian's
-  default `~/.bashrc` colors the prompt only for `xterm-color` and
-  `*-256color`
+  input ([tic(1M)](https://invisible-island.net/ncurses/man/tic.1m.html)).
+  These lines, above such a `Match`, then name it there, since ssh takes
+  only the first `SetEnv` that applies, and that over its environment.
+  GNU screen, which is a terminal of its own, sets `STY`:
+
+  ```text
+  Match originalhost myserver exec "sh -c 'test \"$TERM_PROGRAM$STY\" = rappel'"
+      SetEnv TERM=xterm-rappel
+  ```
+- Debian's default `~/.bashrc` colors the prompt only for `xterm-color`
+  and `*-256color`
   ([skel.bashrc](https://salsa.debian.org/debian/bash/-/blob/db283bfd177f12da96dcb251e74d8d9a059336da/debian/skel.bashrc#L39-41)),
   and `force_color_prompt=yes` in it brings the color back.
 - `term` in `config.kdl` names the TERM of the shells of new tabs, or
@@ -1201,8 +1218,9 @@ how much contrast and gamma correction changes the text, and keeps it off.
   ([vte.sh.in](https://gitlab.gnome.org/GNOME/vte/-/raw/master/src/vte.sh.in)).
   `rappel shell-integration bash` and `rappel shell-integration zsh`
   print a script of rappel's own, which sends OSC 7 with `$PWD` and the
-  marks of OSC 133, for `~/.bashrc` or `~/.zshrc` to source
-  (`docs/plans/output-and-attention.md`).
+  marks of OSC 133 and sets the TERM of ssh (11), for `~/.bashrc` or
+  `~/.zshrc` to source (`docs/plans/output-and-attention.md`,
+  `docs/plans/ssh-term.md`).
 - `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` are removed from the
   children's environment.
 - The children get `TERM_PROGRAM=rappel`, so that a script of shell
