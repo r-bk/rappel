@@ -106,7 +106,8 @@ a Claude Code session (`docs/plans/program-resume.md`).
 The cards show what rappel reads of Claude Code, in indigo, each half as
 wide as the CPU card (`crates/rappel-ui/AGENTS.md`). Both are labeled
 `CLAUDE`, and a compact panel leaves the label out when the values need
-its room. A left press on either opens its list by it.
+its room. A left press on either opens its list by it. Like every card,
+they need `enabled #true` in `system-monitor`.
 
 - The usage card shows the share used of the 5-hour and the weekly usage
   limits, `5H` and `7D`, as text and on a dial with a ring per limit, the

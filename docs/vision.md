@@ -1280,8 +1280,9 @@ how much contrast and gamma correction changes the text, and keeps it off.
   left or right, as `side` says, in both modes. By default the strip lies
   between the anchored edge of the band and the terminal (8.3), and at
   the top of a window. The strip is 64 logical pixels tall, 32 when
-  compact, and the column 240 wide. The panel is hidden by default;
-  `Ctrl+Shift+M` shows and hides it, and the terminal gives it the room.
+  compact, and the column 240 wide. The panel is off by default.
+  Once `enabled #true` turns it on, `Ctrl+Shift+M` shows and hides it, and
+  the terminal gives it the room; `show` shows it at start.
 - macOS and Windows samplers come with those platforms.
 
 ## 14. Look and feel

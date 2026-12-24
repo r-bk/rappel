@@ -16,10 +16,10 @@ One pull request, then the release:
 
 1. **docs: add the plan of the switch of the system monitor.**
 2. **app: add a setting that turns the system monitor off.** `enabled`
-   in the `system-monitor` group, `#true` by default. With `#false`
-   rappel starts no thread for the panel, the panel does not show,
-   whatever `show` says, and `toggle-system-monitor` does nothing. A
-   reload that turns it off hides the panel with its list and stops the
+   in the `system-monitor` group, `#true` by default until step 4. With
+   `#false` rappel starts no thread for the panel, the panel does not
+   show, whatever `show` says, and `toggle-system-monitor` does nothing.
+   A reload that turns it off hides the panel with its list and stops the
    thread. One that turns it on starts the thread and shows the panel as
    `show` says, as at start. `SystemMonitor` takes a function that makes
    a sampler, rather than a sampler, so that it can start the thread
@@ -30,6 +30,12 @@ One pull request, then the release:
 
 Then **changelog: seal 0.11.1**, in a pull request of its own, stacked
 on the first, and the tag `0.11.1` on it, as the maintainer asked.
+
+Later, on its own:
+
+4. **app: turn the system monitor off by default.** The maintainer asked
+   that `enabled` be `#false` by default (2026-12-24), so that
+   `Ctrl+Shift+M` does nothing until the user turns the panel on.
 
 ## Decisions and their reasons
 
@@ -43,6 +49,11 @@ on the first, and the tag `0.11.1` on it, as the maintainer asked.
 
 ## Hidden behaviour changes
 
+- Step 4: an upgrade turns the panel off for every user whose file does
+  not set `enabled`, also when it sets `show #true` or other settings of
+  the group. rappel logs nothing about it; the changelog says so.
+- Step 4: `Ctrl+Shift+M` stays bound while the panel is off, so by default
+  it neither shows the panel nor reaches the program in the terminal.
 - A reload that turns the panel off waits for the thread to end, which
   finishes its sample first, a scan of the programs included.
 
@@ -51,3 +62,4 @@ on the first, and the tag `0.11.1` on it, as the maintainer asked.
 - [x] Plan
 - [x] The setting
 - [x] Changelog
+- [x] Off by default

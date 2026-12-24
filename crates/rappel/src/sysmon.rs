@@ -20,7 +20,7 @@ use crate::{
     sampling::{Sampling, Wanted},
 };
 
-const ENABLED: bool = true;
+const ENABLED: bool = false;
 const SHOW: bool = false;
 const COMPACT: bool = false;
 const WARNING: i64 = 70;
@@ -544,6 +544,7 @@ mod tests {
 
     fn shown(cards: &[Card]) -> Option<SystemMonitor> {
         let mut settings = MonitorSettings {
+            enabled: true,
             show: true,
             ..MonitorSettings::default()
         };
@@ -576,6 +577,7 @@ mod tests {
     fn reads_claude_code_while_its_cards_show() {
         for card in [Card::ClaudeUsage, Card::ClaudeSessions] {
             let mut settings = MonitorSettings {
+                enabled: true,
                 show: true,
                 ..MonitorSettings::default()
             };
@@ -726,16 +728,18 @@ mod tests {
     // Simulates a file that sets each of them, and an empty one.
     #[test]
     fn reads_the_look_and_the_side_of_the_panel() {
-        // An empty file keeps the defaults.
-        assert_eq!(read(""), (MonitorSettings::default(), vec![]));
+        // An empty file keeps the defaults, which turn the panel off.
+        let defaults = MonitorSettings::default();
+        assert!(!defaults.enabled && !defaults.show);
+        assert_eq!(read(""), (defaults, vec![]));
         // Each setting reads, beside those of the sampler.
         let (settings, problems) = read(
-            "system-monitor {\n    enabled #false\n    show #true\n    compact #true\n    \
+            "system-monitor {\n    enabled #true\n    show #true\n    compact #true\n    \
              theme \"fill\"\n    warning 50\n    critical 80\n    side \"left\"\n    \
              per-core #true\n    cards \"cpu\"\n}\n",
         );
         assert_eq!(problems, Vec::<String>::new());
-        assert!(!settings.enabled && settings.show && settings.options.per_core);
+        assert!(settings.enabled && settings.show && settings.options.per_core);
         assert_eq!(settings.options.cards, [Card::Cpu]);
         assert_eq!(
             settings.look,
@@ -778,15 +782,40 @@ mod tests {
         assert_eq!(problems.len(), 1);
     }
 
+    // Exercises the panel that no setting turned on.
+    // Simulates a user without a system-monitor group who presses
+    // Ctrl+Shift+M, then one who only sets show.
+    #[test]
+    fn stays_off_until_a_setting_turns_it_on() {
+        let mut settings = MonitorSettings::default();
+        let mut monitor = monitor(&settings);
+        // The action shows nothing, and no thread samples.
+        monitor.toggle();
+        assert!(!monitor.shows());
+        assert!(monitor.sampling.is_none());
+        // Neither does show alone.
+        settings.show = true;
+        monitor.set_settings(&settings);
+        assert!(!monitor.shows());
+        // Once enabled, the panel shows as show says.
+        settings.enabled = true;
+        monitor.set_settings(&settings);
+        assert!(monitor.shows());
+        assert!(monitor.sampling.is_some());
+    }
+
     // Exercises the toggle of the panel and its place.
-    // Simulates the action, a reload that keeps show, and one that
-    // changes it, with side auto and right, in the band at both edges and
-    // in a window.
+    // Simulates a panel that is turned on, the action, a reload that keeps
+    // show, and one that changes it, with side auto and right, in the band
+    // at both edges and in a window.
     #[test]
     fn toggles_the_panel_until_show_changes() {
-        let settings = MonitorSettings::default();
+        let settings = MonitorSettings {
+            enabled: true,
+            ..MonitorSettings::default()
+        };
         let mut monitor = monitor(&settings);
-        // Hidden by default, then shown by the action.
+        // Hidden at start, then shown by the action.
         assert_eq!(monitor.panel(false, Anchor::Top), None);
         monitor.toggle();
         assert!(monitor.shows());
@@ -837,6 +866,7 @@ mod tests {
     #[test]
     fn samples_while_the_panel_and_rappel_show() {
         let mut settings = MonitorSettings {
+            enabled: true,
             show: true,
             ..MonitorSettings::default()
         };
@@ -893,6 +923,7 @@ mod tests {
             return;
         };
         let mut settings = MonitorSettings {
+            enabled: true,
             show: true,
             ..MonitorSettings::default()
         };
@@ -1035,6 +1066,7 @@ mod tests {
     #[test]
     fn scans_the_programs_while_the_top_card_shows() {
         let mut settings = MonitorSettings {
+            enabled: true,
             show: true,
             ..MonitorSettings::default()
         };
