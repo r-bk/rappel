@@ -52,6 +52,12 @@ struct Places {
     bash: PathBuf,
 }
 
+#[derive(Debug, PartialEq)]
+struct Found {
+    files: Vec<PathBuf>,
+    dirs: Vec<PathBuf>,
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct System {
     gnome: Option<String>,
@@ -173,7 +179,7 @@ pub fn uninstall() -> Result<(), CommandError<'static>> {
     if let Err(error) = claude::settings::uninstall() {
         eprintln!("rappel: {error}, so the settings of Claude Code may still name rappel");
     }
-    remove(&places, |path| {
+    remove(&places, places.found(), |path| {
         let _ = crate::print(&format!("removed {}\n", path.display()));
     })?;
     systemctl(&["daemon-reload"])?;
@@ -280,6 +286,43 @@ impl Places {
         paths.extend(self.scripts().into_iter().map(|(_, dest)| dest));
         paths.extend(DOCS.iter().map(|name| self.docs().join(name)));
         paths
+    }
+
+    fn found(&self) -> Found {
+        let installed = self.installed();
+        let docs = self.docs();
+        let emptied = holds_only(&docs, |path| {
+            installed
+                .iter()
+                .any(|file| path == file || path == part(file))
+        });
+        Found {
+            files: installed.into_iter().filter(|path| exists(path)).collect(),
+            dirs: emptied.then_some(docs).into_iter().collect(),
+        }
+    }
+}
+
+impl Found {
+    fn remove(self, mut done: impl FnMut(&Path)) -> Result<Vec<PathBuf>, CommandError<'static>> {
+        let mut removed = Vec::new();
+        for path in self.files {
+            match fs::remove_file(&path) {
+                Ok(()) => {
+                    done(&path);
+                    removed.push(path);
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return CommandError::UninstallUnremoved { path, error }.into(),
+            }
+        }
+        for dir in self.dirs {
+            if fs::remove_dir(&dir).is_ok() {
+                done(&dir);
+                removed.push(dir);
+            }
+        }
+        Ok(removed)
     }
 }
 
@@ -519,27 +562,26 @@ fn write(
     Ok(installed)
 }
 
+fn exists(path: &Path) -> bool {
+    !matches!(fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
+}
+
+fn holds_only(dir: &Path, wanted: impl Fn(&Path) -> bool) -> bool {
+    !dir.is_symlink()
+        && fs::read_dir(dir).is_ok_and(|mut entries| {
+            entries.all(|entry| entry.is_ok_and(|entry| wanted(&entry.path())))
+        })
+}
+
 fn remove(
     places: &Places,
-    mut done: impl FnMut(&Path),
+    found: Found,
+    done: impl FnMut(&Path),
 ) -> Result<Vec<PathBuf>, CommandError<'static>> {
-    let mut removed = Vec::new();
     for path in places.installed() {
         let _ = fs::remove_file(part(&path));
-        match fs::remove_file(&path) {
-            Ok(()) => {
-                done(&path);
-                removed.push(path);
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return CommandError::UninstallUnremoved { path, error }.into(),
-        }
     }
-    let docs = places.docs();
-    if fs::remove_dir(&docs).is_ok() {
-        done(&docs);
-        removed.push(docs);
-    }
+    let removed = found.remove(done)?;
     let icons = places.icons();
     if removed.iter().any(|path| path.starts_with(&icons)) {
         touch(&icons);
@@ -1041,7 +1083,7 @@ mod tests {
         // and the other app's file stays.
         let mut expected = installed.clone();
         expected.push(places.docs());
-        assert_eq!(remove(&places, |_| {}).unwrap(), expected);
+        assert_eq!(remove(&places, places.found(), |_| {}).unwrap(), expected);
         assert!(expected.iter().all(|path| !path.exists()));
         assert!(other.is_file());
         // Removing the icons updated the time of the theme's directory.
@@ -1051,19 +1093,19 @@ mod tests {
         set_old_time(&places.icons());
         let left = part(&places.data.join("applications/io.rbk.rappel.desktop"));
         fs::write(&left, "").unwrap();
-        assert!(remove(&places, |_| {}).unwrap().is_empty());
+        assert!(remove(&places, places.found(), |_| {}).unwrap().is_empty());
         assert!(!left.exists());
         // The desktop file of an older install goes alone, and the theme's
         // directory keeps its time.
         let desktop = places.data.join("applications/io.rbk.rappel.desktop");
         fs::write(&desktop, "").unwrap();
-        assert_eq!(remove(&places, |_| {}).unwrap(), [desktop]);
+        assert_eq!(remove(&places, places.found(), |_| {}).unwrap(), [desktop]);
         assert_eq!(modified(&places.icons()), SystemTime::UNIX_EPOCH);
         // The script of bash goes too, whichever shell runs the uninstall.
         let bash = places.scripts()[0].1.clone();
         fs::create_dir_all(bash.parent().unwrap()).unwrap();
         fs::write(&bash, "").unwrap();
-        assert_eq!(remove(&places, |_| {}).unwrap(), [bash]);
+        assert_eq!(remove(&places, places.found(), |_| {}).unwrap(), [bash]);
         fs::remove_dir_all(&dir).unwrap();
     }
 
