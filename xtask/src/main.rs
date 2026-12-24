@@ -5,6 +5,7 @@ use std::{
     process::{Command, ExitCode, Stdio},
 };
 
+const HARNESS_NO_FAIL_FAST: &str = "RAPPEL_HARNESS_NO_FAIL_FAST";
 const UNSAFE_CRATE_MANIFEST: &str = "crates/rappel-unsafe/Cargo.toml";
 const FUZZ_DIR: &str = "crates/rappel-vt/fuzz";
 const FUZZ_MANIFEST: &str = "crates/rappel-vt/fuzz/Cargo.toml";
@@ -91,8 +92,11 @@ fn check() -> Result<(), String> {
 
 fn harness(filters: &[String]) -> Result<(), String> {
     let root = workspace_root();
+    let no_fail_fast = env::var_os(HARNESS_NO_FAIL_FAST).map(|_| "--no-fail-fast");
     run(cargo(&root)
-        .args(["test", "--locked", "--workspace", "--"])
+        .args(["test", "--locked", "--workspace"])
+        .args(no_fail_fast)
+        .arg("--")
         .args(filters)
         .args(["--ignored", "--test-threads=1"]))
 }

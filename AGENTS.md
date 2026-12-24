@@ -70,7 +70,9 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   headless GNOME Shell through `rappel-harness`, in any crate, one test at
   a time. They are `#[ignore]`, so the check builds them but does not run
   them, and only they may be. Run it when a change touches what they
-  test.
+  test. It stops after the first test binary with a failure, unless
+  `RAPPEL_HARNESS_NO_FAIL_FAST` is set, as the CI does to show every
+  failure of a run.
 - `cargo xtask install-dev` builds rappel in release and runs
   `rappel install --allow-downgrade` of the build, which replaces a newer
   release too. That checks that rappel supports the system and that it
