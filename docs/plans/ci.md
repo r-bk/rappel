@@ -105,8 +105,9 @@ The steps are one pull request, a commit each, after this plan.
 
 - A branch that fails the check can be pushed. Its pull request shows the
   failure minutes later.
-- The tests of the harness and ucs-detect do not run in the CI, and
-  neither does fuzzing.
+- The tests of the harness and ucs-detect do not run on a pull request but
+  every week on `main` (`docs/plans/ci-harness.md`), and fuzzing does not
+  run in the CI.
 - The CI builds for x86_64 alone.
 - GitHub promises a runner 14 GB of disk
   ([runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories)).
@@ -125,11 +126,6 @@ The steps are one pull request, a commit each, after this plan.
 
 A ruleset of `main` requires a pull request and a passing `check` job on
 a branch that is up to date with `main`, and allows rebase merges alone.
-
-## For later
-
-- The harness and ucs-detect in the CI (vision 21). They need GNOME
-  Shell, PipeWire, the desktop portals and python-dbusmock on the runner.
 
 ## Progress
 
