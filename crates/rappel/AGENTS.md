@@ -746,7 +746,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   `--allow-downgrade`, and starts the unit when the unit is not active.
   It creates the directory of `config.kdl`, and only warns when it cannot.
   `rappel uninstall` removes what it wrote, and `config.kdl` with its
-  directory only when given `--purge`.
+  directory only when given `--purge`. It finds all of these before it
+  removes any (`Found`), so that `--dry-run` names the same ones.
 - `rappel run` alone logs: `stay` starts `Logging` before `start`. The
   other commands log nothing. They fail with `CommandError`, whose text
   carries the cause, and `main` prints it once, as `rappel: ` and its

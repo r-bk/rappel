@@ -236,7 +236,7 @@ fn main() -> ExitCode {
             allow_downgrade,
             unattended,
         } => install::install(*allow_downgrade, *unattended),
-        Command::Uninstall { purge } => install::uninstall(*purge),
+        Command::Uninstall { purge, dry_run } => install::uninstall(*purge, *dry_run),
     };
     exit_code(done)
 }

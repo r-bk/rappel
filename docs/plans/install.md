@@ -140,6 +140,11 @@ carries a script that fetches it.
      it follows the file. The settings go last, so that a file that it
      cannot remove does not stop the rest. The state in
      `~/.local/state/rappel` stays either way.
+   - Given `--dry-run`, it changes nothing and prints what it would do,
+     also with `--purge`: the unit that it would disable, the settings of
+     Claude Code that name rappel, the store of the reports of Claude
+     Code, and each file and directory that it would remove. An uninstall
+     removes the files that the same code finds.
    - Both print each file as it is done, and go on when the print fails,
      as into a closed pipe.
    - `cargo xtask install-dev` builds rappel and runs

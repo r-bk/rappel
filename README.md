@@ -115,7 +115,8 @@ rappel uninstall
 It removes what the install wrote, and the hooks and the status line
 that rappel added to the settings of Claude Code. A running rappel keeps
 running until it quits. Your settings in `~/.config/rappel` stay, unless
-you give the uninstall `--purge`.
+you give the uninstall `--purge`. With `--dry-run` it only prints what it
+would remove.
 
 ## Build from source
 

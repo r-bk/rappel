@@ -899,6 +899,84 @@ fn creates_the_directory_of_the_config_file() {
     fs::remove_dir_all(&scratch.dir).unwrap();
 }
 
+// Exercises rappel uninstall --dry-run.
+// Simulates a user with rappel installed, a config.kdl, the hooks of Claude
+// Code and a store of its reports, who looks at what an uninstall removes,
+// without --purge, with it, and with settings of Claude Code that do not
+// parse, and then uninstalls: the dry runs change nothing, and name what
+// the uninstall then removes.
+#[test]
+fn previews_an_uninstall_and_changes_nothing() {
+    let scratch = Scratch::new("uninstall-dry-run");
+    let run = |args: &[&str]| {
+        let output = scratch.run(&scratch.binary(), args, "");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let output = scratch.run(Path::new(RAPPEL), &["install", "--unattended"], "");
+    assert!(output.status.success(), "{output:?}");
+    run(&["claude", "install"]);
+    let config = scratch.config().join("config.kdl");
+    fs::write(&config, "").unwrap();
+    let store = scratch.dir.join("run/rappel/claude.db");
+    fs::create_dir_all(store.parent().unwrap()).unwrap();
+    fs::write(&store, "").unwrap();
+    let settings = fs::read_to_string(scratch.settings()).unwrap();
+    scratch.calls();
+    // The dry run names the unit, the settings of Claude Code, the store and
+    // the files, and not the settings of the user.
+    let preview = run(&["uninstall", "--dry-run"]);
+    let head = format!(
+        "would disable {UNIT}\n\
+         would remove the hooks and the status line of rappel from {}\n\
+         would remove {}\n\
+         would remove {}\n",
+        scratch.settings().canonicalize().unwrap().display(),
+        store.display(),
+        scratch.binary().display()
+    );
+    assert!(preview.starts_with(&head), "{preview}");
+    assert!(!preview.contains(".config"), "{preview}");
+    // With --purge it names them too, last.
+    let purge = run(&["uninstall", "--dry-run", "--purge"]);
+    let (file, dir) = (config.display(), scratch.config());
+    let added = format!("would remove {file}\nwould remove {}\n", dir.display());
+    assert_eq!(purge, format!("{preview}{added}"));
+    // Settings of Claude Code that do not parse keep the store too, so
+    // the dry run names neither, and says why.
+    fs::write(scratch.settings(), "{").unwrap();
+    let output = scratch.run(&scratch.binary(), &["uninstall", "--dry-run"], "");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("claude"), "{stdout}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("the settings of Claude Code may still name rappel"),
+        "{stderr}"
+    );
+    fs::write(scratch.settings(), &settings).unwrap();
+    // No dry run ran systemctl or changed a file.
+    assert_eq!(scratch.calls(), "");
+    let kept = fs::read_to_string(scratch.settings()).unwrap();
+    assert_eq!(kept, settings);
+    assert!(store.is_file() && config.is_file());
+    // The uninstall removes the files that the dry run named, in its order.
+    let removed = run(&["uninstall", "--purge"]).replace("removed ", "would remove ");
+    let files = purge.lines().skip(3).map(|line| format!("{line}\n"));
+    assert_eq!(removed, files.collect::<String>());
+    assert!(!store.exists() && !config.exists() && !scratch.binary().exists());
+    // Without a rappel, there is nothing left to name.
+    let output = scratch.run(
+        Path::new(RAPPEL),
+        &["uninstall", "--dry-run", "--purge"],
+        "",
+    );
+    assert!(
+        output.status.success() && output.stdout.is_empty(),
+        "{output:?}"
+    );
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
 // Exercises rappel install and rappel uninstall when their output cannot be
 // written.
 // Simulates a log on a full disk, as /dev/full gives: every write to
