@@ -62,7 +62,12 @@ The archive of a release comes with a signed statement of how it was
 built. To check that an archive was built by rappel's release workflow
 from the tag of its version, and has not changed since, download it and
 run [`gh attestation verify`](https://cli.github.com/manual/gh_attestation_verify)
-on it, with a `gh` that is logged in:
+on it. That needs `gh`
+[2.68.0](https://github.com/cli/cli/releases/tag/v2.68.0) or newer, logged
+in. The [package of Ubuntu 26.04](https://packages.ubuntu.com/resolute/gh)
+is older, so install `gh`
+[from GitHub](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)
+there:
 
 ```sh
 wget https://github.com/r-bk/rappel/releases/download/0.20.0/rappel-0.20.0-x86_64-linux.tar.gz
@@ -71,8 +76,8 @@ gh attestation verify rappel-0.20.0-x86_64-linux.tar.gz -R r-bk/rappel \
   --source-ref refs/tags/0.20.0
 ```
 
-With `gh` installed and logged in, `install.sh` makes the same check
-before it installs when given `--verify-attestation`:
+With such a `gh`, `install.sh` makes the same check before it installs
+when given `--verify-attestation`:
 
 ```sh
 wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh -s -- --verify-attestation
