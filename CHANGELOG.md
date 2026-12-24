@@ -19,6 +19,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   journalctl --user -u app-io.rbk.rappel.service
   ```
 
+### Changed
+
+- `rappel uninstall --purge` also removes your saved tabs, in
+  `~/.local/state/rappel` or in `rappel` of `$XDG_STATE_HOME`. To see all
+  that it would remove, run `rappel uninstall --purge --dry-run`. Run
+  `rappel quit` before the purge, since a running rappel may save its tabs
+  again.
+
 ## [0.21.0] - 2026-12-24
 
 ### Added
