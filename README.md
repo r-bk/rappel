@@ -22,13 +22,13 @@ Run this in a terminal of the GNOME session where you use rappel, as
 yourself and without `sudo`:
 
 ```sh
-wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh
 ```
 
-or, with curl:
+or, with wget, since Ubuntu's desktop comes without curl:
 
 ```sh
-curl -fsSL https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh
+wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh
 ```
 
 The script fetches the archive of the latest release, checks it against
