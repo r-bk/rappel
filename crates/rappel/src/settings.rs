@@ -190,13 +190,13 @@ damage-regions #true
 log-level "warn"
 
 // The panel of live graphs of the system, which Ctrl+Shift+M shows and
-// hides.
+// hides once it is enabled.
 system-monitor {
-    // #false turns the panel off: it does not show, and rappel runs no
-    // thread that samples for it.
-    enabled #true
+    // #true turns the panel on. With #false it does not show, Ctrl+Shift+M
+    // does nothing, and rappel runs no thread that samples for it.
+    enabled #false
 
-    // #true shows the panel at start.
+    // #true shows the panel at start. It needs enabled #true.
     show #false
 
     // The cards and their order, from "cpu", "memory", "network", "disk",

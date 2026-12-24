@@ -3,7 +3,7 @@
 rappel is a GPU-accelerated drop-down terminal: a hotkey shows it at the
 top of the screen and hides it again. It can also run as an ordinary
 window. It has tabs and splits, follows the dark and light style of the
-desktop, and draws a system monitor next to the terminal.
+desktop, and can draw a system monitor next to the terminal.
 
 It also has a small integration with
 [Claude Code](https://code.claude.com/docs/en/overview): a tab shows the

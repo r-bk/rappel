@@ -528,9 +528,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   samples. While the top card shows
   in a visible rappel, the thread scans the programs too at each sample,
   and the main loop hands them to the view; a scan that stops makes the
-  sampler forget the last one. With `enabled #false` rappel starts no
-  such thread, the panel does not show, whatever `show` says, and the
-  key does nothing. A reload that turns it off ends the thread, which
+  sampler forget the last one. With `enabled #false`, the default, rappel
+  starts no such thread, the panel does not show, whatever `show` says,
+  and the key does nothing. A reload that turns it off ends the thread, which
   finishes its sample first, and one that turns it on starts the thread
   with a new sampler and shows the panel as `show` says.
 - When the thread is asked for Claude Code (`Wanted::claude`), each
