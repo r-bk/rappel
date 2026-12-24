@@ -3,6 +3,34 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Paste the selected text with a key.** `Shift+Insert` pastes the text
+  that you selected last with the mouse, in rappel or in another app, as a
+  middle click does. It works even while GNOME turns that middle click
+  off. It never pastes the clipboard, which stays on `Ctrl+Shift+V`. In
+  the search field it pastes the first line. The action is called
+  `paste-selection`, so this gives it another key:
+
+  ```kdl
+  keys {
+      bind "Ctrl+Shift+Y" { paste-selection }
+  }
+  ```
+
+### Changed
+
+- `Shift+Insert` no longer reaches the programs in the panes. To give it
+  back, unbind it:
+
+  ```kdl
+  keys {
+      unbind "Shift+Insert"
+  }
+  ```
+
 ## [0.20.1] - 2026-12-24
 
 ### Security
