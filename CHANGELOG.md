@@ -3,6 +3,22 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- With `resume-claude-sessions-on-start #true`, rappel logs a warning when
+  a Claude Code session of a restored tab does not come back. It says why,
+  and names the session for `claude --resume <id>`. `rappel quit` and
+  `rappel restart` also warn of a tab that runs Claude Code without a
+  session that rappel can resume, such as a background session.
+- With `resume-programs-on-start #true`, rappel logs a warning when it
+  does not resume a program, and says why. To read the warnings, run:
+
+  ```sh
+  journalctl --user -u app-io.rbk.rappel.service
+  ```
+
 ## [0.21.0] - 2026-12-24
 
 ### Added
