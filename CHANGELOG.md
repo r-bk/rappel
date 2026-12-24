@@ -3,6 +3,36 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **ssh works with hosts that do not know rappel.** With rappel's terminfo
+  entry installed, programs on such a host failed with errors such as
+  `unknown terminal "xterm-rappel"`. If your `~/.bashrc` or `~/.zshrc`
+  sources the script of `rappel shell-integration`, new tabs now run `ssh`
+  with `TERM=xterm-256color`. A function named `ssh` that you define
+  yourself stays as it is.
+
+  If you copied the entry to a host, name it for that host in
+  `~/.ssh/config` to keep using it:
+
+  ```text
+  Match originalhost myserver exec "sh -c 'test \"$TERM_PROGRAM$STY\" = rappel'"
+      SetEnv TERM=xterm-rappel
+  ```
+
+  In fish, or without the script, these lines in `~/.ssh/config` do the
+  same as the script. Put them below the hosts that you named:
+
+  ```text
+  Match exec "sh -c 'test \"$TERM\" = xterm-rappel'"
+      SetEnv TERM=xterm-256color
+  ```
+
+  Both need OpenSSH 8.7 or later. ssh takes only the first `SetEnv` that
+  applies to a host, so if you have one already, add the `TERM` to it.
+
 ## [0.23.0] - 2026-12-24
 
 ### Added
