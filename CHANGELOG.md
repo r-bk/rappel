@@ -11,6 +11,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   that the usage limits and the count of the subagents need
   `rappel claude install`. Until you run it, the usage card shows dashes
   instead of the limits.
+- **The system monitor is off by default.** `enabled` in the
+  `system-monitor` group is now `#false` unless you set it. The panel then
+  does not show, also with `show #true`, and `Ctrl+Shift+M` does nothing.
+  If you use the panel, turn it on:
+
+  ```kdl
+  system-monitor {
+      enabled #true
+  }
+  ```
+
+- Once enabled, the system monitor shows at start, since `show` is now
+  `#true` by default. To keep it hidden until you press `Ctrl+Shift+M`, as
+  before, set `show #false`:
+
+  ```kdl
+  system-monitor {
+      enabled #true
+      show #false
+  }
+  ```
 
 ## [0.21.1] - 2026-12-24
 
