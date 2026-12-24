@@ -62,6 +62,8 @@ carries a script that fetches it.
   `wget` or `ubuntu-standard`, which depends on `wget`
   ([ubuntu-desktop-minimal](https://packages.ubuntu.com/resolute/ubuntu-desktop-minimal),
   [ubuntu-standard](https://packages.ubuntu.com/resolute/ubuntu-standard)).
+  The image of the Ubuntu 26.04 desktop carries `wget` and no `curl`
+  ([manifest](https://releases.ubuntu.com/26.04/ubuntu-26.04-desktop-amd64.manifest)).
 
 ## What
 
@@ -212,8 +214,8 @@ carries a script that fetches it.
    step is either of:
 
    ```sh
-   wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh
    curl -fsSL https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh
+   wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh
    ```
 
    `download/0.20.0` in place of `latest/download` installs that release.
@@ -266,6 +268,7 @@ in a commit of its own.
 | Write the tag into the released `install.sh`                            | The script fetches the archive and the sums of its own release, even when a new release lands meanwhile, and `download/<version>/install.sh` installs that version                                                                                                                                                                                                                                                                                               |
 | The work in a function called on the last line                          | A download cut short runs nothing                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `wget -nv` and `curl -fsSL` in the lines                                | Both print a failed download. With `wget -q` a failed download would look like success, since `sh` runs an empty script and exits with 0                                                                                                                                                                                                                                                                                                                         |
+| `curl` first in the install of `README.md`                              | Chosen by the maintainer. For each download `wget -nv` prints the URL that GitHub redirects to, which is signed and hundreds of characters long, and `curl -fsSL` prints nothing. The later commands of `README.md` use `wget`, which the desktop of Ubuntu carries (Sources)                                                                                                                                                                                    |
 | `curl` or `wget`                                                        | Ubuntu's desktop depends on neither (Sources)                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Pass over the `curl` of snap                                            | It is confined, with a `/tmp` of its own, so it cannot write into the temporary directory of the script ([curl-snap](https://github.com/boukendesho/curl-snap/issues/1), [forum](https://forum.snapcraft.io/t/classic-confinement-request-for-curl/24611)). rustup-init passes over it too ([rustup-init.sh](https://github.com/rust-lang/rustup/blob/master/rustup-init.sh))                                                                                    |
 | `install.sh` checks the system and the architecture first               | The archive holds a binary for x86_64 Linux alone                                                                                                                                                                                                                                                                                                                                                                                                                |
