@@ -17,6 +17,12 @@ use crate::{
     resume::Records,
 };
 
+#[derive(Clone, Copy)]
+pub struct Launch<'a> {
+    pub term: &'a str,
+    pub programs: bool,
+}
+
 pub struct Pane {
     pub io: Io,
     pub view: TerminalView,
@@ -36,21 +42,21 @@ pub struct Pane {
 
 impl Pane {
     pub fn start(
-        (grid, dir, term, programs): (Grid, Option<&Path>, &str, bool),
+        (grid, dir, launch): (Grid, Option<&Path>, Launch<'_>),
         colors: Colors,
         theme: &Theme,
         focused: bool,
         scopes: &Scopes,
         waker: impl Fn() + Send + 'static,
     ) -> Result<Pane, Error> {
-        let mut records = programs.then(Records::new).flatten();
+        let mut records = launch.programs.then(Records::new).flatten();
         let mut terminal = grid.terminal();
         terminal.set_colors(colors);
         terminal.set_focus(focused);
         terminal.set_resume_reports(records.is_some());
         let size = io::pty_size(&terminal, grid.cell);
         let token = records.as_ref().map(Records::token);
-        let shell = Shell::spawn(std::env::vars_os(), size, dir, term, token, &[])?;
+        let shell = Shell::spawn(std::env::vars_os(), size, dir, launch.term, token, &[])?;
         let pid = shell.pid();
         if let Some(records) = &mut records {
             records.set_shell(pid);

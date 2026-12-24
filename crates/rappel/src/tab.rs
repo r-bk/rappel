@@ -10,7 +10,7 @@ use crate::{
     io::Grid,
     layout::{Direction, Layout},
     marks,
-    pane::Pane,
+    pane::{Launch, Pane},
 };
 
 const UNTITLED: &str = "Terminal";
@@ -32,7 +32,7 @@ pub struct Tab {
 
 impl Tab {
     pub fn start(
-        start: (Grid, Option<&Path>, &str, bool),
+        start: (Grid, Option<&Path>, Launch<'_>),
         colors: Colors,
         theme: &Theme,
         focused: bool,
