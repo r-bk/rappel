@@ -48,6 +48,11 @@ desktop portals with GNOME's shortcuts provider:
 `sudo apt install pipewire wireplumber python3-dbusmock xdg-desktop-portal
 xdg-desktop-portal-gnome gnome-control-center`.
 
+GitHub runs it every week on `main`, on the GNOME Shell of Ubuntu 26.04.
+Run it there on a branch with
+`gh workflow run harness.yml --ref <branch>`. When a test fails, the run
+keeps the logs of its session for a week, under the artifact `sessions`.
+
 The test in `crates/rappel/tests/unicode.rs` runs
 [ucs-detect](https://github.com/jquast/ucs-detect) 2.3.13 in the band, and
 skips when `ucs-detect` is not on the `PATH`. It comes from PyPI only, so

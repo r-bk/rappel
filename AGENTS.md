@@ -24,6 +24,8 @@ architecture and the roadmap.
 | `deny.toml`                     | dependency policy, checked by cargo-deny     |
 | `.github/CODEOWNERS`            | the default owner of every file              |
 | `.github/workflows/check.yml`   | the CI, which runs `cargo xtask check`       |
+| `.github/workflows/harness.yml` | the harness, every week on `main`            |
+| `.github/ucs-detect.txt`        | the packages of ucs-detect with their hashes |
 | `.github/workflows/release.yml` | the release, on a version tag                |
 | `release/about.*`               | the licenses of the crates in a release      |
 | `release/install.sh`            | the script that installs a release           |
