@@ -81,6 +81,17 @@ machine:
    the session with the `name` of its sessions file, when the file has
    one, at the first read that finds the restored session in the tab.
    That read ends the 30 s of step 5. The tab does not keep the name.
+7. **app: warn about a Claude Code session that is not resumed.** rappel
+   logs a warning with the reason when a restored pane types nothing,
+   since the user typed first, the time ran out, the shell ended or the
+   conversation is gone, and when a read after the 30 s of step 5 finds
+   no Claude Code, as when `claude` failed to start. It names the
+   session, so that the user can resume it by hand. When rappel quits or
+   restarts as asked, it also warns of each pane whose program reports as
+   Claude Code and has no session that rappel can resume, such as a
+   background session, unless the pane has a command of OSC 7577 to
+   resume. The IO thread wakes when the 10 s of step 5 end, since the
+   shell may print nothing more.
 
 The vision (5.3, 6.1, 12, 16) and the `AGENTS.md` of each crate change
 with the step that changes what they describe. `CHANGELOG.md` records the change.
@@ -122,6 +133,10 @@ with the step that changes what they describe. `CHANGELOG.md` records the change
 - Step 6: a read that finds no session after the first read that found
   the restored one drops it, even within the 30 s. The log names the
   session, which the user may have named.
+- Step 7: the warnings also come for a program that rappel resumes
+  through OSC 7577 (`program-resume.md`), without a session.
+- Step 7: a logout, a reboot or a crash ends rappel without the warning
+  of a pane that has no session to resume.
 
 ## Limits
 
@@ -141,7 +156,9 @@ with the step that changes what they describe. `CHANGELOG.md` records the change
 - The flags that Claude Code ran with, such as a model, are not typed
   again.
 - A claude run through a wrapper that stays in front, inside tmux, or
-  with another `CLAUDE_CONFIG_DIR` than rappel's is not resumed.
+  with another `CLAUDE_CONFIG_DIR` than rappel's is not resumed. rappel
+  warns only when the reports of Claude Code reach it, which tmux may
+  keep to itself. Not checked.
 - A shell without bracketed paste, such as dash, or bash with
   `enable-bracketed-paste off`, is not resumed.
 - The typed `claude` is the one on the shell's `PATH`.
@@ -161,3 +178,4 @@ with the step that changes what they describe. `CHANGELOG.md` records the change
 - [x] The session resumed in a restored tab
 - [x] The resumed session logged
 - [x] Checked by hand after a restart
+- [x] The warnings

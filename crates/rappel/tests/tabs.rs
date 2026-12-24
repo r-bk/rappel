@@ -826,6 +826,111 @@ fn resumes_the_claude_code_session_of_a_restored_tab() {
     assert_eq!(log.matches("resumed its Claude Code session").count(), 1);
 }
 
+// Exercises the warnings about the Claude Code sessions that rappel does
+// not resume, on GNOME Shell.
+// Simulates a user who turns resume-claude-sessions-on-start on and quits
+// while Claude Code runs a background session, which rappel does not
+// resume, then while it runs a session that rappel keeps, and starts
+// rappel four times more: with a shell that turns no bracketed paste on,
+// into which the user types, with the same shell left alone, with a Claude
+// Code that fails to start, and after the conversation of the session is
+// gone. The log tells the reason each time.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn warns_of_the_claude_code_sessions_that_it_does_not_resume() {
+    logs();
+    let mut session = session(1);
+    configure(
+        &session,
+        "confirm-close #false\nresume-claude-sessions-on-start #true\n",
+    );
+    let config = session.dir().join("claude");
+    let vars = [("CLAUDE_CONFIG_DIR", config.clone().into_os_string())];
+    let background = [vars[0].clone(), ("CLAUDE_KIND", "bg".into())];
+    let quit = |session: &mut Session, tabs: &mut Tabs, name: &str| {
+        assert!(run(session, name, &["quit"], None).success());
+        session
+            .wait_for("rappel to quit", |_| {
+                Ok(tabs.rappel.has_exited().then_some(()))
+            })
+            .unwrap();
+    };
+    let wait_warned = |session: &mut Session, parts: &[&str]| {
+        let parts = [&["WARN"], parts].concat();
+        session
+            .wait_for("the warning", |session| {
+                Ok(logged_line(session.dir(), &parts).then_some(()))
+            })
+            .unwrap();
+    };
+    // Run Claude Code with a background session, which its report makes
+    // rappel read, and quit: rappel warns that the pane has none to resume.
+    let mut tabs = Tabs::start(&mut session, &background);
+    type_text(&session, "claude\n");
+    session
+        .wait_for("rappel to read the sessions file", |session| {
+            let read = ["names no session that rappel can resume"];
+            Ok(logged_line(session.dir(), &read).then_some(()))
+        })
+        .unwrap();
+    quit(&mut session, &mut tabs, "quit-background");
+    let unknown = ["finds no session to resume", "tab=1 pane=1"];
+    wait_warned(&mut session, &unknown);
+    // Run it with a session of the terminal, and quit once the store keeps
+    // the session: this quit warns of nothing.
+    let mut tabs = Tabs::start(&mut session, &vars);
+    type_text(&session, "claude\n");
+    let path = session.dir().join("state/rappel/rappel.db");
+    session
+        .wait_for("the session in the store", |_| {
+            let kept = Store::open(&path)
+                .ok()
+                .and_then(|store| store.session().ok());
+            let kept = kept.and_then(|kept| kept.tabs.into_iter().next());
+            let kept = kept.and_then(|tab| tab.panes.into_iter().next()?.claude_session);
+            Ok((kept.as_deref() == Some(CLAUDE_SESSION)).then_some(()))
+        })
+        .unwrap();
+    quit(&mut session, &mut tabs, "quit-kept");
+    assert!(!logged_line(session.dir(), &unknown[..1]));
+    let kept = session.dir().join("kept.db");
+    fs::copy(&path, &kept).unwrap();
+    // Start rappel again and type into the restored tab, whose shell never
+    // turns bracketed paste on: rappel names the session that it leaves.
+    let id = format!("session={CLAUDE_SESSION}");
+    let mut tabs = Tabs::start(&mut session, &vars);
+    type_text(&session, "\n");
+    wait_warned(&mut session, &["input came before", "tab=1 pane=1", &id]);
+    quit(&mut session, &mut tabs, "quit-typed");
+    // Start it hidden and leave the tab alone: the time runs out.
+    let mut tabs = Tabs::start_hidden(&mut session, &vars);
+    wait_warned(
+        &mut session,
+        &["did not wait for input in time", "tab=1 pane=1", &id],
+    );
+    quit(&mut session, &mut tabs, "quit-late");
+    // Start it with a Claude Code that fails: rappel types the command, and
+    // a quit after the 30 s in which it keeps the session finds none, so
+    // the store loses the session.
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let failing = [
+        vars[0].clone(),
+        ("CLAUDE_FAILS", "1".into()),
+        ("ENV", fixtures.join("bracketed.sh").into_os_string()),
+    ];
+    let mut tabs = Tabs::start_hidden(&mut session, &failing);
+    std::thread::sleep(Duration::from_secs(31));
+    quit(&mut session, &mut tabs, "quit-failed");
+    wait_warned(&mut session, &["so rappel forgets it", &id]);
+    assert!(!logged_line(session.dir(), &["resumes nothing"]));
+    // Put the session back, remove its conversation and start it again.
+    fs::copy(&kept, &path).unwrap();
+    fs::remove_dir_all(config.join("projects")).unwrap();
+    let mut tabs = Tabs::start_hidden(&mut session, &vars);
+    wait_warned(&mut session, &["keeps no conversation", &id]);
+    quit(&mut session, &mut tabs, "quit-gone");
+}
+
 // Exercises the resume of a Claude Code session in a split pane after a
 // restart, on GNOME Shell.
 // Simulates a user who turns resume-claude-sessions-on-start on, splits

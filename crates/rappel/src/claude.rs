@@ -58,7 +58,8 @@ pub fn has_conversation(id: &str) -> bool {
     let projects = dir.join(PROJECTS);
     let found = conversation_in(&projects, id);
     if !found {
-        tracing::info!(
+        tracing::warn!(
+            session = %id,
             dir = %projects.display(),
             "Claude Code keeps no conversation of the session of a restored pane, so rappel does not resume it"
         );

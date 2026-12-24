@@ -360,11 +360,17 @@ The binary (vision 6.1): it wires the library crates together. The root
   of the PTY (`Shell::in_foreground`) with bracketed paste on, which the
   thread looks at each time it wakes. Input from the user drops the command,
   and so does a shell that is not ready within 10 s of the start of the tab
-  (`RESUME_WAIT`). A read that finds no session in the first 30 s of the tab
-  (`RESUME_HOLD`) keeps the restored one, so that a hide or a quit before
-  Claude Code wrote its file keeps it. The first read that finds the
-  restored session ends the 30 s and logs the session with the `name` of
-  its file, which the tab does not keep.
+  (`RESUME_WAIT`), at whose end the thread wakes, or one that ends first.
+  Each logs a warning with the reason, the pane and the session
+  (`Typing::give_up`), as does a session without a conversation. A read
+  that finds no session in the first 30 s of the tab (`RESUME_HOLD`) keeps
+  the restored one, so that a hide or a quit before Claude Code wrote its
+  file keeps it, and the first read after them that finds none warns that
+  rappel forgets it. The first read that finds the restored session ends
+  the 30 s and logs the session with the `name` of its file, which the tab
+  does not keep. A quit or a restart that rappel itself carries out warns
+  of each pane that runs Claude Code (`Marks::runs_claude`) with neither a
+  session nor a record of OSC 7577.
 - With `resume-programs-on-start` on and a keeper, each tab that starts
   makes a token of 32 characters from `getrandom`, which its shell gets in
   `OSC7577_TOKEN`, and keeps the records of the Program Resume Protocol

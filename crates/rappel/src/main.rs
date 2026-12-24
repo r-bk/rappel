@@ -80,7 +80,7 @@ use crate::{
     errors::{CommandError, Error, kind::*},
     finder::Finder,
     frame::{Bar, Frame, Hit, Lined, Panel, REACH, padded},
-    io::Grid,
+    io::{Grid, Restored},
     layout::{Direction, Side},
     links::Linker,
     logging::Logging,
@@ -90,6 +90,7 @@ use crate::{
     pane::Pane,
     pick::{Outcome, Picked, Picker},
     pointer::Pointer,
+    resume::Records,
     session::Keeper,
     settings::{DEFAULTS, FontSetting, Settings},
     strip::{Action, Strip},
@@ -2978,7 +2979,12 @@ fn first_tabs(
                     tab.panes.push(started);
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "a pane of a restored tab cannot start");
+                    let session = pane.claude_session.as_deref().filter(|_| resume);
+                    tracing::warn!(
+                        %error,
+                        session = session.map(tracing::field::display),
+                        "a pane of a restored tab cannot start"
+                    );
                     tab.cut(tab.panes.len());
                 }
             }
@@ -3021,7 +3027,13 @@ fn restore_pane(
     let program = kept.resume.as_ref().filter(|_| programs);
     if let Some((command, file)) = program.and_then(resume::prepare) {
         let until = Instant::now() + claude::RESUME_WAIT;
-        pane.io.type_at_prompt(&command, until, Some(file));
+        let restored = Restored {
+            tab,
+            pane: at,
+            session: None,
+        };
+        pane.io
+            .type_at_prompt(&command, until, Some(file), restored);
         return;
     }
     pane.claude_session = kept
@@ -3037,8 +3049,13 @@ fn restore_pane(
             "rappel resumes the Claude Code session of a restored pane once its shell waits for input"
         );
         let now = Instant::now();
+        let restored = Restored {
+            tab,
+            pane: at,
+            session: Some(id.to_owned()),
+        };
         pane.io
-            .type_at_prompt(&command, now + claude::RESUME_WAIT, None);
+            .type_at_prompt(&command, now + claude::RESUME_WAIT, None, restored);
         pane.resumes_until = Some(now + claude::RESUME_HOLD);
     }
 }
@@ -3047,9 +3064,23 @@ fn keep_tabs(keeper: &mut Option<Keeper>, tabs: &mut [Tab], active: usize, resum
     let Some(keeper) = keeper else {
         return;
     };
-    for pane in tabs.iter_mut().flat_map(|tab| &mut tab.panes) {
-        pane.refresh_directory();
-        pane.refresh_claude_session(resume);
+    for (tab, panes) in tabs.iter_mut().map(|tab| &mut tab.panes).enumerate() {
+        for (at, pane) in panes.iter_mut().enumerate() {
+            pane.refresh_directory();
+            pane.refresh_claude_session(resume);
+            let record = pane.records.as_ref().and_then(Records::record);
+            if resume
+                && pane.marks.runs_claude()
+                && pane.claude_session.is_none()
+                && record.is_none()
+            {
+                tracing::warn!(
+                    tab = tab + 1,
+                    pane = at + 1,
+                    "rappel finds no session to resume of the Claude Code in a pane"
+                );
+            }
+        }
     }
     keeper.keep_now(tabs, active);
 }
