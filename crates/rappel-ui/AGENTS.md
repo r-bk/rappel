@@ -126,6 +126,16 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   destructive red while the search finds nothing or the expression does
   not compile. The field keeps its text and its options while it is
   closed.
+- `CopyLabelView` lays out the label of copy mode, "Copy mode" in bold
+  and "Esc" in regular, 12 px apart and 12 px from its ends, in a box
+  with corners of 9 px, as tall as the tab-list button and 6 px before
+  it. It gives the binary the room that it needs, which `TabBarView`
+  keeps free at the end of the bar: the tabs that do not fit shrink or
+  scroll as in a narrower bar, and the new-tab button stays before the
+  label. A bar too narrow for the label cuts it 6 px from the start of
+  the bar. It takes the warning color of the light style of libadwaita,
+  #e5a50a, with black at 80% on it, in both styles, and not the accent,
+  which may be a gray that nobody notices.
 - The strip of the About window, `StripView`, takes the sizes of the
   default title bar of libadwaita and the colors that the theme gives it: 37 px
   tall, its title in the middle in bold, set in the fonts that the binary

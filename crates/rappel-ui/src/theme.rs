@@ -88,6 +88,12 @@ pub struct SearchColors {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CopyLabelColors {
+    pub background: Rgba,
+    pub foreground: Rgba,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AboutColors {
     pub background: Rgba,
     pub foreground: Rgba,
@@ -147,6 +153,7 @@ pub struct Theme {
     pub tab_bar: TabBarColors,
     pub tab_list: TabListColors,
     pub search: SearchColors,
+    pub copy_label: CopyLabelColors,
     pub about: AboutColors,
     pub question: QuestionColors,
     pub monitor: MonitorColors,
@@ -349,6 +356,10 @@ impl Theme {
                 active: faded(ink, 0.16),
                 checked: translucent(accent, 0.25),
                 error: destructive,
+            },
+            copy_label: CopyLabelColors {
+                background: YELLOW_5,
+                foreground: translucent([0, 0, 0], 0.8),
             },
             about: AboutColors {
                 background,
