@@ -17,6 +17,8 @@ The store of rappel's state, a SQLite database (vision 6.1, 16, ADR
   as unset ([spec](https://specifications.freedesktop.org/basedir/latest/)).
   The spec gives that directory to state that an application reuses after
   a restart, and to history.
+- `files` names every file that `Store::open` makes at a path, the one it
+  moves aside included, so that `rappel uninstall --purge` removes them.
 - `Store::open` makes the directory of the database with mode 0700 and the
   file with mode 0600 before SQLite opens it, since the names and the
   directories of the tabs, and later their history, are the user's alone.
