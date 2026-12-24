@@ -481,8 +481,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   eight sessions, the busy ones first, then those with the most
   subagents, then by name: the name, `busy` in bold amber or `idle` in
   gray, and the subagents, amber unless none. A note at the bottom,
-  wrapped to the width, says what the list counts. `hit` gives the tab
-  under a point.
+  wrapped to the width, says what the list counts, and names
+  `rappel claude install` in the lists of Claude Code. `hit` gives the
+  tab under a point.
 - `Theme::monitor` gives the panel a color per metric: teal for CPU,
   amber and red for its levels, violet for memory, blue and orange for
   received and sent, green and pink for read and written, and indigo for

@@ -133,6 +133,9 @@ its room. A left press on either opens its list by it.
 - The sessions list shows up to eight of the sessions that the card
   counts, the busy ones first, then those with the most subagents, then
   by name: the name, whether it is busy, and its subagents.
+- The note under each list names `rappel claude install`, which the
+  limits and the count of the subagents need. The sessions show without
+  it.
 
 Claude Code gives no list of the subagents and no source of the limits
 other than its hooks
