@@ -1,9 +1,9 @@
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs,
+    fs::{self, DirBuilder},
     io::{self, ErrorKind},
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::SystemTime,
@@ -31,6 +31,7 @@ const DOCS: [&str; 4] = [
 ];
 const LAUNCHERS: [&str; 5] = ["cargo", "rustup", "xtask", "sh", "dash"];
 const PART: &str = ".install";
+const CONFIG_MODE: u32 = 0o700;
 const GNOME_SHELL: &str = "gnome-shell";
 const GNOME_PREFIX: &str = "GNOME Shell ";
 const GNOME: &str = "GNOME";
@@ -108,6 +109,18 @@ pub fn install(allow_downgrade: bool, unattended: bool) -> Result<(), CommandErr
     write(&places, &own, shell, |path| {
         let _ = crate::print(&format!("installed {}\n", path.display()));
     })?;
+    if let Some(dir) = rappel_config::path().as_deref().and_then(Path::parent) {
+        match make_config_dir(dir) {
+            Ok(true) => {
+                let _ = crate::print(&format!("created {}\n", dir.display()));
+            }
+            Ok(false) => {}
+            Err(error) => eprintln!(
+                "rappel: cannot create {} for config.kdl: {error}",
+                dir.display()
+            ),
+        }
+    }
     systemctl(&["daemon-reload"])?;
     systemctl(&["enable", UNIT_NAME])?;
     if systemctl(&["is-active", "--quiet", UNIT_NAME]).is_ok() {
@@ -601,6 +614,17 @@ fn make_parent(path: &Path) -> Result<(), CommandError<'static>> {
         }),
         None => Ok(()),
     }
+}
+
+fn make_config_dir(dir: &Path) -> io::Result<bool> {
+    let new = !dir.is_dir();
+    if new {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(CONFIG_MODE)
+            .create(dir)?;
+    }
+    Ok(new)
 }
 
 fn touch(theme: &Path) {

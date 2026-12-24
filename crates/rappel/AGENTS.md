@@ -744,6 +744,7 @@ The binary (vision 6.1): it wires the library crates together. The root
   refuses root, checks the system before it writes anything, refuses to
   replace a newer rappel in `~/.local/bin` unless given
   `--allow-downgrade`, and starts the unit when the unit is not active.
+  It creates the directory of `config.kdl`, and only warns when it cannot.
   `rappel uninstall` removes what it wrote.
 - `rappel run` alone logs: `stay` starts `Logging` before `start`. The
   other commands log nothing. They fail with `CommandError`, whose text

@@ -1516,8 +1516,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
     and, unless given `--allow-downgrade`, that the rappel it replaces is
     not newer, then installs the binary that runs it into the user's home,
     with its desktop file, D-Bus service file, user unit, icons and the
-    completion script of the shell that runs it, and starts its unit when
-    the unit is not active (M14)
+    completion script of the shell that runs it, creates the directory of
+    `config.kdl` (15), and starts its unit when the unit is not active
+    (M14)
   - `rappel uninstall` removes all of it and the hooks of Claude Code,
     and leaves a running rappel alone (M14)
   - `rappel claude` prints the hooks and the status line that rappel adds

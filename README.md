@@ -36,8 +36,10 @@ the release's `SHA256SUMS` and runs `rappel install`. That checks that
 rappel supports the system and that it runs in a GNOME session on
 Wayland before it writes anything, and installs rappel into your home:
 the binary into `~/.local/bin`, and its desktop file, D-Bus service,
-systemd user unit, icons and licenses into `~/.local/share`. Then it
-starts rappel. On its first start GNOME asks you to confirm the hotkey.
+systemd user unit, icons and licenses into `~/.local/share`. It creates
+`~/.config/rappel` for your settings, which go to `config.kdl` there, and
+`rappel config defaults` prints every setting. Then it starts rappel. On
+its first start GNOME asks you to confirm the hotkey.
 
 To update, run the same command again. To install a given release, put
 `download/<version>` in place of `latest/download`. The install refuses

@@ -77,11 +77,11 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   runs in a GNOME session on Wayland, copies the build to `~/.local/bin`,
   and installs its desktop file, its D-Bus service file, its systemd user
   unit and its icons into the user's data directory, with the commands
-  pointing at that copy, then reloads systemd, enables the unit and starts
-  it when it is not active. The portal Registry needs the desktop file for
-  the hotkey (vision 8.5). It updates the modification time of the icon
-  theme's directory, since GNOME Shell reads the files of a theme again
-  only when that time changes
+  pointing at that copy, then creates the directory of `config.kdl`,
+  reloads systemd, enables the unit and starts it when it is not active.
+  The portal Registry needs the desktop file for the hotkey (vision 8.5).
+  It updates the modification time of the icon theme's directory, since
+  GNOME Shell reads the files of a theme again only when that time changes
   ([st-icon-theme.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/src/st/st-icon-theme.c#L2107-L2136)).
   When the shell that runs it is bash or fish, it installs the completion
   script of that shell where the shell loads it on its own: for bash in
