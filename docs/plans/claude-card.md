@@ -209,6 +209,9 @@ Checked against Claude Code 2.1.339, its docs and this machine:
       runs. The name is `name` of the sessions file, else the last part
       of `cwd`, else the start of the session id, up to 64 characters.
       The thread keeps each session for it, not only the counts.
+    - The note under each list names `rappel claude install`, without
+      which the usage card shows dashes and the sessions card no
+      subagents.
     - Neither list asks the thread for the programs, the memory or the
       CPU, as the network list does not.
 

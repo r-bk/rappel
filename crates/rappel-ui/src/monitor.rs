@@ -3835,11 +3835,12 @@ mod tests {
                 "2d 18h",
             ]
         );
-        // A note under the rows says where the limits come from.
+        // A note under the rows names the command that the limits need, and
+        // says where they come from.
+        let note = shown[12..].join(" ");
         assert!(
-            shown[12..]
-                .join(" ")
-                .starts_with("Claude Code reports the limits")
+            note.starts_with("The limits need `rappel claude install`. Claude Code reports them"),
+            "{note}"
         );
         // The share past critical is red.
         assert_eq!(reds, "93%".len());
@@ -3864,7 +3865,13 @@ mod tests {
         assert_eq!(rows[2], ["api", "idle", "2"]);
         assert_eq!(rows[3], ["idle-0", "idle", "0"]);
         assert_eq!(rows[7], ["idle-4", "idle", "0"]);
-        assert!(shown[27].starts_with("Your Claude Code sessions"));
+        // The note names the command that the count of subagents needs.
+        let note = shown[27..].join(" ");
+        assert!(note.starts_with("Your Claude Code sessions"), "{note}");
+        assert!(
+            note.ends_with("Counting subagents needs `rappel claude install`."),
+            "{note}"
+        );
     }
 
     // Exercises the label of a compact line that may give way.

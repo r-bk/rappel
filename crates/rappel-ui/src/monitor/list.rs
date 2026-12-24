@@ -61,8 +61,8 @@ const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
-const USAGE_NOTE: &str = "Claude Code reports the limits after the first reply of a session, and only to Pro, Max and Ultra subscribers. The times are local.";
-const SESSIONS_NOTE: &str = "Your Claude Code sessions on this machine, the busy ones first. A subagent counts from its start to its stop, and a teammate until it goes idle.";
+const USAGE_NOTE: &str = "The limits need `rappel claude install`. Claude Code reports them after the first reply of a session, and only to Pro, Max and Ultra subscribers. The times are local.";
+const SESSIONS_NOTE: &str = "Your Claude Code sessions on this machine, the busy ones first. A subagent counts from its start to its stop, and a teammate until it goes idle. Counting subagents needs `rappel claude install`.";
 const LOAD_NOTE: &str = "The load counts the threads that run, wait to run or wait for the disk, averaged over 1, 5 and 15 minutes. The running column counts those that run or wait to run now.";
 const TEXT: Font = Font {
     mono: false,
