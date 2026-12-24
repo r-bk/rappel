@@ -864,18 +864,22 @@ fn creates_the_directory_of_the_config_file() {
     let (stdout, _) = run(&["install", "--unattended"]);
     assert!(!stdout.contains("created "), "{stdout}");
     // The uninstall leaves the file too, and with --purge it removes and
-    // names the file and its directory.
+    // names the file and its directory. No tab was saved, so it names no
+    // other.
     run(&["uninstall"]);
     assert_eq!(fs::read_to_string(&file).unwrap(), "log-level \"info\"\n");
     let (stdout, _) = run(&["uninstall", "--purge"]);
     let wanted = format!("removed {}\nremoved {}\n", file.display(), dir.display());
     assert_eq!(stdout, wanted);
     assert!(!dir.exists());
-    // With a config.kdl that it cannot remove, it still uninstalls the rest,
-    // and then fails.
+    // With a config.kdl that it cannot remove, it still uninstalls the rest
+    // and removes the saved tabs, and then fails.
     run(&["install", "--unattended"]);
     fs::write(&file, "").unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let state = scratch.home.join(".local/state/rappel");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("rappel.db"), "").unwrap();
     scratch.calls();
     let output = scratch
         .command(Path::new(RAPPEL), &["uninstall", "--purge"], "")
@@ -887,7 +891,7 @@ fn creates_the_directory_of_the_config_file() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     let wanted = format!("rappel: rappel cannot remove {file:?}");
     assert!(stderr.contains(&wanted), "{stderr}");
-    assert!(file.is_file() && !scratch.binary().exists());
+    assert!(file.is_file() && !scratch.binary().exists() && !state.exists());
     assert!(scratch.calls().ends_with("--user daemon-reload\n"));
     fs::remove_dir_all(&dir).unwrap();
     // An install that cannot create the directory says so and goes on.
@@ -900,11 +904,11 @@ fn creates_the_directory_of_the_config_file() {
 }
 
 // Exercises rappel uninstall --dry-run.
-// Simulates a user with rappel installed, a config.kdl, the hooks of Claude
-// Code and a store of its reports, who looks at what an uninstall removes,
-// without --purge, with it, and with settings of Claude Code that do not
-// parse, and then uninstalls: the dry runs change nothing, and name what
-// the uninstall then removes.
+// Simulates a user with rappel installed, a config.kdl, saved tabs, the
+// hooks of Claude Code and a store of its reports, who looks at what an
+// uninstall removes, without --purge, with it, and with settings of Claude
+// Code that do not parse, and then uninstalls: the dry runs change nothing,
+// and name what the uninstall then removes.
 #[test]
 fn previews_an_uninstall_and_changes_nothing() {
     let scratch = Scratch::new("uninstall-dry-run");
@@ -918,13 +922,23 @@ fn previews_an_uninstall_and_changes_nothing() {
     run(&["claude", "install"]);
     let config = scratch.config().join("config.kdl");
     fs::write(&config, "").unwrap();
+    let state = scratch.home.join(".local/state/rappel");
+    fs::create_dir_all(&state).unwrap();
+    let tabs = [
+        "rappel.db",
+        "rappel.db-wal",
+        "rappel.db-shm",
+        "rappel.db.bak",
+    ];
+    let tabs = tabs.map(|name| state.join(name));
+    tabs.iter().for_each(|path| fs::write(path, "").unwrap());
     let store = scratch.dir.join("run/rappel/claude.db");
     fs::create_dir_all(store.parent().unwrap()).unwrap();
     fs::write(&store, "").unwrap();
     let settings = fs::read_to_string(scratch.settings()).unwrap();
     scratch.calls();
     // The dry run names the unit, the settings of Claude Code, the store and
-    // the files, and not the settings of the user.
+    // the files, and not the settings and the tabs of the user.
     let preview = run(&["uninstall", "--dry-run"]);
     let head = format!(
         "would disable {UNIT}\n\
@@ -937,11 +951,16 @@ fn previews_an_uninstall_and_changes_nothing() {
     );
     assert!(preview.starts_with(&head), "{preview}");
     assert!(!preview.contains(".config"), "{preview}");
+    assert!(!preview.contains(".local/state"), "{preview}");
     // With --purge it names them too, last.
     let purge = run(&["uninstall", "--dry-run", "--purge"]);
-    let (file, dir) = (config.display(), scratch.config());
-    let added = format!("would remove {file}\nwould remove {}\n", dir.display());
-    assert_eq!(purge, format!("{preview}{added}"));
+    let config_dir = scratch.config();
+    let added = [&config, &config_dir]
+        .into_iter()
+        .chain(&tabs)
+        .chain([&state]);
+    let added = added.map(|path| format!("would remove {}\n", path.display()));
+    assert_eq!(purge, format!("{preview}{}", added.collect::<String>()));
     // Settings of Claude Code that do not parse keep the store too, so
     // the dry run names neither, and says why.
     fs::write(scratch.settings(), "{").unwrap();
@@ -959,11 +978,13 @@ fn previews_an_uninstall_and_changes_nothing() {
     let kept = fs::read_to_string(scratch.settings()).unwrap();
     assert_eq!(kept, settings);
     assert!(store.is_file() && config.is_file());
+    assert!(tabs.iter().all(|path| path.is_file()));
     // The uninstall removes the files that the dry run named, in its order.
     let removed = run(&["uninstall", "--purge"]).replace("removed ", "would remove ");
     let files = purge.lines().skip(3).map(|line| format!("{line}\n"));
     assert_eq!(removed, files.collect::<String>());
-    assert!(!store.exists() && !config.exists() && !scratch.binary().exists());
+    assert!(!store.exists() && !config_dir.exists() && !state.exists());
+    assert!(!scratch.binary().exists());
     // Without a rappel, there is nothing left to name.
     let output = scratch.run(
         Path::new(RAPPEL),
@@ -974,6 +995,42 @@ fn previews_an_uninstall_and_changes_nothing() {
         output.status.success() && output.stdout.is_empty(),
         "{output:?}"
     );
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
+// Exercises rappel uninstall --purge where the settings and the saved tabs
+// share a directory.
+// Simulates a user whose XDG_CONFIG_HOME and XDG_STATE_HOME name the same
+// directory, with both, and then with nothing in it.
+#[test]
+fn purges_a_directory_of_the_settings_and_the_tabs() {
+    let scratch = Scratch::new("purge-shared");
+    let home = scratch.dir.join("shared");
+    let dir = home.join("rappel");
+    let run = |args: &[&str]| {
+        let mut command = scratch.command(Path::new(RAPPEL), args, "");
+        let command = command
+            .env("XDG_CONFIG_HOME", &home)
+            .env("XDG_STATE_HOME", &home);
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!stderr.contains("holds other files"), "{stderr}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // The purge removes the files of both and then their directory.
+    let files = ["config.kdl", "rappel.db"].map(|name| dir.join(name));
+    fs::create_dir_all(&dir).unwrap();
+    files.iter().for_each(|path| fs::write(path, "").unwrap());
+    let removed = files.iter().chain([&dir]);
+    let removed = removed.map(|path| format!("removed {}\n", path.display()));
+    let removed: String = removed.collect();
+    assert_eq!(run(&["uninstall", "--purge"]), removed);
+    assert!(!dir.exists());
+    // An empty directory is named once.
+    fs::create_dir_all(&dir).unwrap();
+    let preview = run(&["uninstall", "--dry-run", "--purge"]);
+    assert_eq!(preview, format!("would remove {}\n", dir.display()));
     fs::remove_dir_all(&scratch.dir).unwrap();
 }
 

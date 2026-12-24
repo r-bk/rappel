@@ -173,18 +173,12 @@ fn path_note(bin: &Path, binary: &Path, path: Option<OsString>, new: bool) -> Op
 
 pub fn uninstall(purge: bool, dry_run: bool) -> Result<(), CommandError<'static>> {
     let places = Places::from_env()?;
-    let config = rappel_config::path().filter(|_| purge);
-    let settings = config.as_deref().map(Found::settings).unwrap_or_default();
-    if let Some(dir) = config.as_deref().and_then(Path::parent)
-        && dir.is_dir()
-        && settings.paths().all(|path| path != dir)
-    {
-        eprintln!("rappel: {} holds other files, so it stays", dir.display());
-    }
+    let purged = if purge { purged() } else { Vec::new() };
     let found = places.found();
     let enabled = places.unit().is_file();
     if dry_run {
-        return preview(enabled, found.paths().chain(settings.paths()));
+        let purged = purged.iter().flat_map(Found::paths);
+        return preview(enabled, found.paths().chain(purged));
     }
     if enabled {
         systemctl(&["disable", UNIT_NAME])?;
@@ -196,13 +190,41 @@ pub fn uninstall(purge: bool, dry_run: bool) -> Result<(), CommandError<'static>
         let _ = crate::print(&format!("removed {}\n", path.display()));
     };
     remove(&places, found, named)?;
-    let purged = settings.remove(named);
+    let mut result = Ok(());
+    for found in purged {
+        if let Err(error) = found.remove(named)
+            && let Err(earlier) = std::mem::replace(&mut result, Err(error))
+        {
+            eprintln!("rappel: {earlier}");
+        }
+    }
     systemctl(&["daemon-reload"])?;
+    let saves = if purge {
+        ", and may save its tabs again"
+    } else {
+        ""
+    };
     eprintln!(
         "rappel: a rappel that runs keeps running until it quits or \
-         `systemctl --user stop {UNIT_NAME}`"
+         `systemctl --user stop {UNIT_NAME}`{saves}"
     );
-    purged.map(drop)
+    result
+}
+
+fn purged() -> Vec<Found> {
+    let config = rappel_config::path();
+    let state = rappel_store::path();
+    let shared =
+        config.as_deref().and_then(Path::parent) == state.as_deref().and_then(Path::parent);
+    let mut config: Vec<PathBuf> = config.into_iter().collect();
+    let mut state: Vec<PathBuf> = state
+        .iter()
+        .flat_map(|file| rappel_store::files(file))
+        .collect();
+    if shared {
+        config.append(&mut state);
+    }
+    [config, state].map(|files| Found::owned(&files)).into()
 }
 
 fn preview<'a>(
@@ -348,19 +370,21 @@ impl Places {
 }
 
 impl Found {
-    fn settings(file: &Path) -> Found {
+    fn owned(files: &[PathBuf]) -> Found {
         let mut found = Found::default();
-        let Some(dir) = file.parent() else {
+        let Some(dir) = files.first().and_then(|file| file.parent()) else {
             return found;
         };
         if dir.is_symlink() {
             found.files.push(dir.to_path_buf());
         } else if dir.is_dir() {
-            if exists(file) {
-                found.files.push(file.to_path_buf());
-            }
-            if holds_only(dir, |path| path == file) {
+            found
+                .files
+                .extend(files.iter().filter(|file| exists(file)).cloned());
+            if holds_only(dir, |path| files.iter().any(|file| path == file)) {
                 found.dirs.push(dir.to_path_buf());
+            } else {
+                eprintln!("rappel: {} holds other files, so it stays", dir.display());
             }
         }
         found
@@ -1184,7 +1208,11 @@ mod tests {
         let scratch = scratch("purge");
         let dir = scratch.join("config/rappel");
         let file = dir.join("config.kdl");
-        let purge = || Found::settings(&file).remove(|_| {}).unwrap();
+        let purge = || {
+            Found::owned(std::slice::from_ref(&file))
+                .remove(|_| {})
+                .unwrap()
+        };
         // The file goes, and its directory after it.
         fs::create_dir_all(&dir).unwrap();
         fs::write(&file, "").unwrap();
