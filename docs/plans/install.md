@@ -132,6 +132,14 @@ carries a script that fetches it.
      and the parts that an interrupted install left included, and reloads
      the user manager. A running rappel keeps running, and the command
      says how to stop it.
+   - It leaves `config.kdl` and its directory alone unless given
+     `--purge`. It then removes the file, and the directory when it holds
+     nothing else, and else says that the directory stays. Of a link in
+     the place of the directory, as a manager of dotfiles makes, it
+     removes the link alone. A running rappel then takes the defaults, as
+     it follows the file. The settings go last, so that a file that it
+     cannot remove does not stop the rest. The state in
+     `~/.local/state/rappel` stays either way.
    - Both print each file as it is done, and go on when the print fails,
      as into a closed pipe.
    - `cargo xtask install-dev` builds rappel and runs

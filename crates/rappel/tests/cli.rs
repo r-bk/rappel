@@ -835,7 +835,8 @@ fn installs_and_uninstalls_through_systemctl() {
 
 // Exercises the directory of config.kdl that rappel install creates.
 // Simulates an install under a session with XDG_CONFIG_HOME, a user who
-// writes config.kdl, installs again and uninstalls, and an install where a
+// writes config.kdl, installs again, and uninstalls without --purge and
+// with it, also where the directory is read-only, and an install where a
 // file lies in the place of the directory.
 #[test]
 fn creates_the_directory_of_the_config_file() {
@@ -862,11 +863,34 @@ fn creates_the_directory_of_the_config_file() {
     fs::write(&file, "log-level \"info\"\n").unwrap();
     let (stdout, _) = run(&["install", "--unattended"]);
     assert!(!stdout.contains("created "), "{stdout}");
-    // The uninstall leaves the file too.
+    // The uninstall leaves the file too, and with --purge it removes and
+    // names the file and its directory.
     run(&["uninstall"]);
     assert_eq!(fs::read_to_string(&file).unwrap(), "log-level \"info\"\n");
-    // An install that cannot create the directory says so and goes on.
+    let (stdout, _) = run(&["uninstall", "--purge"]);
+    let wanted = format!("removed {}\nremoved {}\n", file.display(), dir.display());
+    assert_eq!(stdout, wanted);
+    assert!(!dir.exists());
+    // With a config.kdl that it cannot remove, it still uninstalls the rest,
+    // and then fails.
+    run(&["install", "--unattended"]);
+    fs::write(&file, "").unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    scratch.calls();
+    let output = scratch
+        .command(Path::new(RAPPEL), &["uninstall", "--purge"], "")
+        .env("XDG_CONFIG_HOME", &config_home)
+        .output()
+        .unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let wanted = format!("rappel: rappel cannot remove {file:?}");
+    assert!(stderr.contains(&wanted), "{stderr}");
+    assert!(file.is_file() && !scratch.binary().exists());
+    assert!(scratch.calls().ends_with("--user daemon-reload\n"));
     fs::remove_dir_all(&dir).unwrap();
+    // An install that cannot create the directory says so and goes on.
     fs::write(&dir, "").unwrap();
     let (_, stderr) = run(&["install", "--unattended"]);
     let wanted = format!("rappel: cannot create {} for config.kdl", dir.display());
