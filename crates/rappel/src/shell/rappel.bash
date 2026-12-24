@@ -1,4 +1,4 @@
-if [[ $- == *i* && $PS1 != *']133;'* ]] &&
+if [[ $- == *i* && $PS1 != *']133;'* && ${PROMPT_COMMAND[*]-} != *__rappel_prompt* ]] &&
     (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 )); then
     __rappel_prompt() {
         if [[ $PS1 != *']133;A'* ]]; then

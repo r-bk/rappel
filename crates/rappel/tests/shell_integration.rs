@@ -19,6 +19,7 @@ const SIZE: Size = Size {
 };
 const TIMEOUT: Duration = Duration::from_secs(10);
 const PROMPT_END: &str = "\x1b]133;B\x07";
+const DIRECTORY: &str = "\x1b]7;";
 const ODD_DIR: &str = "a b%c#d?e";
 const SSH: &str = "#!/bin/sh\nprintf '%s' \"$TERM\" >\"$HOME/ssh.log\"\nprintf '|%s' \"$@\" >>\"$HOME/ssh.log\"\nexit 3\n";
 
@@ -55,7 +56,7 @@ impl Session {
         session
     }
 
-    fn run(&mut self, line: &str) {
+    fn run(&mut self, line: &str) -> String {
         let line = format!("{line}\r");
         let mut rest = line.as_bytes();
         let deadline = Instant::now() + TIMEOUT;
@@ -64,10 +65,10 @@ impl Session {
             let n = self.shell.write(rest).unwrap();
             rest = &rest[n..];
         }
-        self.prompt();
+        self.prompt()
     }
 
-    fn prompt(&mut self) {
+    fn prompt(&mut self) -> String {
         let deadline = Instant::now() + TIMEOUT;
         let mut seen = Vec::new();
         let mut buf = [0; 4096];
@@ -93,6 +94,7 @@ impl Session {
             }
         }
         self.term.take_events(&mut self.events);
+        String::from_utf8_lossy(&seen).into_owned()
     }
 
     fn directory(&mut self) -> Option<PathBuf> {
@@ -193,6 +195,11 @@ fn check_session(session: &mut Session, home: &Path) {
         }
     );
     assert_eq!(session.failed_rows(), ["$ false", "> false"]);
+    // Startup files read again, which write the prompt and load the script
+    // once more, still send the directory once for each prompt.
+    session.run(". \"$RC\"");
+    let seen = session.run("");
+    assert_eq!(seen.matches(DIRECTORY).count(), 1, "{seen:?}");
 }
 
 // Exercises the script of shell integration for bash, sourced as the plan
@@ -208,7 +215,12 @@ fn bash_sends_the_marks_with_the_script() {
     let home = home("shell-integration-bash");
     let rc = "PS1='$ '\n[ \"$TERM_PROGRAM\" = rappel ] && command -v rappel >/dev/null &&\n    source <(rappel shell-integration bash)\n";
     fs::write(home.join(".bashrc"), rc).unwrap();
-    let mut session = Session::start(&bash, &home, "xterm-256color", &[]);
+    let mut session = Session::start(
+        &bash,
+        &home,
+        "xterm-256color",
+        &[("RC", &home.join(".bashrc"))],
+    );
     check_session(&mut session, &home);
 }
 
@@ -226,7 +238,12 @@ fn zsh_sends_the_marks_with_the_script() {
     fs::write(home.join(".zshenv"), "skip_global_compinit=1\n").unwrap();
     let rc = "PS1='$ '\n[ \"$TERM_PROGRAM\" = rappel ] && command -v rappel >/dev/null &&\n    source <(rappel shell-integration zsh)\n";
     fs::write(home.join(".zshrc"), rc).unwrap();
-    let mut session = Session::start(&zsh, &home, "xterm-256color", &[("ZDOTDIR", &home)]);
+    let mut session = Session::start(
+        &zsh,
+        &home,
+        "xterm-256color",
+        &[("ZDOTDIR", &home), ("RC", &home.join(".zshrc"))],
+    );
     check_session(&mut session, &home);
 }
 

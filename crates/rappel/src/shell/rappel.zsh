@@ -1,4 +1,4 @@
-if [[ -o interactive && $PS1 != *']133;'* ]]; then
+if [[ -o interactive && $PS1 != *']133;'* && ${precmd_functions[*]-} != *__rappel_precmd* ]]; then
     __rappel_precmd() {
         local code=$?
         emulate -L zsh
