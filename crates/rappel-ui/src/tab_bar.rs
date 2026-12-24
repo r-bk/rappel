@@ -119,9 +119,9 @@ impl Geometry {
         width: u32,
         (slots, active, dragged): (&[Slot], usize, Option<(usize, f64)>),
         below: bool,
-        scroll: i32,
+        (scroll, reserve): (i32, u32),
     ) -> Geometry {
-        let room = room(width, scale);
+        let room = room(width.saturating_sub(reserve), scale);
         let width = i32::try_from(width).unwrap_or(i32::MAX);
         let button = device(BUTTON, scale);
         let margin = device(MARGIN, scale);
@@ -602,6 +602,8 @@ pub struct TabBarView {
     fitted: Option<(u64, u64, u32)>,
     targets: Vec<i32>,
     active: usize,
+    reserve: u32,
+    unreserved: i32,
     slots: Option<Vec<Slot>>,
     dragged: Option<(usize, f64)>,
     hover: Option<TabHit>,
@@ -634,6 +636,8 @@ impl TabBarView {
             fitted: None,
             targets: Vec::new(),
             active: 0,
+            reserve: 0,
+            unreserved: 0,
             slots: None,
             dragged: None,
             hover: None,
@@ -715,7 +719,7 @@ impl TabBarView {
             self.contents[index] = content;
         }
         if refit || changed {
-            self.targets = fit(&self.contents, scale, width);
+            self.targets = fit(&self.contents, scale, width.saturating_sub(self.reserve));
         }
         (&self.targets, animate)
     }
@@ -734,6 +738,20 @@ impl TabBarView {
 
     pub fn reset_widths(&mut self) {
         self.fitted = None;
+    }
+
+    pub fn set_reserve(&mut self, reserve: u32) {
+        if self.reserve == reserve {
+            return;
+        }
+        if self.reserve == 0 {
+            self.unreserved = self.scroll;
+        } else if reserve == 0 {
+            self.scroll = self.unreserved;
+        }
+        self.reserve = reserve;
+        self.fitted = None;
+        self.damaged = true;
     }
 
     pub fn set_active(&mut self, active: usize) {
@@ -851,7 +869,7 @@ impl TabBarView {
                 let contents: Vec<Option<i32>> = (0..self.texts.len())
                     .map(|index| self.content(index, scale))
                     .collect();
-                all = fit(&contents, scale, width)
+                all = fit(&contents, scale, width.saturating_sub(self.reserve))
                     .into_iter()
                     .enumerate()
                     .map(|(tab, advance)| Slot {
@@ -865,7 +883,7 @@ impl TabBarView {
             }
         };
         let tabs = (slots, self.active, self.dragged);
-        Geometry::new(scale, width, tabs, self.below, self.scroll)
+        Geometry::new(scale, width, tabs, self.below, (self.scroll, self.reserve))
     }
 
     pub fn list_button(&self, scale: f64, (left, top): (i32, i32), width: u32) -> Area {
@@ -1997,6 +2015,60 @@ mod tests {
         assert_eq!(fit(&mid, 1.0, 800)[..2], [100 - 18, 118]);
     }
 
+    // Exercises the room kept for the label of copy mode at the end of the
+    // bar.
+    // Simulates a bar 800 px wide with one short tab, then with ten long
+    // ones and the last active, and 136 px kept, then given back.
+    #[test]
+    fn keeps_room_at_its_end() {
+        let ends = |view: &TabBarView| {
+            let geometry = view.geometry.as_ref().unwrap();
+            let last = geometry.places.last().unwrap();
+            (last.left + last.width, geometry.new_tab, geometry.list)
+        };
+        // A short tab and the new-tab button stay where they are.
+        let mut one = view(&["~"], 0, false);
+        one.texts = vec![Some(8)];
+        lay_out(&mut one, 1.0, 800);
+        let before = ends(&one);
+        one.set_reserve(136);
+        lay_out(&mut one, 1.0, 800);
+        assert_eq!(ends(&one), before);
+        // Tabs that fill the bar end 136 px earlier with the new-tab
+        // button, the active one in view, and the tab-list button stays.
+        let mut ten = view(&["a"; 10], 9, false);
+        ten.texts = vec![Some(400); 10];
+        lay_out(&mut ten, 1.0, 800);
+        assert_eq!(ends(&ten), (732, 732, 766));
+        ten.set_reserve(136);
+        lay_out(&mut ten, 1.0, 800);
+        assert_eq!(ends(&ten), (596, 596, 766));
+        // The room given back puts them where they were.
+        ten.set_reserve(0);
+        lay_out(&mut ten, 1.0, 800);
+        assert_eq!(ends(&ten), (732, 732, 766));
+        // So it does when the active tab, the seventh, came into view from
+        // the left, which leaves it at the right end with tabs after it.
+        for active in [0, 6] {
+            ten.set_active(active);
+            lay_out(&mut ten, 1.0, 800);
+        }
+        let scroll = ten.scroll;
+        assert_eq!(scroll, 7 * 118 + 18 - 732);
+        ten.set_reserve(136);
+        lay_out(&mut ten, 1.0, 800);
+        assert_eq!(ten.scroll, scroll + 136);
+        ten.set_reserve(0);
+        lay_out(&mut ten, 1.0, 800);
+        assert_eq!(ten.scroll, scroll);
+        // A bar narrower than the room it keeps shows no tab past its
+        // start.
+        ten.set_active(9);
+        ten.set_reserve(136);
+        lay_out(&mut ten, 1.0, 120);
+        assert_eq!(ends(&ten), (0, 0, 86));
+    }
+
     // Exercises the widths at other scales.
     // Simulates a title of 10 px and one of 1,000 px at scales 2 and 1.25.
     #[test]
@@ -2032,6 +2104,17 @@ mod tests {
         view.set_titles(["ab", "a title of some width"]);
         let (widths, animate) = view.widths(&mut fonts, 1.0, 800);
         assert!(animate && widths[1] > 46 && widths[1] < 238);
+        // Room kept at the end of the bar narrows a long title, and widens
+        // it again once given back, both at once, since tabs that move to
+        // their widths would run past the room until they get there.
+        view.set_titles(["ab", &long]);
+        view.set_reserve(550);
+        let (widths, animate) = view.widths(&mut fonts, 1.0, 800);
+        assert_eq!((widths, animate), (&[46, 118][..], false));
+        assert!(view.widths(&mut fonts, 1.0, 800).1);
+        view.set_reserve(0);
+        let (widths, animate) = view.widths(&mut fonts, 1.0, 800);
+        assert_eq!((widths, animate), (&[46, 238][..], false));
         // A wider bar, another scale, new fonts and a reset set them at
         // once. At scale 2 the short title takes the narrowest tab of the
         // scale.
