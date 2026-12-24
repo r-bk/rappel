@@ -14,6 +14,24 @@ fail() {
     exit 1
 }
 
+banner() {
+    [ -t 2 ] || return 0
+    cat >&2 <<'EOF'
+
+  ==========================================
+         |                          |
+    .----+--------------------------+----.
+    |                               _    |
+    |    _ __ __ _ _ __  _ __   ___| |   |
+    |   | '__/ _` | '_ \| '_ \ / _ \ |   |
+    |   | | | (_| | |_) | |_) |  __/ |   |
+    |   |_|  \__,_| .__/| .__/ \___|_|   |
+    |  >_         |_|   |_|              |
+    '------------------------------------'
+
+EOF
+}
+
 fetch() {
     curl=$(command -v curl || :)
     lacks="the install needs curl or wget"
@@ -48,6 +66,7 @@ main() {
     [ "$(id -u)" != 0 ] || fail "run the install as the user who uses rappel, not as root"
     [ -z "$verify" ] || command -v gh >/dev/null 2>&1 ||
         fail "--verify-attestation needs gh, the GitHub CLI"
+    banner
     name="rappel-$RELEASE-x86_64-linux"
     archive="$name.tar.gz"
     url="$REPO/releases/download/$RELEASE"

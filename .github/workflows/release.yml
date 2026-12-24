@@ -116,6 +116,14 @@ jobs:
           fi
           cat "$RUNNER_TEMP/install.log"
           grep -q '^rappel: rappel does not support this system' "$RUNNER_TEMP/install.log"
+          if grep -qF '_ __ __ _' "$RUNNER_TEMP/install.log"; then
+            echo "install.sh drew the name of rappel into a log" >&2
+            exit 1
+          fi
+          PATH="$stubs:$PATH" script -qec 'sh "$DIST/install.sh"' /dev/null \
+            < /dev/null > "$RUNNER_TEMP/terminal.log" || true
+          cat "$RUNNER_TEMP/terminal.log"
+          grep -qF '_ __ __ _' "$RUNNER_TEMP/terminal.log"
           damaged="$RUNNER_TEMP/damaged"
           cp -r "$DIST" "$damaged"
           for archive in "$damaged"/*.tar.gz; do echo >> "$archive"; done
