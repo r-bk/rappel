@@ -206,7 +206,7 @@ fn check_session(session: &mut Session, home: &Path) {
 // shows from ~/.bashrc.
 // Simulates a user of bash in rappel who runs commands that fail and
 // succeed, changes to a directory with an odd name, and uses a prompt
-// theme.
+// theme, then one whose ~/.bashrc rejects unset variables too.
 #[test]
 fn bash_sends_the_marks_with_the_script() {
     let Some(bash) = find("bash") else {
@@ -214,14 +214,16 @@ fn bash_sends_the_marks_with_the_script() {
     };
     let home = home("shell-integration-bash");
     let rc = "PS1='$ '\n[ \"$TERM_PROGRAM\" = rappel ] && command -v rappel >/dev/null &&\n    source <(rappel shell-integration bash)\n";
-    fs::write(home.join(".bashrc"), rc).unwrap();
-    let mut session = Session::start(
-        &bash,
-        &home,
-        "xterm-256color",
-        &[("RC", &home.join(".bashrc"))],
-    );
-    check_session(&mut session, &home);
+    for before in ["", "set -u\n"] {
+        fs::write(home.join(".bashrc"), format!("{before}{rc}")).unwrap();
+        let mut session = Session::start(
+            &bash,
+            &home,
+            "xterm-256color",
+            &[("RC", &home.join(".bashrc"))],
+        );
+        check_session(&mut session, &home);
+    }
 }
 
 // Exercises the script of shell integration for zsh, sourced from

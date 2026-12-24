@@ -4,8 +4,8 @@ if [[ $- == *i* && $PS1 != *']133;'* && ${PROMPT_COMMAND[*]-} != *__rappel_promp
         if [[ $PS1 != *']133;A'* ]]; then
             PS1='\[\e]133;D;$?\a\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]'
         fi
-        if [[ $PS0 != *']133;C'* ]]; then
-            PS0='\e]133;C\a'"$PS0"
+        if [[ ${PS0-} != *']133;C'* ]]; then
+            PS0='\e]133;C\a'"${PS0-}"
         fi
         local LC_ALL=C dir=$PWD out= c i
         for (( i = 0; i < ${#dir}; i++ )); do
