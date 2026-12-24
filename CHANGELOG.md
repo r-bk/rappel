@@ -14,6 +14,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   each of them fits the part of the image that it fills, and all of them
   together stay within the size of the largest image that rappel shows.
 
+## [Unreleased]
+
+### Security
+
+- **A small TIFF can no longer crash rappel or take gigabytes of memory.**
+  A crafted TIFF, shown by a program, a file printed with `cat` or a
+  remote host, could end rappel with all its tabs, or make it take over
+  1 GB of memory and stall for seconds. rappel now drops a TIFF with tiles
+  wider than 10000 pixels or with more than 16 samples a pixel, and one
+  with JPEGs in it that are larger than their strips or tiles or than the
+  largest image that rappel shows.
+
 ## [0.20.0] - 2026-12-24
 
 ### Added
