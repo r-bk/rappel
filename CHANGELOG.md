@@ -7,12 +7,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Shell integration loads on its own in bash and zsh.** New tabs and
+  panes now mark where each command starts and ends, which the red bar at
+  a failed command, copying the output of the last command and
+  `notify-on-command-done` need. Your own startup files are read first
+  and stay as they are. The line with `rappel shell-integration` in
+  `~/.bashrc` or `~/.zshrc` is no longer needed. If you keep it, it also
+  covers a shell that you start inside another. To turn the integration
+  off:
+
+  ```kdl
+  shell-integration #false
+  ```
+
 - **ssh works with hosts that do not know rappel.** With rappel's terminfo
   entry installed, programs on such a host failed with errors such as
-  `unknown terminal "xterm-rappel"`. If your `~/.bashrc` or `~/.zshrc`
-  sources the script of `rappel shell-integration`, new tabs now run `ssh`
-  with `TERM=xterm-256color`. A function named `ssh` that you define
-  yourself stays as it is.
+  `unknown terminal "xterm-rappel"`. The shell integration of bash and zsh
+  now runs `ssh` with `TERM=xterm-256color`. A function named `ssh` that
+  you define yourself stays as it is.
 
   If you copied the entry to a host, name it for that host in
   `~/.ssh/config` to keep using it:
@@ -22,8 +34,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
       SetEnv TERM=xterm-rappel
   ```
 
-  In fish, or without the script, these lines in `~/.ssh/config` do the
-  same as the script. Put them below the hosts that you named:
+  In fish, or with the integration off, these lines in `~/.ssh/config` do
+  the same. Put them below the hosts that you named:
 
   ```text
   Match exec "sh -c 'test \"$TERM\" = xterm-rappel'"
