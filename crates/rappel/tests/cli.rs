@@ -625,6 +625,10 @@ impl Scratch {
         self.home.join(".local/bin/rappel")
     }
 
+    fn config(&self) -> PathBuf {
+        self.home.join(".config/rappel")
+    }
+
     fn settings(&self) -> PathBuf {
         self.home.join(".claude/settings.json")
     }
@@ -742,8 +746,14 @@ fn installs_and_uninstalls_through_systemctl() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     let first = format!("installed {}", scratch.binary().display());
     assert_eq!(stdout.lines().next(), Some(first.as_str()), "{stdout}");
-    assert_eq!(stdout.lines().count(), 6, "{stdout}");
+    assert_eq!(stdout.lines().count(), 7, "{stdout}");
     assert!(scratch.binary().is_file() && unit.is_file());
+    // The install created the directory of config.kdl for the user alone,
+    // and named it last.
+    let created = format!("created {}", scratch.config().display());
+    assert_eq!(stdout.lines().last(), Some(created.as_str()), "{stdout}");
+    let mode = fs::metadata(scratch.config()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
         stderr.contains("the next graphical login starts the unit again"),
@@ -820,6 +830,48 @@ fn installs_and_uninstalls_through_systemctl() {
     // The uninstall removed the hooks of rappel from the settings.
     let settings = fs::read_to_string(scratch.settings()).unwrap();
     assert!(!settings.contains("claude report"), "{settings}");
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
+// Exercises the directory of config.kdl that rappel install creates.
+// Simulates an install under a session with XDG_CONFIG_HOME, a user who
+// writes config.kdl, installs again and uninstalls, and an install where a
+// file lies in the place of the directory.
+#[test]
+fn creates_the_directory_of_the_config_file() {
+    let scratch = Scratch::new("install-config");
+    let config_home = scratch.dir.join("config");
+    let run = |args: &[&str]| {
+        let output = scratch
+            .command(Path::new(RAPPEL), args, "")
+            .env("XDG_CONFIG_HOME", &config_home)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    // The directory lies under XDG_CONFIG_HOME, not in the home.
+    run(&["install", "--unattended"]);
+    let dir = config_home.join("rappel");
+    assert!(dir.is_dir() && !scratch.config().exists());
+    // An install over it leaves the file of the user and names no directory.
+    let file = dir.join("config.kdl");
+    fs::write(&file, "log-level \"info\"\n").unwrap();
+    let (stdout, _) = run(&["install", "--unattended"]);
+    assert!(!stdout.contains("created "), "{stdout}");
+    // The uninstall leaves the file too.
+    run(&["uninstall"]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "log-level \"info\"\n");
+    // An install that cannot create the directory says so and goes on.
+    fs::remove_dir_all(&dir).unwrap();
+    fs::write(&dir, "").unwrap();
+    let (_, stderr) = run(&["install", "--unattended"]);
+    let wanted = format!("rappel: cannot create {} for config.kdl", dir.display());
+    assert!(stderr.contains(&wanted), "{stderr}");
+    assert!(scratch.binary().is_file());
     fs::remove_dir_all(&scratch.dir).unwrap();
 }
 

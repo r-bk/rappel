@@ -104,6 +104,12 @@ carries a script that fetches it.
      each file beside its place, under its name with a dot before it and
      `.install` after it, and renames it over the old one. It updates the
      time of the icon theme's directory.
+   - It creates the directory of `config.kdl` when it is missing,
+     `~/.config/rappel` or `rappel` in `XDG_CONFIG_HOME`, with mode 0700,
+     as the XDG base directory spec asks
+     ([spec](https://specifications.freedesktop.org/basedir-spec/latest/#referencing)).
+     It writes no file there. rappel runs without the directory, so when
+     that fails the install says so and goes on.
    - It reloads the user manager before it writes anything, so that it
      stops there when none runs, as from cron. After the last file it
      reloads it again, enables the unit, and starts it when it is not
@@ -282,6 +288,7 @@ in a commit of its own.
   `rappel uninstall` print: the files on stdout, each as it is done, and
   the notes on stderr after `rappel:`. Until now they printed the files
   and the notes on stderr after `xtask:`.
+- `install-dev` creates the directory of `config.kdl`.
 - `rappel --help` and the completion scripts list `install` and
   `uninstall`.
 - `cargo xtask check` needs shellcheck (`CONTRIBUTING.md`).
