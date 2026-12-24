@@ -3,6 +3,15 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The lists that open from the Claude Code cards of the system monitor say
+  that the usage limits and the count of the subagents need
+  `rappel claude install`. Until you run it, the usage card shows dashes
+  instead of the limits.
+
 ## [0.21.1] - 2026-12-24
 
 ### Added
