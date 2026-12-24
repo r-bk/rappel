@@ -41,6 +41,17 @@ enum Problem {
     Shape(String),
 }
 
+pub struct Found {
+    pub settings: Option<PathBuf>,
+    pub store: Option<PathBuf>,
+}
+
+struct Edited {
+    path: PathBuf,
+    text: String,
+    mode: u32,
+}
+
 pub fn print() -> Result<(), CommandError<'static>> {
     let settings = fresh(&command(&own_path()?)?);
     crate::print(&format!("{:#}\n", Value::Object(settings)))
@@ -54,16 +65,26 @@ pub fn install() -> Result<(), CommandError<'static>> {
     rewrite(&settings_path()?, |settings| add(settings, &command))
 }
 
+pub fn found() -> Result<Found, CommandError<'static>> {
+    let edited = edit(&settings_path()?, without_ours)?;
+    Ok(Found {
+        settings: edited.map(|edited| edited.path),
+        store: store_path(env::var_os(RUNTIME_VARIABLE)).filter(|path| path.exists()),
+    })
+}
+
 pub fn uninstall() -> Result<(), CommandError<'static>> {
-    rewrite(&settings_path()?, |settings| {
-        remove(settings);
-        Ok(())
-    })?;
+    rewrite(&settings_path()?, without_ours)?;
     match store_path(env::var_os(RUNTIME_VARIABLE)) {
         Some(path) => ClaudeStore::remove(&path)
             .map_err(|error| CommandError::ClaudeStoreUnremoved { path, error }),
         None => Ok(()),
     }
+}
+
+fn without_ours(settings: &mut Map<String, Value>) -> Result<(), Problem> {
+    remove(settings);
+    Ok(())
 }
 
 fn settings_path() -> Result<PathBuf, CommandError<'static>> {
@@ -99,8 +120,18 @@ fn installed(path: Option<OsString>) -> bool {
 
 fn rewrite(
     path: &Path,
-    edit: impl FnOnce(&mut Map<String, Value>) -> Result<(), Problem>,
+    change: impl FnOnce(&mut Map<String, Value>) -> Result<(), Problem>,
 ) -> Result<(), CommandError<'static>> {
+    match edit(path, change)? {
+        Some(edited) => write(&edited.path, &edited.text, edited.mode),
+        None => Ok(()),
+    }
+}
+
+fn edit(
+    path: &Path,
+    change: impl FnOnce(&mut Map<String, Value>) -> Result<(), Problem>,
+) -> Result<Option<Edited>, CommandError<'static>> {
     let unreadable = |error| CommandError::ClaudeSettingsUnreadable {
         path: path.to_path_buf(),
         error,
@@ -122,18 +153,17 @@ fn rewrite(
         None => Map::new(),
     };
     let before = settings.clone();
-    edit(&mut settings).map_err(|problem| match problem {
+    change(&mut settings).map_err(|problem| match problem {
         Problem::StatusLine => CommandError::ClaudeStatusLineTaken {
             path: target.clone(),
         },
         Problem::Shape(problem) => broken(problem),
     })?;
-    if settings == before {
-        return Ok(());
-    }
-    let mode = old.map_or(NEW_MODE, |(_, mode)| mode);
-    let text = format!("{:#}\n", Value::Object(settings));
-    write(&target, &text, mode)
+    Ok((settings != before).then(|| Edited {
+        path: target,
+        text: format!("{:#}\n", Value::Object(settings)),
+        mode: old.map_or(NEW_MODE, |(_, mode)| mode),
+    }))
 }
 
 fn read(path: &Path) -> io::Result<Option<(PathBuf, Vec<u8>, u32)>> {

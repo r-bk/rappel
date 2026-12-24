@@ -20,7 +20,7 @@ only when it is absolute, and `~/.claude` otherwise, as for Claude Code.
 | ---------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------- |
 | `<config>/sessions/<pid>.json`           | Claude Code              | reads it for the resume and for the cards                                                   |
 | `<config>/projects/<project>/<id>.jsonl` | Claude Code              | checks that it exists before a resume                                                       |
-| `<config>/settings.json`                 | the user and Claude Code | `rappel claude install` and `uninstall` change it                                           |
+| `<config>/settings.json`                 | the user and Claude Code | `rappel claude install` and `uninstall` change it, `rappel uninstall --dry-run` reads it    |
 | `$XDG_RUNTIME_DIR/rappel/claude.db`      | `rappel claude report`   | the system monitor reads it for the cards, and removes the subagents of sessions that ended |
 
 Claude Code documents neither the sessions files nor their format; the

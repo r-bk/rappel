@@ -71,6 +71,8 @@ pub enum Command {
     Uninstall {
         #[arg(long, help = "Remove config.kdl and its directory too")]
         purge: bool,
+        #[arg(long, help = "Print what the uninstall removes and change nothing")]
+        dry_run: bool,
     },
 }
 
@@ -337,7 +339,7 @@ mod tests {
     // Simulates the command of a release, whose script runs rappel
     // install, one that installs an older release over a newer one, one
     // that runs over ssh, and users who remove rappel, without their
-    // settings and with them.
+    // settings and with them, or who first look at what goes.
     #[test]
     fn reads_the_install_commands() {
         let install = |allow_downgrade, unattended| Command::Install {
@@ -350,9 +352,14 @@ mod tests {
             install(true, false)
         );
         assert_eq!(command(&["install", "--unattended"]), install(false, true));
-        let uninstall = |purge| Command::Uninstall { purge };
-        assert_eq!(command(&["uninstall"]), uninstall(false));
-        assert_eq!(command(&["uninstall", "--purge"]), uninstall(true));
+        let uninstall = |purge, dry_run| Command::Uninstall { purge, dry_run };
+        assert_eq!(command(&["uninstall"]), uninstall(false, false));
+        assert_eq!(command(&["uninstall", "--purge"]), uninstall(true, false));
+        assert_eq!(command(&["uninstall", "--dry-run"]), uninstall(false, true));
+        assert_eq!(
+            command(&["uninstall", "--dry-run", "--purge"]),
+            uninstall(true, true)
+        );
     }
 
     // Exercises the commands that print the version and the information

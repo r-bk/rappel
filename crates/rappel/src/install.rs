@@ -171,7 +171,7 @@ fn path_note(bin: &Path, binary: &Path, path: Option<OsString>, new: bool) -> Op
     })
 }
 
-pub fn uninstall(purge: bool) -> Result<(), CommandError<'static>> {
+pub fn uninstall(purge: bool, dry_run: bool) -> Result<(), CommandError<'static>> {
     let places = Places::from_env()?;
     let config = rappel_config::path().filter(|_| purge);
     let settings = config.as_deref().map(Found::settings).unwrap_or_default();
@@ -181,16 +181,21 @@ pub fn uninstall(purge: bool) -> Result<(), CommandError<'static>> {
     {
         eprintln!("rappel: {} holds other files, so it stays", dir.display());
     }
-    if places.unit().is_file() {
+    let found = places.found();
+    let enabled = places.unit().is_file();
+    if dry_run {
+        return preview(enabled, found.paths().chain(settings.paths()));
+    }
+    if enabled {
         systemctl(&["disable", UNIT_NAME])?;
     }
     if let Err(error) = claude::settings::uninstall() {
-        eprintln!("rappel: {error}, so the settings of Claude Code may still name rappel");
+        keeps_claude_settings(&error);
     }
     let named = |path: &Path| {
         let _ = crate::print(&format!("removed {}\n", path.display()));
     };
-    remove(&places, places.found(), named)?;
+    remove(&places, found, named)?;
     let purged = settings.remove(named);
     systemctl(&["daemon-reload"])?;
     eprintln!(
@@ -198,6 +203,35 @@ pub fn uninstall(purge: bool) -> Result<(), CommandError<'static>> {
          `systemctl --user stop {UNIT_NAME}`"
     );
     purged.map(drop)
+}
+
+fn preview<'a>(
+    enabled: bool,
+    paths: impl Iterator<Item = &'a PathBuf>,
+) -> Result<(), CommandError<'static>> {
+    let mut steps = Vec::new();
+    if enabled {
+        steps.push(format!("disable {UNIT_NAME}"));
+    }
+    match claude::settings::found() {
+        Ok(found) => {
+            steps.extend(found.settings.map(|path| {
+                format!(
+                    "remove the hooks and the status line of rappel from {}",
+                    path.display()
+                )
+            }));
+            steps.extend(found.store.map(|path| format!("remove {}", path.display())));
+        }
+        Err(error) => keeps_claude_settings(&error),
+    }
+    steps.extend(paths.map(|path| format!("remove {}", path.display())));
+    let text: String = steps.iter().map(|step| format!("would {step}\n")).collect();
+    crate::print(&text)
+}
+
+fn keeps_claude_settings(error: &CommandError<'static>) {
+    eprintln!("rappel: {error}, so the settings of Claude Code may still name rappel");
 }
 
 impl Places {
