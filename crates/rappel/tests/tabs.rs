@@ -1037,6 +1037,50 @@ fn resumes_the_claude_code_session_of_a_restored_split_pane() {
     assert_eq!(sessions(), kept);
 }
 
+// Exercises the shell-integration setting, on GNOME Shell.
+// Simulates a user of bash with a ~/.bashrc of their own, who turns the
+// setting off while rappel runs and opens another tab.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn loads_the_shell_integration_until_it_is_off() {
+    logs();
+    let mut session = session(1);
+    let home = session.dir().join("home");
+    let log = home.join("loaded");
+    // The ~/.bashrc holds a command that tells whether ssh is the function
+    // of the integration.
+    let bashrc = "loaded() { [[ $(type -t ssh) == function ]]; echo $? >>~/loaded; }\n";
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join(".bashrc"), bashrc).unwrap();
+    let mut tabs = Tabs::start(&mut session, &[("SHELL", "/bin/bash".into())]);
+    let ask = |session: &mut Session, answers: &str| {
+        type_text(session, "loaded\n");
+        session
+            .wait_for("the shell to answer", |_| {
+                let text = fs::read_to_string(&log).unwrap_or_default();
+                Ok((text.len() >= answers.len()).then_some(text))
+            })
+            .unwrap()
+    };
+    // The first tab has it, after the ~/.bashrc.
+    assert_eq!(ask(&mut session, "0\n"), "0\n");
+    // Turn it off, and wait for rappel to read the file.
+    configure(&session, "shell-integration #false\n");
+    session
+        .wait_for("rappel to read the file", |session| {
+            Ok(logged(
+                session.dir(),
+                "rappel reads its settings again from this file",
+            )
+            .then_some(()))
+        })
+        .unwrap();
+    // A new tab starts bash as it is.
+    chord(&session, &[KEY_LEFTCTRL, KEY_LEFTSHIFT], KEY_T);
+    tabs.wait_for_shells(&mut session, 2);
+    assert_eq!(ask(&mut session, "0\n1\n"), "0\n1\n");
+}
+
 // Exercises the resume of a program through OSC 7577 after a restart, on
 // GNOME Shell.
 // Simulates a user who turns resume-programs-on-start on and runs a

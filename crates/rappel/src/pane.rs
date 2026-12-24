@@ -14,13 +14,15 @@ use crate::{
     claude,
     io::{self, Grid, Io},
     marks::Marks,
-    resume::Records,
+    resume::{self, Records},
+    shell,
 };
 
 #[derive(Clone, Copy)]
 pub struct Launch<'a> {
     pub term: &'a str,
     pub programs: bool,
+    pub integration: bool,
 }
 
 pub struct Pane {
@@ -56,7 +58,12 @@ impl Pane {
         terminal.set_resume_reports(records.is_some());
         let size = io::pty_size(&terminal, grid.cell);
         let token = records.as_ref().map(Records::token);
-        let shell = Shell::spawn(std::env::vars_os(), size, dir, launch.term, token, &[])?;
+        let mut env = std::env::vars_os().collect();
+        let args = match launch.integration {
+            true => shell::integrate(&mut env, resume::files_dir().as_deref()),
+            false => Vec::new(),
+        };
+        let shell = Shell::spawn(env, size, dir, launch.term, token, &args)?;
         let pid = shell.pid();
         if let Some(records) = &mut records {
             records.set_shell(pid);

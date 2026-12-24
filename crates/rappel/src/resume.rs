@@ -582,7 +582,7 @@ pub fn run(file: &Path) -> Result<(), CommandError<'_>> {
     .into()
 }
 
-fn files_dir() -> Option<PathBuf> {
+pub fn files_dir() -> Option<PathBuf> {
     let runtime = PathBuf::from(std::env::var_os(RUNTIME_VARIABLE)?);
     runtime.is_absolute().then(|| runtime.join(FILES))
 }
