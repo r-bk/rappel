@@ -186,14 +186,16 @@ carries a script that fetches it.
      in `PATH` that serves the packed files, and expects the refusal of
      the runner, which has no GNOME Shell. The refusal comes from
      `rappel install`, so the fetch, the sum, the unpacking and
-     `rappel version` of the script all ran. It then runs the script on a
-     damaged archive and expects the refusal of the sum.
+     `rappel version` of the script all ran. It expects no drawing in
+     that log, and one from a second run in a terminal. It then runs the
+     script on a damaged archive and expects the refusal of the sum.
 4. **`release/install.sh`**, a POSIX shell script, which the check lints
    with shellcheck. Its work is a function that its last line calls. The
    script of the repository names no release and stops; the workflow
    writes the tag into the copy that it publishes.
    It stops unless it runs on x86_64 Linux and as a user
-   other than root, fetches the archive and the sums of its own release
+   other than root, draws rappel's name when stderr is a terminal, so that
+   a log stays plain, fetches the archive and the sums of its own release
    with `curl` or `wget`, checks the sum, and unpacks the archive into a
    temporary directory that it removes at the end, on Ctrl-C too. It
    passes over the `curl` of snap. Given
