@@ -13,8 +13,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `notify-on-command-done` need. Your own startup files are read first
   and stay as they are. The line with `rappel shell-integration` in
   `~/.bashrc` or `~/.zshrc` is no longer needed. If you keep it, it also
-  covers a shell that you start inside another. To turn the integration
-  off:
+  covers a shell that you start inside another. zsh still needs it when
+  `/etc/zshenv` or `/etc/zsh/zshenv` names `ZDOTDIR` and your session does
+  not set it, since rappel then starts zsh as it is.
+
+  To turn the integration off, remove that line if you have it, and set:
 
   ```kdl
   shell-integration #false
