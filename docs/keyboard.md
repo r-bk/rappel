@@ -567,6 +567,7 @@ rappel keeps the keys of its bindings for itself (`KeyMap` in
 | Ctrl+Shift+C         | `copy`                           | copy the selection to the clipboard                                         |
 | Ctrl+Shift+L         | `copy-last-output`               | copy the output of the last command that printed text                       |
 | Ctrl+Shift+V         | `paste`                          | paste the clipboard                                                         |
+| Shift+Insert         | `paste-selection`                | paste the primary selection, the text selected last with the mouse          |
 | Ctrl+Shift+T         | `new-tab`                        | open a tab                                                                  |
 | Ctrl+Shift+W         | `close-tab`                      | close the tab                                                               |
 | Ctrl+Page Up         | `previous-tab`                   | switch to the previous tab                                                  |
@@ -610,7 +611,9 @@ marks with OSC 133 A, and the output of a command runs from where the
 shell sends OSC 133 C to where the next prompt starts, or to the cursor
 while the command runs (`docs/sequences.md`). `copy-last-output` copies
 it to the clipboard without the blank rows at its end, and does nothing
-when no command printed text.
+when no command printed text. `paste-selection` pastes what a middle click
+pastes, also while the desktop turns the middle click off
+(`gtk-enable-primary-paste`), and never the clipboard.
 
 The `keys` group of `config.kdl` changes the bindings:
 
@@ -690,8 +693,9 @@ expressions, the letters that Ptyxis underlines in the names of these
 options
 ([ptyxis-find-bar.ui](https://gitlab.gnome.org/chergert/ptyxis/-/blob/50.1/src/ptyxis-find-bar.ui#L95-L111)),
 and Escape closes the field. A key bound to `paste` pastes the first line
-of the clipboard into the field. The key that closes the field keeps its
-repeats and its release from the shell.
+of the clipboard into the field, and one bound to `paste-selection` the
+first line of the primary selection. The key that closes the field keeps
+its repeats and its release from the shell.
 
 While quick pick shows its labels, every key goes to it as well
 (`Picker::key` in `crates/rappel/src/pick.rs`). A letter matches a label

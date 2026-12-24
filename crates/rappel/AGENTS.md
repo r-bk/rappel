@@ -450,7 +450,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   characters. While a search runs,
   the main loop runs a batch of it on each pass, with a deadline of now so
   that it waits for no event. Every key goes to the field, and a key bound
-  to `paste` pastes the first line of the clipboard into it. A click on a
+  to `paste` pastes the first line of the clipboard into it, and one bound
+  to `paste-selection` that of the primary selection. A click on a
   toggle switches its option, and one on the up or the down button goes
   to the older or the newer match, as Enter and Shift+Enter do. A press
   outside the field closes it and reaches nothing else, while the wheel
