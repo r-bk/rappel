@@ -23,10 +23,11 @@ const KEYS: &str = "a key, such as \"Ctrl+Shift+T\"";
 const UNBOUND: &str = "a key, such as \"Ctrl+Shift+T\", or \"all\"";
 const ACTION: &str = "bind takes one action in its block, such as { new-tab }";
 const PLACES: RangeInclusive<i64> = 1..=99;
-const ACTIONS: [(&str, Binding); 31] = [
+const ACTIONS: [(&str, Binding); 32] = [
     ("copy", Binding::Copy),
     ("copy-last-output", Binding::CopyLastOutput),
     ("paste", Binding::Paste),
+    ("paste-selection", Binding::PasteSelection),
     ("new-tab", Binding::NewTab),
     ("close-tab", Binding::CloseTab),
     ("previous-tab", Binding::PreviousTab),
@@ -56,10 +57,11 @@ const ACTIONS: [(&str, Binding); 31] = [
     ("next-tab-that-needs-you", Binding::NextTabThatNeedsYou),
     ("toggle-system-monitor", Binding::ToggleSystemMonitor),
 ];
-const DEFAULTS: [(&str, Binding); 40] = [
+const DEFAULTS: [(&str, Binding); 41] = [
     ("Ctrl+Shift+C", Binding::Copy),
     ("Ctrl+Shift+L", Binding::CopyLastOutput),
     ("Ctrl+Shift+V", Binding::Paste),
+    ("Shift+Insert", Binding::PasteSelection),
     ("Ctrl+Shift+T", Binding::NewTab),
     ("Ctrl+Shift+W", Binding::CloseTab),
     ("Ctrl+Page_Up", Binding::PreviousTab),
@@ -104,6 +106,7 @@ pub enum Binding {
     Copy,
     CopyLastOutput,
     Paste,
+    PasteSelection,
     NewTab,
     CloseTab,
     PreviousTab,
@@ -555,6 +558,22 @@ mod tests {
         assert_eq!(binding(&key(c, Mods::CTRL, Some('c'))), None);
         // Other letters go to the shell too.
         assert_eq!(binding(&key(Key::Char('y'), both, Some('y'))), None);
+    }
+
+    // Exercises the key that pastes the selection.
+    // Simulates Shift+Insert, with Num Lock on, and Insert alone and with
+    // other modifiers, which goes to the shell.
+    #[test]
+    fn pastes_the_selection_on_shift_insert() {
+        let insert = |mods| binding(&key(Key::Insert, mods, None));
+        // Shift+Insert pastes the selection, and Num Lock changes nothing.
+        assert_eq!(insert(Mods::SHIFT), Some(Binding::PasteSelection));
+        let locked = Mods::SHIFT | Mods::NUM_LOCK;
+        assert_eq!(insert(locked), Some(Binding::PasteSelection));
+        // Insert alone, with Ctrl, or with Ctrl and Shift goes to the shell.
+        assert_eq!(insert(Mods::default()), None);
+        assert_eq!(insert(Mods::CTRL), None);
+        assert_eq!(insert(Mods::CTRL | Mods::SHIFT), None);
     }
 
     // Exercises the comment above the keys group of the text that

@@ -18,6 +18,7 @@ use rappel_harness::{Client, Error, Frame, Session};
 use rappel_text::RasterKind;
 use rappel_ui::{FontSpec, Fonts, TabBarView};
 
+const KEY_ESC: u32 = 1;
 const KEY_E: u32 = 18;
 const KEY_P: u32 = 25;
 const KEY_ENTER: u32 = 28;
@@ -43,6 +44,7 @@ const KEY_LEFTALT: u32 = 56;
 const KEY_F4: u32 = 62;
 const KEY_HOME: u32 = 102;
 const KEY_END: u32 = 107;
+const KEY_INSERT: u32 = 110;
 const LEAVE_TIME: Duration = Duration::from_secs(1);
 const QUICK_EXIT: Duration = Duration::from_secs(1);
 const BTN_LEFT: u32 = 0x110;
@@ -806,6 +808,59 @@ fn pastes_the_selection_with_a_middle_click() {
     // pressed right after a paste can reach the shell before the text.
     session.hold_button(BTN_MIDDLE).unwrap();
     session.release_button(BTN_MIDDLE).unwrap();
+    wait_for_text(&mut session, &mut rappel, &points, 10..11, 2);
+    session.press_key(KEY_ENTER).unwrap();
+    wait_for_band(&mut session, &mut rappel, &points, background());
+}
+
+// Exercises the key that pastes the primary selection on GNOME Shell,
+// where `gtk-enable-primary-paste` is off, into the search field and into
+// the shell.
+// Simulates a user who copies a text in another program, echoes the name
+// of the sample script and double-clicks it, which leaves the copied text
+// on the clipboard; then finds the name with Shift+Insert in the search
+// field, and pastes it with Shift+Insert as a command.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn pastes_the_selection_with_shift_insert() {
+    logs();
+    let mut session = session(1);
+    // Pick the blue accent, whose cursor color the theme of the test
+    // takes.
+    session
+        .set_setting("org.gnome.desktop.interface", "accent-color", "blue")
+        .unwrap();
+    let points = points(&session);
+    let mut rappel = start_shell(&mut session, &points);
+    // Another client copies a text that the screen does not show.
+    session.set_clipboard("other").unwrap();
+    // Print the name of the script in the second row, and select it.
+    type_text(&session, "echo sample.sh\n");
+    wait_for_text(&mut session, &mut rappel, &points, 0..9, 1);
+    double_click(&session, middle_of(&points, 1, 1));
+    // Shift+Insert pastes the name into the search field, which marks it in
+    // the second row with the color of the cursor.
+    press_with_ctrl_shift(&session, key('f'));
+    press_with_shift(&session, KEY_INSERT);
+    let cursor = theme().cursor;
+    let marked = [cursor.r, cursor.g, cursor.b];
+    let name = cells(&points, 0..9, 1);
+    session
+        .wait_for("the name marked", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let pixels = crop(&session.frame()?, name);
+            Ok(pixels
+                .iter()
+                .any(|&pixel| close(pixel, marked))
+                .then_some(()))
+        })
+        .unwrap();
+    // Escape closes the field. Shift+Insert pastes the name after the
+    // prompt of the third row, and Enter runs it once its last letter shows
+    // in the eleventh cell. A key pressed right after a paste can reach the
+    // shell before the text.
+    session.press_key(KEY_ESC).unwrap();
+    press_with_shift(&session, KEY_INSERT);
     wait_for_text(&mut session, &mut rappel, &points, 10..11, 2);
     session.press_key(KEY_ENTER).unwrap();
     wait_for_band(&mut session, &mut rappel, &points, background());

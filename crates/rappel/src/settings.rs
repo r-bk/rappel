@@ -249,6 +249,7 @@ keys {
     bind "Ctrl+Shift+C" { copy }
     bind "Ctrl+Shift+L" { copy-last-output }
     bind "Ctrl+Shift+V" { paste }
+    bind "Shift+Insert" { paste-selection }
     bind "Ctrl+Shift+T" { new-tab }
     bind "Ctrl+Shift+W" { close-tab }
     bind "Ctrl+Page_Up" { previous-tab }

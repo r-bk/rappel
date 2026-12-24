@@ -1101,6 +1101,9 @@ fn run(
                             (Some(Taken::Bound(Binding::Paste)), _) => {
                                 platform.paste(Selection::Clipboard);
                             }
+                            (Some(Taken::Bound(Binding::PasteSelection)), _) => {
+                                platform.paste(Selection::Primary);
+                            }
                             (_, Some(key)) => {
                                 finder.key(key, &event.text, &tabs);
                                 if !finder.is_open() {
@@ -1260,6 +1263,7 @@ fn run(
                                 }
                             }
                             Binding::Paste => platform.paste(Selection::Clipboard),
+                            Binding::PasteSelection => platform.paste(Selection::Primary),
                             Binding::NewTab => actions.push(TabAction::New),
                             Binding::CloseTab => actions.push(TabAction::Close {
                                 index: active,
