@@ -13,7 +13,8 @@ use std::{
 use flate2::read::ZlibDecoder;
 use tiff::{
     ColorType,
-    decoder::{Decoder as TiffDecoder, DecodingResult, Limits as TiffLimits},
+    decoder::{ChunkType, Decoder as TiffDecoder, DecodingResult, Limits as TiffLimits},
+    tags::{CompressionMethod, Tag},
 };
 use zune_jpeg::{
     JpegDecoder,
@@ -484,6 +485,7 @@ fn decode_tiff(data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, &'static
         ColorType::RGBA(8 | 16) => 4,
         _ => return Err(NO_DECODE),
     };
+    check_jpegs(&mut decoder, data).ok_or(NO_DECODE)?;
     let samples = match decoder.read_image().map_err(|_| NO_DECODE)? {
         DecodingResult::U8(samples) => samples,
         DecodingResult::U16(samples) => samples.iter().map(|sample| (sample >> 8) as u8).collect(),
@@ -495,6 +497,58 @@ fn decode_tiff(data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, &'static
         return Err(NO_DECODE);
     }
     Ok(rgba(samples, channels, area))
+}
+
+fn check_jpegs(decoder: &mut TiffDecoder<Cursor<&[u8]>>, data: &[u8]) -> Option<()> {
+    let compression = match decoder.find_tag(Tag::Compression).ok()? {
+        Some(value) => value.into_u16().ok()?,
+        None => return Some(()),
+    };
+    if compression != CompressionMethod::ModernJPEG.to_u16() {
+        return Some(());
+    }
+    let tables = match decoder.find_tag(Tag::JPEGTables).ok()? {
+        Some(value) => Some(value.into_u8_vec().ok()?),
+        None => None,
+    };
+    let (offsets, lengths) = match decoder.get_chunk_type() {
+        ChunkType::Strip => (Tag::StripOffsets, Tag::StripByteCounts),
+        ChunkType::Tile => (Tag::TileOffsets, Tag::TileByteCounts),
+    };
+    let offsets = decoder.get_tag_u64_vec(offsets).ok()?;
+    let lengths = decoder.get_tag_u64_vec(lengths).ok()?;
+    let (max_width, max_height) = decoder.chunk_dimensions();
+    let jpegs: Vec<&[u8]> = offsets
+        .into_iter()
+        .zip(lengths)
+        .map(|(offset, length)| {
+            let jpeg = data.get(usize::try_from(offset).ok()?..)?;
+            Some(&jpeg[..jpeg.len().min(usize::try_from(length).ok()?)])
+        })
+        .collect::<Option<_>>()?;
+    let shared = tables.as_ref().map_or(0, Vec::len);
+    if jpegs.iter().map(|jpeg| shared + jpeg.len()).sum::<usize>() > QUOTA {
+        return None;
+    }
+    let mut pixels = 0;
+    for jpeg in jpegs {
+        let (width, height) = match &tables {
+            Some(tables) => {
+                let tables = &tables[..tables.len().checked_sub(2)?];
+                jpeg_size(&[tables, jpeg.get(2..)?].concat())?
+            }
+            None => jpeg_size(jpeg)?,
+        };
+        if !(1..=max_width).contains(&width) || !(1..=max_height).contains(&height) {
+            return None;
+        }
+        let size = width as usize * height as usize * 4;
+        pixels += size;
+        if size > QUOTA || pixels > 4 * QUOTA {
+            return None;
+        }
+    }
+    Some(())
 }
 
 fn sniff(data: &[u8]) -> Option<(Format, u32, u32)> {

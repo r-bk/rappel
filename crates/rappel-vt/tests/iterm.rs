@@ -4,7 +4,10 @@ use std::io::Cursor;
 
 use common::{base64, png, png_of};
 use rappel_vt::{ImageRect, Snapshot, Terminal};
-use tiff::encoder::{TiffEncoder, colortype};
+use tiff::{
+    encoder::{TiffEncoder, colortype},
+    tags::{CompressionMethod, PhotometricInterpretation, Tag},
+};
 
 fn file(args: &str, data: &[u8]) -> String {
     format!("\x1b]1337;File={args}:{}\x07", base64(data))
@@ -51,6 +54,89 @@ where
     let mut encoder = TiffEncoder::new(&mut bytes).unwrap();
     encoder.write_image::<C>(width, height, data).unwrap();
     bytes.into_inner()
+}
+
+fn sized_jpeg(width: u16, height: u16) -> Vec<u8> {
+    let mut jpeg = include_bytes!("fixtures/red.jpg").to_vec();
+    let frame = jpeg.windows(2).position(|pair| pair == [0xff, 0xc0]);
+    let at = frame.unwrap() + 5;
+    jpeg[at..at + 2].copy_from_slice(&height.to_be_bytes());
+    jpeg[at + 2..at + 4].copy_from_slice(&width.to_be_bytes());
+    jpeg
+}
+
+fn split_tables(jpeg: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let (mut tables, mut rest) = (vec![0xff, 0xd8], vec![0xff, 0xd8]);
+    let mut at = 2;
+    loop {
+        let marker = jpeg[at + 1];
+        if marker == 0xda {
+            rest.extend(&jpeg[at..]);
+            tables.extend([0xff, 0xd9]);
+            return (tables, rest);
+        }
+        let end = at + 2 + usize::from(u16::from_be_bytes([jpeg[at + 2], jpeg[at + 3]]));
+        match marker {
+            0xdb | 0xc4 => tables.extend(&jpeg[at..end]),
+            _ => rest.extend(&jpeg[at..end]),
+        }
+        at = end;
+    }
+}
+
+struct Tiff<'a> {
+    size: (u32, u32),
+    samples: u16,
+    compression: CompressionMethod,
+    tile: Option<(u32, u32)>,
+    rows: u32,
+    tables: Option<&'a [u8]>,
+    parts: &'a [Vec<u8>],
+    copies: usize,
+}
+
+impl Tiff<'_> {
+    fn bytes(&self) -> Vec<u8> {
+        let mut bytes = Cursor::new(Vec::new());
+        let mut encoder = TiffEncoder::new(&mut bytes).unwrap();
+        let mut dir = encoder.image_directory().unwrap();
+        let mut offsets = Vec::new();
+        let mut lengths = Vec::new();
+        for part in self.parts {
+            let offset = dir.write_data(&part[..]).unwrap() as u32;
+            offsets.extend(vec![offset; self.copies]);
+            lengths.extend(vec![part.len() as u32; self.copies]);
+        }
+        dir.write_tag(Tag::ImageWidth, self.size.0).unwrap();
+        dir.write_tag(Tag::ImageLength, self.size.1).unwrap();
+        dir.write_tag(Tag::BitsPerSample, 8_u16).unwrap();
+        dir.write_tag(Tag::SamplesPerPixel, self.samples).unwrap();
+        let extra = vec![0_u16; usize::from(self.samples) - 3];
+        if !extra.is_empty() {
+            dir.write_tag(Tag::ExtraSamples, &extra[..]).unwrap();
+        }
+        dir.write_tag(Tag::Compression, self.compression).unwrap();
+        dir.write_tag(
+            Tag::PhotometricInterpretation,
+            PhotometricInterpretation::RGB,
+        )
+        .unwrap();
+        if let Some(tables) = self.tables {
+            dir.write_tag(Tag::JPEGTables, tables).unwrap();
+        }
+        if let Some((width, height)) = self.tile {
+            dir.write_tag(Tag::TileWidth, width).unwrap();
+            dir.write_tag(Tag::TileLength, height).unwrap();
+            dir.write_tag(Tag::TileOffsets, &offsets[..]).unwrap();
+            dir.write_tag(Tag::TileByteCounts, &lengths[..]).unwrap();
+        } else {
+            dir.write_tag(Tag::RowsPerStrip, self.rows).unwrap();
+            dir.write_tag(Tag::StripOffsets, &offsets[..]).unwrap();
+            dir.write_tag(Tag::StripByteCounts, &lengths[..]).unwrap();
+        }
+        dir.finish().unwrap();
+        bytes.into_inner()
+    }
 }
 
 fn screen(cols: u16, rows: u16) -> Terminal {
@@ -375,6 +461,107 @@ fn jpeg_gif_and_tiff_decode() {
     // A CMYK TIFF takes its cells but does not decode.
     let (shown, _) = show(&tiff::<colortype::CMYK8>(1, 1, &[0, 255, 255, 0]));
     assert!(shown.is_empty());
+}
+
+const STRIP: Tiff = Tiff {
+    size: (16, 8),
+    samples: 3,
+    compression: CompressionMethod::ModernJPEG,
+    tile: None,
+    rows: 8,
+    tables: None,
+    parts: &[],
+    copies: 1,
+};
+
+fn shows(tiff: &Tiff) -> bool {
+    let mut term = screen(20, 10);
+    term.advance(file("inline=1", &tiff.bytes()).as_bytes());
+    // The TIFF is taken for an image of the size that it claims.
+    assert_eq!(decode(&mut term), 1);
+    !cells(&mut term).is_empty()
+}
+
+// Exercises the sizes of the JPEGs in a TIFF: they show when each fits its
+// strip or tile, and the image is dropped before any of them decodes when
+// one is larger, when one passes the quota, or when all of them together
+// pass four times the quota or hold more data than it.
+// Simulates a scan in one strip, in tiles and with its tables apart, then a
+// crafted file that claims a small image while the JPEGs in it claim up to
+// hundreds of MiB of pixels, or whose tiles all point at one long JPEG.
+#[test]
+fn a_tiff_shows_only_jpegs_that_fit_it() {
+    // One strip with a JPEG of its size.
+    let jpeg = [sized_jpeg(16, 8)];
+    let strip = Tiff {
+        parts: &jpeg,
+        ..STRIP
+    };
+    assert!(shows(&strip));
+    // The last strip of an image, whose JPEG holds the rows of a whole one.
+    assert!(shows(&Tiff {
+        size: (16, 12),
+        copies: 2,
+        ..strip
+    }));
+    // A tile that passes the edges of the image.
+    assert!(shows(&Tiff {
+        size: (10, 5),
+        tile: Some((16, 8)),
+        ..strip
+    }));
+    // A strip whose JPEG takes its tables from the TIFF.
+    let (tables, rest) = split_tables(&jpeg[0]);
+    assert!(shows(&Tiff {
+        tables: Some(&tables),
+        parts: &[rest],
+        ..strip
+    }));
+    // A JPEG wider than its strip, a higher one, and one without a height.
+    for (width, height) in [(32, 8), (16, 16), (16, 0)] {
+        assert!(!shows(&Tiff {
+            parts: &[sized_jpeg(width, height)],
+            ..strip
+        }));
+    }
+    // A higher one that takes its tables from the TIFF.
+    let (tables, rest) = split_tables(&sized_jpeg(16, 16));
+    assert!(!shows(&Tiff {
+        tables: Some(&tables),
+        parts: &[rest],
+        ..strip
+    }));
+    // The second of two strips with a JPEG that is too high.
+    assert!(!shows(&Tiff {
+        size: (16, 16),
+        parts: &[sized_jpeg(16, 8), sized_jpeg(16, 16)],
+        ..strip
+    }));
+    // A JPEG that fits its tile, but passes the quota.
+    assert!(!shows(&Tiff {
+        tile: Some((8192, 8192)),
+        parts: &[sized_jpeg(8192, 8192)],
+        ..strip
+    }));
+    // Nine tiles of 61 MiB each, which pass four times the quota together.
+    assert!(!shows(&Tiff {
+        size: (9000, 1),
+        tile: Some((1000, 16_000)),
+        parts: &[sized_jpeg(1000, 16_000)],
+        copies: 9,
+        ..strip
+    }));
+    // 200 tiles that all hold the same JPEG, with 1 MiB of zeros between
+    // its first marker and the next one.
+    let mut long = jpeg[0].clone();
+    long.splice(2..2, vec![0; 1 << 20]);
+    assert!(!shows(&Tiff {
+        size: (3200, 8),
+        tile: Some((16, 8)),
+        parts: &[long],
+        copies: 200,
+        ..strip
+    }));
 }
 
 // Exercises the deletes of kitty's protocol: none of them reaches an

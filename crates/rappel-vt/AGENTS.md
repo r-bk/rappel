@@ -63,7 +63,9 @@ it.
   same way and keeps nothing but its reply. Until then `take_replies`
   holds back the replies that came after the image, so that they keep
   the order of the sequences. An image dropped in the meantime drops its
-  data and its reply, and its result is ignored.
+  data and its reply, and its result is ignored. No decoder runs on more
+  pixels than the quota holds: the `tiff` crate does not bound the JPEGs
+  in a TIFF, so `check_jpegs` reads their sizes first.
 - An image of iTerm2 is bound to its cells (`bound` on `Image`): it has
   no id, no command of kitty's protocol deletes it, and it goes with its
   last placement. So every path that drops placements goes through
