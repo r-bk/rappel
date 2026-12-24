@@ -263,6 +263,27 @@ This reverts commit 0123456789abcdef0123456789abcdef01234567.
 The fast path skipped C1 controls inside UTF-8 sequences.
 ```
 
+### Release tags
+
+The message of a release tag is the version alone, a blank line, and a
+list that sums up the section of the version in `CHANGELOG.md`:
+
+```text
+0.8.0
+
+- show the status of programs on their tabs
+- mark the tabs that run Claude Code
+```
+
+- Give each main change that a user notices one bullet. Small changes that
+  belong together share one.
+- Keep it short, like an executive summary: a bullet names the change and
+  leaves the details to `CHANGELOG.md`. It is one line of at most 72
+  characters, never wrapped.
+- Start a bullet with a lowercase verb in the imperative mood, and end it
+  without a period.
+- Write plain text, without Markdown such as headings, backticks or links.
+
 ### Dependabot
 
 The pull requests of Dependabot keep the branch, the title, the
@@ -478,7 +499,7 @@ so rebase it as any other branch, with the commit of Dependabot as it is.
   land together: `changelog: record <what changed>` and
   `changelog: seal <version>`.
 - A release is an annotated git tag named by its version, such as `0.1.0`,
-  on the commit that seals it. Pushing the tag runs
-  `.github/workflows/release.yml`, which builds the archive that
-  `install.sh` fetches and creates the GitHub release, with the section of
-  the version as its notes.
+  on the commit that seals it, with the message that the section Release
+  tags describes. Pushing the tag runs `.github/workflows/release.yml`,
+  which builds the archive that `install.sh` fetches and creates the
+  GitHub release, with the section of the version as its notes.
