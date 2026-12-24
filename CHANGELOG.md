@@ -3,6 +3,15 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- On GNOME 50, the GNOME of Ubuntu 26.04, naming a `monitor` in
+  `placement` filled that monitor with black around the band, and clicks
+  beside the band did not reach the windows there. The desktop now shows
+  around it, as on GNOME 51.
+
 ## [0.24.0] - 2026-12-24
 
 ### Changed
