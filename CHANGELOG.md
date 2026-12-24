@@ -7,22 +7,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- One command installs rappel without root and starts it, run in a
-  terminal of the GNOME session of the user who uses rappel:
+- One command installs rappel without root and starts it. Run it in a
+  terminal of the GNOME session where you use rappel:
   `wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh`,
   or the same with `curl -fsSL`. Run it again to update. With
   `sh -s -- --verify-attestation` in place of `sh`, it first checks with
-  `gh`, which must be logged in, that rappel's release workflow built the
-  archive.
+  `gh` that rappel's release workflow built the archive. That needs `gh`
+  2.68.0 or newer, logged in, and the one that Ubuntu 26.04 packages is
+  older.
 - `rappel install` installs the binary that runs it for the user who runs
   it, once it has checked that rappel supports the system, and
   `rappel uninstall` removes it again, with the hooks and the status line
   that rappel added to the settings of Claude Code. It refuses to replace
   a newer rappel unless given `--allow-downgrade`, which the command takes
-  as `sh -s -- --allow-downgrade` in place of `sh`. Outside a GNOME
-  session on Wayland, such as over ssh or from a script, it installs only
-  when given `--unattended`, as in `sh -s -- --unattended`, and rappel
-  starts at the next login.
+  as `sh -s -- --allow-downgrade` in place of `sh`. Outside a graphical
+  session, such as over ssh or from a script, it installs only when given
+  `--unattended`, as in `sh -s -- --unattended`, and rappel starts at the
+  next login if it cannot start now. It refuses the session of another
+  desktop and an X11 session even then.
 
 ### Changed
 
