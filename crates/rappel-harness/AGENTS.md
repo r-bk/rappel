@@ -22,6 +22,12 @@ invariants add to it.
 - `org.gnome.Shell.Eval` and `--unsafe-mode` are private to GNOME Shell,
   and so are the members of `Main.layoutManager` that a session waits on
   when it starts. Check them again on every GNOME update.
+- GNOME Shell runs with `--force-animations`, since it turns animations off
+  on a machine without a GPU, such as a runner of the CI
+  ([main.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.1/js/ui/main.js#L1027-L1043)).
+  The setting
+  `enable-animations` still decides whether they run, and a session starts
+  with it off.
 - `activation_token` makes the token that a launch from the dock carries:
   a startup sequence of Mutter, stamped with the current time, which brings
   the focus only while no key press or click came after it.
