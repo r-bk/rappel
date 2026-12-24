@@ -282,8 +282,12 @@ fn stream(
         })
         .register()
         .map_err(pipewire_failed)?;
-    let format = video_format();
-    let mut params = [Pod::from_bytes(&format).ok_or(CAPTURE_FAILED)?];
+    let formats = [video_format(unlimited_rate()), video_format(any_rate())];
+    let [unlimited, limited] = &formats;
+    let mut params = [
+        Pod::from_bytes(unlimited).ok_or(CAPTURE_FAILED)?,
+        Pod::from_bytes(limited).ok_or(CAPTURE_FAILED)?,
+    ];
     stream
         .connect(
             spa::utils::Direction::Input,
@@ -399,7 +403,33 @@ fn header_meta() -> Vec<u8> {
     serialize(object)
 }
 
-fn video_format() -> Vec<u8> {
+fn unlimited_rate() -> spa::pod::Property {
+    spa::pod::property!(
+        spa::param::format::FormatProperties::VideoMaxFramerate,
+        Fraction,
+        spa::utils::Fraction { num: 0, denom: 1 }
+    )
+}
+
+fn any_rate() -> spa::pod::Property {
+    spa::pod::property!(
+        spa::param::format::FormatProperties::VideoMaxFramerate,
+        Choice,
+        Range,
+        Fraction,
+        spa::utils::Fraction {
+            num: 1000,
+            denom: 1
+        },
+        spa::utils::Fraction { num: 0, denom: 1 },
+        spa::utils::Fraction {
+            num: 1000,
+            denom: 1
+        }
+    )
+}
+
+fn video_format(max_rate: spa::pod::Property) -> Vec<u8> {
     let object = spa::pod::object!(
         spa::utils::SpaTypes::ObjectParamFormat,
         spa::param::ParamType::EnumFormat,
@@ -454,11 +484,7 @@ fn video_format() -> Vec<u8> {
                 denom: 1
             }
         ),
-        spa::pod::property!(
-            spa::param::format::FormatProperties::VideoMaxFramerate,
-            Fraction,
-            spa::utils::Fraction { num: 0, denom: 1 }
-        ),
+        max_rate,
     );
     serialize(object)
 }
