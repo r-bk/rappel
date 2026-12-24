@@ -769,13 +769,13 @@ version = \"2.8.3\"
     }
 
     // Exercises the choice of the files that shellcheck checks.
-    // Simulates the install script at the root, a script among the
+    // Simulates the install script in release/, a script among the
     // fixtures of a test, the bash script that rappel prints, and files of
     // other kinds.
     #[test]
     fn picks_the_shell_scripts_outside_fixtures() {
         let files: Vec<PathBuf> = [
-            "install.sh",
+            "release/install.sh",
             "crates/a/tests/fixtures/broken.sh",
             "crates/rappel/src/shell/rappel.bash",
             "docs/install.md",

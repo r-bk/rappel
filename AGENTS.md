@@ -25,11 +25,11 @@ architecture and the roadmap.
 | `.github/CODEOWNERS`            | the default owner of every file              |
 | `.github/workflows/check.yml`   | the CI, which runs `cargo xtask check`       |
 | `.github/workflows/release.yml` | the release, on a version tag                |
-| `about.toml`, `about.hbs`       | the licenses of the crates in a release      |
+| `release/about.*`               | the licenses of the crates in a release      |
+| `release/install.sh`            | the script that installs a release           |
 | `.github/dependabot.yml`        | weekly updates of the actions and the crates |
 | `README.md`                     | what rappel is and how to install it         |
 | `CHANGELOG.md`                  | what each release changes, for users         |
-| `install.sh`                    | the script that installs a release           |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
 in `crates/<name>/`. A crate gets its own `AGENTS.md` with its invariants
@@ -180,7 +180,7 @@ The title is `topic: subject`.
   | `docs`                                                                                                    | `docs/`, `AGENTS.md`, `CONTRIBUTING.md`                            |
   | `github`                                                                                                  | GitHub settings in `.github/`                                      |
   | `changelog`                                                                                               | `CHANGELOG.md`                                                     |
-  | `install`                                                                                                 | `install.sh`, the script that installs a release                   |
+  | `install`                                                                                                 | `release/install.sh`, the script that installs a release           |
 
 - A commit that changes no behaviour adds `coding:` as a second topic:
   `render: coding: extract atlas allocator`. Use it for extracting functions,
