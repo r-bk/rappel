@@ -84,6 +84,26 @@ when given `--verify-attestation`:
 wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh -s -- --verify-attestation
 ```
 
+### Check an installed rappel
+
+`SHA256SUMS` lists the files inside the archive too, and the install
+copies the binary as it is. To check an installed rappel against its
+release, run this with the version that you installed:
+
+```sh
+wget -nv -O- https://github.com/r-bk/rappel/releases/download/0.20.0/SHA256SUMS |
+  sed -n 's|  .*/rappel$|  .local/bin/rappel|p' | env -C ~ sha256sum -c
+```
+
+The signed statement covers every file that `SHA256SUMS` lists, so `gh`
+can check the binary as it checks the archive:
+
+```sh
+gh attestation verify ~/.local/bin/rappel -R r-bk/rappel \
+  --signer-workflow r-bk/rappel/.github/workflows/release.yml \
+  --source-ref refs/tags/0.20.0
+```
+
 ## Uninstall
 
 ```sh
