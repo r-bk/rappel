@@ -141,6 +141,8 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   code change in a commit of its own.
 - A step that needs an unmerged pull request is stacked on it with
   `gh stack`.
+- Agents use `gh` for all work on GitHub, such as pull requests, the CI and
+  releases, and no other GitHub integration, such as an MCP server.
 - Review your own pull request when you open it, and fold the fixes into the
   commits before asking anyone else to review. An agent leaves the review to
   a sub-agent that gets only the pull request number or branch name and
