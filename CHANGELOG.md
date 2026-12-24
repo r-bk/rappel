@@ -25,6 +25,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `--unattended`, as in `sh -s -- --unattended`, and rappel starts at the
   next login if it cannot start now. It refuses the session of another
   desktop and an X11 session even then.
+- `SHA256SUMS` of a release lists the archive, `install.sh` and each file
+  in the archive. To check an installed rappel against its release, run
+  this with the version that you installed in place of `<version>`:
+
+  ```sh
+  wget -nv -O- https://github.com/r-bk/rappel/releases/download/<version>/SHA256SUMS |
+    sed -n 's|  .*/rappel$|  .local/bin/rappel|p' | env -C ~ sha256sum -c
+  ```
 
 ### Changed
 
