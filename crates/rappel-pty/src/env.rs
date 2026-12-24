@@ -81,7 +81,7 @@ fn kept(name: &OsStr) -> bool {
         .any(|other| name == OsStr::new(other))
 }
 
-pub(crate) fn program(env: &[(OsString, OsString)]) -> PathBuf {
+pub fn program(env: &[(OsString, OsString)]) -> PathBuf {
     let shell = env
         .iter()
         .find(|(name, _)| name == "SHELL")

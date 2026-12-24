@@ -38,7 +38,7 @@ fn try_spawn_in(program: &str, vars: &[(&str, &str)], dir: Option<&Path>) -> Res
         vars.iter()
             .map(|&(name, value)| (name.into(), value.into())),
     );
-    Shell::spawn(env, SIZE, dir, "xterm-256color", None)
+    Shell::spawn(env, SIZE, dir, "xterm-256color", None, &[])
 }
 
 fn spawn_program(program: &str, vars: &[(&str, &str)]) -> Shell {
@@ -246,6 +246,18 @@ fn tells_the_program_it_runs() {
     // The program is SHELL as it is set.
     let shell = spawn_program("sh", &[]);
     assert_eq!(shell.program(), Path::new("sh"));
+}
+
+// Exercises the arguments of the shell. Simulates a shell that rappel
+// starts with an option of its own.
+#[test]
+fn starts_the_shell_with_arguments() {
+    let env: [(OsString, OsString); 1] = [("SHELL".into(), "/bin/sh".into())];
+    // Pass a command, whose text and result show that each argument
+    // reaches the shell whole.
+    let args = ["-c", "echo \"<$0>\"", "two words"].map(OsString::from);
+    let shell = Shell::spawn(env, SIZE, None, "xterm-256color", None, &args).unwrap();
+    expect(&shell, "<two words>");
 }
 
 // Exercises a read with nothing waiting. Simulates a program that prints

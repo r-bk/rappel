@@ -1050,6 +1050,7 @@ mod tests {
             None,
             "xterm-256color",
             None,
+            &[],
         )
         .unwrap();
         let (pid, user, binary) = (shell.pid(), geteuid().as_raw(), binary_of(shell.pid()));
