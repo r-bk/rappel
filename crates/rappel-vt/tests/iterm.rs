@@ -564,6 +564,39 @@ fn a_tiff_shows_only_jpegs_that_fit_it() {
     }));
 }
 
+// Exercises the limits on a row of a tile, which hold for every
+// compression: a tile of 10000 pixels a row and a pixel of 16 samples show,
+// and a TIFF that passes either is dropped.
+// Simulates an image with many bands, then a crafted file whose rows take
+// more memory than there is, which would end rappel.
+#[test]
+fn a_tiff_shows_only_tiles_of_a_bounded_row() {
+    let raw = |width: u32, samples: u16| {
+        shows(&Tiff {
+            size: (16, 1),
+            samples,
+            compression: CompressionMethod::None,
+            tile: Some((width, 1)),
+            parts: &[vec![255; width as usize * usize::from(samples)]],
+            ..STRIP
+        })
+    };
+    // The widest tile and the most samples that show.
+    assert!(raw(10_000, 3));
+    assert!(raw(16, 16));
+    // One pixel and one sample more.
+    assert!(!raw(10_001, 3));
+    assert!(!raw(16, 17));
+    // A row of 256 TiB in a file of 131 KB.
+    assert!(!shows(&Tiff {
+        size: (16, 16),
+        samples: u16::MAX,
+        tile: Some((u32::MAX - 15, 16)),
+        parts: &[sized_jpeg(16, 8)],
+        ..STRIP
+    }));
+}
+
 // Exercises the deletes of kitty's protocol: none of them reaches an
 // image of iTerm2, not even by a range of ids from 0, while ED 2 clears
 // it.
