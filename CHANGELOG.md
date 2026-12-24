@@ -28,6 +28,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dotfiles, only the link goes.
 - `rappel uninstall --dry-run` prints what an uninstall would remove, and
   changes nothing. Add `--purge` to see your settings in the list.
+- The install script draws rappel's name when it runs in a terminal.
 
 ### Changed
 
