@@ -174,7 +174,7 @@ The plan is done when:
   array, or to `precmd_functions` sends OSC 7 with `$PWD`, with `%`, `?`,
   `#` and the controls percent-encoded, and puts the marks back when a
   prompt theme wrote `PS1` or `PS0` again.
-- It does nothing in a shell that is not interactive, or whose `PS1`
+- It sends nothing in a shell that is not interactive, or whose `PS1`
   already holds `]133;`, nor in bash older than 5.1, where
   `PROMPT_COMMAND` cannot be an array ([bash-prompt-command]).
 - rappel sets `TERM_PROGRAM=rappel` in the environment of its shells, so

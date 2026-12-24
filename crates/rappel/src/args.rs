@@ -55,7 +55,7 @@ pub enum Command {
         #[arg(value_name = "SHELL", help = "The shell to print the script for")]
         shell: Shell,
     },
-    #[command(about = "Print the script that marks the prompts and commands of a shell")]
+    #[command(about = "Print the integration script of a shell")]
     ShellIntegration {
         #[arg(value_name = "SHELL", help = "The shell to print the script for")]
         shell: IntegratedShell,

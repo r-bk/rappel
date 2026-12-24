@@ -19,3 +19,9 @@ if [[ $- == *i* && $PS1 != *']133;'* ]] &&
     }
     PROMPT_COMMAND+=(__rappel_prompt)
 fi
+if [[ $- == *i* ]] && ! declare -F ssh >/dev/null; then
+    function ssh {
+        [[ ${TERM-} != xterm-rappel ]] || local -x TERM=xterm-256color
+        command ssh "$@"
+    }
+fi
