@@ -3,6 +3,15 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- While copy mode lasts, a yellow label in the tab bar says so, and that
+  `Esc` leaves it. `Ctrl+Shift+S` starts copy mode, and a terminal in it
+  takes no typing, which could look frozen. A click on the label leaves
+  copy mode too.
+
 ## [0.22.0] - 2026-12-24
 
 ### Changed
