@@ -196,8 +196,9 @@ system-monitor {
     // does nothing, and rappel runs no thread that samples for it.
     enabled #false
 
-    // #true shows the panel at start. It needs enabled #true.
-    show #false
+    // #true shows the panel at start, and #false leaves that to
+    // Ctrl+Shift+M. It needs enabled #true.
+    show #true
 
     // The cards and their order, from "cpu", "memory", "network", "disk",
     // "top", the programs that use the most CPU, memory or disk,

@@ -19,10 +19,10 @@ fn toggle(session: &Session) {
 
 // Exercises the room that the system monitor panel takes from the
 // terminal of the band, through its key and through a reload.
-// Simulates a user who turned the panel on in config.kdl and who, while
-// the band shows a shell that records each size of its terminal, shows
-// the panel with Ctrl+Shift+M and hides it again, then sets it in
-// config.kdl to show on the left of the terminal.
+// Simulates a user who turned the panel on in config.kdl, hidden at start,
+// and who, while the band shows a shell that records each size of its
+// terminal, shows the panel with Ctrl+Shift+M and hides it again, then sets
+// it in config.kdl to show on the left of the terminal.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn makes_room_for_the_system_monitor_panel() {
@@ -35,7 +35,7 @@ fn makes_room_for_the_system_monitor_panel() {
         ("SHELL", script.into()),
         ("SIZES", path.clone().into()),
     ];
-    configure(&session, "system-monitor enabled=#true\n");
+    configure(&session, "system-monitor enabled=#true show=#false\n");
     let mut rappel = start_with(&mut session, &[], vars);
     // The hidden start begins the shell at a grid estimated from the whole
     // monitor, and the first show gives it the grid of the band.
