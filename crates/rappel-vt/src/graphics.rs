@@ -503,10 +503,8 @@ fn sniff(data: &[u8]) -> Option<(Format, u32, u32)> {
         return Some((Format::Png, width, height));
     }
     if data.starts_with(b"\xff\xd8\xff") {
-        let mut decoder = JpegDecoder::new(Cursor::new(data));
-        decoder.decode_headers().ok()?;
-        let info = decoder.info()?;
-        return Some((Format::Jpeg, u32::from(info.width), u32::from(info.height)));
+        let (width, height) = jpeg_size(data)?;
+        return Some((Format::Jpeg, width, height));
     }
     if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
         let side = |at: usize| {
@@ -541,6 +539,13 @@ fn png_size(data: &[u8], compressed: bool) -> Option<(u32, u32)> {
     }
     let side = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
     Some((side(16), side(20)))
+}
+
+fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
+    let mut decoder = JpegDecoder::new(Cursor::new(data));
+    decoder.decode_headers().ok()?;
+    let info = decoder.info()?;
+    Some((u32::from(info.width), u32::from(info.height)))
 }
 
 struct Base64 {
