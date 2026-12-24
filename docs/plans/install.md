@@ -141,18 +141,17 @@ carries a script that fetches it.
    attests the files of the release and creates it.
    - It fails when the tag differs from the version in `Cargo.toml` or
      names a commit that is not on `main`.
-   - A pull request that changes the workflow, `install.sh`,
-     `about.toml`, `about.hbs`, `deny.toml` or `Cargo.lock` runs its build
-     job too.
+   - A pull request that changes the workflow, a file in `release/`,
+     `deny.toml` or `Cargo.lock` runs its build job too.
    - On `ubuntu-26.04` it builds `rappel` with `--locked --release`,
      without `SOURCE_DATE_EPOCH`, and prints the newest glibc symbol that
      the binary uses.
    - After the build, cargo-about writes the licenses of the normal and
      build dependencies of the `rappel` package, without the dev
      dependencies, outside the checkout, into `THIRD_PARTY_LICENSES.md`
-     through the template `about.hbs`. `about.toml` accepts the licenses
-     of `deny.toml`, MIT first, and leaves out rappel's own crates, which
-     `publish = false` makes private.
+     through the template `release/about.hbs`. `release/about.toml`
+     accepts the licenses of `deny.toml`, MIT first, and leaves out
+     rappel's own crates, which `publish = false` makes private.
    - It packs `rappel-<version>-x86_64-linux.tar.gz`: the binary,
      `LICENSE-MIT`, `LICENSE-APACHE`, `THIRD_PARTY_NOTICES.md` and the
      licenses of the crates. It writes the tag into a copy of
@@ -170,10 +169,10 @@ carries a script that fetches it.
      `rappel install`, so the fetch, the sum, the unpacking and
      `rappel version` of the script all ran. It then runs the script on a
      damaged archive and expects the refusal of the sum.
-4. **`install.sh`**, a POSIX shell script at the root of the repository,
-   which the check lints with shellcheck. Its work is a function that its
-   last line calls. The script of the repository names no release and
-   stops; the workflow writes the tag into the copy that it publishes.
+4. **`release/install.sh`**, a POSIX shell script, which the check lints
+   with shellcheck. Its work is a function that its last line calls. The
+   script of the repository names no release and stops; the workflow
+   writes the tag into the copy that it publishes.
    It stops unless it runs on x86_64 Linux and as a user
    other than root, fetches the archive and the sums of its own release
    with `curl` or `wget`, checks the sum, and unpacks the archive into a

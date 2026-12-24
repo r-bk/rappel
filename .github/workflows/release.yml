@@ -7,10 +7,8 @@ on:
     paths:
       - .github/workflows/release.yml
       - Cargo.lock
-      - about.hbs
-      - about.toml
       - deny.toml
-      - install.sh
+      - release/**
 
 permissions:
   contents: read
@@ -74,13 +72,13 @@ jobs:
           name="rappel-$VERSION-x86_64-linux"
           dist="$RUNNER_TEMP/dist"
           mkdir -p "$dist/$name"
-          cargo about generate --locked --fail -m crates/rappel/Cargo.toml -c about.toml \
-            -o "$dist/$name/THIRD_PARTY_LICENSES.md" about.hbs
+          cargo about generate --locked --fail -m crates/rappel/Cargo.toml -c release/about.toml \
+            -o "$dist/$name/THIRD_PARTY_LICENSES.md" release/about.hbs
           cp target/release/rappel LICENSE-MIT LICENSE-APACHE THIRD_PARTY_NOTICES.md "$dist/$name/"
           tar --sort=name --owner=0 --group=0 --numeric-owner \
             --mtime="@$(git log -1 --format=%ct)" -C "$dist" -cf - "$name" |
             gzip -n > "$dist/$name.tar.gz"
-          sed "s/^RELEASE=\$/RELEASE=$VERSION/" install.sh > "$dist/install.sh"
+          sed "s/^RELEASE=\$/RELEASE=$VERSION/" release/install.sh > "$dist/install.sh"
           grep -qx "RELEASE=$VERSION" "$dist/install.sh"
           (cd "$dist" && sha256sum "$name.tar.gz" install.sh "$name"/* > SHA256SUMS)
           awk -v head="## [$VERSION]" '
