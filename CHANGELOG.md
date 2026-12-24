@@ -7,17 +7,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
-- **A small TIFF can no longer take gigabytes of memory.** A crafted TIFF
-  of a few hundred bytes, shown by a program, a file printed with `cat`
-  or a remote host, could make rappel take over 1 GB of memory and keep
-  it busy for seconds. rappel now shows a TIFF that holds JPEGs only when
-  each of them fits the part of the image that it fills, and all of them
-  together stay within the size of the largest image that rappel shows.
-
-## [Unreleased]
-
-### Security
-
 - **A small TIFF can no longer crash rappel or take gigabytes of memory.**
   A crafted TIFF, shown by a program, a file printed with `cat` or a
   remote host, could end rappel with all its tabs, or make it take over
