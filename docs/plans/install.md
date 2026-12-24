@@ -134,14 +134,19 @@ carries a script that fetches it.
      and the parts that an interrupted install left included, and reloads
      the user manager. A running rappel keeps running, and the command
      says how to stop it.
-   - It leaves `config.kdl` and its directory alone unless given
-     `--purge`. It then removes the file, and the directory when it holds
-     nothing else, and else says that the directory stays. Of a link in
-     the place of the directory, as a manager of dotfiles makes, it
-     removes the link alone. A running rappel then takes the defaults, as
-     it follows the file. The settings go last, so that a file that it
-     cannot remove does not stop the rest. The state in
-     `~/.local/state/rappel` stays either way.
+   - It leaves `config.kdl`, the saved tabs in `~/.local/state/rappel`
+     and the directories of both alone unless given `--purge`. It then
+     removes the files, and each directory when it holds nothing else, and
+     else says that the directory stays. The saved tabs are the database,
+     the files that SQLite keeps beside it and a broken one that rappel
+     kept aside. Of a link in the place of a directory, as a manager of
+     dotfiles makes, it removes the link alone. The settings and the tabs
+     go last, so that a file that it cannot remove does not stop the rest.
+   - A rappel that runs during a `--purge` takes the default settings, as
+     it follows `config.kdl`, and keeps its tabs in files that are gone,
+     so they do not come back. Where `restore-tabs` was `#false`, the
+     default turns it on, and that rappel makes a new store. The command
+     and `README.md` say so, since a stop would end the shells of the band.
    - Given `--dry-run`, it changes nothing and prints what it would do,
      also with `--purge`: the unit that it would disable, the settings of
      Claude Code that name rappel, the store of the reports of Claude

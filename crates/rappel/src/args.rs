@@ -69,7 +69,7 @@ pub enum Command {
     },
     #[command(about = "Uninstall rappel")]
     Uninstall {
-        #[arg(long, help = "Remove config.kdl and its directory too")]
+        #[arg(long, help = "Remove config.kdl and the saved tabs too")]
         purge: bool,
         #[arg(long, help = "Print what the uninstall removes and change nothing")]
         dry_run: bool,

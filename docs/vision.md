@@ -1519,11 +1519,11 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
     completion script of the shell that runs it, creates the directory of
     `config.kdl` (15), and starts its unit when the unit is not active
     (M14)
-  - `rappel uninstall` removes the hooks of Claude Code and all of it but
-    the directory of `config.kdl`, and leaves a running rappel alone.
-    Given `--purge`, it removes `config.kdl` and its directory too, and
-    given `--dry-run`, it prints what it would remove and changes nothing
-    (M14)
+  - `rappel uninstall` removes the hooks of Claude Code and what the
+    install wrote, but leaves `config.kdl` and the saved tabs, with their
+    directories, and a running rappel alone. Given `--purge`, it removes
+    the settings and the tabs too, and given `--dry-run`, it prints what
+    it would remove and changes nothing (M14)
   - `rappel claude` prints the hooks and the status line that rappel adds
     to the settings of Claude Code, `rappel claude install` adds them, and
     `rappel claude uninstall` removes them (`docs/plans/claude-card.md`)
