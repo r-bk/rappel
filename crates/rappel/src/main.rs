@@ -87,7 +87,7 @@ use crate::{
     marks::Spin,
     moves::Moves,
     notices::Notices,
-    pane::Pane,
+    pane::{Launch, Pane},
     pick::{Outcome, Picked, Picker},
     pointer::Pointer,
     resume::Records,
@@ -596,12 +596,7 @@ fn run(
                 settings.resume_claude_sessions_on_start,
                 settings.resume_claude_sessions_prompt.as_deref(),
             ),
-            (
-                estimate,
-                cell,
-                settings.term(),
-                programs(&settings, keeper.as_ref()),
-            ),
+            (estimate, cell, launch(&settings, keeper.as_ref())),
             (colors, &theme, focused),
             links,
         )?;
@@ -2139,12 +2134,7 @@ fn run(
                             settings.resume_claude_sessions_on_start,
                             settings.resume_claude_sessions_prompt.as_deref(),
                         ),
-                        (
-                            frame,
-                            cell,
-                            settings.term(),
-                            programs(&settings, keeper.as_ref()),
-                        ),
+                        (frame, cell, launch(&settings, keeper.as_ref())),
                         (colors, &theme, focused),
                         links,
                     )?;
@@ -2182,9 +2172,9 @@ fn run(
                     let dir = tabs
                         .get(active)
                         .and_then(|tab| tab.pane().working_directory());
-                    let programs = programs(&settings, keeper.as_ref());
+                    let launch = launch(&settings, keeper.as_ref());
                     let started = start_tab(
-                        (grid, dir.as_deref(), settings.term(), programs),
+                        (grid, dir.as_deref(), launch),
                         colors,
                         &theme,
                         focused,
@@ -2195,7 +2185,7 @@ fn run(
                                 %error,
                                 "the new tab cannot start in the directory of the current one, so it starts in rappel's"
                             );
-                            let start = (grid, None, settings.term(), programs);
+                            let start = (grid, None, launch);
                             start_tab(start, colors, &theme, focused, links)
                         });
                     match started {
@@ -2303,9 +2293,9 @@ fn run(
                     let (_, _, half) = layout::divide(place, direction, 0.5, line);
                     let grid = grid_in(half, cell);
                     let dir = tabs[active].pane().working_directory();
-                    let programs = programs(&settings, keeper.as_ref());
+                    let launch = launch(&settings, keeper.as_ref());
                     let started = start_pane(
-                        (grid, dir.as_deref(), settings.term(), programs),
+                        (grid, dir.as_deref(), launch),
                         colors,
                         &theme,
                         focused,
@@ -2316,7 +2306,7 @@ fn run(
                             %error,
                             "the new pane cannot start in the directory of the current one, so it starts in rappel's"
                         );
-                        let start = (grid, None, settings.term(), programs);
+                        let start = (grid, None, launch);
                         start_pane(start, colors, &theme, focused, links)
                     });
                     match started {
@@ -2556,12 +2546,7 @@ fn run(
         if let (true, false, Some(grid)) = (respawn, toggle.is_hiding(), cells) {
             let shown = !toggle.is_hidden();
             let started = start_tab(
-                (
-                    grid,
-                    None,
-                    settings.term(),
-                    programs(&settings, keeper.as_ref()),
-                ),
+                (grid, None, launch(&settings, keeper.as_ref())),
                 colors,
                 &theme,
                 focused,
@@ -2839,8 +2824,15 @@ fn programs(settings: &Settings, keeper: Option<&Keeper>) -> bool {
     settings.resume_programs_on_start && keeper.is_some()
 }
 
+fn launch<'a>(settings: &'a Settings, keeper: Option<&Keeper>) -> Launch<'a> {
+    Launch {
+        term: settings.term(),
+        programs: programs(settings, keeper),
+    }
+}
+
 fn start_tab(
-    start: (Grid, Option<&Path>, &str, bool),
+    start: (Grid, Option<&Path>, Launch<'_>),
     colors: Colors,
     theme: &Theme,
     focused: bool,
@@ -2851,7 +2843,7 @@ fn start_tab(
 }
 
 fn start_pane(
-    start: (Grid, Option<&Path>, &str, bool),
+    start: (Grid, Option<&Path>, Launch<'_>),
     colors: Colors,
     theme: &Theme,
     focused: bool,
@@ -2956,12 +2948,12 @@ fn read_session(store: &Store) -> Session {
 
 fn first_tabs(
     (saved, resume, prompt): (Option<Session>, bool, Option<&str>),
-    (frame, cell, term, programs): (Frame, CellMetrics, &str, bool),
+    (frame, cell, launch): (Frame, CellMetrics, Launch<'_>),
     (colors, theme, focused): (Colors, &Theme, bool),
     links: (&Waker, &Scopes),
 ) -> Result<(Vec<Tab>, usize), Error> {
     let saved = saved.unwrap_or_default();
-    if programs {
+    if launch.programs {
         resume::remove_files();
     }
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -2980,7 +2972,7 @@ fn first_tabs(
         for (mut pane, place) in kept.panes.into_iter().zip(places) {
             let dir = session::restore_directory(pane.directory.take(), home.clone());
             let start = |dir| {
-                let start = (grid_in(place, cell), dir, term, programs);
+                let start = (grid_in(place, cell), dir, launch);
                 start_pane(start, colors, theme, focused, links)
             };
             let started = start(dir.as_deref()).or_else(|error| {
@@ -2993,7 +2985,7 @@ fn first_tabs(
             match started {
                 Ok(mut started) => {
                     let at = (tabs.len() + 1, tab.panes.len() + 1);
-                    restore_pane(&mut started, pane, (resume, prompt, programs), at);
+                    restore_pane(&mut started, pane, (resume, prompt, launch.programs), at);
                     tab.panes.push(started);
                 }
                 Err(error) => {
@@ -3014,7 +3006,7 @@ fn first_tabs(
         tabs.push(tab);
     }
     if tabs.is_empty() {
-        let start = (grid_in(frame.grid(), cell), None, term, programs);
+        let start = (grid_in(frame.grid(), cell), None, launch);
         let tab = start_tab(start, colors, theme, focused, links)?;
         return Ok((vec![tab], 0));
     }
