@@ -12,11 +12,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   middle click does. It works even while GNOME turns that middle click
   off. It never pastes the clipboard, which stays on `Ctrl+Shift+V`. In
   the search field it pastes the first line. The action is called
-  `paste-selection`, so this gives it another key:
+  `paste-selection`, and this is its default binding:
 
   ```kdl
   keys {
-      bind "Ctrl+Shift+Y" { paste-selection }
+      bind "Shift+Insert" { paste-selection }
   }
   ```
 
