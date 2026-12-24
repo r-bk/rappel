@@ -345,6 +345,8 @@ from `OSC 1337 ; File=args : data ST`, whose arguments are pairs such as
   most 128 MiB together, apart from the images of the screens. A transfer
   whose data would pass it fails, and a transmission of kitty then gets
   `ENOSPC`.
+- A TIFF shows only with tiles of at most 10000 pixels a row and at most
+  16 samples a pixel.
 - A TIFF whose strips or tiles are JPEGs shows only when none of them is
   larger than its strip or tile, each takes at most 128 MiB and all of
   them together at most 512 MiB, at 4 bytes a pixel, and their data is

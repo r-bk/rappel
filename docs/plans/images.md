@@ -322,6 +322,7 @@ describe.
 | `zune-jpeg` for JPEG, `gif` for GIF and `tiff` for TIFF                                                         | They are Rust crates under licenses that `deny.toml` allows, and the `image` crate decodes these formats with them ([Cargo.toml][image-deps])       |
 | `gif` with its feature `std` alone                                                                              | Its other default features serve its encoder                                                                                                        |
 | `tiff` with its compressions deflate, LZW and JPEG alone                                                        | They need no crate but `flate2`, `weezl` and `zune-jpeg`, which rappel then has, while its default `fax` brings a crate more                        |
+| A TIFF has tiles of at most 10000 pixels a row and at most 16 samples a pixel                                   | `tiff` allocates a row of a tile without a limit, so a file of 131 KB asked for 256 TiB, which ends the process                                     |
 | The size of each JPEG in a TIFF is checked against its strip or tile and the quota before any decodes           | `tiff` limits the image that it returns, not the JPEGs that it decodes for it, so a file of 478 bytes took 1.3 GB                                   |
 | All the JPEGs in a TIFF take at most four times the quota in pixels, and the quota in data                      | Many tiles may point at one JPEG. Four times the quota holds every image whose tiles are no larger than the image                                   |
 | The format from the header of the file                                                                          | `name` is optional and serves downloads                                                                                                             |
@@ -380,7 +381,8 @@ describe.
   its EXIF data gives.
 - A TIFF shows its first image, in gray, gray and alpha, RGB or RGBA of
   8 or 16 bits, and not when compressed with fax, zstd or WebP, nor when
-  the JPEGs in it pass the limits of `docs/sequences.md`.
+  its tiles, its samples or the JPEGs in it pass the limits of
+  `docs/sequences.md`.
 - A reflow moves each piece of an image with its first cell, so it may
   pull an image apart.
 

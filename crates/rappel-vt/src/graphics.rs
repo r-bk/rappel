@@ -27,6 +27,7 @@ pub(crate) const QUOTA: usize = 128 << 20;
 pub(crate) const IMAGE_COST: usize = 4 << 10;
 pub(crate) const PLACEMENT_COST: usize = 4 << 10;
 pub(crate) const MAX_SIDE: u32 = 10_000;
+const MAX_SAMPLES: u16 = 16;
 const MAX_CELLS: u32 = u16::MAX as u32;
 const MAX_CONTROL: usize = 1024;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -485,6 +486,14 @@ fn decode_tiff(data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, &'static
         ColorType::RGBA(8 | 16) => 4,
         _ => return Err(NO_DECODE),
     };
+    let samples = decoder
+        .find_tag_unsigned::<u16>(Tag::SamplesPerPixel)
+        .map_err(|_| NO_DECODE)?;
+    if samples.is_some_and(|samples| samples > MAX_SAMPLES)
+        || decoder.chunk_dimensions().0 > MAX_SIDE
+    {
+        return Err(NO_DECODE);
+    }
     check_jpegs(&mut decoder, data).ok_or(NO_DECODE)?;
     let samples = match decoder.read_image().map_err(|_| NO_DECODE)? {
         DecodingResult::U8(samples) => samples,
