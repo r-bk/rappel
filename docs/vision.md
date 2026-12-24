@@ -660,13 +660,18 @@ gets close with standard protocols:
   clicks
   ([meta-window-actor-wayland.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/meta-window-actor-wayland.c#L538-L626)).
   M2 tests the first of two other ways:
-  - Asking for fullscreen on the output, then for maximized, before the
-    first commit. Mutter sets the target monitor on the fullscreen request
+  - Asking for fullscreen on the output, taking that back, then asking for
+    maximized, before the first commit. Mutter sets the target monitor on
+    the fullscreen request
     ([meta-wayland-xdg-shell.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-xdg-shell.c#L491-L515))
-    but keeps only the last state request
-    ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L8774-L8846)), so the window ends up
-    maximized on that output, as the harness shows on Mutter 51. This is
-    the way that reaches a named output, and the only one on Mutter 50.
+    and Mutter 51 keeps only the last state request
+    ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/core/window.c#L8774-L8846)). Mutter 50 applies each request
+    at once
+    ([window.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.1/src/core/window.c#L3657-L3685)), so a window that does not take the
+    fullscreen request back stays fullscreen there. The window ends up
+    maximized on that output, as the harness shows on Mutter 50 and 51.
+    This is the way that reaches a named output, and the only one on
+    Mutter 50.
   - xdg-session-manager, which restores a maximized window to the monitor
     it was saved on, and to its workspace
     ([meta-wayland-xdg-session-state.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/wayland/meta-wayland-xdg-session-state.c#L318-L489)).
