@@ -36,6 +36,9 @@ Later, on its own:
 4. **app: turn the system monitor off by default.** The maintainer asked
    that `enabled` be `#false` by default (2026-12-24), so that
    `Ctrl+Shift+M` does nothing until the user turns the panel on.
+5. **app: show an enabled system monitor at start by default.** `show` is
+   `#true` by default, as the maintainer asked (2026-12-24), so that
+   `enabled #true` alone brings the panel up.
 
 ## Decisions and their reasons
 
@@ -54,6 +57,8 @@ Later, on its own:
   the group. rappel logs nothing about it; the changelog says so.
 - Step 4: `Ctrl+Shift+M` stays bound while the panel is off, so by default
   it neither shows the panel nor reaches the program in the terminal.
+- Step 5: a user whose file sets `enabled #true` without `show` sees the
+  panel at start after an upgrade.
 - A reload that turns the panel off waits for the thread to end, which
   finishes its sample first, a scan of the programs included.
 
@@ -63,3 +68,4 @@ Later, on its own:
 - [x] The setting
 - [x] Changelog
 - [x] Off by default
+- [x] Shown at start once enabled

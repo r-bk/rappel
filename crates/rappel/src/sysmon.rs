@@ -21,7 +21,7 @@ use crate::{
 };
 
 const ENABLED: bool = false;
-const SHOW: bool = false;
+const SHOW: bool = true;
 const COMPACT: bool = false;
 const WARNING: i64 = 70;
 const CRITICAL: i64 = 90;
@@ -728,18 +728,19 @@ mod tests {
     // Simulates a file that sets each of them, and an empty one.
     #[test]
     fn reads_the_look_and_the_side_of_the_panel() {
-        // An empty file keeps the defaults, which turn the panel off.
+        // An empty file keeps the defaults: a panel that is off, and that
+        // shows at start once it is on.
         let defaults = MonitorSettings::default();
-        assert!(!defaults.enabled && !defaults.show);
+        assert!(!defaults.enabled && defaults.show);
         assert_eq!(read(""), (defaults, vec![]));
         // Each setting reads, beside those of the sampler.
         let (settings, problems) = read(
-            "system-monitor {\n    enabled #true\n    show #true\n    compact #true\n    \
+            "system-monitor {\n    enabled #true\n    show #false\n    compact #true\n    \
              theme \"fill\"\n    warning 50\n    critical 80\n    side \"left\"\n    \
              per-core #true\n    cards \"cpu\"\n}\n",
         );
         assert_eq!(problems, Vec::<String>::new());
-        assert!(settings.enabled && settings.show && settings.options.per_core);
+        assert!(settings.enabled && !settings.show && settings.options.per_core);
         assert_eq!(settings.options.cards, [Card::Cpu]);
         assert_eq!(
             settings.look,
@@ -784,7 +785,7 @@ mod tests {
 
     // Exercises the panel that no setting turned on.
     // Simulates a user without a system-monitor group who presses
-    // Ctrl+Shift+M, then one who only sets show.
+    // Ctrl+Shift+M, then sets enabled alone.
     #[test]
     fn stays_off_until_a_setting_turns_it_on() {
         let mut settings = MonitorSettings::default();
@@ -793,11 +794,7 @@ mod tests {
         monitor.toggle();
         assert!(!monitor.shows());
         assert!(monitor.sampling.is_none());
-        // Neither does show alone.
-        settings.show = true;
-        monitor.set_settings(&settings);
-        assert!(!monitor.shows());
-        // Once enabled, the panel shows as show says.
+        // Once enabled, the panel shows at once.
         settings.enabled = true;
         monitor.set_settings(&settings);
         assert!(monitor.shows());
@@ -805,13 +802,14 @@ mod tests {
     }
 
     // Exercises the toggle of the panel and its place.
-    // Simulates a panel that is turned on, the action, a reload that keeps
-    // show, and one that changes it, with side auto and right, in the band
-    // at both edges and in a window.
+    // Simulates a panel that is turned on with show off, the action, a
+    // reload that keeps show, and one that changes it, with side auto and
+    // right, in the band at both edges and in a window.
     #[test]
     fn toggles_the_panel_until_show_changes() {
         let settings = MonitorSettings {
             enabled: true,
+            show: false,
             ..MonitorSettings::default()
         };
         let mut monitor = monitor(&settings);
