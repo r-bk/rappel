@@ -306,8 +306,11 @@ in a commit of its own.
   `rappel terminfo install`, which asks for `sudo`.
 - The line trusts github.com and the repository. The attestation serves
   those who check, by hand or with `--verify-attestation`, which needs
-  `gh` with a login. Only a tag has an attestation, so pull requests
-  cannot test the check, and the first release runs it first.
+  `gh` [2.68.0](https://github.com/cli/cli/releases/tag/v2.68.0) or newer
+  with a login. The
+  [package of Ubuntu 26.04](https://packages.ubuntu.com/resolute/gh) is
+  older. Only a tag has an attestation, so pull requests cannot test the
+  check, and the first release runs it first.
 
 ## To verify by hand
 
