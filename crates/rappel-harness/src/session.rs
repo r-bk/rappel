@@ -246,6 +246,10 @@ impl Session {
         })
     }
 
+    pub fn shell_version(&self) -> Result<u32, Error> {
+        self.eval("parseInt(Config.PACKAGE_VERSION)")
+    }
+
     pub fn windows(&self) -> Result<Vec<Window>, Error> {
         self.eval(WINDOWS_SCRIPT)
     }

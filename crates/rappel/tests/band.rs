@@ -351,12 +351,16 @@ fn follows_a_change_of_the_opacity() {
 // at 80 percent opacity: the stripes show through sharp, since the blur is
 // off by default; once blur is turned on in config.kdl, while the band
 // shows, they blur into an even gray, and once it is turned off again they
-// come back sharp.
+// come back sharp. Skipped on an older GNOME Shell.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn blurs_what_shows_through_a_translucent_band() {
     logs();
     let mut session = session(1);
+    if session.shell_version().unwrap() < 51 {
+        eprintln!("skipped: this GNOME Shell has no ext-background-effect");
+        return;
+    }
     // Start the striped window, which the band will cover below its
     // sample.
     let (client, below) = striped_client(&mut session);
