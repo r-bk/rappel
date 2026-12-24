@@ -18,7 +18,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.23.0"
+version = "0.24.0"
 authors = ["Rafael Buchbinder <rafi@rbk.io>"]
 description = "GPU-accelerated modern drop-down terminal"
 edition = "2024"
