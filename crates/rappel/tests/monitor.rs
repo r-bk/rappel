@@ -1,6 +1,6 @@
 mod common;
 
-use common::{APP_ID, configure, focused, logged, logs, session, start};
+use common::{APP_ID, close, configure, default_band, focused, logged, logs, rgb, session, start};
 use rappel_harness::{Session, Window};
 
 const KEY_F12: u32 = 88;
@@ -16,6 +16,42 @@ fn placement(session: &Session, window: &Window) -> (i32, bool, bool) {
             window.id
         ))
         .unwrap()
+}
+
+// Exercises what shows around the band on a monitor that rappel names.
+// Simulates a desktop with one monitor, which config.kdl names: a window
+// that stayed fullscreen there would show black around the band.
+#[test]
+#[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
+fn shows_the_desktop_around_the_band_on_the_named_monitor() {
+    logs();
+    let mut session = session(1);
+    // Take the color of the desktop below the band, which is not black.
+    let [x, y, width, height] = default_band(&session);
+    let below = ((x + width / 2) as u32, (y + height + 20) as u32);
+    let desktop = rgb(session.frame().unwrap().pixel(below.0, below.1));
+    assert!(!close(desktop, [0, 0, 0]), "the desktop is black");
+    // Start rappel on that monitor, and wait until the band shows.
+    configure(
+        &session,
+        "appearance {\n    placement monitor=\"Meta-0\"\n}\n",
+    );
+    let inside = ((x + width / 2) as u32, (y + height - 20) as u32);
+    let before = rgb(session.frame().unwrap().pixel(inside.0, inside.1));
+    let mut rappel = start(&mut session, &[]);
+    session
+        .wait_for("the band to show", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            let shown = rgb(session.frame()?.pixel(inside.0, inside.1));
+            Ok((!close(shown, before)).then_some(()))
+        })
+        .unwrap();
+    // The desktop still shows below the band.
+    let shown = rgb(session.frame().unwrap().pixel(below.0, below.1));
+    assert!(
+        close(shown, desktop),
+        "{shown:?} shows in place of {desktop:?}"
+    );
 }
 
 // Exercises placing the band on a monitor that rappel names.

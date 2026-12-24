@@ -1079,7 +1079,10 @@ impl State {
                 let target = self.placement.monitor.as_deref().and_then(|name| {
                     let output = self.output_named(name);
                     match &output {
-                        Some(output) => window.set_fullscreen(Some(output)),
+                        Some(output) => {
+                            window.set_fullscreen(Some(output));
+                            window.unset_fullscreen();
+                        }
                         None => tracing::warn!(
                             monitor = name,
                             "rappel finds no monitor with this name and places the window as with monitor = auto"
