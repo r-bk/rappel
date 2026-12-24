@@ -45,6 +45,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Both need OpenSSH 8.7 or later. ssh takes only the first `SetEnv` that
   applies to a host, so if you have one already, add the `TERM` to it.
 
+### Fixed
+
+- With `set -u` in `~/.bashrc`, the shell integration of bash no longer
+  prints `PS0: unbound variable` at each prompt.
+
 ## [0.23.0] - 2026-12-24
 
 ### Added
