@@ -68,7 +68,10 @@ pub enum Command {
         unattended: bool,
     },
     #[command(about = "Uninstall rappel")]
-    Uninstall,
+    Uninstall {
+        #[arg(long, help = "Remove config.kdl and its directory too")]
+        purge: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Subcommand)]
@@ -333,7 +336,8 @@ mod tests {
     // Exercises the commands that install rappel and remove it.
     // Simulates the command of a release, whose script runs rappel
     // install, one that installs an older release over a newer one, one
-    // that runs over ssh, and a user who removes rappel.
+    // that runs over ssh, and users who remove rappel, without their
+    // settings and with them.
     #[test]
     fn reads_the_install_commands() {
         let install = |allow_downgrade, unattended| Command::Install {
@@ -346,7 +350,9 @@ mod tests {
             install(true, false)
         );
         assert_eq!(command(&["install", "--unattended"]), install(false, true));
-        assert_eq!(command(&["uninstall"]), Command::Uninstall);
+        let uninstall = |purge| Command::Uninstall { purge };
+        assert_eq!(command(&["uninstall"]), uninstall(false));
+        assert_eq!(command(&["uninstall", "--purge"]), uninstall(true));
     }
 
     // Exercises the commands that print the version and the information

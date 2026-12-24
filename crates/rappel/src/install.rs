@@ -52,7 +52,7 @@ struct Places {
     bash: PathBuf,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 struct Found {
     files: Vec<PathBuf>,
     dirs: Vec<PathBuf>,
@@ -171,23 +171,33 @@ fn path_note(bin: &Path, binary: &Path, path: Option<OsString>, new: bool) -> Op
     })
 }
 
-pub fn uninstall() -> Result<(), CommandError<'static>> {
+pub fn uninstall(purge: bool) -> Result<(), CommandError<'static>> {
     let places = Places::from_env()?;
+    let config = rappel_config::path().filter(|_| purge);
+    let settings = config.as_deref().map(Found::settings).unwrap_or_default();
+    if let Some(dir) = config.as_deref().and_then(Path::parent)
+        && dir.is_dir()
+        && settings.paths().all(|path| path != dir)
+    {
+        eprintln!("rappel: {} holds other files, so it stays", dir.display());
+    }
     if places.unit().is_file() {
         systemctl(&["disable", UNIT_NAME])?;
     }
     if let Err(error) = claude::settings::uninstall() {
         eprintln!("rappel: {error}, so the settings of Claude Code may still name rappel");
     }
-    remove(&places, places.found(), |path| {
+    let named = |path: &Path| {
         let _ = crate::print(&format!("removed {}\n", path.display()));
-    })?;
+    };
+    remove(&places, places.found(), named)?;
+    let purged = settings.remove(named);
     systemctl(&["daemon-reload"])?;
     eprintln!(
         "rappel: a rappel that runs keeps running until it quits or \
          `systemctl --user stop {UNIT_NAME}`"
     );
-    Ok(())
+    purged.map(drop)
 }
 
 impl Places {
@@ -304,6 +314,28 @@ impl Places {
 }
 
 impl Found {
+    fn settings(file: &Path) -> Found {
+        let mut found = Found::default();
+        let Some(dir) = file.parent() else {
+            return found;
+        };
+        if dir.is_symlink() {
+            found.files.push(dir.to_path_buf());
+        } else if dir.is_dir() {
+            if exists(file) {
+                found.files.push(file.to_path_buf());
+            }
+            if holds_only(dir, |path| path == file) {
+                found.dirs.push(dir.to_path_buf());
+            }
+        }
+        found
+    }
+
+    fn paths(&self) -> impl Iterator<Item = &PathBuf> {
+        self.files.iter().chain(&self.dirs)
+    }
+
     fn remove(self, mut done: impl FnMut(&Path)) -> Result<Vec<PathBuf>, CommandError<'static>> {
         let mut removed = Vec::new();
         for path in self.files {
@@ -1107,6 +1139,48 @@ mod tests {
         fs::write(&bash, "").unwrap();
         assert_eq!(remove(&places, places.found(), |_| {}).unwrap(), [bash]);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Exercises the settings that rappel uninstall --purge removes.
+    // Simulates a config.kdl alone in its directory, the directory empty
+    // and missing, one that also holds a file of the user, a link to a
+    // directory of dotfiles in its place, and a file in its place.
+    #[test]
+    fn purges_the_settings_of_the_user() {
+        let scratch = scratch("purge");
+        let dir = scratch.join("config/rappel");
+        let file = dir.join("config.kdl");
+        let purge = || Found::settings(&file).remove(|_| {}).unwrap();
+        // The file goes, and its directory after it.
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&file, "").unwrap();
+        assert_eq!(purge(), [file.clone(), dir.clone()]);
+        assert!(!dir.exists());
+        // An empty directory goes too, and a missing one is nothing to
+        // remove.
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(purge(), std::slice::from_ref(&dir));
+        assert!(purge().is_empty());
+        // Another file of the user stays, and so does the directory.
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&file, "").unwrap();
+        let other = dir.join("config.kdl.old");
+        fs::write(&other, "").unwrap();
+        assert_eq!(purge(), std::slice::from_ref(&file));
+        assert!(other.is_file());
+        fs::remove_dir_all(&dir).unwrap();
+        // Of a link in the place of the directory only the link goes.
+        let dotfiles = scratch.join("dotfiles");
+        fs::create_dir_all(&dotfiles).unwrap();
+        fs::write(dotfiles.join("config.kdl"), "").unwrap();
+        std::os::unix::fs::symlink(&dotfiles, &dir).unwrap();
+        assert_eq!(purge(), std::slice::from_ref(&dir));
+        assert!(!dir.is_symlink() && dotfiles.join("config.kdl").is_file());
+        // A file in the place of the directory is not rappel's, and stays.
+        fs::write(&dir, "").unwrap();
+        assert!(purge().is_empty());
+        assert!(dir.is_file());
+        fs::remove_dir_all(&scratch).unwrap();
     }
 
     // Exercises the replacement of an installed file.
