@@ -248,7 +248,8 @@ Tabs behave like Guake's and look like Google Chrome's:
   (`docs/plans/output-and-attention.md`).
 - Copy mode: a cursor that the keys move over the screen and the
   scrollback, by cell, word, line, page and prompt, and selections that
-  follow it (`docs/plans/output-and-attention.md`).
+  follow it, with a label in the tab bar while it lasts
+  (`docs/plans/output-and-attention.md`).
 
 ### 5.5 Notifications
 

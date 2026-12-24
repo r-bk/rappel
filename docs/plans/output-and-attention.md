@@ -314,6 +314,12 @@ The plan is done when:
   resize, the question before a close, a hide and a press of a button
   leave copy mode, and so do a switch of screens and a reset, which
   change the lines under the cursor. The wheel still scrolls the view.
+- A label in the tab bar, "Copy mode" and "Esc", shows while copy mode
+  lasts, since the keys that go nowhere otherwise look like a frozen
+  terminal. It lies outside the terminal, so that it hides no text that
+  the user may want to select, and the tabs make room for it, so that it
+  hides no title either. A press on it leaves copy mode. The label hides
+  while the search field shows, and the tabs stay in place.
 - The snapshot gives the cursor of copy mode in place of that of the
   shell, as a block that does not blink, so the terminal view draws it
   as it draws the cursor, and step 13 needs no change of its own.

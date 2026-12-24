@@ -516,7 +516,7 @@ fn run(
     let mut closer = Closer::new(theme.question);
     let mut finder = Finder::new(theme.search);
     let mut picker = Picker::default();
-    let mut copier = Copier::default();
+    let mut copier = Copier::new(theme.copy_label);
     let mut linker = Linker::default();
     let mut tips = TabTips::default();
     let mut notices = Notices::default();
@@ -805,6 +805,7 @@ fn run(
                         field.set_colors(theme.tab_list);
                         closer.view.set_colors(theme.question);
                         finder.view.set_colors(theme.search);
+                        copier.label.set_colors(theme.copy_label);
                         monitor.set_colors(theme.monitor);
                         let recolored = about.as_mut().map(|about| {
                             about.set_theme(&mut platform, &mut ui_fonts, &theme, high_contrast)
@@ -1338,6 +1339,10 @@ fn run(
                     }
                 }
                 Event::Pointer(event) => {
+                    let on_label = copier.is_open()
+                        && frame.is_some_and(|frame| {
+                            copier.label.contains(frame.device_point(event.x, event.y))
+                        });
                     if matches!(
                         event.kind,
                         PointerKind::Press(_)
@@ -1530,6 +1535,10 @@ fn run(
                         taken_button = None;
                         continue;
                     }
+                    if let (true, PointerKind::Press(button)) = (on_label, event.kind) {
+                        taken_button = Some(button);
+                        continue;
+                    }
                     if naming.is_some() {
                         if let PointerKind::Press(button) = event.kind {
                             taken_button = Some(button);
@@ -1670,7 +1679,7 @@ fn run(
                             pending = true;
                         }
                     }
-                    let hover = hover.filter(|_| !on_title);
+                    let hover = hover.filter(|_| !on_title && !on_label);
                     if hover != hovered {
                         hovered = hover;
                         bar.set_hover(hover);
@@ -2599,6 +2608,10 @@ fn run(
         bar.set_marks(tabs.iter().map(|tab| mark(tab, &settings)));
         bar.set_spin(turn);
         if let (true, Some(frame)) = (visible, frame) {
+            bar.set_reserve(match copier.is_open() {
+                true => copier.label.reserve(&mut ui_fonts, frame.scale),
+                false => 0,
+            });
             let (widths, animate) = bar.widths(&mut ui_fonts, frame.scale, frame.tab_bar().width);
             pending |= moves.set_widths(widths, animate, now);
         }
@@ -2622,6 +2635,7 @@ fn run(
             finder.is_open() || picker.is_open() || copier.is_open() || naming.is_some() || listing;
         let typing = !closer.is_asking() && menu_tab.is_none() && !monitor.lists() && !fields;
         let mut taken = false;
+        let mut forgotten = false;
         let shown_tab = tab.id;
         for (index, pane) in tab.panes.iter_mut().enumerate() {
             if picker.holds(shown_tab, pane.pid) {
@@ -2636,7 +2650,7 @@ fn run(
             }
             taken = true;
             if copier.holds(shown_tab, pane.pid) && !snapshot.in_copy_mode() {
-                copier.forget();
+                forgotten = copier.forget();
             }
             if let (true, Some(preedit)) = (typing && index == aimed, &preedit) {
                 snapshot.show_preedit(&preedit.text, preedit.caret.clone());
@@ -2809,11 +2823,15 @@ fn run(
             (false, _, _) => None,
         };
         platform.set_text_input(input);
+        if scene.popup.is_none() && copier.is_open() {
+            scene.popup = Some(copier.label.popup(&mut ui_fonts, scale, area.x, button)?);
+        }
         platform.request_frame();
-        pending = renderer.present(&scene)? == Presented::Skipped;
-        if !pending {
+        let skipped = renderer.present(&scene)? == Presented::Skipped;
+        if !skipped {
             awaited = Some(now);
         }
+        pending = skipped || forgotten;
     }
 }
 

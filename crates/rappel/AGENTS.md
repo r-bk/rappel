@@ -496,7 +496,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   focused pane, the end of the pane and a change of its grid leave copy
   mode; the wheel still scrolls the view. When `rappel-vt` ends copy
   mode on its own, as on a switch of screens, the main loop finds it in
-  the next snapshot of the pane and forgets it.
+  the next snapshot of the pane and forgets it. While copy mode lasts,
+  its label shows at the end of the tab bar, unless another popup, such
+  as the search field, does. The tabs make room for it until copy mode
+  ends, so that they stay in place while the search field shows. A
+  press on the label leaves copy mode and does nothing else, so it does
+  not move the window in window mode.
 - `next-tab-that-needs-you`, Ctrl+Shift+A by default, orders the tabs
   whose mark needs the user by its urgency (`Mark::urgency`), then by
   their order, and switches to the first after the active tab in that

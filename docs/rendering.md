@@ -956,6 +956,12 @@ classDiagram
   dims a window under a dialog. The tooltip of an OSC 8 link or of a
   cut tab title (`TooltipView` in `tooltip.rs`) is a popup too, in one
   row and the frame of a libadwaita tooltip, when no other popup shows.
+  So is the label of copy mode at the end of the tab bar
+  (`CopyLabelView` in `copy_label.rs`), in one row, when no other popup
+  shows. The tabs leave its room free, also while another popup hides
+  it. It is no strip, because a bar too narrow for that room keeps its
+  new-tab button under the label, and the text of all strips is drawn
+  over their fills, so the button would show through.
   The list of a card of the system monitor (`MonitorListView` in
   `monitor/list.rs`) is a popup too, in two rows, by the card that opened
   it, in a frame with corners of 12 px, a border and a glow in the hue of
