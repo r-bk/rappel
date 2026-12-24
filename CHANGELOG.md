@@ -20,6 +20,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   }
   ```
 
+- The install creates `~/.config/rappel`, or `rappel` in
+  `$XDG_CONFIG_HOME`, so that `config.kdl` has a place to go.
+- `rappel uninstall --purge` also removes `config.kdl` and its directory.
+  Without `--purge` your settings stay, as before. A directory that holds
+  other files stays too, and of a link to a directory, such as one of your
+  dotfiles, only the link goes.
+- `rappel uninstall --dry-run` prints what an uninstall would remove, and
+  changes nothing. Add `--purge` to see your settings in the list.
+
 ### Changed
 
 - `Shift+Insert` no longer reaches the programs in the panes. To give it
