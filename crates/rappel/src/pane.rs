@@ -116,6 +116,16 @@ impl Pane {
             && self
                 .resumes_until
                 .is_some_and(|until| Instant::now() < until);
+        let over = on && !resuming && self.resumes_until.take().is_some();
+        if over
+            && found.is_none()
+            && let Some(session) = &self.claude_session
+        {
+            tracing::warn!(
+                %session,
+                "no Claude Code runs the session of a restored pane, so rappel forgets it"
+            );
+        }
         let id = found.as_ref().map(|found| found.id.as_str());
         if let Some(found) = &found
             && resumed(id, self.claude_session.as_deref(), resuming)

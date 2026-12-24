@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+[ -z "${CLAUDE_FAILS:-}" ] || exit 1
 session=0b6f3c1e-2d4a-4f8b-9c7d-5e1a2b3c4d5e
 if [ "$#" -gt 0 ]; then
     printf '%s\n' "$@" >>"$CLAUDE_LOG"
@@ -8,8 +9,8 @@ fi
 set -- $(cat "/proc/$$/stat")
 mkdir -p "$CLAUDE_CONFIG_DIR/sessions" "$CLAUDE_CONFIG_DIR/projects/tabs"
 : >"$CLAUDE_CONFIG_DIR/projects/tabs/$session.jsonl"
-printf '{"pid":%s,"sessionId":"%s","procStart":"%s","kind":"interactive","name":"tabs-1a"}\n' \
-    "$1" "$session" "${22}" \
+printf '{"pid":%s,"sessionId":"%s","procStart":"%s","kind":"%s","name":"tabs-1a"}\n' \
+    "$1" "$session" "${22}" "${CLAUDE_KIND:-interactive}" \
     >"$CLAUDE_CONFIG_DIR/sessions/$1.json.part"
 mv "$CLAUDE_CONFIG_DIR/sessions/$1.json.part" "$CLAUDE_CONFIG_DIR/sessions/$1.json"
 printf '\033]7501;state=idle:app=claude-code\033\\'

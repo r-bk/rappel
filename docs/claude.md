@@ -91,6 +91,11 @@ With `restore-tabs`, which is on by default, and
    `-- '<text>'` after the id, which Claude Code sends as the first
    prompt. Input from the user cancels it, and so does a shell that is
    not ready within 10 s.
+3. rappel logs a warning with the reason when a session that it kept does
+   not come back, and names the session. `rappel quit`, `rappel restart`
+   and the quit of the indicator also warn of each pane that runs Claude
+   Code without a session that rappel can resume, such as a background
+   session. A logout or a reboot does not.
 
 A program that told rappel how to resume it through the Program Resume
 Protocol, with `resume-programs-on-start #true`, is resumed in place of

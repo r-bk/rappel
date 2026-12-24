@@ -57,6 +57,10 @@ impl Marks {
         std::mem::replace(&mut self.claude, claude) != claude
     }
 
+    pub fn runs_claude(&self) -> bool {
+        self.claude
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         self.progress.map(|(_, at)| at + STALE)
     }
