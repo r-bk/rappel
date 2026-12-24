@@ -281,6 +281,7 @@ mod tests {
             None,
             "xterm-256color",
             None,
+            &[],
         )
         .unwrap();
         let pid = shell.pid();
@@ -337,8 +338,8 @@ mod tests {
             width: 0,
             height: 0,
         };
-        let first = Shell::spawn(env(), size, None, "xterm-256color", None).unwrap();
-        let second = Shell::spawn(env(), size, None, "xterm-256color", None).unwrap();
+        let first = Shell::spawn(env(), size, None, "xterm-256color", None, &[]).unwrap();
+        let second = Shell::spawn(env(), size, None, "xterm-256color", None, &[]).unwrap();
         // Each shell has a terminal, and not the same one.
         let (one, two) = (terminal(first.pid()), terminal(second.pid()));
         assert!(one.is_some() && two.is_some(), "{one:?} {two:?}");

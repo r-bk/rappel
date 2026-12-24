@@ -45,7 +45,7 @@ impl Session {
             vars.iter()
                 .map(|&(name, value)| (name.into(), value.into())),
         );
-        let shell = Shell::spawn(env, SIZE, Some(home), term, None).unwrap();
+        let shell = Shell::spawn(env, SIZE, Some(home), term, None, &[]).unwrap();
         let mut session = Session {
             shell,
             term: Terminal::new(SIZE.cols, SIZE.rows),

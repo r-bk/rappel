@@ -50,7 +50,7 @@ impl Pane {
         terminal.set_resume_reports(records.is_some());
         let size = io::pty_size(&terminal, grid.cell);
         let token = records.as_ref().map(Records::token);
-        let shell = Shell::spawn(std::env::vars_os(), size, dir, term, token)?;
+        let shell = Shell::spawn(std::env::vars_os(), size, dir, term, token, &[])?;
         let pid = shell.pid();
         if let Some(records) = &mut records {
             records.set_shell(pid);

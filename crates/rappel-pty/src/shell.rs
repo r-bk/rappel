@@ -45,6 +45,7 @@ impl Shell {
         dir: Option<&Path>,
         term: &str,
         token: Option<&str>,
+        args: &[OsString],
     ) -> Result<Self, Error>
     where
         I: IntoIterator<Item = (OsString, OsString)>,
@@ -57,6 +58,7 @@ impl Shell {
         })?;
         set_up(&pty, size)?;
         let mut command = Command::new(&program)
+            .args(args)
             .env_clear()
             .envs(env::child_env(env, &program, term, token));
         if let Some(dir) = dir {

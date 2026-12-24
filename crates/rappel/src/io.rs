@@ -866,7 +866,7 @@ mod tests {
                 width: 0,
                 height: 0,
             };
-            let shell = Shell::spawn(env, size, None, "xterm-256color", None).unwrap();
+            let shell = Shell::spawn(env, size, None, "xterm-256color", None, &[]).unwrap();
             let pid = shell.pid();
             let (sender, woken) = mpsc::channel();
             let panic_next = Arc::new(AtomicBool::new(false));
