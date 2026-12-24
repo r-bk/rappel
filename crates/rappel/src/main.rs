@@ -2828,6 +2828,7 @@ fn launch<'a>(settings: &'a Settings, keeper: Option<&Keeper>) -> Launch<'a> {
     Launch {
         term: settings.term(),
         programs: programs(settings, keeper),
+        integration: settings.shell_integration,
     }
 }
 

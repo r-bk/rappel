@@ -168,10 +168,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   `notify-on-status-error`, `notify-on-command-done`, `mark-claude-tabs`,
   `restore-tabs`, `resume-claude-sessions-on-start`,
   `resume-claude-sessions-prompt`, `resume-programs-on-start`,
-  `input-method`, `term`, `damage-regions` and `log-level` stay at the
-  top level (vision 15). `term` reaches the shells of the tabs opened
-  after it changes, and `auto` leaves the TERM to
-  `rappel_pty::auto_term`. The opacity, the blur and `damage-regions`
+  `input-method`, `term`, `shell-integration`, `damage-regions` and
+  `log-level` stay at the top level (vision 15). `term` and
+  `shell-integration` reach the shells of the tabs and panes opened after
+  they change, and `auto` leaves the TERM to `rappel_pty::auto_term`. The opacity, the blur and `damage-regions`
   apply in both modes, the placement and `hide-on-focus-loss` to the
   band alone.
 - In both modes rappel makes a `Watch` of the file before it reads it, so
@@ -209,6 +209,11 @@ The binary (vision 6.1): it wires the library crates together. The root
 - `rappel completions` prints the script that clap_complete builds from
   `Cli`, and logs nothing. A test checks that the script of every shell
   names every command and long option.
+- `shell::integrate` loads the script of `rappel shell-integration` into
+  the bash or zsh of a new pane, unless `shell-integration` is off. The
+  startup files of the user are read as without it. A shell whose files
+  cannot be written starts without the script, and so does zsh when the
+  `zshenv` of the system could hide the startup files of the user.
 - `rappel terminfo install` pipes the entry to tic, through `sudo` only
   when the user cannot write the directory, or the parent of a directory
   that tic is to make, so that tic alone runs as root and a new

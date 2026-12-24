@@ -26,6 +26,7 @@ const MARK_CLAUDE_TABS: bool = true;
 const RESTORE_TABS: bool = true;
 const RESUME_CLAUDE_SESSIONS_ON_START: bool = false;
 const RESUME_PROGRAMS_ON_START: bool = false;
+const SHELL_INTEGRATION: bool = true;
 const DAMAGE_REGIONS: bool = true;
 const INPUT_METHODS: &[(&str, InputMethod)] = &[("auto", InputMethod::Auto)];
 pub const FONT_SIZES: RangeInclusive<f64> = 1.0..=200.0;
@@ -146,7 +147,7 @@ notify-on-status-error #true
 // a desktop notification while its tab does not show or rappel does not
 // have the focus, or #false for none. Only a shell that marks its
 // commands tells rappel when they start and end: fish and Nushell do, and
-// bash and zsh do with the script that rappel shell-integration prints.
+// bash and zsh do with shell-integration #true.
 notify-on-command-done #false
 
 // #true shows a sparkle on each tab that runs Claude Code.
@@ -179,6 +180,12 @@ input-method "auto"
 // terminfo entry is installed for the system and xterm-256color
 // otherwise, or the name of a terminfo entry, such as "xterm-256color".
 term "auto"
+
+// #true loads rappel's shell integration into the bash and zsh of new
+// tabs, after your own startup files. It tells rappel where each command
+// starts and ends, and gives ssh a TERM that other hosts know. fish and
+// Nushell mark their commands on their own.
+shell-integration #true
 
 // #true tells GNOME Shell which parts of the band changed in each frame,
 // so that it redraws only those, and #false makes it redraw the whole
@@ -418,6 +425,7 @@ pub struct Settings {
     pub resume_programs_on_start: bool,
     pub input_method: InputMethod,
     pub term: Option<String>,
+    pub shell_integration: bool,
     pub damage_regions: bool,
     pub themes: Themes,
     pub font: FontSetting,
@@ -446,6 +454,7 @@ impl Default for Settings {
             resume_programs_on_start: RESUME_PROGRAMS_ON_START,
             input_method: InputMethod::default(),
             term: None,
+            shell_integration: SHELL_INTEGRATION,
             damage_regions: DAMAGE_REGIONS,
             themes: Themes::default(),
             font: FontSetting::default(),
@@ -601,6 +610,10 @@ impl Settings {
                 .setting("term")
                 .and_then(|value| value.parsed(TERMS, term))
                 .unwrap_or_default(),
+            shell_integration: root
+                .setting("shell-integration")
+                .and_then(|value| value.boolean())
+                .unwrap_or(SHELL_INTEGRATION),
             damage_regions: root
                 .setting("damage-regions")
                 .and_then(|value| value.boolean())
@@ -1340,6 +1353,25 @@ mod tests {
             assert_eq!(settings.term, None, "{text}");
             assert_eq!(problems, [format!("1:6: {wanted}")], "{text}");
         }
+    }
+
+    // Exercises the shell-integration setting.
+    // Simulates a user who leaves the default, one who turns it off, and
+    // one who writes a value that is not a boolean.
+    #[test]
+    fn reads_shell_integration() {
+        // It is on by default.
+        let (settings, problems) = read("");
+        assert!(settings.shell_integration);
+        assert_eq!(problems, Vec::<String>::new());
+        // #false turns it off, without a problem.
+        let (settings, problems) = read("shell-integration #false");
+        assert!(!settings.shell_integration);
+        assert_eq!(problems, Vec::<String>::new());
+        // A text keeps it on, and is reported at its place.
+        let (settings, problems) = read("shell-integration \"bash\"");
+        assert!(settings.shell_integration);
+        assert_eq!(problems, ["1:19: shell-integration takes #true or #false"]);
     }
 
     // Exercises the log level.

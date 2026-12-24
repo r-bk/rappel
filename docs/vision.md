@@ -1172,9 +1172,9 @@ how much contrast and gamma correction changes the text, and keeps it off.
   `sudo` would not find it.
 - ssh passes TERM on
   ([RFC 4254, 6.2](https://www.rfc-editor.org/rfc/rfc4254#section-6.2)),
-  and most hosts lack the entry. So the scripts of
-  `rappel shell-integration` (12) run ssh with `TERM=xterm-256color` while
-  TERM is `xterm-rappel` (`docs/plans/ssh-term.md`). For shells without a
+  and most hosts lack the entry. So the scripts that rappel loads into
+  bash and zsh (12) run ssh with `TERM=xterm-256color` while TERM is
+  `xterm-rappel` (`docs/plans/ssh-term.md`). For shells without a
   script, and for programs that run ssh themselves, `~/.ssh/config` can
   do the same with `SetEnv`, which OpenSSH 8.7 and newer let set TERM
   ([release notes](https://www.openssh.com/txt/release-8.7)):
@@ -1213,14 +1213,19 @@ how much contrast and gamma correction changes the text, and keeps it off.
   - from OSC 7, when the shell sends it and it names the local host
   - otherwise from `/proc/<shell pid>/cwd`
 
-  The fallback is what usually works: stock bash on Ubuntu and Fedora sends
-  OSC 7 only through VTE's `vte.sh`, which does nothing outside VTE
+  bash and zsh send OSC 7 through the script below. Without it the
+  fallback works: stock bash on Ubuntu and Fedora sends OSC 7 only through
+  VTE's `vte.sh`, which does nothing outside VTE
   ([vte.sh.in](https://gitlab.gnome.org/GNOME/vte/-/raw/master/src/vte.sh.in)).
-  `rappel shell-integration bash` and `rappel shell-integration zsh`
-  print a script of rappel's own, which sends OSC 7 with `$PWD` and the
-  marks of OSC 133 and sets the TERM of ssh (11), for `~/.bashrc` or
-  `~/.zshrc` to source (`docs/plans/output-and-attention.md`,
-  `docs/plans/ssh-term.md`).
+- rappel loads a script of its own into each bash and zsh that it starts,
+  after the startup files of the user. It sends OSC 7 with `$PWD` and the
+  marks of OSC 133 (`docs/plans/output-and-attention.md`) and sets the
+  TERM of ssh (11). `--rcfile` leads bash to it and `ZDOTDIR` zsh, through
+  files in `$XDG_RUNTIME_DIR/rappel/shell`
+  (`docs/plans/shell-integration.md`). `shell-integration #false` turns it
+  off, and `rappel shell-integration bash` and
+  `rappel shell-integration zsh` print the script for a startup file to
+  source.
 - `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` are removed from the
   children's environment.
 - The children get `TERM_PROGRAM=rappel`, so that a script of shell

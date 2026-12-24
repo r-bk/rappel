@@ -1,0 +1,27 @@
+if [[ -o interactive ]]; then
+    __rappel_script=$ZDOTDIR/rappel.zsh
+    __rappel_load() {
+        emulate -L zsh
+        local script=$__rappel_script
+        unset __rappel_script
+        unfunction __rappel_load
+        precmd_functions=(${precmd_functions:#__rappel_load})
+        if (( $+functions[__rappel_precmd] )); then
+            return
+        fi
+        source $script
+        if (( $+functions[__rappel_precmd] )); then
+            __rappel_precmd
+        fi
+    }
+    precmd_functions+=(__rappel_load)
+fi
+if [[ -n ${RAPPEL_ZDOTDIR+x} ]]; then
+    ZDOTDIR=$RAPPEL_ZDOTDIR
+    unset RAPPEL_ZDOTDIR
+else
+    unset ZDOTDIR
+fi
+if [[ -r ${ZDOTDIR-$HOME}/.zshenv ]]; then
+    source ${ZDOTDIR-$HOME}/.zshenv
+fi
