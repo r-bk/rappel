@@ -54,6 +54,11 @@ fn measures_the_reference_client() {
             .all(|&time| 0 < time && time < second)
     );
     assert!(report.exits.iter().all(|&time| 0 < time && time < second));
+    // The recordings of an older GNOME Shell leave frames out, so the rest
+    // holds from GNOME Shell 51 on.
+    if session.shell_version().unwrap() < 51 {
+        return;
+    }
     // The animation changed on every refresh of the 60 Hz monitor, so
     // half a second holds about 30 frames, each within 25 ms of the one
     // before.

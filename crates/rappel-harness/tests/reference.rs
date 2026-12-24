@@ -355,12 +355,17 @@ fn reports_minimized_windows() {
 // Exercises the animation of the reference client.
 // Simulates the reference client started with --animate, which draws its
 // other color whenever the compositor asks for a frame, recorded for half a
-// second.
+// second. Skipped before GNOME Shell 51, since an older one leaves frames
+// out of its recordings.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn animates_the_reference_client() {
     logs();
     let mut session = Session::start(SessionOptions::default()).unwrap();
+    if session.shell_version().unwrap() < 51 {
+        eprintln!("skipped: the recordings of this GNOME Shell leave frames out");
+        return;
+    }
     // Start the reference client with --animate and wait until it has the
     // focus.
     let _client = session
