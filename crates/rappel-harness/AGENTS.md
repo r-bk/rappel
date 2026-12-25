@@ -1,8 +1,8 @@
 # rappel-harness
 
-A developer tool, not shipped: it runs an isolated headless GNOME Shell for
-tests and measurements (vision 6.1, 20). The root `AGENTS.md` applies; these
-invariants add to it.
+A developer tool, not shipped: it runs an isolated headless GNOME Shell or
+KWin for tests and measurements (vision 6.1, 20). The root `AGENTS.md`
+applies; these invariants add to it.
 
 - It depends on no workspace crate: it runs the binaries it tests.
 - A session never touches the desktop it runs on. It has its own session
@@ -45,3 +45,25 @@ invariants add to it.
   item methods of `Session` make the calls of the extension as a host.
   `item_menu` names each item of a menu by its label, or by its type
   where it has none, such as a separator.
+- `SessionOptions::desktop` picks the compositor. A test that starts KWin
+  asks `Desktop::is_installed` first and skips without it.
+- `eval`, `windows`, `frame` and the input work on both. `eval` takes the
+  script of the compositor that runs: the one of KWin sees `workspace` and
+  not `Main`. What only GNOME Shell offers, such as `record`, the clipboard
+  and the settings, returns the error `UNSUPPORTED` on KWin.
+- The input goes to KWin over EIS, through the D-Bus interface that the
+  remote desktop portal of KDE calls (`input.rs`). Every request waits
+  until KWin handled it, and gives up after `READY_TIMEOUT`.
+- KWin lets only programs that it trusts take screenshots.
+  `KWIN_SCREENSHOT_NO_PERMISSION_CHECKS` lifts that. The variable and the
+  D-Bus interface of the input are private to KWin, so check them again
+  on every Plasma update.
+- The session bus of KWin has `WAYLAND_DISPLAY` from its start, since KWin
+  asks for the portals while it starts, and they inherit it from the bus.
+- `frame` on KWin needs OpenGL, and so a GPU or the kernel module `vgem`.
+  `NODEVICE_SELECT` turns off the Vulkan layer of Mesa that picks the GPU
+  of the compositor, since it crashes a client when that is vgem: it reads
+  the PCI address of a device that has none
+  ([device_select_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/device-select-layer/device_select_wayland.c#L244-L247)).
+- A shortcut of an app is written to `kglobalshortcutsrc` before KWin
+  starts, since the portal of KDE asks the user for any other.
