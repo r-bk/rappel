@@ -46,15 +46,20 @@ fn options(desktop: Desktop, monitors: u32) -> SessionOptions {
     }
 }
 
-// Starts a session of KWin, whose rappel is dark as in the sessions of
-// GNOME Shell, or none where KWin is not installed.
-pub fn kwin_session(monitors: u32) -> Option<Session> {
+// Starts a session of KWin with the given settings of rappel, which is dark
+// as in the sessions of GNOME Shell, or none where KWin is not installed.
+pub fn kwin_session(monitors: u32, placement: &str, root: &str) -> Option<Session> {
     if !Desktop::Kwin.is_installed() {
         eprintln!("skipped: kwin_wayland is not on the PATH");
         return None;
     }
     let session = Session::start(options(Desktop::Kwin, monitors)).unwrap();
-    configure(&session, "appearance {\n    color-scheme \"dark\"\n}\n");
+    configure(
+        &session,
+        &format!(
+            "{root}\nappearance {{\n    color-scheme \"dark\"\n    placement {placement}\n}}\n"
+        ),
+    );
     Some(session)
 }
 
@@ -73,11 +78,17 @@ pub fn session(monitors: u32) -> Session {
     session
 }
 
+// KWin names a layer surface after the program that made it, since a layer
+// surface has no app id.
+fn belongs(window: &Window, app_id: &str) -> bool {
+    window.app_id == app_id || app_id == APP_ID && window.app_id == "rappel"
+}
+
 pub fn focused(session: &Session, app_id: &str) -> Result<Option<Window>, Error> {
     Ok(session
         .windows()?
         .into_iter()
-        .find(|window| window.app_id == app_id && window.focused))
+        .find(|window| belongs(window, app_id) && window.focused))
 }
 
 pub fn reference_client(session: &mut Session) -> (JoinHandle<Result<(), Error>>, Window) {
@@ -359,7 +370,7 @@ pub fn rappel_window(session: &Session) -> Result<Option<Window>, Error> {
     Ok(session
         .windows()?
         .into_iter()
-        .find(|window| window.app_id == APP_ID))
+        .find(|window| belongs(window, APP_ID)))
 }
 
 pub struct Band {

@@ -3,13 +3,21 @@ mod common;
 use std::{fs, path::Path};
 
 use common::{
-    APP_ID, Band, focused, kwin_session, lavapipe, logs, reference_client, start_with,
-    wait_for_hotkey,
+    APP_ID, Band, focused, foreground, kwin_session, lavapipe, logs, reference_client, rgb,
+    start_with, wait_for_hotkey,
 };
+use rappel_harness::{Session, Window, reference};
 
 const KEY_ENTER: u32 = 28;
 const KEY_A: u32 = 30;
 const KEY_F12: u32 = 88;
+const MEDIUM: i32 = 2;
+
+fn click_below(session: &Session, window: &Window) {
+    let x = window.x + window.width / 2;
+    let y = window.y + window.height - 10;
+    session.click(f64::from(x), f64::from(y)).unwrap();
+}
 
 // Exercises the hotkey through the GlobalShortcuts portal on KWin.
 // Simulates a user of Plasma who confirmed rappel's F12 shortcut before,
@@ -19,7 +27,7 @@ const KEY_F12: u32 = 88;
 #[ignore = "starts KWin; cargo xtask harness runs it"]
 fn toggles_the_band_on_kwin() {
     logs();
-    let Some(mut session) = kwin_session(1) else {
+    let Some(mut session) = kwin_session(1, "height=\"80%\"", "") else {
         return;
     };
     // The band shows at the top centre of the work area, with the focus.
@@ -47,7 +55,7 @@ fn toggles_the_band_on_kwin() {
 #[ignore = "starts KWin; cargo xtask harness runs it"]
 fn types_into_the_band_on_kwin() {
     logs();
-    let Some(mut session) = kwin_session(1) else {
+    let Some(mut session) = kwin_session(1, "height=\"80%\"", "") else {
         return;
     };
     // The shell of the band writes the line that it reads to a file.
@@ -83,7 +91,7 @@ fn types_into_the_band_on_kwin() {
 #[ignore = "starts KWin; cargo xtask harness runs it"]
 fn reports_the_notches_of_the_wheel_on_kwin() {
     logs();
-    let Some(mut session) = kwin_session(1) else {
+    let Some(mut session) = kwin_session(1, "height=\"80%\"", "") else {
         return;
     };
     // The program turns the reports on, prints the block that the band is
@@ -111,4 +119,168 @@ fn reports_the_notches_of_the_wheel_on_kwin() {
     // Each notch is a report of its own: button 65 is down, 64 is up.
     let count = |report: &str| line.matches(report).count();
     assert_eq!((count("\x1b[<65;"), count("\x1b[<64;")), (1, 2), "{line:?}");
+}
+
+// Exercises the layer surface that carries the band on KWin.
+// Simulates a user who looks for the band in the task manager and the
+// switcher, and who clicks a window that the band covers in part, with
+// hide-on-focus-loss off.
+#[test]
+#[ignore = "starts KWin; cargo xtask harness runs it"]
+fn keeps_the_band_above_windows_on_kwin() {
+    logs();
+    let Some(mut session) = kwin_session(1, "height=\"50%\"", "") else {
+        return;
+    };
+    let (_client, below) = reference_client(&mut session);
+    let band = Band::start(&mut session);
+    // Neither the task manager nor the switcher lists the band.
+    let skips: [bool; 2] = session
+        .eval(
+            "const band = workspace.activeWindow;
+            [band.skipTaskbar, band.skipSwitcher]",
+        )
+        .unwrap();
+    assert_eq!(skips, [true, true]);
+    // A click below the band reaches the window there, which takes the
+    // focus.
+    click_below(&session, &below);
+    session
+        .wait_for("the reference client to get the focus", |session| {
+            focused(session, reference::APP_ID)
+        })
+        .unwrap();
+    // The band stays above that window.
+    let windows = session.windows().unwrap();
+    assert_eq!(windows.last().unwrap().id, band.window.id);
+    let frame = session.frame().unwrap();
+    assert_eq!(rgb(frame.pixel(band.block.0, band.block.1)), foreground());
+}
+
+// Exercises the band over a fullscreen window on KWin, which keeps one with
+// the focus above layer surfaces.
+// Simulates a user who presses F12 while a video plays in fullscreen.
+#[test]
+#[ignore = "starts KWin; cargo xtask harness runs it"]
+fn shows_the_band_over_a_fullscreen_window_on_kwin() {
+    logs();
+    let Some(mut session) = kwin_session(1, "height=\"80%\"", "") else {
+        return;
+    };
+    let mut band = Band::start(&mut session);
+    session.press_key(KEY_F12).unwrap();
+    band.wait_hidden(&mut session);
+    // The reference client gets the focus and fills the monitor.
+    let _client = reference_client(&mut session);
+    session
+        .eval::<()>("workspace.activeWindow.fullScreen = true; null")
+        .unwrap();
+    // The band shows above it with the focus.
+    session.press_key(KEY_F12).unwrap();
+    band.wait_shown(&mut session);
+}
+
+// Exercises hide-on-focus-loss on KWin, where the band learns the focus
+// from the keyboard.
+// Simulates a user who clicks a window below the band.
+#[test]
+#[ignore = "starts KWin; cargo xtask harness runs it"]
+fn hides_the_band_on_focus_loss_on_kwin() {
+    logs();
+    let Some(mut session) = kwin_session(1, "height=\"50%\"", "hide-on-focus-loss #true") else {
+        return;
+    };
+    let (_client, below) = reference_client(&mut session);
+    let mut band = Band::start(&mut session);
+    // The click takes the focus from the band, which hides.
+    click_below(&session, &below);
+    band.wait_hidden(&mut session);
+    // F12 shows it with the focus again.
+    session.press_key(KEY_F12).unwrap();
+    band.wait_shown(&mut session);
+}
+
+// Exercises the focus of the band when KWin guards the focus.
+// Simulates a user who set the focus stealing prevention of Plasma to
+// Medium, at which a new window does not take the focus, and who presses
+// F12 while another window has it.
+#[test]
+#[ignore = "starts KWin; cargo xtask harness runs it"]
+fn takes_the_focus_at_the_medium_level_on_kwin() {
+    logs();
+    let Some(mut session) = kwin_session(1, "height=\"80%\"", "") else {
+        return;
+    };
+    let mut band = Band::start(&mut session);
+    session.press_key(KEY_F12).unwrap();
+    band.wait_hidden(&mut session);
+    let _client = reference_client(&mut session);
+    // Write the level and have KWin read it.
+    fs::write(
+        session.dir().join("config/kwinrc"),
+        format!("[Windows]\nFocusStealingPreventionLevel={MEDIUM}\n"),
+    )
+    .unwrap();
+    let command = "call org.kde.KWin /KWin org.kde.KWin reconfigure";
+    let _busctl = session
+        .spawn(
+            "reconfigure",
+            "busctl",
+            ["--user"].into_iter().chain(command.split(' ')),
+        )
+        .unwrap();
+    session
+        .wait_for("KWin to take the level", |session| {
+            let level: i32 = session.eval("options.focusStealingPreventionLevel")?;
+            Ok((level == MEDIUM).then_some(()))
+        })
+        .unwrap();
+    // The band shows with the focus.
+    session.press_key(KEY_F12).unwrap();
+    band.wait_shown(&mut session);
+}
+
+// Exercises a named monitor on KWin.
+// Simulates a user with two monitors who names the second one, while the
+// pointer and the focus are on the first.
+#[test]
+#[ignore = "starts KWin; cargo xtask harness runs it"]
+fn shows_the_band_on_a_named_monitor_on_kwin() {
+    logs();
+    let Some(mut session) = kwin_session(2, "monitor=\"Virtual-1\"", "") else {
+        return;
+    };
+    let vars = [("VK_DRIVER_FILES", lavapipe())];
+    let _rappel = start_with(&mut session, &[], vars);
+    // The layer surface fills the second monitor, right of the first.
+    let window = session
+        .wait_for("rappel to get the focus", |session| {
+            focused(session, APP_ID)
+        })
+        .unwrap();
+    assert_eq!(
+        [window.x, window.y, window.width, window.height],
+        [1280, 0, 1280, 800]
+    );
+}
+
+// Exercises a layer surface that KWin closes.
+// Simulates a monitor that goes away with the band on it, for which KWin
+// closes the layer surface in the same way as this script does.
+#[test]
+#[ignore = "starts KWin; cargo xtask harness runs it"]
+fn hides_the_band_when_kwin_closes_it() {
+    logs();
+    let Some(mut session) = kwin_session(1, "height=\"80%\"", "") else {
+        return;
+    };
+    let mut band = Band::start(&mut session);
+    // The close hides the band, and rappel runs on.
+    session
+        .eval::<()>("workspace.activeWindow.closeWindow(); null")
+        .unwrap();
+    band.wait_hidden(&mut session);
+    // F12 shows it again.
+    session.press_key(KEY_F12).unwrap();
+    band.wait_shown(&mut session);
 }

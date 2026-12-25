@@ -14,6 +14,21 @@ The root `AGENTS.md` applies; these invariants add to it.
 - With the band, the toplevel shows one transparent pixel and takes no
   input; the band carries what rappel draws and its input. In window
   mode the toplevel carries both.
+- The toplevel of the band is a layer surface instead where the
+  compositor offers wlr-layer-shell from version 4 on, the first with the
+  keyboard interactivity `on_demand`, which rappel asks for. What this
+  file says of the toplevel of the band holds for it too, with these
+  differences:
+  - It is on the top layer and anchored to all four edges, and its
+    configure gives the area that the panels leave free. Its namespace is
+    the app id, and it has no title.
+  - It takes its monitor when it is made, or none, and then the
+    compositor picks one.
+  - It has no `activated` state, so `Event::Focus` follows the enter and
+    leave of `wl_keyboard` on it.
+  - The compositor closes it, as when its monitor goes, with `closed`,
+    which is an `Event::Close`. It never shows again then, so the next
+    show needs an `unmap` and a new one.
 - The band sits inside the toplevel where its `Placement` puts it, with
   its place and size rounded down to multiples of the denominator of the
   scale, in logical pixels, so that they land on whole device pixels.
