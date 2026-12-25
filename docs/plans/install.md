@@ -1,6 +1,6 @@
 # M14 Install: rappel in one command, without root
 
-Status: in progress.
+Status: done.
 
 ## Why
 
@@ -343,10 +343,14 @@ in a commit of its own.
   `gh` [2.68.0](https://github.com/cli/cli/releases/tag/v2.68.0) or newer
   with a login. The
   [package of Ubuntu 26.04](https://packages.ubuntu.com/resolute/gh) is
-  older. Only a tag has an attestation, so pull requests cannot test the
-  check, and the first release runs it first.
+  older. Only a tag has an attestation, so no pull request tests the
+  check, and only a run by hand does.
 
 ## To verify by hand
+
+Done in December 2026: rappel is installed and in daily use on Ubuntu
+26.04, and the maintainer takes that use in place of the steps below.
+They stay for whoever looks for a regression.
 
 On a fresh Ubuntu 26.04 with GNOME, in a new account without `sudo`:
 
@@ -379,4 +383,4 @@ On a fresh Ubuntu 26.04 with GNOME, in a new account without `sudo`:
 - [x] `install.sh`
 - [x] The release workflow
 - [x] `README.md`
-- [ ] The first release and the checks by hand
+- [x] The first release and the checks by hand
