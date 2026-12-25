@@ -70,10 +70,11 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   Cargo runs with `--locked`, so a stale `Cargo.lock` fails the check rather
   than being rewritten.
 - `cargo xtask harness [filter...]` runs the tests that start an isolated
-  headless GNOME Shell through `rappel-harness`, in any crate, one test at
-  a time. They are `#[ignore]`, so the check builds them but does not run
-  them, and only they may be. Run it when a change touches what they
-  test. It stops after the first test binary with a failure, unless
+  headless GNOME Shell or KWin through `rappel-harness`, in any crate, one
+  test at a time. They are `#[ignore]`, so the check builds them but does
+  not run them, and only they may be. Those of KWin skip where it is not
+  installed. Run it when a change touches what they test. It stops after
+  the first test binary with a failure, unless
   `RAPPEL_HARNESS_NO_FAIL_FAST` is set, as the CI does to show every
   failure of a run.
 - `cargo xtask install-dev` builds rappel in release and runs

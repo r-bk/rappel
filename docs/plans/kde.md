@@ -1,8 +1,8 @@
 # M12 KDE: rappel on Kubuntu as on Ubuntu
 
 Status: in progress. rappel ran on Kubuntu as it is
-([What step 1 found](#what-step-1-found)), and the harness on KWin is
-next.
+([What step 1 found](#what-step-1-found)), the harness runs KWin, and the
+band in a layer surface is next.
 
 ## Why
 
@@ -275,17 +275,22 @@ Six steps, each a pull request of its own unless it says otherwise.
    [To verify by hand](#to-verify-by-hand). Record what differs here.
    No code.
 2. **The harness on KWin.** `rappel-harness` starts a session of
-   `kwin_wayland --virtual --socket` in its own `dbus-run-session`, as
-   xwayland-run does ([patch][xwayland-run]), with xdg-desktop-portal,
-   xdg-desktop-portal-kde and kglobalacceld.
-   - Windows would be read through KWin's scripting over D-Bus, and input
-     sent through KWin's EIS interface, as kwin-mcp does
-     ([post][kwin-mcp]). Neither is checked yet.
+   `kwin_wayland --virtual` on the private buses and directories of its
+   GNOME sessions, with xdg-desktop-portal and xdg-desktop-portal-kde
+   started on demand. KWin runs kglobalaccel itself.
+   - Windows are read by scripts that KWin loads over D-Bus, and which
+     answer with a D-Bus call of their own ([scripting][kwin-scripting]).
+   - Keys, clicks and scrolls go through KWin's EIS interface
+     ([eisbackend.cpp][kwin-eis]), and frames come from its screenshot
+     interface ([screenshot2.cpp][kwin-shot]). KWin lets only programs
+     that it trusts take screenshots, and a variable of its environment
+     lifts that in the session.
    - Nobody answers the portal's confirmation in a test, so the session
-     stores the shortcut beforehand, as the GNOME session grants it in
-     GSettings (vision 20). Where KDE stores it is not checked.
-   - Whether the portals run in such a session is not checked.
-   - Likely more than one pull request.
+     writes the shortcut to `kglobalshortcutsrc` before KWin starts. The
+     portal asks only for shortcuts that are not stored
+     ([globalshortcuts.cpp][pk-shortcuts]).
+   - The tests skip where `kwin_wayland` is not on the `PATH`, as on the
+     maintainer's machine. The weekly run of the harness has it.
 3. **The band in a layer surface (vision 8.6).** Where the compositor
    offers wlr-layer-shell, a layer surface on the top layer takes the
    place of the maximized toplevel as the parent of the band.
@@ -353,24 +358,32 @@ COSMIC and niri (21 Later).
 [kwin-skip]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1window.cpp#L49-L51
 [kwin-auto]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1integration.cpp#L42
 [qfont]: https://doc.qt.io/qt-6/qfont.html#toString
-[xwayland-run]: https://git.almalinux.org/rpms/xwayland-run/src/branch/c10s/0001-wlheadless-Add-support-for-kwin.patch
-[kwin-mcp]: https://discuss.kde.org/t/kwin-mcp-mcp-server-for-gui-automation-using-kwin-s-eis-interface-and-virtual-sessions/44678
 
 ## Decisions and their reasons
 
-| Decision                                       | Reason                                                                                                                                                                                                                                                                                    |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kubuntu 26.04 and Plasma 6.6 as the target     | The maintainer wants rappel on Kubuntu as on Ubuntu, and Ubuntu's target is 26.04 LTS (vision 4)                                                                                                                                                                                          |
-| Test in a virtual machine before the code      | The maintainer chose it. Each step changes how rappel behaves on KWin, which the GNOME harness cannot show                                                                                                                                                                                |
-| QEMU in a container for the virtual machine    | The host then needs no QEMU of its own, and QEMU takes keys and clicks from a program ([input-send-event][qemu-input])                                                                                                                                                                   |
-| Software drawing in the virtual machine        | Through [Venus][venus], which gives the guest the GPU of the host, the text of rappel came out corrupted, while software drew it right in the same machine. The cause is not known                                                                                                        |
-| A layer surface as the parent, not as the band | A layer surface hides by a null buffer, and a new one needs a surface without a buffer ([wlr-layer-shell][layer-spec]), while Mesa's swapchain owns the band's buffers                                                                                                                    |
-| The parent anchored to all four edges          | Its configure gives the area that the placement of 8.3 lays the band out in, and KWin focuses such a surface without a token also above Low ([activation.cpp][kwin-overlay])                                                                                                              |
-| A new parent on each show                      | The hotkey brings no token on KDE, and KWin focuses a layer surface when it maps ([workspace.cpp][kwin-low]). A parent hidden by a null buffer would map anew too ([layershellv1window.cpp][kwin-remap]), but a new parent keeps one way to show and hide for both compositors (ADR 0002) |
-| The focus from `wl_keyboard`                   | A layer surface has no `activated` state, and the keyboard focus is what `hide-on-focus-loss`, the cursor blink and the focus reports follow                                                                                                                                              |
-| Plasma's values for what Plasma leaves unset   | The portal gives no defaults ([settings.cpp][pk-kdeglobals]), and Plasma's own GTK settings take these ([configvalueprovider.cpp][gc-fonts])                                                                                                                                              |
-| Watch `kdeglobals` as well as the signals      | The portal signals five of its keys ([settings.cpp][pk-kdeglobals])                                                                                                                                                                                                                       |
+| Decision                                       | Reason                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Kubuntu 26.04 and Plasma 6.6 as the target     | The maintainer wants rappel on Kubuntu as on Ubuntu, and Ubuntu's target is 26.04 LTS (vision 4)                                                                                                                                                                                                                                           |
+| Test in a virtual machine before the code      | The maintainer chose it. Each step changes how rappel behaves on KWin, which the GNOME harness cannot show                                                                                                                                                                                                                                 |
+| QEMU in a container for the virtual machine    | The host then needs no QEMU of its own, and QEMU takes keys and clicks from a program ([input-send-event][qemu-input])                                                                                                                                                                                                                     |
+| Software drawing in the virtual machine        | Through [Venus][venus], which gives the guest the GPU of the host, the text of rappel came out corrupted, while software drew it right in the same machine. The cause is not known                                                                                                                                                         |
+| EIS rather than fake input in the harness      | Both reach KWin without a dialog. The fake input protocol has no wheel steps ([fakeinputbackend.cpp][kwin-fake]), and its description, from which bindings are generated, is LGPL ([fake-input.xml][kwin-fake-xml]), which the dependency policy rules out. The [reis](https://crates.io/crates/reis) crate speaks EIS and is MIT-licensed |
+| A virtual GPU for KWin in the CI               | KWin takes screenshots only with OpenGL ([screenshot.cpp][kwin-shot-gl]), which it uses only with a DRM device ([virtual_backend.cpp][kwin-virtual]), and a runner has none, so the workflow loads vgem                                                                                                                                    |
+| A layer surface as the parent, not as the band | A layer surface hides by a null buffer, and a new one needs a surface without a buffer ([wlr-layer-shell][layer-spec]), while Mesa's swapchain owns the band's buffers                                                                                                                                                                     |
+| The parent anchored to all four edges          | Its configure gives the area that the placement of 8.3 lays the band out in, and KWin focuses such a surface without a token also above Low ([activation.cpp][kwin-overlay])                                                                                                                                                               |
+| A new parent on each show                      | The hotkey brings no token on KDE, and KWin focuses a layer surface when it maps ([workspace.cpp][kwin-low]). A parent hidden by a null buffer would map anew too ([layershellv1window.cpp][kwin-remap]), but a new parent keeps one way to show and hide for both compositors (ADR 0002)                                                  |
+| The focus from `wl_keyboard`                   | A layer surface has no `activated` state, and the keyboard focus is what `hide-on-focus-loss`, the cursor blink and the focus reports follow                                                                                                                                                                                               |
+| Plasma's values for what Plasma leaves unset   | The portal gives no defaults ([settings.cpp][pk-kdeglobals]), and Plasma's own GTK settings take these ([configvalueprovider.cpp][gc-fonts])                                                                                                                                                                                               |
+| Watch `kdeglobals` as well as the signals      | The portal signals five of its keys ([settings.cpp][pk-kdeglobals])                                                                                                                                                                                                                                                                        |
 
+[kwin-scripting]: https://develop.kde.org/docs/plasma/kwin/
+[kwin-eis]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/eis/eisbackend.cpp#L106-L132
+[kwin-fake]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/backends/fakeinput/fakeinputbackend.cpp
+[kwin-fake-xml]: https://invent.kde.org/libraries/plasma-wayland-protocols/-/blob/master/src/protocols/fake-input.xml
+[kwin-shot]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/screenshot/screenshotdbusinterface2.cpp
+[kwin-shot-gl]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/screenshot/screenshot.cpp#L83-L93
+[kwin-virtual]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/backends/virtual/virtual_backend.cpp#L24-L73
+[pk-shortcuts]: https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/blob/v6.6.4/src/globalshortcuts.cpp
 [qemu-input]: https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html#command-QMP-ui.input-send-event
 [venus]: https://docs.mesa3d.org/drivers/venus.html
 [kwin-remap]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1window.cpp#L303-L306
@@ -449,7 +462,7 @@ once the check of the system of `rappel install` accepts Plasma
 - [x] Plan
 - [x] A way to test on KDE
 - [x] Run as it is
-- [ ] The harness on KWin
+- [x] The harness on KWin
 - [ ] The band in a layer surface
 - [ ] Plasma's settings
 - [ ] The frame from KWin

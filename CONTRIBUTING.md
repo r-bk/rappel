@@ -42,14 +42,20 @@ conditions.
 ## Harness
 
 `cargo xtask harness` runs the tests that start an isolated headless GNOME
-Shell. Besides GNOME Shell itself, they need PipeWire, WirePlumber,
-python-dbusmock, which mocks logind and the systemd user manager, and the
-desktop portals with GNOME's shortcuts provider:
+Shell or KWin. Those of GNOME Shell need, besides GNOME Shell itself,
+PipeWire, WirePlumber, python-dbusmock, which mocks logind and the systemd
+user manager, and the desktop portals with GNOME's shortcuts provider:
 `sudo apt install pipewire wireplumber python3-dbusmock xdg-desktop-portal
 xdg-desktop-portal-gnome gnome-control-center`.
 
-GitHub runs it every week on `main`, on the GNOME Shell of Ubuntu 26.04.
-Run it there on a branch with
+Those of KWin skip when `kwin_wayland` is not on the `PATH`. They need the
+packages above and the portal of KDE, and a GPU, or the kernel module `vgem` in
+its place, since KWin takes screenshots only with OpenGL:
+`sudo apt install --no-install-recommends kwin-common kwin-wayland
+xdg-desktop-portal-kde qt6-wayland`.
+
+GitHub runs `cargo xtask harness` every week on `main`, on the GNOME Shell
+and the KWin of Ubuntu 26.04. Run it there on a branch with
 `gh workflow run harness.yml --ref <branch>`. When a test fails, the run
 keeps the logs of its session for a week, under the artifact `sessions`.
 
