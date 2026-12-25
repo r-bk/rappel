@@ -1,8 +1,8 @@
 # M12 KDE: rappel on Kubuntu as on Ubuntu
 
 Status: in progress. rappel ran on Kubuntu as it is
-([What step 1 found](#what-step-1-found)), the harness runs KWin, and the
-band in a layer surface is next.
+([What step 1 found](#what-step-1-found)), the harness runs KWin, the band
+is in a layer surface, and Plasma's settings are next.
 
 ## Why
 
@@ -302,8 +302,7 @@ Six steps, each a pull request of its own unless it says otherwise.
      every placement setting applies as it does there.
    - Its exclusive zone is 0, so it pushes no window. The protocol keeps
      such a surface clear of surfaces with a positive exclusive zone
-     ([set_exclusive_zone][layer-zone]). Whether KWin also keeps it clear
-     of Plasma's panels is not checked.
+     ([set_exclusive_zone][layer-zone]), and Plasma's panel is one.
    - `monitor = auto` names no output, and KWin takes its active one
      ([layershellv1integration.cpp][kwin-auto]). A named monitor gives
      its `wl_output`.
@@ -314,6 +313,12 @@ Six steps, each a pull request of its own unless it says otherwise.
      parent, since a layer surface has no `activated` state.
    - KWin keeps a layer surface out of the task manager, the pager and
      alt-tab ([layershellv1window.cpp][kwin-skip]).
+   - Opening the About window hides the band, which would cover it.
+   - A layer surface that the compositor closed never shows again, so the
+     next show makes a new one, and one closed before it had a size goes
+     at once.
+   - A compositor with wlr-layer-shell below version 4, which lacks
+     `on_demand`, keeps the maximized toplevel.
    - The band stays a subsurface. The rule of
      `crates/rappel-linux/AGENTS.md` that the surface rappel draws into
      lives as long as the process still holds.
@@ -392,11 +397,20 @@ COSMIC and niri (21 Later).
 
 - Step 3 changes every compositor that offers wlr-layer-shell, not KWin
   alone: Sway, Hyprland, COSMIC and niri too, which only KWin tests.
-  - The band leaves the task manager and alt-tab, and no longer gets a
-    close request, which on GNOME hides it (vision 5.1).
+  - The band leaves the task manager and alt-tab, and with them the close
+    requests that a user can send from there. Alt+F4 on KWin still sends
+    one, which hides the band as on GNOME (vision 5.1).
   - `hide-on-focus-loss`, the cursor blink, the focus reports to programs
     and the look of an unfocused tab bar follow the keyboard focus of the
     parent instead of the `activated` state of a toplevel.
+  - The band stays above every window but a fullscreen one that has the
+    focus ([window.cpp][kwin-layer]). A window that opens while the band
+    shows, such as the browser of a link, comes up below it, where the
+    toplevel let it come up in front. With `hide-on-focus-loss` on, the
+    band hides for it.
+  - Opening the About window hides the band.
+  - The band hides when its monitor goes, where a toplevel moves to
+    another one. The next show takes another monitor.
   - `monitor = auto` follows the compositor's choice of output, which on
     KWin is its active output, not the one under the pointer as on GNOME.
   - On KWin the band shows with no animation of the compositor, whose
@@ -414,6 +428,7 @@ COSMIC and niri (21 Later).
   ones too: window mode and the About window get the compositor's frame
   instead of rappel's.
 
+[kwin-layer]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/window.cpp#L594-L596
 [kwin-fade]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/fade/package/contents/code/main.js#L60
 
 ## Limits
@@ -426,7 +441,17 @@ COSMIC and niri (21 Later).
 - Above the focus stealing level Low, a band on another output than the
   active window shows without the focus ([activation.cpp][kwin-overlay]).
 - Scales such as 115% can shrink the band by up to 19 logical pixels.
-- The other layer-shell compositors are not tested.
+- The other layer-shell compositors are not tested. On Sway, by its code,
+  `rappel toggle` cannot give the focus back to a band that lost it, since
+  Sway activates only xdg surfaces
+  ([xdg_activation_v1.c][sway-activation]).
+- A band that the user shows before answering the dialog that confirms the
+  hotkey covers the dialog. The service starts rappel hidden, so on a
+  first start the dialog shows alone.
+- A click on Plasma's panel does not hide the band with
+  `hide-on-focus-loss` on, since the panel does not take the focus.
+
+[sway-activation]: https://github.com/swaywm/sway/blob/1.11/sway/xdg_activation_v1.c#L7-L15
 
 ## To verify by hand
 
@@ -439,13 +464,11 @@ once the check of the system of `rappel install` accepts Plasma
   it asks no more.
 - The hotkey shows the band with the focus, from another window too, and
   hides it; at the focus stealing level Medium too.
-- Before step 3: where the band shows, whether a click beside it reaches
-  the window below, and whether it is in the task manager and alt-tab.
-  After step 3: it is in neither, it stays above other windows, it keeps
-  clear of Plasma's panel, and each placement setting applies as on
-  GNOME.
-- After step 3, with `hide-on-focus-loss #true`: a click on another
-  window, on the desktop and on Plasma's panel hides the band.
+- The band is in neither the task manager nor alt-tab, it stays above
+  other windows, it keeps clear of Plasma's panel, and each placement
+  setting applies as on GNOME. Seen after step 3.
+- With `hide-on-focus-loss #true`, a click on another window and on the
+  desktop hides the band. Seen after step 3.
 - A click on a notification shows the band.
 - The bell rings.
 - A change of the dark or light style and of the accent applies live.
@@ -463,7 +486,7 @@ once the check of the system of `rappel install` accepts Plasma
 - [x] A way to test on KDE
 - [x] Run as it is
 - [x] The harness on KWin
-- [ ] The band in a layer surface
+- [x] The band in a layer surface
 - [ ] Plasma's settings
 - [ ] The frame from KWin
 - [ ] Docs and the changelog

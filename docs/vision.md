@@ -825,10 +825,20 @@ a non-goal for now.
 ### 8.6 Layer-shell compositors (M12)
 
 On KDE, Sway, Hyprland, COSMIC and niri, the parent of the band is a layer
-surface instead of a maximized toplevel: anchored to all four edges, it gets
-the area to lay the band out in, and keyboard interactivity on demand. A
-named monitor then applies exactly. KDE and Hyprland also implement
-GlobalShortcuts. M12 plans it for KDE (`docs/plans/kde.md`).
+surface on the top layer instead of a maximized toplevel: anchored to all
+four edges, it gets the area to lay the band out in, and keyboard
+interactivity on demand. A named monitor then applies exactly. KDE and
+Hyprland also implement GlobalShortcuts. M12 does it for KDE
+(`docs/plans/kde.md`), and only KWin tests it.
+
+- The band stays above the windows, except a fullscreen one that has the
+  focus, and out of the task manager and alt-tab. A window that opens while
+  the band shows, such as the browser of a link, comes up below it, unless
+  `hide-on-focus-loss` hides the band.
+- The About window (8.7) would come up below the band too, so opening it
+  hides the band.
+- The compositor closes the surface when its monitor goes, and the band
+  hides. The next show takes another monitor.
 
 ### 8.7 Window mode
 
