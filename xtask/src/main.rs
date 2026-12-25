@@ -1,3 +1,5 @@
+mod kubuntu;
+
 use std::{
     env, fs,
     io::ErrorKind,
@@ -22,8 +24,10 @@ fn main() -> ExitCode {
         [cmd] if cmd == "install-dev" => install_dev(),
         [cmd] if cmd == "uninstall-dev" => uninstall_dev(),
         [cmd, options @ ..] if cmd == "fuzz" => fuzz(options),
+        [cmd, args @ ..] if cmd == "kubuntu" => kubuntu::kubuntu(args),
         _ => Err(
-            "usage: cargo xtask <check|harness [filter...]|install-dev|uninstall-dev|fuzz [option...]>"
+            "usage: cargo xtask <check|harness [filter...]|install-dev|uninstall-dev\
+             |fuzz [option...]|kubuntu <command>>"
                 .to_string(),
         ),
     };
