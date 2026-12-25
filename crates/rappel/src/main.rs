@@ -734,8 +734,16 @@ fn run(
                 }
                 Event::Close => {
                     tracing::info!("the window of the band was asked to close, so the band hides");
+                    if frame.is_none() {
+                        platform.unmap();
+                        toggle.hide_at_once();
+                        continue;
+                    }
                     let effect = toggle.request(Instant::now(), Request::Hide, focused, false);
                     pending |= effect == Effect::Fade;
+                    if platform.is_above_windows() {
+                        toggle.lose_window();
+                    }
                 }
                 Event::OpenAbout { token } => {
                     let opened = about

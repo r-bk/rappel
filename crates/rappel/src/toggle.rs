@@ -34,6 +34,7 @@ pub enum Effect {
 pub struct Toggle {
     phase: Phase,
     motion: Motion,
+    lost: bool,
 }
 
 impl Motion {
@@ -51,6 +52,7 @@ impl Toggle {
         Toggle {
             phase: Phase::Shown,
             motion: Motion::default(),
+            lost: false,
         }
     }
 
@@ -58,6 +60,7 @@ impl Toggle {
         Toggle {
             phase: Phase::Hidden,
             motion: Motion::default(),
+            lost: false,
         }
     }
 
@@ -72,6 +75,7 @@ impl Toggle {
         focused: bool,
         token: bool,
     ) -> Effect {
+        let (focused, token) = (focused && !self.lost, token && !self.lost);
         let shown = matches!(self.phase, Phase::Shown | Phase::FadingIn { .. });
         let hide = match request {
             Request::Show | Request::NewTab => false,
@@ -108,7 +112,19 @@ impl Toggle {
             }
         };
         self.phase = phase;
+        if matches!(action, Effect::Map | Effect::Remap) {
+            self.lost = false;
+        }
         action
+    }
+
+    pub fn lose_window(&mut self) {
+        self.lost = true;
+    }
+
+    pub fn hide_at_once(&mut self) {
+        self.phase = Phase::Hidden;
+        self.lost = false;
     }
 
     pub fn step(&mut self, now: Instant) -> bool {
@@ -238,6 +254,47 @@ mod tests {
         assert!(!toggle.is_hiding());
         assert!(!toggle.step(start + ms(500)));
         assert_level(&toggle, start + ms(500), 0.0);
+    }
+
+    // Exercises a window that the compositor closed.
+    // Simulates a layer surface whose monitor goes: once while the band
+    // shows, with the hotkey pressed again before the fade ends, and once
+    // before the window had its size, when there is nothing to fade.
+    #[test]
+    fn shows_in_a_new_window_after_the_compositor_closed_the_old_one() {
+        let start = Instant::now();
+        for (focused, token) in [(true, false), (false, true), (true, true)] {
+            let mut toggle = Toggle::new();
+            assert_eq!(
+                toggle.request(start, Request::Hide, true, false),
+                Effect::Fade
+            );
+            toggle.lose_window();
+            // The band takes a new window, though it has the focus or a
+            // token for the old one.
+            assert_eq!(
+                toggle.request(start + ms(75), Request::Toggle, focused, token),
+                Effect::Remap
+            );
+            // The new window gets the focus and hides as any other.
+            assert_eq!(
+                toggle.request(start + ms(500), Request::Toggle, true, false),
+                Effect::Fade
+            );
+            assert_eq!(
+                toggle.request(start + ms(575), Request::Toggle, true, false),
+                Effect::Fade
+            );
+        }
+        // Without a size the band hides at once, and the next show maps a
+        // new window.
+        let mut toggle = Toggle::new();
+        toggle.hide_at_once();
+        assert!(toggle.is_hidden());
+        assert_eq!(
+            toggle.request(start, Request::Toggle, false, false),
+            Effect::Map
+        );
     }
 
     // Exercises how the band looks while it hides.

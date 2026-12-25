@@ -41,6 +41,10 @@ use smithay_client_toolkit::{
     },
     shell::{
         WaylandSurface,
+        wlr_layer::{
+            Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
+            LayerSurfaceConfigure,
+        },
         xdg::{
             XdgShell, XdgSurface,
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
@@ -123,6 +127,7 @@ use crate::{
 };
 
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
+const LAYER_SHELL: (&str, u32) = ("zwlr_layer_shell_v1", 4);
 const TITLE_BYTES: usize = 1024;
 const TOKEN_BYTES: usize = 1024;
 const SETTLE: Duration = Duration::from_millis(200);
@@ -235,6 +240,7 @@ struct State {
     compositor: CompositorState,
     subcompositor: WlSubcompositor,
     xdg_shell: XdgShell,
+    layer_shell: Option<LayerShell>,
     viewporter: WpViewporter,
     fractional_manager: Option<WpFractionalScaleManagerV1>,
     qh: QueueHandle<State>,
@@ -381,6 +387,7 @@ struct Band {
 
 enum Role {
     Window(Window),
+    Layer(LayerSurface),
 }
 
 struct Root {
@@ -398,12 +405,18 @@ impl Role {
     fn surface(&self) -> &WlSurface {
         match self {
             Role::Window(window) => window.wl_surface(),
+            Role::Layer(layer) => layer.wl_surface(),
         }
+    }
+
+    fn is_layer(&self, surface: &WlSurface) -> bool {
+        matches!(self, Role::Layer(layer) if layer.wl_surface() == surface)
     }
 
     fn window(&self) -> Option<&Window> {
         match self {
             Role::Window(window) => Some(window),
+            Role::Layer(_) => None,
         }
     }
 }
@@ -675,10 +688,14 @@ impl Platform {
         self.state.root = None;
         self.state.size = None;
         self.state.drawn = None;
-        if self.state.focused {
-            self.state.focused = false;
-            self.state.events.push(Event::Focus(false));
-        }
+        self.state.set_focused(false);
+    }
+
+    pub fn is_above_windows(&self) -> bool {
+        self.state
+            .root
+            .as_ref()
+            .is_some_and(|root| matches!(root.role, Role::Layer(_)))
     }
 
     pub fn start_move(&self) {
@@ -905,6 +922,13 @@ impl Platform {
             .bind(&qh, 1..=1, Ignore)
             .map_err(|e| missing("wl_subcompositor", &e))?;
         let xdg_shell = XdgShell::bind(&globals, &qh).map_err(|e| missing("xdg_wm_base", &e))?;
+        let layers = globals.contents().with_list(|list| {
+            list.iter()
+                .any(|global| global.interface == LAYER_SHELL.0 && global.version >= LAYER_SHELL.1)
+        });
+        let layer_shell = (layers && !options.window)
+            .then(|| LayerShell::bind(&globals, &qh).ok())
+            .flatten();
         let shm = Shm::bind(&globals, &qh).map_err(|e| missing("wl_shm", &e))?;
         let viewporter: WpViewporter = globals
             .bind(&qh, 1..=1, Ignore)
@@ -975,6 +999,7 @@ impl Platform {
             compositor,
             subcompositor,
             xdg_shell,
+            layer_shell,
             viewporter,
             fractional_manager,
             qh,
@@ -1080,42 +1105,42 @@ impl State {
             .fractional_manager
             .as_ref()
             .map(|manager| manager.get_fractional_scale(&surface, qh, Scale));
-        let window = self
-            .xdg_shell
-            .create_window(surface, WindowDecorations::None, qh);
-        window.set_app_id(self.app_id.clone());
-        window.set_title(self.title.clone());
-        let (target, subsurface) = match self.band {
-            Some(_) => {
-                let target = self.placement.monitor.as_deref().and_then(|name| {
-                    let output = self.output_named(name);
-                    match &output {
-                        Some(output) => {
-                            window.set_fullscreen(Some(output));
-                            window.unset_fullscreen();
-                        }
-                        None => tracing::warn!(
-                            monitor = name,
-                            "rappel finds no monitor with this name and places the window as with monitor = auto"
-                        ),
-                    }
-                    output
-                });
-                window.set_maximized();
-                let subsurface = self.subcompositor.get_subsurface(
-                    &self.surface,
-                    window.wl_surface(),
-                    qh,
-                    Ignore,
-                );
-                subsurface.set_desync();
-                (target, Some(subsurface))
+        let target = self.band.as_ref().and_then(|_| self.target());
+        let role = match &self.layer_shell {
+            Some(shell) => {
+                let namespace = Some(self.app_id.clone());
+                let layer =
+                    shell.create_layer_surface(qh, surface, Layer::Top, namespace, target.as_ref());
+                layer.set_anchor(Anchor::all());
+                layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+                Role::Layer(layer)
             }
-            None => (None, None),
+            None => {
+                let window = self
+                    .xdg_shell
+                    .create_window(surface, WindowDecorations::None, qh);
+                window.set_app_id(self.app_id.clone());
+                window.set_title(self.title.clone());
+                if target.is_some() {
+                    window.set_fullscreen(target.as_ref());
+                    window.unset_fullscreen();
+                }
+                if self.band.is_some() {
+                    window.set_maximized();
+                }
+                Role::Window(window)
+            }
         };
-        window.commit();
+        let subsurface = self.band.as_ref().map(|_| {
+            let subsurface =
+                self.subcompositor
+                    .get_subsurface(&self.surface, role.surface(), qh, Ignore);
+            subsurface.set_desync();
+            subsurface
+        });
+        role.surface().commit();
         self.root = Some(Root {
-            role: Role::Window(window),
+            role,
             subsurface,
             viewport,
             fractional,
@@ -1237,6 +1262,18 @@ impl State {
             true => Event::About(AboutEvent::Key(event)),
             false => Event::Key(event),
         }
+    }
+
+    fn target(&self) -> Option<WlOutput> {
+        let name = self.placement.monitor.as_deref()?;
+        let output = self.output_named(name);
+        if output.is_none() {
+            tracing::warn!(
+                monitor = name,
+                "rappel finds no monitor with this name and places the window as with monitor = auto"
+            );
+        }
+        output
     }
 
     fn output_named(&self, name: &str) -> Option<WlOutput> {
@@ -1455,10 +1492,33 @@ impl WindowHandler for State {
             || configure.is_tiled_top()
             || configure.is_tiled_bottom();
         self.resize(width, height);
-        if configure.is_activated() != self.focused {
-            self.focused = configure.is_activated();
-            self.events.push(Event::Focus(self.focused));
+        self.set_focused(configure.is_activated());
+    }
+}
+
+impl LayerShellHandler for State {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        if self.is_root(layer.wl_surface()) {
+            self.events.push(Event::Close);
         }
+    }
+
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        layer: &LayerSurface,
+        configure: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        if !self.is_root(layer.wl_surface()) {
+            return;
+        }
+        let (width, height) = match configure.new_size {
+            (0, _) | (_, 0) => self.size.unwrap_or(FALLBACK_SIZE),
+            size => size,
+        };
+        self.resize(width, height);
     }
 }
 
@@ -1621,6 +1681,23 @@ impl SeatHandler for State {
 }
 
 impl State {
+    fn focus_layer(&mut self, surface: &WlSurface, focused: bool) {
+        let layer = self
+            .root
+            .as_ref()
+            .is_some_and(|root| root.role.is_layer(surface));
+        if layer {
+            self.set_focused(focused);
+        }
+    }
+
+    fn set_focused(&mut self, focused: bool) {
+        if focused != self.focused {
+            self.focused = focused;
+            self.events.push(Event::Focus(focused));
+        }
+    }
+
     fn repeat_key(&mut self, code: u32) -> bool {
         match self
             .keyboard
@@ -1683,6 +1760,12 @@ impl State {
 
     fn window(&self) -> Option<&Window> {
         self.root.as_ref()?.role.window()
+    }
+
+    fn is_root(&self, surface: &WlSurface) -> bool {
+        self.root
+            .as_ref()
+            .is_some_and(|root| root.role.surface() == surface)
     }
 
     fn grab(&self) -> Option<(&Window, &WlSeat, u32)> {
@@ -2149,13 +2232,15 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
                     .about
                     .as_ref()
                     .is_some_and(|about| *about.window.wl_surface() == surface);
-                None
+                state.focus_layer(&surface, true);
+                return;
             }
-            wl_keyboard::Event::Leave { .. } => {
+            wl_keyboard::Event::Leave { surface, .. } => {
                 keyboard.repeat.stop();
                 keys.leave();
                 state.keys_to_about = false;
-                None
+                state.focus_layer(&surface, false);
+                return;
             }
             wl_keyboard::Event::Key {
                 key,
