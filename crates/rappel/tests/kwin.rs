@@ -11,6 +11,8 @@ use rappel_harness::{Session, Window, reference};
 const KEY_ENTER: u32 = 28;
 const KEY_A: u32 = 30;
 const KEY_F12: u32 = 88;
+const ABOUT: i32 = 3;
+const ABOUT_TITLE: &str = "About rappel";
 const MEDIUM: i32 = 2;
 
 fn click_below(session: &Session, window: &Window) {
@@ -283,4 +285,32 @@ fn hides_the_band_when_kwin_closes_it() {
     // F12 shows it again.
     session.press_key(KEY_F12).unwrap();
     band.wait_shown(&mut session);
+}
+
+// Exercises the About window on KWin, which shows below a layer surface.
+// Simulates a click on About in the menu of the icon while the band shows,
+// with hide-on-focus-loss off.
+#[test]
+#[ignore = "starts KWin; cargo xtask harness runs it"]
+fn hides_the_band_for_the_about_window_on_kwin() {
+    logs();
+    let Some(mut session) = kwin_session(1, "height=\"80%\"", "") else {
+        return;
+    };
+    let watcher = session.start_watcher().unwrap();
+    let _band = Band::start(&mut session);
+    let item = session
+        .wait_for("the icon to register", |_| Ok(watcher.items().pop()))
+        .unwrap();
+    session.click_item_menu(&item, ABOUT, None).unwrap();
+    // The About window shows with the focus, and the band goes.
+    session
+        .wait_for("the About window alone", |session| {
+            let windows = session.windows()?;
+            let [window] = &windows[..] else {
+                return Ok(None);
+            };
+            Ok((window.title == ABOUT_TITLE && window.focused).then_some(()))
+        })
+        .unwrap();
 }

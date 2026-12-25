@@ -29,6 +29,8 @@ The root `AGENTS.md` applies; these invariants add to it.
   - The compositor closes it, as when its monitor goes, with `closed`,
     which is an `Event::Close`. It never shows again then, so the next
     show needs an `unmap` and a new one.
+  - It stays above every window, the About window included, so
+    `is_above_windows` tells the binary to hide the band for that one.
 - The band sits inside the toplevel where its `Placement` puts it, with
   its place and size rounded down to multiples of the denominator of the
   scale, in logical pixels, so that they land on whole device pixels.
