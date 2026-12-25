@@ -10,7 +10,9 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use rappel_harness::{App, Client, Error, Frame, Session, SessionOptions, Window, reference};
+use rappel_harness::{
+    App, Client, Desktop, Error, Frame, Session, SessionOptions, Window, reference,
+};
 use rappel_ui::Theme;
 use rappel_vt::ColorScheme;
 use wayland_client::Connection;
@@ -31,8 +33,9 @@ pub fn logs() {
         .try_init();
 }
 
-pub fn session(monitors: u32) -> Session {
-    let session = Session::start(SessionOptions {
+fn options(desktop: Desktop, monitors: u32) -> SessionOptions {
+    SessionOptions {
+        desktop,
         monitors,
         apps: vec![App {
             id: APP_ID.to_owned(),
@@ -40,8 +43,23 @@ pub fn session(monitors: u32) -> Session {
             shortcuts: vec![("toggle".to_owned(), "F12".to_owned())],
         }],
         ..SessionOptions::default()
-    })
-    .unwrap();
+    }
+}
+
+// Starts a session of KWin, whose rappel is dark as in the sessions of
+// GNOME Shell, or none where KWin is not installed.
+pub fn kwin_session(monitors: u32) -> Option<Session> {
+    if !Desktop::Kwin.is_installed() {
+        eprintln!("skipped: kwin_wayland is not on the PATH");
+        return None;
+    }
+    let session = Session::start(options(Desktop::Kwin, monitors)).unwrap();
+    configure(&session, "appearance {\n    color-scheme \"dark\"\n}\n");
+    Some(session)
+}
+
+pub fn session(monitors: u32) -> Session {
+    let session = Session::start(options(Desktop::Gnome, monitors)).unwrap();
     for (key, value) in [
         ("color-scheme", "prefer-dark"),
         ("monospace-font-name", "Ubuntu Mono 13"),
@@ -209,11 +227,14 @@ fn shown_grid(dir: &Path) -> Option<(u32, u32)> {
 }
 
 pub fn work_area(session: &Session) -> [i32; 4] {
+    let area = match session.desktop() {
+        Desktop::Gnome => "Main.layoutManager.getWorkAreaForMonitor(0)",
+        Desktop::Kwin => {
+            "workspace.clientArea(KWin.MaximizeArea, workspace.screens[0], workspace.currentDesktop)"
+        }
+    };
     session
-        .eval(
-            "const a = Main.layoutManager.getWorkAreaForMonitor(0);
-            [a.x, a.y, a.width, a.height]",
-        )
+        .eval(&format!("const a = {area}; [a.x, a.y, a.width, a.height]"))
         .unwrap()
 }
 
