@@ -32,12 +32,30 @@ const DOCS: [&str; 4] = [
 const LAUNCHERS: [&str; 5] = ["cargo", "rustup", "xtask", "sh", "dash"];
 const PART: &str = ".install";
 const CONFIG_MODE: u32 = 0o700;
-const GNOME_SHELL: &str = "gnome-shell";
-const GNOME_PREFIX: &str = "GNOME Shell ";
-const GNOME: &str = "GNOME";
+const GNOME: Desktop = Desktop {
+    session: "GNOME",
+    title: "GNOME Shell",
+    program: "gnome-shell",
+    prefix: "GNOME Shell ",
+    min: "50",
+};
+const PLASMA: Desktop = Desktop {
+    session: "KDE",
+    title: "KDE Plasma",
+    program: "kwin_wayland",
+    prefix: "kwin ",
+    min: "6.6",
+};
 const X11: &str = "x11";
 const WAYLAND: &str = "wayland";
-const MIN_GNOME: u32 = 50;
+
+struct Desktop {
+    session: &'static str,
+    title: &'static str,
+    program: &'static str,
+    prefix: &'static str,
+    min: &'static str,
+}
 
 struct File {
     dest: PathBuf,
@@ -61,6 +79,7 @@ struct Found {
 #[derive(Debug, Default, PartialEq)]
 struct System {
     gnome: Option<String>,
+    plasma: Option<String>,
     desktop: Option<OsString>,
     session: Option<OsString>,
     display: Option<OsString>,
@@ -416,16 +435,48 @@ impl Found {
     }
 }
 
-impl System {
-    fn read() -> System {
-        let gnome = Command::new(GNOME_SHELL)
+impl Desktop {
+    fn read(&self) -> Option<String> {
+        Command::new(self.program)
             .arg("--version")
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
             .ok()
             .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn serves(&self, sessions: &OsStr) -> bool {
+        sessions
+            .to_string_lossy()
+            .split(':')
+            .any(|session| session == self.session)
+    }
+
+    fn lacking(&self, output: Option<&str>) -> Option<String> {
+        let found = match output.map(|output| self.version(output)) {
+            Some(Some(version)) if release(version) >= release(self.min) => return None,
+            Some(Some(version)) => version.to_owned(),
+            Some(None) => format!("no version in {} --version", self.program),
+            None => format!("no {}", self.program),
+        };
+        Some(format!(
+            "{} {} or newer (found {found})",
+            self.title, self.min
+        ))
+    }
+
+    fn version<'a>(&self, output: &'a str) -> Option<&'a str> {
+        output
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(self.prefix))
+            .filter(|version| release(version).is_some())
+    }
+}
+
+impl System {
+    fn read() -> System {
         let display = env::var_os("WAYLAND_DISPLAY").filter(|display| !display.is_empty());
         let runtime = env::var_os("XDG_RUNTIME_DIR");
         let compositor = display.as_deref().is_some_and(|display| {
@@ -435,7 +486,8 @@ impl System {
             )
         });
         System {
-            gnome,
+            gnome: GNOME.read(),
+            plasma: PLASMA.read(),
             desktop: env::var_os("XDG_CURRENT_DESKTOP"),
             session: env::var_os("XDG_SESSION_TYPE"),
             display,
@@ -479,23 +531,23 @@ fn numbers(version: &str) -> Option<[u64; 3]> {
 }
 
 fn unsupported(system: &System) -> Vec<String> {
+    let gnome = GNOME.lacking(system.gnome.as_deref());
+    let plasma = PLASMA.lacking(system.plasma.as_deref());
+    let sessions = system.desktop.as_deref().unwrap_or_default();
     let mut missing = Vec::new();
-    match system.gnome.as_deref().map(gnome_version) {
-        Some(Some((major, _))) if major >= MIN_GNOME => {}
-        Some(Some((_, version))) => {
+    if GNOME.serves(sessions) {
+        missing.extend(gnome);
+    } else if PLASMA.serves(sessions) {
+        missing.extend(plasma);
+    } else {
+        let neither = gnome.zip(plasma);
+        missing.extend(neither.map(|(gnome, plasma)| format!("{gnome} or {plasma}")));
+        if !sessions.is_empty() {
             missing.push(format!(
-                "GNOME Shell {MIN_GNOME} or newer (found {version})"
+                "a GNOME or KDE Plasma session (found {})",
+                sessions.to_string_lossy()
             ));
         }
-        Some(None) => missing.push(format!(
-            "GNOME Shell {MIN_GNOME} or newer (found no version in {GNOME_SHELL} --version)"
-        )),
-        None => missing.push(format!(
-            "GNOME Shell {MIN_GNOME} or newer (found no {GNOME_SHELL})"
-        )),
-    }
-    if let Some(desktop) = other_desktop(system.desktop.as_deref()) {
-        missing.push(format!("a GNOME session (found {desktop})"));
     }
     if system.session.as_deref() == Some(OsStr::new(X11)) {
         missing.push(format!("a Wayland session (found {X11})"));
@@ -523,12 +575,10 @@ fn lacking(system: &System) -> Option<CommandError<'static>> {
     })
 }
 
-fn gnome_version(output: &str) -> Option<(u32, &str)> {
-    let version = output
-        .lines()
-        .find_map(|line| line.trim().strip_prefix(GNOME_PREFIX))?;
-    let major = version.split('.').next()?.parse().ok()?;
-    Some((major, version))
+fn release(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.split('.').map(|part| part.parse().ok());
+    let major = parts.next()??;
+    Some((major, parts.next().flatten().unwrap_or(0)))
 }
 
 fn outside(system: &System) -> Vec<String> {
@@ -556,14 +606,6 @@ fn outside(system: &System) -> Vec<String> {
         Some(_) => {}
     }
     found
-}
-
-fn other_desktop(desktop: Option<&OsStr>) -> Option<String> {
-    let desktop = desktop?.to_string_lossy();
-    match desktop.is_empty() || desktop.split(':').any(|name| name == GNOME) {
-        true => None,
-        false => Some(desktop.into_owned()),
-    }
 }
 
 fn command_shell(proc: &Path, parent: u32, login: Option<OsString>) -> Option<String> {
@@ -763,7 +805,7 @@ fn touch(theme: &Path) {
     let touched = fs::File::open(theme).and_then(|dir| dir.set_modified(SystemTime::now()));
     if let Err(error) = touched {
         eprintln!(
-            "rappel: {}: {error}, so GNOME Shell may miss the change of icons",
+            "rappel: {}: {error}, so the desktop may miss the change of icons",
             theme.display()
         );
     }
@@ -814,6 +856,7 @@ mod tests {
     fn system() -> System {
         System {
             gnome: Some("GNOME Shell 51.0\n".to_owned()),
+            plasma: None,
             desktop: Some("ubuntu:GNOME".into()),
             session: Some("wayland".into()),
             display: Some("wayland-0".into()),
@@ -915,23 +958,14 @@ mod tests {
     }
 
     // Exercises what the check of the system names as unsupported.
-    // Simulates Ubuntu 26.04 with GNOME, a shell over ssh without a
-    // desktop, a session of another desktop that GNOME Shell also serves,
-    // a Plasma session on X11 with an older GNOME Shell, a GNOME session on
-    // X11, a system without gnome-shell, and a gnome-shell that prints no
-    // version.
+    // Simulates Ubuntu 26.04 with GNOME, the session of another desktop
+    // that GNOME Shell also serves, a GNOME session on X11 with an older
+    // GNOME Shell, a system without gnome-shell, and a gnome-shell that
+    // prints no version.
     #[test]
     fn names_what_the_system_does_not_support() {
-        // Ubuntu 26.04 with GNOME is supported, and so is a shell over ssh.
+        // Ubuntu 26.04 with GNOME is supported.
         assert!(unsupported(&system()).is_empty());
-        let ssh = System {
-            desktop: None,
-            session: Some("tty".into()),
-            display: None,
-            compositor: false,
-            ..system()
-        };
-        assert!(unsupported(&ssh).is_empty());
         // GNOME Shell 50 is the oldest that rappel supports, and the
         // session of a desktop that names GNOME too is one of GNOME.
         let oldest = System {
@@ -940,19 +974,16 @@ mod tests {
             ..system()
         };
         assert!(unsupported(&oldest).is_empty());
-        // An older GNOME Shell, Plasma and X11 are all named, in this
-        // order.
-        let plasma = System {
+        // An older GNOME Shell and X11 are both named, in this order.
+        let old = System {
             gnome: Some("GNOME Shell 49.2\n".to_owned()),
-            desktop: Some("KDE".into()),
             session: Some("x11".into()),
-            ..System::default()
+            ..system()
         };
         assert_eq!(
-            unsupported(&plasma),
+            unsupported(&old),
             [
                 "GNOME Shell 50 or newer (found 49.2)",
-                "a GNOME session (found KDE)",
                 "a Wayland session (found x11)",
             ]
         );
@@ -980,6 +1011,96 @@ mod tests {
             unsupported(&other),
             ["GNOME Shell 50 or newer (found no version in gnome-shell --version)"]
         );
+    }
+
+    // Exercises the check of the system in a session of KDE Plasma.
+    // Simulates Kubuntu 26.04, the oldest Plasma that rappel supports, a
+    // Plasma of the next major version, older ones, one that lacks
+    // kwin_wayland, and a system that has GNOME Shell too.
+    #[test]
+    fn names_what_a_plasma_session_does_not_support() {
+        let plasma = |version: Option<&str>| System {
+            gnome: None,
+            plasma: version.map(|version| format!("kwin {version}\n")),
+            desktop: Some("KDE".into()),
+            ..system()
+        };
+        // Kubuntu 26.04, the oldest Plasma and a newer one are supported.
+        for version in ["6.6.7", "6.6.0", "6.10.0", "7.0.0"] {
+            assert!(unsupported(&plasma(Some(version))).is_empty(), "{version}");
+        }
+        // An older one is not, nor is the beta of the oldest, which counts
+        // as a release of the version before it.
+        for version in ["6.5.90", "5.27.12"] {
+            assert_eq!(
+                unsupported(&plasma(Some(version))),
+                [format!("KDE Plasma 6.6 or newer (found {version})")]
+            );
+        }
+        // The GNOME Shell of the same system does not make up for a Plasma
+        // that is missing or too old, since the session is Plasma's.
+        let both = System {
+            gnome: system().gnome,
+            ..plasma(None)
+        };
+        assert_eq!(
+            unsupported(&both),
+            ["KDE Plasma 6.6 or newer (found no kwin_wayland)"]
+        );
+        // Nor does Plasma make up for an old GNOME Shell in its session.
+        let gnome = System {
+            gnome: Some("GNOME Shell 49.2\n".to_owned()),
+            desktop: Some("ubuntu:GNOME".into()),
+            ..plasma(Some("6.6.7"))
+        };
+        assert_eq!(
+            unsupported(&gnome),
+            ["GNOME Shell 50 or newer (found 49.2)"]
+        );
+    }
+
+    // Exercises the check of the system outside a session of GNOME and of
+    // KDE Plasma.
+    // Simulates a shell over ssh, without a desktop, on a system with GNOME
+    // alone, with Plasma alone and with neither; and a Sway session on a
+    // system with GNOME and on one with neither.
+    #[test]
+    fn takes_either_desktop_outside_their_sessions() {
+        let kwin = || Some("kwin 6.6.7\n".to_owned());
+        let ssh = |gnome, plasma| System {
+            gnome,
+            plasma,
+            desktop: None,
+            session: Some("tty".into()),
+            display: None,
+            compositor: false,
+            ..system()
+        };
+        // Over ssh one of the two is enough, also next to an old other one.
+        assert!(unsupported(&ssh(system().gnome, None)).is_empty());
+        assert!(unsupported(&ssh(None, kwin())).is_empty());
+        let old = Some("GNOME Shell 49.2\n".to_owned());
+        assert!(unsupported(&ssh(old, kwin())).is_empty());
+        // Without either, both are named.
+        let neither = "GNOME Shell 50 or newer (found no gnome-shell) or \
+                       KDE Plasma 6.6 or newer (found no kwin_wayland)";
+        assert_eq!(unsupported(&ssh(None, None)), [neither]);
+        // An empty XDG_CURRENT_DESKTOP counts as none.
+        let empty = System {
+            desktop: Some("".into()),
+            ..ssh(None, kwin())
+        };
+        assert!(unsupported(&empty).is_empty());
+        // The session of another desktop is refused, whatever the system
+        // has.
+        let session = "a GNOME or KDE Plasma session (found sway)";
+        let sway = |gnome| System {
+            gnome,
+            desktop: Some("sway".into()),
+            ..system()
+        };
+        assert_eq!(unsupported(&sway(system().gnome)), [session]);
+        assert_eq!(unsupported(&sway(None)), [neither, session]);
     }
 
     // Exercises the message that names the packages of the libraries that
@@ -1375,17 +1496,23 @@ mod tests {
         assert!(!newer("", "0.20.0"));
     }
 
-    // Exercises reading the version that gnome-shell --version prints.
-    // Simulates a release, a prerelease, and output of another form.
+    // Exercises reading the version of a desktop.
+    // Simulates what gnome-shell and kwin_wayland print for a release, for
+    // a prerelease of GNOME Shell, and after a warning of Qt, and output
+    // without a version.
     #[test]
-    fn reads_the_version_of_gnome_shell() {
-        assert_eq!(gnome_version("GNOME Shell 51.0\n"), Some((51, "51.0")));
-        assert_eq!(
-            gnome_version("GNOME Shell 50.alpha\n"),
-            Some((50, "50.alpha"))
-        );
-        assert_eq!(gnome_version("GNOME Shell\n"), None);
-        assert_eq!(gnome_version("GNOME Shell x.1\n"), None);
-        assert_eq!(gnome_version(""), None);
+    fn reads_the_version_of_the_desktop() {
+        // The version is read whole, and its first two numbers count.
+        assert_eq!(GNOME.version("GNOME Shell 51.0\n"), Some("51.0"));
+        assert_eq!(GNOME.version("GNOME Shell 50.alpha\n"), Some("50.alpha"));
+        assert_eq!(PLASMA.version("warning\nkwin 6.6.7\n"), Some("6.6.7"));
+        assert_eq!(release("51.0"), Some((51, 0)));
+        assert_eq!(release("50.alpha"), Some((50, 0)));
+        assert_eq!(release("6.6.7"), Some((6, 6)));
+        // Without a number there is no version.
+        assert_eq!(GNOME.version("GNOME Shell\n"), None);
+        assert_eq!(GNOME.version("GNOME Shell x.1\n"), None);
+        assert_eq!(GNOME.version(""), None);
+        assert_eq!(PLASMA.version("GNOME Shell 51.0\n"), None);
     }
 }
