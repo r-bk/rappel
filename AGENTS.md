@@ -110,6 +110,9 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   (`CONTRIBUTING.md`, Kubuntu), for the checks on KDE Plasma that are done
   by hand (`docs/plans/kde.md`). It lives in `rappel-kubuntu` of the data
   directory, or where `RAPPEL_KUBUNTU_DIR` says.
+  Its commands also take screenshots of its desktop and send keys and
+  clicks to it. The maintainer may use the same desktop: when `clients`
+  lists someone, ask before sending any.
 - `cargo +nightly fmt -- --config imports_granularity=Crate` merges the
   imports from each crate. Run `cargo fmt` after it, because the check
   runs the pinned rustfmt.
