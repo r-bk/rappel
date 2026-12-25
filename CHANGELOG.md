@@ -5,6 +5,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- On KDE Plasma, the drop-down terminal stays above other windows, except a
+  fullscreen one that you work in, and it is no longer in the task manager
+  and alt-tab. A `monitor` that you name in `placement` is the one it shows
+  on. It hides when you open the About window, and when its monitor goes
+  away. A window that you open from it, such as a link in the browser,
+  comes up behind it. To have it hide then, turn on `hide-on-focus-loss`:
+
+  ```kdl
+  hide-on-focus-loss #true
+  ```
+
 ### Fixed
 
 - On GNOME 50, the GNOME of Ubuntu 26.04, naming a `monitor` in
