@@ -107,6 +107,11 @@ graphical session. `shell` copies files too:
 cargo xtask kubuntu shell 'cat > rappel.tar.gz' < rappel.tar.gz
 ```
 
+The other commands control the desktop: `shot` saves a screenshot, and
+`key`, `type`, `click` and more send input. `cargo xtask kubuntu` alone
+lists them all. The key names are the ones of QEMU
+([QKeyCode](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html#enum-QMP-ui.QKeyCode)).
+
 The ports of the machine are open on 127.0.0.1 only, but without a
 password, so any user of the computer can see and control it while it
 runs. To remove the machine, delete its directory and run

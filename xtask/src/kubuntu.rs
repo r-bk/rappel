@@ -1,3 +1,5 @@
+mod desktop;
+
 use std::{
     env,
     ffi::OsString,
@@ -21,7 +23,15 @@ const USAGE: &str = "usage: cargo xtask kubuntu <command>
   save                   make the stopped VM the state that reset goes back to
   reset                  drop every change made in the VM since save
   shell [command...]     open a shell in the VM, or run a command in it
-  session <command...>   run a command in the graphical session of the VM";
+  session <command...>   run a command in the graphical session of the VM
+  shot <file>            save the screen as a PNG file
+  key <key[+key]...>     press keys together, such as f12 or ctrl+t
+  down|up <key...>       hold or release keys
+  type <text...>         type a text
+  move|click|double|right <x> <y>
+  drag <x> <y> <x> <y>
+  scroll <up|down> <n>
+  clients                list who looks at the screen";
 const DIR_VARIABLE: &str = "RAPPEL_KUBUNTU_DIR";
 const DIR_NAME: &str = "rappel-kubuntu";
 const CONTAINER: &str = "rappel-kubuntu";
@@ -38,12 +48,14 @@ const CLEAN_DISK: &str = "clean.qcow2";
 const CLEAN_VARS: &str = "clean-vars.fd";
 const KEY: &str = "key";
 const KNOWN_HOSTS: &str = "known_hosts";
+const QMP: &str = "qmp.sock";
 const LOG: &str = "qemu.log";
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 const STOP_TIMEOUT: Duration = Duration::from_secs(60);
 const REFUSED_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const VNC: (&str, u16) = ("127.0.0.1", 5901);
 const VNC_TIMEOUT: Duration = Duration::from_secs(1);
+const DIR_MAX: usize = 98;
 const DIR_REFUSED: &str = ":\"\\%$";
 
 pub fn kubuntu(args: &[String]) -> Result<(), String> {
@@ -59,7 +71,9 @@ pub fn kubuntu(args: &[String]) -> Result<(), String> {
         ["reset"] => vm.reset(),
         ["shell", command @ ..] => run(vm.ssh().args(command)),
         ["session", command @ ..] if !command.is_empty() => vm.session(command),
-        _ => Err(USAGE.to_string()),
+        ["shot", file] => desktop::shot(Path::new(file)),
+        ["clients"] => desktop::clients(&vm.path(QMP)),
+        _ => desktop::input(&vm.path(QMP), &args),
     }
 }
 
@@ -75,7 +89,10 @@ impl Vm {
             env::var_os("HOME"),
         )
         .ok_or_else(|| {
-            format!("set {DIR_VARIABLE} to an absolute path without spaces or any of {DIR_REFUSED}")
+            format!(
+                "set {DIR_VARIABLE} to an absolute path of at most {DIR_MAX} bytes, without \
+                 spaces or any of {DIR_REFUSED}"
+            )
         })?;
         Ok(Self { dir })
     }
@@ -163,6 +180,7 @@ impl Vm {
         }
         build_image()?;
         create_network()?;
+        remove(&self.path(QMP))?;
         let kvm = fs::metadata("/dev/kvm").map_err(|err| format!("/dev/kvm: {err}"))?;
         let mut cmd = self.docker(&["run", "--detach", "--rm", "--name", CONTAINER])?;
         cmd.args(["--cpus=4", "--memory=8g", "--device=/dev/kvm"])
@@ -289,7 +307,8 @@ fn vm_dir(
     .filter(|dir| {
         dir.is_absolute()
             && dir.to_str().is_some_and(|dir| {
-                !dir.contains(|c: char| c.is_whitespace() || DIR_REFUSED.contains(c))
+                dir.len() <= DIR_MAX
+                    && !dir.contains(|c: char| c.is_whitespace() || DIR_REFUSED.contains(c))
             })
     })
 }
@@ -331,6 +350,8 @@ fn qemu(installer: bool) -> Vec<String> {
         format!("if=pflash,format=raw,file={VARS}"),
         "-drive".to_string(),
         format!("if=virtio,discard=unmap,file={DISK}"),
+        "-qmp".to_string(),
+        format!("unix:{QMP},server=on,wait=off"),
     ]);
     if installer {
         args.extend(["-cdrom".to_string(), ISO.to_string()]);
@@ -362,6 +383,13 @@ fn expect_stopped() -> Result<(), String> {
     match running()? {
         true => Err("the VM runs; stop it with `cargo xtask kubuntu stop`".to_string()),
         false => Ok(()),
+    }
+}
+
+fn expect_running() -> Result<(), String> {
+    match running()? {
+        true => Ok(()),
+        false => Err("the VM does not run; start it with `cargo xtask kubuntu start`".to_string()),
     }
 }
 
@@ -460,10 +488,13 @@ mod tests {
         );
         assert_eq!(dir(Some("vm"), Some("/data"), Some("/home/a")), None);
         assert_eq!(dir(None, None, None), None);
-        // ssh and Docker cannot take every path: a space and a colon are
-        // mistakes too.
+        // ssh, Docker and QEMU cannot take every path: a space, a colon
+        // and a path too long for the socket of QEMU are mistakes too.
         assert_eq!(dir(Some("/my vm"), None, None), None);
         assert_eq!(dir(Some("/a:b"), None, None), None);
+        let longest = format!("/{}", "a".repeat(DIR_MAX - 1));
+        assert_eq!(dir(Some(&longest), None, None), Some((&longest).into()));
+        assert_eq!(dir(Some(&format!("{longest}a")), None, None), None);
     }
 
     // Exercises the command line of a program in the graphical session.
