@@ -2096,15 +2096,15 @@ dependencies = [
 
 [[package]]
 name = "tighterror"
-version = "0.0.25"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c702682bebc373e51d3dd4ccf4629f626cd75a2c33d9acb49720e38fa0d90c57"
+checksum = "c439af1a49592922cb57ddcb5ff0cbc8b8e377bc7d8f177ccafe1685fdc4d73f"
 
 [[package]]
 name = "tighterror-build"
-version = "0.0.25"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5795b6f8d0565b9e6bba863545ca2b08e9535e0f07cee182fafe5157fe15c000"
+checksum = "d6c187337a45d55813ea638c7af9072181e56cd892633e905c6ec2dfe8a720a5"
 dependencies = [
  "convert_case",
  "kdl",
