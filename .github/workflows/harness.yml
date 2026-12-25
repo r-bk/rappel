@@ -27,10 +27,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             dbus fonts-noto-cjk fonts-noto-color-emoji fonts-powerline fonts-ubuntu \
-            gnome-control-center gnome-shell ibus libclang-dev libfontconfig1 \
-            libpipewire-0.3-dev libvulkan1 libxkbcommon-dev mesa-vulkan-drivers \
-            pipewire pkg-config python3-dbusmock python3-venv wireplumber \
-            xdg-desktop-portal xdg-desktop-portal-gnome zsh
+            gnome-control-center gnome-shell ibus kwin-common kwin-wayland \
+            libclang-dev libfontconfig1 libpipewire-0.3-dev libvulkan1 \
+            libxkbcommon-dev mesa-vulkan-drivers \
+            pipewire pkg-config python3-dbusmock python3-venv qt6-wayland \
+            wireplumber xdg-desktop-portal xdg-desktop-portal-gnome \
+            xdg-desktop-portal-kde zsh
+      - name: Load a virtual GPU for KWin
+        run: |
+          sudo modprobe vgem
+          sudo udevadm settle
+          sudo chmod a+rw /dev/dri/card* /dev/dri/renderD*
+          ls -l /dev/dri
       - name: Install ucs-detect
         run: |
           python3 -m venv "$RUNNER_TEMP/ucs-detect"
