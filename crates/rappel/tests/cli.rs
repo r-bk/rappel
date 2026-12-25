@@ -681,9 +681,9 @@ fn refuses_to_replace_a_newer_rappel_unless_allowed() {
 }
 
 // Exercises rappel install on a system that rappel does not support.
-// Simulates a system without gnome-shell, as a PATH without it gives:
-// rappel names what is missing and exits with failure, and it writes no
-// file and runs no systemctl.
+// Simulates a system without gnome-shell and kwin_wayland, as a PATH
+// without them gives: rappel names what is missing and exits with failure,
+// and it writes no file and runs no systemctl.
 #[test]
 fn refuses_an_unsupported_system_and_writes_nothing() {
     let scratch = Scratch::new("install-refused");
@@ -692,10 +692,47 @@ fn refuses_an_unsupported_system_and_writes_nothing() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
     let wanted = "rappel: rappel does not support this system, which lacks \
-                  GNOME Shell 50 or newer (found no gnome-shell)";
-    assert!(text.lines().any(|line| line.starts_with(wanted)), "{text}");
+                  GNOME Shell 50 or newer (found no gnome-shell) or \
+                  KDE Plasma 6.6 or newer (found no kwin_wayland)";
+    assert!(text.lines().any(|line| line == wanted), "{text}");
     assert!(!scratch.home.join(".local").exists());
     assert_eq!(scratch.calls(), "");
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
+// Exercises rappel install on KDE Plasma.
+// Simulates a system with Plasma alone, whose kwin_wayland prints its
+// version as KWin does: an older one is refused in a session of Plasma,
+// and one that rappel supports installs unattended.
+#[test]
+fn installs_on_plasma() {
+    let scratch = Scratch::new("install-plasma");
+    let stubs = scratch.dir.join("stubs");
+    // Turn the stub of gnome-shell into one of kwin_wayland.
+    fs::rename(stubs.join("gnome-shell"), stubs.join("kwin_wayland")).unwrap();
+    let kwin = |version: &str| {
+        let text = format!("#!/bin/sh\necho 'kwin {version}'\n");
+        fs::write(stubs.join("kwin_wayland"), text).unwrap();
+    };
+    // An older Plasma is named with its version, and nothing is written.
+    kwin("6.5.5");
+    let output = scratch
+        .command(Path::new(RAPPEL), &["install"], "")
+        .env("XDG_CURRENT_DESKTOP", "KDE")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    let wanted = "rappel: rappel does not support this system, which lacks \
+                  KDE Plasma 6.6 or newer (found 6.5.5)";
+    assert!(text.lines().any(|line| line == wanted), "{text}");
+    assert!(!scratch.home.join(".local").exists());
+    // The Plasma of Kubuntu 26.04 gets the binary and its unit.
+    kwin("6.6.7");
+    let output = scratch.run(Path::new(RAPPEL), &["install", "--unattended"], "");
+    assert!(output.status.success(), "{output:?}");
+    assert!(scratch.binary().is_file());
+    assert!(scratch.data().join("systemd/user").join(UNIT).is_file());
     fs::remove_dir_all(&scratch.dir).unwrap();
 }
 
@@ -710,7 +747,7 @@ fn refuses_to_install_outside_a_session_unless_unattended() {
     let output = scratch.run(Path::new(RAPPEL), &["install"], "");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
-    let wanted = "rappel: this shell is not in a GNOME session on Wayland \
+    let wanted = "rappel: this shell is not in a GNOME or KDE Plasma session on Wayland \
                   (no XDG_CURRENT_DESKTOP, no XDG_SESSION_TYPE, no WAYLAND_DISPLAY); \
                   run rappel install in a terminal of that session, or give it \
                   --unattended to install for the next login";

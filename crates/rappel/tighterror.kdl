@@ -122,8 +122,8 @@ module errors {
         }
         error NO_HOME display="rappel finds no home directory: HOME is not an absolute path"
         error INSTALL_AS_ROOT display="run rappel install as the user who uses rappel, not as root"
-        error INSTALL_OUTSIDE display="rappel install runs outside a GNOME session on Wayland" {
-            spec { format "this shell is not in a GNOME session on Wayland ({found}); run rappel install in a terminal of that session, or give it --unattended to install for the next login" }
+        error INSTALL_OUTSIDE display="rappel install runs outside a GNOME or KDE Plasma session on Wayland" {
+            spec { format "this shell is not in a GNOME or KDE Plasma session on Wayland ({found}); run rappel install in a terminal of that session, or give it --unattended to install for the next login" }
             field found type="String"
         }
         error INSTALL_NEWER display="the installed rappel is newer than this one" {
