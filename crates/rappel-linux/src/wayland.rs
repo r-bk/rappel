@@ -242,7 +242,7 @@ struct State {
     app_id: String,
     title: String,
     placement: Placement,
-    toplevel: Option<Toplevel>,
+    root: Option<Root>,
     surface: WlSurface,
     band: Option<Band>,
     activation: Option<XdgActivationV1>,
@@ -379,8 +379,12 @@ struct Band {
     pixel: WlBuffer,
 }
 
-struct Toplevel {
-    window: Window,
+enum Role {
+    Window(Window),
+}
+
+struct Root {
+    role: Role,
     subsurface: Option<WlSubsurface>,
     viewport: WpViewport,
     fractional: Option<WpFractionalScaleV1>,
@@ -390,7 +394,21 @@ struct Toplevel {
     position: Option<(i32, i32)>,
 }
 
-impl Drop for Toplevel {
+impl Role {
+    fn surface(&self) -> &WlSurface {
+        match self {
+            Role::Window(window) => window.wl_surface(),
+        }
+    }
+
+    fn window(&self) -> Option<&Window> {
+        match self {
+            Role::Window(window) => Some(window),
+        }
+    }
+}
+
+impl Drop for Root {
     fn drop(&mut self) {
         if let Some(subsurface) = &self.subsurface {
             subsurface.destroy();
@@ -458,8 +476,8 @@ impl Platform {
     }
 
     pub fn set_min_size(&self, width: u32, height: u32) {
-        if let Some(toplevel) = &self.state.toplevel {
-            toplevel.window.set_min_size(Some((width, height)));
+        if let Some(window) = self.state.window() {
+            window.set_min_size(Some((width, height)));
         }
     }
 
@@ -480,15 +498,15 @@ impl Platform {
     pub fn set_title(&mut self, title: &str) {
         let title = bounded(title);
         title.clone_into(&mut self.state.title);
-        if let Some(toplevel) = &self.state.toplevel {
-            toplevel.window.set_title(title.to_owned());
+        if let Some(window) = self.state.window() {
+            window.set_title(title.to_owned());
         }
     }
 
     pub fn set_placement(&mut self, placement: Placement) {
         self.state.placement = placement;
         self.state.update_drawn();
-        self.state.commit_toplevel();
+        self.state.commit_root();
     }
 
     pub fn set_opaque(&mut self, opaque: bool) {
@@ -654,7 +672,7 @@ impl Platform {
             tracing::info!("rappel draws into its window, so it keeps the window mapped");
             return;
         }
-        self.state.toplevel = None;
+        self.state.root = None;
         self.state.size = None;
         self.state.drawn = None;
         if self.state.focused {
@@ -664,20 +682,20 @@ impl Platform {
     }
 
     pub fn start_move(&self) {
-        if let Some((toplevel, seat, serial)) = self.state.grab() {
-            toplevel.window.move_(seat, serial);
+        if let Some((window, seat, serial)) = self.state.grab() {
+            window.move_(seat, serial);
         }
     }
 
     pub fn show_window_menu(&self, x: f64, y: f64) {
-        if let Some((toplevel, seat, serial)) = self.state.grab() {
+        if let Some((window, seat, serial)) = self.state.grab() {
             let at = (x.round() as i32, y.round() as i32);
-            toplevel.window.show_window_menu(seat, serial, at);
+            window.show_window_menu(seat, serial, at);
         }
     }
 
     pub fn start_resize(&self, edge: Edge) {
-        if let Some((toplevel, seat, serial)) = self.state.grab() {
+        if let Some((window, seat, serial)) = self.state.grab() {
             let edge = match edge {
                 Edge::Top => ResizeEdge::Top,
                 Edge::Bottom => ResizeEdge::Bottom,
@@ -688,50 +706,45 @@ impl Platform {
                 Edge::BottomLeft => ResizeEdge::BottomLeft,
                 Edge::BottomRight => ResizeEdge::BottomRight,
             };
-            toplevel.window.resize(seat, serial, edge);
+            window.resize(seat, serial, edge);
         }
     }
 
     pub fn minimize(&self) {
-        if let Some(toplevel) = &self.state.toplevel {
-            toplevel.window.set_minimized();
+        if let Some(window) = self.state.window() {
+            window.set_minimized();
         }
     }
 
     pub fn toggle_maximized(&self) {
-        if let Some(toplevel) = &self.state.toplevel {
+        if let Some(window) = self.state.window() {
             if self.state.maximized {
-                toplevel.window.unset_maximized();
+                window.unset_maximized();
             } else {
-                toplevel.window.set_maximized();
+                window.set_maximized();
             }
         }
     }
 
     pub fn open(&self, target: Target) {
         let state = &self.state;
-        let parts = (
-            &state.activation,
-            &state.toplevel,
-            &state.pointer,
-            state.serial,
-        );
-        let (Some(activation), Some(toplevel), Some(pointer), Some(serial)) = parts else {
+        let parts = (&state.activation, &state.root, &state.pointer, state.serial);
+        let (Some(activation), Some(root), Some(pointer), Some(serial)) = parts else {
             opener::spawn(target, None);
             return;
         };
         let opening = Opening(Mutex::new(Some(target)));
         let token = activation.get_activation_token(&state.qh, opening);
         token.set_serial(serial, &pointer.seat);
-        token.set_surface(toplevel.window.wl_surface());
+        token.set_surface(root.role.surface());
         token.set_app_id(state.app_id.clone());
         token.commit();
     }
 
     pub fn ring_bell(&self) {
         if let Some(bell) = &self.state.bell {
-            let toplevel = self.state.toplevel.as_ref();
-            bell.ring(toplevel.map(|toplevel| toplevel.window.wl_surface()));
+            let root = self.state.root.as_ref();
+            bell.ring(root.map(|root| root.role.surface()));
         }
     }
 
@@ -764,10 +777,8 @@ impl Platform {
             );
             return;
         }
-        match (&self.state.activation, &self.state.toplevel) {
-            (Some(activation), Some(toplevel)) => {
-                activation.activate(token, toplevel.window.wl_surface())
-            }
+        match (&self.state.activation, &self.state.root) {
+            (Some(activation), Some(root)) => activation.activate(token, root.role.surface()),
             (None, _) => tracing::info!(
                 "the compositor lacks xdg-activation, so rappel cannot take the focus"
             ),
@@ -971,7 +982,7 @@ impl Platform {
             app_id: options.app_id.clone(),
             title: options.title.clone(),
             placement: options.placement.clone(),
-            toplevel: None,
+            root: None,
             surface,
             band,
             activation,
@@ -1027,7 +1038,7 @@ impl Platform {
 impl Drop for State {
     fn drop(&mut self) {
         if self.band.is_none() {
-            std::mem::forget(self.toplevel.take());
+            std::mem::forget(self.root.take());
         }
     }
 }
@@ -1053,7 +1064,7 @@ impl State {
     }
 
     fn map(&mut self) {
-        if self.toplevel.is_some() {
+        if self.root.is_some() {
             return;
         }
         if self.fractional_manager.is_none() {
@@ -1103,8 +1114,8 @@ impl State {
             None => (None, None),
         };
         window.commit();
-        self.toplevel = Some(Toplevel {
-            window,
+        self.root = Some(Root {
+            role: Role::Window(window),
             subsurface,
             viewport,
             fractional,
@@ -1239,17 +1250,16 @@ impl State {
 
     fn resize(&mut self, width: u32, height: u32) {
         let margin = self.margin();
-        let Some(toplevel) = &mut self.toplevel else {
+        let Some(root) = &mut self.root else {
             return;
         };
         self.size = Some((width, height));
-        toplevel
-            .viewport
+        root.viewport
             .set_destination((width + 2 * margin) as i32, (height + 2 * margin) as i32);
-        if self.band.is_none() {
-            toplevel
-                .window
-                .set_window_geometry(margin, margin, width, height);
+        if self.band.is_none()
+            && let Some(window) = root.role.window()
+        {
+            window.set_window_geometry(margin, margin, width, height);
             let reach = self.reach.min(margin);
             let region = match reach < margin {
                 true => Region::new(&self.compositor).ok(),
@@ -1260,41 +1270,40 @@ impl State {
                 let (width, height) = (width + 2 * reach, height + 2 * reach);
                 region.add(at, at, width as i32, height as i32);
             }
-            toplevel
-                .window
-                .set_input_region(region.as_ref().map(Region::wl_region));
+            window.set_input_region(region.as_ref().map(Region::wl_region));
         }
         if let Some(band) = &self.band {
-            if !toplevel.attached {
-                toplevel.attached = true;
-                toplevel.window.wl_surface().attach(Some(&band.pixel), 0, 0);
+            let surface = root.role.surface();
+            if !root.attached {
+                root.attached = true;
+                surface.attach(Some(&band.pixel), 0, 0);
                 if let Ok(region) = Region::new(&self.compositor) {
-                    toplevel.window.set_input_region(Some(region.wl_region()));
+                    surface.set_input_region(Some(region.wl_region()));
                 }
             }
-            toplevel.window.wl_surface().damage_buffer(0, 0, 1, 1);
+            surface.damage_buffer(0, 0, 1, 1);
         }
         self.update_drawn();
-        self.commit_toplevel();
+        self.commit_root();
     }
 
-    fn commit_toplevel(&self) {
-        if let (Some(_), Some(toplevel)) = (&self.band, &self.toplevel)
-            && toplevel.attached
+    fn commit_root(&self) {
+        if let (Some(_), Some(root)) = (&self.band, &self.root)
+            && root.attached
         {
-            toplevel.window.commit();
+            root.role.surface().commit();
         }
     }
 
     fn place_band(&mut self, x: i32, y: i32) {
-        let Some(toplevel) = &mut self.toplevel else {
+        let Some(root) = &mut self.root else {
             return;
         };
-        if toplevel.position == Some((x, y)) {
+        if root.position == Some((x, y)) {
             return;
         }
-        toplevel.position = Some((x, y));
-        if let Some(subsurface) = &toplevel.subsurface {
+        root.position = Some((x, y));
+        if let Some(subsurface) = &root.subsurface {
             subsurface.set_position(x, y);
         }
     }
@@ -1461,14 +1470,11 @@ impl CompositorHandler for State {
         surface: &WlSurface,
         factor: i32,
     ) {
-        let toplevel = self
-            .toplevel
-            .as_ref()
-            .map(|toplevel| toplevel.window.wl_surface());
-        if self.fractional_manager.is_none() && toplevel == Some(surface) {
+        let root = self.root.as_ref().map(|root| root.role.surface());
+        if self.fractional_manager.is_none() && root == Some(surface) {
             self.scale = f64::from(factor);
             self.update_drawn();
-            self.commit_toplevel();
+            self.commit_root();
         }
         if self.fractional_manager.is_none()
             && let Some(about) = &mut self.about
@@ -1500,19 +1506,15 @@ impl CompositorHandler for State {
         surface: &WlSurface,
         output: &WlOutput,
     ) {
-        let Some(toplevel) = &mut self.toplevel else {
+        let Some(root) = &mut self.root else {
             return;
         };
-        if toplevel.placed || toplevel.window.wl_surface() != surface {
+        if root.placed || root.role.surface() != surface {
             return;
         }
-        toplevel.placed = true;
+        root.placed = true;
         let name = self.outputs.info(output).and_then(|info| info.name);
-        if toplevel
-            .target
-            .take()
-            .is_some_and(|target| &target != output)
-        {
+        if root.target.take().is_some_and(|target| &target != output) {
             tracing::warn!(
                 monitor = self.placement.monitor,
                 on = name,
@@ -1641,28 +1643,25 @@ impl State {
         else {
             return;
         };
-        let toplevel = self
-            .toplevel
+        let root = self
+            .root
             .as_ref()
-            .filter(|toplevel| ime.focus() == Some(toplevel.window.wl_surface()));
-        let (x, y) = match (&self.band, toplevel) {
-            (Some(_), Some(toplevel)) => toplevel.position.unwrap_or_default(),
+            .filter(|root| ime.focus() == Some(root.role.surface()));
+        let (x, y) = match (&self.band, root) {
+            (Some(_), Some(root)) => root.position.unwrap_or_default(),
             _ => (0, 0),
         };
-        let wanted = self
-            .text_input
-            .filter(|_| toplevel.is_some())
-            .map(|mut input| {
-                input.caret.x += x;
-                input.caret.y += y;
-                input
-            });
+        let wanted = self.text_input.filter(|_| root.is_some()).map(|mut input| {
+            input.caret.x += x;
+            input.caret.y += y;
+            input
+        });
         let (moved, ended) = ime.update(wanted);
         if let Some(Applied::Preedit(preedit)) = ended {
             self.events.push(Event::Preedit(preedit));
         }
         if moved {
-            self.commit_toplevel();
+            self.commit_root();
         }
     }
 
@@ -1682,10 +1681,14 @@ impl State {
         }
     }
 
-    fn grab(&self) -> Option<(&Toplevel, &WlSeat, u32)> {
-        let toplevel = self.toplevel.as_ref()?;
+    fn window(&self) -> Option<&Window> {
+        self.root.as_ref()?.role.window()
+    }
+
+    fn grab(&self) -> Option<(&Window, &WlSeat, u32)> {
+        let window = self.window()?;
         let pointer = self.pointer.as_ref()?;
-        Some((toplevel, &pointer.seat, pointer.pressed?))
+        Some((window, &pointer.seat, pointer.pressed?))
     }
 
     fn mods(&self) -> Mods {
@@ -2316,7 +2319,7 @@ impl Dispatch2<WpFractionalScaleV1, State> for Scale {
         if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
             state.scale = f64::from(scale) / SCALE_DENOMINATOR;
             state.update_drawn();
-            state.commit_toplevel();
+            state.commit_root();
         }
     }
 }
