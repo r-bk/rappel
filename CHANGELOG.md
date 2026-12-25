@@ -5,18 +5,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Changed
+### Added
 
-- On KDE Plasma, the drop-down terminal stays above other windows, except a
-  fullscreen one that you work in, and it is no longer in the task manager
-  and alt-tab. A `monitor` that you name in `placement` is the one it shows
-  on. It hides when you open the About window, and when its monitor goes
-  away. A window that you open from it, such as a link in the browser,
-  comes up behind it. To have it hide then, turn on `hide-on-focus-loss`:
+- rappel runs on KDE Plasma 6.6 and newer, such as on Kubuntu 26.04. The
+  command that installs it on GNOME installs it there too.
+
+  On Plasma the drop-down terminal stays above other windows, except a
+  fullscreen one that you work in, and out of the task manager and alt-tab.
+  It hides when you open the About window, and when its monitor goes away.
+  A window that you open from it, such as a link in the browser, comes up
+  behind it. To have it hide then, turn on `hide-on-focus-loss`:
 
   ```kdl
   hide-on-focus-loss #true
   ```
+
+  rappel takes the colors, the fonts and the animations of Plasma, as it
+  takes those of GNOME. Its icon in the system tray is hard to see on a dark
+  panel.
 
 ### Fixed
 
