@@ -752,6 +752,11 @@ fn run(
                     if let Some(Err(error)) = opened {
                         tracing::warn!(%error, "the About window cannot be laid out");
                     }
+                    if platform.is_above_windows() {
+                        tracing::info!("the band would cover the About window, so it hides");
+                        let effect = toggle.request(Instant::now(), Request::Hide, focused, false);
+                        pending |= effect == Effect::Fade;
+                    }
                 }
                 Event::Desktop(changed) => {
                     if changed.input_methods != desktop.input_methods {
